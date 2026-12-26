@@ -19,13 +19,13 @@ use wire::sandbox_service_client::SandboxServiceClient;
 
 use crate::support;
 
-const SHOP: &str = "example.com/acme/shop";
+pub(crate) const SHOP: &str = "example.com/acme/shop";
 /// A machine of its own has its work at the root, a folder in its home.
 const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
-const OPENED: &str = "The shop is open.";
+pub(crate) const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
@@ -43,7 +43,7 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
 }
 
 /// boat's ways, hurried, with its memory there after any sleep.
-fn quick() -> Traits {
+pub(crate) fn quick() -> Traits {
     let boat = sandbox_fakes::like_boat();
     Traits {
         facts: Facts {
@@ -103,13 +103,13 @@ async fn sign_in(net: &Net, device: &str, real: &Real) {
 
 /// Some of a person's devices, a provider they are connected to, and one
 /// task's sandbox.
-struct World {
-    ground: Ground,
+pub(crate) struct World {
+    pub(crate) ground: Ground,
     ends: Ends,
-    net: Net,
-    account: Uuid,
-    sandbox: Uuid,
-    agent: Uuid,
+    pub(crate) net: Net,
+    pub(crate) account: Uuid,
+    pub(crate) sandbox: Uuid,
+    pub(crate) agent: Uuid,
 }
 
 /// Ends the provider's machines however a story ends: the devices hold the
@@ -124,7 +124,7 @@ impl Drop for Ends {
 
 impl World {
     /// The first of `devices` is connected to the provider, and shares it.
-    async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
+    pub(crate) async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
         let real = Real::asked_for();
         let slot = Slot::default();
         let open = slot.clone();
@@ -215,7 +215,11 @@ impl World {
     }
 
     /// Waits for as long as the machines may take.
-    async fn until<T, E, F>(&self, what: &str, probe: impl FnMut() -> F) -> Result<T, Stuck>
+    pub(crate) async fn until<T, E, F>(
+        &self,
+        what: &str,
+        probe: impl FnMut() -> F,
+    ) -> Result<T, Stuck>
     where
         F: Future<Output = Result<T, E>>,
         E: std::fmt::Display,
@@ -266,7 +270,7 @@ impl World {
         }
     }
 
-    async fn send(&self, device: &str, text: &str) -> Result<(), client::RpcError> {
+    pub(crate) async fn send(&self, device: &str, text: &str) -> Result<(), client::RpcError> {
         let person = self.net.person(device).await.unwrap();
         let input = prompt(FakeKind::Claude, Uuid::new_v4().as_bytes(), text);
         let chat = person.agent(&self.chat());
@@ -276,7 +280,7 @@ impl World {
         sent.expect("the message is held no longer").map(drop)
     }
 
-    async fn observe(&self, device: &str) -> Observer {
+    pub(crate) async fn observe(&self, device: &str) -> Observer {
         // Another device hears of it once it has linked.
         self.until("the chat to be there", || async {
             let observed = self.net.observe_id(device, "the agent", self.agent, 50);
@@ -287,18 +291,18 @@ impl World {
     }
 
     /// The chat on `device` to where it has `text` in it.
-    async fn until_says(&self, device: &str, text: &str) {
+    pub(crate) async fn until_says(&self, device: &str, text: &str) {
         let mut chat = self.observe(device).await;
         chat.observe_until(|events| says(events, text), self.ground.patience())
             .await
             .unwrap();
     }
 
-    async fn machines(&self) -> Vec<Machine> {
+    pub(crate) async fn machines(&self) -> Vec<Machine> {
         self.ground.provider().list().await.unwrap().machines
     }
 
-    async fn until_power(&self, wanted: Power) {
+    pub(crate) async fn until_power(&self, wanted: Power) {
         self.until(&format!("the machine to be {wanted:?}"), || async {
             match self.machines().await.first() {
                 Some(machine) if machine.power == wanted => Ok(()),
@@ -326,7 +330,7 @@ impl World {
     }
 
     /// What `device` has of the sandbox in the shared list.
-    fn shared(&self, device: &str) -> Option<wire::SharedSandbox> {
+    pub(crate) fn shared(&self, device: &str) -> Option<wire::SharedSandbox> {
         let runtime = self.net.runtime(device).unwrap();
         let name = format!("sandbox/{}", self.sandbox);
         let held = runtime
@@ -438,7 +442,7 @@ impl World {
             .unwrap();
     }
 
-    async fn end(self) {
+    pub(crate) async fn end(self) {
         drop(self.ends);
         self.net.shutdown().await.unwrap();
     }

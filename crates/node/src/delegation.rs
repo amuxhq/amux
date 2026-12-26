@@ -17,6 +17,11 @@
 //! from a copy here that may lag), and its own provider's catalogue. It
 //! compares permissions across providers with an ordering of its own
 //! ([`Reach`]), which nothing outside this module sees.
+//!
+//! A subagent in a sandbox of its own is held to nothing of its parent's:
+//! what it may do without a person it does to a machine made for it. The
+//! parent's own host settles what was asked for that one ([`in_sandbox`]),
+//! before there is a machine to refuse anything.
 
 use wire::permissions::Offered;
 use wire::{AgentSettings, Catalogue, CreateAgentRequest};
@@ -124,10 +129,13 @@ struct Offers<'a> {
 ///
 /// A parent that plans is held by the permission it goes back to, which
 /// is the one its host states.
+///
+/// With no `parent` to hold it to, any its provider offers may be asked for,
+/// and none asked for is left to the host it runs on.
 fn permission(
     child: &str,
     asked: Option<&str>,
-    parent: Parent<'_>,
+    parent: Option<Parent<'_>>,
     offers: Offers<'_>,
     host: &str,
 ) -> Result<Option<String>, RegistryError> {
@@ -176,9 +184,6 @@ fn permission(
     let none_placed = offered
         .iter()
         .all(|offered| placed(&offered.value).is_none());
-    let theirs = parent
-        .permission
-        .and_then(|mine| reach(parent.provider, mine).map(|most| (mine, most)));
     if let Some(asked) = asked
         && !takes(asked)
     {
@@ -190,6 +195,12 @@ fn permission(
             ),
         }));
     }
+    let Some(parent) = parent else {
+        return Ok(asked.map(str::to_owned));
+    };
+    let theirs = parent
+        .permission
+        .and_then(|mine| reach(parent.provider, mine).map(|most| (mine, most)));
     let Some((mine, most)) = theirs else {
         return uncompared(child, asked, parent, takes, host);
     };
@@ -365,7 +376,7 @@ pub(crate) struct Fitted {
 pub(crate) fn fit(
     provider: &str,
     settings: &mut AgentSettings,
-    parent: Parent<'_>,
+    parent: Option<Parent<'_>>,
     catalogue: Option<&Catalogue>,
     host: &str,
 ) -> Result<Fitted, RegistryError> {
@@ -631,7 +642,13 @@ pub(crate) async fn delegate(
         Some(held) => Some(held),
         None => host.ask_offered(&provider).await,
     };
-    let fitted = fit(&provider, settings, running, catalogue.as_ref(), &here)?;
+    let fitted = fit(
+        &provider,
+        settings,
+        Some(running),
+        catalogue.as_ref(),
+        &here,
+    )?;
     let fork = match request.fork {
         true => {
             if parent.host != host.id() {
@@ -649,6 +666,34 @@ pub(crate) async fn delegate(
         false => None,
     };
     Ok((fitted, fork))
+}
+
+/// Settles what an agent on this host asked for one in a sandbox of its
+/// own, by what the provider offers here: the sandbox runs the same program.
+/// Where this host has not got it, its model and effort are the sandbox's to
+/// find out about.
+pub(crate) async fn in_sandbox(
+    host: &impl Starts,
+    request: &mut CreateAgentRequest,
+) -> Result<AgentSettings, RegistryError> {
+    only_picks(request)?;
+    if request.fork {
+        return Err(refused(
+            "fork copies your conversation, which stays on this computer: a subagent in a sandbox \
+             starts with task alone, so leave fork out and say there all it needs",
+        ));
+    }
+    let provider = request.provider.clone();
+    let settings = request.settings.get_or_insert_default();
+    let catalogue = match host.offered(&provider) {
+        Some(held) => Some(held),
+        None => host.ask_offered(&provider).await,
+    };
+    let here = host.name_of(host.id());
+    if catalogue.is_none() && (settings.model.is_some() || settings.effort.is_some()) {
+        return Ok(settings.clone());
+    }
+    fit(&provider, settings, None, catalogue.as_ref(), &here).map(|fitted| fitted.settings)
 }
 
 /// The conversation of `parent`, one of this host's agents, that a
@@ -869,7 +914,7 @@ mod tests {
             permission: asked.map(str::to_owned),
             ..AgentSettings::default()
         };
-        let fitted = fit(child, &mut settings, parent, catalogue, "laptop")?;
+        let fitted = fit(child, &mut settings, Some(parent), catalogue, "laptop")?;
         assert_eq!(fitted.settings.permission, settings.permission);
         Ok(settings.permission)
     }
@@ -1090,7 +1135,7 @@ mod tests {
     fn no_subagent_starts_planning() {
         let mode = |child: &str, catalogue: &Catalogue, mine: Parent<'_>| {
             let mut settings = AgentSettings::default();
-            let fitted = fit(child, &mut settings, mine, Some(catalogue), "laptop").unwrap();
+            let fitted = fit(child, &mut settings, Some(mine), Some(catalogue), "laptop").unwrap();
             assert_eq!(fitted.settings.mode, settings.mode);
             (settings.permission, settings.mode)
         };
@@ -1423,7 +1468,7 @@ mod tests {
             permission: Some("read-only".into()),
             ..mind(Some("gpt-6-luna"), Some("high"))
         };
-        let fitted = fit("codex", &mut config, mine, Some(&catalogue), "laptop").unwrap();
+        let fitted = fit("codex", &mut config, Some(mine), Some(&catalogue), "laptop").unwrap();
         assert_eq!(config.permission.as_deref(), Some("read-only"));
         assert_eq!(
             fitted.settings,
@@ -1438,7 +1483,7 @@ mod tests {
         // Left out, the model and effort are the host's new-agent ones,
         // named in the start rather than left to the provider.
         let mut config = AgentSettings::default();
-        let fitted = fit("codex", &mut config, mine, Some(&catalogue), "laptop").unwrap();
+        let fitted = fit("codex", &mut config, Some(mine), Some(&catalogue), "laptop").unwrap();
         assert_eq!(
             (config.model.as_deref(), config.effort.as_deref()),
             (Some("gpt-6-sol"), Some("medium"))
@@ -1447,10 +1492,16 @@ mod tests {
         assert_eq!(fitted.settings.permission.as_deref(), Some("auto"));
 
         let mut unknown = mind(Some("gpt-9"), None);
-        let refused = fit("codex", &mut unknown, mine, Some(&catalogue), "laptop")
-            .err()
-            .unwrap()
-            .to_string();
+        let refused = fit(
+            "codex",
+            &mut unknown,
+            Some(mine),
+            Some(&catalogue),
+            "laptop",
+        )
+        .err()
+        .unwrap()
+        .to_string();
         assert!(
             refused.contains("offers no model \"gpt-9\"; it offers gpt-6-luna or gpt-6-sol"),
             "{refused}"
@@ -1458,7 +1509,7 @@ mod tests {
 
         // The default model takes only medium.
         let mut effort = mind(None, Some("high"));
-        let refused = fit("codex", &mut effort, mine, Some(&catalogue), "laptop")
+        let refused = fit("codex", &mut effort, Some(mine), Some(&catalogue), "laptop")
             .err()
             .unwrap()
             .to_string();
@@ -1469,7 +1520,7 @@ mod tests {
 
         // Without a catalogue a model cannot be checked, and is refused.
         let mut blind = mind(Some("gpt-6-luna"), None);
-        assert!(fit("codex", &mut blind, mine, None, "laptop").is_err());
+        assert!(fit("codex", &mut blind, Some(mine), None, "laptop").is_err());
     }
 
     /// Every permission amux knows a provider has has a place in the

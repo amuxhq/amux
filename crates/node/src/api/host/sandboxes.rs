@@ -166,11 +166,11 @@ impl SandboxService for Sandboxes {
         request: Request<StartTaskRequest>,
     ) -> Result<Response<StartTaskResponse>, Status> {
         let caller = Caller::of(&request)?.clone();
-        upgrade(&self.runtime)?
+        let agent = upgrade(&self.runtime)?
             .start_task(&caller, request.into_inner())
             .await
             .map_err(status)?;
-        Ok(Response::new(StartTaskResponse {}))
+        Ok(Response::new(StartTaskResponse { agent }))
     }
 
     async fn want_awake(
@@ -250,7 +250,14 @@ impl SandboxService for Sandboxes {
     ) -> Result<Response<DeleteSandboxResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        let deleted = "the person deleted it".to_owned();
+        let owed = runtime
+            .owed_for(host, wire::ExitCause::Stopped, deleted)
+            .await;
         runtime.delete_sandbox(host).map_err(status)?;
+        if let Some(report) = owed {
+            tokio::spawn(async move { runtime.tell_parent(host, report).await });
+        }
         Ok(Response::new(DeleteSandboxResponse {}))
     }
 

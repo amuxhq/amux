@@ -48,6 +48,7 @@ interpret = { workspace = true, features = ["golden"] }
 patience = { workspace = true }
 provider-fakes = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tonic-prost = { workspace = true }
 
 [[test]]
 name = "integration"

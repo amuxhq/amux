@@ -29,7 +29,7 @@ use wire::host_service_server::HostService;
 use wire::inventory_service_server::InventoryService;
 use wire::{
     Agent as Row, AgentRef, AgentSpec, CreateAgentRequest, HostEntry, InventoryEvent, Kind,
-    Lifecycle, Phase, SendMessageRequest, SetFilingRequest,
+    Lifecycle, Phase, SendMessageRequest, SetFilingRequest, StartTaskRequest, StartTaskResponse,
 };
 
 use crate::support;
@@ -61,6 +61,7 @@ enum Call {
     ResolveHost(String),
     Send(String, SendMessageRequest),
     Create(String, Box<CreateAgentRequest>),
+    Task(Box<StartTaskRequest>),
     Stop(String, SetFilingRequest),
 }
 
@@ -408,6 +409,57 @@ impl AgentService for Fleet {
     }
 }
 
+/// The one call of the sandboxes' service that an agent's tools make.
+#[derive(Clone)]
+struct Tasks(Fleet);
+
+impl tonic::server::NamedService for Tasks {
+    const NAME: &'static str = "amux.v1.SandboxService";
+}
+
+impl tonic::server::UnaryService<StartTaskRequest> for Tasks {
+    type Response = StartTaskResponse;
+    type Future = Pin<Box<dyn Future<Output = Result<Response<StartTaskResponse>, Status>> + Send>>;
+
+    fn call(&mut self, request: Request<StartTaskRequest>) -> Self::Future {
+        let fleet = self.0.clone();
+        Box::pin(async move {
+            let task = request.into_inner();
+            fleet.record(Call::Task(Box::new(task.clone())));
+            if task.provider_name == "Mars" {
+                return Err(Status::not_found("Mars is no connected provider"));
+            }
+            let agent = task.agent.unwrap();
+            let name = agent.name.unwrap_or_else(|| "quiet-otter".into());
+            Ok(Response::new(StartTaskResponse {
+                agent: Some(row(&agent.agent_id, &task.sandbox_id, &name)),
+            }))
+        })
+    }
+}
+
+impl tower::Service<http::Request<tonic::body::Body>> for Tasks {
+    type Response = http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(
+        &mut self,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<tonic::body::Body>) -> Self::Future {
+        assert_eq!(request.uri().path(), "/amux.v1.SandboxService/StartTask");
+        let tasks = self.clone();
+        Box::pin(async move {
+            let codec = tonic_prost::ProstCodec::default();
+            Ok(tonic::server::Grpc::new(codec).unary(tasks, request).await)
+        })
+    }
+}
+
 /// A connection the stand-in daemon accepted, which fails its reads and
 /// writes once the daemon severs its connections.
 struct Conn(LocalStream, Pin<Box<tokio::sync::futures::OwnedNotified>>);
@@ -501,6 +553,7 @@ impl Daemon {
                 .layer(addressed)
                 .add_service(wire::inventory_service_server(fleet.clone()))
                 .add_service(wire::agent_service_server(fleet.clone()))
+                .add_service(Tasks(fleet.clone()))
                 .add_service(wire::host_service_server(fleet))
                 .serve_with_incoming(incoming)
                 .await;
@@ -1188,17 +1241,20 @@ async fn a_spawn_goes_through_the_agent_process_which_asks_the_daemon_once() {
 }
 
 /// Where a start works is refused in words the model can act on, and starts
-/// nothing: a sandbox, which is not there yet, and a branch that would
-/// otherwise be dropped without a word.
+/// nothing: a branch that would otherwise be dropped without a word, and one
+/// that is not the only place named to start from.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_that_cannot_be_given_starts_nothing() {
     let mut mcp = Mcp::start().await;
     let fleet = fleet();
     let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
     for (place, words) in [
-        (json!({ "workspace": "new_sandbox" }), "not available yet"),
         (json!({ "workspace": "elsewhere" }), "workspace is"),
         (json!({ "branch": "main" }), "with workspace new_worktree"),
+        (
+            json!({ "workspace": "new_sandbox", "branch": "main", "pull_request": 3 }),
+            "not both",
+        ),
         (
             json!({ "workspace": "new_worktree", "branch": "main", "pull_request": 3 }),
             "not both",
@@ -1212,6 +1268,70 @@ async fn a_workspace_that_cannot_be_given_starts_nothing() {
         assert!(refused.contains(words), "{refused}");
     }
     assert!(fleet.calls().is_empty());
+}
+
+/// A start in a sandbox is asked of this agent's own daemon, whatever host is
+/// named: there `host` is the provider, which the daemon knows by that name.
+/// The daemon finds the repository from the folder, so an agent never says
+/// which. A subagent there is a child the agent waits for like any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_in_a_sandbox_asks_the_daemon_for_a_sandbox_of_its_own() {
+    let mut mcp = Mcp::start().await;
+    let fleet = fleet();
+    let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
+    let started = mcp
+        .ok(
+            "start_subagent",
+            json!({ "agent": "claude", "task": "Try it.", "name": "scout", "host": "E2B",
+                    "workspace": "new_sandbox", "pull_request": 12,
+                    "permission": "bypassPermissions" }),
+        )
+        .await;
+    let calls = fleet.calls();
+    let [Call::Task(task)] = calls.as_slice() else {
+        panic!("one sandbox, got {calls:?}");
+    };
+    let asked = task.agent.as_ref().unwrap();
+    assert_eq!(task.provider_name, "E2B");
+    assert_eq!(task.repository, "");
+    let pull_request = wire::start_from::At::PullRequest(12);
+    assert_eq!(task.start_from.as_ref().unwrap().at, Some(pull_request));
+    assert_eq!(task.sandbox_id.len(), 16);
+    assert!(!asked.folder.is_empty() && asked.new_worktree.is_none() && !asked.top_level);
+    assert_eq!(
+        asked.settings().permission.as_deref(),
+        Some("bypassPermissions")
+    );
+    assert_eq!(started["name"], "scout");
+    assert_eq!(started["branch"], "scout");
+    assert_eq!(
+        *mcp.spawns.lock().unwrap(),
+        [Spawn::Requested, Spawn::Created { incarnation: 1 }]
+    );
+
+    mcp.ok(
+        "start_agent",
+        json!({ "agent": "claude", "task": "Try it.", "workspace": "new_sandbox" }),
+    )
+    .await;
+    let calls = fleet.calls();
+    assert!(
+        matches!(calls.last(), Some(Call::Task(task))
+            if task.agent.as_ref().unwrap().top_level && task.start_from.is_none()),
+        "one of the person's own, from the default branch: {calls:?}"
+    );
+    assert_eq!(mcp.spawns.lock().unwrap().len(), 2, "nobody waits for it");
+
+    let refused = mcp
+        .refused(
+            "start_subagent",
+            json!({ "agent": "claude", "task": "x", "workspace": "new_sandbox", "host": "Mars" }),
+        )
+        .await;
+    assert!(
+        refused.contains("Mars is no connected provider"),
+        "{refused}"
+    );
 }
 
 /// An agent of the person's own is asked of the daemon directly: the agent

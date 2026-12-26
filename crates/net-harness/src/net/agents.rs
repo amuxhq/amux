@@ -510,7 +510,14 @@ impl Net {
         providers::choose(&self.choices(), id, provider, decl.kind, &script)?;
         let asked = self.agent_dir(parent)?;
         let launching = self.launching(&host, Some((decl.kind, &script, provider)))?;
-        let spawned = agent_dir::agent_sock::spawn(&asked, host.host_id.as_bytes(), &request).await;
+        let spawned = agent_dir::agent_sock::spawn(
+            &asked,
+            wire::SpawnAsk {
+                of: Some(wire::spawn_ask::Of::Request(request)),
+                host_id: host.host_id.as_bytes().to_vec(),
+            },
+        )
+        .await;
         self.launched(&host, launching);
         let agent = match spawned {
             Ok(agent_dir::agent_sock::Spawned::Created(response)) => {

@@ -284,6 +284,13 @@ impl Sandboxed {
             self.rouse(runtime).await;
         }
         self.set_controllers(runtime, &config).await?;
+        // Its own device tells a sandbox nothing, and the agent here writes to
+        // it by its name.
+        if let Some(starter) = config.starter.as_ref().and_then(work::listed)
+            && let Some(edge) = runtime.edge()
+        {
+            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(starter))).await?;
+        }
         let (root, given) = (self.root.clone(), config.clone());
         blocking(move || {
             sign_ins::apply(&places(&root), &given.values)?;
@@ -558,6 +565,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     };
     config.work = held.work.clone();
     config.repository = held.repository.clone();
+    config.starter = held.starter.clone();
     config.values = values
         .entries()
         .map(|(name, entry)| shared_value(name.to_owned(), entry.clone()))

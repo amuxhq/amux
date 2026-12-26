@@ -7,6 +7,7 @@ import "amux/v1/agent_service.proto";
 import "amux/v1/chat.proto";
 import "amux/v1/records.proto";
 import "amux/v1/dump.proto";
+import "amux/v1/sandbox_service.proto";
 import "amux/v1/session.proto";
 import "amux/v1/usage.proto";
 
@@ -330,8 +331,12 @@ message AgentAsk {
 }
 
 message SpawnAsk {
-  CreateAgentRequest request = 1;
-  // The host the spawn is made on, by id; empty, the agent's own host.
+  oneof of {
+    CreateAgentRequest request = 1;
+    // In a sandbox of its own, which the agent's own host starts.
+    StartTaskRequest task = 3;
+  }
+  // The host a `request` is made on, by id; empty, the agent's own host.
   bytes host_id = 2;
 }
 

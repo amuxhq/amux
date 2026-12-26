@@ -5,6 +5,8 @@ mod support;
 
 mod harness;
 mod spec_acp;
+#[cfg(unix)]
+mod spec_agents_sandboxes;
 mod spec_analytics;
 mod spec_carried;
 mod spec_edge;

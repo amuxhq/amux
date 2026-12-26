@@ -9,27 +9,28 @@ use std::path::PathBuf;
 
 use daemon_core::payload::ClientRequest;
 use link_layer::identity::DeviceIdentity;
-use link_layer::trust::Role;
+use link_layer::trust::{Role, Starter};
 use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
-    ErrorCode, SandboxConfig, SandboxRepository, SharedChat, SharedDevice, SharedRepository,
-    SharedSandbox, StartTaskRequest,
+    ErrorCode, SandboxConfig, SandboxRepository, SandboxStarter, SharedChat, SharedDevice,
+    SharedRepository, SharedSandbox, StartTaskRequest,
 };
 
+use super::by_agent::none_connected;
 use super::chat::row_of;
 use crate::api::Caller;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{REPOSITORY, repository};
+use crate::shared::sandboxes::{REPOSITORY, repository, sandboxes};
 use crate::{HostId, pairing};
 
 /// The folder, in the profile's, of what sandboxes started here are still to
 /// be handed.
 const TASKS: &str = "sandbox-tasks";
 
-fn invalid(said: impl Into<String>) -> wire::Error {
+pub(super) fn invalid(said: impl Into<String>) -> wire::Error {
     wire_error(ErrorCode::InvalidArgument, said)
 }
 
@@ -38,19 +39,39 @@ impl ProfileRuntime {
         &self,
         caller: &Caller,
         asked: StartTaskRequest,
-    ) -> Result<(), wire::Error> {
+    ) -> Result<Option<wire::Agent>, wire::Error> {
         let id = HostId::from_slice(&asked.sandbox_id)
             .map_err(|_| invalid("the sandbox's id is not sixteen bytes"))?;
         if self.sandboxed().is_some() {
             return Err(wire_error(
                 ErrorCode::PermissionDenied,
-                "a sandbox does not start others",
+                "you are in a sandbox, and a sandbox starts no others: start it here, with \
+                 workspace here or new_worktree",
             ));
         }
-        if self.shared_sandbox(id).is_some() || self.is_deleted(id) {
+        let listed = |sandbox: &SharedSandbox| row_of(id, sandbox, wire::Phase::Starting);
+        if let Some(sandbox) = self.shared_sandbox(id) {
             // Asked twice, and answered the same.
-            return Ok(());
+            return Ok(listed(&sandbox));
         }
+        if self.is_deleted(id) {
+            return Ok(None);
+        }
+        // Kept here and nowhere else: a sandbox could claim any agent as the
+        // one it was started for.
+        let starter = match caller {
+            Caller::Agent { agent, .. } if agent.host == self.host() => Some(*agent),
+            _ => None,
+        };
+        let (asked, _one) = match starter {
+            Some(starter) => {
+                let asked = self.settled(asked).await?;
+                let one = self.sandboxes.one_at_a_time.lock().await;
+                self.make_room(starter.agent, false).await?;
+                (asked, Some(one))
+            }
+            None => (asked, None),
+        };
         let mut agent = asked.agent.ok_or_else(|| invalid("a task has an agent"))?;
         let agent_id = uuid::Uuid::from_slice(&agent.agent_id)
             .map_err(|_| invalid("the agent's id is not sixteen bytes"))?;
@@ -60,6 +81,9 @@ impl ProfileRuntime {
             daemon_core::names::assign_name(u128::from_be_bytes(*agent_id.as_bytes()), &|_| false)
         });
         crate::runtime::name_refusal(&name).map_err(|error| error.to_wire())?;
+        if starter.is_some() {
+            self.is_free(&name).await?;
+        }
         agent.name = Some(name.clone());
         let failed = |error: &dyn std::fmt::Display| {
             wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
@@ -77,8 +101,18 @@ impl ProfileRuntime {
             created_at_ms: self.clock_now(),
             filing: wire::Filing::Open as i32,
         };
+        let by = starter.map(|starter| wire::AgentRef {
+            host_id: starter.host.as_bytes().to_vec(),
+            agent_id: starter.agent.as_bytes().to_vec(),
+        });
+        let (parent, started_by) = match agent.top_level {
+            true => (None, by),
+            false => (by, None),
+        };
         let sandbox = SharedSandbox {
-            chat: Some(chat.clone()),
+            chat: Some(chat),
+            parent,
+            started_by,
             repository: asked.repository.clone(),
             provider_id: provider_id.clone(),
             start_from: asked.start_from.clone(),
@@ -94,6 +128,10 @@ impl ProfileRuntime {
         });
         let task = SandboxConfig {
             identity,
+            starter: starter.map(|starter| SandboxStarter {
+                host_id: starter.host.as_bytes().to_vec(),
+                agent: caller.stated(),
+            }),
             work: Some(Work::Task(agent.clone())),
             repository,
             ..SandboxConfig::default()
@@ -117,44 +155,84 @@ impl ProfileRuntime {
             pubkey,
             ..SharedDevice::default()
         };
-        // Kept here and nowhere else: a sandbox could claim any agent as the
-        // one it was started for.
-        let started_for = match caller {
-            Caller::Agent { agent, .. } if agent.host == self.host() => {
-                Some(*agent.agent.as_bytes())
-            }
-            _ => None,
-        };
+        let started_for = starter.map(|starter| Starter::new(starter.host, starter.agent));
         edge.assign(id, device, Role::Sandbox { started_for })
             .await
             .map_err(|error| failed(&error))?;
-        let chat = row_of(id, chat, wire::Phase::Starting);
-        pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
+        let chat = listed(&sandbox).map(|chat| wire::Agent {
+            // The run of the agent that waits for it.
+            parent_incarnation: match &sandbox.parent {
+                Some(_) => caller.incarnation().unwrap_or_default(),
+                None => 0,
+            },
+            ..chat
+        });
+        if let Some(chat) = chat.clone() {
+            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
+        }
         self.remember_provider(&sandbox.repository, provider_id)?;
         // Last: once it is in the list, it is looked after.
-        self.keep_sandbox(id, &sandbox)
+        self.keep_sandbox(id, &sandbox)?;
+        Ok(chat.map(|mut chat| {
+            chat.status.get_or_insert_default().settings = agent.settings;
+            chat
+        }))
+    }
+
+    /// Refuses an agent a name another in some sandbox has. Each is a host of
+    /// its own, and those on one provider go by one name, so nothing else
+    /// would tell the two apart.
+    async fn is_free(&self, name: &str) -> Result<(), wire::Error> {
+        let named = name.to_owned();
+        let rows = self.read_store(move |store| {
+            let mut rows = store.agents().unwrap_or_default();
+            rows.retain(|row| row.name == named && row.native.is_none());
+            rows
+        });
+        let rows = rows.await.unwrap_or_default();
+        let in_sandbox = |row: &store::AgentRow| {
+            HostId::from_slice(&row.agent.host).is_ok_and(|host| self.sandboxes.get(host).is_some())
+        };
+        match rows.iter().any(in_sandbox) {
+            true => Err(crate::runtime::RegistryError::NameTaken(name.to_owned()).to_wire()),
+            false => Ok(()),
+        }
     }
 
     /// The account a task runs on: the one named, else the one the
-    /// repository's last ran on, else the only one there is.
+    /// repository's last ran on, else the one last used at all, else the only
+    /// one there is.
     fn provider_for(&self, named: Vec<u8>, address: &str) -> Result<Vec<u8>, wire::Error> {
-        let (known, last) = self.shared().read(|list| {
+        let (known, last, newest) = self.shared().read(|list| {
             let known: Vec<Vec<u8>> = connected(list)
                 .map(|(id, _)| id.as_bytes().to_vec())
                 .collect();
-            (known, repository(list, address))
+            let started = |sandbox: &SharedSandbox| {
+                let chat = sandbox.chat.as_ref();
+                chat.map(|chat| chat.created_at_ms)
+            };
+            let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
+            (known, repository(list, address), newest)
         });
-        let last = last.map(|repository| repository.provider_id);
         let named = Some(named).filter(|named| !named.is_empty());
-        named
-            .or(last)
-            .filter(|id| known.contains(id))
+        let last = last.map(|repository| repository.provider_id);
+        let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
+        let usual = named.or(last).filter(|id| known.contains(id));
+        usual
+            .or(newest.filter(|id| known.contains(id)))
             .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
-            .ok_or_else(|| {
-                wire_error(
-                    ErrorCode::FailedPrecondition,
-                    "say which connected provider the sandbox is to run on",
-                )
+            .ok_or_else(|| match known.is_empty() {
+                true => none_connected(),
+                false => {
+                    let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
+                    wire_error(
+                        ErrorCode::FailedPrecondition,
+                        format!(
+                            "say which provider the sandbox is to run on: {}",
+                            names.join(" or ")
+                        ),
+                    )
+                }
             })
     }
 

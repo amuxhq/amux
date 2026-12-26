@@ -43,10 +43,12 @@ use uuid::Uuid;
 use wire::agent_service_client::AgentServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::inventory_service_client::InventoryServiceClient;
+use wire::sandbox_service_client::SandboxServiceClient;
 use wire::{
     Agent, AgentRef, Attachment, CreateAgentRequest, ExitCause, Filing, HostEntry, Lifecycle,
     PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest, SendMessageRequest,
-    SetFilingRequest, SubscribeInventoryRequest, attachment, inventory_event,
+    SetFilingRequest, SpawnAsk, StartTaskRequest, SubscribeInventoryRequest, attachment,
+    inventory_event, spawn_ask,
 };
 
 use crate::dir;
@@ -157,7 +159,8 @@ start is refused if its model or host does not offer yours: pick a model that ta
 a narrower one), else the widest of its own that does no more than yours. It is never wider \
 than yours; while you plan, yours is the one you go back to. It starts working, never planning. \
 workspace new_worktree starts it in a new git worktree, on a branch named after it made from what \
-its folder has checked out, or from the branch or pull_request you name. fork starts it from a \
+its folder has checked out, or from the branch or pull_request you name; new_sandbox on a machine \
+of its own, with a clone and any permission. fork starts it from a \
 copy of your conversation so far, with task as its next message: only for the same provider \
 as yours, on this host. When it finishes, its last message arrives as a new message in the \
 main conversation of the amux agent these tools belong to (a provider subagent of yours that \
@@ -430,8 +433,13 @@ impl Server {
         let me = agents.iter().find(|agent| agent.agent_id == self.me);
         let here = me.map(|agent| agent.host_id.clone());
         let mut rows = Vec::new();
-        let devices = hosts.iter().filter(|host| host.trusted().is_some());
-        for host in devices.filter(|host| !host.is_sandbox()) {
+        // Nothing is started on a sandbox by its name, nor by an agent in one
+        // on the devices that control it.
+        let devices = hosts.iter().filter(|host| {
+            host.trusted()
+                .is_some_and(|trusted| !trusted.sandbox && !trusted.controls)
+        });
+        for host in devices {
             let presence = match host.reach() {
                 Some(wire::trusted::Reach::Here(_) | wire::trusted::Reach::Online(_)) => "online",
                 Some(wire::trusted::Reach::Away(_)) => "away",
@@ -537,9 +545,9 @@ impl Server {
     /// child's host.
     async fn spawn(&self, arguments: &Value) -> Answer {
         let fork = flag(arguments, "fork")?;
-        let (host, request) = self.create_of(arguments).await?;
-        let request = CreateAgentRequest { fork, ..request };
-        let made = match agent_sock::spawn(&self.dir, &host, &request).await {
+        let mut start = self.start_of(arguments).await?;
+        start.agent().fork = fork;
+        let made = match agent_sock::spawn(&self.dir, start.clone().ask()).await {
             Ok(made) => made,
             Err(agent_sock::AskError::NotListening(_)) => return Err(NOT_TAKING_SPAWNS.into()),
             Err(agent_sock::AskError::Lost(error)) => {
@@ -548,7 +556,7 @@ impl Server {
                 )));
             }
         };
-        let mut answer = made_words(made, &request)?;
+        let mut answer = made_words(made, &start)?;
         if fork {
             answer["forked"] = json!(true);
         }
@@ -559,30 +567,30 @@ impl Server {
     /// An agent of the person's own is nobody's child, so the agent process
     /// has nothing to wait for and the create goes straight to its host.
     async fn start(&self, arguments: &Value) -> Answer {
-        let (host, request) = self.create_of(arguments).await?;
-        let request = CreateAgentRequest {
-            top_level: true,
-            ..request
-        };
-        let (made, _) = create(&self.dir, &host, request.clone()).await;
-        Ok(made_words(made, &request)?.to_string())
+        let mut start = self.start_of(arguments).await?;
+        start.agent().top_level = true;
+        let ask = start.clone().ask();
+        let of = ask.of.expect("a start asks for something");
+        let (made, _) = create(&self.dir, &ask.host_id, of).await;
+        Ok(made_words(made, &start)?.to_string())
     }
 
-    /// The host a start's arguments name, by id (none for this agent's own),
-    /// and the create they ask of it. The caller is not in it: the host
-    /// knows this agent from the call, as it knows a message's sender, and
-    /// holds the permission to this agent's own. What is checked here is only
-    /// what can be said better here.
-    async fn create_of(&self, arguments: &Value) -> Result<(Vec<u8>, CreateAgentRequest), Refusal> {
+    /// What a start's arguments ask for, and of which host. The caller is not
+    /// in it: the host knows this agent from the call, as it knows a
+    /// message's sender, and holds the permission to this agent's own. What
+    /// is checked here is only what can be said better here.
+    async fn start_of(&self, arguments: &Value) -> Result<Start, Refusal> {
         let provider = required(arguments, "agent")?;
         let model = optional(arguments, "model");
         let effort = optional(arguments, "effort");
         agent_named(&provider)?;
         let prompt = required(arguments, "task")?;
         let name = optional(arguments, "name");
+        let place = place(arguments)?;
+        let in_sandbox = matches!(place, Place::Sandbox(_));
         // A name is never an address: the daemon resolves it against this
         // host and the hosts it trusts, and the create goes to the id.
-        let host = match optional(arguments, "host") {
+        let host = match optional(arguments, "host").filter(|_| !in_sandbox) {
             Some(name) => Some(self.resolve_host(&name).await?),
             None => None,
         };
@@ -591,7 +599,6 @@ impl Server {
         // as this agent's host states it on the call. Left out, the host
         // gives it the same as this agent's.
         let permission = optional(arguments, "permission");
-        let new_worktree = new_worktree(arguments)?;
         let folder = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
@@ -620,11 +627,24 @@ impl Server {
                 prompt: Some(prompt),
                 ..Default::default()
             }),
-            new_worktree,
             ..CreateAgentRequest::default()
         };
-        let host = host.map_or_else(Vec::new, |host| host.as_bytes().to_vec());
-        Ok((host, request))
+        Ok(match place {
+            Place::Sandbox(start_from) => Start::InSandbox(Box::new(StartTaskRequest {
+                sandbox_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
+                start_from,
+                agent: Some(request),
+                provider_name: optional(arguments, "host").unwrap_or_default(),
+                ..StartTaskRequest::default()
+            })),
+            Place::Folder(new_worktree) => Start::On {
+                host: host.map_or_else(Vec::new, |host| host.as_bytes().to_vec()),
+                request: Box::new(CreateAgentRequest {
+                    new_worktree,
+                    ..request
+                }),
+            },
+        })
     }
 
     /// A real stop, as a person's close: the child ends now, filed away as
@@ -795,8 +815,48 @@ impl Server {
     }
 }
 
-/// What a start answers of the agent `request` made, or why there is none.
-fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refusal> {
+/// What a start asks for: an agent in a folder on a host, or one with a
+/// sandbox of its own, which this agent's host sees to.
+#[derive(Clone)]
+enum Start {
+    On {
+        /// None for this agent's own.
+        host: Vec<u8>,
+        request: Box<CreateAgentRequest>,
+    },
+    InSandbox(Box<StartTaskRequest>),
+}
+
+impl Start {
+    fn agent(&mut self) -> &mut CreateAgentRequest {
+        match self {
+            Self::On { request, .. } => request,
+            Self::InSandbox(task) => task.agent.get_or_insert_default(),
+        }
+    }
+
+    fn ask(self) -> SpawnAsk {
+        let (host_id, of) = match self {
+            Self::On { host, request } => (host, spawn_ask::Of::Request(*request)),
+            Self::InSandbox(task) => (Vec::new(), spawn_ask::Of::Task(*task)),
+        };
+        SpawnAsk {
+            of: Some(of),
+            host_id,
+        }
+    }
+
+    /// Whether the agent has a branch of its own, named after it.
+    fn branches(&self) -> bool {
+        match self {
+            Self::On { request, .. } => request.new_worktree.is_some(),
+            Self::InSandbox(_) => true,
+        }
+    }
+}
+
+/// What a start answers of the agent `start` made, or why there is none.
+fn made_words(made: Spawned, start: &Start) -> Result<Value, Refusal> {
     let agent = match made {
         Spawned::Created(response) => response.agent.ok_or(NO_AGENT)?,
         Spawned::Refused(why) => return Err(Refusal(why)),
@@ -812,7 +872,7 @@ fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refu
     settings_into(&mut answer, agent.settings());
     // A new workspace's branch is named after the agent, as its host made
     // it.
-    if request.new_worktree.is_some() {
+    if start.branches() {
         answer["branch"] = json!(agent.name);
     }
     Ok(answer)
@@ -949,17 +1009,13 @@ fn status(arguments: &Value) -> Answer {
 
 /// Makes an agent: the child the tool server asked its agent process for, or
 /// the agent with no parent it makes itself. The create is addressed to the
-/// host the ask names by id (this one when it names none) on the socket of the agent in `dir`, under the
-/// rule of any call that acts. The daemon passes a create for another host
+/// host the ask names by id (this one when it names none, and for one in a
+/// sandbox) on the socket of the agent in `dir`, under the rule of any call that acts. The daemon passes a create for another host
 /// on to it, so the answer comes from the child's own host, which knows
 /// the caller, this agent, from the call. The answer is the tool server's, in
 /// the words the model reads; beside it, what the agent's core is to hear of
 /// a child.
-pub(crate) async fn create(
-    dir: &Path,
-    host_id: &[u8],
-    request: CreateAgentRequest,
-) -> (Spawned, Spawn) {
+pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Spawned, Spawn) {
     let to = if host_id.is_empty() {
         To::Here
     } else {
@@ -969,8 +1025,18 @@ pub(crate) async fn create(
         }
     };
     let made = once(dir, to, "the new agent".to_owned(), |mut stubs| {
-        let request = request.clone();
-        async move { stubs.agents.create_agent(request).await }
+        let of = of.clone();
+        async move {
+            match of {
+                spawn_ask::Of::Request(request) => stubs.agents.create_agent(request).await,
+                spawn_ask::Of::Task(task) => {
+                    let started = stubs.sandboxes.start_task(task).await?;
+                    Ok(started.map(|started| wire::CreateAgentResponse {
+                        agent: started.agent,
+                    }))
+                }
+            }
+        }
     })
     .await;
     match made {
@@ -1021,6 +1087,7 @@ struct Stubs {
     inventory: InventoryServiceClient<Channel>,
     agents: AgentServiceClient<Channel>,
     hosts: HostServiceClient<Channel>,
+    sandboxes: SandboxServiceClient<Channel>,
 }
 
 /// Runs a call that acts (a send, spawn or stop) at most once. Only
@@ -1057,7 +1124,8 @@ where
                 let stubs = Stubs {
                     inventory: wire::inventory_service_client(channel.clone()),
                     agents: wire::agent_service_client(channel.clone()),
-                    hosts: wire::host_service_client(channel),
+                    hosts: wire::host_service_client(channel.clone()),
+                    sandboxes: wire::sandbox_service_client(channel),
                 };
                 match call(stubs).await {
                     Ok(response) => return Ok(response.into_inner()),
@@ -1287,9 +1355,16 @@ fn flag(arguments: &Value, name: &str) -> Result<bool, Refusal> {
     }
 }
 
-/// The worktree a start asks for, and where its branch starts; none for one
-/// that works in its folder itself.
-fn new_worktree(arguments: &Value) -> Result<Option<wire::NewWorktree>, Refusal> {
+/// Where a start has its agent work.
+enum Place {
+    /// In the folder it names, or in a worktree made from that.
+    Folder(Option<wire::NewWorktree>),
+    /// In a sandbox of its own, with a clone that starts from this; none for
+    /// the default branch.
+    Sandbox(Option<wire::StartFrom>),
+}
+
+fn place(arguments: &Value) -> Result<Place, Refusal> {
     use wire::start_from::At;
     let branch = optional(arguments, "branch").map(At::Branch);
     let pull_request = match &arguments["pull_request"] {
@@ -1304,23 +1379,20 @@ fn new_worktree(arguments: &Value) -> Result<Option<wire::NewWorktree>, Refusal>
     };
     if branch.is_some() && pull_request.is_some() {
         return Err(Refusal(
-            "a worktree starts from a branch or a pull request, not both".to_owned(),
+            "its work starts from a branch or a pull request, not both".to_owned(),
         ));
     }
     let at = branch.or(pull_request);
+    let from = at.map(|at| wire::StartFrom { at: Some(at) });
     match optional(arguments, "workspace").as_deref() {
-        None | Some("here") if at.is_some() => Err(Refusal(
-            "branch and pull_request say where a new worktree starts: name them with \
-             workspace new_worktree"
+        None | Some("here") if from.is_some() => Err(Refusal(
+            "branch and pull_request say where new work starts: name them with workspace \
+             new_worktree or new_sandbox"
                 .to_owned(),
         )),
-        None | Some("here") => Ok(None),
-        Some("new_worktree") => Ok(Some(wire::NewWorktree {
-            start_from: at.map(|at| wire::StartFrom { at: Some(at) }),
-        })),
-        Some("new_sandbox") => Err(Refusal(
-            "starting an agent in a new sandbox is not available yet".to_owned(),
-        )),
+        None | Some("here") => Ok(Place::Folder(None)),
+        Some("new_worktree") => Ok(Place::Folder(Some(wire::NewWorktree { start_from: from }))),
+        Some("new_sandbox") => Ok(Place::Sandbox(from)),
         Some(_) => Err(Refusal(
             "workspace is here, new_worktree or new_sandbox".to_owned(),
         )),
@@ -1396,14 +1468,14 @@ fn definitions() -> Value {
         "agent": { "type": "string", "description": "The agent to start: claude, codex, or the id of another agent the host offers (list_hosts lists them)." },
         "task": { "type": "string", "description": "What it is to do: its first message." },
         "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": wire::AGENT_NAME_MOST, "description": "Lowercase letters, digits and hyphens; one is chosen when omitted." },
-        "host": { "type": "string", "description": "A trusted host's name; this host when omitted." },
+        "host": { "type": "string", "description": "A trusted host's name; this host when omitted. With new_sandbox: the sandbox provider to use, such as E2B, when the person has several." },
         "cwd": { "type": "string", "description": "A path on the host it runs on; required when that is another host." },
         "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
         "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
-        "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
-        "workspace": { "type": "string", "enum": ["here", "new_worktree", "new_sandbox"], "description": "Where it works: in cwd itself (here, when omitted), in a new git worktree of cwd's repository on a branch named after it, or in a new sandbox, which is not available yet." },
-        "branch": { "type": "string", "description": "With new_worktree: the branch its own starts from. What cwd has checked out when omitted." },
-        "pull_request": { "type": "integer", "minimum": 1, "description": "With new_worktree: the number of the pull request its branch starts from, instead of a branch." },
+        "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours. In a new sandbox it may be any the agent offers, and one that works unattended when omitted." },
+        "workspace": { "type": "string", "enum": ["here", "new_worktree", "new_sandbox"], "description": "Where it works: in cwd itself (here, when omitted), in a new git worktree of cwd's repository on a branch named after it, or in a new sandbox: a separate Linux machine with its own clone of cwd's repository, on a branch named after it, where it can run anything without touching this host. It has only what is pushed, none of your local commits or changes, so have it push its work or put it in its report. At most five are awake at a time for you and your subagents." },
+        "branch": { "type": "string", "description": "With new_worktree or new_sandbox: the branch its own starts from. When omitted, a worktree starts from what cwd has checked out, and a sandbox from the repository's default branch. For a sandbox it must be pushed." },
+        "pull_request": { "type": "integer", "minimum": 1, "description": "With new_worktree or new_sandbox: the number of the pull request its branch starts from, instead of a branch." },
     });
     let mut child = start.clone();
     child["task"]["description"] =

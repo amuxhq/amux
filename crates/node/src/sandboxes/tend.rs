@@ -102,6 +102,11 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         });
         if moved {
             unit.moved.send_replace(());
+            let stands = unit.standing.borrow().clone();
+            if !is_deleted && (stands.hopeless() || stands.never_answered()) {
+                let telling = super::family::will_not_report(runtime.clone(), unit.id, stands);
+                tokio::spawn(telling);
+            }
         }
         let clock = me.clock().clone();
         match (next, account) {

@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use agent_core::Spawn;
 use agent_dir::agent_sock::{self, Spawned};
 use tokio::sync::{mpsc, oneshot};
-use wire::{AgentAnswer, AgentRefused, CreateAgentRequest, agent_answer, agent_ask};
+use wire::{AgentAnswer, AgentRefused, agent_answer, agent_ask, spawn_ask};
 
 use crate::local_socket::{LocalListener, LocalStream};
 use crate::tools;
@@ -62,7 +62,7 @@ async fn carry(mut stream: LocalStream, dir: PathBuf, heard: mpsc::UnboundedSend
     };
     let answer: AgentAnswer = match ask.of {
         Some(agent_ask::Of::Spawn(asked)) => {
-            let Some(request) = asked.request else {
+            let Some(of) = asked.of else {
                 let answer = AgentAnswer {
                     of: Some(agent_answer::Of::Refused(AgentRefused {
                         message: "a spawn ask must carry a create request".to_owned(),
@@ -71,7 +71,7 @@ async fn carry(mut stream: LocalStream, dir: PathBuf, heard: mpsc::UnboundedSend
                 let _ = agent_sock::write_answer(&mut stream, &answer).await;
                 return;
             };
-            match spawn(&dir, &heard, &asked.host_id, request).await {
+            match spawn(&dir, &heard, &asked.host_id, of).await {
                 Some(spawned) => spawned.into(),
                 None => return,
             }
@@ -91,13 +91,16 @@ async fn spawn(
     dir: &std::path::Path,
     heard: &mpsc::UnboundedSender<Heard>,
     host_id: &[u8],
-    request: CreateAgentRequest,
+    of: spawn_ask::Of,
 ) -> Option<Spawned> {
-    let child = request.agent_id.clone();
+    let child = match &of {
+        spawn_ask::Of::Request(request) => request.agent_id.clone(),
+        spawn_ask::Of::Task(task) => task.agent.clone().unwrap_or_default().agent_id,
+    };
     if !tell(heard, &child, Spawn::Requested).await {
         return None;
     }
-    let (answer, outcome) = tools::create(dir, host_id, request).await;
+    let (answer, outcome) = tools::create(dir, host_id, of).await;
     tell(heard, &child, outcome).await;
     Some(answer)
 }

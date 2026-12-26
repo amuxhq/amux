@@ -26,6 +26,12 @@ pub struct Traits {
     pub stopping: Duration,
     /// How long a sleeping machine's memory is kept. None: always.
     pub memory: Option<Duration>,
+    /// How long a machine takes to come up on its disk alone. Until then it
+    /// is a stock machine, with nothing of its person's on it.
+    pub starting: Duration,
+    /// Whether that one runs what it is given, as one reached around the
+    /// provider's own way to run things does.
+    pub runs_early: bool,
     /// How many may be awake at once.
     pub most_awake: usize,
 }
@@ -98,6 +104,14 @@ pub enum Effect {
         id: MachineRef,
         boot: u32,
     },
+    /// Its disk is put aside, and a stock machine stands in its place.
+    Stock {
+        id: MachineRef,
+    },
+    /// Its own disk is back.
+    Restore {
+        id: MachineRef,
+    },
     Erase {
         id: MachineRef,
     },
@@ -165,6 +179,8 @@ struct Held {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
+    /// Until then, a stock machine.
+    Starting(Duration),
     Running,
     /// Until then.
     Stopping(Duration),
@@ -277,7 +293,7 @@ impl Rules {
     /// When something next happens by itself.
     pub fn next(&self) -> Option<Duration> {
         let machines = self.machines.values().filter_map(|held| match held.state {
-            State::Stopping(until) => Some(until),
+            State::Stopping(until) | State::Starting(until) => Some(until),
             State::Running => held.deadline,
             State::Asleep(_) => None,
         });
@@ -287,9 +303,9 @@ impl Rules {
     /// What has happened by itself by `now`, in the order it did.
     pub fn pass(&mut self, now: Duration) -> Vec<Effect> {
         let mut effects = Vec::new();
-        // A machine stops at most twice over in one go, and a late call is
-        // made once.
-        let most = 2 * self.machines.len() + 3 * self.late.len() + 1;
+        // A machine starts and stops at most twice over in one go, and a
+        // late call is made once.
+        let most = 3 * self.machines.len() + 4 * self.late.len() + 1;
         let mut passed = 0;
         while let Some(at) = self.next().filter(|at| *at <= now) {
             passed += 1;
@@ -301,6 +317,10 @@ impl Rules {
             }
             for (id, held) in &mut self.machines {
                 match held.state {
+                    State::Starting(until) if until == at => {
+                        held.state = State::Running;
+                        effects.push(Effect::Restore { id: id.clone() });
+                    }
                     State::Stopping(until) if until == at => {
                         held.state = State::Asleep(at);
                         effects.push(Effect::Freeze { id: id.clone() });
@@ -318,6 +338,7 @@ impl Rules {
 
     fn machine(&self, id: &MachineRef, held: &Held) -> Machine {
         let (power, said) = match held.state {
+            State::Starting(_) => (Power::Starting, "provisioning"),
             State::Running => (Power::Running, "running"),
             State::Stopping(_) => (Power::Stopping, "archiving"),
             State::Asleep(_) => (Power::Asleep, "archived"),
@@ -416,7 +437,7 @@ impl Rules {
                 let memory = self.traits.memory;
                 let held = self.machines.get_mut(id).ok_or(ProviderError::Gone)?;
                 match state {
-                    State::Running => return Ok(Answer::Done),
+                    State::Running | State::Starting(_) => return Ok(Answer::Done),
                     // Called off before anything stopped.
                     State::Stopping(_) => {}
                     State::Asleep(since) if memory.is_none_or(|kept| now - since <= kept) => {
@@ -429,6 +450,12 @@ impl Rules {
                             id: id.clone(),
                             boot: held.boot,
                         });
+                        if !self.traits.starting.is_zero() {
+                            effects.push(Effect::Stock { id: id.clone() });
+                            held.state = State::Starting(now + self.traits.starting);
+                            held.deadline = deadline;
+                            return Ok(Answer::Done);
+                        }
                     }
                 }
                 held.state = State::Running;
@@ -438,8 +465,15 @@ impl Rules {
             Call::Stop { id } => {
                 let stopping = self.traits.stopping;
                 let held = self.machines.get_mut(id).ok_or(ProviderError::Gone)?;
-                if held.state == State::Running {
-                    held.state = State::Stopping(now + stopping);
+                match held.state {
+                    State::Running => held.state = State::Stopping(now + stopping),
+                    State::Starting(_) => {
+                        return Err(ProviderError::Busy {
+                            retry_after: None,
+                            said: "it is starting".into(),
+                        });
+                    }
+                    State::Stopping(_) | State::Asleep(_) => {}
                 }
                 Ok(Answer::Done)
             }
@@ -454,10 +488,13 @@ impl Rules {
             }
             Call::Run { id } => match self.machines.get(id).ok_or(ProviderError::Gone)?.state {
                 State::Running => Ok(Answer::Done),
-                State::Stopping(_) | State::Asleep(_) => Err(ProviderError::Busy {
-                    retry_after: None,
-                    said: "it is not running".into(),
-                }),
+                State::Starting(_) if self.traits.runs_early => Ok(Answer::Done),
+                State::Starting(_) | State::Stopping(_) | State::Asleep(_) => {
+                    Err(ProviderError::Busy {
+                        retry_after: None,
+                        said: "it is not running".into(),
+                    })
+                }
             },
             Call::SaveCopy { id, name } => {
                 if !self.machines.contains_key(id) {
@@ -564,7 +601,15 @@ mod tests {
         rules.ask(S * 200, &stop).0.unwrap();
         let later = S * 200 + stopping + rules.traits.memory.unwrap() + S;
         let (_, effects) = rules.ask(later, &start);
-        assert_eq!(effects.last(), Some(&Effect::Boot { id, boot: 2 }));
+        let boot = Effect::Boot {
+            id: id.clone(),
+            boot: 2,
+        };
+        let kill = Effect::Kill { id: id.clone() };
+        let stock = Effect::Stock { id: id.clone() };
+        assert_eq!(effects[1..], [kill, boot, stock]);
+        let back = later + rules.traits.starting;
+        assert_eq!(rules.pass(back), [Effect::Restore { id }]);
     }
 
     #[test]

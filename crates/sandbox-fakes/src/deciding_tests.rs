@@ -19,6 +19,8 @@ struct World {
     links_at: Option<Ms>,
     mute: bool,
     resting: bool,
+    /// The machine runs without the sandbox's disk, and says so when told.
+    diskless: bool,
     done: Vec<Do>,
 }
 
@@ -31,6 +33,7 @@ impl World {
             links_at: None,
             mute: false,
             resting: false,
+            diskless: false,
             done: Vec::new(),
         }
     }
@@ -105,6 +108,12 @@ impl World {
             }
             Do::Tell { id, .. } => {
                 self.call(Call::Run { id })?;
+                if self.diskless {
+                    return Err(ProviderError::Busy {
+                        retry_after: None,
+                        said: "no disk".into(),
+                    });
+                }
                 self.resting = false;
                 if !self.mute && self.links_at.is_none() {
                     self.links_at = Some(self.now + LINKS_AFTER);
@@ -298,6 +307,35 @@ fn a_machine_that_never_links_is_restarted_once() {
     let stops = world.done.iter().filter(|did| matches!(did, Do::Stop(_)));
     assert_eq!(stops.count(), 1);
     assert_eq!(world.power(), Some(Power::Running));
+}
+
+/// A machine that comes back without its disk is asked again and again, and
+/// only when it stays so is that said. It is not made afresh.
+#[test]
+fn a_machine_without_its_disk_is_waited_for_and_then_told_of() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    world.resting = true;
+    world.call(Call::Stop { id: id.unwrap() }).unwrap();
+    let _ = world.run(&mut device, false, 20 * 60_000, |_| false);
+    world.diskless = true;
+    let mut device = Device::default();
+    let _ = world.run(&mut device, true, 60_000, |_| false);
+    assert_eq!(device.trouble(), None);
+    let _ = world.run(&mut device, true, 3 * 60_000, |_| false);
+    assert!(
+        matches!(device.trouble(), Some(ProviderError::Busy { said, .. }) if said == "no disk")
+    );
+    world.diskless = false;
+    world
+        .run(&mut device, true, 20_000, World::linked)
+        .expect("it is told once its disk is back");
+    assert_eq!(device.trouble(), None);
+    assert_eq!(world.rules.created.len(), 1);
 }
 
 /// Where a machine cannot stop itself, a linked device does it once it

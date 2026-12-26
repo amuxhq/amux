@@ -42,6 +42,10 @@ message SandboxConfig {
   // The sender's clock as it sent this: a machine's own stands still while
   // it sleeps.
   int64 sent_at_ms = 13;
+  // The key the machine answered under before; empty until it has. A disk
+  // without it is not this sandbox's, whatever the provider says, and is
+  // left as it is: a machine may answer before its disk is back.
+  bytes pubkey = 14;
 }
 
 message SandboxRepository {

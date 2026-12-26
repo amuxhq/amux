@@ -200,8 +200,14 @@ impl Shared {
                     self.boots.lock().unwrap().insert(id.clone(), *boot);
                     Ok(())
                 }
+                Effect::Stock { id } => {
+                    let folder = self.folder(id);
+                    std::fs::rename(&folder, self.aside(id)).and_then(|()| self.make(&folder))
+                }
+                Effect::Restore { id } => self.restore(id),
                 Effect::Erase { id } => {
                     self.boots.lock().unwrap().remove(id);
+                    let _ = std::fs::remove_dir_all(self.aside(id));
                     std::fs::remove_dir_all(self.folder(id))
                 }
                 Effect::Copy { id, copy: to } => copy(&self.folder(id), &self.root.join(&to.0)),
@@ -211,6 +217,19 @@ impl Shared {
                 panic!("the pretend provider could not {effect:?}: {error}");
             }
         }
+    }
+
+    /// Where a machine's disk is while a stock machine stands in for it.
+    fn aside(&self, id: &MachineRef) -> PathBuf {
+        self.root.join(format!("aside-{}", id.0))
+    }
+
+    /// What ran on the stock machine is gone with it.
+    fn restore(&self, id: &MachineRef) -> io::Result<()> {
+        let folder = self.folder(id);
+        self.signal(&folder, "KILL");
+        std::fs::remove_dir_all(&folder)?;
+        std::fs::rename(self.aside(id), &folder)
     }
 
     fn make(&self, folder: &Path) -> io::Result<()> {

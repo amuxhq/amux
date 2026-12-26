@@ -42,6 +42,25 @@ const LOOK: Duration = Duration::from_secs(1);
 const STOP_WITHIN: Duration = Duration::from_secs(150);
 const STAY_WITHIN: Duration = Duration::from_secs(60);
 
+/// Whether `root` is on the disk `config` is for. One that ran before has
+/// the key it answered under; without it, setting up here would put an
+/// empty sandbox in the place of one with a chat in it.
+pub fn is_here(root: &Path, config: &SandboxConfig) -> std::io::Result<bool> {
+    let Ok(id) = HostId::from_slice(&config.sandbox_id) else {
+        return Ok(false);
+    };
+    if config.pubkey.is_empty() {
+        return Ok(true);
+    }
+    let dir = crate::profiles::profile_dir(root, id);
+    if !link_layer::identity::device_key_path(&dir).try_exists()? {
+        return Ok(false);
+    }
+    let own = link_layer::identity::load_or_create_device_identity_in(&dir, id)
+        .map_err(std::io::Error::other)?;
+    Ok(own.public_key() == config.pubkey)
+}
+
 /// Makes `root` the sandbox `id`'s, for a daemon about to start there. One
 /// made already is left as it is: its daemon is told what is new.
 pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<()> {

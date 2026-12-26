@@ -8,8 +8,8 @@ use net_harness::{HostDecl, Net, PATIENCE, Topology, until};
 use node::harness::LiveRoute;
 use node::{Edge, HostId, Role};
 use provider_fakes::script::{Script, Step};
-use sandbox_core::device::APPLY;
-use sandbox_core::provider::{From, MachineName, MachineRef, Power};
+use sandbox_core::device::{APPLY, told};
+use sandbox_core::provider::{From, MachineName, MachineRef, Power, ProviderError};
 use sandbox_fakes::folders::Folders;
 use sandbox_providers::SandboxProvider as _;
 use support::*;
@@ -36,19 +36,22 @@ fn device(name: &str) -> HostDecl {
     }
 }
 
-/// boat's ways, hurried: asleep in no time, and with no memory after.
+/// boat's ways, hurried: asleep in no time, with no memory after, and awake
+/// as a stock machine until its disk is back.
 fn forgetful() -> sandbox_fakes::rules::Traits {
     sandbox_fakes::rules::Traits {
         stopping: Duration::from_millis(300),
         memory: Some(Duration::ZERO),
+        starting: Duration::from_secs(3),
+        runs_early: true,
         ..sandbox_fakes::like_boat()
     }
 }
 
-async fn asleep(provider: &Folders) {
-    until("the machine to put itself to sleep", || async {
+async fn until_power(provider: &Folders, wanted: Power) {
+    until(&format!("the machine to be {wanted:?}"), || async {
         match provider.list().await.unwrap().machines.first() {
-            Some(machine) if machine.power == Power::Asleep => Ok(()),
+            Some(machine) if machine.power == wanted => Ok(()),
             other => Err(format!("{other:?}")),
         }
     })
@@ -56,21 +59,17 @@ async fn asleep(provider: &Folders) {
     .unwrap();
 }
 
-/// Tells the machine how it should be, as the device `edge` would.
-async fn tell(provider: &Folders, machine: &MachineRef, config: &wire::SandboxConfig) -> Vec<u8> {
+/// Tells the machine how it should be, as a device would.
+async fn tell(
+    provider: &Folders,
+    machine: &MachineRef,
+    config: &wire::SandboxConfig,
+) -> Result<Vec<u8>, ProviderError> {
     use prost::Message as _;
     let ran = provider
         .run(machine, APPLY, &config.encode_to_vec())
-        .await
-        .unwrap();
-    let said = String::from_utf8_lossy(&ran.stdout).into_owned();
-    let error = String::from_utf8_lossy(&ran.stderr).into_owned();
-    assert_eq!(ran.exit_code, 0, "{said}\n{error}");
-    let hex = said.lines().last().unwrap();
-    (0..hex.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
-        .collect()
+        .await?;
+    told(&ran)
 }
 
 async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::SandboxConfig {
@@ -110,7 +109,8 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
 
 /// A machine whose memory is gone after a sleep wakes as an ordinary
 /// restart: its device keeps the copy it has of the chat, because the
-/// sandbox recorded that it had finished.
+/// sandbox recorded that it had finished. Told while its disk is still on
+/// its way, it does not set itself up over the chat it had.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_stand() {
     let topology = Topology::new().relay(&["ada"]).host_decl(device("desk"));
@@ -118,12 +118,13 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     let provider = net.pretend_provider("desk", forgetful()).unwrap();
     let desk = edge(&net, "desk");
     let (id, agent) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-    let config = config(&net, &desk, id, agent).await;
+    let mut config = config(&net, &desk, id, agent).await;
 
     let name = MachineName::new("abc123", id.as_bytes(), 1);
     let size = provider.facts().default_size;
     let machine = provider.create(&name, &From::Base, size).await.unwrap().id;
-    let pubkey = tell(&provider, &machine, &config).await;
+    let pubkey = tell(&provider, &machine, &config).await.unwrap();
+    config.pubkey = pubkey.clone();
     let sandbox = wire::SharedDevice {
         name: "sandbox".into(),
         pubkey,
@@ -162,10 +163,18 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     };
     let before = generation().await;
     assert!(before.is_some());
-    asleep(&provider).await;
+    until_power(&provider, Power::Asleep).await;
 
     provider.start(&machine, size).await.unwrap();
-    tell(&provider, &machine, &config).await;
+    let stock = provider.folder(&machine).join("root");
+    let refused = tell(&provider, &machine, &config).await;
+    assert!(refused.is_err(), "a machine without its disk was set up");
+    assert!(!stock.exists(), "something was made on it");
+    until_power(&provider, Power::Running).await;
+    assert_eq!(
+        tell(&provider, &machine, &config).await.as_ref(),
+        Ok(&config.pubkey)
+    );
     until("the desk to reach it again", || async {
         match desk.via(id).await {
             LiveRoute::Relay => Ok(()),

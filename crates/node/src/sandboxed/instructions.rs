@@ -31,6 +31,11 @@ pub(super) fn write(home: &Path, config: &SandboxConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// What an agent is told where its repository's setup was given up. The reason
+/// follows.
+pub(crate) const GAVE_UP: &str = "The repository has not been set up here: working out how was \
+                                  given up, for the reason below.";
+
 fn text(config: &SandboxConfig) -> String {
     let mut text = format!(
         "{HEADING}
@@ -44,7 +49,7 @@ afresh when it wakes, with its files as they were and nothing running.
     if config.repository.is_none() || matches!(config.work, Some(Work::SetUpWork(_))) {
         return text;
     }
-    text.push_str(match config.set_up_use() {
+    let used = match config.set_up_use() {
         SetUpUse::Unspecified => {
             "
 The repository was set up by `.agents/setup`, which later sandboxes run again whenever its \
@@ -55,10 +60,8 @@ carry it with `git add --force .agents/setup`: do that when the person wants it 
 "
         }
         SetUpUse::GaveUp => {
-            "
-The repository has not been set up here: working out how was given up, for the reason below. \
-Install what your work needs, and tell the person if something stays impossible.
-"
+            text.push_str(&format!("\n{GAVE_UP}"));
+            " Install what your work needs, and tell the person if something stays impossible.\n"
         }
         SetUpUse::None => {
             "
@@ -66,7 +69,8 @@ The repository has not been set up here, because the person wanted to start at o
 what your work needs.
 "
         }
-    });
+    };
+    text.push_str(used);
     if config.set_up_use() == SetUpUse::GaveUp && !config.set_up_said.is_empty() {
         text.push_str(&format!("\n```\n{}\n```\n", config.set_up_said));
     }

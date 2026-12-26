@@ -44,6 +44,8 @@ mod setup;
 mod sign_in;
 mod work;
 
+pub(crate) use instructions::GAVE_UP;
+
 /// The file, in the installation's root.
 const SANDBOX: &str = "sandbox";
 /// How often it looks at what goes on in it.

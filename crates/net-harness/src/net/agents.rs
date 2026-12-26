@@ -523,6 +523,9 @@ impl Net {
             Ok(agent_dir::agent_sock::Spawned::Created(response)) => {
                 response.agent.expect("a created agent is answered")
             }
+            Ok(agent_dir::agent_sock::Spawned::Started(response)) => {
+                response.agent.expect("a started agent is answered")
+            }
             Ok(agent_dir::agent_sock::Spawned::Refused(why)) => {
                 return Err(NetError::SpawnRefused(why));
             }

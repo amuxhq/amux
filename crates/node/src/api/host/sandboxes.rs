@@ -163,11 +163,10 @@ impl SandboxService for Sandboxes {
         request: Request<StartTaskRequest>,
     ) -> Result<Response<StartTaskResponse>, Status> {
         let caller = Caller::of(&request)?.clone();
-        let agent = upgrade(&self.runtime)?
+        let started = upgrade(&self.runtime)?
             .start_task(&caller, request.into_inner())
-            .await
-            .map_err(status)?;
-        Ok(Response::new(StartTaskResponse { agent }))
+            .await;
+        started.map(Response::new).map_err(status)
     }
 
     async fn want_awake(

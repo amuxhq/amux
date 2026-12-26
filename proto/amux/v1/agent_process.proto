@@ -351,6 +351,8 @@ message AgentAnswer {
     // in the words the model reads. Also the answer to an ask the agent
     // process does not know: one a later build's tool server added.
     AgentRefused refused = 2;
+    // The daemon started the child in a sandbox: its answer, as it gave it.
+    StartTaskResponse started = 3;
   }
 }
 

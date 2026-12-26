@@ -21,6 +21,11 @@ use crate::shared::sign_ins::SIGN_IN;
 /// The longest one call to a provider may take. What it was asked may still
 /// be done after it, which looking again finds.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(150);
+/// How long a machine that runs, by its provider's last answer, has to link
+/// and say how its work ended before it is looked at again. It may have gone
+/// to sleep before it linked, and a provider may say for a moment that one it
+/// has just stopped still runs.
+const LOOKS_AGAIN: i64 = 10_000;
 /// How long before a call to the sandbox that failed is made again.
 const AGAIN: Duration = Duration::from_secs(2);
 
@@ -40,6 +45,7 @@ impl std::convert::From<ProviderError> for Failed {
 pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
+    let mut told_of_set_up = false;
     let mut values = None;
     let mut wants = 0;
     loop {
@@ -63,7 +69,12 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.try_now();
         }
         let mut seen = unit.seen(&me, &sandbox, &device).await;
-        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox);
+        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox).await;
+        if seen.has_task && !seen.waits && !is_deleted && !told_of_set_up {
+            told_of_set_up = true;
+            let telling = super::family::starts_bare(runtime.clone(), unit.id);
+            tokio::spawn(telling);
+        }
         let is_old = unit
             .said
             .lock()
@@ -194,8 +205,15 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 }
             }
             (Next::Rest, _) => {
+                let unheard = !seen.linked
+                    && device.power() == Some(Power::Running)
+                    && me.heard_at_work(unit.id).await.is_some();
+                let again = me.clock_now() + LOOKS_AGAIN;
                 drop(me);
-                unit.ring.notified().await;
+                tokio::select! {
+                    () = unit.ring.notified() => {}
+                    () = clock.sleep_until(again), if unheard => device.look_again(),
+                }
             }
         }
     }

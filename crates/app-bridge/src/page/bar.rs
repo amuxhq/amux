@@ -23,6 +23,17 @@ pub struct DrawnBar {
     pub leaves: Option<Arc<BarAct>>,
     pub start: Vec<BarButton>,
     pub end: Vec<BarButton>,
+    /// Under the bar: the agent that started this one. Android's stands on the
+    /// page itself.
+    pub parent: Option<BarParent>,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct BarParent {
+    pub said: String,
+    /// It or another of its family waits for the person.
+    pub waits: bool,
+    pub act: Option<Arc<BarAct>>,
 }
 
 /// What is on the page is read again.

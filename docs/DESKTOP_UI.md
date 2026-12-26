@@ -258,6 +258,11 @@ keyboard's height at this moment and the person's text size in
   first, on both phones alike: how far is what UIKit's lists were measured to
   ask. One row is open at a time. A swipe that starts at the screen's edge is
   the system's way back.
+- **What scrolls sideways keeps the finger.** A swipe on it never goes back a
+  page, even at its ends, unless it is as wide as the screen; a card marked
+  `slides_whole` slides from anywhere on it. Words that are selected keep the
+  lines they are on. The outer 20 points of the screen are the system's all the
+  same.
 - **The field with the keyboard stays in sight.** The window says which has it
   with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
   keyboard comes up and as it grows.

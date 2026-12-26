@@ -9,6 +9,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::caret::meeting;
 use crate::edit::{paragraph_around, word_around};
 use crate::el::{Came, Id, Is, Item, Link, Node, Picks, Words};
 use crate::geom::{Point, Rect, point, rect};
@@ -786,6 +787,36 @@ impl<A: Clone + 'static> Ui<A> {
             (*at, words.unwrap_or(0..0))
         });
         picks.collect()
+    }
+
+    /// What is painted behind the selected words of each place, by its number.
+    pub(crate) fn pick_washes(&mut self) -> Vec<(usize, Vec<Rect>)> {
+        let geometry = self.geometry.clone();
+        let picks = self.picks().into_iter();
+        let mut washes: Vec<_> = picks
+            .filter(|(_, words)| !words.is_empty())
+            .map(|(at, words)| {
+                let boxes = geometry.places[at].washes(&mut self.shop.fonts, words);
+                (at, meeting(boxes))
+            })
+            .collect();
+        // Lines of a file are a place each, with nothing between them: the
+        // room they keep within themselves is between two lines as well.
+        for next in 1..washes.len() {
+            let (above, below) = washes.split_at_mut(next);
+            let ((over, above), (under, below)) = (&mut above[next - 1], &mut below[0]);
+            let (over, under) = (geometry.places[*over].at, geometry.places[*under].at);
+            let edge = under.y;
+            if over.x != under.x || (over.bottom() - edge).abs() > 0.01 {
+                continue;
+            }
+            if let (Some(last), Some(first)) = (above.last_mut(), below.first_mut()) {
+                last.height = edge - last.y;
+                first.height = first.bottom() - edge;
+                first.y = edge;
+            }
+        }
+        washes
     }
 
     /// The selected words, as they are copied.

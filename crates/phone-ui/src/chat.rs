@@ -6,7 +6,7 @@ use std::time::Duration;
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
 use app_core::{
-    Act, AgentExit, Attention, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait, RowKind,
+    Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait, RowKind,
 };
 use app_phone::PhoneScreen;
 use gui::el::{
@@ -21,6 +21,7 @@ use ui_parts::said::offer;
 use ui_parts::{around, icons, middle, writing};
 
 use crate::asks::asks;
+use crate::bar::Parent;
 use crate::composer::{device, over_message, writes_in};
 use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
@@ -46,7 +47,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
     };
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
-    let parent = chat.card.as_ref().and_then(|card| card.parent.as_ref());
+    let parent = Parent::of(chat);
     let line = look.grown(30.0);
     let under_line = if parent.is_some() { line + 8.0 } else { 0.0 };
     let head = top + under_line;
@@ -90,16 +91,13 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
         fade,
         to_newest(look, id, chat).id("to newest"),
-        column([maybe(parent, |parent| {
-            let said = format!("From {}", parent.card.name);
-            let card = &parent.card;
-            let waits = [card.attention, card.family_attention].contains(&Attention::NeedsYou);
+        column([maybe(parent.filter(|_| ends_over), |parent| {
             row([
-                match waits {
+                match parent.waits {
                     true => column([]).size(8.0, 8.0).round(4.0).fill(ACCENT).stiff(),
                     false => mark(icons::ARROW_UP_LEFT, look.grown(13.0), FAINT).stiff(),
                 },
-                words(span(said, look.caption.weight(MEDIUM), INK)).lines(1),
+                words(span(parent.said, look.caption.weight(MEDIUM), INK)).lines(1),
             ])
             .gap(6.0)
             .height(line)
@@ -108,7 +106,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
             .border(look.hair, LINE)
             .round(line / 2.0)
             .held(HELD)
-            .press(offer(&parent.go))
+            .press(parent.does)
         })]),
         // In the order they are read, down the screen.
         over,

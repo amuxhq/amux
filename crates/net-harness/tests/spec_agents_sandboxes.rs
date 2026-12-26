@@ -119,7 +119,11 @@ async fn until_works(world: &mut World, name: &str) -> AgentRow {
 }
 
 async fn lead_items(world: &World) -> Vec<wire::Item> {
-    let key = world.net.agent("lead").unwrap().key();
+    items(world, world.net.agent("lead").unwrap().key()).await
+}
+
+/// What the desk has of an agent's chat.
+async fn items(world: &World, key: store::AgentKey) -> Vec<wire::Item> {
     let runtime = world.net.runtime("desk").unwrap();
     let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX).unwrap());
     items.await.unwrap()
@@ -258,6 +262,31 @@ async fn a_report_waits_for_a_device_that_was_off() {
     world.until_power(Power::Asleep).await;
     assert_eq!(reports(&world, OPENED).await, 1);
     world.end().await;
+}
+
+/// The device is back while the machine is still up: once with the subagent
+/// done and its report waiting, and once with it still at work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_is_collected_from_a_machine_that_is_still_up() {
+    let mut patient = quick();
+    patient.facts.idle = Duration::from_secs(20);
+    for away in [Duration::from_secs(8), Duration::from_secs(1)] {
+        let mut world = World::new(&["desk"], patient.clone(), opens_after(5_000)).await;
+        lead(&mut world, vec![starts("scout")]).await;
+        until_works(&mut world, "scout").await;
+        until_row(&world, "desk", "scout", |row| {
+            row.status.phase() == Phase::Working
+        })
+        .await;
+        world.net.stop_daemon("desk").await.unwrap();
+        tokio::time::sleep(away).await;
+        assert_eq!(world.machines().await[0].power, Power::Running);
+        world.net.restart_daemon("desk").await.unwrap();
+        until_heard(&world, OPENED).await;
+        assert_eq!(world.machines().await[0].power, Power::Running);
+        assert_eq!(reports(&world, OPENED).await, 1);
+        world.end().await;
+    }
 }
 
 /// In a sandbox an agent starts its subagents beside it, and no more
@@ -549,7 +578,25 @@ async fn real_report(world: &World, wanted: usize) -> String {
             false => Err(heard(world).await),
         }
     });
-    sent.await.unwrap()
+    match sent.await {
+        Ok(report) => report,
+        Err(stuck) => {
+            let its = |row: &AgentRow| row.agent.agent == world.agent.as_bytes();
+            let row = rows(world, "desk").await.into_iter().find(its).unwrap();
+            println!("the subagent: {:?}", row.status);
+            for item in items(world, row.agent.clone()).await {
+                let body = String::from_utf8_lossy(&item.body);
+                println!("in its chat: {} {}", item.text, body.escape_debug());
+            }
+            if world.machines().await[0].power == Power::Running {
+                println!(
+                    "on its machine: {}",
+                    world.on_machine("ps axo etime,args").await
+                );
+            }
+            panic!("{stuck}")
+        }
+    }
 }
 
 /// By hand alone, as it spends its owner's plan: a real Claude on this

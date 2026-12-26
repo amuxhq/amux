@@ -32,8 +32,8 @@ pub(crate) struct Install {
     pub(crate) changes: Cell<u64>,
     pub(crate) onboarding: Onboarding,
     pub(crate) experiments: Enabled,
-    /// Follows agents and runs none.
-    pub(crate) phone: bool,
+    /// A phone follows agents and runs none.
+    pub(crate) platform: wire::Platform,
     /// The account service it asks.
     pub(crate) cloud: Cloud,
     /// Sign-ins that asked whether a profile's own data goes to the account.
@@ -63,7 +63,7 @@ impl Install {
         name: &str,
         dir: &Path,
         running: &[&'static Experiment],
-        phone: bool,
+        platform: wire::Platform,
         cloud: Cloud,
     ) -> Self {
         let home = dir.join("home");
@@ -78,7 +78,7 @@ impl Install {
             changes: Cell::new(0),
             onboarding: Onboarding::open(dir),
             experiments: Enabled::of(running),
-            phone,
+            platform,
             cloud,
             asking: Asking::default(),
             changing: tokio::sync::Mutex::default(),
@@ -89,13 +89,6 @@ impl Install {
             apps: Cell::new(0),
             first_run: Cell::new(false),
             walked: RefCell::default(),
-        }
-    }
-
-    pub(crate) fn platform(&self) -> wire::Platform {
-        match self.phone {
-            true => wire::Platform::Ios,
-            false => wire::Platform::Macos,
         }
     }
 

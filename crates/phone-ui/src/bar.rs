@@ -18,6 +18,7 @@ use ui_parts::{
 };
 use ui_state::{Composer, Waiting};
 
+use crate::accounts::to_sandboxes;
 use crate::agents::from_frame;
 use crate::does::Do;
 use crate::look::{Look, System};
@@ -287,6 +288,7 @@ fn accounts(screen: &PhoneScreen) -> Vec<Vec<Choice>> {
         _ => Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Usage))),
     };
     let elsewhere = [
+        choice("box", "Sandboxes", to_sandboxes(screen)),
         choice("usage", "Usage", usage),
         choice(
             "settings",
@@ -379,6 +381,7 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
         PhonePage::Tool(id, tool) => files(screen, &FilesOf::Agent(id.clone()), tool),
         PhonePage::DeviceFiles(of, tool) => files(screen, of, tool),
         PhonePage::Settled => titled("Settled"),
+        PhonePage::Sandboxes => titled("Sandboxes"),
         PhonePage::Usage => titled("Usage"),
         PhonePage::UsageAccount => {
             // The page itself is headed with whose it is.
@@ -680,6 +683,15 @@ fn of_folder(folder: Option<&FolderView>, refresh: Offer<Do>, on: String) -> Bar
 /// `shuts` is there where nothing goes back from it.
 fn new_agent(screen: &PhoneScreen, shuts: Offer<Do>) -> Bar {
     let view = screen.pages.new_agent.as_ref();
+    let from = view.and_then(|view| view.start_from.as_ref());
+    if let Some(from) = from.filter(|from| from.open) {
+        return Bar {
+            start: button("chevron-left", "Back", offer(&from.turn))
+                .into_iter()
+                .collect(),
+            ..titled("Start From")
+        };
+    }
     let Some((view, folders)) = view.and_then(|view| Some((view, view.folders.as_ref()?))) else {
         return Bar {
             start: button("x", "Cancel", shuts).into_iter().collect(),
@@ -731,6 +743,8 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
         InSheet::Offer(_)
         | InSheet::Ask(_)
         | InSheet::Unpair(_)
+        | InSheet::Replace(_)
+        | InSheet::Sandbox(..)
         | InSheet::Leaving(_)
         | InSheet::Redeem(_) => Bar::default(),
     }

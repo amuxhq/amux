@@ -20,22 +20,10 @@ pub const PROMPT: &str = "Ask anything";
 pub const CHOOSE: &str = "Choose a folder";
 pub const LOADING: &str = "Loading…";
 pub const RUNS_ON: &str = "Agent, model and effort";
-pub const WORKSPACE: &str = "New workspace";
 pub const EVERYWHERE: &str = "All devices";
 pub const KEEP: &str = "Keep in Repositories";
 pub const LET_GO: &str = "Remove from Repositories";
 pub const REMOVE: &str = "Remove from Recent";
-
-/// What the workspace's switch means as it stands.
-pub fn workspace(on: bool) -> &'static str {
-    match on {
-        true => {
-            "The agent gets a new workspace: a git worktree on a new branch, so your checkout \
-             stays as it is"
-        }
-        false => "The agent works in the folder itself",
-    }
-}
 
 /// The device it is to run on, as a sentence has it.
 pub fn device(page: &NewAgentView, here: &str) -> Option<String> {

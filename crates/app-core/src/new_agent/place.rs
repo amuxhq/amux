@@ -488,8 +488,10 @@ impl NewAgent {
         }
         if known.is_some() {
             let detail = match runs_on {
-                Some(name) => format!("A machine of its own on {name}. Goes on with this off"),
-                None => "A machine of its own. Goes on with this off".to_owned(),
+                Some(name) => {
+                    format!("A machine of its own on {name}. Goes on with your devices off")
+                }
+                None => "A machine of its own. Goes on with your devices off".to_owned(),
             };
             choices.push(choice(RunsIn::NewSandbox, "New Sandbox", detail));
         }

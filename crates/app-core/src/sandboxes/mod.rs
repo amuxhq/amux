@@ -75,6 +75,10 @@ pub enum SandboxesAct {
     /// Connects an account, or again one whose key ended.
     Connect(ProviderKind),
     ConnectServer(ByteKey),
+    /// Asks how a server of the person's own is used, where none is paired.
+    AskServer,
+    /// Goes to where a device is added.
+    AddDevice,
     /// Opens the page a key is made on again.
     OpenKeyPage,
     KeyTyped(Edit),
@@ -180,8 +184,13 @@ enum Sheet {
     Connect(Box<Connecting>),
     SignIn(Box<Signing>),
     Env(EnvFiles),
+    /// What to do with a server of the person's own, none being paired.
+    Server,
     Disconnect(Vec<u8>),
-    DeleteMachine { provider: Vec<u8>, name: String },
+    DeleteMachine {
+        provider: Vec<u8>,
+        name: String,
+    },
     RaiseLimit(Vec<u8>),
 }
 

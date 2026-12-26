@@ -12,7 +12,7 @@ use app_core::sandboxes::{
     SandboxesPage,
 };
 use app_core::{Act, ActivityNotice, FieldId, NewAgentPick, Offer, Page, Why};
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::{DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
 use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World};
 use ui_state::AgentKey;
@@ -670,6 +670,30 @@ fn a_key_never_shows_and_is_never_said_in_a_line_of_debug() {
     let left = desk.sheet().field.clone().expect("it was refused");
     assert_eq!(desk.app.written(&id).text, "");
     assert!(left.secret);
+}
+
+#[test]
+fn a_server_is_offered_before_one_is_paired_and_by_its_name_after() {
+    let mut desk = desk();
+    let offered = |desk: &mut Desk| -> Vec<String> {
+        let offers = desk.page().offers.iter();
+        offers.map(|at| at.name.clone()).collect()
+    };
+    assert_eq!(offered(&mut desk), ["Fly Sprites", "E2B", "Your Server"]);
+    let last = desk.its_page().offers[2].clone();
+    assert_eq!(last.about, "A Linux server you own");
+    desk.press(&last.connect.act);
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Connect Your Server");
+    assert_eq!(sheet.command.as_deref(), Some("sudo amux setup sandboxes"));
+    assert_eq!(labels(&sheet.buttons), ["Add a Device", "Copy Command"]);
+    desk.press_in_sheet("Add a Device");
+    assert!(desk.no_sheet());
+    assert_eq!(desk.app.screen().frame.rail, Rail::Devices);
+    let server = desk.w.server("vps");
+    desk.w.pair(desk.laptop, server);
+    desk.w.settle();
+    assert_eq!(offered(&mut desk), ["Fly Sprites", "E2B", "vps"]);
 }
 
 #[test]

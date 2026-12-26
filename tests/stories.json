@@ -441,142 +441,160 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.the-way-there",
+      "shows": "The accounts, with the way to the Sandboxes page under them.",
+      "clients": ["phone"],
+      "why": "The desktop app has the page in its rail."
+    },
+    {
       "name": "sandboxes.notice",
       "shows": "Sandboxes signed out of a program, said at the foot of the list of agents.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.page",
       "shows": "The page about sandboxes: what they run on, their repositories with one's files of secrets, and what they are signed in to, one signed out.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.none",
       "shows": "The same with nothing connected yet: what a sandbox is, and what it can run on.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.left-over",
       "shows": "A paired device nobody has said is theirs, and machines in the account that no device knows.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.disconnect",
       "shows": "Asking before what sandboxes run on is disconnected.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new",
       "shows": "A new agent that is to run in a sandbox.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new-from",
       "shows": "The branches and pull requests it can start from.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new-from-outside",
       "shows": "A pull request from outside, asked about before its code runs.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new-connect",
       "shows": "A new sandbox with nothing connected for it to run on.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new-signed-out",
       "shows": "A new sandbox of an agent that sandboxes are not signed in to.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.new-first",
       "shows": "The first sandbox of a repository: what happens first, and its files of secrets to share.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.connect",
       "shows": "Connecting a provider with a key of the person's.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
+    },
+    {
+      "name": "sandboxes.connect-typed",
+      "shows": "The same with a key written, which does not show.",
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.connect-refused",
       "shows": "The provider refused the key.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
+    },
+    {
+      "name": "sandboxes.server-first",
+      "shows": "What a person with a server of their own does first, where no Linux device is paired.",
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.server",
       "shows": "A server of the person's own that does not run sandboxes yet, and the command that has it.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.sign-in",
       "shows": "Signing in to a program for sandboxes, whose page gives a code.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.sign-in-code",
       "shows": "Signing in where the page asks for a code.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.chat-memory",
       "shows": "A chat whose sandbox ran out of memory.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.chat-waits",
       "shows": "A chat whose sandbox starts once another sleeps.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.chat-never-answered",
       "shows": "A chat whose sandbox was stopped because it never answered.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.chat-pro",
       "shows": "A chat whose sandbox needs amux Pro.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.delete",
       "shows": "Deleting the last agent of a sandbox that holds work not pushed.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.lost",
       "shows": "Asking before a lost device is unpaired everywhere.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "sandboxes.replace",
       "shows": "What the lost device had, and where to replace each.",
-      "clients": ["desktop"],
-      "why": "Not drawn by the phones and the terminal yet."
+      "clients": ["phone", "desktop"],
+      "why": "Not drawn by the terminal yet."
     },
     {
       "name": "host.page",

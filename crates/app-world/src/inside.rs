@@ -244,7 +244,7 @@ impl Inside {
         &mut self,
         name: &str,
         running: &[&'static Experiment],
-        phone: bool,
+        platform: wire::Platform,
     ) -> usize {
         assert!(
             self.devices
@@ -253,7 +253,7 @@ impl Inside {
             "two machines are named {name}"
         );
         let home = self.root.join(name);
-        let install = Install::new(name, &home, running, phone, self.cloud.clone());
+        let install = Install::new(name, &home, running, platform, self.cloud.clone());
         self.add_profile(&Rc::new(install), "default")
     }
 

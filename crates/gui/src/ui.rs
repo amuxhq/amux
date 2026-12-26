@@ -2713,6 +2713,7 @@ impl<A: Clone + 'static> Ui<A> {
         // What clips, whose border is drawn once everything in it is, since
         // that reaches to the very edge. So is the bar of what goes sideways.
         let mut borders: Vec<(usize, Round, Faded)> = Vec::new();
+        let mut picks = self.pick_washes().into_iter().peekable();
         let edge = |(at, clip, faded): (usize, Round, Faded), brush: &mut Brush| {
             let place = &geometry.places[at];
             brush.clip = clip;
@@ -2734,7 +2735,6 @@ impl<A: Clone + 'static> Ui<A> {
             let border = Some((RING, self.theme.ring));
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
-        let mut picks = self.picks().into_iter().peekable();
         let wash = self.wash(true);
         let touched = self.lit_up.filter(|lit| lit.shows(self.now));
         let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
@@ -2743,7 +2743,7 @@ impl<A: Clone + 'static> Ui<A> {
             if let Some(ends) = ends.take_if(|ends| ends.before == me) {
                 self.paint_handles(&ends, &mut brush);
             }
-            let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
+            let picked = picks.next_if(|(at, _)| *at == me).map(|(_, boxes)| boxes);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
                 edge(last, &mut brush);
@@ -2846,16 +2846,13 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             let ink = style.hover_ink.filter(|_| lit(control));
-            if let Some(picked) = picked.filter(|words| !words.is_empty()) {
-                let boxes = place.washes(&mut self.shop.fonts, picked);
-                for it in boxes {
-                    let it = if self.is_slot(node.id) {
-                        it.both(place.at)
-                    } else {
-                        it
-                    };
-                    brush.fill(it, [0.0; 4], wash);
-                }
+            for it in picked.into_iter().flatten() {
+                let it = if self.is_slot(node.id) {
+                    it.both(place.at)
+                } else {
+                    it
+                };
+                brush.fill(it, [0.0; 4], wash);
             }
             match &node.is {
                 Is::Words(said) => {

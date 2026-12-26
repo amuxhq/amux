@@ -553,7 +553,8 @@ impl Reads for CodeKept {
             return washes;
         }
         let first = self.line_of(words.start).max(self.line_at(shows.start));
-        let last = self.line_of(words.end).min(self.line_at(shows.end));
+        // And the one after, which the room under the last goes down to.
+        let last = self.line_of(words.end).min(self.line_at(shows.end) + 1);
         for line in first..=last {
             let from = self.from(line);
             let here = self.line(line);

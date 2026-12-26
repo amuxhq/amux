@@ -19,7 +19,7 @@ use std::time::Duration;
 use accesskit::Role;
 
 use crate::brush::Brush;
-use crate::caret::Caret;
+use crate::caret::{Caret, meeting};
 use crate::color::Shade;
 use crate::edit::{Edit, Given, Text, Writing, cleaned, paragraph_around, word_around};
 use crate::el::{Came, El, Filling, Id, Item, Kept, Stands, Told, slot_with};
@@ -1116,7 +1116,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         let composing = writing.composing();
         let sliver = look.set.size * 0.3;
         if composing.is_none() {
-            for it in paragraphs.washes(shown(selected.clone()), sliver) {
+            for it in meeting(paragraphs.washes(shown(selected.clone()), sliver)) {
                 brush.fill(it.moved(from), [0.0; 4], self.stands.wash);
             }
         }

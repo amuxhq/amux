@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use net_harness::until_within;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_fakes::folders::Folders;
@@ -129,6 +130,15 @@ impl Story {
         runtime
             .shared()
             .read(|list| node::shared::sandboxes::sandboxes(list).collect())
+    }
+
+    /// The sandbox and agent that work the setup out, once there are any.
+    async fn setups_agent(&self) -> Result<(Uuid, Uuid), &'static str> {
+        let mut all = self.sandboxes().into_iter();
+        let chat = all.find(|(_, one)| one.part() == SetUpPart::Chat);
+        let (id, one) = chat.ok_or("no chat")?;
+        let agent = one.chat.ok_or("no agent")?.agent_id;
+        Ok((id, Uuid::from_slice(&agent).unwrap()))
     }
 
     fn folders(&self) -> Arc<Folders> {
@@ -323,6 +333,30 @@ async fn a_task_starts_without_the_setup_when_its_person_says_so() {
     story.world.end().await;
 }
 
+/// A script that writes a setting it needs in the `.env` of its person works
+/// where it ran, and in no later sandbox, which gets that file as it is kept.
+/// So it does not pass, and the reason says what to do instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_script_adds_to_an_env_file_does_not_count() {
+    let files = [
+        (".gitignore", "node_modules\n.env\n"),
+        (".agents/setup", "echo DATABASE=here >> .env\n"),
+    ];
+    let mut story = Story::new(&files, opens()).await;
+    share_env(&story.world, SHOP, "PORT=3000\n");
+    knows(&story.world, "", "grep DATABASE .env");
+    story.start().await;
+    let agent = story
+        .world
+        .until("a chat to be asked", || story.setups_agent());
+    let (_, agent) = agent.await.unwrap();
+    let task = std::mem::replace(&mut story.world.agent, agent);
+    let hint = "Setup writes in .env, which a later sandbox gets as its person has it";
+    story.world.until_says("desk", hint).await;
+    story.world.agent = task;
+    story.world.end().await;
+}
+
 /// A script that works, and writes a secret of the person's where every
 /// later sandbox would have it: that disk is not kept, the chat hears where
 /// the secret was, and the next one has none of it.
@@ -506,13 +540,9 @@ async fn a_setup_that_needs_its_device_calls_for_it() {
     desk.want_notifications(Some(vec![5; 32]));
     drop(desk);
     story.start().await;
-    let chat = story.world.until("the chat to have its machine", || async {
-        let chat = story.sandboxes().into_iter();
-        let mut chat = chat.filter(|(_, one)| one.part() == SetUpPart::Chat);
-        let (id, one) = chat.next().ok_or("no chat")?;
-        let agent = Uuid::from_slice(&one.chat.ok_or("no agent")?.agent_id).unwrap();
-        Ok::<_, &str>((id, agent))
-    });
+    let chat = story
+        .world
+        .until("a chat to be asked", || story.setups_agent());
     let (chat, agent) = chat.await.unwrap();
     let task = std::mem::replace(&mut story.world.agent, agent);
     story.world.until_says("desk", "Let me look.").await;
@@ -543,12 +573,14 @@ async fn a_setup_that_needs_its_device_calls_for_it() {
     story.world.end().await;
 }
 
+const LEFT: &str = "left-by-the-shop-on-purpose";
+
 /// Everywhere on the disk of a real machine that has what is on standard
 /// input in it, but for amux's own folder of what a sandbox was given, and
 /// what of a trial still runs.
 const LOOKS: &str = r#"what=$(cat)
 grep -rlIaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$what" / 2>/dev/null | head
-ps -eo args | grep -c '[s]leep 54321' || true"#;
+ps -eo args | grep -c '[s]leep 5432' || true"#;
 
 /// Makes a machine from the shop's copy, past amux, and answers what is on it
 /// of `secret`.
@@ -559,7 +591,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     let Ground::Real(real) = &world.ground else {
         unreachable!("a pretend machine's disk is a folder to look in");
     };
-    let name = MachineName::new(&real.mark, &[9; 16], 9);
+    let name = MachineName::new(&real.mark, &[9; 16], Uuid::new_v4().as_fields().0);
     let size = provider.facts().default_size;
     let made = world.until("a machine of the copy", || async {
         provider.create(&name, &from, size).await
@@ -585,6 +617,26 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
+/// What the packed shop's own script comes to, which the stories' scripts are
+/// tried instead of.
+const PACKED: &str = "eda0f9f2fe9fdb4a44ef9402f107e89e7ead18fe8d6c91927608837c9a4cafcc";
+
+/// Has the desk know `setup` as what sets the shop up.
+fn knows(world: &World, setup: &str, check: &str) {
+    let known = SharedSetUp {
+        script: Some(wire::SetUpScript {
+            setup: setup.into(),
+            checks: vec![check.into()],
+            instead_of: PACKED.into(),
+            ..wire::SetUpScript::default()
+        }),
+        ..SharedSetUp::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let name = format!("set-up/{SHOP}");
+    desk.shared().set(&name, known.encode_to_vec()).unwrap();
+}
+
 fn share_env(world: &World, address: &str, contents: &str) {
     let env = wire::SharedEnvFile {
         contents: contents.as_bytes().to_vec(),
@@ -608,25 +660,25 @@ async fn a_real_disk_is_kept_with_nothing_of_its_persons() {
         SHOP,
         &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
     );
-    let mut known = SharedSetUp {
-        script: Some(wire::SetUpScript {
-            setup: "echo ready >> node_modules\n(sleep 54321 >/dev/null 2>&1 &)\n".into(),
-            checks: vec!["test -s node_modules".into()],
-            ..wire::SetUpScript::default()
-        }),
-        ..SharedSetUp::default()
-    };
-    let desk = story.world.net.runtime("desk").unwrap();
-    let name = format!("set-up/{SHOP}");
-    desk.shared().set(&name, known.encode_to_vec()).unwrap();
-    drop(desk);
+    // What it leaves on the disk on purpose shows that the look finds things.
+    let leaves = format!(
+        "echo ready >> node_modules\necho {LEFT} > /var/tmp/of-the-shop\n\
+         (sleep 54321 >/dev/null 2>&1 &)\nsleep 1\npgrep -f 'sleep 5432[1]' > /var/tmp/ran\n"
+    );
+    knows(
+        &story.world,
+        &leaves,
+        "test -s node_modules && test -s /var/tmp/ran",
+    );
     let from = std::time::Instant::now();
     story.start().await;
     story.until_stands(SetUpStanding::Ready).await;
     println!("set up in {:.0?}", from.elapsed());
     story.until_task_opens(0).await;
     println!("the task opened after {:.0?}", from.elapsed());
-    known = story.known();
+    let known = story.known();
+    let left = looks_through_copy(&story.world, &known, LEFT).await;
+    assert_eq!(left.trim(), "/var/tmp/of-the-shop\n0");
     let found = looks_through_copy(&story.world, &known, SECRET).await;
     assert_eq!(
         found.trim(),
@@ -654,18 +706,7 @@ async fn a_real_disk_with_a_secret_on_it_is_not_kept() {
                  printf 'shop:%s' \"$STRIPE_KEY\" | base64 -w0 > /etc/of-the-shop\n\
                  mkdir -p ~/.cache/shop && printf '{\"key\":\"%s\"}' \"$STRIPE_KEY\" \
                  > ~/.cache/shop/settings.json\n";
-    let known = SharedSetUp {
-        script: Some(wire::SetUpScript {
-            setup: leaks.into(),
-            checks: vec!["true".into()],
-            ..wire::SetUpScript::default()
-        }),
-        ..SharedSetUp::default()
-    };
-    let desk = story.world.net.runtime("desk").unwrap();
-    let name = format!("set-up/{SHOP}");
-    desk.shared().set(&name, known.encode_to_vec()).unwrap();
-    drop(desk);
+    knows(&story.world, leaks, "true");
     story.start().await;
     let told = story.world.until("the disk to be refused", || async {
         let said = story.known().run.unwrap_or_default().said;
@@ -679,6 +720,74 @@ async fn a_real_disk_with_a_secret_on_it_is_not_kept() {
     }
     assert_eq!(story.known().copies, []);
     story.world.end().await;
+}
+
+/// How long all the story's machines have been up, looked at every few
+/// seconds: what a provider asks money for.
+fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
+    const LOOK: Duration = Duration::from_secs(5);
+    let provider = world.ground.provider();
+    let up = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let told = Arc::downgrade(&up);
+    tokio::spawn(async move {
+        while let Some(up) = told.upgrade() {
+            if let Ok(listing) = provider.list().await {
+                let is_up = |one: &&sandbox_core::provider::Machine| {
+                    one.power != sandbox_core::provider::Power::Asleep
+                };
+                *up.lock().unwrap() += LOOK * listing.machines.iter().filter(is_up).count() as u32;
+            }
+            drop(up);
+            tokio::time::sleep(LOOK).await;
+        }
+    });
+    up
+}
+
+/// What Claude's own record on the machine of `sandbox` has it do, say last
+/// and use.
+async fn did(world: &World, sandbox: Uuid) -> String {
+    const ADDS_UP: &str = r#"python3 - <<'PY'
+import glob, json, os
+used, ran = {}, []
+for path in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
+    for line in open(path):
+        said = json.loads(line).get("message") or {}
+        parts = said.get("content") if isinstance(said, dict) else None
+        for part in parts if isinstance(parts, list) else []:
+            if part.get("type") == "tool_use":
+                ran.append(json.dumps(part["input"])[:400])
+            elif part.get("type") == "text":
+                ran.append(said["role"] + ": " + part["text"][:1500])
+        if isinstance(said, dict) and said.get("usage"):
+            used[said["id"]] = said
+total = {}
+for said in used.values():
+    of = total.setdefault(said["model"], dict.fromkeys(("turns", "in", "written", "read", "out"), 0))
+    use = said["usage"]
+    of["turns"] += 1
+    of["in"] += use.get("input_tokens", 0)
+    of["written"] += use.get("cache_creation_input_tokens", 0)
+    of["read"] += use.get("cache_read_input_tokens", 0)
+    of["out"] += use.get("output_tokens", 0)
+print(json.dumps(total), *ran, sep="\n  ")
+PY"#;
+    let provider = world.ground.provider();
+    let id = sandbox.simple().to_string();
+    let machines = world.machines().await;
+    let machine = machines.iter().find(|one| one.name.0.contains(&id));
+    let machine = machine.unwrap().id.clone();
+    let size = provider.facts().default_size;
+    let ran = world.until("what was spent", || async {
+        match provider.run(&machine, ADDS_UP, b"").await {
+            Ok(ran) => Ok(ran),
+            Err(error) => {
+                let _ = provider.start(&machine, size).await;
+                Err(error)
+            }
+        }
+    });
+    String::from_utf8(ran.await.unwrap().stdout).unwrap()
 }
 
 /// By hand alone, as it spends its owner's plan: a real Claude works out how
@@ -697,11 +806,13 @@ async fn a_real_claude_sets_a_repository_up() {
     };
     let sign_in = sign_in.encode_to_vec();
     desk.shared().set("sign-in/claude", sign_in).unwrap();
-    share_env(
-        &story.world,
-        &real.repository,
-        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
-    );
+    // A public one is set up with what anybody has, which is nothing.
+    let is_ours = real.repository_key.is_some();
+    if is_ours {
+        let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
+        share_env(&story.world, &real.repository, &env);
+    }
+    let up = awake(&story.world);
     let agent = wire::CreateAgentRequest {
         agent_id: story.world.agent.as_bytes().to_vec(),
         name: Some("says-ready".into()),
@@ -712,7 +823,11 @@ async fn a_real_claude_sets_a_repository_up() {
         }),
         initial_prompt: Some(net_harness::submission(
             b"what-is-in-there",
-            "Run the tests, and answer with how many passed. Change nothing.",
+            "Run this repository's own tests, or its build where it has none, the way its own \
+             documentation says to. If the whole suite takes over five minutes, run a large part \
+             of it. Install nothing, start no server or database, and fix nothing: whether that \
+             works at once here is what I want to know. Answer with the command, how many passed \
+             and failed, and anything that was missing.",
         )),
         ..wire::CreateAgentRequest::default()
     };
@@ -752,28 +867,33 @@ async fn a_real_claude_sets_a_repository_up() {
         if run.standing() != SetUpStanding::Working && known.run.is_some() {
             break known;
         }
-        assert!(from.elapsed() < most, "it took too long");
+        if from.elapsed() > most {
+            break known;
+        }
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     println!("{:#?}", known.script);
+    let chat = known.run.clone().unwrap().chat_sandbox_id;
+    let chat = Uuid::from_slice(&chat).unwrap();
+    println!("the setup's chat: {}", did(&story.world, chat).await);
     assert_eq!(known.run.clone().unwrap().standing(), SetUpStanding::Ready);
-    let (agent, seen) = (story.world.agent, std::cell::Cell::new(None));
-    let idle = story.world.until("the task to be done", || async {
+    let agent = story.world.agent;
+    let is_done = until_within("the task to be done", most, || async {
         let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
         let phase = row.await.unwrap().map(|row| row.status.phase());
-        seen.set(phase);
         (phase == Some(wire::Phase::Idle))
             .then_some(())
             .ok_or(format!("{phase:?}"))
     });
-    idle.await.unwrap();
+    is_done.await.unwrap();
     println!("the task was done after {:.0?}", from.elapsed());
-    let mut chat = story.world.observe("desk").await;
-    let said = |events: &[wire::SessionEvent]| says(events, "pass");
-    chat.observe_until(said, Duration::from_secs(20))
-        .await
-        .unwrap();
-    for secret in [SECRET, &token] {
+    println!("the task: {}", did(&story.world, story.world.sandbox).await);
+    println!(
+        "its machines were up for {:.0?} in all",
+        *up.lock().unwrap()
+    );
+    let secrets = [Some(&*token), is_ours.then_some(SECRET)];
+    for secret in secrets.into_iter().flatten() {
         let found = looks_through_copy(&story.world, &known, secret).await;
         assert_eq!(
             found.trim(),
@@ -781,5 +901,6 @@ async fn a_real_claude_sets_a_repository_up() {
             "files with it, and programs left running"
         );
     }
+    drop(desk);
     story.world.end().await;
 }

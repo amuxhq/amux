@@ -32,8 +32,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS, FILE_GENERIC_READ,
     FILE_GENERIC_WRITE, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     FILE_WRITE_DATA, FileDispositionInfo, FileDispositionInfoEx, FileRenameInfo, FileRenameInfoEx,
-    FlushFileBuffers, GetDriveTypeW, GetShortPathNameW, GetVolumeInformationW, GetVolumePathNameW,
-    OPEN_ALWAYS, OPEN_EXISTING, SetFileInformationByHandle, WRITE_DAC,
+    FlushFileBuffers, GetDiskFreeSpaceExW, GetDriveTypeW, GetShortPathNameW, GetVolumeInformationW,
+    GetVolumePathNameW, OPEN_ALWAYS, OPEN_EXISTING, SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::SystemServices::FILE_SUPPORTS_POSIX_UNLINK_RENAME;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -826,6 +826,18 @@ fn volume_root(path: &Path) -> io::Result<PathBuf> {
 }
 
 // Paths as Windows takes them ------------------------------------------------------
+
+pub(super) fn free_space(path: &Path) -> io::Result<u64> {
+    let path = wide(path)?;
+    let mut free = 0u64;
+    // SAFETY: the path ends in a zero, and the counts not asked for are null.
+    let done =
+        unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, ptr::null_mut(), ptr::null_mut()) };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(free)
+}
 
 /// `path` made absolute, NUL-terminated, and verbatim when it is too long
 /// for a plain path, as std does, so a deep root works whether or not the

@@ -379,6 +379,27 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     Ok(())
 }
 
+/// Puts them as a later sandbox gets them, without what a setup wrote in one.
+/// Answers those that it had.
+pub(super) fn put_env_files_again(
+    root: &Path,
+    config: &SandboxConfig,
+) -> Result<Vec<String>, String> {
+    let Some(repository) = &config.repository else {
+        return Ok(Vec::new());
+    };
+    let folder = checkout(&work_folder(), repository)?;
+    let paths: Vec<&str> = env_files::env_paths(&config.values, &repository.address).collect();
+    let had = |path: &&str| std::fs::read(folder.join(path)).ok();
+    let before: Vec<_> = paths.iter().map(had).collect();
+    env_files::forget(&places(root))
+        .map_err(|error| format!("putting its .env files in place: {error}"))?;
+    put_env_files(root, config)?;
+    let changed = paths.iter().zip(before);
+    let changed = changed.filter(|(path, before)| had(path) != *before);
+    Ok(changed.map(|(path, _)| (*path).to_owned()).collect())
+}
+
 /// What the working tree at `tree` has that no remote does; none when that
 /// is nothing.
 pub(super) fn unpushed(tree: &Path) -> Option<UnpushedWork> {

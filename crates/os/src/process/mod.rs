@@ -322,6 +322,16 @@ pub fn answer_promptly() {
     imp::answer_promptly();
 }
 
+/// Keeps every page this process has or comes to have in memory, however
+/// little of that is left. Not its children's.
+///
+/// Linux, for one that may: root, or up to a limit. Elsewhere: nothing.
+pub fn stay_in_memory() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    imp::stay_in_memory()?;
+    Ok(())
+}
+
 /// A child at the head of a process tree that ends whole: what the child
 /// starts, and what that starts, however it has been parented since. For a
 /// short command that must leave nothing running once it is given up on,

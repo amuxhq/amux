@@ -87,6 +87,16 @@ memory, because the turn that asked would be lost with it. Where memory is
 kept as long as the machine sleeps, a question doesn't hold it. A question whose
 turn was lost is closed in the chat, and an answer to it is refused.
 
+**Out of memory.** A machine without swap that runs out can stand still for
+minutes: Linux keeps throwing out and reading back the pages programs run from,
+and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)
+watches, with its own pages locked in memory. With under 400 MB left, in memory
+and in swap, it ends the program Linux ranks first, but never amux, Claude,
+Codex or what the system protects, such as Docker. The command that program
+belonged to fails and says "Killed", so the agent can run it with less, and
+the chat offers a bigger machine. It is an amount and not a share, since what
+must stay in memory to go on is much the same on 4 GB as on 16.
+
 **Started by an agent.** The entry says which agent started the sandbox, and
 whether its chat is that agent's subagent, so every device lists it under its
 parent. It is written by the device that agent is on. Of what the sandbox
@@ -132,8 +142,10 @@ sandbox of it is made from that copy.
 
 **A setup goes by trials.** A trial is a fresh machine no agent was ever on.
 It clones the default branch, runs `.agents/setup` twice, since later work
-runs it again over itself, then `.agents/resume`, then the checks. If all of
-that works its disk is cleaned and kept. The first trial is of what is known:
+runs it again over itself. It then puts the `.env` files back as the person
+has them, since a later sandbox gets them so and not with what setup wrote in
+them, and runs `.agents/resume` and the checks. If all of that works its disk
+is cleaned and kept. The first trial is of what is known:
 the script the person's devices have, else the repository's own. Where there
 is none, or it does not do, a chat in a sandbox of its own works one out. Its
 agent writes the two files and calls [`check_setup`](AGENT_TOOLS.md#check_setup)
@@ -333,7 +345,8 @@ minutes at boat, starting machines about eight times. It prints each check and
 what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
-The key for Sprites is on a line `fly:`. A third word names a file to keep what
+The key for Sprites is on a line `fly:`. A person's own server has the path of
+a socket instead ([how](SANDBOX_SERVERS.md#trying-it-on-a-server)). A third word names a file to keep what
 the provider answered in, with nothing in it of whose account it was.
 `crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
@@ -356,9 +369,9 @@ stories in it are for real machines alone, and do nothing without: a disk kept
 with nothing on it of what its person gave, a disk with a secret on it that
 isn't kept, and a real Claude that sets up a repository it never saw. Run one
 by its whole name, as `spec_set_up::a_real_disk_is_kept`. The last needs
-`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`) with a
-`repository_key` that opens it and nothing else, and `"works_secs": 1500`. It
-spends minutes of a Claude plan.
+`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`), where that
+is private a `repository_key` that opens it and nothing else, and
+`"works_secs": 1500`. It spends minutes of a Claude plan.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.
@@ -385,7 +398,7 @@ Then:
      "keys": "/path/to/keys"
    }
    ```
-   `provider` is `boat`, `sprites` or `e2b`. `asleep_secs`, as
+   `provider` is `boat`, `sprites`, `e2b` or `server`. `asleep_secs`, as
    `[120, 900]`, has the first story leave its machine asleep for so long, one
    sleep after another, and `works_secs` says how long the turn takes in the
    one about a long turn. `times` is a file a story adds to: how long it was

@@ -78,7 +78,7 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
 }
 
 /// Where this machine's whole disk is.
-fn whole() -> std::io::Result<PathBuf> {
+pub(super) fn whole() -> std::io::Result<PathBuf> {
     // A pretend machine is a folder of somebody's computer.
     #[cfg(any(test, feature = "testing"))]
     if let Some(told) = std::env::var_os("AMUX_TEST_DISK") {

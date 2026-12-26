@@ -903,6 +903,8 @@ What to know:
 
 - The machine is Ubuntu with Docker and the common languages, and you are root. The `.env` files \
 the person gave are in place.
+- Every later sandbox gets those `.env` files as the person has them. What setup adds to one is \
+gone there, so have `.agents/resume` add what is missing, each time.
 - Only those two files leave this machine. Whatever you install or change by hand has to be in \
 them, and so has a file the repository lacks.
 - Neither may wait for something it starts: leave servers running in the background, and wait \
@@ -915,10 +917,14 @@ found.
 for it that makes the project work, and say so when you have the setup checked. Ask the person, \
 with your tool for questions, only for what nobody could stand in for or find out.
 
-When it works here, call the tool `check_setup` with the commands that show it: the quickest ones \
-that prove the project runs, such as its build and its tests. A fresh machine then runs setup \
-twice, resume, and your checks. End your turn after calling it: what came of that arrives as a \
-message."
+Somebody is waiting for this, and it is there once it was checked, so do not run everything the \
+project has. Once it runs here and a few of its tests pass, one file of each kind it has, such as \
+those that need the database or a browser, that is enough. Give whatever could hang a time limit.
+
+Then call the tool `check_setup` with commands that show the same within a few minutes: its build \
+where it has one, and those few tests. A fresh machine then runs setup twice, puts the `.env` \
+files back as they were given, and runs resume and your checks. End your turn after calling it: \
+what came of that arrives as a message."
     );
     if let Some(known) = known.filter(|known| !known.setup.is_empty()) {
         text.push_str(&format!(

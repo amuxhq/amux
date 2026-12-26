@@ -51,9 +51,10 @@ fn trouble(
         () if standing.trouble != SandboxTrouble::Unspecified => {
             (standing.trouble, standing.said.clone())
         }
-        () if step == SandboxStep::Failed => (SandboxTrouble::SetUpFailed, said.said.clone()),
+        // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
         () if said.disk_nearly_full => own(SandboxTrouble::DiskNearlyFull),
+        () if step == SandboxStep::Failed => (SandboxTrouble::SetUpFailed, said.said.clone()),
         () => own(SandboxTrouble::Unspecified),
     }
 }
@@ -324,5 +325,27 @@ impl Following {
                 () = clock.sleep_until(ends.unwrap_or(i64::MAX)) => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A setup may fail for want of memory, and a bigger machine then helps.
+    #[test]
+    fn running_out_of_memory_is_said_before_a_setup_that_failed() {
+        let mut said = wire::SandboxState {
+            said: "npm: Killed".into(),
+            out_of_memory: true,
+            disk_nearly_full: true,
+            ..wire::SandboxState::default()
+        };
+        let of = |said: &_| trouble(&Standing::default(), SandboxStep::Failed, said).0;
+        assert_eq!(of(&said), SandboxTrouble::OutOfMemory);
+        said.out_of_memory = false;
+        assert_eq!(of(&said), SandboxTrouble::DiskNearlyFull);
+        said.disk_nearly_full = false;
+        assert_eq!(of(&said), SandboxTrouble::SetUpFailed);
     }
 }

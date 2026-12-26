@@ -1191,6 +1191,46 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     world.end().await;
 }
 
+/// By hand, on a real machine: an agent runs more than fits its memory. The
+/// machine answers all the while, the program is ended and its device is
+/// told, with nobody having asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_sandbox_that_ran_out_of_memory_says_so() {
+    if Real::asked_for().is_none_or(|real| real.real_agents) {
+        return;
+    }
+    // A share of a gigabyte each, so that one that is ended is not all of it.
+    const FILLS: &str = "for i in $(seq 60); do \
+         python3 -c 'import time; held = b\"x\" * (300 << 20); time.sleep(20)' & \
+         sleep 0.3; done; wait; touch ~/filled";
+    let steps = vec![
+        Step::Spawn {
+            command: FILLS.into(),
+        },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let world = World::new(&["desk"], quick(), steps).await;
+    world.start("desk").await;
+    let is_told = world.until("it to say that its memory is full", || async {
+        let asked = wire::SubscribeSandboxesRequest {};
+        let mut service = world.service("desk").await;
+        let told = service.subscribe_sandboxes(asked).await.unwrap();
+        let told = told.into_inner().message().await.unwrap().unwrap();
+        let mut troubles = told.sandboxes.iter().map(|one| one.trouble());
+        troubles
+            .any(|one| one == wire::SandboxTrouble::OutOfMemory)
+            .then_some(())
+            .ok_or(format!("{:?}", told.sandboxes))
+    });
+    is_told.await.unwrap();
+    let from = std::time::Instant::now();
+    world.on_machine("true").await;
+    println!("it answered after {:.1?}", from.elapsed());
+    world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
 /// The device that deletes a sandbox finds no machine of it, and then the
 /// provider makes the one it was asked for before. The hourly look deletes
 /// that, or it would run on somebody's bill.

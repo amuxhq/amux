@@ -26,8 +26,8 @@ use wire::{
     SetUpScript, SetUpUse, TellSetUpRequest,
 };
 
-use super::Sandboxed;
 use super::work::{self, checkout, work_folder};
+use super::{Sandboxed, memory};
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
 
@@ -121,7 +121,11 @@ impl Sandboxed {
     /// `said` as it may leave this machine.
     fn told(&self, folder: &Path, said: &str) -> String {
         let config = self.config.lock().unwrap().clone();
-        disk::without(said, &secrets(&config, folder))
+        let mut told = disk::without(said, &secrets(&config, folder));
+        if memory::ran_out() {
+            told.push_str("\n\nThis machine ran out of memory, and what used most was ended.");
+        }
+        told
     }
 
     /// Tries the script on this fresh machine and keeps what came of it,
@@ -205,11 +209,21 @@ impl Sandboxed {
         runs.script(SET_UP).map_err(|said| {
             format!("Run a second time on the same disk, as a changed lockfile has it, {said}")
         })?;
+        let config = self.config.lock().unwrap().clone();
+        let changed_env = work::put_env_files_again(&self.root, &config)?;
+        let hint = |said: String| match &changed_env[..] {
+            [] => said,
+            paths => format!(
+                "{said}\n\nSetup writes in {}, which a later sandbox gets as its person has it: \
+                 it was put back before this. Have .agents/resume add what is missing there.",
+                paths.join(" and ")
+            ),
+        };
         if folder.join(RESUME).is_file() {
-            runs.script(RESUME)?;
+            runs.script(RESUME).map_err(hint)?;
         }
         for check in &script.checks {
-            runs.line(check)?;
+            runs.line(check).map_err(hint)?;
         }
         scripts::put_back(folder, &changed).map_err(io)?;
         let packages = scripts::packages(folder, script).map_err(io)?;

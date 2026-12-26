@@ -296,8 +296,6 @@ pub struct Create {
     pub agent: CliAgent,
     pub name: Option<String>,
     pub cwd: Option<PathBuf>,
-    /// In a new worktree of the cwd's repository, named after the agent.
-    pub worktree: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission: Option<String>,
@@ -313,7 +311,7 @@ pub struct Create {
 
 impl CliAgent {
     /// The provider id the agent is created under.
-    fn provider(&self) -> &str {
+    pub fn provider(&self) -> &str {
         match self {
             Self::Claude => wire::agents::CLAUDE,
             Self::Codex => wire::agents::CODEX,
@@ -369,63 +367,87 @@ fn new_settings(
     })
 }
 
-/// `amux new`: an agent as the terminal app starts one, made on `host`.
-/// What is not given is left to the host, which starts it on the person's
-/// remembered picks and otherwise on the provider's own settings.
-pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> {
-    let cwd = match create.cwd {
-        Some(cwd) => std::path::absolute(cwd)?,
-        None => std::env::current_dir()?,
-    };
-    // The host's catalogue says which of the provider's values are modes,
-    // asked for only to check a permission; without it the host decides.
-    let catalogue = match create.permission {
-        Some(_) => client
-            .host(host)
-            .offered(create.agent.provider())
-            .await
-            .ok()
-            .flatten(),
-        None => None,
-    };
-    let settings = new_settings(
-        &create.agent,
-        catalogue.as_ref(),
-        create.model.clone(),
-        create.effort.clone(),
-        create.permission.clone(),
-        create.mode.clone(),
-    )?;
-    if !create.args.is_empty() && !matches!(create.agent, CliAgent::Claude) {
-        bail!("only Claude takes extra arguments");
+impl Create {
+    /// Its working directory, from the root.
+    pub fn folder(&self) -> Result<PathBuf> {
+        Ok(match &self.cwd {
+            Some(cwd) => std::path::absolute(cwd)?,
+            None => std::env::current_dir()?,
+        })
     }
-    let provider = create.agent.provider().to_owned();
-    let folder = cwd.to_string_lossy().into_owned();
-    let continue_from = match (create.resume, create.continue_newest) {
-        (Some(session), _) => Some(ContinueFrom::Session(session)),
-        (None, true) => Some(ContinueFrom::NewestSession(wire::Empty {})),
-        (None, false) => None,
+
+    /// The settings asked for, checked against what `host` offers.
+    pub async fn settings(&self, client: &Client, host: &[u8]) -> Result<wire::AgentSettings> {
+        if !self.args.is_empty() && !matches!(self.agent, CliAgent::Claude) {
+            bail!("only Claude takes extra arguments");
+        }
+        // The host's catalogue says which of the provider's values are modes,
+        // asked for only to check a permission; without it the host decides.
+        let catalogue = match self.permission {
+            Some(_) => client
+                .host(host)
+                .offered(self.agent.provider())
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        new_settings(
+            &self.agent,
+            catalogue.as_ref(),
+            self.model.clone(),
+            self.effort.clone(),
+            self.permission.clone(),
+            self.mode.clone(),
+        )
+    }
+
+    /// The agent asked for, with no folder yet.
+    pub fn request(self, settings: wire::AgentSettings) -> CreateAgentRequest {
+        CreateAgentRequest {
+            continue_from: match (self.resume, self.continue_newest) {
+                (Some(session), _) => Some(ContinueFrom::Session(session)),
+                (None, true) => Some(ContinueFrom::NewestSession(wire::Empty {})),
+                (None, false) => None,
+            },
+            agent_id: Uuid::new_v4().as_bytes().to_vec(),
+            name: self.name,
+            initial_prompt: self.prompt.as_deref().map(submission),
+            provider: self.agent.provider().to_owned(),
+            settings: Some(settings),
+            args: self.args,
+            ..CreateAgentRequest::default()
+        }
+    }
+}
+
+/// `amux new`: an agent as the terminal app starts one, made on `host`, in a
+/// new worktree of its folder's repository where one is given. What is not
+/// given is left to the host, which starts it on the person's remembered
+/// picks and otherwise on the provider's own settings.
+pub async fn create(
+    client: &Client,
+    host: &[u8],
+    create: Create,
+    new_worktree: Option<wire::NewWorktree>,
+) -> Result<()> {
+    let folder = create.folder()?.to_string_lossy().into_owned();
+    let settings = create.settings(client, host).await?;
+    let worktree = new_worktree.is_some();
+    let request = CreateAgentRequest {
+        folder,
+        new_worktree,
+        ..create.request(settings)
     };
     let agent = client
         .host(host)
         .agents()
-        .create(CreateAgentRequest {
-            continue_from,
-            agent_id: Uuid::new_v4().as_bytes().to_vec(),
-            name: create.name,
-            initial_prompt: create.prompt.as_deref().map(submission),
-            folder,
-            provider,
-            settings: Some(settings),
-            args: create.args.clone(),
-            new_worktree: create.worktree.then(Default::default),
-            ..CreateAgentRequest::default()
-        })
+        .create(request)
         .await
         .map_err(crate::refused)?;
     // The agent works in the worktree, so its folder is where the worktree
     // is, or will be once the host has made it.
-    let place = if create.worktree {
+    let place = if worktree {
         format!(" in a new worktree at {}", agent.folder)
     } else {
         String::new()

@@ -64,7 +64,7 @@ On home:
 | `x` | Settle the agent, asking first if that would cut work short or end a conversation that can't be resumed; on a settled agent, delete it, asking first |
 | `p` | Pin or unpin the agent |
 | `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline`. **Enter** pairs with one that is ready to pair, or adds a machine you reach with SSH, and `a` shows a QR code for a phone |
-| `w` | Sandboxes: what they run on, your repositories and sign-ins |
+| `w` | [Sandboxes](sandboxes.md): what they run on, your repositories and sign-ins |
 | `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |
@@ -112,12 +112,17 @@ amux new claude --prompt "Find out why the login test is flaky"
 amux new codex --cwd ~/source/app --name reviewer
 amux new claude --worktree --name fix-scroll
 amux new claude --mode plan --permission acceptEdits
+amux new claude --sandbox --prompt "Fix the flaky cart spec"
+amux new claude --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
 `--worktree` starts the agent in a new worktree of the folder's repository, on
-a new branch named after it, and amux says where the worktree is. `--permission` and `--mode` take the agent program's own
-values: `--mode plan` starts it planning, and the permission is the one it
-goes back to when you approve the plan.
+a new branch named after it, and amux says where the worktree is. `--sandbox`
+starts it in a [sandbox](sandboxes.md) of that repository instead, so it needs
+its `--prompt` there and then, and `--on` says what the sandbox runs on. With
+either, `--branch` or `--pr` says what the work starts from. `--permission` and
+`--mode` take the agent program's own values: `--mode plan` starts it planning,
+and the permission is the one it goes back to when you approve the plan.
 
 ## Chatting
 
@@ -442,13 +447,15 @@ Everything the app does is also a command. Name an agent by its name, by
 | Command | What it does |
 |---|---|
 | `amux ls` | List your agents, subagents beneath the agent that started them, each with the agent it runs (`claude`, `codex`, `opencode`, …) |
-| `amux new claude`, `amux new codex`, or `amux new <agent>` for [another agent](other-agents.md) | Start an agent in this folder; `--worktree` starts it in a new worktree of the folder's repository |
+| `amux new claude`, `amux new codex`, or `amux new <agent>` for [another agent](other-agents.md) | Start an agent in this folder; `--worktree` starts it in a new worktree of the folder's repository, and `--sandbox` in a sandbox of it |
 | `amux send <agent> <message>` | Send an agent a message |
 | `amux attach <agent>` | Open an agent's chat in this terminal |
 | `amux settle <agent>` | You're done with an agent: stops it if it's running, and settles its subagents. It can be resumed later. |
 | `amux resume <agent> [message]` | Start a stopped or settled agent again |
 | `amux rename <agent> <name>` | Rename an agent |
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
+| `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on, such as `boat` |
+| `amux sandbox list` | How many sandboxes each repository has, and what they run on |
 | `amux pair [target]` | Pair with another device; with no target, answer one that is asking and show a QR code for a phone ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |
 | `amux ignore <device>` | Stop being offered a device you don't want to pair; `--undo` offers it again |

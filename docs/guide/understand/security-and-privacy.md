@@ -122,6 +122,10 @@ is a convenience, and it's built so it can't become a way in:
 
 ## Unpairing
 
+Unpairing can't take back what a device already has. If you use sandboxes, that
+includes their keys and sign-ins:
+[If you lose a phone](../use/sandboxes.md#if-you-lose-a-phone) says what to do.
+
 Unpairing takes effect at once and needs no one's permission:
 
 ```sh

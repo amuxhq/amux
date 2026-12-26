@@ -24,7 +24,7 @@ impl ProviderKind {
         }
     }
 
-    pub(super) fn wire(self) -> wire::SandboxProviderKind {
+    pub fn wire(self) -> wire::SandboxProviderKind {
         match self {
             Self::Boat => wire::SandboxProviderKind::Boat,
             Self::Sprites => wire::SandboxProviderKind::Sprites,
@@ -148,6 +148,11 @@ pub(crate) fn repository(address: &str) -> &str {
     address.rsplit('/').next().unwrap_or(address)
 }
 
+/// What a provider says of a key is a word or two: `unauthorized`.
+pub(super) fn key_refused(said: &str) -> String {
+    format!("That key didn’t work: {said}")
+}
+
 pub(super) fn key_ended(provider: &str) -> String {
     format!("amux can’t use your {provider} account any more.")
 }
@@ -251,6 +256,11 @@ pub(crate) fn from_outside(number: u32) -> String {
         "#{number} was written by someone who can’t push to this repository. Its code runs \
          beside your sign-ins."
     )
+}
+
+/// Of a pull request that is not among those the repository was seen to have.
+pub(crate) fn from_nobody_known(number: u32) -> String {
+    format!("amux can’t tell who wrote #{number}. Its code runs beside your sign-ins.")
 }
 
 /// A size as it is picked: "8 GB, 4 CPUs".

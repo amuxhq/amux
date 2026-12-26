@@ -34,11 +34,11 @@ pub use folders::{
 use keep::Keeping;
 pub use offers::Offered;
 use offers::Offers;
+use place::Points;
 pub use place::{
     FirstSandbox, NewSandboxView, PlaceChoice, ProviderChoice, RepositoryChoice, RunsIn,
-    StartFromView, StartPoint, StartRow,
+    StartFromView, StartPoint, StartRow, clones, runs_in_sandboxes,
 };
-use place::{Points, runs_in_sandboxes};
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;

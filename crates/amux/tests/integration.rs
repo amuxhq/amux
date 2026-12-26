@@ -7,6 +7,7 @@ mod agent_process;
 mod attach;
 mod browser;
 mod cli_words;
+mod in_sandboxes;
 mod new_worktree;
 mod overlap;
 mod pairing;

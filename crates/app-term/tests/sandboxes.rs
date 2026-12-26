@@ -2,7 +2,7 @@
 //! asked about them, and the things to press over the message box.
 
 use app_core::kit::Request;
-use app_core::new_agent::{NewAgentView, RunsIn, StartPoint};
+use app_core::new_agent::{NewAgentView, RunsIn};
 use app_core::sandboxes::{SandboxSheet, SandboxesAct};
 use app_core::{Act, FieldId, Page};
 use app_term::{At, Code, Go, Keys, SANDBOXES_KEY, Setting, What};

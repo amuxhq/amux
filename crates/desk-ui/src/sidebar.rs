@@ -19,6 +19,7 @@ use crate::controls::{
 use crate::drawing::dashes;
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
+use crate::sandboxes::sandbox_notices;
 use crate::theme::*;
 use crate::title::OpensIn;
 use crate::words::{keys_said, offer};
@@ -59,6 +60,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
         top(desk, list, opens.mac),
         new_agent(desk, opens.mac),
         middle,
+        sandbox_notices(desk),
         home_offers(desk, tall),
         maybe(working, |it| {
             column([

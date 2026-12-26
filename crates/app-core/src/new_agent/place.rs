@@ -100,9 +100,14 @@ pub struct StartFromView {
     /// Opens the menu, or closes it.
     pub turn: Offer,
     pub search: Given,
+    /// What Return does in the search: takes the one of that very name, else
+    /// the first it found, else what is typed.
+    pub enter: Offer,
     /// Those that hold what is searched for: the first group has no title.
     pub branches: Vec<StartRow>,
     pub pull_requests: Vec<StartRow>,
+    /// What is typed, where nothing listed is called that. It comes last.
+    pub typed: Option<StartRow>,
     /// The branches are still being read.
     pub looking: bool,
     /// Why some are not listed. One can be typed all the same.
@@ -126,6 +131,8 @@ pub struct NewSandboxView {
     pub repositories: Vec<RepositoryChoice>,
     /// What it runs on.
     pub runs_on: Option<String>,
+    /// Asked over the offers, while nothing is connected.
+    pub asks: Option<String>,
     pub providers: Vec<ProviderChoice>,
     /// What else could be connected. With no provider these are what the
     /// page asks for.
@@ -579,11 +586,11 @@ impl NewAgent {
             .collect();
         // One that is not listed can be named all the same.
         let named = StartPoint::typed(&self.searching.words().text);
-        let known = |at: &StartPoint| {
-            let mut rows = branches.iter().chain(&pull_requests);
-            rows.any(|row| row.from == *at || row.name == self.searching.words().text.trim())
-        };
-        if let Some(named) = named.filter(|at| !known(at)) {
+        let mut rows = branches.iter().chain(&pull_requests);
+        let called = rows.find(|row| {
+            Some(&row.from) == named.as_ref() || row.name == self.searching.words().text.trim()
+        });
+        let named = named.filter(|_| called.is_none()).map(|named| {
             let (name, detail) = match &named {
                 StartPoint::PullRequest(number) => {
                     (format!("#{number}"), "Carry on with this pull request")
@@ -593,8 +600,8 @@ impl NewAgent {
                     (name, "A new branch from this one")
                 }
             };
-            branches.push(row(named, name, Some(detail.to_owned())));
-        }
+            row(named, name, Some(detail.to_owned()))
+        });
         let failed = self
             .points
             .came
@@ -617,9 +624,18 @@ impl NewAgent {
             },
             open: self.choosing_from,
             turn: Offer::Ready(act(profile, NewAgentAct::ChoosingFrom(!self.choosing_from))),
+            enter: match typed.is_empty() {
+                true => Offer::Hidden,
+                false => {
+                    let mut found = branches.iter().chain(&pull_requests).chain(&named);
+                    let takes = called.or_else(|| found.next());
+                    takes.map_or(Offer::Hidden, |row| row.pick.clone())
+                }
+            },
             search: self.searching.given(),
             branches,
             pull_requests,
+            typed: named,
             looking,
             said,
         })
@@ -702,6 +718,7 @@ impl NewAgent {
                 })
                 .collect(),
             repository: repository.map(|address| named(&address)),
+            asks: (provider.is_none()).then(|| words::WHERE.to_owned()),
             runs_on: provider.as_ref().map(|id| known.provider_name(id)),
             providers: (known.said.providers.iter())
                 .map(|at| ProviderChoice {

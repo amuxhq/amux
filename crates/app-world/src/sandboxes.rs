@@ -38,6 +38,9 @@ pub struct Sandboxes {
     pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
     /// What each sandbox would lose.
     pub holds: BTreeMap<Vec<u8>, wire::PreviewDeleteSandboxResponse>,
+    /// What a device unpaired everywhere held, by its names on the list the
+    /// person's devices share.
+    pub to_replace: Vec<String>,
     /// Why the next change is not made, once.
     pub refuses: Option<String>,
     /// Every change asked for, oldest first.

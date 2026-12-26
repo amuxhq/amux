@@ -79,12 +79,15 @@ pub struct SizeChoice {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SignInRow {
-    /// `claude`, `codex` or `github`.
     pub program: String,
+    /// An agent's program, rather than where the repositories are.
+    pub agent: bool,
     pub name: String,
     pub line: String,
-    /// It stopped working, or was never signed in.
+    /// Not where it stopped working or was never signed in.
     pub works: bool,
+    /// It worked, and has stopped.
+    pub stopped: bool,
     pub sign_in: SandboxButton,
 }
 
@@ -141,7 +144,7 @@ pub struct SandboxSheet {
 pub struct SheetField {
     pub label: String,
     pub given: Given,
-    /// Not to be shown as it is typed.
+    /// It is a key: nobody else is to see it.
     pub secret: bool,
 }
 
@@ -357,6 +360,7 @@ impl Sandboxes {
         });
         SignInRow {
             program: program.to_owned(),
+            agent: program != words::GITHUB,
             name: words::program(program).to_owned(),
             line: match (at, renewed_by) {
                 (None, _) => "Not signed in".to_owned(),
@@ -365,6 +369,7 @@ impl Sandboxes {
                 (Some(_), None) => "Signed in".to_owned(),
             },
             works,
+            stopped: at.is_some() && !works,
             sign_in: self.button(
                 profile,
                 if works { "Sign In Again" } else { "Sign In" },

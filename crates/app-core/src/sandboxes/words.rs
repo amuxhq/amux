@@ -120,8 +120,9 @@ impl ProviderKind {
 
 pub(super) const KEY_IS_SHARED: &str = "Your devices share the key. Sandboxes never get it.";
 pub(super) const READS_EVERYTHING: &str =
-    "An agent can read everything in its sandbox, these files and your sign-ins included.";
+    "An agent can read everything in its sandbox, your sign-ins and .env files included.";
 pub(super) const CARRY_ON: &str = "Agents that are working carry on. New ones can’t start.";
+pub(crate) const WHERE: &str = "Where should sandboxes run?";
 pub(super) const NONE_IDLE: &str = "All of them are working.";
 
 /// What git is signed in to, among the programs sandboxes are.

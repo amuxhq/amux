@@ -4,6 +4,7 @@
 
 use app_core::accounts::{SignInEnd, SignInOfferView};
 use app_core::crashes::CrashesView;
+use app_core::devices::ReplaceView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone, SandboxGoes};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
@@ -15,8 +16,9 @@ use ui_state::DeleteWarning;
 use wire::AgentNameProblem;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Controls, Tone, alert, button, harmless, sheet, spinner};
+use crate::controls::{Controls, Tone, alert, button, harmless, sheet, small_button, spinner};
 use crate::fields::{boxed, line_field};
+use crate::forms::noted;
 use crate::report::report;
 use crate::screen::FromApp;
 use crate::theme::*;
@@ -51,6 +53,9 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     Some(match question {
         Some(question) => asked(desk, question),
+        None if let Some(sheet) = &desk.pages.sandboxes_around.sheet => {
+            crate::sandboxes::asks(desk, sheet)
+        }
         None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
             None => match told(desk) {
@@ -120,10 +125,35 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
 fn of_devices(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
     let list = desk.pages.devices.as_ref()?;
     let choosing = list.choosing.as_ref();
+    if let Some(it) = &list.replace {
+        return Some((&it.done, replaces(it)));
+    }
     if let Some(it) = &list.unpair {
         return Some((&it.cancel, unpairs(it, mac)));
     }
     choosing.map(|it| (&it.cancel, choices(desk, it, &list.profile, mac)))
+}
+
+/// What a lost device had, each with the page it is replaced on.
+fn replaces(it: &ReplaceView) -> El<Do> {
+    let rows = it.things.iter().map(|thing| {
+        let open = small_button("Open Page", Tone::Quiet, offer(&thing.open));
+        let open = open.name(format!("Open the page for {}", thing.name));
+        noted(&thing.name, &thing.detail, [open])
+    });
+    let rows = crate::forms::card(rows);
+    sheet(
+        &it.title,
+        column([
+            words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            words(span(it.detail.clone(), BODY, SECONDARY)),
+            rows,
+            row([space(), button("Done", Tone::Primary, offer(&it.done))]),
+        ])
+        .gap(14.0)
+        .width(SHEET + 40.0)
+        .pad(20.0),
+    )
 }
 
 /// What the Usage page asks before it spends something that cannot be had

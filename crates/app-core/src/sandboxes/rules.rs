@@ -315,7 +315,7 @@ impl Sandboxes {
                     return false;
                 }
             }
-            cx.ended(&mut one.wanted).is_none()
+            cx.ended(&one.wanted).is_none()
         });
     }
 

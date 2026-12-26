@@ -409,6 +409,7 @@ fn edge_options(config: &InstallationConfig) -> node::EdgeOptions {
     node::EdgeOptions {
         host_name: config.host_name().into(),
         runs_agents: true,
+        server: wire::Platform::here() == wire::Platform::Linux,
         lan: Some(node::LanOptions::default()),
         discovery: Some(node::mdns_discovery()),
         discovery_scope: config.discovery.scope.clone(),

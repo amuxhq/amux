@@ -76,7 +76,8 @@ impl ProfileRuntime {
         &self.shared
     }
 
-    /// Whether the paired `host` is given the list.
+    /// Whether the paired `host` is given the list. Never a sandbox, or a
+    /// device that controls this one as a sandbox, whatever was said of it.
     pub fn sharing_with(&self, host: HostId) -> Sharing {
         let paired = self.edge().and_then(|edge| edge.on_account(host));
         let Some((on_account, platform)) = paired else {
@@ -295,13 +296,13 @@ impl ProfileRuntime {
         ))
     }
 
-    /// A server with no account has nobody at it to say whose it is, so a
-    /// paired device that follows its list, which it does only once its
-    /// person said the server is theirs, is believed. A device signed in to
-    /// an account has a person, and believes only them and the account.
+    /// A server signed in to no account has nobody at it to say whose it is,
+    /// so a paired device that follows its list, which it does only once its
+    /// person said the server is theirs, is believed. Any other device has a
+    /// person at it, and believes only them and the account.
     fn take_word_of(&self, from: HostId) {
-        let signed_in = self.edge().is_some_and(|edge| edge.account().wants_cloud());
-        if !signed_in
+        let unattended = self.edge().is_some_and(|edge| edge.unattended());
+        if unattended
             && self.sharing_with(from) == Sharing::Ask
             && let Err(error) = self.say_yours(from, true)
         {

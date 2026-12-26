@@ -239,6 +239,86 @@ impl AccountService for OverHttps {
     }
 }
 
+/// Why the account service did not make or end a sandbox's token: one for
+/// each thing there is to do about it.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SandboxTokenError {
+    #[error("sandboxes there need amux Pro")]
+    NeedsPro,
+    #[error("this profile is signed out")]
+    SignedOut,
+    /// Try again: it could not be asked, or its answer could not be read.
+    #[error("{0}")]
+    Unreachable(String),
+}
+
+/// A token for the sandbox whose host id is `sandbox`, on the account of
+/// `session_token`. Asking again answers another and ends none, so an
+/// answer that never came is simply asked for again.
+pub(crate) async fn make_sandbox_token(
+    at: &str,
+    session_token: &str,
+    sandbox: HostId,
+) -> Result<String, SandboxTokenError> {
+    #[derive(Deserialize)]
+    struct Made {
+        token: String,
+    }
+    let asked = to_sandboxes(reqwest::Method::POST, at, "")?
+        .bearer_auth(session_token)
+        .json(&serde_json::json!({ "host_id": sandbox }));
+    let made: Made = sandboxes_answered(asked)
+        .await?
+        .json()
+        .await
+        .map_err(|error| SandboxTokenError::Unreachable(error.to_string()))?;
+    Ok(made.token)
+}
+
+/// Ends every token the sandbox `sandbox` has.
+pub(crate) async fn end_sandbox_tokens(
+    at: &str,
+    session_token: &str,
+    sandbox: HostId,
+) -> Result<(), SandboxTokenError> {
+    let asked = to_sandboxes(reqwest::Method::DELETE, at, &format!("/{sandbox}"))?
+        .bearer_auth(session_token);
+    sandboxes_answered(asked).await.map(drop)
+}
+
+/// Redirects are refused, since following one would hand the session token
+/// to whatever host it names.
+fn to_sandboxes(
+    method: reqwest::Method,
+    at: &str,
+    path: &str,
+) -> Result<reqwest::RequestBuilder, SandboxTokenError> {
+    let client = tls::https()
+        .timeout(MADE_WITHIN)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| SandboxTokenError::Unreachable(error.to_string()))?;
+    let url = format!("{}/api/sandboxes{path}", at.trim_end_matches('/'));
+    Ok(client.request(method, url))
+}
+
+async fn sandboxes_answered(
+    asked: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, SandboxTokenError> {
+    let answer = asked
+        .send()
+        .await
+        .map_err(|error| SandboxTokenError::Unreachable(error.to_string()))?;
+    match answer.status() {
+        status if status.is_success() => Ok(answer),
+        reqwest::StatusCode::UNAUTHORIZED => Err(SandboxTokenError::SignedOut),
+        reqwest::StatusCode::FORBIDDEN => Err(SandboxTokenError::NeedsPro),
+        status => Err(SandboxTokenError::Unreachable(format!(
+            "the account service answered {status} about a sandbox"
+        ))),
+    }
+}
+
 fn request_failed(error: reqwest::Error) -> AccountError {
     AccountError::Unreachable(format!("userinfo request failed: {error}"))
 }

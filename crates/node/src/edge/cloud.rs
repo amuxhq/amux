@@ -124,7 +124,8 @@ impl Refresher {
 
 struct CloudConnectionContext {
     cloud_url: String,
-    /// Whose session token asks the account service for relay tokens.
+    /// Whose session token, or sandbox's token, asks the account service for
+    /// relay tokens.
     account: Arc<super::account::Account>,
     /// Where the relay token is kept between launches.
     profile: PathBuf,
@@ -376,11 +377,9 @@ async fn fetch_and_keep(
     profile: &std::path::Path,
     clock: &dyn Clock,
 ) -> std::result::Result<StoredToken, CloudError> {
-    let session_token = account
-        .session_token()
-        .ok_or(CloudError::NotAuthenticated)?;
+    let (_, bearer) = account.bearer().ok_or(CloudError::NotAuthenticated)?;
     let details: CloudRoutingConnectionDetails =
-        fetch_routing_connection_details(cloud_url, &session_token).await?;
+        fetch_routing_connection_details(cloud_url, &bearer).await?;
     let token = StoredToken {
         token: details.token,
         expires_at: SystemTime::from(details.expires_at),

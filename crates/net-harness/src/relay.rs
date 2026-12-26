@@ -58,12 +58,16 @@ struct Minted {
     user: Uuid,
     expires_ms: i64,
     tier: Tier,
+    /// The one host the relay takes it from, on a sandbox's.
+    only_host: Option<Uuid>,
 }
 
 #[derive(Default)]
 struct CloudState {
     accounts: BTreeMap<String, Account>,
     minted: HashMap<String, Minted>,
+    /// The tokens sandboxes hold, each with its account and its host.
+    sandboxes: BTreeMap<String, (String, Uuid)>,
     /// Every connect call, by account, in order.
     connects: Vec<String>,
     /// Every credential the relay was shown, in order.
@@ -527,7 +531,7 @@ impl LinkTokenAuthenticator for Presented {
             client_id: "cli".to_owned(),
             expires_at: SystemTime::UNIX_EPOCH + Duration::from_millis(minted.expires_ms as u64),
             tier: minted.tier,
-            only_host: None,
+            only_host: minted.only_host,
         })
     }
 }
@@ -609,11 +613,15 @@ impl Cloud {
 
     async fn answer(&self, request: hyper::Request<Incoming>) -> hyper::Response<Full<Bytes>> {
         let path = request.uri().path().to_owned();
-        let bearer = request
+        let deleting = request.method() == hyper::Method::DELETE;
+        let presented = request
             .headers()
             .get(hyper::header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::to_owned);
+        let bearer = presented
+            .as_deref()
             .and_then(|token| token.strip_prefix("amux_session-"))
             .map(str::to_owned);
         let content_type = request
@@ -775,10 +783,48 @@ impl Cloud {
                 }
                 None => status(401, serde_json::json!({})),
             },
-            "/api/connect" => match bearer.filter(|account| self.signed_in(account)) {
-                Some(account) => json(self.mint(&account)),
+            "/api/connect" => {
+                let sandbox = presented
+                    .and_then(|token| self.state.lock().unwrap().sandboxes.get(&token).cloned());
+                match (bearer.filter(|account| self.signed_in(account)), sandbox) {
+                    (Some(account), _) => json(self.mint(&account, None)),
+                    (None, Some((account, host))) => json(self.mint(&account, Some(host))),
+                    (None, None) => status(401, serde_json::json!({})),
+                }
+            }
+            "/api/sandboxes" => match bearer.filter(|account| self.signed_in(account)) {
+                Some(account) => {
+                    let host =
+                        json_body().and_then(|body| body["host_id"].as_str()?.parse::<Uuid>().ok());
+                    let mut state = self.state.lock().unwrap();
+                    match host {
+                        None => status(400, serde_json::json!({})),
+                        Some(_) if state.accounts[&account].tier == Tier::Free => {
+                            status(403, serde_json::json!({}))
+                        }
+                        Some(host) => {
+                            let token = format!("amuxsbx_{}", Uuid::new_v4().simple());
+                            state.sandboxes.insert(token.clone(), (account, host));
+                            json(serde_json::json!({ "token": token }))
+                        }
+                    }
+                }
                 None => status(401, serde_json::json!({})),
             },
+            path if deleting && path.starts_with("/api/sandboxes/") => {
+                match bearer.filter(|account| self.signed_in(account)) {
+                    Some(account) => {
+                        let host = path["/api/sandboxes/".len()..].parse::<Uuid>().ok();
+                        self.state
+                            .lock()
+                            .unwrap()
+                            .sandboxes
+                            .retain(|_, (whose, which)| *whose != account || Some(*which) != host);
+                        status(204, serde_json::json!({}))
+                    }
+                    None => status(401, serde_json::json!({})),
+                }
+            }
             // The plan read a phone makes. Whatever the query asks, the
             // answer is the account's access: `pro`, when it ended, and why
             // it has it, the way the real account service words it.
@@ -868,7 +914,7 @@ impl Cloud {
         }
     }
 
-    fn mint(&self, account: &str) -> serde_json::Value {
+    fn mint(&self, account: &str, only_host: Option<Uuid>) -> serde_json::Value {
         let mut state = self.state.lock().unwrap();
         state.connects.push(account.to_owned());
         let known = state.accounts[account].clone();
@@ -882,6 +928,7 @@ impl Cloud {
                 user: known.user,
                 expires_ms: lapses_ms,
                 tier: known.tier,
+                only_host,
             },
         );
         let expires_at =

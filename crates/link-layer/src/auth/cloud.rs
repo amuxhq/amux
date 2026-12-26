@@ -47,21 +47,21 @@ impl From<ApiConnectResult> for CloudRoutingConnectionDetails {
     }
 }
 
-/// Fetch connection details from the cloud API, presenting the profile's
-/// opaque session token as the bearer.
+/// Fetch connection details from the cloud API, presenting `token` as the
+/// bearer: the profile's opaque session token, or a sandbox's own.
 ///
 /// Shared by both initial connection and connection-JWT refresh. A 401
-/// Unauthorized fails authentication at once: a session token is never
-/// refreshed, so only signing in again mends it.
+/// Unauthorized fails authentication at once: neither token is ever
+/// refreshed, so only signing in again, or a new one, mends it.
 pub async fn fetch_routing_connection_details(
     cloud_url: &str,
-    session_token: &str,
+    token: &str,
 ) -> std::result::Result<CloudRoutingConnectionDetails, CloudError> {
     let response = tls::https()
         .build()
         .map_err(|error| CloudError::Connection(error.to_string()))?
         .get(format!("{}/api/connect", cloud_url.trim_end_matches('/')))
-        .bearer_auth(session_token)
+        .bearer_auth(token)
         .send()
         .await
         .map_err(|error| CloudError::Connection(error.to_string()))?;

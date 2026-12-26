@@ -1073,6 +1073,7 @@ mod tests {
         impl PeerService for Answering {
             type FollowAgentsStream = Events<wire::FollowAgentsResponse>;
             type FollowSessionStream = Events<wire::FollowSessionResponse>;
+            type SyncSharedStream = Events<wire::SyncSharedResponse>;
 
             async fn follow_agents(
                 &self,
@@ -1142,6 +1143,13 @@ mod tests {
                 &self,
                 _: Request<wire::UnpairPeerRequest>,
             ) -> Answer<wire::UnpairPeerResponse> {
+                unanswered()
+            }
+
+            async fn sync_shared(
+                &self,
+                _: Request<wire::SyncSharedRequest>,
+            ) -> Answer<Self::SyncSharedStream> {
                 unanswered()
             }
         }

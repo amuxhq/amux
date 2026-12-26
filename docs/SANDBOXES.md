@@ -122,7 +122,7 @@ special cases and names no provider.
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
 | Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
-| Another size | at the next start, which loses memory | at the next start, which loses memory | never | at the next start |
+| Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
 
 ### boat
@@ -157,8 +157,8 @@ for before.
   and the sandbox holds it awake while it works.
 - Started by asking to hold it awake, one that may not start, because as many
   are awake as may be, is answered as if it had. So it is started by `start`.
-- Asked to suspend while it sleeps, it drops the memory it kept. A new size
-  does so too.
+- Asked to suspend while it sleeps, it drops the memory it kept. A new size does
+  so too where it was suspended from outside, and not where it did that itself.
 - One that put itself to sleep is said to be `cold`, and has its memory.
 - A copy is a sleeping Sprite with one checkpoint, since a checkpoint goes with
   its Sprite. One made from it is given its labels too, so the label has the
@@ -180,6 +180,9 @@ for before.
   One is named by its size and by what is in it. Older ones stay in the
   account.
 - A snapshot can't be deleted while a sandbox made from it is there.
+- Nothing inside can pause it, and an account's key never goes inside. With
+  every device off it runs on after its work, and is paid for, until its hour
+  is up.
 - To move the limit of a paused sandbox is answered as if there were none.
 - Ubuntu's own resolver finds no name server there, so the template names one.
 - Files and commands go through a program in the sandbox, `envd`, at an address
@@ -251,7 +254,7 @@ daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
 that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
-don't.
+don't. (At Sprites they are put to sleep cold instead.)
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.
@@ -280,7 +283,8 @@ Then:
    ```
    `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
    leave its machine asleep for so long, and `works_secs` says how long the
-   turn takes in the one about a long turn.
+   turn takes in the one about a long turn. `times` is a file the first story
+   adds to: how long it was from asking to an answer, new and after a sleep.
 4. Run one story at a time:
 
    ```sh

@@ -474,17 +474,15 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
     world.end().await;
 }
 
-/// By hand alone, as it spends its owner's plan: a real Claude on this
-/// computer gives a subagent of its own a real machine, by its own reading of
-/// the tools. The subagent changes the repository and pushes, reports, and
-/// does more once it is written to.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
-    let Some(real) = Real::with_real_agents().filter(|real| real.real_devices) else {
-        return;
-    };
-    let mut world = World::new(&["desk"], quick(), Vec::new()).await;
-    // As if how to set it up had been given up, which another story is about.
+/// How long a story of real agents waits for anything of theirs.
+const LONG: Duration = Duration::from_secs(400);
+
+/// A desk with this computer's Claude, connected to a real provider, and a
+/// checkout of the test's repository. As if how to set that up had been given
+/// up, which another story is about.
+async fn real_desk() -> Option<World> {
+    let real = Real::with_real_agents().filter(|real| real.real_devices)?;
+    let world = World::new(&["desk"], quick(), Vec::new()).await;
     let given_up = wire::SharedSetUp {
         run: Some(wire::SetUpRun {
             carried_by_host_id: host_id(&world.net, "desk").as_bytes().to_vec(),
@@ -493,66 +491,89 @@ async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
         }),
         ..wire::SharedSetUp::default()
     };
-    let desk = world.net.runtime("desk").unwrap();
-    let set_up = format!("set-up/{}", real.repository);
-    let shared = desk.shared();
-    shared.set(&set_up, given_up.encode_to_vec()).unwrap();
     let sign_in = wire::SharedSignIn {
         secret: real.key("claude"),
         ..wire::SharedSignIn::default()
     };
-    let sign_in = sign_in.encode_to_vec();
-    shared.set("sign-in/claude", sign_in).unwrap();
+    let desk = world.net.runtime("desk").unwrap();
+    for (name, value) in [
+        (
+            format!("set-up/{}", real.repository),
+            given_up.encode_to_vec(),
+        ),
+        ("sign-in/claude".to_owned(), sign_in.encode_to_vec()),
+    ] {
+        desk.shared().set(&name, value).unwrap();
+    }
     drop(desk);
     checkout(&world, &real.repository);
-    let name = format!("amux-test-{:x}", world.net.now_ms());
+    Some(world)
+}
+
+/// A real Claude, asked for `task` of a subagent in a sandbox. The subagent
+/// is the world's once it is up.
+async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
     let lead = AgentDecl {
         permission: Some("default".into()),
         ..AgentDecl::new("lead", "desk").cwd("shop").prompt(&format!(
             "Start one claude subagent named {name}, with model haiku, in a new sandbox. Have it \
-             write the one line \"{name}\" to a new file {name}.txt, commit that, push its \
-             branch to origin, and report the commit's hash. Then end your turn. Do nothing else \
-             yourself."
+             {task} Then end your turn. Do nothing else yourself."
         ))
     };
     world.net.spawn(lead).await.unwrap();
-    let from = std::time::Instant::now();
-    let long = Duration::from_secs(400);
-    let told = |what: &str| println!("{:>5.1} s {what}", from.elapsed().as_secs_f32());
-    let seen = until_within("the subagent's row", long, || async {
-        let row = rows(&world, "desk").await.into_iter();
+    let seen = until_within("the subagent's row", LONG, || async {
+        let row = rows(world, "desk").await.into_iter();
         let row = row.filter(|row| row.name == name && row.incarnation > 0);
         match row.last() {
             Some(row) if row.status.settings().permission.is_some() => Ok(row),
-            other => Err(format!("{other:?}; the lead: {}", heard(&world).await)),
+            other => Err(format!("{other:?}; the lead: {}", heard(world).await)),
         }
     });
     let scout = seen.await.unwrap();
-    told("the subagent is up");
     world.sandbox = Uuid::from_slice(&scout.agent.host).unwrap();
     world.agent = Uuid::from_slice(&scout.agent.agent).unwrap();
-    println!(
-        "permission: {:?}, the lead's is default",
-        scout.status.settings().permission
-    );
-    assert_eq!(scout.parent, Some(world.net.agent("lead").unwrap().key()));
-    let reported = |wanted: usize| {
-        let world = &world;
-        until_within("its report", long, move || async move {
-            let items = lead_items(world).await;
-            let sent: Vec<String> = items
-                .iter()
-                .filter(|item| !item.input_id.is_empty() && !item.text.starts_with("Start one"))
-                .filter(|item| !item.text.starts_with("Ask your"))
-                .map(|item| item.text.clone())
-                .collect();
-            match sent.len() >= wanted {
-                true => Ok(sent.last().unwrap().clone()),
-                false => Err(heard(world).await),
-            }
-        })
+    scout
+}
+
+/// The report the real lead is sent, once there are `wanted`.
+async fn real_report(world: &World, wanted: usize) -> String {
+    let sent = until_within("its report", LONG, || async {
+        let items = lead_items(world).await;
+        let reports = items.iter().filter(|item| {
+            let ours = ["Start one", "Ask your"];
+            !item.input_id.is_empty() && !ours.iter().any(|ours| item.text.starts_with(ours))
+        });
+        let reports: Vec<_> = reports.collect();
+        match reports.len() >= wanted {
+            true => Ok(reports.last().unwrap().text.clone()),
+            false => Err(heard(world).await),
+        }
+    });
+    sent.await.unwrap()
+}
+
+/// By hand alone, as it spends its owner's plan: a real Claude on this
+/// computer gives a subagent of its own a real machine, by its own reading of
+/// the tools. The subagent changes the repository and pushes, reports, and
+/// does more once it is written to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
+    let Some(mut world) = real_desk().await else {
+        return;
     };
-    println!("reported: {}", reported(1).await.unwrap());
+    let name = format!("amux-test-{:x}", world.net.now_ms());
+    let from = std::time::Instant::now();
+    let told = |what: &str| println!("{:>5.1} s {what}", from.elapsed().as_secs_f32());
+    let task = format!(
+        "write the one line \"{name}\" to a new file {name}.txt, commit that, push its branch to \
+         origin, and report the commit's hash."
+    );
+    let scout = real_lead(&mut world, &name, &task).await;
+    told("the subagent is up");
+    let permission = &scout.status.settings().permission;
+    println!("permission: {permission:?}, the lead's is default");
+    assert_eq!(scout.parent, Some(world.net.agent("lead").unwrap().key()));
+    println!("reported: {}", real_report(&world, 1).await);
     told("the first report is here");
     world.until_power(Power::Asleep).await;
     told("the machine is asleep");
@@ -561,9 +582,37 @@ async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
          your turn."
     );
     world.net.send("lead", &again).await.unwrap();
-    println!("reported: {}", reported(2).await.unwrap());
+    println!("reported: {}", real_report(&world, 2).await);
     told("the second report is here");
     assert_eq!(world.machines().await.len(), 1);
     println!("pushed as the branch {name}");
+    world.end().await;
+}
+
+/// By hand alone, as it spends its owner's plan: the computer is off while a
+/// real subagent finishes, and its real parent gets the report once it is
+/// back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_report_waits_for_a_computer_that_was_off() {
+    let Some(mut world) = real_desk().await else {
+        return;
+    };
+    let name = format!("amux-test-{:x}", world.net.now_ms());
+    let task = "run the command `sleep 45`, wait for it, and then report the one word walnut.";
+    real_lead(&mut world, &name, task).await;
+    until_row(&world, "desk", &name, |row| {
+        row.status.phase() == Phase::Working
+    })
+    .await;
+    world.net.stop_daemon("desk").await.unwrap();
+    println!("the computer is off");
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let machine = world.machines().await.remove(0);
+    println!("back after two minutes; its machine is {:?}", machine.power);
+    let from = std::time::Instant::now();
+    world.net.restart_daemon("desk").await.unwrap();
+    let report = real_report(&world, 1).await;
+    println!("{:.1} s later: {report}", from.elapsed().as_secs_f32());
+    assert!(report.to_lowercase().contains("walnut"), "{report}");
     world.end().await;
 }

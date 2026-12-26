@@ -1,0 +1,238 @@
+# Sandboxes
+
+*For anyone changing how a person's devices make, wake, tell and delete
+sandboxes, adding a provider, or trying either on real machines.*
+
+A sandbox is a machine of its own for one piece of work: a chat, usually with
+a repository, on a machine at a provider's or on the person's own server. It
+runs an ordinary amux daemon and is an ordinary host to the person's devices,
+except that they look after it and it puts itself to sleep.
+
+| Part | What it does |
+| --- | --- |
+| [`sandbox-core`](../crates/sandbox-core/README.md) | Decides: what a device does next (`device`), when a sandbox sleeps (`rest`), what an account needs besides (`chores`) |
+| [`sandbox-providers`](../crates/sandbox-providers/README.md) | Asks a provider, behind one trait |
+| `node::sandboxes` | A device's side: does what `device` and `chores` say |
+| `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
+| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
+
+How the person's own server holds machines is in
+[sandboxes on a server](SANDBOX_SERVERS.md). The list the devices share, and
+what a sandbox is given of it, is in
+[the network protocol](PROTOCOL.md#the-list-a-persons-devices-share).
+
+## How a device looks after one
+
+Every one of the person's devices looks after every sandbox, and none is in
+charge. A phone must be able to wake a sandbox with every computer off, so
+there is nowhere to put a leader.
+
+They agree through two things. The shared list has the sandbox's entry: its
+provider, its machine's name and size, whether the provider has had the
+machine (`seen`), and whether the machine has been handed its work (`told`).
+The provider's own listing has everything else. A device lists, makes one
+call, and lists again. It keeps no progress, so one that restarts, or another
+that takes over, reads the same things and does the same next thing.
+
+**Making one.** The device that starts a task writes everything down before it
+asks for anything: the key it made for the sandbox and the task, in a private
+file; the chat, which opens at once; the entry, last. It then picks the
+machine's name, keeps it in the entry, and creates the machine by that name.
+An answer that is lost costs nothing, since asking again by the same name
+finds the machine. Until the sandbox has its work only that device creates or
+tells it: another would make a second machine with nothing to put on it.
+
+**Once `seen`, a machine is never made again.** If it is not in the listing
+after that, it is lost and the chat says so. A new one would have the same
+name on the screen and none of the work.
+
+**Telling.** After every start the device runs `amux internal sandbox apply`
+on the machine through the provider, with the sandbox's `SandboxConfig` on
+standard input. The first time that hands it its key and its work; each time
+it says who controls the sandbox, what it may sign in with, and how it sleeps
+on this provider. `apply` starts the daemon if none runs. It refuses on a disk
+that is not this sandbox's: some providers answer commands before the disk is
+back, and setting up then would put an empty sandbox over the real one. The
+device tries again until it takes it. After three minutes the person is told,
+and after fifteen the machine is stopped and left until they ask again.
+
+Once it took it, the device lists once more. The sandbox may have asked to be
+stopped just before, and goes down all the same with its link still up; the
+device then starts it again.
+
+A change to what a sandbox is given is told to one that is up. One that sleeps
+hears it at its next wake.
+
+**Waking.** Whatever needs the sandbox holds a `Want`. While one is held the
+machine is started, told and waited for. When the last is dropped the device
+does nothing more: the sandbox decides when to sleep. A message sent to a
+sleeping sandbox is held by the device and delivered once it is up.
+
+A device also wakes a sandbox nobody asked for if the last it heard of a chat
+there was that it was at work, or if it never heard from it at all. Otherwise
+a turn that ended as the sandbox fell asleep would read as working for good.
+
+**Sleeping.** The sandbox alone sees its agents, terminals and setup, and may
+be the only thing of the person's that is on. It settles first (takes no more
+messages, stops writing, records a clean end), closes its links, and then runs
+the provider's command that stops it. Where a provider has no such command, a
+device that sees it rest for half a minute stops it. From settling until it is
+next told, it refuses calls as asleep, and whoever called wakes it and asks
+again.
+
+An unanswered question keeps a sandbox up for an hour where sleep loses
+memory, because the turn that asked would be lost with it. Where memory is
+kept as long as the machine sleeps, a question doesn't hold it. A question whose
+turn was lost is closed in the chat, and an answer to it is refused.
+
+**Deleting.** The entry is marked deleted, which every device hears, and
+whichever is on deletes the machine, ends the sandbox's relay tokens, and
+forgets the entry.
+
+## What an account needs besides
+
+Half a minute after a device starts and every hour, it lists each connected
+account and:
+
+- deletes machines of sandboxes the person deleted. A create that arrives
+  after the delete leaves one, and nobody would see it running;
+- notes machines no sandbox accounts for, once they are a day old, or at once
+  where the provider doesn't say when it made them. They are never deleted
+  unasked: another device may have started one and not met this one since. The
+  person deletes such a machine, or has it asked whose it is
+  (`amux internal sandbox whose`) and taken up as a sandbox again;
+- wakes for a moment the sandboxes whose disks the provider may soon clear.
+
+Machines are named `amux-<mark>-<sandbox>-<random>`. The mark is the person's
+in that account. Anything without it is somebody else's and is left alone.
+
+## The providers
+
+What differs between them is data (`provider::Facts`), so the deciding has no
+special cases and names no provider.
+
+| | boat | The person's server |
+| --- | --- | --- |
+| Asked by | its HTTP API, with a key | `MachineService`, over the link to the server |
+| Sleeps after nothing went on for | 2 minutes | 15 minutes |
+| Puts itself to sleep | yes | yes |
+| Stopped whatever it is doing after | 2 hours, moved on while it works | never |
+| Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps |
+| A disk left alone | may go after 14 days; woken after 10 | stays |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 8 processors; 2, 4 or 8 GB |
+| Another size | at the next start, which loses memory | at the next start |
+| A saved copy is | a stopped machine | a saved disk |
+
+### boat
+
+- **A machine has a network before it has its files.** Only `ready`, `idle`
+  and `running` count as running. Commands go through the commands API, which
+  answers that the machine is still starting until the files are there.
+- **Machines are found by label.** One made from another takes labels as it is
+  made and a name only afterwards.
+- **Asking again is safe for a day at boat's side, and only with the same
+  body.** The adapter looks for the label first and doesn't rely on that.
+- **`boat stop self` and `boat extend self` work only in the machine's own
+  user's shell,** where boat keeps the machine's key. The daemon is root's, so
+  it goes through `runuser -l user`.
+- **Every stop is exact.** Any other leaves out what was written through
+  memory, as SQLite writes.
+- **A wake may be on a new machine,** as it always is at another size. boat
+  puts its own tools, `claude` among them, back over whatever replaced them.
+  Every other file stays, ours in `/usr/local/bin` included.
+- **The person's default environment at boat reaches the machine,** its
+  variables and sign-ins with it. Asked for without one, a machine has no key
+  of its own and can't put itself to sleep.
+
+### Adding one
+
+1. Write the adapter in `sandbox-providers`: one plain request for each call,
+   with nothing retried, waited for or remembered.
+2. Test it before a stub of the provider's API with
+   `sandbox_fakes::checks::check`, as `sandbox-fakes/src/boat_tests.rs` does.
+3. Open it in `node::shared::providers` for its kind.
+4. Run the same checks on a real account, below, before believing the
+   provider's own pages.
+5. Give the stories its machines in `net-harness/tests/support/ground.rs`, and
+   run them there.
+
+These decide whether an adapter is right:
+
+- **An error is sorted by what there is to do about it.** Anything not
+  understood is `Busy`, which is asked again. `Gone` is only for a proper
+  answer that there is no such machine: a proxy's 404 read as that would tell
+  the person their work is lost.
+- **A listing is whole or an error.** One page of two reads as lost machines.
+- **`Running` means it takes commands on its own disk.** If the provider can't
+  tell those apart, say `Starting` for longer.
+- **`stop` leaves the disk whole,** the last write of a database included.
+- **`run` never shows its input,** in a command line, a log or a file others
+  can read. The input holds the sandbox's key and sign-ins.
+
+## Trying it for real
+
+Both of these start machines, and the owner of the account pays. Neither runs
+in CI or before a landing. Each needs a file with a line `<provider>: <key>`;
+keep it out of the checkout.
+
+### The checks
+
+```sh
+just live sandboxes boat <file of keys>
+```
+
+This asks the adapter for everything it must do, 48 checks in under three
+minutes at boat, starting machines about eight times. It prints each check and
+what was wrong, and deletes what it made whatever comes of it. Run it after
+changing an adapter, and when a provider changes its API.
+
+### The stories
+
+`spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
+sleeps and wakes, a create's answer is lost, a machine is deleted behind
+amux's back, and so on. The stories run on the pretend provider with every
+other test. The same stories run on boat's machines when asked to. The daemons
+there are real; Claude is a pretend one playing the story's script. Two
+stories set up what can't be asked of a real provider (an older disk, a create
+that arrives late) and stay on the pretend provider.
+
+The devices are on this computer and the machines are on the internet, so they
+need an account service and a relay both can reach, with a paid account there.
+Then:
+
+1. Pack what each machine takes to run, with the relay's certificate:
+
+   ```sh
+   just live sandbox-stories pack relay-ca.pem pack.tgz
+   ```
+
+   Pack again after any change to amux: the machines run what is in the pack.
+2. Serve `pack.tgz` over HTTPS where the machines reach it. Nothing in it is
+   secret.
+3. Write a file only you can read, naming all of it:
+
+   ```json
+   {
+     "cloud_url": "https://...",
+     "session_token": "...",
+     "relay_ca": "/path/to/relay-ca.pem",
+     "pack": "https://.../pack.tgz",
+     "keys": "/path/to/keys"
+   }
+   ```
+4. Run one story at a time:
+
+   ```sh
+   just live sandbox-stories run ground.json a_sandbox_that_forgets
+   ```
+
+A story takes from 20 seconds to over two minutes, and one or more starts. A plan may allow only so many starts an hour and machines awake at once,
+and the machine with the relay may be one of them. When a story fails, the end
+of each machine's logs is printed before the machines are deleted. One stopped
+by force deletes nothing: look for machines named `amux-test-` in the
+provider's console.
+
+What only the real machines showed: files that arrive after the network, a
+stop that takes eight seconds, tools that come back over ours, and Claude
+refusing to skip its permissions as root unless it is told it is in a sandbox
+(`IS_SANDBOX`, which `sandbox-guest` sets).

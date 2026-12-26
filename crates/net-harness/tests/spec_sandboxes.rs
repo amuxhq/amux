@@ -771,7 +771,7 @@ async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
     let sandbox = desk.host(world.sandbox.as_bytes());
     let another = sandbox.agents().create(another).await.unwrap();
     world
-        .on_machine("echo 12.40 > \"$HOME/work/shop/till.txt\"")
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
         .await;
     let another = wire::AgentRef {
         host_id: another.host_id,

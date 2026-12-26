@@ -143,6 +143,7 @@ pub struct Told {
     pub size: Size,
     pub address: String,
     pub problem: String,
+    pub made_at_ms: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +207,7 @@ impl Held {
             size: lock(&self.made).size,
             address: self.machine.place.inside(),
             problem: lock(&self.work).problem.clone(),
+            made_at_ms: lock(&self.made).at_ms,
         }
     }
 }
@@ -543,6 +545,9 @@ impl Service {
             copy: copy.map(str::to_owned),
             asked,
             size,
+            at_ms: SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis() as i64),
         };
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);

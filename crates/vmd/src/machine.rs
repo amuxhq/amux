@@ -50,6 +50,7 @@ pub struct Made {
     pub asked: Size,
     /// What it starts with next.
     pub size: Size,
+    pub at_ms: i64,
 }
 
 /// What every machine on this server shares.

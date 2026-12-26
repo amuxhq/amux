@@ -549,8 +549,9 @@ merge-main:
 # acp-probe, and joins each run to crates/interpret/fixtures/acp/live.
 # With no arguments it reports not_run for every kind and starts nothing.
 # `just live sandboxes <provider> <file>` checks a provider of sandboxes on
-# its owner's account, with the key on the file's line `<provider>: <key>`;
-# that costs what about eight starts of its machines cost.
+# its owner's account, with the key on the file's line `<provider>: <key>`
+# (`fly:` for Sprites); that costs what about eight starts of its machines
+# cost. A third word names a file to keep what the provider answered in.
 # `just live sandbox-stories` runs a story of sandboxes on real machines
 # (docs/SANDBOXES.md).
 # Its tests are programs of their own, not libtest's, so each runs here as

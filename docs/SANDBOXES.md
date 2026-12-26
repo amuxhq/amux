@@ -43,7 +43,7 @@ finds the machine. Until the sandbox has its work only that device creates or
 tells it: another would make a second machine with nothing to put on it.
 
 **Once `seen`, a machine is never made again.** If it is not in the listing
-after that, it is lost and the chat says so. A new one would have the same
+after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
 name on the screen and none of the work.
 
 **Telling.** After every start the device runs `amux internal sandbox apply`
@@ -69,7 +69,9 @@ does nothing more: the sandbox decides when to sleep. A message sent to a
 sleeping sandbox is held by the device and delivered once it is up.
 
 A device also wakes a sandbox nobody asked for if the last it heard of a chat
-there was that it was at work, or if it never heard from it at all. Otherwise
+there was that it was at work, or if it never heard from it at all. When a
+link is cut it looks whether the machine still runs, since a provider may stop
+one at its limit in the middle of a turn. Otherwise
 a turn that ended as the sandbox fell asleep would read as working for good.
 
 **Sleeping.** The sandbox alone sees its agents, terminals and setup, and may
@@ -111,17 +113,17 @@ in that account. Anything without it is somebody else's and is left alone.
 What differs between them is data (`provider::Facts`), so the deciding has no
 special cases and names no provider.
 
-| | boat | The person's server |
-| --- | --- | --- |
-| Asked by | its HTTP API, with a key | `MachineService`, over the link to the server |
-| Sleeps after nothing went on for | 2 minutes | 15 minutes |
-| Puts itself to sleep | yes | yes |
-| Stopped whatever it is doing after | 2 hours, moved on while it works | never |
-| Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps |
-| A disk left alone | may go after 14 days; woken after 10 | stays |
-| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 8 processors; 2, 4 or 8 GB |
-| Another size | at the next start, which loses memory | at the next start |
-| A saved copy is | a stopped machine | a saved disk |
+| | boat | Sprites | E2B | The person's server |
+| --- | --- | --- | --- | --- |
+| Asked by | its HTTP API, with a key | its HTTP API, with a key | its HTTP API, with a key | `MachineService`, over the link to the server |
+| Sleeps after nothing went on for | 2 minutes | 2 minutes | 2 minutes | 15 minutes |
+| Puts itself to sleep | yes | yes | no: a device stops it, or its limit does | yes |
+| Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
+| Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
+| A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
+| Another size | at the next start, which loses memory | at the next start, which loses memory | never | at the next start |
+| A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
 
 ### boat
 
@@ -144,6 +146,52 @@ special cases and names no provider.
   variables and sign-ins with it. Asked for without one, a machine has no key
   of its own and can't put itself to sleep.
 
+### Fly Sprites
+
+This is their second API, which every request names in a header; without it the
+first one answers. A Sprite goes by its name, and a name taken is one asked
+for before.
+
+- It sleeps by itself once nothing outside has used it for a while, whatever
+  runs in it. That while is set longer than a sandbox waits with nothing to do,
+  and the sandbox holds it awake while it works.
+- Started by asking to hold it awake, one that may not start, because as many
+  are awake as may be, is answered as if it had. So it is started by `start`.
+- Asked to suspend while it sleeps, it drops the memory it kept. A new size
+  does so too.
+- One that put itself to sleep is said to be `cold`, and has its memory.
+- A copy is a sleeping Sprite with one checkpoint, since a checkpoint goes with
+  its Sprite. One made from it is given its labels too, so the label has the
+  name of the Sprite it was put on.
+- Operations that take a while answer 200 and then a line for each step. A
+  failure is the last of those.
+
+### E2B
+
+- A new sandbox is missing from about half the listings of its first two
+  seconds, and a listing is up to a second late to say one sleeps or runs.
+- At its time limit a sandbox is deleted, unless it was made to pause.
+- Without a paid plan it runs for an hour at most between two sleeps. To move
+  its limit past that is answered as if it had worked.
+- A create refused once is refused again to the same `Idempotency-Key`,
+  whatever has changed since. So none is asked for before its template is
+  built, and the key changes every ten minutes.
+- A template has one size, and so has all that is made from it, copies too.
+  One is named by its size and by what is in it. Older ones stay in the
+  account.
+- A snapshot can't be deleted while a sandbox made from it is there.
+- To move the limit of a paused sandbox is answered as if there were none.
+- Ubuntu's own resolver finds no name server there, so the template names one.
+- Files and commands go through a program in the sandbox, `envd`, at an address
+  all sandboxes share and with a token of the sandbox's own.
+
+### What a machine starts as
+
+`sandbox/image.txt` names the image Sprites and E2B start from. While that is
+empty they start from plain Ubuntu and run `sandbox/install.sh`, which the
+image is made with: a Sprite as the first thing is run on it, in about two
+minutes, and E2B once for each size, in about a minute and a half.
+
 ### Adding one
 
 1. Write the adapter in `sandbox-providers`: one plain request for each call,
@@ -163,6 +211,7 @@ These decide whether an adapter is right:
   answer that there is no such machine: a proxy's 404 read as that would tell
   the person their work is lost.
 - **A listing is whole or an error.** One page of two reads as lost machines.
+  Only a machine made in the last few seconds may be missing.
 - **`Running` means it takes commands on its own disk.** If the provider can't
   tell those apart, say `Starting` for longer.
 - **`stop` leaves the disk whole,** the last write of a database included.
@@ -186,15 +235,23 @@ minutes at boat, starting machines about eight times. It prints each check and
 what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
+The key for Sprites is on a line `fly:`. A third word names a file to keep what
+the provider answered in, with nothing in it of whose account it was.
+`crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
+hold each adapter to it, call by call. Record it again when an adapter asks for
+something else.
+
 ### The stories
 
 `spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
-other test. The same stories run on boat's machines when asked to. The daemons
-there are real; Claude is a pretend one playing the story's script. Two
+other test. The same stories run on a provider's machines when asked to. The
+daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
-that arrives late) and stay on the pretend provider.
+that arrives late) and stay on the pretend provider. The two about a sandbox
+that forgets need machines that lose their memory at another size, which E2B's
+don't.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.
@@ -217,9 +274,13 @@ Then:
      "session_token": "...",
      "relay_ca": "/path/to/relay-ca.pem",
      "pack": "https://.../pack.tgz",
+     "provider": "boat",
      "keys": "/path/to/keys"
    }
    ```
+   `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
+   leave its machine asleep for so long, and `works_secs` says how long the
+   turn takes in the one about a long turn.
 4. Run one story at a time:
 
    ```sh

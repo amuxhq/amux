@@ -136,7 +136,10 @@ impl Walk<'_> {
         let until = Instant::now() + self.bench.patience;
         loop {
             let wait = match ask().await {
-                Err(ProviderError::Busy { retry_after, .. }) if Instant::now() < until => {
+                Err(ProviderError::Busy { retry_after, said }) if Instant::now() < until => {
+                    if self.bench.real {
+                        println!("{:>4}s   waits: {said}", self.from.elapsed().as_secs());
+                    }
                     retry_after.unwrap_or(self.bench.look)
                 }
                 other => return other,
@@ -145,7 +148,19 @@ impl Walk<'_> {
         }
     }
 
+    /// A machine only just made may be missing from a listing or two.
     async fn find(&self, name: &MachineName) -> Result<Option<Machine>, String> {
+        for _ in 0..2 {
+            let found = self.find_now(name).await?;
+            if found.is_some() {
+                return Ok(found);
+            }
+            tokio::time::sleep(self.bench.look).await;
+        }
+        self.find_now(name).await
+    }
+
+    async fn find_now(&self, name: &MachineName) -> Result<Option<Machine>, String> {
         let listing = self.patient(|| self.provider.list()).await;
         let listing = listing.map_err(|error| error.to_string())?;
         let mut named = listing
@@ -515,11 +530,14 @@ impl Walk<'_> {
         let down = [Power::Running, Power::Stopping];
         let asleep = self.comes_to(name, &down, Power::Asleep).await;
         let mut other = facts.sizes.get(usual + 1).copied();
-        let mut started = Err(ProviderError::Gone);
-        if let Some(bigger) = other {
-            started = self.patient(|| provider.start(id, bigger)).await;
-        }
-        // A plan may have no bigger one; then it has a smaller.
+        let mut started = match other {
+            Some(bigger) => self.patient(|| provider.start(id, bigger)).await,
+            None => Err(ProviderError::Plan {
+                said: "there is none bigger".into(),
+            }),
+        };
+        // The provider or the plan may have no bigger one; then it has a
+        // smaller.
         if let (Err(ProviderError::Plan { .. }), true) = (&started, usual > 0) {
             let smaller = facts.sizes[usual - 1];
             other = Some(smaller);
@@ -599,13 +617,18 @@ impl Walk<'_> {
             "and is a machine of its own",
             is(made != *id, || format!("{made:?} twice")),
         );
-        for check in ["a copy is deleted", "and deleted again is no error"] {
-            let deleted = self.patient(|| provider.delete_copy(&saved.id)).await;
-            let _ = self.say(check, deleted.map_err(|error| error.to_string()));
-        }
+        // It may be kept for as long as something made from it is there.
+        let deleted = provider.delete_copy(&saved.id).await;
+        let _ = self.say(
+            "a copy still used is deleted, or kept until it is not",
+            match deleted {
+                Ok(()) | Err(ProviderError::Busy { .. }) => Ok(()),
+                other => Err(format!("{other:?}")),
+            },
+        );
         let still = self.says(&made, &format!("cat \"{HERE}/kept\"")).await;
         let _ = self.say(
-            "a machine made from it goes on without it",
+            "the machine made from it goes on",
             same(&still, &Ok("later".into())),
         );
         for check in [
@@ -617,6 +640,13 @@ impl Walk<'_> {
         }
         let gone = self.goes(&second).await;
         self.say("it is listed no more", gone)?;
+        for check in [
+            "a copy nothing uses is deleted",
+            "and deleted once more is no error",
+        ] {
+            let deleted = self.patient(|| provider.delete_copy(&saved.id)).await;
+            let _ = self.say(check, deleted.map_err(|error| error.to_string()));
+        }
         let gone = |found: Result<(), ProviderError>| match found {
             Err(ProviderError::Gone) => Ok(()),
             other => Err(format!("{other:?}")),
@@ -650,6 +680,8 @@ impl Walk<'_> {
     /// Deletes whatever has the bench's mark.
     async fn clear(&mut self) {
         let prefix = format!("amux-{}-", self.bench.mark);
+        // What was made last is in every listing by then.
+        tokio::time::sleep(self.bench.look * 2).await;
         let left = async {
             let listing = self.patient(|| self.provider.list()).await?;
             for copy in listing

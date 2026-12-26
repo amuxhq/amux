@@ -9,8 +9,16 @@ mod boat_tests;
 pub mod checks;
 #[cfg(test)]
 mod deciding_tests;
+#[cfg(all(test, unix))]
+mod e2b_tests;
 pub mod folders;
 pub mod rules;
+pub mod serve;
+#[cfg(all(test, unix))]
+mod sprites_tests;
+#[cfg(all(test, unix))]
+mod stand_in;
+pub mod tape;
 
 use std::time::Duration;
 

@@ -1,6 +1,6 @@
 ---
 title: Sandboxes
-description: Give an agent a Linux machine of its own in the cloud, so it goes on working with your laptop closed. How to connect boat, start one, and what its agent can read.
+description: Give an agent a Linux machine of its own in the cloud, so it goes on working with your laptop closed. How to connect a provider, start one, and what its agent can read.
 sidebar:
   order: 5
 ---
@@ -23,27 +23,29 @@ you've paired.
 - **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
   devices signed in to that account. Your devices reach a sandbox through
   amux's relay.
-- **An account with [boat](https://boat.dev)**, the service that runs the
-  machines. You pay boat for them, not amux.
+- **An account with a service that runs the machines:** [boat](https://boat.dev),
+  [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
+  the machines, not amux.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
   sandbox makes its own clone, so it can't use one that's only on your disk.
 
-## Connect boat
+## Connect a provider
 
 You do this once. Your other devices get it from the one you do it on.
 
 1. Open **Sandboxes**. In the Mac and Windows apps it's in the bar on the left.
    On a phone, tap your picture at the top of the agent list. In the terminal
    app, press `w` on home.
-2. Choose **boat**. Its API Keys page opens in your browser.
+2. Choose **boat**, **Sprites** or **E2B**. Its API Keys page opens in your
+   browser.
 3. Copy a key there and come back. The Mac and Windows apps pick it up from
    the clipboard. Elsewhere, paste it and choose **Connect**. If boat asks what
    kind of key to make, "ci" is enough.
 
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
-for the key.
+for the key. The others are `sprites` and `e2b`.
 
 ## Sign in
 
@@ -66,8 +68,8 @@ Then choose what it starts from: the repository's main branch, another branch,
 or a pull request by its number. The sandbox clones what's been pushed. Commits
 and changes that are only on your device don't come along, so push them first.
 
-If you haven't connected boat or signed in yet, the page says so and lets you
-do it there. Your message stays in the box.
+If you haven't connected a provider or signed in yet, the page says so and lets
+you do it there. Your message stays in the box.
 
 From a shell, in a folder of the repository:
 
@@ -123,10 +125,10 @@ To keep the risk small:
   from it. amux asks first when it was written by someone who can't push to
   the repository, or when it can't tell who wrote it.
 
-Your boat key never goes into a sandbox. It's kept on your own devices, which
+Your provider's key never goes into a sandbox. It's kept on your own devices, which
 share it with each other directly, and so are the sign-ins and `.env` files.
-amux's servers never have them. boat runs the machines, so what's in a sandbox
-is on boat's disks.
+amux's servers never have them. The provider runs the machines, so what's in a
+sandbox is on its disks.
 
 A device that isn't on your account doesn't get any of this until you say it's
 yours. **Sandboxes** asks you about each one.
@@ -146,13 +148,14 @@ lists it before you confirm. Once deleted, it can't be brought back.
 device. Your sandboxes stop answering it: at once if they're awake, and
 otherwise as they wake.
 
-The phone had your boat key and sign-ins, and unpairing can't take those back.
+The phone had your provider's key and sign-ins, and unpairing can't take those back.
 amux lists what it held, with a link to where you replace each one. Work
 through that list.
 
 ## When something goes wrong
 
-The chat says what happened, with a button that puts it right.
+The chat says what happened, with a button that puts it right. Where this says
+boat, yours names the provider you use.
 
 | It says | What to do |
 |---|---|

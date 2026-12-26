@@ -27,6 +27,8 @@ struct World {
     stops_as_told: bool,
     /// A link stays up over a machine that stands still.
     link_lasts: bool,
+    /// So many listings to come leave the machine out.
+    left_out: u8,
     done: Vec<Do>,
 }
 
@@ -43,6 +45,7 @@ impl World {
             diskless: false,
             stops_as_told: false,
             link_lasts: false,
+            left_out: 0,
             done: Vec::new(),
         }
     }
@@ -96,7 +99,13 @@ impl World {
             Do::KeepSeen => self.entry.asked.as_mut().unwrap().seen = true,
             Do::List => {
                 return match self.call(Call::List)? {
-                    Answer::Listing(listing) => Ok(Done::Listed(listing)),
+                    Answer::Listing(mut listing) => {
+                        if self.left_out > 0 {
+                            self.left_out -= 1;
+                            listing.machines.clear();
+                        }
+                        Ok(Done::Listed(listing))
+                    }
                     other => panic!("{other:?}"),
                 };
             }
@@ -551,4 +560,49 @@ fn a_machine_told_as_its_stop_was_under_way_is_started_again() {
     let _ = world.run(&mut device, true, 40_000, |_| false);
     assert!(!world.stops_as_told, "it was told: {:?}", world.done);
     assert_eq!(world.power(), Some(Power::Running), "{:?}", world.done);
+}
+
+/// A provider leaves a machine out of some listings just after it is made.
+/// A device that looks then does not call it lost.
+#[test]
+fn a_machine_left_out_of_a_few_listings_is_not_lost() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    let linked = |world: &World| world.entry.asked.as_ref().is_some_and(|asked| asked.seen);
+    world.run(&mut device, true, PATIENCE, linked).unwrap();
+    world.left_out = 4;
+    let mut another = Device::default();
+    for device in [&mut device, &mut another] {
+        let up = world.run(device, true, PATIENCE, World::linked);
+        assert!(up.is_some(), "{:?}", world.done);
+        assert_eq!(device.trouble(), None);
+    }
+    assert_eq!(world.rules.created.len(), 1);
+}
+
+/// Its provider stops a machine at its limit in the middle of a turn. A
+/// device that heard it at work last finds that out when the link goes, and
+/// starts it again though nobody asks for it.
+#[test]
+fn a_machine_stopped_at_its_limit_is_started_again() {
+    let mut world = World::new(crate::like_e2b());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world
+        .rules
+        .id(&world.entry.asked.as_ref().unwrap().name)
+        .unwrap();
+    let _ = world.run(&mut device, false, 60_000, |_| false);
+    world.call(Call::Stop { id }).unwrap();
+    world.links_at = None;
+    let asked = world.done.len();
+    let _ = world.run(&mut device, false, 5_000, |_| false);
+    assert_eq!(world.done[asked..], [Do::List]);
+    assert_ne!(device.power(), Some(Power::Running));
+    // Only one that is seen not to run is taken to have more to say.
+    world.behind = Some((1, 1));
+    let up = world.run(&mut device, false, PATIENCE, World::linked);
+    assert!(up.is_some(), "{:?}", world.done);
 }

@@ -8,7 +8,8 @@ use super::*;
 impl Net {
     /// A provider whose machines run the amux under test, and as their
     /// agents what `host` runs for a client: the host's script. They end
-    /// with it, so it is dropped before the net is.
+    /// with it, so it is dropped before the net is. They clone
+    /// `https://example.com/…` from [`Net::repository`].
     pub fn pretend_provider(&self, host: &str, traits: Traits) -> Result<Folders, NetError> {
         let programs = self.host(host)?.dir.join("bin");
         let inside = Inside {
@@ -25,11 +26,57 @@ impl Net {
                     "AMUX_CLOUD_TLS_CA",
                     self.root.path().join(RELAY_CA).display().to_string(),
                 ),
+                ("GIT_CONFIG_COUNT", "1".to_owned()),
+                (
+                    "GIT_CONFIG_KEY_0",
+                    format!("url.file://{}/.insteadOf", self.origins().display()),
+                ),
+                ("GIT_CONFIG_VALUE_0", "https://example.com/".to_owned()),
             ]
             .map(|(name, value)| (name.to_owned(), value))
             .to_vec(),
         };
         let root = self.root.path().join("p");
         Ok(Folders::new(root, traits, inside)?)
+    }
+
+    fn origins(&self) -> std::path::PathBuf {
+        self.root.path().join("origins")
+    }
+
+    /// A repository with `files` on `main`, which the machines of a pretend
+    /// provider clone from `example.com/<path>`.
+    pub fn repository(&self, path: &str, files: &[(&str, &str)]) -> std::io::Result<()> {
+        let folder = self.origins().join(format!("{path}.git"));
+        std::fs::create_dir_all(&folder)?;
+        for (name, text) in files {
+            let file = folder.join(name);
+            std::fs::create_dir_all(file.parent().expect("a file is in a folder"))?;
+            std::fs::write(file, text)?;
+        }
+        for args in [
+            &["init", "--quiet", "--initial-branch=main"][..],
+            &["add", "."],
+            &[
+                "-c",
+                "user.name=Ada",
+                "-c",
+                "user.email=ada@example.com",
+                "commit",
+                "--quiet",
+                "-m",
+                "A shop",
+            ],
+        ] {
+            let ran = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&folder)
+                .output()?;
+            if !ran.status.success() {
+                let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+                return Err(std::io::Error::other(said));
+            }
+        }
+        Ok(())
     }
 }

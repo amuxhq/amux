@@ -400,11 +400,15 @@ impl Installation {
             // The machine sleeps, whole, so its agents need not.
             launch.agent.suspend_after = settings::SuspendAfter::OFF;
         }
-        let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(
+        let workspaces = crate::workspaces::Workspaces::new(
             profile,
             self.data_dir.join(crate::workspaces::WORKTREES),
             launch.wt_home.clone(),
-        ));
+        );
+        let workspaces = Arc::new(match &sandboxed {
+            Some(sandboxed) => workspaces.of_a_sandbox(sandboxed.clone()),
+            None => workspaces,
+        });
         Ok(ProfileRuntime::open(Profile {
             profile,
             generation: self.generation.clone(),

@@ -143,8 +143,6 @@ struct Now {
     /// Calls being answered, and holds.
     using: usize,
     used_at: Option<u64>,
-    /// The work it was made for is being done.
-    working: bool,
 }
 
 pub(crate) struct Sandboxed {
@@ -155,6 +153,8 @@ pub(crate) struct Sandboxed {
     state: watch::Sender<SandboxState>,
     /// One telling at a time.
     applying: tokio::sync::Mutex<()>,
+    /// One start of its agent at a time.
+    starting: tokio::sync::Mutex<()>,
 }
 
 /// Something that keeps the sandbox up while it is held.
@@ -188,6 +188,7 @@ impl Sandboxed {
                 now: Mutex::default(),
                 state: watch::Sender::new(SandboxState::default()),
                 applying: tokio::sync::Mutex::new(()),
+                starting: tokio::sync::Mutex::new(()),
             })
         }))
     }
@@ -255,8 +256,11 @@ impl Sandboxed {
                 tracing::warn!(%error, "dialling again after a wake");
             }
         }
-        self.work(runtime);
-        Ok(())
+        // Answered once its chat is there, so a device that follows it finds
+        // the chat it already shows.
+        self.do_work(runtime)
+            .await
+            .map_err(failed("starting its agent"))
     }
 
     /// Trusts the devices that control it, and no others.
@@ -290,10 +294,13 @@ impl Sandboxed {
     /// Looks after the sandbox until the task is aborted: does the work it
     /// was made for, and puts it to sleep.
     pub(crate) fn start(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> JoinHandle<()> {
-        self.work(runtime);
         let sandboxed = self.clone();
-        let runtime = Arc::downgrade(runtime);
+        let (at_first, runtime) = (runtime.clone(), Arc::downgrade(runtime));
         tokio::spawn(async move {
+            if let Err(why) = sandboxed.do_work(&at_first).await {
+                tracing::warn!(why, "the sandbox's agent could not start");
+            }
+            drop(at_first);
             loop {
                 tokio::time::sleep(LOOK).await;
                 let Some(runtime) = runtime.upgrade() else {
@@ -313,7 +320,7 @@ impl Sandboxed {
             let mut now = self.now.lock().unwrap();
             // Counted again under the lock a call enters by.
             let going_on = Work {
-                at_work: going_on.at_work || now.using > 0 || now.working,
+                at_work: going_on.at_work || now.using > 0,
                 used_at: now.used_at,
                 ..going_on
             };
@@ -479,30 +486,6 @@ impl Sandboxed {
         self.state.send_modify(|state| {
             state.step = step as i32;
             state.said = said;
-        });
-    }
-
-    /// Does the work it was made for, unless that is done or being done.
-    fn work(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) {
-        if self.config.lock().unwrap().work.is_none() {
-            self.at_step(SandboxStep::Ready, String::new());
-            return;
-        }
-        if std::mem::replace(&mut self.now.lock().unwrap().working, true) {
-            return;
-        }
-        let (sandboxed, runtime) = (self.clone(), runtime.clone());
-        tokio::spawn(async move {
-            match sandboxed.do_work(&runtime).await {
-                Ok(()) => sandboxed.at_step(SandboxStep::Ready, String::new()),
-                Err(why) => {
-                    tracing::warn!(why, "the sandbox could not get ready");
-                    sandboxed.at_step(SandboxStep::Failed, why);
-                }
-            }
-            let mut now = sandboxed.now.lock().unwrap();
-            now.working = false;
-            now.used_at = Some(sandboxed.now_ms());
         });
     }
 }

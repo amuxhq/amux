@@ -6,16 +6,19 @@
 # OpenAI to end the sign-in held here, which is the pass its person's own
 # computer is using too. The address is for a Codex started another way.
 set -eu
-# A provider may put its own back, which is not that codex.
-[ -x /opt/codex/bin/codex ] && grep -qs /opt/codex/bin/codex /usr/local/bin/codex && exit 0
-new=$(mktemp -d /opt/codex.XXXXXX)
-trap 'rm -rf "$new"' EXIT
-curl -fsSL "https://github.com/openai/codex/releases/latest/download/codex-package-$(uname -m)-unknown-linux-musl.tar.gz" |
-  tar xz -C "$new"
-chmod 755 "$new"
-test -x "$new/bin/codex-code-mode-host"
-rm -rf /opt/codex
-mv "$new" /opt/codex
+if ! [ -x /opt/codex/bin/codex ]; then
+  new=$(mktemp -d /opt/codex.XXXXXX)
+  trap 'rm -rf "$new"' EXIT
+  curl -fsSL "https://github.com/openai/codex/releases/latest/download/codex-package-$(uname -m)-unknown-linux-musl.tar.gz" |
+    tar xz -C "$new"
+  chmod 755 "$new"
+  test -x "$new/bin/codex-code-mode-host"
+  rm -rf /opt/codex
+  mv "$new" /opt/codex
+fi
+# A provider may have put its own back over ours at a wake, which is no reason
+# to fetch the package again.
+grep -qs /opt/codex/bin/codex /usr/local/bin/codex && exit 0
 rm -f /usr/local/bin/codex
 cat >/usr/local/bin/codex <<'END'
 #!/bin/sh

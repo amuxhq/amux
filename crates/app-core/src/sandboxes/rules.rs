@@ -9,7 +9,7 @@ use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 
 /// What a server's person runs on it to let it run sandboxes, or to let
 /// them have more of it.
-pub(super) const SERVER_COMMAND: &str = "sudo amux setup sandboxes";
+pub(super) const SERVER_COMMAND: &str = "amux setup sandboxes";
 
 /// Whether the person may be sent there from what is shown here.
 fn may_go(url: &str) -> bool {

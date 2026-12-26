@@ -12,6 +12,8 @@ mod deciding_tests;
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod e2b_tests;
 pub mod folders;
+#[cfg(unix)]
+pub mod own_server;
 pub mod rules;
 pub mod serve;
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes

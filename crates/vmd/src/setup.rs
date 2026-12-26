@@ -56,19 +56,16 @@ pub struct Found {
     pub on: bool,
 }
 
+/// Whether this process may do what turning it on takes.
+pub fn is_root() -> Result<bool> {
+    Ok(command("id", &["-u"])?.trim() == "0")
+}
+
 /// Looks at whether this server can do it, or says the first thing that is
 /// in the way and what to do about it.
 pub fn check() -> Result<Found> {
     if !cfg!(target_arch = "x86_64") {
         bail!("Sandboxes need an x86-64 server for now.");
-    }
-    if command("id", &["-u"])?.trim() != "0" {
-        // Spelled out, because root doesn't look where amux is installed.
-        let amux = std::env::current_exe()?;
-        bail!(
-            "This needs root. Run: sudo {} setup sandboxes",
-            amux.display()
-        );
     }
     if !Path::new("/run/systemd/system").exists() {
         bail!("Sandboxes need a server that runs systemd.");

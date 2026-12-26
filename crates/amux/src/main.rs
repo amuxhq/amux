@@ -349,7 +349,7 @@ enum SandboxCommand {
     ///
     /// An account is opened with a key: this prints the page to make one on
     /// and reads it. Your own Linux server is named as any paired device is,
-    /// once `sudo amux setup sandboxes` has run there.
+    /// once `amux setup sandboxes` has run there.
     Connect {
         /// boat, sprites, e2b, or a paired server's name.
         to: String,
@@ -392,7 +392,7 @@ enum SetupCommand {
         check: bool,
     },
     /// Let your devices run sandboxes on this Linux server, each in a
-    /// virtual machine of its own. Run it with sudo.
+    /// virtual machine of its own. It asks for root.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
     Sandboxes(sandboxes::Options),
 }

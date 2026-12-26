@@ -86,7 +86,7 @@ fn machine(told: VirtualMachine) -> Machine {
         } else {
             told.problem
         },
-        made_at: None,
+        made_at: u64::try_from(told.made_at_ms).ok(),
         asleep_since: None,
     }
 }

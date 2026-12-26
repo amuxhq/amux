@@ -191,6 +191,7 @@ impl Known<'_> {
         self,
         profile: &ProfileId,
         provider: &[u8],
+        said: Option<String>,
         sandboxes: &Sandboxes,
     ) -> SandboxNotice {
         let server = self
@@ -203,7 +204,10 @@ impl Known<'_> {
         let raise = server
             .then(|| sandboxes.button(profile, "Raise the Limit", SandboxesAct::RaiseLimit(id())));
         SandboxNotice {
-            title: words::waits_for_another(server).to_owned(),
+            // A server's words are ours, and say which of its limits it is.
+            title: said
+                .filter(|_| server)
+                .unwrap_or_else(|| words::waits_for_another(server).to_owned()),
             detail: (!idle).then(|| words::NONE_IDLE.to_owned()),
             waits: true,
             buttons: sleep.into_iter().chain(raise).collect(),
@@ -244,7 +248,7 @@ impl Known<'_> {
                 self.of_provider(profile, &sandbox.provider_id, trouble, said, sandboxes)?
             }
             SandboxTrouble::TooManyAwake => {
-                self.waits_for_a_place(profile, &sandbox.provider_id, sandboxes)
+                self.waits_for_a_place(profile, &sandbox.provider_id, said, sandboxes)
             }
             SandboxTrouble::Gone => SandboxNotice {
                 title: words::gone(&self.provider_name(&sandbox.provider_id)),

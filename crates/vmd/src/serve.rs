@@ -186,6 +186,7 @@ fn on_the_wire(told: Told) -> VirtualMachine {
         }),
         address: told.address,
         problem: told.problem,
+        made_at_ms: told.made_at_ms,
     }
 }
 

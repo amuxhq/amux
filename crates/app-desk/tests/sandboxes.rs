@@ -823,7 +823,7 @@ fn a_server_is_offered_before_one_is_paired_and_by_its_name_after() {
     desk.press(&last.connect.act);
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Connect Your Server");
-    assert_eq!(sheet.command.as_deref(), Some("sudo amux setup sandboxes"));
+    assert_eq!(sheet.command.as_deref(), Some("amux setup sandboxes"));
     assert_eq!(labels(&sheet.buttons), ["Add a Device", "Copy Command"]);
     desk.press_in_sheet("Add a Device");
     assert!(desk.no_sheet());
@@ -841,7 +841,7 @@ fn a_server_that_runs_none_says_the_command_that_changes_it() {
     desk.says(|at| at.refuses = Some("laptop isn’t set up for sandboxes.".into()));
     desk.does(SandboxesAct::ConnectServer(server));
     let sheet = desk.sheet().clone();
-    assert_eq!(sheet.command.as_deref(), Some("sudo amux setup sandboxes"));
+    assert_eq!(sheet.command.as_deref(), Some("amux setup sandboxes"));
     assert_eq!(
         sheet.problem.as_deref(),
         Some("laptop isn’t set up for sandboxes.")
@@ -849,7 +849,7 @@ fn a_server_that_runs_none_says_the_command_that_changes_it() {
     assert_eq!(labels(&sheet.buttons), ["Try Again", "Copy Command"]);
     desk.app.effects();
     desk.press_in_sheet("Copy Command");
-    let copied = Effect::Copy("sudo amux setup sandboxes".into());
+    let copied = Effect::Copy("amux setup sandboxes".into());
     assert_eq!(desk.app.effects(), [copied]);
     desk.press_in_sheet("Try Again");
     assert!(desk.no_sheet());

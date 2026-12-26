@@ -15994,6 +15994,8 @@ pub struct VirtualMachine {
     /// Why its last start failed. Empty when it did not.
     #[prost(string, tag = "5")]
     pub problem: ::prost::alloc::string::String,
+    #[prost(int64, tag = "6")]
+    pub made_at_ms: i64,
 }
 impl ::prost::Name for VirtualMachine {
     const NAME: &'static str = "VirtualMachine";

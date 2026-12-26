@@ -1484,7 +1484,9 @@ CRATES = {
             "//third-party/rust:hyper-util",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower"
         ],
         "when": {},
         "optional": {},

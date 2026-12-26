@@ -5082,6 +5082,8 @@ dependencies = [
  "tempfile",
  "tls",
  "tokio",
+ "tonic",
+ "tower",
 ]
 
 [[package]]

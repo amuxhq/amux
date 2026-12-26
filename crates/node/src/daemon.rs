@@ -102,7 +102,7 @@ pub enum StartError {
 pub(crate) struct Installation {
     pub(crate) data_dir: PathBuf,
     pub(crate) front_door: Option<PathBuf>,
-    generation: u64,
+    pub(crate) generation: Arc<generation::Record>,
     /// The machine has booted since the daemon before this one started.
     rebooted: bool,
     /// What each profile opens with; its repositories and remembered picks
@@ -388,7 +388,7 @@ impl Installation {
         ));
         Ok(ProfileRuntime::open(Profile {
             profile,
-            generation: self.generation,
+            generation: self.generation.clone(),
             rebooted: self.rebooted,
             dir,
             store,
@@ -720,9 +720,12 @@ pub async fn start(
     let onboarding = Arc::new(crate::onboarding::Onboarding::open(&data_dir));
     let launch_experiments = launch.experiments.clone();
     let installation = Arc::new(Installation {
+        generation: Arc::new(generation::Record::new(
+            data_dir.clone(),
+            generation.clone(),
+        )),
         data_dir,
         front_door,
-        generation: generation.counter,
         rebooted: last_run
             .as_ref()
             .is_some_and(|last| last.boot_id != boot_id),
@@ -1121,9 +1124,7 @@ impl Daemon {
                 .map_err(io::Error::other)?;
         }
         stop_step("marking the installation clean");
-        self.generation
-            .mark_clean(&self.installation.data_dir)
-            .await?;
+        self.installation.generation.mark(true).await?;
         drop(hosted);
         // Said while the lock is still held: whoever waits for the lock to
         // free reads a log that already ends here.

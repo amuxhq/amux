@@ -41,6 +41,10 @@ pub enum ServeError {
     Store(#[from] StoreError),
     #[error("the store: {0}")]
     Failed(String),
+    #[error("an agent is at work")]
+    Busy,
+    #[error("the copy goes further than this host's own record")]
+    Behind,
     #[error("the profile is no longer running")]
     Stopped,
 }
@@ -59,6 +63,8 @@ impl From<Status> for ServeError {
             Status::Failed(CallError::NoAgent) => ServeError::NoAgent,
             Status::Failed(CallError::NoItem(key)) => ServeError::NoItem(key),
             Status::Failed(CallError::NoTurn(turn)) => ServeError::NoTurn(turn),
+            Status::Failed(CallError::Busy) => ServeError::Busy,
+            Status::Failed(CallError::Behind) => ServeError::Behind,
             Status::Failed(CallError::OriginUnreachable) => ServeError::OriginUnreachable,
             Status::Failed(CallError::Store(why)) => ServeError::Failed(why),
             Status::Failed(
@@ -86,7 +92,7 @@ impl ServeError {
                 return wire::Error::because(wire::ErrorReason::HostUnreachable, self.to_string());
             }
             Self::Store(_) | Self::Failed(_) => ErrorCode::Internal,
-            Self::Stopped => ErrorCode::Unavailable,
+            Self::Stopped | Self::Busy | Self::Behind => ErrorCode::Unavailable,
         };
         wire::Error::new(code, self.to_string())
     }

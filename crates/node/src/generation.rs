@@ -11,7 +11,8 @@
 //! for: the record lands whole and on the drive, or not at all.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use daemon_core::generation::{LastRun, at_start};
 use daemon_core::payload::JobResult;
@@ -88,16 +89,6 @@ impl Generation {
         !self.clean && self.boot_id == boot_id
     }
 
-    /// The last write of a clean shutdown, after every store is flushed.
-    pub async fn mark_clean(&self, data_dir: &Path) -> io::Result<()> {
-        Self {
-            clean: true,
-            ..self.clone()
-        }
-        .write(data_dir)
-        .await
-    }
-
     async fn write(&self, data_dir: &Path) -> io::Result<()> {
         let bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
         match crate::driver::fsync(data_dir.join(GENERATION), bytes).await {
@@ -105,6 +96,55 @@ impl Generation {
             JobResult::Failed(why) => Err(io::Error::other(why)),
             other => Err(io::Error::other(format!("{other:?}"))),
         }
+    }
+}
+
+/// The record as this run keeps it, for what changes it while the daemon
+/// runs: a sandbox about to sleep, and a copy found to go further than this
+/// host does.
+pub struct Record {
+    data_dir: PathBuf,
+    now: tokio::sync::Mutex<Generation>,
+    counter: AtomicU64,
+}
+
+impl Record {
+    pub(crate) fn new(data_dir: PathBuf, now: Generation) -> Self {
+        Self {
+            data_dir,
+            counter: AtomicU64::new(now.counter),
+            now: tokio::sync::Mutex::new(now),
+        }
+    }
+
+    pub fn counter(&self) -> u64 {
+        self.counter.load(Ordering::Relaxed)
+    }
+
+    /// One more than `behind`, on the drive before it is answered. Copies
+    /// that find this host behind at the same moment raise it once.
+    pub(crate) async fn raise(&self, behind: u64) -> io::Result<u64> {
+        self.change(|now| now.counter = now.counter.max(behind + 1))
+            .await?;
+        Ok(self.counter())
+    }
+
+    /// Records that this run ended cleanly, once every store is flushed, or
+    /// that it did not: before anything is written again.
+    pub(crate) async fn mark(&self, clean: bool) -> io::Result<()> {
+        self.change(|now| now.clean = clean).await
+    }
+
+    async fn change(&self, change: impl FnOnce(&mut Generation)) -> io::Result<()> {
+        let mut now = self.now.lock().await;
+        let mut changed = now.clone();
+        change(&mut changed);
+        if changed != *now {
+            changed.write(&self.data_dir).await?;
+            self.counter.store(changed.counter, Ordering::Relaxed);
+            *now = changed;
+        }
+        Ok(())
     }
 }
 

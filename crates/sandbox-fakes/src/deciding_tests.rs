@@ -126,7 +126,10 @@ impl World {
     ) -> Option<Ms> {
         let from = self.now;
         let most = self.done.len() + 5_000;
+        let mut rounds = 0;
         while self.now <= from + patience {
+            rounds += 1;
+            assert!(rounds < 50_000, "it waits without end");
             let passed = self.rules.pass(self.at());
             self.effects(passed);
             assert!(self.done.len() < most, "it goes round without end");

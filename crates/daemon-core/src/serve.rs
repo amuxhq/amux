@@ -16,7 +16,7 @@ use wire::{
 };
 
 use crate::ids::{CallId, JobId};
-use crate::io::Output;
+use crate::io::{Output, ShellWork};
 use crate::payload::{CallError, ClientRequest, Opening, Response, Status};
 use crate::peers::Asked;
 use crate::{Daemon, Pending};
@@ -294,6 +294,11 @@ impl Daemon {
             ClientRequest::SetIgnored { host, ignored } => {
                 self.set_ignored(call, host, ignored, out)
             }
+            ClientRequest::Rest => self.rest(call, out),
+            ClientRequest::Rouse => {
+                self.rouse(call, out);
+                Ok(())
+            }
             ClientRequest::DevicesSeen => self.devices_seen(call, out),
             ClientRequest::AskToPair { host, addrs } => {
                 self.ask_to_pair(call, host, &addrs, out);
@@ -373,6 +378,23 @@ impl Daemon {
             row.source_generation
         };
         let agent = &row.agent;
+        // A copy of what this host has not written: a machine put back to an
+        // older disk, which nothing else shows it. It would mint those
+        // revisions again for other content.
+        if own
+            && let Some(cursor) = from.cursor
+            && cursor.generation == generation
+            && cursor.revision >= row.next_revision
+        {
+            tracing::warn!(
+                agent = %crate::hex(&agent.agent),
+                copied = cursor.revision,
+                next = row.next_revision,
+                "a copy of this agent goes further than its host's own record"
+            );
+            out.push(Output::Shell(ShellWork::Behind { generation }));
+            return Err(CallError::Behind);
+        }
         // What was revised since a cursor, when this origin still runs the
         // generation it was taken under and that weighs no more than a
         // tail may: the copy then keeps the block it holds. A cursor of
@@ -675,6 +697,29 @@ impl Daemon {
         answered(call, response, out);
     }
 
+    /// This host's generation went up as it ran. Every stream open under the
+    /// old one is ended as one that lagged is: its reader asks again, and a
+    /// copy learns there that it starts over.
+    pub(crate) fn generation_raised(&mut self, generation: u64, out: &mut Vec<Output>) {
+        self.options.generation = generation;
+        let own = self.store.own_host();
+        let open: Vec<CallId> = self
+            .answers
+            .open
+            .iter()
+            .filter(|(_, open)| match open {
+                OpenCall::Session(key) => key.host == *own,
+                OpenCall::Inventory { only } => only.as_deref() == Some(own),
+                OpenCall::Page => false,
+            })
+            .map(|(call, _)| *call)
+            .collect();
+        for call in open {
+            self.lagged(call, out);
+        }
+        self.touched.host_set = true;
+    }
+
     /// Lets `call` go; whether it was still open.
     pub(crate) fn release_call(&mut self, call: CallId) -> bool {
         self.answers.release(call).is_some()
@@ -931,6 +976,61 @@ mod tests {
             agent_id: agent_id.to_vec(),
             tail: 10,
         }
+    }
+
+    /// A machine put back to an older disk goes on as if nothing had
+    /// happened. The copy that went further shows it: the copy is refused,
+    /// the host raises its generation, and every copy then starts over.
+    #[test]
+    fn a_copy_ahead_of_its_host_has_the_host_raise_its_generation() {
+        let mut daemon = daemon();
+        let follow = |id: u64, revision| Input::PeerCall {
+            from: crate::HostId(*OTHER),
+            call: CallId(id),
+            request: crate::payload::PeerRead::FollowSession(wire::FollowSessionRequest {
+                agent_id: b"agent-0000000000".to_vec(),
+                tail: 10,
+                cursor: Some(wire::Cursor {
+                    generation: 7,
+                    revision,
+                }),
+            }),
+        };
+        let answers = |out: &[Output]| {
+            out.iter()
+                .filter_map(|output| match output {
+                    Output::Answer {
+                        response: Response::Session(event),
+                        ..
+                    } => event.of.clone(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let level = step(&mut daemon, follow(1, 0));
+        assert!(!answers(&level).is_empty(), "{level:?}");
+        let ahead = step(&mut daemon, follow(2, 9));
+        assert_eq!(
+            ahead,
+            vec![
+                Output::Shell(ShellWork::Behind { generation: 7 }),
+                Output::EndCall {
+                    call: CallId(2),
+                    status: Status::Failed(CallError::Behind),
+                }
+            ]
+        );
+        let raised = step(&mut daemon, Input::Generation(8));
+        assert_eq!(
+            answers(&raised),
+            vec![session_event::Of::Lagged(Lagged {})],
+            "the copy that was level asks again"
+        );
+        let again = answers(&step(&mut daemon, follow(3, 9)));
+        assert!(
+            again.contains(&session_event::Of::Reset(wire::Reset { generation: 8 })),
+            "{again:?}"
+        );
     }
 
     #[test]

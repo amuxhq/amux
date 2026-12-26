@@ -3089,9 +3089,10 @@ pub fn wire_error(error: &CallError) -> wire::Error {
         | CallError::Message(MessageRefusal::NoAgent | MessageRefusal::Stale) => {
             ErrorCode::NotFound
         }
-        CallError::OriginUnreachable | CallError::Message(MessageRefusal::Unavailable) => {
-            ErrorCode::Unavailable
-        }
+        CallError::OriginUnreachable
+        | CallError::Busy
+        | CallError::Behind
+        | CallError::Message(MessageRefusal::Unavailable) => ErrorCode::Unavailable,
         CallError::Message(MessageRefusal::Lost) => ErrorCode::Aborted,
         CallError::Message(MessageRefusal::Rejected(_)) => ErrorCode::FailedPrecondition,
         CallError::Message(MessageRefusal::OtherHost) => ErrorCode::Unimplemented,

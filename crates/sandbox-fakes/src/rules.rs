@@ -287,7 +287,13 @@ impl Rules {
     /// What has happened by itself by `now`, in the order it did.
     pub fn pass(&mut self, now: Duration) -> Vec<Effect> {
         let mut effects = Vec::new();
+        // A machine stops at most twice over in one go, and a late call is
+        // made once.
+        let most = 2 * self.machines.len() + 3 * self.late.len() + 1;
+        let mut passed = 0;
         while let Some(at) = self.next().filter(|at| *at <= now) {
+            passed += 1;
+            assert!(passed <= most, "something stays due: {self:?}");
             if let Some(first) = self.late.iter().position(|(due, _)| *due == at) {
                 let (_, call) = self.late.remove(first);
                 let _ = self.do_it(at, &call, &mut effects);

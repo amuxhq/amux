@@ -483,7 +483,7 @@ static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 pub struct ProfileRuntime {
     profile: ProfileId,
     /// The installation's generation, carried on this host's entry.
-    generation: u64,
+    generation: Arc<crate::generation::Record>,
     dir: PathBuf,
     roots: Roots,
     clock: Arc<dyn Clock>,
@@ -769,7 +769,7 @@ impl Drop for ProfileRuntime {
 pub struct Profile {
     pub profile: ProfileId,
     /// The installation's generation as of this run.
-    pub generation: u64,
+    pub generation: Arc<crate::generation::Record>,
     /// The machine has booted since the daemon before this one started.
     pub rebooted: bool,
     /// The profile's directory.
@@ -832,7 +832,7 @@ impl ProfileRuntime {
             home: pins.home().map(Path::to_owned),
         };
         let options = daemon_core::StartOptions {
-            generation,
+            generation: generation.counter(),
             agents: roots.agents.clone(),
             replicas: dir.join(crate::install::REPLICAS),
             budget: launch.step_budget,
@@ -962,9 +962,25 @@ impl ProfileRuntime {
         self.profile
     }
 
-    /// The installation's generation as of this run's start.
+    /// The installation's generation now.
     pub fn generation(&self) -> u64 {
-        self.generation
+        self.generation.counter()
+    }
+
+    /// A copy of one of this host's agents went further than the host does
+    /// under `generation`: raises it, on the drive and then in the core. If
+    /// it cannot be written nothing changes, and the copy asks again.
+    pub(crate) fn behind(self: &Arc<Self>, generation: u64) {
+        let runtime = self.clone();
+        tokio::spawn(async move {
+            match runtime.generation.raise(generation).await {
+                Ok(raised) => {
+                    let raised = daemon_core::Input::Generation(raised);
+                    runtime.driver().feed(raised).await;
+                }
+                Err(error) => tracing::error!(%error, "raising the generation"),
+            }
+        });
     }
 
     /// Wakes on every item write to the store: an own commit or a replica

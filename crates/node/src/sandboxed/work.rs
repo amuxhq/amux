@@ -15,7 +15,7 @@ use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
 use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
 use crate::runtime::ProfileRuntime;
-use crate::workspaces::{Maker, Tidy, git};
+use crate::workspaces::{Maker, git};
 
 /// Where a machine that is only a sandbox keeps the repository. One place
 /// for every sandbox of a repository: Claude Code files its conversations
@@ -160,22 +160,6 @@ impl Maker for Sandboxed {
     /// It goes with its machine.
     fn delete(&self, _: &Key, _: bool) -> Removal {
         Removal::Kept
-    }
-
-    fn inspect(&self, _: &Key) -> Option<store::TidiedWorktree> {
-        None
-    }
-
-    fn tidy(&self, _: &Key) -> Tidy {
-        Tidy::Kept
-    }
-
-    fn set_up(&self, _: &Key) -> Option<std::time::SystemTime> {
-        None
-    }
-
-    fn remake(&self, _: &Key, _: &store::TidiedWorktree) -> Result<(), String> {
-        Err("a sandbox's checkout is made once".into())
     }
 
     fn owned(&self) -> Vec<Key> {

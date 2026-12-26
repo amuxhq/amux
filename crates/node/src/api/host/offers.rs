@@ -13,11 +13,10 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
-    AnswerSettledWorktreesRequest, AnswerSettledWorktreesResponse, ErrorCode, GetActivityRequest,
-    GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, GetSettledWorktreesRequest,
-    GetSettledWorktreesResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
-    RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
-    RemoveFolderResponse,
+    ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
+    ListStartPointsRequest, ListStartPointsResponse,
+    PinFolderRequest, PinFolderResponse, RedeemResetRequest, RedeemResetResponse,
+    RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest, RemoveFolderResponse,
 };
 
 use crate::api::Entry;
@@ -132,25 +131,10 @@ impl HostService for Offers {
         Ok(Response::new(RemoveFolderResponse {}))
     }
 
-    async fn get_settled_worktrees(
+    async fn list_start_points(
         &self,
-        request: Request<GetSettledWorktreesRequest>,
-    ) -> Result<Response<GetSettledWorktreesResponse>, Status> {
-        let caller = Caller::of(&request)?;
-        crate::settled::offered(&*upgrade(&self.runtime)?, &caller)
-            .await
-            .map(Response::new)
-            .map_err(status)
-    }
-
-    async fn answer_settled_worktrees(
-        &self,
-        request: Request<AnswerSettledWorktreesRequest>,
-    ) -> Result<Response<AnswerSettledWorktreesResponse>, Status> {
-        let caller = Caller::of(&request)?;
-        crate::settled::answer(&*upgrade(&self.runtime)?, &caller, request.into_inner())
-            .await
-            .map(Response::new)
-            .map_err(status)
+        _: Request<ListStartPointsRequest>,
+    ) -> Result<Response<ListStartPointsResponse>, Status> {
+        Err(Status::unimplemented("listing where work can start"))
     }
 }

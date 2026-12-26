@@ -30,9 +30,6 @@ pub enum TimerId {
     /// What moved on the provider accounts since the host's entry last said
     /// them goes on it.
     Accounts,
-    /// A settled worktree's hour is up, or one that was kept is looked at
-    /// again.
-    Tidy,
     /// Something was committed since the last checkpoint: take the next.
     Checkpoint,
     /// Refresh the credential the relay link presents.
@@ -59,6 +56,9 @@ pub enum TimerId {
     Retry(HostId),
     /// The pause before the relay's next attempt is over.
     RelayRetry,
+    /// The build folders of a worktree whose agents are all settled may be
+    /// due to go.
+    Clear,
     /// More inputs held during a WAL checkpoint wait to drain in a fresh step.
     ReleaseHeld,
 }

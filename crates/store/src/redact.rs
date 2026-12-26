@@ -43,8 +43,8 @@ fn redacted<M: prost::Message + prost::Name + Default>(redactor: &dyn Redactor, 
 /// rows' names, directories, texts, details, snapshots, git states, item
 /// bodies and attachments, turn bodies, the owed reports' and notifications' texts, the
 /// paired hosts' names and SSH destinations, the drafts, the recent
-/// directories, the worktrees removed once settled, the provider accounts
-/// and the agents activity is filed under. Reviews are deleted, experiments' tables are dropped and the rows' experimental
+/// directories, the provider accounts and the agents activity is filed
+/// under. Reviews are deleted, experiments' tables are dropped and the rows' experimental
 /// entries cleared.
 /// The file is left in rollback mode, with no WAL beside it. Returns each
 /// row's agent with its ingest cursor, the journal offset its commits
@@ -170,32 +170,6 @@ fn hosts_drafts_and_directories(
              ON CONFLICT (path) DO UPDATE SET \
              last_used_ms = max(last_used_ms, excluded.last_used_ms)",
             params![redactor.text("", "path", &path), used, removed],
-        )?;
-    }
-    let mut read =
-        tx.prepare("SELECT rowid, path, repository, branch, head FROM tidied_worktrees")?;
-    let tidied = read
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?
-        .collect::<Result<Vec<(i64, String, String, String, String)>, _>>()?;
-    for (rowid, path, repository, branch, head) in tidied {
-        tx.execute(
-            "UPDATE tidied_worktrees SET path = ?2, repository = ?3, branch = ?4, head = ?5 \
-             WHERE rowid = ?1",
-            params![
-                rowid,
-                redactor.text("", "path", &path),
-                redactor.text("", "repository", &repository),
-                redactor.text("", "branch", &branch),
-                redactor.text("", "head", &head)
-            ],
         )?;
     }
     Ok(())

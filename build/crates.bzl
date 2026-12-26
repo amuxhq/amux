@@ -1632,7 +1632,6 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:prost",
             "//third-party/rust:rusqlite",
-            "//third-party/rust:serde",
             "//third-party/rust:thiserror"
         ],
         "when": {},

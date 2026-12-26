@@ -15,8 +15,8 @@ use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
     EntryPage, Introduction, Item, KnownDevice, Marker, Notification, PageEnd, RecentDirectories,
-    Record, Snapshot, Step, StoreError, SubagentChange, TidiedWorktree, TrustedHost, Turn,
-    TurnBreak, TurnEntry, TurnItems, TurnViolation, WorktreeOffer,
+    Record, Snapshot, Step, StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry,
+    TurnItems, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -1210,32 +1210,6 @@ impl Sqlite {
     /// The directories agents were started in, and those taken off the list.
     pub fn recent_directories(&self) -> Result<RecentDirectories, StoreError> {
         self.read(|rows| rows.recent_directories())
-    }
-
-    /// Remembers a worktree about to be removed, by its path.
-    pub fn put_tidied_worktree(&mut self, tidied: &TidiedWorktree) -> Result<(), StoreError> {
-        self.write(|rows| rows.put_tidied_worktree(tidied))
-    }
-
-    /// Forgets the worktree removed from `path`: it is there again, or
-    /// nobody is left to want it.
-    pub fn remove_tidied_worktree(&mut self, path: &str) -> Result<(), StoreError> {
-        self.write(|rows| rows.remove_tidied_worktree(path))
-    }
-
-    /// Every worktree removed once its chats were settled, by path.
-    pub fn tidied_worktrees(&self) -> Result<Vec<TidiedWorktree>, StoreError> {
-        self.read(|rows| rows.tidied_worktrees())
-    }
-
-    /// Where the offer to clear older worktrees stands; none before this
-    /// host first looked.
-    pub fn worktree_offer(&self) -> Result<Option<WorktreeOffer>, StoreError> {
-        self.read(|rows| rows.worktree_offer())
-    }
-
-    pub fn put_worktree_offer(&mut self, offer: WorktreeOffer) -> Result<(), StoreError> {
-        self.write(|rows| rows.put_worktree_offer(offer))
     }
 
     /// Records the generation `host`'s inventory last reported.

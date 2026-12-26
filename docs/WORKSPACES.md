@@ -5,8 +5,7 @@
 A **workspace** is where an agent runs. Every agent is a member of one, a
 workspace lasts while any member does, agents run in its environment, and a
 workspace amux made stops when nothing uses it and starts again when a member
-wakes. One whose members are all settled is tidied off the disk, and made
-again when one of them is written to.
+wakes.
 
 ## Kinds
 
@@ -27,8 +26,7 @@ inside a wt tree is in that tree; one inside a git worktree this host made
 is in that worktree; one inside a repository is in a `folder` workspace at
 the repository's working tree, so `~/src/app` and `~/src/app/lib` share one;
 anything else is a `folder` workspace of its own. A folder that no longer
-exists is a `folder` workspace at its path as written, unless it was
-[tidied away](#tidying). Workspaces do not
+exists is a `folder` workspace at its path as written. Workspaces do not
 nest: a worktree inside a repository is a workspace of its own. Families are
 independent of workspaces: a child started in its parent's folder shares its
 parent's workspace, and one started in a new workspace is a member of that.
@@ -74,7 +72,8 @@ UUID existed; inside `workspace-core` and daemon-core the root is still the
 ## Who made it
 
 Which host made a workspace is recorded with the workspace, on disk, so it
-survives a store reset and a downgrade. It names the host because one installation runs several profiles,
+survives a store reset and a downgrade. It names the host because one
+installation runs several profiles,
 each a host with its own store, and they share one worktrees folder, while
 wt's trees belong to the whole machine.
 
@@ -87,8 +86,8 @@ Only a workspace this host made is ever started, stopped or removed by it.
 A wt tree a person made, and another profile's or installation's workspace,
 are hand-made to this host: it holds a wt tree while one of its agents is
 awake there, so `wt rm` refuses it as it would for a `wt exec`, and runs
-agents in its environment, nothing more. A worktree
-without a marker is never removed.
+agents in its environment, nothing more. A worktree without a marker is
+never removed.
 
 A git worktree whose marker cannot be written is undone at once, with the
 branch its make created: unmarked, nothing would ever remove it, and its
@@ -203,81 +202,31 @@ without a member, without consent to discard (so a dirty one is kept and
 disowned), which covers a crash between deleting a row and removing its
 workspace.
 
-## Tidying
+## Clearing build folders
 
-An hour after the last member of a workspace this host made is settled, the
-workspace is removed if nothing in it would be lost. Its chats stay, and
-writing to any of them makes it again at the same path, on the same branch,
-before that agent's process starts, so the provider finds its conversation
-under the folder it filed it by. What is lost is what is made again without
-it, build output above all.
+A worktree stays, with everything in it, until its last chat is deleted. An
+hour after everyone in a worktree this host made is settled, the host clears
+its heavy build folders and nothing else. They are most of what a worktree
+takes on disk, and the next install or build makes them again. Nobody is
+asked or told, and nothing is stored: a restarted daemon looks again.
 
-- **A sandbox's own checkout stays.** It goes with its machine.
-- **Settled means every member.** One agent not settled keeps it, a child
-  included, and settling one again starts the hour again. A subagent is
-  settled as it finishes, so one with a worktree of its own loses that an
-  hour after, though its parent works on. Its branch, with the commits its
-  parent has not merged, stays.
-- **What keeps it:** a changed or untracked file, by the check a
-  [delete](#deleting) makes; no branch checked out, as in the middle of a
-  rebase, since the commits may be on none; an [ignored file that is
-  work](#ignored-files); a submodule's own repository,
-  which lives inside the worktree's; an open terminal in it; and anything
-  that holds a wt tree. It stays this host's, and is looked at again an hour
-  later and at each start. Commits not pushed do not keep it: its branch
-  stays in the main checkout, going only when it has none of its own, by the
-  rule a delete follows.
-- **What makes it again** is written to the store
-  (`tidied_worktrees`: the path, the repository, the branch and its commit)
-  before the removal. Later daemons find the folder gone and the
-  note, and know its agents are to be given it again. The note goes when the
-  worktree is back or its last agent is deleted.
-- **A daemon that ends while removing one or making it again** may leave half
-  of it. The note says when either was under way (`interrupted`), and also
-  when part of a worktree would not be removed. The next daemon then takes
-  what is there for the workspace only if it is this host's, was set up to
-  the end and has every file of its commit. Otherwise its agents are to be
-  given it again, and making it first clears the path: what is there is
-  removed if it is only part of the commit and ignored files that are not
-  work, and is otherwise renamed `<path>.interrupted-1`, for the person to
-  look through. Without that note, a folder at the path was put there by
-  hand and is never touched.
-- **Making it again** checks the branch out, putting it back at its commit
-  first if it went. Nothing is fetched. A wt tree gets its inputs and its
-  create hook again, as a new one does. When it cannot be made, most often
-  because the branch is checked out somewhere else, the agent ends as
-  `EXIT_CAUSE_COULD_NOT_START` saying why, and the next message tries again.
-- **An agent that wakes as its workspace is being removed** waits for the
-  answer, and then for the workspace to be made again if it went.
-
-### Ignored files
-
-People keep notes, scripts and keys in ignored folders, and to git such a
-worktree is clean. So an ignored file keeps its worktree unless one of these
-says it is not work ([`ignored.rs`](../crates/node/src/workspaces/ignored.rs)):
-
-- it is in a folder that builds and tools make again, such as `target`,
-  `node_modules` or `.venv`, from one short list;
-- it was there when the worktree was set up, which for a wt tree ends with
-  its create hook;
-- the main checkout has the same file with the same contents.
-
-Whatever cannot be told counts as work: a file whose age is not known, a
-folder moved in whole, a tree whose set-up never finished. An agent launches
-while a wt tree's create hook still runs, and nothing tells what the two
-write apart, so an ignored file an agent wrote in that time and never again
-goes with the tree.
-
-A person who deletes a chat is not held to this: the delete warns of changes,
-and takes ignored files as it always did.
-
-### Worktrees from before
-
-Worktrees whose chats were already settled when a host first ran a build that
-tidies are left alone until the person says otherwise.
-`HostService.GetSettledWorktrees` lists them with what they take on disk, and
-`AnswerSettledWorktrees` clears or leaves them, once. The time tidying began
-and the answer are the store's `worktree_offer`.
+- **What goes** is a folder git lists as ignored (`git ls-files --others
+  --ignored --exclude-standard --directory`), so nothing tracked is in it,
+  whose name is on the short list in
+  [`clear.rs`](../crates/node/src/workspaces/clear.rs): `target`,
+  `node_modules`, `.venv` and the like. One inside another folder git lists
+  as ignored stays (`notes/build` is notes), and so do links, `.wt`, and
+  names people also give to results, such as `out`.
+- **What stops it:** a member not settled, an open terminal in the worktree,
+  and anything that holds a wt tree. The last two are looked at again an hour
+  later, and so is `buck-out` while the project's Buck2 daemon runs: were it
+  cleared, every build would fail until the daemon was killed. A sandbox's own checkout is never cleared: it goes with its machine.
+- **No build finds half a folder.** Each leaves the worktree in one rename,
+  into `amux-cleared` in its private git directory, and is deleted there. One
+  that cannot be renamed stays whole. What a daemon that ended left in
+  `amux-cleared` goes the next time.
+- **An agent that wakes meanwhile** waits for the renames, not for the
+  deleting. Settled again, its worktree is cleared again.
 
 ## Deleting
 
@@ -323,6 +272,11 @@ links. It then holds until the workspace goes or gains a member, so a parent
 deleted with consent still discards when its child, sharing the folder,
 follows without it. Retention and the family rule never discard.
 
+Retention, which deletes old settled chats when their history outgrows its
+budget, takes a worktree with its last chat as any delete does, and nobody is
+warned. Ignored files go with it. One with changed or untracked files stays
+on disk, disowned.
+
 Clients warn before they consent, with what the agent's host answers to
 `AgentService.PreviewDelete`: whether this delete removes the workspace (its
 host made it and no member outside the deleted agent's family is left in it),
@@ -350,8 +304,8 @@ person was not shown.
 | Feeding it what happens to agents, holding launches until it allows them, resolving members at start | [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs) |
 | The row-first create and its name suffixing | `begin_create` and `workspace_planned` in [`families.rs`](../crates/daemon-core/src/families.rs) |
 | The backends, each a maker (plan, make, start, delete, list owned) and a holder (resolve, claim, release, stop when unheld, environment) | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
+| When a worktree's build folders are due, and which they are | `clear_due` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), and [`clear.rs`](../crates/node/src/workspaces/clear.rs) |
 | The model, over the real core | `WorkspaceLifecycle` in [`crates/models/src/workspaces.rs`](../crates/models/src/workspaces.rs) |
-| When a worktree is due, and what makes it again | `tidy_due` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), over the store's `tidied_worktrees` |
 | Local creation state | `agents.creating` in the local SQLite store (`store::Sqlite::is_creating`) — set while a new worktree is being made so restart recovery marks unfinished creates `COULD_NOT_START` |
 | The workspace id | `wire::workspace_id` in [`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs) |
 | Git worktrees on disk | `<installation>/worktrees/<repository>/<name>` |
@@ -363,15 +317,6 @@ person's folders, so a report's redaction aliases them, and a plan's
 repository, as paths ([debugging](DEBUGGING.md)).
 
 ## Rejected alternatives
-
-**Asking the disk what a tidied worktree was** rather than keeping it in the
-store. Nothing is left on disk to ask: git forgets a worktree as it removes
-it, and the branch may have gone too. The agent's row names the folder and
-usually the branch, but not the commit, nor which of git and wt made it.
-
-**Tidying as a delete of the workspace,** disowning one that must stay. A
-worktree with a draft in it would then be nobody's for good, and stay on
-disk after the draft was committed and even after its chat was deleted.
 
 **Recording who made a workspace in amux's own data,** a field in the
 agent's spec or a store column. It duplicates what the disk already says, a
@@ -394,6 +339,12 @@ needed. Start hooks are safe to repeat and run each time the claim is taken
 instead. A restarted daemon in particular can have lost a start it asked
 for (one still waiting behind the create hook, say), so trusting "already
 started" would leave an agent running in a tree whose start hook never ran.
+
+**Removing a settled worktree and making it again** when a chat in it is
+written to. Git cannot say which ignored files are somebody's notes or keys,
+so each had to be judged; a daemon that ended half way left half a worktree;
+and the chat could be left with nowhere to run, its branch checked out
+elsewhere. The build folders are nearly all of the space.
 
 **Polling workspaces,** or waiting a while with no holders before stopping.
 Every transition is caused by something amux or wt already observes: a

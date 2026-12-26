@@ -1543,16 +1543,13 @@ impl CoreThread {
                 }
                 Ok(false) => WorkspaceJob::TakeClaim { workspace },
             },
-            // A terminal open there is somebody still at work in it.
-            WorkspaceJob::Inspect { workspace }
-                if runtime
-                    .terminals_started()
-                    .is_some_and(|terminals| terminals.any_under(&workspace.id)) =>
-            {
-                let tidied = None;
+            // Terminals outlive the daemon: one may be open there that
+            // nothing has asked this daemon for yet.
+            WorkspaceJob::Clear { workspace } if runtime.terminals().any_under(&workspace.id) => {
+                let result = Err("a terminal is open there".to_owned());
                 return self
                     .again
-                    .push_back(done(WorkspaceDone::Inspected { workspace, tidied }));
+                    .push_back(done(WorkspaceDone::Cleared { workspace, result }));
             }
             job => job,
         };
@@ -1571,9 +1568,17 @@ impl CoreThread {
                 if let Some((terminals, root)) = terminals {
                     terminals.end_under_blocking(&root);
                 }
+                let clearing = match &job {
+                    WorkspaceJob::Clear { workspace } => Some(workspace.clone()),
+                    _ => None,
+                };
                 let finished = crate::workspaces::run(&backends, job);
                 if let Some(inputs) = inputs.upgrade() {
                     let _ = inputs.blocking_send(Fed::Input(done(finished)));
+                }
+                // After the answer: an agent may be waiting to start there.
+                if let Some(workspace) = clearing {
+                    backends.delete_cleared(&workspace);
                 }
             });
         if let Err(error) = spawned {

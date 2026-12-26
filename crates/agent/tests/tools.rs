@@ -294,6 +294,13 @@ impl HostService for Fleet {
     ) -> Result<Response<wire::AnswerSettledWorktreesResponse>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
+
+    async fn list_start_points(
+        &self,
+        _: Request<wire::ListStartPointsRequest>,
+    ) -> Result<Response<wire::ListStartPointsResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
 }
 
 #[tonic::async_trait]

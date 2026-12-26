@@ -256,6 +256,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 | `GetSettledWorktrees` | worktrees, each with its folder, branch and size | The worktrees amux made on the host whose chats were settled before it began removing such worktrees by itself, and that hold nothing unsaved, until the person has answered ([tidying](WORKSPACES.md#tidying)). It measures each, so it may take some seconds. Refused to an agent |
 | `AnswerSettledWorktrees` | nothing | Clears them, or leaves them, and ends the offer: a person's act, refused to an agent |
+| `ListStartPoints` | the default branch, other branches and open pull requests | Where new work in a repository can start, as `origin` has it now. For a new worktree it names a folder and is asked of that folder's host; for a sandbox it names the repository and is asked of the host the client is attached to, which needs no other device on. Refused to an agent |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 

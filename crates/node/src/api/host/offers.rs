@@ -15,7 +15,7 @@ use wire::host_service_server::HostService;
 use wire::{
     AnswerSettledWorktreesRequest, AnswerSettledWorktreesResponse, ErrorCode, GetActivityRequest,
     GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, GetSettledWorktreesRequest,
-    GetSettledWorktreesResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
+    GetSettledWorktreesResponse, ListStartPointsRequest, ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
     RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
     RemoveFolderResponse,
 };
@@ -152,5 +152,11 @@ impl HostService for Offers {
             .await
             .map(Response::new)
             .map_err(status)
+    }
+    async fn list_start_points(
+        &self,
+        _: Request<ListStartPointsRequest>,
+    ) -> Result<Response<ListStartPointsResponse>, Status> {
+        Err(Status::unimplemented("listing where work can start"))
     }
 }

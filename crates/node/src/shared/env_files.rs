@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use prost::Message as _;
 use shared_values::List;
-use wire::{ErrorCode, FoundEnvFile, SharedEnvFile};
+use wire::{ErrorCode, FindEnvFilesResponse, FoundEnvFile, SharedEnvFile};
 
 use super::sandboxes::env_name;
 use crate::grpc::wire_error;
@@ -96,15 +96,18 @@ impl ProfileRuntime {
             .map(|(_, root)| PathBuf::from(root))
     }
 
-    /// The `.env` files this computer has for `repository`; none where it
-    /// has no checkout of it.
-    pub(crate) async fn find_env_files(&self, repository: &str) -> Vec<FoundEnvFile> {
+    /// What this computer's checkout of `repository` has that its sandboxes
+    /// could start with; nothing where it has no checkout.
+    pub(crate) async fn find_env_files(&self, repository: &str) -> FindEnvFilesResponse {
         let Some(root) = self.checkout_of(repository) else {
-            return Vec::new();
+            return FindEnvFilesResponse::default();
         };
-        os::task::aside(move || find(&root))
-            .await
-            .unwrap_or_default()
+        os::task::aside(move || FindEnvFilesResponse {
+            files: find(&root),
+            has_script: root.join(".agents/setup").is_file(),
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Keeps `paths` of this computer's checkout for the sandboxes of

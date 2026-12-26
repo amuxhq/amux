@@ -84,6 +84,7 @@ async fn run(
         .args(["setup", "sandboxes", "--begin"])
         .args(["--memory", &amounts.memory_gb.to_string()])
         .args(["--disk", &amounts.disk_gb.to_string()])
+        .args(["--channel", &places.channel])
         .env("LC_ALL", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -4,7 +4,8 @@
 //! that was rolled back; and `<binary>.staged`, a download not yet
 //! installed. Windows' login launcher, `amux-launch`, lives beside the
 //! binary too, and an update replaces it from the same release, staged as
-//! `<launcher>.staged`. A download is written to `<staged>.part` and takes
+//! `<launcher>.staged`, and `<binary>.manifest` is the manifest that named
+//! the last release downloaded. A download is written to `<staged>.part` and takes
 //! the staged name only once it is verified, so a staged file is always
 //! the release's.
 //!
@@ -52,6 +53,12 @@ pub struct Files {
     pub launcher: PathBuf,
     /// The launcher's download, not yet installed.
     pub launcher_staged: PathBuf,
+}
+
+/// Where the manifest that named an installed release is kept: with it and
+/// the binary, anybody can tell for themselves that the binary is one.
+pub fn manifest(binary: &Path) -> PathBuf {
+    beside(binary, ".manifest")
 }
 
 fn beside(binary: &Path, suffix: &str) -> PathBuf {

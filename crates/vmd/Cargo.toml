@@ -16,7 +16,9 @@ base64 = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
 os = { workspace = true }
+release = { workspace = true }
 reqwest = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -29,6 +31,9 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 vm-core = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 zstd = { workspace = true }
+
+[dev-dependencies]
+release = { workspace = true, features = ["test-key"] }
 
 [lints]
 workspace = true

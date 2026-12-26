@@ -16556,6 +16556,9 @@ pub struct DescribeMachinesResponse {
     /// Set until a machine can start.
     #[prost(message, optional, tag = "6")]
     pub preparing: ::core::option::Option<MachinesPreparing>,
+    /// The amux the service is.
+    #[prost(string, tag = "7")]
+    pub version: ::prost::alloc::string::String,
 }
 impl ::prost::Name for DescribeMachinesResponse {
     const NAME: &'static str = "DescribeMachinesResponse";
@@ -16653,6 +16656,46 @@ impl ::prost::Name for TurnOffMachinesResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.TurnOffMachinesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateMachineServiceRequest {
+    #[prost(oneof = "update_machine_service_request::Part", tags = "1, 2")]
+    pub part: ::core::option::Option<update_machine_service_request::Part>,
+}
+/// Nested message and enum types in `UpdateMachineServiceRequest`.
+pub mod update_machine_service_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Part {
+        /// Comes first: the channel's manifest, which names the release and is
+        /// signed.
+        #[prost(bytes, tag = "1")]
+        Manifest(::prost::alloc::vec::Vec<u8>),
+        /// Some of the program, in order.
+        #[prost(bytes, tag = "2")]
+        Program(::prost::alloc::vec::Vec<u8>),
+    }
+}
+impl ::prost::Name for UpdateMachineServiceRequest {
+    const NAME: &'static str = "UpdateMachineServiceRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UpdateMachineServiceRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UpdateMachineServiceRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateMachineServiceResponse {}
+impl ::prost::Name for UpdateMachineServiceResponse {
+    const NAME: &'static str = "UpdateMachineServiceResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UpdateMachineServiceResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UpdateMachineServiceResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -17105,6 +17148,37 @@ pub mod machine_service_client {
                 .insert(GrpcMethod::new("amux.v1.MachineService", "TurnOffMachines"));
             self.inner.unary(req, path, codec).await
         }
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        pub async fn update_machine_service(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::UpdateMachineServiceRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineService/UpdateMachineService",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.MachineService", "UpdateMachineService"),
+                );
+            self.inner.client_streaming(req, path, codec).await
+        }
         /// Every machine and copy.
         pub async fn list_machines(
             &mut self,
@@ -17347,6 +17421,16 @@ pub mod machine_service_server {
             request: tonic::Request<super::TurnOffMachinesRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        >;
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        async fn update_machine_service(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::UpdateMachineServiceRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
             tonic::Status,
         >;
         /// Every machine and copy.
@@ -17633,6 +17717,58 @@ pub mod machine_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineService/UpdateMachineService" => {
+                    #[allow(non_camel_case_types)]
+                    struct UpdateMachineServiceSvc<T: MachineService>(pub Arc<T>);
+                    impl<
+                        T: MachineService,
+                    > tonic::server::ClientStreamingService<
+                        super::UpdateMachineServiceRequest,
+                    > for UpdateMachineServiceSvc<T> {
+                        type Response = super::UpdateMachineServiceResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::UpdateMachineServiceRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineService>::update_machine_service(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = UpdateMachineServiceSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.client_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

@@ -28,6 +28,7 @@ use wire::{
 use crate::runtime::ProfileRuntime;
 
 mod change;
+mod hand_over;
 #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
 pub mod pretend;
 mod set_up;
@@ -51,6 +52,9 @@ pub struct Places {
     /// What the root service answers on.
     pub socket: PathBuf,
     pub sudo: String,
+    /// The channel this machine's amux follows, whose releases root's part
+    /// takes too.
+    pub channel: String,
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
@@ -59,11 +63,12 @@ pub struct Places {
 
 impl Places {
     /// This machine's, where it is a kind that can hold sandboxes at all.
-    pub fn here() -> Option<Self> {
+    pub fn here(channel: &str) -> Option<Self> {
         cfg!(target_os = "linux").then(|| Places {
             root: vm_core::ROOT.into(),
             socket: vm_core::SOCKET.into(),
             sudo: "sudo".to_owned(),
+            channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
             pretend: None,
         })
@@ -206,6 +211,7 @@ struct Doing {
     used_disk_gb: u32,
     awake: u32,
     preparing: Option<wire::MachinesPreparing>,
+    version: String,
 }
 
 async fn doing(socket: &Path) -> Result<Doing, Status> {
@@ -223,6 +229,7 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
         used_disk_gb: told.used_disk_bytes.div_ceil(GIB) as u32,
         awake: awake.count() as u32,
         preparing: told.preparing,
+        version: told.version,
     })
 }
 
@@ -321,6 +328,7 @@ impl ProfileRuntime {
             let root = account.root(&places.sudo).await;
             *own.may.lock().unwrap() = Some((account.clone(), root));
             let (mut server, mut looked) = (places.look(), Instant::now());
+            let mut handed_over: Option<Instant> = None;
             loop {
                 if looked.elapsed() > FACTS_FOR {
                     (server, looked) = (places.look(), Instant::now());
@@ -328,8 +336,24 @@ impl ProfileRuntime {
                 let under_way = match state(&places.root) {
                     Ok(state) => {
                         let found = found(&places, &account, state).await;
+                        let version = found.doing.as_ref().map(|doing| doing.version.clone());
                         let Some(me) = runtime.upgrade() else { return };
-                        me.server_is(&account, &server, found)
+                        let under_way = me.server_is(&account, &server, found);
+                        let amux = me.launch().install_path;
+                        drop(me);
+                        if let Some(there) = version
+                            && handed_over.is_none_or(|at| at.elapsed() > hand_over::TRY_AGAIN)
+                        {
+                            match hand_over::hand_over(&places, &amux, &there).await {
+                                Ok(true) => handed_over = Some(Instant::now()),
+                                Ok(false) => {}
+                                Err(error) => {
+                                    handed_over = Some(Instant::now());
+                                    tracing::info!("root's part stays amux {there}: {error:#}");
+                                }
+                            }
+                        }
+                        under_way
                     }
                     Err(error) => {
                         tracing::warn!(%error, "what sandboxes there are here can't be told");
@@ -486,6 +510,7 @@ mod tests {
             used_disk_gb: 23,
             awake: 2,
             preparing: None,
+            version: String::new(),
         };
         let told = held(Stage::On, Some(ready));
         assert_eq!(

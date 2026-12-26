@@ -48,6 +48,8 @@ pub struct Config {
     pub account: String,
     /// Somebody else set this up for that account, and changes it.
     pub by_administrator: bool,
+    /// The channel whose releases this takes from that account's amux.
+    pub channel: String,
 }
 
 impl Config {

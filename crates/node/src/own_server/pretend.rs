@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
-use tonic::{Request, Response, Status};
+use tonic::{Request, Response, Status, Streaming};
 use vm_core::{Amounts, Server, Stage, State};
 use wire::machine_service_server::MachineService;
+use wire::update_machine_service_request::Part;
 use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
@@ -20,7 +21,8 @@ use wire::{
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
     StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
-    TurnOffMachinesResponse, VirtualMachine,
+    TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
+    VirtualMachine,
 };
 
 use super::{Account, GRANTED, Places};
@@ -55,6 +57,8 @@ struct Held {
     preparing: Option<MachinesPreparing>,
     machines: BTreeMap<String, VirtualMachine>,
     asked_too_soon: usize,
+    version: String,
+    handed: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 impl PretendServer {
@@ -92,6 +96,7 @@ impl PretendServer {
         Places {
             root: self.dir.join("root"),
             socket: self.dir.join("vmd"),
+            channel: "stable".to_owned(),
             sudo: self.dir.join("sudo").to_str().unwrap().to_owned(),
             look_every: Duration::from_millis(100),
             pretend: Some((self.server.clone(), self.account.clone())),
@@ -168,6 +173,16 @@ impl PretendServer {
         self.held.lock().unwrap().preparing = preparing;
     }
 
+    /// Which amux root's part says it is.
+    pub fn runs(&self, version: &str) {
+        self.held.lock().unwrap().version = version.to_owned();
+    }
+
+    /// The manifest and the program it was last handed.
+    pub fn handed(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.held.lock().unwrap().handed.take()
+    }
+
     /// How often a machine was asked for while it got its image.
     pub fn asked_too_soon(&self) -> usize {
         self.held.lock().unwrap().asked_too_soon
@@ -212,6 +227,7 @@ impl MachineService for PretendServer {
             limits: Some(held.limits),
             used_disk_bytes: 23 * GIB,
             preparing: held.preparing.clone(),
+            version: held.version.clone(),
             ..Default::default()
         }))
     }
@@ -236,6 +252,22 @@ impl MachineService for PretendServer {
         self.held.lock().unwrap().machines.clear();
         self.goes();
         Ok(Response::new(TurnOffMachinesResponse {}))
+    }
+
+    async fn update_machine_service(
+        &self,
+        request: Request<Streaming<UpdateMachineServiceRequest>>,
+    ) -> Answer<UpdateMachineServiceResponse> {
+        let (mut parts, mut handed) = (request.into_inner(), (Vec::new(), Vec::new()));
+        while let Some(part) = parts.message().await? {
+            match part.part {
+                Some(Part::Manifest(manifest)) => handed.0 = manifest,
+                Some(Part::Program(bytes)) => handed.1.extend(bytes),
+                None => {}
+            }
+        }
+        self.held.lock().unwrap().handed = Some(handed);
+        Ok(Response::new(UpdateMachineServiceResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {

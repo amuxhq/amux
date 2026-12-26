@@ -110,8 +110,9 @@ reach any of your computers.
 
 - **To change the memory or disk,** open the menu on the server's row and choose
   **Change Memory or Disk**. Sandboxes that are awake stay awake.
-- **After you update amux on the server,** run `amux setup sandboxes` there, so
-  that sandboxes get the new version.
+- **When amux on the server updates,** its sandboxes get the new version too, and
+  those awake stay awake. If you switch that amux between stable and nightly, run
+  `amux setup sandboxes` there once.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
   the server and their chats, after asking. Unpairing the server doesn't: your
   sandboxes stay on it.

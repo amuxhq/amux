@@ -361,7 +361,8 @@ their own copies.
 ```text
 ~/.config/amux/config.toml    the installation config ($XDG_CONFIG_HOME/amux; on Windows %APPDATA%\amux
                               unless XDG_CONFIG_HOME is set; --config or AMUX_CONFIG name another)
-~/.amux/bin/amux              the installed binary; an update stages amux.staged and keeps amux.prev beside it
+~/.amux/bin/amux              the installed binary; an update stages amux.staged and keeps amux.prev beside it,
+                              and the signed manifest that named the release as amux.manifest
                               (amux.exe.staged and amux.exe.prev on Windows); amux.rejected (amux.exe.rejected
                               on Windows) records a version rolled back so auto-update does not reinstall it
 ~/.amux/bin/amux-browser-host Unix only: tiny wrapper script browsers run as their native messaging host,
@@ -962,7 +963,7 @@ The allowed sets encode the layering above:
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
 | `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own server, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
-| `vmd` | `os`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links |
+| `vmd` | `os`, `release`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |

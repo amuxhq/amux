@@ -416,13 +416,70 @@ async fn a_task_waits_for_its_server_to_be_ready() {
     assert_eq!(server.asked_too_soon(), 0);
 }
 
+/// Root's part is handed the amux the server runs once that is newer, with the
+/// manifest that names it, and nothing the manifest doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_amux_is_handed_to_roots_part() {
+    let release = |version: &str| {
+        let build = release::Release {
+            version: version.to_owned(),
+            url: String::new(),
+            sha256: String::new(),
+            size: 0,
+        };
+        let manifest = release::Manifest {
+            targets: [(release::TARGET.to_owned(), build)].into(),
+            ..Default::default()
+        };
+        serde_json::to_vec(&manifest).unwrap()
+    };
+    let program = vec![7; 3 << 20];
+    for (runs, named, is_handed) in [
+        ("0.0.1", node::version(), true),
+        (node::version(), node::version(), false),
+        ("999.0.0", node::version(), false),
+        // Back on the one before a release that failed.
+        ("0.0.1", "999.0.0", false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = PretendServer::new(dir.path().join("server"));
+        server.says(AMOUNTS, Stage::On);
+        server.runs(runs);
+        let _serving = server.serve();
+        let amux = dir.path().join("amux");
+        std::fs::write(&amux, &program).unwrap();
+        std::fs::write(dir.path().join("amux.manifest"), release(named)).unwrap();
+        let pair = Pair::with(Launch {
+            own_server: Some(server.places()),
+            install_path: amux,
+            ..quiet_launch()
+        })
+        .await;
+        seen(&pair, "it on", |said| {
+            matches!(said.standing, Some(Standing::Held(_)))
+        })
+        .await;
+        if !is_handed {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(server.handed(), None, "{runs} with {named}");
+            continue;
+        }
+        let handed = until("it handed over", || async {
+            server.handed().ok_or("nothing")
+        });
+        assert!(handed.await.unwrap() == (release(named), program.clone()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(server.handed(), None, "once is enough");
+    }
+}
+
 /// A machine used the whole way a device uses one: over the link to the
 /// server, through its daemon, to the root service there.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run alone on a server with sandboxes turned on: docs/SANDBOX_SERVERS.md"]
 async fn a_servers_machines_are_used_over_the_link_to_it() {
     let pair = Pair::with(Launch {
-        own_server: Places::here(),
+        own_server: Places::here("stable"),
         ..quiet_launch()
     })
     .await;

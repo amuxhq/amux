@@ -101,8 +101,35 @@ Setting up tries whether virtual machines run and installs:
 | `amux-vmd.service` | Runs `amux vmd` |
 | user `amux-vm` | What Firecracker runs as |
 
-It takes up the amux it is run from. Updating amux does not change the copy
-root runs.
+It takes up the amux it is run from, unless the service is a newer one: then
+that stays, and only what was asked for changes.
+
+## Updating root's part
+
+Once amux on the server has updated, it hands `vmd` the new program and the
+manifest that named it (`MachineService.UpdateMachineService`), which the
+supervisor keeps beside the program. Nobody is asked for a password.
+
+Agents run as that account, so what hands it over is not trusted. `vmd` copies
+the program where only root can write, and takes it only if
+
+- the manifest is signed by a key this amux was built with, and is for the
+  channel sandboxes were set up with;
+- it names a build for this server, newer than the one that runs;
+- the copy has the size and the hash the manifest gives.
+
+The copy gets the name it is run by after that, so what is unchecked never has
+it. A nightly's key signs nightlies only, so a server set up with stable takes
+none. When its amux moves to the other channel, `amux setup sandboxes` is run
+there once more.
+
+The new program then runs as `amux setup sandboxes --update`, in a unit of its
+own: it installs what it needs, takes the service's place and starts it again,
+as setting up does. Awake machines go on, as when the service is killed. If the
+service doesn't answer within a minute, the one before is put back and that
+version isn't taken again: a service that is down could be handed no better one.
+Where it was refused, the server's amux tries again after an hour. A build that
+isn't a release has no keys, so it takes no updates.
 
 ## Changing it and turning it off
 
@@ -128,7 +155,8 @@ that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
 digest, unpacks it into a disk, and takes Ubuntu's kernel out to start
 machines with. amux, Claude Code and Codex come on a second, read-only disk
 the server makes, so a newer amux needs no new image; a machine takes the
-newest one when it starts from disk.
+newest one when it starts from disk. While a newer image downloads, new machines
+start from the one before.
 
 ## One machine's steps
 

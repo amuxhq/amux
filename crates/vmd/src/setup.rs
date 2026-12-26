@@ -1,10 +1,11 @@
 //! Turning this on for a server, and off again.
 
 use std::fs::{self, File, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use semver::Version;
 use sha2::Sha256;
 pub use vm_core::ROOT;
 use vm_core::{Amounts, Stage, State};
@@ -13,12 +14,16 @@ use crate::host::{self, VM_USER, command};
 use crate::image::{download, hex};
 use crate::machine::clear;
 use crate::service::{Config, Done, FIRECRACKER, Failed, free_space};
+use crate::update::version_of;
 
 const FIRECRACKER_SHA256: &str = "400ed33374acad0ab938d0462bfcc4b86a972ea0ae36c8caaab2cf9dc9df5d4a";
 /// Programs root runs: a copy of amux nobody else can change, and
 /// Firecracker. Systems with SELinux run what is here and not what is in
 /// `/var/lib`.
 pub const PROGRAMS: &str = "/usr/local/libexec/amux";
+const STABLE: &str = "stable";
+/// How long a newer amux has to answer before the one before it is back.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 const SERVICE: &str = "amux-vmd.service";
 const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
@@ -81,8 +86,11 @@ pub struct Choices {
     pub account: String,
     /// Somebody else sets this up for that account.
     pub by_administrator: bool,
-    /// The amux to run as the service.
-    pub amux: std::path::PathBuf,
+    /// The amux to run as the service, and which that is.
+    pub amux: PathBuf,
+    pub version: Version,
+    /// The channel whose releases the service takes. None keeps what it is.
+    pub channel: Option<String>,
 }
 
 /// Turns it on, or changes what is on to this amux, and answers whether there
@@ -102,10 +110,19 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     // What an administrator set up stays theirs, whoever of them runs this.
     let by_administrator =
         choices.by_administrator || before.as_ref().is_some_and(|at| at.by_administrator);
-    let choices = &Choices {
+    let mut choices = Choices {
         by_administrator,
         ..choices.clone()
     };
+    if let Some(config) = &before
+        && version_of(&running()).is_some_and(|running| running > choices.version)
+    {
+        // A newer amux took over since, and this one was only asked for the
+        // rest.
+        choices.amux = running();
+        choices.image.clone_from(&config.image);
+    }
+    let choices = &choices;
     if let Some(config) = &before
         && is_as_chosen(config, choices)?
     {
@@ -131,10 +148,79 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     done.map(|()| true)
 }
 
+/// The amux that is the service.
+fn running() -> PathBuf {
+    Path::new(PROGRAMS).join("amux")
+}
+
+/// Where a newer one is copied to and checked.
+pub fn newer() -> PathBuf {
+    Path::new(PROGRAMS).join("newer")
+}
+
+/// The version that was tried and didn't come up.
+pub fn rejected() -> PathBuf {
+    Path::new(PROGRAMS).join("rejected")
+}
+
+/// Has the amux at [`newer`], which was checked, take over. The service
+/// couldn't do so itself: it ends on the way.
+pub fn begin_updating() -> Result<()> {
+    begin("amux-sandboxes-update", &newer(), "--update")
+}
+
+/// Makes the program this is the service, with everything else as it is. When
+/// it doesn't come up the one before is back, and it isn't tried again: a
+/// service that is down could be handed no better one.
+pub async fn update(version: Version) -> Result<()> {
+    let root = Path::new(ROOT);
+    let _at_work = alone(root)?;
+    let config = Config::read(root)?;
+    let before = Path::new(PROGRAMS).join("before");
+    place(&running(), &before)?;
+    let choices = Choices {
+        amounts: config.amounts(),
+        image: vm_core::image().map_or(config.image, str::to_owned),
+        owner: config.owner,
+        account: config.account,
+        by_administrator: config.by_administrator,
+        amux: newer(),
+        version: version.clone(),
+        channel: None,
+    };
+    let mut updated = install(&choices, |_| {}).await;
+    if updated.is_ok() && !answers().await {
+        fs::write(rejected(), version.to_string())?;
+        updated = Err(anyhow::anyhow!("amux {version} didn’t start"));
+    }
+    if updated.is_err() {
+        place(&before, &running())?;
+        command("systemctl", &["restart", SERVICE])?;
+    }
+    clear(&before)?;
+    clear(&newer())?;
+    updated
+}
+
+/// Whether the service that was just started answers.
+async fn answers() -> bool {
+    let up = async {
+        while tokio::net::UnixStream::connect(vm_core::SOCKET)
+            .await
+            .is_err()
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(ANSWERS_WITHIN, up).await.is_ok()
+}
+
 /// Whether everything is on already as it is asked for, by the same amux.
 fn is_as_chosen(config: &Config, choices: &Choices) -> Result<bool> {
-    let running = Path::new(PROGRAMS).join("amux");
+    let running = running();
+    let channel = choices.channel.as_ref();
     Ok(config.amounts() == choices.amounts
+        && channel.is_none_or(|channel| *channel == config.channel)
         && config.image == choices.image
         && config.by_administrator == choices.by_administrator
         && command("systemctl", &["is-active", "--quiet", SERVICE]).is_ok()
@@ -170,8 +256,9 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     }
     fs::create_dir_all(PROGRAMS)?;
     set_mode(Path::new(PROGRAMS), 0o755)?;
-    place(&choices.amux, &Path::new(PROGRAMS).join("amux"))?;
+    // Before the program changes, as this can fail for want of a network.
     fetch_firecracker().await?;
+    place(&choices.amux, &running())?;
     let _ = command("restorecon", &["-R", PROGRAMS]);
 
     if !root.join("config.json").exists() {
@@ -193,6 +280,7 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
             owner: choices.owner,
             account: choices.account.clone(),
             by_administrator: choices.by_administrator,
+            channel: choices.channel.clone().unwrap_or_else(|| STABLE.to_owned()),
         };
         config.write(root)?;
     } else {
@@ -207,6 +295,9 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
             })?;
         config.image.clone_from(&choices.image);
         config.by_administrator = choices.by_administrator;
+        if let Some(channel) = &choices.channel {
+            config.channel.clone_from(channel);
+        }
         config.write(root)?;
     }
     said("Starting");
@@ -253,20 +344,14 @@ fn alone(root: &Path) -> Result<File> {
 /// Has the service that asks for it turned off. It couldn't do so itself: it
 /// ends with its unit.
 pub fn begin_turning_off() -> Result<()> {
-    command(
-        "systemd-run",
-        &[
-            "--quiet",
-            "--collect",
-            "--unit",
-            "amux-sandboxes-off",
-            &format!("{PROGRAMS}/amux"),
-            "setup",
-            "sandboxes",
-            "--off",
-            "--yes",
-        ],
-    )?;
+    begin("amux-sandboxes-off", &running(), "--off")
+}
+
+fn begin(unit: &str, amux: &Path, what: &str) -> Result<()> {
+    let amux = amux.to_str().context("a path isn't text")?;
+    let run = ["--quiet", "--collect", "--unit", unit, amux];
+    let asked = ["setup", "sandboxes", what, "--yes"];
+    command("systemd-run", &[&run[..], &asked].concat())?;
     Ok(())
 }
 

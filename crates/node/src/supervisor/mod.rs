@@ -56,7 +56,7 @@ use child::{Child, Lineage};
 use control::Asked;
 pub use control::{Request, SUPERVISOR_SOCKET, ask};
 use core_ring::DumpLimit;
-pub use files::{FileId, Files, SUPERVISOR_LOCK};
+pub use files::{FileId, Files, SUPERVISOR_LOCK, manifest};
 pub use keep_awake::{KeepAwake, REASON as KEEP_AWAKE_REASON};
 use os::lock::FileLock;
 use semver::Version;
@@ -332,7 +332,7 @@ pub async fn supervise(options: SuperviseOptions) -> Result<(), SuperviseError> 
         updates,
         clock,
         target,
-        launcher: None,
+        listed: None,
         awake,
         lock,
         daemons,
@@ -392,9 +392,9 @@ struct Driver {
     clock: Arc<dyn Clock>,
     /// The build target the channel's manifest is read for.
     target: String,
-    /// The launcher the last manifest read names beside this target's
-    /// build, from the same release: fetched and installed with it.
-    launcher: Option<Release>,
+    /// The last manifest read: the launcher it names beside this target's
+    /// build is fetched and installed with it, and it is kept beside them.
+    listed: Option<Manifest>,
     awake: Awake,
     lock: SupervisorLock,
     /// The daemons the core started, by its name for them. The core starts
@@ -573,10 +573,8 @@ impl Driver {
             ..
         } = &input
         {
-            self.launcher = match listed {
-                Listed::Manifest { manifest, .. } => {
-                    release::launcher(manifest, &self.target).cloned()
-                }
+            self.listed = match listed {
+                Listed::Manifest { manifest, .. } => Some(manifest.clone()),
                 _ => None,
             };
         }
@@ -733,18 +731,29 @@ impl Driver {
     fn fetch(&self, job: JobId, release: Release) {
         let jobs = self.jobs.clone();
         let staged = self.files.staged.clone();
-        let launcher = self
-            .launcher
-            .clone()
+        let listed = self.listed.clone();
+        let launcher = listed
+            .as_ref()
+            .and_then(|manifest| release::launcher(manifest, &self.target))
             .filter(|launcher| launcher.version == release.version)
-            .map(|launcher| (launcher, self.files.launcher_staged.clone()));
+            .map(|launcher| (launcher.clone(), self.files.launcher_staged.clone()));
+        let kept = manifest(&self.binary);
         tokio::spawn(async move {
             let mut fetched = fetch(&release, &staged).await;
             if let (Ok(()), Some((launcher, launcher_staged))) = (&fetched, &launcher) {
                 fetched = fetch(launcher, launcher_staged).await;
             }
             let fetched = match fetched {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    let manifest = serde_json::to_vec(&listed);
+                    let written = manifest
+                        .map_err(io::Error::from)
+                        .and_then(|manifest| crate::install::write_durably(&kept, &manifest));
+                    if let Err(error) = written {
+                        tracing::warn!(%error, "the release's manifest is not kept");
+                    }
+                    Ok(())
+                }
                 Err(error) => {
                     tracing::warn!(%error, "the update check failed");
                     let _ = std::fs::remove_file(&staged);

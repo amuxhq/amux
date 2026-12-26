@@ -5067,8 +5067,12 @@ name = "sandbox-fakes"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "sandbox-core",
  "sandbox-providers",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
@@ -5094,7 +5098,12 @@ name = "sandbox-providers"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "reqwest",
  "sandbox-core",
+ "serde",
+ "serde_json",
+ "tls",
  "tonic",
  "wire",
 ]

@@ -1480,6 +1480,10 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tempfile"
         ]
     },
@@ -1506,8 +1510,13 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/sandbox-core:sandbox-core",
+            "//crates/tls:tls",
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
+            "//third-party/rust:base64",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tonic"
         ],
         "when": {},

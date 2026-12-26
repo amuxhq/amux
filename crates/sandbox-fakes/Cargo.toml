@@ -6,6 +6,17 @@ license.workspace = true
 description = "A pretend provider that makes real daemons in folders"
 publish = false
 
+[features]
+# The checks on a real provider's account, run only on request through
+# `just live sandboxes`.
+live = []
+
+[[test]]
+name = "sandboxes_live"
+path = "tests/sandboxes_live.rs"
+harness = false
+required-features = ["live"]
+
 [dependencies]
 async-trait = { workspace = true }
 sandbox-core = { workspace = true }
@@ -13,6 +24,10 @@ sandbox-providers = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

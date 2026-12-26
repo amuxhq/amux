@@ -2,11 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+mod boat;
 mod server;
 
 use std::time::Duration;
 
 use async_trait::async_trait;
+pub use boat::Boat;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,

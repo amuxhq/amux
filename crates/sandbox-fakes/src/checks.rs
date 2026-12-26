@@ -61,6 +61,7 @@ struct Walk<'a> {
     provider: &'a dyn SandboxProvider,
     bench: &'a Bench,
     found: Found,
+    from: Instant,
 }
 
 /// Makes every check, and deletes what it made whatever comes of them.
@@ -69,6 +70,7 @@ pub async fn check(provider: &dyn SandboxProvider, bench: &Bench) -> Found {
         provider,
         bench,
         found: Found::default(),
+        from: Instant::now(),
     };
     let _ = walk.walk().await;
     walk.clear().await;
@@ -119,6 +121,9 @@ const HERE: &str = "${PRETEND_MACHINE:-/root}";
 impl Walk<'_> {
     fn say(&mut self, check: &'static str, found: Result<(), String>) -> Result<(), Over> {
         let ok = found.is_ok();
+        if self.bench.real {
+            println!("{:>4}s {check}", self.from.elapsed().as_secs());
+        }
         self.found.checks.push((check, found));
         ok.then_some(()).ok_or(Over)
     }
@@ -498,31 +503,41 @@ impl Walk<'_> {
 
     async fn changes_size(&mut self, name: &MachineName, id: &MachineRef) {
         let facts = self.provider.facts();
-        let bigger = facts
+        let usual = facts
             .sizes
             .iter()
-            .find(|size| size.memory_gb > facts.default_size.memory_gb);
-        let (true, Some(bigger)) = (facts.resizes, bigger.copied()) else {
+            .position(|size| *size == facts.default_size);
+        let (true, Some(usual)) = (facts.resizes, usual) else {
             return;
         };
         let provider = self.provider;
         let stopped = self.patient(|| provider.stop(id)).await;
         let down = [Power::Running, Power::Stopping];
         let asleep = self.comes_to(name, &down, Power::Asleep).await;
-        let started = self.patient(|| provider.start(id, bigger)).await;
+        let mut other = facts.sizes.get(usual + 1).copied();
+        let mut started = Err(ProviderError::Gone);
+        if let Some(bigger) = other {
+            started = self.patient(|| provider.start(id, bigger)).await;
+        }
+        // A plan may have no bigger one; then it has a smaller.
+        if let (Err(ProviderError::Plan { .. }), true) = (&started, usual > 0) {
+            let smaller = facts.sizes[usual - 1];
+            other = Some(smaller);
+            started = self.patient(|| provider.start(id, smaller)).await;
+        }
         let up = self
             .comes_to(name, &[Power::Asleep, Power::Starting], Power::Running)
             .await;
         let done = stopped.and(started).map_err(|error| error.to_string());
         let done = done.and(asleep).and(up);
-        let has = match self.bench.real {
-            true => self
+        let has = match (self.bench.real, other) {
+            (true, Some(other)) => self
                 .says(id, "nproc")
                 .await
-                .and_then(|cpus| same(&cpus, &bigger.cpus.to_string())),
-            false => Ok(()),
+                .and_then(|cpus| same(&cpus, &other.cpus.to_string())),
+            _ => Ok(()),
         };
-        let _ = self.say("it is started bigger, where it can be", done.and(has));
+        let _ = self.say("it is started at another size", done.and(has));
     }
 
     async fn copies(&mut self, name: &MachineName, id: &MachineRef) -> Result<(), Over> {

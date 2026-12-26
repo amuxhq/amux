@@ -1,0 +1,127 @@
+"""The sandbox stories on a real provider's machines (docs/SANDBOXES.md).
+
+    just live sandbox-stories pack <relay's certificate> <pack.tgz>
+    just live sandbox-stories run <file> <story>
+
+`pack` makes what each machine takes to run, to be served over HTTPS where
+the machines reach it. Nothing in it is secret. `run` runs one story by what
+<file> names (`Real` in crates/net-harness/tests/support/ground.rs).
+"""
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BUCK2 = REPO / "scripts/buck2"
+# Buck2's Linux programs name a loader only a machine with Nix has.
+NIX_LOADER = re.compile(rb"/nix/store/[^\0]*/ld-linux-x86-64\.so\.2\0")
+LOADER = b"/lib64/ld-linux-x86-64.so.2"
+# How long one story may take: each machine takes minutes to start, sleep and
+# wake, and a story stopped by force leaves its machines behind.
+STORY_SECS = 480
+CONFIG = """host_name = "sandbox"
+updates = "manual"
+keep_awake = false
+telemetry = false
+[agent]
+grace_secs = 20
+drain_secs = 5
+"""
+
+
+def linux_program(target: str, to: Path) -> None:
+    subprocess.run(
+        [BUCK2, "build", target, "--out", to]
+        + ["--target-platforms", "root//build/platforms:linux-testing-dev"],
+        cwd=REPO,
+        check=True,
+    )
+    program = to.read_bytes()
+    named = NIX_LOADER.search(program)
+    if named:
+        loader = LOADER.ljust(len(named.group(0)), b"\0")
+        program = program.replace(named.group(0), loader)
+    to.unlink()
+    to.write_bytes(program)
+    to.chmod(0o755)
+
+
+def shop(folder: Path) -> None:
+    """The repository the stories' agents work in."""
+    (folder / ".agents").mkdir(parents=True)
+    (folder / ".agents/setup").write_text("echo ready > node_modules\n")
+    (folder / ".gitignore").write_text("node_modules\n")
+    ada = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
+    for git in (
+        ["init", "--quiet", "--initial-branch=main"],
+        ["add", "."],
+        [*ada, "commit", "--quiet", "--no-gpg-sign", "-m", "A shop"],
+    ):
+        subprocess.run(["git", *git], cwd=folder, check=True)
+
+
+def pack(certificate: Path, to: Path) -> None:
+    with tempfile.TemporaryDirectory() as made:
+        folder = Path(made)
+        linux_program("//crates/amux:amux", folder / "amux")
+        linux_program("//crates/provider-fakes:fake-provider", folder / "fake-provider")
+        shutil.copy(certificate, folder / "relay-ca.pem")
+        (folder / "config.toml").write_text(CONFIG)
+        shop(folder / "origins/acme/shop.git")
+        with tarfile.open(to, "w:gz", compresslevel=3) as tar:
+            for part in sorted(folder.iterdir()):
+                tar.add(part, part.name)
+    print(f"packed {to} ({to.stat().st_size >> 20} MB)")
+
+
+def run(real: Path, story: str) -> int:
+    certificate = json.loads(real.read_text())["relay_ca"]
+    # The runner's own limit is for a machine that is a folder.
+    command = subprocess.run(
+        [BUCK2, "run", "//crates/net-harness:integration", "--emit-shell"]
+        + ["--", f"spec_sandboxes::{story}"],
+        cwd=REPO,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+    words = shlex.split(command)
+    words[words.index("--slow") + 1] = str(STORY_SECS)
+    words[words.index("--terminate-after") + 1] = "1"
+    env = os.environ | {
+        "AMUX_TEST_SANDBOXES": str(real.resolve()),
+        "AMUX_CLOUD_TLS_CA": certificate,
+        "AMUX_TEST_NO_RETRY": "1",
+    }
+    return subprocess.run(words, cwd=REPO, env=env, check=False).returncode
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    does = parser.add_subparsers(dest="does", required=True)
+    packing = does.add_parser("pack")
+    packing.add_argument("certificate", type=Path)
+    packing.add_argument("to", type=Path)
+    running = does.add_parser("run")
+    running.add_argument("file", type=Path)
+    running.add_argument("story")
+    asked = parser.parse_args()
+    if asked.does == "pack":
+        pack(asked.certificate, asked.to.resolve())
+        return 0
+    return run(asked.file, asked.story)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

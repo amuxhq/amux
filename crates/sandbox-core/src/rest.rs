@@ -98,7 +98,7 @@ pub struct Rest {
     stage: Stage,
     idle_since: Option<Ms>,
     stayed_at: Option<Ms>,
-    /// The person said to sleep now.
+    /// The person said to sleep now, and it has not since.
     hurried: bool,
 }
 
@@ -178,6 +178,8 @@ impl Rest {
             return None;
         }
         if !worked {
+            // Its links were closed for this, and would be every second.
+            self.hurried = false;
             return Some(self.rouse());
         }
         self.stage = Stage::Down(0);
@@ -189,11 +191,13 @@ impl Rest {
     /// with no record of a clean end.
     pub fn told(&mut self) -> Result<Option<Act>, GoingToSleep> {
         self.idle_since = None;
-        self.hurried = false;
         match self.stage {
             Stage::Up => Ok(None),
             Stage::Settling | Stage::Stopping => Err(GoingToSleep),
-            Stage::Down(_) => Ok(Some(self.rouse())),
+            Stage::Down(_) => {
+                self.hurried = false;
+                Ok(Some(self.rouse()))
+            }
         }
     }
 
@@ -204,7 +208,6 @@ impl Rest {
 
     fn rouse(&mut self) -> Act {
         self.stage = Stage::Up;
-        self.hurried = false;
         self.idle_since = None;
         self.stayed_at = None;
         Act::Rouse
@@ -330,6 +333,24 @@ mod tests {
             Some((Act::Settle, week + 2 * MINUTE)),
             "it is given its two minutes again"
         );
+    }
+
+    /// Something was still being written when it first tried, or a device
+    /// had news for it: the person was told that it goes to sleep, and a
+    /// question would otherwise keep it up for an hour.
+    #[test]
+    fn told_to_sleep_it_does_whatever_comes_between() {
+        let ways = ways(true);
+        let mut rest = Rest::default();
+        let asked = Work {
+            asked_at: Some(0),
+            ..Work::default()
+        };
+        rest.sleep_now();
+        assert_eq!(rest.told(), Ok(None));
+        assert_eq!(rest.next(&asked, &ways, 0), Some(Act::Settle), "news");
+        assert_eq!(rest.settled(false, &ways), Some(Act::Rouse));
+        assert_eq!(rest.next(&asked, &ways, 1), Some(Act::Settle), "a write");
     }
 
     /// Told to sleep, it leaves a question behind but not a turn, and is as

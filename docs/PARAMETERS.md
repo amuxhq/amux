@@ -193,6 +193,11 @@ and are tuned the same way:
 | Report upload | 120 s for one try; two more after a retryable failure, 5 s then 10 s later; the dump compressed with zstd at level 3 | `UPLOAD_TIMEOUT`, `RETRIES`, `BACKOFF` and `ZSTD_LEVEL` in [`crates/node/src/reports.rs`](../crates/node/src/reports.rs) |
 | Recent directories kept per profile | 200 | `RECENT_DIRECTORIES` in [`crates/store/src/lib.rs`](../crates/store/src/lib.rs) |
 | Chats in the terminal client's layout file | The 200 changed most recently | [`crates/app-term/src/lib.rs`](../crates/app-term/src/lib.rs) |
+| A sandbox that never takes what it is told | Said after 3 minutes, stopped after 15; told again at most 8 s apart | `UNTOLD`, `GIVE_UP` and `TRY_TELLING` in [`crates/sandbox-core/src/device.rs`](../crates/sandbox-core/src/device.rs) |
+| A sandbox that never links | Restarted once after 3 minutes | `RESTART`, same file |
+| What keeps an idle sandbox up | A command left running, or a question sleep would lose: 1 hour. A terminal: 10 minutes after its last use | `LEFT` and `TERMINAL_USED` in [`crates/sandbox-core/src/rest.rs`](../crates/sandbox-core/src/rest.rs) |
+| How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's server | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |
+| Looking over a sandbox account | 30 s after a start, then every hour; a machine nobody knows is shown once it is a day old | `SOON` and `EVERY` in [`crates/node/src/sandboxes/chores.rs`](../crates/node/src/sandboxes/chores.rs); `STRANGE_AFTER` in `sandbox-core` |
 | Analytics batch: wait, size and queue | Sent every 60 s, or at once at 50 events; at most 1,000 waiting, beyond which new events are dropped; at most 100 events in one request, the server's limit | `Params` in [`crates/analytics/src/upload.rs`](../crates/analytics/src/upload.rs) |
 | Settings reread | Every 2 s (a change through the front door is in force at once) | `SETTINGS_POLL` in [`crates/node/src/daemon.rs`](../crates/node/src/daemon.rs) |
 | Keep-awake reread | Every 2 s in the supervisor; Windows AC power checked every 30 s | `KEEP_AWAKE_POLL` in [`crates/node/src/supervisor/mod.rs`](../crates/node/src/supervisor/mod.rs); `POWER_POLL` in [`crates/node/src/supervisor/keep_awake/windows.rs`](../crates/node/src/supervisor/keep_awake/windows.rs) |

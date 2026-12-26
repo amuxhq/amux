@@ -178,6 +178,9 @@ impl World {
             let mut device = device(name, steps.clone());
             if let Some(real) = &real {
                 (device.account, device.router) = (None, None);
+                if real.real_devices {
+                    device.provider = net_harness::Provider::Real;
+                }
                 let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
                 assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
             }

@@ -25,12 +25,41 @@ use wire::{
 };
 
 use super::status::wire_size;
+use super::task::starter_of;
 use super::{Runtime, Want, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::sandboxed::GAVE_UP;
 use crate::shared::devices::devices;
 use crate::shared::sandboxes::{entries, sandboxes, set_up, set_ups};
+
+/// What an agent hears of its repository's setup as it starts another there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Before {
+    /// The task starts once the repository is set up.
+    Waits,
+    /// That was given up, for this reason.
+    GaveUp(String),
+}
+
+impl std::fmt::Display for Before {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Before::Waits => f.write_str(
+                "The repository is being set up first, once for all the person's sandboxes, which \
+                 can take half an hour. It starts by itself after that.",
+            ),
+            Before::GaveUp(said) => {
+                write!(f, "It starts on a plain clone. {GAVE_UP}")?;
+                match said.is_empty() {
+                    true => Ok(()),
+                    false => write!(f, "\n\n```\n{said}\n```"),
+                }
+            }
+        }
+    }
+}
 
 /// How long before what failed is tried again.
 const AGAIN: Duration = Duration::from_secs(3);
@@ -635,9 +664,26 @@ impl ProfileRuntime {
         Some((size.unwrap_or(facts.default_size), facts.resizes))
     }
 
+    /// What stands between a new task and its repository set up, for the agent
+    /// that starts it. None for a task that starts with everything in place,
+    /// or has no repository.
+    pub(super) fn set_up_before(self: &Arc<Self>, sandbox: &SharedSandbox) -> Option<Before> {
+        if sandbox.repository.is_empty() {
+            return None;
+        }
+        match self.starts(sandbox) {
+            Start::Begin | Start::Wait => Some(Before::Waits),
+            Start::Regardless => {
+                let run = self.set_up_of(&sandbox.repository)?.run?;
+                Some(Before::GaveUp(run.said))
+            }
+            Start::FromCopy | Start::Bare => None,
+        }
+    }
+
     /// Whether the task of `sandbox` is to start yet. Begins the setup it
     /// waits for, where nobody has.
-    pub(super) fn waits_for_set_up(self: &Arc<Self>, sandbox: &SharedSandbox) -> bool {
+    pub(super) async fn waits_for_set_up(self: &Arc<Self>, sandbox: &SharedSandbox) -> bool {
         if !waits_for(sandbox, &sandbox.repository) {
             return false;
         }
@@ -654,6 +700,12 @@ impl ProfileRuntime {
                     Some(Work::Task(agent)) => agent.settings,
                     _ => None,
                 };
+                // It is the person's, for every sandbox after it: what an
+                // agent picked is for its one subagent.
+                let settings = match (starter_of(sandbox), &sandbox.chat) {
+                    (Some(_), Some(chat)) => self.usual_settings(&chat.provider).await,
+                    _ => settings,
+                };
                 if let Err(error) = self.begin_set_up(sandbox, settings, false) {
                     tracing::warn!(error = %error.message, "a repository's setup does not begin");
                 }
@@ -662,6 +714,17 @@ impl ProfileRuntime {
             Start::Wait => true,
             Start::FromCopy | Start::Regardless | Start::Bare => false,
         }
+    }
+
+    /// The model and effort a new agent of `provider` gets here when nobody
+    /// says.
+    async fn usual_settings(&self, provider: &str) -> Option<AgentSettings> {
+        let mut nothing_said = CreateAgentRequest {
+            provider: provider.to_owned(),
+            ..CreateAgentRequest::default()
+        };
+        let usual = crate::delegation::in_sandbox(self, &mut nothing_said).await;
+        usual.ok()
     }
 
     fn starts(self: &Arc<Self>, sandbox: &SharedSandbox) -> Start {

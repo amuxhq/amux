@@ -40,6 +40,7 @@ impl std::convert::From<ProviderError> for Failed {
 pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
+    let mut told_of_set_up = false;
     let mut values = None;
     let mut wants = 0;
     loop {
@@ -63,7 +64,12 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.try_now();
         }
         let mut seen = unit.seen(&me, &sandbox, &device).await;
-        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox);
+        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox).await;
+        if seen.has_task && !seen.waits && !is_deleted && !told_of_set_up {
+            told_of_set_up = true;
+            let telling = super::family::starts_bare(runtime.clone(), unit.id);
+            tokio::spawn(telling);
+        }
         let is_old = unit
             .said
             .lock()

@@ -39,6 +39,7 @@ use crate::{HostId, pairing};
 
 pub mod clean;
 mod instructions;
+pub(crate) use instructions::GAVE_UP;
 mod setup;
 mod sign_in;
 mod work;

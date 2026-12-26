@@ -17,10 +17,12 @@ use tonic::metadata::MetadataValue;
 use uuid::Uuid;
 use wire::inventory_event::Of;
 use wire::{
-    ChildReport, DeleteAgentRequest, DeliverReportRequest, ErrorCode, ExitCause, Exited, Filing,
-    IncarnationEnd, Lifecycle, SandboxTrouble, SetFilingRequest, child_report,
+    AgentRef, AgentSender, ChildReport, DeleteAgentRequest, DeliverReportRequest, Envelope,
+    ErrorCode, ExitCause, Exited, Filing, IncarnationEnd, Lifecycle, MessageBody, SandboxTrouble,
+    Sender, SetFilingRequest, SetUpUse, child_report, envelope, sender,
 };
 
+use super::setup::Before;
 use super::{Runtime, Standing, awake};
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
@@ -189,6 +191,49 @@ impl ProfileRuntime {
         if let Err(error) = self.deliver_report(sandbox, report).await {
             tracing::info!(%error, %sandbox, "its parent was not told what became of a subagent");
         }
+    }
+}
+
+/// Tells the parent of the subagent in `sandbox` that it starts on a plain
+/// clone, where it waited for its repository's setup and that was given up. A
+/// parent that heard as much when it started it is told nothing.
+pub(super) async fn starts_bare(runtime: Runtime, sandbox: HostId) {
+    let Some(me) = runtime.upgrade() else { return };
+    let (Some(shared), Some(task)) = (me.shared_sandbox(sandbox), me.task_for(sandbox)) else {
+        return;
+    };
+    let (Some(parent), Some(chat)) = (&shared.parent, &shared.chat) else {
+        return;
+    };
+    let before = me.set_up_before(&shared);
+    let Some(gave_up @ Before::GaveUp(_)) = before else {
+        return;
+    };
+    if parent.host_id != me.host().as_bytes() || task.set_up_use() == SetUpUse::GaveUp {
+        return;
+    }
+    let envelope = Envelope {
+        // The same after a restart, and taken once.
+        id: Uuid::new_v5(&Uuid::NAMESPACE_OID, sandbox.as_bytes())
+            .as_bytes()
+            .to_vec(),
+        from: Some(Sender {
+            value: Some(sender::Value::Agent(AgentSender {
+                agent: Some(AgentRef {
+                    host_id: sandbox.as_bytes().to_vec(),
+                    agent_id: chat.agent_id.clone(),
+                }),
+                name: chat.name.clone(),
+            })),
+        }),
+        to: Some(parent.clone()),
+        body: Some(envelope::Body::Message(MessageBody {
+            text: gave_up.to_string(),
+            attachments: Vec::new(),
+        })),
+    };
+    if let Err(error) = me.send_envelope(envelope).await {
+        tracing::info!(%error, %sandbox, "its parent was not told that a subagent starts bare");
     }
 }
 

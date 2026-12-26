@@ -908,10 +908,12 @@ impl Start {
 
 /// What a start answers of the agent `start` made, or why there is none.
 fn made_words(made: Spawned, start: &Start) -> Result<Value, Refusal> {
-    let agent = match made {
-        Spawned::Created(response) => response.agent.ok_or(NO_AGENT)?,
+    let (agent, set_up) = match made {
+        Spawned::Created(response) => (response.agent, None),
+        Spawned::Started(response) => (response.agent, response.set_up),
         Spawned::Refused(why) => return Err(Refusal(why)),
     };
+    let agent = agent.ok_or(NO_AGENT)?;
     let mut answer = json!({
         "name": agent.name,
         "id": interpret::to_hex(&agent.agent_id),
@@ -925,6 +927,9 @@ fn made_words(made: Spawned, start: &Start) -> Result<Value, Refusal> {
     // it.
     if start.branches() {
         answer["branch"] = json!(agent.name);
+    }
+    if let Some(set_up) = set_up {
+        answer["set_up"] = json!(set_up);
     }
     Ok(answer)
 }
@@ -1079,28 +1084,24 @@ pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Sp
         let of = of.clone();
         async move {
             match of {
-                spawn_ask::Of::Request(request) => stubs.agents.create_agent(request).await,
+                spawn_ask::Of::Request(request) => {
+                    let made = stubs.agents.create_agent(request).await?;
+                    Ok(made.map(|made| (made.agent.clone(), Spawned::Created(Box::new(made)))))
+                }
                 spawn_ask::Of::Task(task) => {
-                    let started = stubs.sandboxes.start_task(task).await?;
-                    Ok(started.map(|started| wire::CreateAgentResponse {
-                        agent: started.agent,
-                    }))
+                    let made = stubs.sandboxes.start_task(task).await?;
+                    Ok(made.map(|made| (made.agent.clone(), Spawned::Started(Box::new(made)))))
                 }
             }
         }
     })
     .await;
     match made {
-        Ok(response) => match &response.agent {
-            Some(agent) => {
-                let incarnation = agent.incarnation;
-                (
-                    Spawned::Created(Box::new(response)),
-                    Spawn::Created { incarnation },
-                )
-            }
-            None => (Spawned::Refused(NO_AGENT.to_owned()), Spawn::Refused),
-        },
+        Ok((Some(agent), made)) => {
+            let incarnation = agent.incarnation;
+            (made, Spawn::Created { incarnation })
+        }
+        Ok((None, _)) => (Spawned::Refused(NO_AGENT.to_owned()), Spawn::Refused),
         Err(Settled::Refused(status)) => (Spawned::Refused(plain(&status)), Spawn::Refused),
         Err(Settled::Unconfirmed(text)) => (Spawned::Refused(text), Spawn::Unconfirmed),
     }

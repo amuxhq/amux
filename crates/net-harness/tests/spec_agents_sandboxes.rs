@@ -5,9 +5,9 @@
 use std::process::Command;
 use std::time::Duration;
 
-use net_harness::{AgentDecl, Provider, until_within};
+use net_harness::{AgentDecl, until_within};
 use prost::Message as _;
-use provider_fakes::script::{Step, Tool, ToolClass};
+use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
 use serde_json::{Value, json};
 use store::AgentRow;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use wire::{Lifecycle, Phase};
 
 use crate::spec_sandboxes::{IN_SHOP, OPENED, SHOP, World, quick};
+use crate::spec_set_up::{SETS_UP, offers};
 use crate::support;
 
 /// A call of one of amux's tools.
@@ -149,6 +150,35 @@ async fn reports(world: &World, wanted: &str) -> usize {
         .iter()
         .filter(|item| !item.input_id.is_empty() && item.text.contains(wanted))
         .count()
+}
+
+/// Has the lead start another subagent, as its tool server asks.
+async fn starts_now(world: &World, name: &str) -> wire::StartTaskResponse {
+    let folder = world.net.host("desk").unwrap().work.join("shop");
+    let task = wire::StartTaskRequest {
+        sandbox_id: Uuid::new_v4().as_bytes().to_vec(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: Uuid::new_v4().as_bytes().to_vec(),
+            name: Some(name.to_owned()),
+            provider: "claude".into(),
+            folder: folder.display().to_string(),
+            initial_prompt: Some(net_harness::submission(
+                Uuid::new_v4().as_bytes(),
+                "Open the shop.",
+            )),
+            ..wire::CreateAgentRequest::default()
+        }),
+        ..wire::StartTaskRequest::default()
+    };
+    let ask = wire::SpawnAsk {
+        of: Some(wire::spawn_ask::Of::Task(task)),
+        host_id: Vec::new(),
+    };
+    let lead = world.net.agent_dir("lead").unwrap();
+    match agent_dir::agent_sock::spawn(&lead, ask).await {
+        Ok(agent_dir::agent_sock::Spawned::Started(made)) => *made,
+        other => panic!("{name} was not started: {other:?}"),
+    }
 }
 
 /// It works on a machine of its own with more freedom than the agent that
@@ -292,35 +322,7 @@ async fn a_sixth_sandbox_waits_for_one_of_five_to_finish() {
         row.status.phase() == Phase::Idle || row.lifecycle == Lifecycle::Exited as i32
     })
     .await;
-    let tools = world.net.agent_dir("lead").unwrap();
-    let task = wire::StartTaskRequest {
-        sandbox_id: Uuid::new_v4().as_bytes().to_vec(),
-        agent: Some(wire::CreateAgentRequest {
-            agent_id: Uuid::new_v4().as_bytes().to_vec(),
-            name: Some("scout-7".into()),
-            provider: "claude".into(),
-            folder: world
-                .net
-                .host("desk")
-                .unwrap()
-                .work
-                .join("shop")
-                .display()
-                .to_string(),
-            initial_prompt: Some(net_harness::submission(b"open-the-shop-07", "Open it.")),
-            ..wire::CreateAgentRequest::default()
-        }),
-        ..wire::StartTaskRequest::default()
-    };
-    let ask = wire::SpawnAsk {
-        of: Some(wire::spawn_ask::Of::Task(task)),
-        host_id: Vec::new(),
-    };
-    let made = agent_dir::agent_sock::spawn(&tools, ask).await;
-    let made = made.unwrap_or_else(|error| panic!("no answer: {error:?}"));
-    let agent_dir::agent_sock::Spawned::Created(made) = made else {
-        panic!("one that finished made no room: {made:?}");
-    };
+    let made = starts_now(&world, "scout-7").await;
     assert_eq!(made.agent.unwrap().name, "scout-7");
     world.end().await;
 }
@@ -398,6 +400,60 @@ async fn an_agent_started_for_the_person_stands_by_itself() {
     world.end().await;
 }
 
+/// The repository was never set up. The agent hears as it starts its subagent
+/// that this comes first, and once it is given up that its subagent goes on
+/// without, and why. The setup is the person's, so what the agent picked for
+/// its subagent is not what works that out.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_hears_of_the_setup_its_subagent_waits_for() {
+    let mut world = World::with(&["desk"], quick(), opens_after(0), &[]).await;
+    let tries = ["first", "second", "third"].map(|which| offers(&format!("echo {which}; false")));
+    let script = Script {
+        steps: [tries.concat(), vec![text("It cannot be."), Step::TurnEnd]].concat(),
+        ..Script::default()
+    };
+    world.net.script_named(SETS_UP, &script).unwrap();
+    lead(
+        &mut world,
+        vec![starts_with("scout", json!({ "effort": "high" }))],
+    )
+    .await;
+    until_heard(&world, "is being set up first").await;
+    let carried = world.until("the setup to begin", || async {
+        let runtime = world.net.runtime("desk").unwrap();
+        let known = runtime
+            .shared()
+            .read(|list| node::shared::sandboxes::set_up(list, SHOP));
+        known.and_then(|known| known.run).ok_or("none yet")
+    });
+    let settings = carried.await.unwrap().agent_settings.unwrap();
+    assert_eq!(settings.effort.as_deref(), Some("medium"), "{settings:?}");
+
+    until_heard(&world, "It starts on a plain clone").await;
+    until_heard(&world, OPENED).await;
+    let told: Vec<String> = lead_items(&world)
+        .await
+        .into_iter()
+        .map(|item| item.text)
+        .filter(|text| text.contains("a plain clone"))
+        .collect();
+    let [told] = &*told else {
+        panic!("told more than once: {told:?}");
+    };
+    assert!(
+        told.contains("given up") && told.contains("third"),
+        "{told}"
+    );
+
+    // The next is told as it is started.
+    let known = starts_now(&world, "scout-2").await.set_up.unwrap();
+    assert!(
+        known.contains("given up") && known.contains("third"),
+        "{known}"
+    );
+    world.end().await;
+}
+
 /// The machine is deleted in the provider's console with the subagent at
 /// work on it and the device shut. No report is coming, and the agent that
 /// waits is told so once the device is back.
@@ -424,22 +480,33 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
 /// does more once it is written to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
-    let Some(real) = Real::with_real_agents().filter(|real| !real.repository.is_empty()) else {
+    let Some(real) = Real::with_real_agents().filter(|real| real.real_devices) else {
         return;
     };
     let mut world = World::new(&["desk"], quick(), Vec::new()).await;
+    // As if how to set it up had been given up, which another story is about.
+    let given_up = wire::SharedSetUp {
+        run: Some(wire::SetUpRun {
+            carried_by_host_id: host_id(&world.net, "desk").as_bytes().to_vec(),
+            standing: wire::SetUpStanding::Failed as i32,
+            ..wire::SetUpRun::default()
+        }),
+        ..wire::SharedSetUp::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let set_up = format!("set-up/{}", real.repository);
+    let shared = desk.shared();
+    shared.set(&set_up, given_up.encode_to_vec()).unwrap();
     let sign_in = wire::SharedSignIn {
         secret: real.key("claude"),
         ..wire::SharedSignIn::default()
     };
-    let desk = world.net.runtime("desk").unwrap();
     let sign_in = sign_in.encode_to_vec();
-    desk.shared().set("sign-in/claude", sign_in).unwrap();
+    shared.set("sign-in/claude", sign_in).unwrap();
     drop(desk);
     checkout(&world, &real.repository);
     let name = format!("amux-test-{:x}", world.net.now_ms());
     let lead = AgentDecl {
-        provider: Some(Provider::Real),
         permission: Some("default".into()),
         ..AgentDecl::new("lead", "desk").cwd("shop").prompt(&format!(
             "Start one claude subagent named {name}, with model haiku, in a new sandbox. Have it \

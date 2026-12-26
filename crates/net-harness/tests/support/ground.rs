@@ -56,6 +56,10 @@ pub struct Real {
     /// real Claude and Codex, for the stories about those.
     #[serde(default)]
     pub real_agents: bool,
+    /// The devices run this computer's own Claude too, under its owner's login:
+    /// for the story of a real agent that starts one in a sandbox.
+    #[serde(default)]
+    pub real_devices: bool,
     /// A repository of a test's own, `github.com/<owner>/<name>`, which its
     /// machines clone with a key that opens nothing else.
     #[serde(default)]

@@ -19713,6 +19713,10 @@ pub struct StartTaskResponse {
     /// The new agent, as the fleet lists it from now on.
     #[prost(message, optional, tag = "1")]
     pub agent: ::core::option::Option<Agent>,
+    /// For an agent that asked: what it is to know of the repository's setup, in
+    /// words. Absent where the new one starts at once with everything in place.
+    #[prost(string, optional, tag = "2")]
+    pub set_up: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for StartTaskResponse {
     const NAME: &'static str = "StartTaskResponse";
@@ -31330,7 +31334,7 @@ impl ::prost::Name for SpawnAsk {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AgentAnswer {
-    #[prost(oneof = "agent_answer::Of", tags = "1, 2")]
+    #[prost(oneof = "agent_answer::Of", tags = "1, 2, 3")]
     pub of: ::core::option::Option<agent_answer::Of>,
 }
 /// Nested message and enum types in `AgentAnswer`.
@@ -31345,6 +31349,9 @@ pub mod agent_answer {
         /// process does not know: one a later build's tool server added.
         #[prost(message, tag = "2")]
         Refused(super::AgentRefused),
+        /// The daemon started the child in a sandbox: its answer, as it gave it.
+        #[prost(message, tag = "3")]
+        Started(super::StartTaskResponse),
     }
 }
 impl ::prost::Name for AgentAnswer {

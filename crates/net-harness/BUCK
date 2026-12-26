@@ -13,6 +13,7 @@ TEST_DEPS = [
     "//crates/sandbox-providers:sandbox-providers",
     "//crates/ui-state:ui-state",
     "//crates/ui-format:ui-format",
+    "//third-party/rust:async-trait",
 ]
 
 amux_rust_library(

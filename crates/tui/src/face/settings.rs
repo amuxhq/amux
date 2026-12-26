@@ -50,6 +50,7 @@ pub(super) fn draw(
     account: Option<&AccountView>,
     fields: &super::Fields<'_>,
     copy_on_select: bool,
+    sandboxes: bool,
 ) {
     let theme = doc.theme;
     doc.blank().line().put("Settings", theme.emphasis());
@@ -67,6 +68,15 @@ pub(super) fn draw(
     };
     this_device(doc, lines, fields);
     repositories(doc, lines, fields);
+    if sandboxes {
+        doc.heading("Sandboxes");
+        doc.line()
+            .put(
+                "What they run on, their repositories and sign-ins",
+                theme.text(),
+            )
+            .action("open", TermIntent::Go(Go::Page(app_core::Page::Sandboxes)));
+    }
     doc.heading("Chats");
     doc.line()
         .put("Copy text when you select it", theme.text())

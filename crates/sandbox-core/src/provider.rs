@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::device::Ms;
+
 /// What every machine and copy amux makes is named with first.
 pub const NAME_PREFIX: &str = "amux-";
 
@@ -83,6 +85,10 @@ pub struct Machine {
     pub power: Power,
     /// The provider's own word for its state.
     pub said: String,
+    /// When it was made and when it last fell asleep, in ms since 1970, by
+    /// a provider that says so.
+    pub made_at: Option<Ms>,
+    pub asleep_since: Option<Ms>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

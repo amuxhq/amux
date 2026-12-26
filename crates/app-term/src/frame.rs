@@ -46,6 +46,10 @@ pub struct TermFrame {
     pub answer: Answer,
     /// The settings flyover, over the box being written in.
     pub flyover: Option<crate::flyover::Flyover>,
+    /// What stands over the box or the list with things to press.
+    pub needs: crate::needs::Needs,
+    /// There is a page about sandboxes to go to.
+    pub sandboxes: bool,
     /// Ctrl+S was pressed: these letters name a setting, and any other key
     /// does its own job.
     pub setting_keys: Vec<char>,
@@ -137,6 +141,11 @@ pub enum Keys {
     Leader,
     /// The settings flyover's list.
     Flyover,
+    /// The things to press over the box or the list.
+    Needs,
+    /// Something asked about sandboxes, which takes the window: it has
+    /// every key but Ctrl+C.
+    Sheet,
     /// A chat closed under the person: nothing takes their keys until they
     /// stop for a moment.
     Held,

@@ -435,6 +435,18 @@ pub(super) fn draw(
         }
         bottom.push(Line::default());
     }
+    let needs = &face.screen.frame.needs;
+    let chooses = !needs.presses().is_empty();
+    if !needs.is_empty() {
+        let first = bottom.len();
+        let (lines, spots, _) = super::sandboxes::needs(needs, width, theme).into_parts();
+        bottom.lines.extend(lines);
+        let spots = spots.into_iter();
+        bottom
+            .spots
+            .extend(spots.map(|(row, columns, click)| (first + row, Some(columns), click)));
+        bottom.push(Line::default());
+    }
     let (picked, steps) = match &face.screen.frame.at {
         app_term::At::Chat(at) => (at.waiting_picked, at.steps),
         _ => (None, None),
@@ -624,6 +636,10 @@ pub(super) fn draw(
         }
         hint = match (&keys, waiting_hint) {
             (Keys::Waiting(_), Some(pairs)) => more(pairs, leader),
+            (Keys::Needs, _) => more(
+                &[("enter", "press"), ("esc", "back to the message")],
+                leader,
+            ),
             (Keys::Ask(_), _) if let Some(asks) = ask_shown => {
                 ask_hint(face, asks, composer, &mode, leader)
             }
@@ -632,6 +648,8 @@ pub(super) fn draw(
                 let mut pairs = composer_hint(composer, &mode, empty, &pane, steps, leader);
                 if ask_shown.is_some() {
                     pairs.insert(0, ("tab".to_owned(), "answer".to_owned()));
+                } else if chooses {
+                    pairs.insert(0, ("tab".to_owned(), "choose".to_owned()));
                 }
                 pairs
             }

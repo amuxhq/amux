@@ -372,6 +372,8 @@ enum ConfigCommand {
 enum InSandbox {
     /// Make this machine what the config on standard input says.
     Apply,
+    /// Say whose this machine is, for a device that never heard of it.
+    Whose,
 }
 
 #[derive(Debug, Subcommand)]
@@ -807,6 +809,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         command: InSandbox::Apply,
                     },
             } => sandbox::apply(&config, config_path.as_deref()).await,
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Whose,
+                    },
+            } => sandbox::whose(&config),
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
                 command: Internal::SshAdd { installed },

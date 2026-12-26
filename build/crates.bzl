@@ -1106,7 +1106,8 @@ CRATES = {
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
             "//crates/ui-format:ui-format",
-            "//crates/ui-state:ui-state"
+            "//crates/ui-state:ui-state",
+            "//third-party/rust:async-trait"
         ]
     },
     "node": {
@@ -1514,6 +1515,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:base64",
+            "//third-party/rust:jiff",
             "//third-party/rust:reqwest",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",

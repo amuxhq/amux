@@ -40,8 +40,12 @@ fn title(flyover: &Flyover) -> &'static str {
         Setting::Controls if has(true) && has(false) => "Permission and mode",
         Setting::Controls if has(true) => "Mode",
         Setting::Controls => "Permission",
+        Setting::Place => "Runs in",
         Setting::Folder => "Folder",
         Setting::Device => "Device",
+        Setting::Repository => "Repository",
+        Setting::RunsOn => "Runs on",
+        Setting::StartFrom => "Starts from",
     }
 }
 
@@ -95,6 +99,10 @@ fn words(choice: &Choice) -> (String, String, bool) {
         }
         What::Mode(mode) => (crate::words::mode_words(mode), String::new(), false),
         What::Folder(folder) => (folder.shown.clone(), String::new(), false),
+        What::Named { name, detail } | What::PullRequest { name, detail } => {
+            (name.clone(), detail.clone(), false)
+        }
+        What::Connect { name, detail } => (format!("Connect {name}…"), detail.clone(), false),
     }
 }
 
@@ -117,6 +125,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
                 caret = Some((at, 0));
                 let hint = match flyover.of {
                     Setting::Name => "named automatically",
+                    Setting::StartFrom => "a branch, or a pull request’s number",
                     _ => "type a path or a name",
                 };
                 push(&mut line, hint, theme.faint(), wide);
@@ -157,6 +166,14 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
     let walk = flyover.walk;
     let from = walk.unwrap_or(0).saturating_sub(SHOWN - 1);
     for (at, choice) in flyover.choices.iter().enumerate().skip(from).take(SHOWN) {
+        let pull = |choice: &Choice| matches!(choice.what, What::PullRequest { .. });
+        if pull(choice) && (at == from || !pull(&flyover.choices[at - 1])) {
+            let mut line = Line::from(Span::raw("  "));
+            let ink = theme.muted().add_modifier(Modifier::BOLD);
+            push(&mut line, "Carry on with a pull request", ink, wide);
+            rows.push(line);
+            clicks.push(None);
+        }
         if headed {
             let first_of = |mode: bool| {
                 let kind = |choice: &Choice| matches!(choice.what, What::Mode(_)) == mode;
@@ -214,7 +231,16 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             _ => None,
         });
     }
-    if flyover.choices.is_empty() && flyover.of != Setting::Name {
+    let quiet = flyover.looking.then(|| "Looking for branches…".to_owned());
+    for said in quiet.into_iter().chain(flyover.said.clone()) {
+        for part in text::wrap(&said, room.saturating_sub(8).clamp(8, 60)) {
+            let mut line = Line::from(Span::raw("  "));
+            push(&mut line, part, theme.faint(), wide);
+            rows.push(line);
+            clicks.push(None);
+        }
+    }
+    if flyover.choices.is_empty() && flyover.of != Setting::Name && !flyover.looking {
         let mut none = Line::from(Span::raw("  "));
         push(&mut none, "nothing matches", theme.faint(), wide);
         rows.push(none);

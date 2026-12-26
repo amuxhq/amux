@@ -346,6 +346,8 @@ impl Rules {
             name: held.name.clone(),
             power,
             said: said.into(),
+            made_at: None,
+            asleep_since: None,
         }
     }
 

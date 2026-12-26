@@ -384,8 +384,10 @@ impl ProfileRuntime {
             }
         };
         let facts = provider.facts();
-        // Its work, and the key it is to answer under, until it has them.
-        let task = match sandbox.told {
+        // Its work, and the key it is to answer under, until it has them. One
+        // that answers a link has both, though the device that handed them
+        // over may have gone before it wrote so.
+        let task = match sandbox.told || self.is_linked(unit.id) {
             true => SandboxConfig::default(),
             false => self.task_for(unit.id).ok_or_else(|| ProviderError::Busy {
                 retry_after: None,
@@ -531,6 +533,8 @@ mod tests {
             name: entry.asked.as_ref().unwrap().name.clone(),
             power: Power::Running,
             said: String::new(),
+            made_at: None,
+            asleep_since: None,
         };
         let facts = no_facts();
         let mut device = Device::default();

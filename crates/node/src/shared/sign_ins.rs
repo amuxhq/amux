@@ -3,8 +3,8 @@
 //!
 //! A computer gives what its own programs are signed in with, or asks its
 //! person for a new sign-in. A phone runs none of those programs, so a
-//! sandbox runs them for it, and the person answers on the phone
-//! ([`ProfileRuntime::sign_in_on`]). Either way the program runs in the
+//! sandbox made for it runs them, and the person answers on the phone
+//! ([`ProfileRuntime::sign_in_elsewhere`]). Either way the program runs in the
 //! `amux internal sign-in` helper.
 
 use std::process::Stdio;
@@ -20,12 +20,10 @@ use sign_ins::{CLAUDE, CODEX, GITHUB, keys};
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tonic::Status;
 use wire::program_sign_in_card::State;
-use wire::sign_in_program_request::Step;
 use wire::{
     ErrorCode, ProgramSignInCard, ProgramSignInStatus, SharedSignIn, SignInForSandboxesResponse,
-    SignInProgramRequest, SignInProgramResponse,
+    SignInProgramResponse,
 };
 
 use super::SharedError;
@@ -33,7 +31,6 @@ use crate::HostId;
 use crate::grpc::{EventStream, wire_error};
 use crate::offers::Running;
 use crate::runtime::{Launch, ProfileRuntime};
-use crate::serve::ServeError;
 
 /// Where each program's sign-in is kept, by the program's name.
 pub const SIGN_IN: &str = "sign-in/";
@@ -43,6 +40,9 @@ pub const SIGN_IN: &str = "sign-in/";
 const RENEW_AGAIN_MS: i64 = 60 * 60 * 1000;
 /// How long a renewal may take.
 const RENEWAL: Duration = Duration::from_secs(90);
+/// How long a person has to sign in on a sandbox, which is paid for
+/// meanwhile. The vendors' codes last a quarter of an hour.
+pub(crate) const SIGN_IN_WITHIN: Duration = Duration::from_secs(30 * 60);
 
 /// What the person types, as they do. Its end is their giving up.
 pub(crate) type Answers = BoxStream<'static, String>;
@@ -55,13 +55,22 @@ pub(crate) enum From {
     Either,
 }
 
-fn failed(why: impl Into<String>) -> SignInProgramResponse {
+pub(crate) fn failed(why: impl Into<String>) -> SignInProgramResponse {
     SignInProgramResponse {
         card: Some(ProgramSignInCard {
             state: Some(State::Failed(why.into())),
         }),
         sign_in: None,
     }
+}
+
+pub(crate) fn state_of(step: &SignInProgramResponse) -> Option<&State> {
+    step.card.as_ref()?.state.as_ref()
+}
+
+/// Whether the sign-in ended with `step`.
+pub(crate) fn is_last(step: &SignInProgramResponse) -> bool {
+    matches!(state_of(step), Some(State::Done(_) | State::Failed(_)))
 }
 
 fn done(sign_in: SharedSignIn) -> SignInProgramResponse {
@@ -100,20 +109,19 @@ fn renew_at_ms(list: &List, own: HostId) -> Option<i64> {
 }
 
 impl ProfileRuntime {
-    /// Signs `program` in for every sandbox of the person's, on this
-    /// computer, and keeps what comes of it for all their devices.
+    /// Signs `program` in for every sandbox of the person's, on this device
+    /// or a sandbox, and keeps what comes of it for all their devices.
     pub(crate) fn sign_in_for_sandboxes(
         self: &Arc<Self>,
         program: String,
         answers: Answers,
     ) -> Result<EventStream<SignInForSandboxesResponse>, wire::Error> {
-        if cfg!(any(target_os = "ios", target_os = "android")) {
-            return Err(wire_error(
-                ErrorCode::FailedPrecondition,
-                "a phone signs programs in on a sandbox",
-            ));
-        }
         let steps: BoxStream<'static, _> = match program.as_str() {
+            CLAUDE | CODEX | GITHUB if !self.launch().runs_programs => {
+                let steps = self.sign_in_elsewhere(program.clone(), answers);
+                // Nobody renews what a sandbox signed in: it is gone.
+                return Ok(self.keeping(program, Vec::new(), steps.boxed()));
+            }
             CLAUDE | CODEX | GITHUB => self.run_sign_in(&program, From::Either, answers).boxed(),
             agent => {
                 let step = self.keys_of(agent)?;
@@ -121,44 +129,6 @@ impl ProfileRuntime {
             }
         };
         Ok(self.keeping(program, self.host().as_bytes().to_vec(), steps))
-    }
-
-    /// Signs `program` in on `sandbox`, which this device controls, and keeps
-    /// what comes of it for all the person's devices.
-    pub async fn sign_in_on(
-        self: &Arc<Self>,
-        sandbox: HostId,
-        program: String,
-        answers: Answers,
-    ) -> Result<EventStream<SignInForSandboxesResponse>, Status> {
-        let stopped = || crate::grpc::status(ServeError::Stopped.to_wire());
-        let edge = self.edge().ok_or_else(stopped)?;
-        let channel = edge.channel(sandbox).await;
-        let channel = channel.map_err(|error| Status::unavailable(error.to_string()))?;
-        drop(edge);
-        let begin = futures_util::stream::iter([Step::Program(program.clone())]);
-        let asked = begin.chain(answers.map(Step::Typed));
-        let asked = asked.map(|step| SignInProgramRequest { step: Some(step) });
-        let steps = wire::sandbox_control_service_client(channel)
-            .sign_in_program(asked)
-            .await?
-            .into_inner()
-            .map(|step| step.unwrap_or_else(|status| failed(status.message())));
-        // Nobody renews what a sandbox signed in: it keeps nothing of it.
-        Ok(self.keeping(program, Vec::new(), steps.boxed()))
-    }
-
-    /// Signs `program` in here for the device that controls this sandbox,
-    /// which keeps what comes of it. What the sandbox has of an earlier
-    /// sign-in is no part of it.
-    pub(crate) fn sign_in_as_sandbox(
-        &self,
-        program: &str,
-        answers: Answers,
-    ) -> EventStream<SignInProgramResponse> {
-        self.run_sign_in(program, From::New, answers)
-            .map(Ok)
-            .boxed()
     }
 
     /// Passes on each card of `steps`, keeping the sign-in that comes with
@@ -214,7 +184,7 @@ impl ProfileRuntime {
 
     /// Runs the helper, passing it the person's answers. Its last step is
     /// done or failed. Dropping the stream ends it and what it started.
-    fn run_sign_in(
+    pub(crate) fn run_sign_in(
         &self,
         program: &str,
         from: From,
@@ -341,8 +311,7 @@ async fn run_helper(
     let said = async {
         while let Ok(Some(step)) = agent_dir::read_message(&mut output).await {
             let step: SignInProgramResponse = step;
-            let state = step.card.as_ref().and_then(|card| card.state.as_ref());
-            let last = matches!(state, Some(State::Done(_) | State::Failed(_)));
+            let last = is_last(&step);
             if steps.send(step).await.is_err() || last {
                 return;
             }

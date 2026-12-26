@@ -10,7 +10,7 @@ use prost::Message as _;
 use serde_json::{Value, json};
 use wire::{SharedSignIn, SharedValue};
 
-const SIGN_IN: &str = "sign-in/";
+pub(crate) const SIGN_IN: &str = "sign-in/";
 
 /// Where things are on this machine.
 pub struct Places {
@@ -130,16 +130,6 @@ fn set_git(places: &Places, name: &str, values: &[&str]) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// The script, run as root, that installs `program`; none for one amux does
-/// not install.
-pub fn installer(program: &str) -> Option<&'static str> {
-    match program {
-        sign_ins::CLAUDE => Some(include_str!("install/claude.sh")),
-        sign_ins::CODEX => Some(include_str!("install/codex.sh")),
-        _ => None,
-    }
 }
 
 #[cfg(all(test, unix))]

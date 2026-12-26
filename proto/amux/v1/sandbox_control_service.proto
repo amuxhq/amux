@@ -26,7 +26,9 @@ service SandboxControlService {
   // Told twice, it is there once.
   rpc TellSetUp(TellSetUpRequest) returns (TellSetUpResponse);
   // Signs a program in there with the person's answers: Claude, Codex or
-  // GitHub, for someone with no computer to do it on.
+  // GitHub, for someone with no computer to do it on. The sign-in outlives
+  // the call: asked again for the same program, it answers with the card the
+  // sign-in is at. Opening a page closes a phone's links.
   rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
 }
 

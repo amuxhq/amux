@@ -86,7 +86,7 @@ fn inherited(own: SandboxTrouble, of: &SandboxStatus) -> bool {
 impl ProfileRuntime {
     /// Whether the account is a server of the person's that cannot be
     /// reached now.
-    fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
+    pub(super) fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
         account.kind() == SandboxProviderKind::Server
             && HostId::from_slice(&account.server_host_id)
                 .is_ok_and(|server| server != self.host() && !self.is_linked(server))
@@ -216,11 +216,11 @@ impl ProfileRuntime {
                 repository.set_up_needs_host_id = needs;
             }
         }
-        // A trial has no chat and is gone in minutes: the tasks that wait for
-        // it say how it stands.
-        let trials: Vec<Vec<u8>> = held
+        // A trial has no chat and is gone in minutes, and the tasks that wait
+        // for it say how it stands. Of one for a sign-in, the sign-in does.
+        let unlisted: Vec<Vec<u8>> = held
             .iter()
-            .filter(|(_, sandbox)| sandbox.part() == wire::SetUpPart::Trial)
+            .filter(|(_, one)| one.part() == wire::SetUpPart::Trial || one.for_sign_in)
             .map(|(id, _)| id.as_bytes().to_vec())
             .collect();
         let mut sandboxes: Vec<SandboxStatus> = held
@@ -244,17 +244,17 @@ impl ProfileRuntime {
             }
         }
         let unknown = self.strange_machines().into_iter();
+        // Their troubles are the account's all the same.
+        let providers = accounts
+            .into_iter()
+            .map(|(id, account)| self.provider_status(id, account, &all))
+            .collect();
+        sandboxes.retain(|one| !unlisted.contains(&one.sandbox_id));
         SubscribeSandboxesResponse {
-            providers: accounts
-                .into_iter()
-                .map(|(id, account)| self.provider_status(id, account, &all))
-                .collect(),
+            providers,
             repositories,
             sign_ins,
-            sandboxes: {
-                sandboxes.retain(|one| !trials.contains(&one.sandbox_id));
-                sandboxes
-            },
+            sandboxes,
             unknown_machines: unknown
                 .flat_map(|(account, names)| {
                     names.into_iter().map(move |name| UnknownMachine {

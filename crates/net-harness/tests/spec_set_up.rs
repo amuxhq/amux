@@ -10,7 +10,7 @@ use std::time::Duration;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_fakes::folders::Folders;
-use support::ground::Ground;
+use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
 use wire::{SetUpPart, SetUpStanding, SetUpStep, SharedSandbox, SharedSetUp};
@@ -517,6 +517,12 @@ async fn a_setup_that_needs_its_device_calls_for_it() {
     let task = std::mem::replace(&mut story.world.agent, agent);
     story.world.until_says("desk", "Let me look.").await;
     story.world.agent = task;
+    // The trial of what is known waits for the phone too, until it is gone.
+    let alone = story.world.until("the trial to be gone", || async {
+        let left = story.world.machines().await.len();
+        (left == 1).then_some(()).ok_or(left)
+    });
+    alone.await.unwrap();
     story.world.net.stop_daemon("desk").await.unwrap();
     assert_eq!(story.world.net.relay().unwrap().pushes(), []);
 
@@ -534,5 +540,246 @@ async fn a_setup_that_needs_its_device_calls_for_it() {
 
     story.world.net.restart_daemon("desk").await.unwrap();
     story.until_task_opens(0).await;
+    story.world.end().await;
+}
+
+/// Everywhere on the disk of a real machine that has what is on standard
+/// input in it, but for amux's own folder of what a sandbox was given, and
+/// what of a trial still runs.
+const LOOKS: &str = r#"what=$(cat)
+grep -rlIaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$what" / 2>/dev/null | head
+ps -eo args | grep -c '[s]leep 54321' || true"#;
+
+/// Makes a machine from the shop's copy, past amux, and answers what is on it
+/// of `secret`.
+async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) -> String {
+    use sandbox_core::provider::{CopyRef, From, MachineName, Power};
+    let provider = world.ground.provider();
+    let from = From::Copy(CopyRef(known.copies[0].id.clone()));
+    let Ground::Real(real) = &world.ground else {
+        unreachable!("a pretend machine's disk is a folder to look in");
+    };
+    let name = MachineName::new(&real.mark, &[9; 16], 9);
+    let size = provider.facts().default_size;
+    let made = world.until("a machine of the copy", || async {
+        provider.create(&name, &from, size).await
+    });
+    let made = made.await.unwrap();
+    let up = world.until("it to run", || async {
+        let machines = provider.list().await.map_err(|error| error.to_string())?;
+        let machine = machines.machines.into_iter().find(|it| it.id == made.id);
+        let power = machine.map(|it| it.power);
+        match power {
+            Some(Power::Running) => return Ok(()),
+            Some(Power::Asleep) => drop(provider.start(&made.id, size).await),
+            _ => {}
+        }
+        Err(format!("{power:?}"))
+    });
+    up.await.unwrap();
+    let looked = world.until("it to be looked through", || async {
+        provider.run(&made.id, LOOKS, secret.as_bytes()).await
+    });
+    let looked = looked.await.unwrap();
+    provider.delete(&made.id).await.unwrap();
+    String::from_utf8(looked.stdout).unwrap()
+}
+
+fn share_env(world: &World, address: &str, contents: &str) {
+    let env = wire::SharedEnvFile {
+        contents: contents.as_bytes().to_vec(),
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let name = format!("env/{address}/.env");
+    desk.shared().set(&name, env.encode_to_vec()).unwrap();
+}
+
+/// By hand, on real machines: the shop's own script passes, the disk is
+/// cleaned and kept, and a machine made from it has nothing on it of what its
+/// person gave, and nothing running of what the trial left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_disk_is_kept_with_nothing_of_its_persons() {
+    if Real::asked_for().is_none_or(|real| real.real_agents) {
+        return;
+    }
+    let mut story = Story::new(&[], Vec::new()).await;
+    share_env(
+        &story.world,
+        SHOP,
+        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
+    );
+    let mut known = SharedSetUp {
+        script: Some(wire::SetUpScript {
+            setup: "echo ready >> node_modules\n(sleep 54321 >/dev/null 2>&1 &)\n".into(),
+            checks: vec!["test -s node_modules".into()],
+            ..wire::SetUpScript::default()
+        }),
+        ..SharedSetUp::default()
+    };
+    let desk = story.world.net.runtime("desk").unwrap();
+    let name = format!("set-up/{SHOP}");
+    desk.shared().set(&name, known.encode_to_vec()).unwrap();
+    drop(desk);
+    let from = std::time::Instant::now();
+    story.start().await;
+    story.until_stands(SetUpStanding::Ready).await;
+    println!("set up in {:.0?}", from.elapsed());
+    story.until_task_opens(0).await;
+    println!("the task opened after {:.0?}", from.elapsed());
+    known = story.known();
+    let found = looks_through_copy(&story.world, &known, SECRET).await;
+    assert_eq!(
+        found.trim(),
+        "0",
+        "files with it, and programs left running"
+    );
+    story.world.end().await;
+}
+
+/// By hand, on real machines: a script that works and writes the person's
+/// secret in three places a setup may, one in base64. The disk is not kept,
+/// and each place is named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_disk_with_a_secret_on_it_is_not_kept() {
+    if Real::asked_for().is_none_or(|real| real.real_agents) {
+        return;
+    }
+    let mut story = Story::new(&[], Vec::new()).await;
+    share_env(
+        &story.world,
+        SHOP,
+        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
+    );
+    let leaks = "cp .env /var/tmp/of-the-shop\n. ./.env\n\
+                 printf 'shop:%s' \"$STRIPE_KEY\" | base64 -w0 > /etc/of-the-shop\n\
+                 mkdir -p ~/.cache/shop && printf '{\"key\":\"%s\"}' \"$STRIPE_KEY\" \
+                 > ~/.cache/shop/settings.json\n";
+    let known = SharedSetUp {
+        script: Some(wire::SetUpScript {
+            setup: leaks.into(),
+            checks: vec!["true".into()],
+            ..wire::SetUpScript::default()
+        }),
+        ..SharedSetUp::default()
+    };
+    let desk = story.world.net.runtime("desk").unwrap();
+    let name = format!("set-up/{SHOP}");
+    desk.shared().set(&name, known.encode_to_vec()).unwrap();
+    drop(desk);
+    story.start().await;
+    let told = story.world.until("the disk to be refused", || async {
+        let said = story.known().run.unwrap_or_default().said;
+        said.contains("STRIPE_KEY")
+            .then(|| said.clone())
+            .ok_or(said)
+    });
+    let told = told.await.unwrap();
+    for place in ["/var/tmp/of-the-shop", "/etc/of-the-shop", "settings.json"] {
+        assert!(told.contains(place), "{place} is not in: {told}");
+    }
+    assert_eq!(story.known().copies, []);
+    story.world.end().await;
+}
+
+/// By hand alone, as it spends its owner's plan: a real Claude works out how
+/// a repository it never saw is set up, and a task starts from what it made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_sets_a_repository_up() {
+    let Some(real) = Real::with_real_agents().filter(|real| !real.repository.is_empty()) else {
+        return;
+    };
+    let story = Story::new(&[], Vec::new()).await;
+    let desk = story.world.net.runtime("desk").unwrap();
+    let token = real.key("claude");
+    let sign_in = wire::SharedSignIn {
+        secret: token.clone(),
+        ..wire::SharedSignIn::default()
+    };
+    let sign_in = sign_in.encode_to_vec();
+    desk.shared().set("sign-in/claude", sign_in).unwrap();
+    share_env(
+        &story.world,
+        &real.repository,
+        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
+    );
+    let agent = wire::CreateAgentRequest {
+        agent_id: story.world.agent.as_bytes().to_vec(),
+        name: Some("says-ready".into()),
+        provider: "claude".into(),
+        settings: Some(wire::AgentSettings {
+            model: Some("sonnet".into()),
+            ..wire::AgentSettings::default()
+        }),
+        initial_prompt: Some(net_harness::submission(
+            b"what-is-in-there",
+            "Run the tests, and answer with how many passed. Change nothing.",
+        )),
+        ..wire::CreateAgentRequest::default()
+    };
+    let asked = wire::StartTaskRequest {
+        sandbox_id: story.world.sandbox.as_bytes().to_vec(),
+        repository: real.repository.clone(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    let mut service = story.world.service("desk").await;
+    service.start_task(asked).await.unwrap();
+    let from = std::time::Instant::now();
+    let know = || {
+        let known = desk
+            .shared()
+            .read(|list| node::shared::sandboxes::set_up(list, &real.repository));
+        known.unwrap_or_default()
+    };
+    let mut last = String::new();
+    let most = Duration::from_secs(20 * 60);
+    let known = loop {
+        let known = know();
+        let run = known.run.clone().unwrap_or_default();
+        let now = format!(
+            "trial {:?} tried {} failed {} lost {} {:?} {}",
+            run.trial.as_ref().map(|trial| (trial.of, trial.passed)),
+            run.tried,
+            run.failures,
+            run.losses,
+            run.standing(),
+            run.said,
+        );
+        if now != last {
+            println!("{:>4.0} s {now}", from.elapsed().as_secs_f32());
+            last = now;
+        }
+        if run.standing() != SetUpStanding::Working && known.run.is_some() {
+            break known;
+        }
+        assert!(from.elapsed() < most, "it took too long");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    println!("{:#?}", known.script);
+    assert_eq!(known.run.clone().unwrap().standing(), SetUpStanding::Ready);
+    let (agent, seen) = (story.world.agent, std::cell::Cell::new(None));
+    let idle = story.world.until("the task to be done", || async {
+        let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        let phase = row.await.unwrap().map(|row| row.status.phase());
+        seen.set(phase);
+        (phase == Some(wire::Phase::Idle))
+            .then_some(())
+            .ok_or(format!("{phase:?}"))
+    });
+    idle.await.unwrap();
+    println!("the task was done after {:.0?}", from.elapsed());
+    let mut chat = story.world.observe("desk").await;
+    let said = |events: &[wire::SessionEvent]| says(events, "pass");
+    chat.observe_until(said, Duration::from_secs(20))
+        .await
+        .unwrap();
+    for secret in [SECRET, &token] {
+        let found = looks_through_copy(&story.world, &known, secret).await;
+        assert_eq!(
+            found.trim(),
+            "0",
+            "files with it, and programs left running"
+        );
+    }
     story.world.end().await;
 }

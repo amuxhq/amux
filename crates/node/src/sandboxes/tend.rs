@@ -7,8 +7,8 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxTrouble,
-    SetUpPart, SharedSandbox, WatchSandboxRequest,
+    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxState,
+    SandboxTrouble, SetUpPart, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -16,6 +16,7 @@ use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{SANDBOX, sandbox_values};
+use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
 /// be done after it, which looking again finds.
@@ -71,6 +72,16 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             .is_some_and(|said| said.copy_is_old);
         if is_old && !is_deleted {
             me.refresh_copy(&sandbox);
+        }
+        let over = |said: &Option<SandboxState>| said.as_ref().is_some_and(|said| said.over);
+        if !is_deleted && over(&unit.said.lock().unwrap()) {
+            // Its last chat was deleted there, by whoever may.
+            match me.delete_sandbox(unit.id) {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "a sandbox with no chat stays")
+                }
+            }
         }
         if seen.linked
             && !is_deleted
@@ -307,8 +318,13 @@ impl ProfileRuntime {
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
         let for_check = sandbox.part() == SetUpPart::Trial;
-        self.shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, for_check))
+        let mut values = self
+            .shared()
+            .read(|list| sandbox_values(list, &sandbox.repository, for_check));
+        if sandbox.for_sign_in {
+            values.retain(|value| !value.name.starts_with(SIGN_IN));
+        }
+        values
     }
 
     async fn does(

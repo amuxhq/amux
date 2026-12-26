@@ -22,14 +22,33 @@ you've paired.
 
 - **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
   devices signed in to that account. Your devices reach a sandbox through
-  amux's relay.
+  amux's relay. Sandboxes on [your own server](#use-your-own-server) work
+  without Pro wherever your devices reach that server directly.
 - **An account with a service that runs the machines:** [boat](https://boat.dev),
   [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
-  the machines, not amux.
+  the machines, not amux. Or a Linux server of your own.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
   sandbox makes its own clone, so it can't use one that's only on your disk.
+
+## Choose a provider
+
+They all do the job. These are the differences you may notice:
+
+| | boat | Fly Sprites | E2B | Your server |
+|---|---|---|---|---|
+| Size to begin with | 8 GB, 4 CPUs | 16 GB, 8 CPUs | 8 GB, 4 CPUs | Up to 8 GB, 8 CPUs |
+| Programs still running after a long sleep | Not after about 10 minutes | Usually | Usually | Usually |
+| A sandbox can be given another size | Yes | Yes | No, only new ones | Yes |
+
+- **On E2B,** a sandbox can't put itself to sleep. One of your devices does it.
+  With all of them off, it runs on after its agent finishes, and you pay for
+  it, until an hour has passed.
+- **On boat,** the variables and sign-ins in your default environment there
+  reach your sandboxes too, where agents can read them.
+
+You can connect more than one.
 
 ## Connect a provider
 
@@ -47,6 +66,37 @@ You do this once. Your other devices get it from the one you do it on.
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
 for the key. The others are `sprites` and `e2b`.
 
+## Use your own server
+
+Any Linux server can run sandboxes if it has an x86-64 processor that can run
+virtual machines, and systemd. A rented one is often a virtual machine itself,
+and then needs what its host calls nested virtualization.
+
+1. Install amux on the server and [pair it](../get-started/add-another-computer.md)
+   with your devices.
+2. On the server, run:
+
+   ```sh
+   sudo amux setup sandboxes
+   ```
+
+   It says what's missing if the server can't do it. Otherwise it asks how much
+   memory and disk sandboxes may have between them, and suggests both.
+3. Open **Sandboxes** on any of your devices. The server is listed by its name.
+   Choose **Connect**.
+
+Each sandbox is a virtual machine. It reaches the internet, but not the server,
+the network the server is on, or another sandbox.
+
+- **To change the memory or disk,** run the command again.
+- **After you update amux on the server,** run it again too, so that sandboxes
+  get the new version.
+- **To stop,** run `sudo amux setup sandboxes --off`. It deletes every sandbox on
+  the server, after asking.
+
+An awake sandbox takes its full memory from what you allowed, so 24 GB is room
+for three of 8 GB. One that doesn't fit starts when another goes to sleep.
+
 ## Sign in
 
 Agents in a sandbox need sign-ins too. On the same page, sign in to:
@@ -57,6 +107,10 @@ Agents in a sandbox need sign-ins too. On the same page, sign in to:
 
 These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
+
+You can do this on your phone with every computer off. amux starts a sandbox
+to sign in on, which takes a moment, and deletes it afterwards. Go to your
+browser and back as you need to: you have half an hour.
 
 ## Start an agent in one
 
@@ -129,6 +183,16 @@ left running, such as a dev server, may need starting again.
 
 `amux sandbox list` shows how many each repository has, awake and asleep.
 
+## Give a repository more memory
+
+You don't choose a size when you start an agent. If a build needs more, open
+**Sandboxes**, find the repository and pick another size. New sandboxes for it
+get that one.
+
+If a sandbox runs out of memory, its chat says so and offers **Use a Bigger
+Machine**. The sandbox restarts at the next size up with its files kept, and so
+do new ones for that repository. On E2B only new ones can be bigger.
+
 ## Share a .env file
 
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
@@ -197,6 +261,10 @@ boat, yours names the provider you use.
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
+| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or allow them more by running `sudo amux setup sandboxes` again. |
+| Your server is offline | Turn it on. The sandbox starts when it's back. |
+| This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
+| This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. |
 | This sandbox started but didn't answer, so amux stopped it | Choose **Try Again**. |
 | The repository isn't fully set up | Its setup failed, or its packages did not install. Your agent works all the same. **Open Setup** shows what went wrong. |

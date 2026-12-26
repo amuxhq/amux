@@ -40,6 +40,7 @@ mod asked;
 mod chat;
 mod chores;
 mod setup;
+mod sign_in;
 mod size;
 mod status;
 mod task;
@@ -130,6 +131,8 @@ pub(crate) struct Sandboxes {
     strangers: watch::Sender<chores::Strangers>,
     /// The repositories whose setup is being carried from step to step here.
     carried: Mutex<BTreeSet<String>>,
+    /// Told whenever another is looked after.
+    known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
     moved: watch::Sender<()>,
 }
@@ -140,6 +143,7 @@ impl Sandboxes {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
+            known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
     }
@@ -218,6 +222,10 @@ impl ProfileRuntime {
                 new.push(unit.clone());
                 unit
             });
+        }
+        drop(units);
+        if !new.is_empty() {
+            self.sandboxes.known.send_replace(());
         }
         new
     }

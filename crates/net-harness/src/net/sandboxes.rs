@@ -1,6 +1,7 @@
 //! A pretend provider on a net, whose machines reach only the net's relay.
 
-use provider_fakes::dispatch::{self, Choice, Runs};
+use provider_fakes::dispatch::{self, Choice, Plan, Runs};
+use provider_fakes::sign_in::Vendor;
 use sandbox_fakes::folders::{Folders, Inside};
 use sandbox_fakes::rules::Traits;
 
@@ -52,6 +53,23 @@ impl Net {
             script: Some(at),
         };
         dispatch::choose(&self.choices().join(dispatch::NAMED), name, &choice)
+    }
+
+    /// Has `host`'s programs, and so the ones of its pretend provider's
+    /// machines, sign in as the real ones do, with what this answers as the
+    /// vendors. They run no agents then.
+    pub fn pretend_sign_ins(&self, host: &str) -> Result<Vendor, NetError> {
+        let bin = self.host(host)?.dir.join("bin");
+        let vendor = Vendor(self.root.path().join("vendors"));
+        std::fs::create_dir_all(&vendor.0)?;
+        let plan = Plan::SignIn {
+            dir: vendor.0.clone(),
+        };
+        let fake = provider_fakes::binaries::path(dispatch::BINARY);
+        for name in ["claude", "codex", "gh"] {
+            dispatch::install(&fake, &dispatch::program(&bin, name), &plan)?;
+        }
+        Ok(vendor)
     }
 
     fn origins(&self) -> std::path::PathBuf {

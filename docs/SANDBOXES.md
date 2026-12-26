@@ -91,6 +91,28 @@ turn was lost is closed in the chat, and an answer to it is refused.
 whichever is on deletes the machine, ends the sandbox's relay tokens, and
 forgets the entry.
 
+A sandbox also goes with its last chat, whoever deletes that: the person with
+`amux rm`, or the agent that started it. The sandbox itself refuses while it
+has work that is nowhere else, unless the delete says that may be lost. It
+then says it is over, and the device that hears so marks the entry deleted. A
+device never concludes this from an empty list of chats, which a new link or a
+cleared disk also gives. Deleting a subagent, or one chat of several, leaves
+the machine alone.
+
+**Programs.** A machine may come without Claude or Codex, so
+`amux internal sandbox apply` installs what the sandbox is to have before it
+starts the daemon. Until the daemon links, every device shows the chat as
+starting. It looks again after each wake, as a provider may put its own
+version back, and a Codex of ours will not sign the person out. An install
+that failed is tried once more behind the chat, which then says why.
+
+**Signing in from a phone.** A phone runs no programs, so it makes a sandbox
+that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
+GitHub sign in there, and deletes it. To answer, the person opens a page in
+the browser, and a phone closes its links as they leave the app. So the
+sign-in belongs to the sandbox and not to the call: it stays up for it, for
+half an hour at most, and a device that asks again is given the card it is at.
+
 ## How a repository is set up
 
 An agent on a bare clone spends its first ten minutes installing packages. So
@@ -152,7 +174,9 @@ account and:
   (`amux internal sandbox whose`) and taken up as a sandbox again;
 - wakes for a moment the sandboxes whose disks the provider may soon clear,
   and uses for a moment the copies it may;
-- deletes copies no repository starts from any more.
+- deletes copies no repository starts from any more;
+- deletes a sandbox made for a sign-in that nothing has changed for an hour.
+  The device that made it went away before it was over, and no list shows it.
 
 Machines are named `amux-<mark>-<sandbox>-<random>`. The mark is the person's
 in that account. Anything without it is somebody else's and is left alone.
@@ -171,7 +195,7 @@ special cases and names no provider.
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
 | Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
-| Another size | at the next start, which loses memory | at the next start, which loses memory | never | at the next start |
+| Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
 
 ### boat
@@ -206,8 +230,8 @@ for before.
   and the sandbox holds it awake while it works.
 - Started by asking to hold it awake, one that may not start, because as many
   are awake as may be, is answered as if it had. So it is started by `start`.
-- Asked to suspend while it sleeps, it drops the memory it kept. A new size
-  does so too.
+- Asked to suspend while it sleeps, it drops the memory it kept. A new size does
+  so too where it was suspended from outside, and not where it did that itself.
 - One that put itself to sleep is said to be `cold`, and has its memory.
 - A copy is a sleeping Sprite with one checkpoint, since a checkpoint goes with
   its Sprite. One made from it is given its labels too, so the label has the
@@ -229,6 +253,9 @@ for before.
   One is named by its size and by what is in it. Older ones stay in the
   account.
 - A snapshot can't be deleted while a sandbox made from it is there.
+- Nothing inside can pause it, and an account's key never goes inside. With
+  every device off it runs on after its work, and is paid for, until its hour
+  is up.
 - To move the limit of a paused sandbox is answered as if there were none.
 - Ubuntu's own resolver finds no name server there, so the template names one.
 - Files and commands go through a program in the sandbox, `envd`, at an address
@@ -292,8 +319,7 @@ something else.
 
 ### The stories
 
-`spec_set_up` in `crates/net-harness` tells how a repository is set up, on
-the pretend provider alone. `spec_sandboxes` in the same crate tells what a person sees: a sandbox
+`spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
 other test. The same stories run on a provider's machines when asked to. The
@@ -301,7 +327,16 @@ daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
 that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
-don't.
+don't. (At Sprites they are put to sleep cold instead.)
+
+`spec_set_up` tells how a repository is set up, on the pretend provider. Three
+stories in it are for real machines alone, and do nothing without: a disk kept
+with nothing on it of what its person gave, a disk with a secret on it that
+isn't kept, and a real Claude that sets up a repository it never saw. Run one
+by its whole name, as `spec_set_up::a_real_disk_is_kept`. The last needs
+`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`) with a
+`repository_key` that opens it and nothing else, and `"works_secs": 1500`. It
+spends minutes of a Claude plan.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.
@@ -330,15 +365,22 @@ Then:
    ```
    `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
    leave its machine asleep for so long, and `works_secs` says how long the
-   turn takes in the one about a long turn.
+   turn takes in the one about a long turn. `times` is a file the first story
+   adds to: how long it was from asking to an answer, new and after a sleep.
+   With `"real_agents": true` the machines get amux and nothing else, and it
+   installs the real programs. That is for two stories only:
+   `a_real_claude_answers` asks one short question with the token on the
+   line `claude:` of the keys, which spends that plan, and
+   `a_phone_is_shown_the_real` begins the three sign-ins and finishes none.
 4. Run one story at a time:
 
    ```sh
    just live sandbox-stories run ground.json a_sandbox_that_forgets
    ```
 
-A story takes from 20 seconds to over two minutes, and one or more starts. A plan may allow only so many starts an hour and machines awake at once,
-and the machine with the relay may be one of them. When a story fails, the end
+A story takes from 20 seconds to over two minutes, and one or more starts. A
+plan may allow only so many starts an hour and machines awake at once, and the
+machine with the relay may be one of them. When a story fails, the end
 of each machine's logs is printed before the machines are deleted. One stopped
 by force deletes nothing: look for machines named `amux-test-` in the
 provider's console.

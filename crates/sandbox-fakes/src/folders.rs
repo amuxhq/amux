@@ -219,7 +219,7 @@ impl Shared {
                 Effect::Erase { id } => {
                     self.boots.lock().unwrap().remove(id);
                     let _ = std::fs::remove_dir_all(self.aside(id));
-                    std::fs::remove_dir_all(self.folder(id))
+                    self.erase(&self.folder(id))
                 }
                 Effect::Copy { id, copy: to } => copy(&self.folder(id), &self.root.join(&to.0)),
                 Effect::EraseCopy { copy } => std::fs::remove_dir_all(self.root.join(&copy.0)),
@@ -238,9 +238,24 @@ impl Shared {
     /// What ran on the stock machine is gone with it.
     fn restore(&self, id: &MachineRef) -> io::Result<()> {
         let folder = self.folder(id);
-        self.signal(&folder, "KILL");
-        std::fs::remove_dir_all(&folder)?;
+        self.erase(&folder)?;
         std::fs::rename(self.aside(id), &folder)
+    }
+
+    /// A program that was killed may still finish what it was writing, or have
+    /// started another meanwhile.
+    fn erase(&self, folder: &Path) -> io::Result<()> {
+        const TRIES: usize = 50;
+        for _ in 1..TRIES {
+            self.signal(folder, "KILL");
+            match std::fs::remove_dir_all(folder) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                    std::thread::sleep(LOOK);
+                }
+                done => return done,
+            }
+        }
+        std::fs::remove_dir_all(folder)
     }
 
     fn make(&self, folder: &Path) -> io::Result<()> {
@@ -488,7 +503,10 @@ impl SandboxProvider for Folders {
         std::thread::spawn(move || {
             let _ = done.send(shared.run(&id, &script, &input));
         });
-        match answer.await {
+        let answer = answer.await;
+        let answering = self.rules().traits().answering;
+        tokio::time::sleep(answering).await;
+        match answer {
             Ok(Ok(ran)) => Ok(ran),
             Ok(Err(error)) => Err(ProviderError::Busy {
                 retry_after: None,

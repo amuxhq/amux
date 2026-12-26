@@ -166,7 +166,7 @@ pub enum TrustChanged {
     /// A pairing's commit, and what it did to the store.
     Paired(PairingUpdate),
     /// The host is forgotten; its entry was this.
-    Removed(TrustEntry),
+    Removed(Box<TrustEntry>),
     /// A remembered fact or address.
     Remembered,
     /// Nothing needed writing.
@@ -347,7 +347,7 @@ impl Daemon {
             }
             TrustChange::Remove { host, .. } => staged
                 .remove(*host)
-                .map(TrustChanged::Removed)
+                .map(|entry| TrustChanged::Removed(Box::new(entry)))
                 .ok_or(TrustError::NotTrusted(*host)),
             TrustChange::Forget {
                 host,
@@ -356,7 +356,9 @@ impl Daemon {
             } => Ok(match staged.forgets(*host, *by, *unpaired_at_ms) {
                 true => staged
                     .remove(*host)
-                    .map_or(TrustChanged::Unchanged, TrustChanged::Removed),
+                    .map_or(TrustChanged::Unchanged, |entry| {
+                        TrustChanged::Removed(Box::new(entry))
+                    }),
                 false => TrustChanged::Unchanged,
             }),
             TrustChange::DirectAddrs { host, addrs } => {

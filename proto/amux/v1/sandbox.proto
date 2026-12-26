@@ -173,6 +173,9 @@ message SandboxState {
   // Something ran out of memory here since it started.
   bool out_of_memory = 6;
   bool disk_nearly_full = 7;
+  // Its last chat was deleted, so there is nothing left to keep it for:
+  // whoever hears deletes it.
+  bool over = 8;
   // Of the setup's chat: the newest script it offers, and that its agent has
   // stopped with nothing offered and nothing asked.
   SetUpOffer offer = 10;

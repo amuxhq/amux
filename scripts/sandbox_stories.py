@@ -90,7 +90,7 @@ def run(real: Path, story: str) -> int:
     # The runner's own limit is for a machine that is a folder.
     command = subprocess.run(
         [BUCK2, "run", "//crates/net-harness:integration", "--emit-shell"]
-        + ["--", f"spec_sandboxes::{story}"],
+        + ["--", story if "::" in story else f"spec_sandboxes::{story}"],
         cwd=REPO,
         check=True,
         stdout=subprocess.PIPE,

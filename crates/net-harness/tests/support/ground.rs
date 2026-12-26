@@ -8,11 +8,12 @@
 //! `amux`, `fake-provider`, `relay-ca.pem`, `config.toml` and `origins/`.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use net_harness::PATIENCE;
@@ -23,6 +24,7 @@ use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
+use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
@@ -44,12 +46,40 @@ pub struct Real {
     /// How long a story leaves a machine asleep before it wakes it.
     #[serde(default)]
     pub asleep_secs: u64,
+    /// A file to add to how long a start and a wake took.
+    #[serde(default)]
+    pub times: Option<PathBuf>,
     /// How long its longest turn takes, where that is what it is about.
     #[serde(default)]
     pub works_secs: u64,
+    /// The machines have amux and nothing else of ours, and it installs the
+    /// real Claude and Codex, for the stories about those.
+    #[serde(default)]
+    pub real_agents: bool,
+    /// A repository of a test's own, `github.com/<owner>/<name>`, which its
+    /// machines clone with a key that opens nothing else.
+    #[serde(default)]
+    pub repository: String,
+    #[serde(default)]
+    pub repository_key: PathBuf,
 }
 
 impl Real {
+    /// The line `<named>: <key>` of the file of keys.
+    pub fn key(&self, named: &str) -> String {
+        let keys = std::fs::read_to_string(&self.keys).expect("the file of keys");
+        let of = |line: &str| {
+            let key = line.strip_prefix(named)?.strip_prefix(':')?;
+            Some(key.trim().to_owned())
+        };
+        keys.lines().find_map(of).expect("a key of that name")
+    }
+
+    /// What the stories of real agents run on, where they were asked for.
+    pub fn with_real_agents() -> Option<Self> {
+        Self::asked_for().filter(|real| real.real_agents)
+    }
+
     pub fn asked_for() -> Option<Self> {
         let path = std::env::var_os("AMUX_TEST_SANDBOXES")?;
         let text = std::fs::read(path).expect("the file AMUX_TEST_SANDBOXES names");
@@ -79,7 +109,9 @@ impl Ground {
     pub fn patience(&self) -> Duration {
         match self {
             Ground::Pretend(_) => PATIENCE,
-            Ground::Real(_) => Duration::from_secs(120),
+            // Until the image is published a Sprite installs what is on it
+            // before its first turn, for up to two and a half minutes.
+            Ground::Real(_) => Duration::from_secs(240),
         }
     }
 
@@ -89,6 +121,21 @@ impl Ground {
             Ground::Pretend(_) => Duration::ZERO,
             Ground::Real(real) => real.asleep,
         }
+    }
+
+    /// Notes how long it is since `from`, for the person who asked for a
+    /// story on real machines.
+    pub fn took(&self, what: &str, from: Instant) {
+        let Ground::Real(real) = self else { return };
+        let Some(times) = &real.times else { return };
+        let mut file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(times)
+            .unwrap();
+        let took = from.elapsed().as_secs_f32();
+        let asleep = real.asleep.as_secs();
+        writeln!(file, "{what}: {took:.1}s, asleep for {asleep}s").unwrap();
     }
 
     /// The next machine asked for is made, and the answer lost.
@@ -122,13 +169,20 @@ impl Ground {
 pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
+    real_agents: bool,
+    /// The repository its machines have a key to, and that key.
+    repository: Option<(String, Vec<u8>)>,
     /// What the pretend agents play.
     script: Script,
     idle: Duration,
     /// Every sleep costs a machine its memory, as one of over ten minutes
-    /// does.
+    /// does at boat.
     forgets: bool,
+    /// How a machine is put to sleep without its memory, where there is such
+    /// a command. Elsewhere another size does that.
+    sleeps_cold: Option<String>,
     asleep: Duration,
+    times: Option<PathBuf>,
     /// What the story's machines are marked with.
     pub mark: String,
     ready: Mutex<BTreeSet<MachineRef>>,
@@ -162,24 +216,34 @@ python3 -c 'import json; both = json.load(open("/opt/amux-test/both.json"))
 json.dump(both["script"], open("/opt/amux-test/script.json", "w"))
 json.dump(both["plan"], open("/opt/amux-test/bin/claude.plan.json", "w"))'"#;
 
+/// The same with amux itself where a person's machine has it, which installs
+/// the rest.
+const STOCK_AMUX_ALONE: &str = r#"set -e
+cd /opt
+test -e amux-test/ready && exit 0
+mkdir -p amux-test
+curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
+install -m 755 amux-test/amux /usr/local/bin/amux
+if test -n "$REPOSITORY"; then
+  umask 077
+  cat > amux-test/repository-key
+  git config --system core.sshCommand "ssh -i /opt/amux-test/repository-key \
+-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
+fi
+touch amux-test/ready"#;
+
+/// What that amux is run with, for this story's relay.
+const AMUX_ALONE_WITH: &str = "export AMUX_CONFIG=/opt/amux-test/config.toml \
+    AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem \
+    AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES=";
+
 impl OnReal {
     pub fn new(real: &Real, script: Script, idle: Duration, forgets: bool) -> Self {
-        let keys = std::fs::read_to_string(&real.keys).expect("the file of keys");
-        let key = |named: &str| {
-            let of = |line: &'_ str| {
-                Some(
-                    line.strip_prefix(named)?
-                        .strip_prefix(':')?
-                        .trim()
-                        .to_owned(),
-                )
-            };
-            keys.lines().find_map(of).expect("a key for the provider")
-        };
         let at: Arc<dyn SandboxProvider> = match &*real.provider {
-            "boat" => Arc::new(Boat::new(&key("boat"))),
-            "sprites" => Arc::new(Sprites::new(&key("fly"))),
-            "e2b" => Arc::new(E2b::new(&key("e2b"))),
+            "boat" => Arc::new(Boat::new(&real.key("boat"))),
+            "sprites" => Arc::new(Sprites::new(&real.key("fly"))),
+            "e2b" => Arc::new(E2b::new(&real.key("e2b"))),
             other => panic!("no provider is called {other}"),
         };
         assert!(
@@ -190,10 +254,18 @@ impl OnReal {
         OnReal {
             at,
             pack: real.pack.clone(),
+            real_agents: real.real_agents,
+            repository: real.repository.strip_prefix("github.com/").map(|name| {
+                let key = std::fs::read(&real.repository_key).expect("the repository's key");
+                (name.to_owned(), key)
+            }),
             script,
             idle,
             forgets,
+            sleeps_cold: (forgets && real.provider == "sprites")
+                .then(|| "/.sprite/bin/sprite-env stop --cold".to_owned()),
             asleep: Duration::from_secs(real.asleep_secs),
+            times: real.times.clone(),
             mark: format!("test-{:x}", now.as_millis()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
@@ -220,11 +292,16 @@ impl OnReal {
             real: None,
         }));
         let both = serde_json::json!({"plan": plan, "script": self.script});
-        let script = format!("PACK='{}'\n{STOCK}", self.pack);
-        let ran = self
-            .at
-            .run(id, &script, both.to_string().as_bytes())
-            .await?;
+        let stock = match self.real_agents {
+            true => STOCK_AMUX_ALONE,
+            false => STOCK,
+        };
+        let (repository, input) = match &self.repository {
+            Some((name, key)) if self.real_agents => (&**name, key.clone()),
+            _ => ("", both.to_string().into_bytes()),
+        };
+        let script = format!("PACK='{}' REPOSITORY='{repository}'\n{stock}", self.pack);
+        let ran = self.at.run(id, &script, &input).await?;
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");
@@ -295,11 +372,14 @@ impl OnReal {
     }
 
     async fn erase(&self) -> Result<usize, ProviderError> {
-        let machines = self.list().await?.machines;
-        for machine in &machines {
+        let listing = self.list().await?;
+        for machine in &listing.machines {
             self.at.delete(&machine.id).await?;
         }
-        Ok(machines.len())
+        for copy in &listing.copies {
+            self.at.delete_copy(&copy.id).await?;
+        }
+        Ok(listing.machines.len() + listing.copies.len())
     }
 }
 
@@ -309,6 +389,7 @@ impl SandboxProvider for OnReal {
         let real = self.at.facts();
         Facts {
             idle: self.idle,
+            sleeps_itself: self.sleeps_cold.clone().or(real.sleeps_itself.clone()),
             // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
             default_size: real.sizes[0],
@@ -325,6 +406,9 @@ impl SandboxProvider for OnReal {
         listing
             .machines
             .retain(|machine| machine.name.is_marked(&self.mark));
+        listing
+            .copies
+            .retain(|copy| copy.name.trial(&self.mark).is_some());
         Ok(listing)
     }
 
@@ -347,7 +431,7 @@ impl SandboxProvider for OnReal {
 
     async fn start(&self, id: &MachineRef, size: Size) -> Result<(), ProviderError> {
         let mut size = size;
-        if self.forgets {
+        if self.forgets && self.sleeps_cold.is_none() {
             // Another size is another machine, which has the disk alone.
             let sizes = self.at.facts().sizes;
             let started = *self.starts.lock().unwrap() as usize;
@@ -381,9 +465,24 @@ impl SandboxProvider for OnReal {
         if script == APPLY {
             self.stock(id).await?;
         }
-        let ran = self.at.run(id, script, input).await?;
+        let from = Instant::now();
+        let ran = match self.real_agents && [APPLY, CLEAN].contains(&script) {
+            true => {
+                let script = format!("{AMUX_ALONE_WITH}\n{script}");
+                self.at.run(id, &script, input).await?
+            }
+            false => self.at.run(id, script, input).await?,
+        };
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
+        }
+        if script == CLEAN {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            println!(
+                "cleaned in {:.1?}: {} {said}",
+                from.elapsed(),
+                ran.exit_code
+            );
         }
         Ok(ran)
     }

@@ -12,6 +12,7 @@ use sandbox_core::provider::{
     Listing, Machine, MachineName, MachineRef, ProviderError, RunOutput, SavedCopy,
 };
 use sandbox_providers::SandboxProvider;
+use shared_values::List;
 use wire::{ErrorCode, SandboxMachine, SandboxSize, SharedSandbox};
 
 use super::{Runtime, awake};
@@ -19,7 +20,7 @@ use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{deleted, entries};
+use crate::shared::sandboxes::{SANDBOX, deleted, entries, sandboxes};
 
 /// How long after it starts a device looks, once it has heard from the
 /// others, and how long until it looks again.
@@ -32,6 +33,10 @@ const SAYS_WITHIN: Duration = Duration::from_secs(150);
 const AGAIN: Duration = Duration::from_secs(2);
 /// The longest a sandbox woken for its disk's sake is waited for.
 const WAKES_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// How long after it was last changed a sandbox for a sign-in is nobody's: a
+/// good while longer than one may take.
+const LEFT_AFTER: i64 = 60 * 60 * 1000;
 
 /// The machines nobody knows, by the account they are in.
 pub(super) type Strangers = BTreeMap<Vec<u8>, Vec<MachineName>>;
@@ -56,6 +61,18 @@ pub(super) async fn keep_up(runtime: Runtime) {
             }
         }
     }
+}
+
+/// The sandboxes of sign-ins whose device went away before they were over.
+fn left_behind(list: &List, now_ms: i64) -> Vec<HostId> {
+    let since = |id: &HostId| {
+        let entry = list.entry(&format!("{SANDBOX}{id}"));
+        entry.map_or(now_ms, |entry| entry.stamp.at_ms)
+    };
+    sandboxes(list)
+        .filter(|(id, sandbox)| sandbox.for_sign_in && since(id) + LEFT_AFTER <= now_ms)
+        .map(|(id, _)| id)
+        .collect()
 }
 
 fn in_time<T>(
@@ -87,6 +104,12 @@ impl ProfileRuntime {
                 .map(|(id, _)| id.as_bytes().to_vec())
                 .collect()
         });
+        let now = self.clock_now();
+        for id in self.shared().read(|list| left_behind(list, now)) {
+            if let Err(error) = self.mark_deleted(id) {
+                tracing::warn!(error = %error.message, sandbox = %id, "a sign-in's sandbox stays");
+            }
+        }
         let mut strangers = Strangers::new();
         let mut due = Vec::new();
         for account in accounts {
@@ -308,5 +331,30 @@ async fn asks_whose(
             Ok(()) | Err(ProviderError::Busy { .. }) => tokio::time::sleep(AGAIN).await,
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message as _;
+
+    use super::*;
+
+    /// Nobody would see one, and it may be running.
+    #[test]
+    fn a_sandbox_left_from_a_sign_in_is_deleted_after_an_hour() {
+        let mut list = List::default();
+        let (task, signs_in) = (HostId::from_u128(1), HostId::from_u128(2));
+        for (id, for_sign_in) in [(task, false), (signs_in, true)] {
+            let sandbox = SharedSandbox {
+                for_sign_in,
+                ..SharedSandbox::default()
+            };
+            let name = format!("{SANDBOX}{id}");
+            let entry = list.change(&name, Some(sandbox.encode_to_vec()), 1_000, [1; 16]);
+            list.take(name, entry.unwrap().unwrap());
+        }
+        assert!(left_behind(&list, 1_000 + LEFT_AFTER - 1).is_empty());
+        assert_eq!(left_behind(&list, 1_000 + LEFT_AFTER), [signs_in]);
     }
 }

@@ -137,6 +137,31 @@ async fn a_pasted_key_connects_an_account_once() {
     assert!(held().is_empty());
     let gone = service.disconnect_sandbox_provider(forget(&ids[0])).await;
     assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
+
+    // A task that names it isn't started on whatever is left, which may cost
+    // money where the one named does not.
+    let left = wire::SharedSandboxProvider {
+        kind: Kind::Boat as i32,
+        ..Default::default()
+    };
+    let left = prost::Message::encode_to_vec(&left);
+    let name = format!("sandbox-provider/{}", uuid::Uuid::new_v4());
+    runtime.shared().set(&name, left).unwrap();
+    let task = wire::StartTaskRequest {
+        sandbox_id: vec![7; 16],
+        provider_id: ids[0].clone(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: vec![8; 16],
+            provider: "claude".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let refused = service.start_task(task).await.unwrap_err();
+    assert!(
+        refused.message().contains("no longer connected"),
+        "{refused}"
+    );
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }

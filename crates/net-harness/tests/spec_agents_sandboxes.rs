@@ -616,8 +616,8 @@ async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
     world.net.spawn(lead).await.unwrap();
     let seen = until_within("the subagent's row", LONG, || async {
         let row = rows(world, "desk").await.into_iter();
-        let row = row.filter(|row| row.name == name && row.incarnation > 0);
-        match row.last() {
+        let mut row = row.filter(|row| row.name == name && row.incarnation > 0);
+        match row.next_back() {
             Some(row) if row.status.settings().permission.is_some() => Ok(row),
             other => Err(format!("{other:?}; the lead: {}", heard(world).await)),
         }

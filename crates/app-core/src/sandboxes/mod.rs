@@ -13,11 +13,12 @@
 //! `words` is every sentence, `rules` what a person does and what comes of
 //! it, `connect` and `signing` the two that take several steps, `env` the
 //! files a repository keeps to itself, `chat` what is said in one sandbox's
-//! chat, and `view` what is shown.
+//! chat, `view` what is shown, and `once` what a command says.
 
 pub(crate) mod chat;
 mod connect;
 pub(crate) mod env;
+pub mod once;
 mod rules;
 mod signing;
 mod view;

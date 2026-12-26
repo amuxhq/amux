@@ -1,0 +1,166 @@
+---
+title: Sandboxes
+description: Give an agent a Linux machine of its own in the cloud, so it goes on working with your laptop closed. How to connect boat, start one, and what its agent can read.
+sidebar:
+  order: 5
+---
+
+A sandbox is a Linux machine of its own for one piece of work. It has a clone
+of your repository and one agent working in it, and it runs in the cloud
+instead of on your laptop.
+
+That's useful when you want to:
+
+- close your laptop, or start work from your phone, and have the agent carry on
+- run several agents on one repository without them getting in each other's way
+- let an agent install things and run commands without touching your own files
+
+You talk to an agent in a sandbox as you do to any other, from every device
+you've paired.
+
+## What you need
+
+- **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
+  devices signed in to that account. Your devices reach a sandbox through
+  amux's relay.
+- **An account with [boat](https://boat.dev)**, the service that runs the
+  machines. You pay boat for them, not amux.
+- **Claude Code or Codex**, on a subscription you already have. Other agents
+  don't run in sandboxes.
+- **A repository with an address on the internet**, such as one on GitHub. A
+  sandbox makes its own clone, so it can't use one that's only on your disk.
+
+## Connect boat
+
+You do this once. Your other devices get it from the one you do it on.
+
+1. Open **Sandboxes**. In the Mac and Windows apps it's in the bar on the left.
+   On a phone, tap your picture at the top of the agent list. In the terminal
+   app, press `w` on home.
+2. Choose **boat**. Its API Keys page opens in your browser.
+3. Copy a key there and come back. The Mac and Windows apps pick it up from
+   the clipboard. Elsewhere, paste it and choose **Connect**. If boat asks what
+   kind of key to make, "ci" is enough.
+
+From a shell, `amux sandbox connect boat` prints the page to open, then asks
+for the key.
+
+## Sign in
+
+Agents in a sandbox need sign-ins too. On the same page, sign in to:
+
+- **Claude** or **Codex**, whichever you want to run there
+- **GitHub**, to clone a private repository and to push. A public repository
+  can be cloned without it.
+
+These are sign-ins of their own, so the ones on your devices stay as they are.
+Every sandbox gets them. Sign in once, not once for each sandbox.
+
+## Start an agent in one
+
+Start a [new agent](../get-started/first-agent.md) as usual, and change where it
+runs from **This Folder** to **New Sandbox**. In the terminal app, that's
+`ctrl+s` and then `w`.
+
+Then choose what it starts from: the repository's main branch, another branch,
+or a pull request by its number. The sandbox clones what's been pushed. Commits
+and changes that are only on your device don't come along, so push them first.
+
+If you haven't connected boat or signed in yet, the page says so and lets you
+do it there. Your message stays in the box.
+
+From a shell, in a folder of the repository:
+
+```sh
+amux new claude --sandbox --prompt "Fix the flaky cart spec"
+amux new claude --sandbox --branch checkout --prompt "Finish the gift cards"
+amux new codex --sandbox --pr 482 --prompt "Address the review comments"
+```
+
+Nobody may be there to answer a question, so unless you choose a permission
+yourself, the agent starts on one that doesn't stop to ask: **Auto** where the
+agent has it, and otherwise one that never asks.
+
+## While it works
+
+Close your laptop if you like. The agent carries on, and your phone tells you
+when it's done or needs you, as with any agent.
+
+A sandbox goes to sleep a couple of minutes after its agent finishes, and wakes when
+you write to it. You don't have to do either. After a long sleep, the first
+answer can take 10 seconds or more. Files are always kept. A program the agent
+left running, such as a dev server, may need starting again.
+
+`amux sandbox list` shows how many each repository has, awake and asleep.
+
+## Share a .env file
+
+A clone doesn't have the files Git ignores, such as `.env`, and many projects
+don't run without them. On **Sandboxes**, find the repository and choose
+**Share .env Files**, tick the ones its sandboxes should have, and choose
+**Share**. All its sandboxes get them.
+
+Do this on a computer that has the repository checked out. A phone has no
+checkout to take the files from.
+
+## What an agent can read
+
+**An agent can read everything in its sandbox.** That includes:
+
+- the Claude, Codex and GitHub sign-ins you gave sandboxes. The GitHub one
+  reaches every repository you can reach, not just the one it's working on.
+- the `.env` files you shared for that repository
+
+So can any code that runs there: a package it installs, or a test in a pull
+request. A sandbox keeps an agent away from your own devices. It doesn't keep
+the agent, or that code, away from what's in the sandbox or off the internet.
+
+To keep the risk small:
+
+- Share test keys, not production ones. amux leaves a file that looks like
+  production unticked.
+- Read a pull request from someone you don't know before you start a sandbox
+  from it. amux asks first when it was written by someone who can't push to
+  the repository, or when it can't tell who wrote it.
+
+Your boat key never goes into a sandbox. It's kept on your own devices, which
+share it with each other directly, and so are the sign-ins and `.env` files.
+amux's servers never have them. boat runs the machines, so what's in a sandbox
+is on boat's disks.
+
+A device that isn't on your account doesn't get any of this until you say it's
+yours. **Sandboxes** asks you about each one.
+
+## When you're finished
+
+**Settle** the chat when you're done with it. Its sandbox stays asleep, and
+writing to it later wakes it with everything where it was.
+
+**Delete** the chat to delete its sandbox. amux looks for work that exists
+nowhere else first, such as commits that aren't pushed and changed files, and
+lists it before you confirm. Once deleted, it can't be brought back.
+
+## If you lose a phone
+
+[Unpair it](../understand/security-and-privacy.md#unpairing) from another
+device. Your sandboxes stop answering it: at once if they're awake, and
+otherwise as they wake.
+
+The phone had your boat key and sign-ins, and unpairing can't take those back.
+amux lists what it held, with a link to where you replace each one. Work
+through that list.
+
+## When something goes wrong
+
+The chat says what happened, with a button that puts it right.
+
+| It says | What to do |
+|---|---|
+| Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
+| amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
+| boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. |
+| Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
+| boat is slow to start sandboxes right now | Nothing. amux keeps trying. |
+| This sandbox started but didn't answer, so amux stopped it | Choose **Try Again**. |
+| boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
+| Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

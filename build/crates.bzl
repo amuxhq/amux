@@ -110,6 +110,7 @@ CRATES = {
             "//crates/analytics:analytics",
             "//crates/app-core:app-core",
             "//crates/client:client",
+            "//crates/git-facts:git-facts",
             "//crates/installer:installer",
             "//crates/log-file:log-file",
             "//crates/node:node",

@@ -436,7 +436,6 @@ impl tonic::server::UnaryService<StartTaskRequest> for Tasks {
             let name = agent.name.unwrap_or_else(|| "quiet-otter".into());
             Ok(Response::new(StartTaskResponse {
                 agent: Some(row(&agent.agent_id, &task.sandbox_id, &name)),
-                set_up: Some("The repository is being set up first.".into()),
             }))
         })
     }
@@ -1308,7 +1307,6 @@ async fn a_start_in_a_sandbox_asks_the_daemon_for_a_sandbox_of_its_own() {
     );
     assert_eq!(started["name"], "scout");
     assert_eq!(started["branch"], "scout");
-    assert_eq!(started["set_up"], "The repository is being set up first.");
     assert_eq!(
         *mcp.spawns.lock().unwrap(),
         [Spawn::Requested, Spawn::Created { incarnation: 1 }]

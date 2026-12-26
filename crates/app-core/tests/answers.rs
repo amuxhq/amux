@@ -208,6 +208,7 @@ fn body_name(body: &AskBody) -> &'static str {
         AskBody::Form { .. } => "form",
         AskBody::Link { .. } => "link",
         AskBody::Access { .. } => "access",
+        AskBody::SetUp { .. } => "set up",
         AskBody::Unknown => "unknown",
     }
 }

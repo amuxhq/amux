@@ -147,8 +147,11 @@ mod tests {
         }));
         let refused = Spawned::Refused("no trusted host is named stranger".into());
         let started = Spawned::Started(Box::new(StartTaskResponse {
-            set_up: Some("it is set up first".into()),
-            ..Default::default()
+            agent: Some(wire::Agent {
+                agent_id: b"child".to_vec(),
+                host_id: b"sandbox".to_vec(),
+                ..Default::default()
+            }),
         }));
         for answer in [created, started, refused] {
             let dir = tempfile::tempdir().unwrap();

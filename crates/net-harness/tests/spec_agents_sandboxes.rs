@@ -3,12 +3,15 @@
 //! provider calls them, and gets its subagent's report as it does anyone's.
 
 use std::process::Command;
+use std::time::Duration;
 
-use net_harness::AgentDecl;
+use net_harness::{AgentDecl, Provider, until_within};
+use prost::Message as _;
 use provider_fakes::script::{Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
 use serde_json::{Value, json};
 use store::AgentRow;
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};
@@ -56,9 +59,20 @@ fn opens_after(ms: u64) -> Vec<Step> {
 /// The agent on the desk that starts the others. It takes what they send it
 /// as turns of their own.
 async fn lead(world: &mut World, mut first: Vec<Step>) {
+    checkout(world, SHOP);
+    first.push(Step::TurnEnd);
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Get the shop open.")
+        .cwd("shop")
+        .steps(first);
+    world.net.spawn(lead).await.unwrap();
+}
+
+/// Where the lead works: a folder whose origin is `repository`.
+fn checkout(world: &World, repository: &str) {
     let folder = world.net.host("desk").unwrap().work.join("shop");
     std::fs::create_dir_all(&folder).unwrap();
-    let origin = format!("https://{SHOP}");
+    let origin = format!("https://{repository}");
     for args in [
         &["init", "--quiet", "--initial-branch=main"][..],
         &["remote", "add", "origin", &origin],
@@ -67,12 +81,6 @@ async fn lead(world: &mut World, mut first: Vec<Step>) {
         let ran = git.args(args).current_dir(&folder).status().unwrap();
         assert!(ran.success());
     }
-    first.push(Step::TurnEnd);
-    let lead = AgentDecl::new("lead", "desk")
-        .prompt("Get the shop open.")
-        .cwd("shop")
-        .steps(first);
-    world.net.spawn(lead).await.unwrap();
 }
 
 async fn rows(world: &World, device: &str) -> Vec<AgentRow> {
@@ -109,12 +117,16 @@ async fn until_works(world: &mut World, name: &str) -> AgentRow {
     row
 }
 
-/// Everything the lead has said, been sent and been answered.
-async fn heard(world: &World) -> String {
+async fn lead_items(world: &World) -> Vec<wire::Item> {
     let key = world.net.agent("lead").unwrap().key();
     let runtime = world.net.runtime("desk").unwrap();
     let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX).unwrap());
-    let items = items.await.unwrap();
+    items.await.unwrap()
+}
+
+/// Everything the lead has said, been sent and been answered.
+async fn heard(world: &World) -> String {
+    let items = lead_items(world).await;
     items
         .iter()
         .map(|item| format!("{} {}\n", item.text, String::from_utf8_lossy(&item.body)))
@@ -132,10 +144,7 @@ async fn until_heard(world: &World, wanted: &str) {
 
 /// How many reports of its subagent the lead was sent that say `wanted`.
 async fn reports(world: &World, wanted: &str) -> usize {
-    let key = world.net.agent("lead").unwrap().key();
-    let runtime = world.net.runtime("desk").unwrap();
-    let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX).unwrap());
-    let items = items.await.unwrap();
+    let items = lead_items(world).await;
     items
         .iter()
         .filter(|item| !item.input_id.is_empty() && item.text.contains(wanted))
@@ -406,5 +415,88 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
     world.ground.vanish(&machine.id).await;
     world.net.restart_daemon("desk").await.unwrap();
     until_heard(&world, "no longer has its sandbox").await;
+    world.end().await;
+}
+
+/// By hand alone, as it spends its owner's plan: a real Claude on this
+/// computer gives a subagent of its own a real machine, by its own reading of
+/// the tools. The subagent changes the repository and pushes, reports, and
+/// does more once it is written to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
+    let Some(real) = Real::with_real_agents().filter(|real| !real.repository.is_empty()) else {
+        return;
+    };
+    let mut world = World::new(&["desk"], quick(), Vec::new()).await;
+    let sign_in = wire::SharedSignIn {
+        secret: real.key("claude"),
+        ..wire::SharedSignIn::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let sign_in = sign_in.encode_to_vec();
+    desk.shared().set("sign-in/claude", sign_in).unwrap();
+    drop(desk);
+    checkout(&world, &real.repository);
+    let name = format!("amux-test-{:x}", world.net.now_ms());
+    let lead = AgentDecl {
+        provider: Some(Provider::Real),
+        permission: Some("default".into()),
+        ..AgentDecl::new("lead", "desk").cwd("shop").prompt(&format!(
+            "Start one claude subagent named {name}, with model haiku, in a new sandbox. Have it \
+             write the one line \"{name}\" to a new file {name}.txt, commit that, push its \
+             branch to origin, and report the commit's hash. Then end your turn. Do nothing else \
+             yourself."
+        ))
+    };
+    world.net.spawn(lead).await.unwrap();
+    let from = std::time::Instant::now();
+    let long = Duration::from_secs(400);
+    let told = |what: &str| println!("{:>5.1} s {what}", from.elapsed().as_secs_f32());
+    let seen = until_within("the subagent's row", long, || async {
+        let row = rows(&world, "desk").await.into_iter();
+        let row = row.filter(|row| row.name == name && row.incarnation > 0);
+        match row.last() {
+            Some(row) if row.status.settings().permission.is_some() => Ok(row),
+            other => Err(format!("{other:?}; the lead: {}", heard(&world).await)),
+        }
+    });
+    let scout = seen.await.unwrap();
+    told("the subagent is up");
+    world.sandbox = Uuid::from_slice(&scout.agent.host).unwrap();
+    world.agent = Uuid::from_slice(&scout.agent.agent).unwrap();
+    println!(
+        "permission: {:?}, the lead's is default",
+        scout.status.settings().permission
+    );
+    assert_eq!(scout.parent, Some(world.net.agent("lead").unwrap().key()));
+    let reported = |wanted: usize| {
+        let world = &world;
+        until_within("its report", long, move || async move {
+            let items = lead_items(world).await;
+            let sent: Vec<String> = items
+                .iter()
+                .filter(|item| !item.input_id.is_empty() && !item.text.starts_with("Start one"))
+                .filter(|item| !item.text.starts_with("Ask your"))
+                .map(|item| item.text.clone())
+                .collect();
+            match sent.len() >= wanted {
+                true => Ok(sent.last().unwrap().clone()),
+                false => Err(heard(world).await),
+            }
+        })
+    };
+    println!("reported: {}", reported(1).await.unwrap());
+    told("the first report is here");
+    world.until_power(Power::Asleep).await;
+    told("the machine is asleep");
+    let again = format!(
+        "Ask your subagent {name}, with message_agent, how many lines {name}.txt has. Then end \
+         your turn."
+    );
+    world.net.send("lead", &again).await.unwrap();
+    println!("reported: {}", reported(2).await.unwrap());
+    told("the second report is here");
+    assert_eq!(world.machines().await.len(), 1);
+    println!("pushed as the branch {name}");
     world.end().await;
 }

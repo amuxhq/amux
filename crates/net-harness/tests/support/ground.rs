@@ -55,6 +55,12 @@ pub struct Real {
     /// real Claude and Codex, for the stories about those.
     #[serde(default)]
     pub real_agents: bool,
+    /// A repository of a test's own, `github.com/<owner>/<name>`, which its
+    /// machines clone with a key that opens nothing else.
+    #[serde(default)]
+    pub repository: String,
+    #[serde(default)]
+    pub repository_key: PathBuf,
 }
 
 impl Real {
@@ -163,6 +169,8 @@ pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
     real_agents: bool,
+    /// The repository its machines have a key to, and that key.
+    repository: Option<(String, Vec<u8>)>,
     /// What the pretend agents play.
     script: Script,
     idle: Duration,
@@ -215,6 +223,13 @@ test -e amux-test/ready && exit 0
 mkdir -p amux-test
 curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
 install -m 755 amux-test/amux /usr/local/bin/amux
+if test -n "$REPOSITORY"; then
+  umask 077
+  cat > amux-test/repository-key
+  git config --system core.sshCommand "ssh -i /opt/amux-test/repository-key \
+-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
+fi
 touch amux-test/ready"#;
 
 /// What that amux is run with, for this story's relay.
@@ -239,6 +254,10 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
+            repository: real.repository.strip_prefix("github.com/").map(|name| {
+                let key = std::fs::read(&real.repository_key).expect("the repository's key");
+                (name.to_owned(), key)
+            }),
             script,
             idle,
             forgets,
@@ -276,11 +295,12 @@ impl OnReal {
             true => STOCK_AMUX_ALONE,
             false => STOCK,
         };
-        let script = format!("PACK='{}'\n{stock}", self.pack);
-        let ran = self
-            .at
-            .run(id, &script, both.to_string().as_bytes())
-            .await?;
+        let (repository, input) = match &self.repository {
+            Some((name, key)) if self.real_agents => (&**name, key.clone()),
+            _ => ("", both.to_string().into_bytes()),
+        };
+        let script = format!("PACK='{}' REPOSITORY='{repository}'\n{stock}", self.pack);
+        let ran = self.at.run(id, &script, &input).await?;
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");

@@ -238,6 +238,17 @@ special cases and names no provider.
 - **A wake may be on a new machine,** as it always is at another size. boat
   puts its own tools, `claude` among them, back over whatever replaced them.
   Every other file stays, ours in `/usr/local/bin` included.
+- **After more than about ten minutes asleep, every wake is on a new machine.**
+  boat takes from 9 to 23 seconds to bring one up, before anything of ours
+  runs, so no answer comes within a few seconds then. It counts as one of the
+  day's starts, as another size does.
+- **Files seem to come back when they are first used,** so a program is as slow
+  to start as it is large: a test build of amux, 250 MB, took up to
+  6 seconds at such a wake, and its own start half a second more. So nothing
+  large may be fetched or read before the daemon runs.
+- **It has 2 GB of swap and no program that watches memory.** Filled up, by a
+  build among others, it went on answering while the kernel ended the largest
+  program. Its command service can go quiet for a minute meanwhile.
 - **The person's default environment at boat reaches the machine,** its
   variables and sign-ins with it. Asked for without one, a machine has no key
   of its own and can't put itself to sleep.
@@ -387,15 +398,18 @@ Then:
      "keys": "/path/to/keys"
    }
    ```
-   `provider` is `boat`, `sprites`, `e2b` or `server`. `asleep_secs` has the first story
-   leave its machine asleep for so long, and `works_secs` says how long the
-   turn takes in the one about a long turn. `times` is a file the first story
-   adds to: how long it was from asking to an answer, new and after a sleep.
+   `provider` is `boat`, `sprites`, `e2b` or `server`. `asleep_secs`, as
+   `[120, 900]`, has the first story leave its machine asleep for so long, one
+   sleep after another, and `works_secs` says how long the turn takes in the
+   one about a long turn. `times` is a file a story adds to: how long it was
+   from asking to an answer, new and after each sleep, and how long the
+   provider took over each call on the way.
    With `"real_agents": true` the machines get amux and nothing else, and it
    installs the real programs. That is for two stories only:
-   `a_real_claude_answers` asks one short question with the token on the
-   line `claude:` of the keys, which spends that plan, and
-   `a_phone_is_shown_the_real` begins the three sign-ins and finishes none.
+   `a_real_claude_answers` asks a short question, and another after each
+   sleep, with the token on the line `claude:` of the keys, which spends that
+   plan. It prints which programs the machine runs. The other,
+   `a_phone_is_shown_the_real`, begins the three sign-ins and finishes none.
 4. Run one story at a time:
 
    ```sh

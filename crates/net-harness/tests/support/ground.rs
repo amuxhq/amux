@@ -45,10 +45,12 @@ pub struct Real {
     /// A file with a line `boat: <key>`, `fly:` for Sprites. A `server:` has
     /// where its service's socket is on this computer.
     pub keys: PathBuf,
-    /// How long a story leaves a machine asleep before it wakes it.
+    /// How long a story leaves a machine asleep before it wakes it, each time
+    /// it does.
     #[serde(default)]
-    pub asleep_secs: u64,
-    /// A file to add to how long a start and a wake took.
+    pub asleep_secs: Vec<u64>,
+    /// A file to add to how long a start and a wake took, and each call to
+    /// the provider on the way.
     #[serde(default)]
     pub times: Option<PathBuf>,
     /// How long its longest turn takes, where that is what it is about.
@@ -121,27 +123,20 @@ impl Ground {
         }
     }
 
-    /// How long a story leaves a machine asleep before it wakes it.
-    pub fn asleep(&self) -> Duration {
+    /// How long a story leaves a machine asleep, each time before it wakes it.
+    pub fn sleeps(&self) -> Vec<Duration> {
         match self {
-            Ground::Pretend(_) => Duration::ZERO,
-            Ground::Real(real) => real.asleep,
+            Ground::Real(real) if !real.asleep.is_empty() => real.asleep.clone(),
+            _ => vec![Duration::ZERO],
         }
     }
 
     /// Notes how long it is since `from`, for the person who asked for a
     /// story on real machines.
     pub fn took(&self, what: &str, from: Instant) {
-        let Ground::Real(real) = self else { return };
-        let Some(times) = &real.times else { return };
-        let mut file = std::fs::File::options()
-            .create(true)
-            .append(true)
-            .open(times)
-            .unwrap();
-        let took = from.elapsed().as_secs_f32();
-        let asleep = real.asleep.as_secs();
-        writeln!(file, "{what}: {took:.1}s, asleep for {asleep}s").unwrap();
+        if let Ground::Real(real) = self {
+            real.took(what, from);
+        }
     }
 
     /// The next machine asked for is made, and the answer lost.
@@ -187,13 +182,16 @@ pub struct OnReal {
     /// How a machine is put to sleep without its memory, where there is such
     /// a command. Elsewhere another size does that.
     sleeps_cold: Option<String>,
-    asleep: Duration,
+    asleep: Vec<Duration>,
     times: Option<PathBuf>,
     /// What the story's machines are marked with.
     pub mark: String,
     ready: Mutex<BTreeSet<MachineRef>>,
     loses_create: AtomicBool,
     starts: Mutex<u32>,
+    made: Instant,
+    /// The provider's words for its machines, as last listed.
+    said: Mutex<Vec<String>>,
 }
 
 /// Puts in place what the machine takes from the pack, once. The pretend
@@ -275,14 +273,30 @@ impl OnReal {
             forgets,
             sleeps_cold: (forgets && real.provider == "sprites")
                 .then(|| "/.sprite/bin/sprite-env stop --cold".to_owned()),
-            asleep: Duration::from_secs(real.asleep_secs),
+            asleep: (real.asleep_secs.iter().copied())
+                .map(Duration::from_secs)
+                .collect(),
             times: real.times.clone(),
             // Two runs may start in one millisecond.
             mark: format!("test-{:x}", now.as_nanos()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
             starts: Mutex::new(0),
+            made: Instant::now(),
+            said: Mutex::default(),
         }
+    }
+
+    fn took(&self, what: &str, from: Instant) {
+        let Some(times) = &self.times else { return };
+        let mut file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(times)
+            .unwrap();
+        let now = self.made.elapsed().as_secs_f32();
+        let took = from.elapsed().as_secs_f32();
+        writeln!(file, "{now:>7.1} {what}: {took:.1}s").unwrap();
     }
 
     async fn stock(&self, id: &MachineRef) -> Result<(), ProviderError> {
@@ -418,6 +432,7 @@ impl SandboxProvider for OnReal {
     }
 
     async fn list(&self) -> Result<Listing, ProviderError> {
+        let from = Instant::now();
         let mut listing = self.at.list().await?;
         listing
             .machines
@@ -425,6 +440,13 @@ impl SandboxProvider for OnReal {
         listing
             .copies
             .retain(|copy| copy.name.trial(&self.mark).is_some());
+        let now: Vec<_> = (listing.machines.iter())
+            .map(|machine| machine.said.clone())
+            .collect();
+        let changed = std::mem::replace(&mut *self.said.lock().unwrap(), now.clone()) != now;
+        if changed {
+            self.took(&format!("  seen {now:?}"), from);
+        }
         Ok(listing)
     }
 
@@ -434,7 +456,9 @@ impl SandboxProvider for OnReal {
         from: &From,
         size: Size,
     ) -> Result<Machine, ProviderError> {
+        let asked = Instant::now();
         let made = self.at.create(name, from, size).await?;
+        self.took("  create", asked);
         if self.loses_create.swap(false, Relaxed) {
             return Err(ProviderError::Busy {
                 retry_after: None,
@@ -453,7 +477,9 @@ impl SandboxProvider for OnReal {
             let started = *self.starts.lock().unwrap() as usize;
             size = sizes[started % 2];
         }
+        let from = Instant::now();
         let started = self.at.start(id, size).await;
+        self.took("  start", from);
         println!("started at {} GB: {started:?}", size.memory_gb);
         started?;
         *self.starts.lock().unwrap() += 1;
@@ -489,6 +515,9 @@ impl SandboxProvider for OnReal {
             }
             false => self.at.run(id, script, input).await?,
         };
+        if script == APPLY {
+            self.took(&format!("  tell, answered {}", ran.exit_code), from);
+        }
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
         }

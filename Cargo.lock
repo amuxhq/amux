@@ -5067,6 +5067,7 @@ dependencies = [
  "async-trait",
  "sandbox-core",
  "sandbox-providers",
+ "tempfile",
  "tokio",
 ]
 

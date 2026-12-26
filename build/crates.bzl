@@ -1477,7 +1477,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "sandbox-guest": {
         "version": "0.1.0",

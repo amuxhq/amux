@@ -12,5 +12,8 @@ sandbox-core = { workspace = true }
 sandbox-providers = { workspace = true }
 tokio = { workspace = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [lints]
 workspace = true

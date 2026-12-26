@@ -128,8 +128,10 @@ there once more.
 The new program then runs as `amux setup sandboxes --update`, in a unit of its
 own: it installs what it needs, takes the service's place and starts it again,
 as setting up does. Awake machines go on, as when the service is killed. If the
-service doesn't answer within a minute, the one before is put back and that
-version isn't taken again: a service that is down could be handed no better one.
+service doesn't answer as that version within a minute, the one before is put
+back with its settings and its unit, which a later version may have written its
+own way. That version isn't taken again: a service that is down could be handed
+no better one.
 Where it was refused, the server's amux tries again after an hour. A build that
 isn't a release has no keys, so it takes no updates.
 

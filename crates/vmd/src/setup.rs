@@ -7,8 +7,10 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use semver::Version;
 use sha2::Sha256;
+use tonic::transport::Endpoint;
 pub use vm_core::ROOT;
 use vm_core::{Amounts, Stage, State};
+use wire::DescribeMachinesRequest;
 
 use crate::host::{self, VM_USER, command};
 use crate::image::{download, hex};
@@ -170,14 +172,22 @@ pub fn begin_updating() -> Result<()> {
 }
 
 /// Makes the program this is the service, with everything else as it is. When
-/// it doesn't come up the one before is back, and it isn't tried again: a
-/// service that is down could be handed no better one.
+/// it doesn't come up all of the one before is back, and it isn't tried again:
+/// a service that is down could be handed no better one.
 pub async fn update(version: Version) -> Result<()> {
     let root = Path::new(ROOT);
     let _at_work = alone(root)?;
     let config = Config::read(root)?;
-    let before = Path::new(PROGRAMS).join("before");
-    place(&running(), &before)?;
+    // What a later version writes for itself, the one before may not read.
+    let before = Before::keep(
+        &Path::new(PROGRAMS).join("before"),
+        [
+            running(),
+            UNIT.into(),
+            root.join("config.json"),
+            root.join(vm_core::STATE),
+        ],
+    )?;
     let choices = Choices {
         amounts: config.amounts(),
         image: vm_core::image().map_or(config.image, str::to_owned),
@@ -189,26 +199,67 @@ pub async fn update(version: Version) -> Result<()> {
         channel: None,
     };
     let mut updated = install(&choices, |_| {}).await;
-    if updated.is_ok() && !answers().await {
+    if updated.is_ok() && !answers(&version).await {
         fs::write(rejected(), version.to_string())?;
         updated = Err(anyhow::anyhow!("amux {version} didn’t start"));
     }
     if updated.is_err() {
-        place(&before, &running())?;
+        before.put_back()?;
+        command("systemctl", &["daemon-reload"])?;
         command("systemctl", &["restart", SERVICE])?;
     }
-    clear(&before)?;
+    clear(&before.dir)?;
     clear(&newer())?;
     updated
 }
 
-/// Whether the service that was just started answers.
-async fn answers() -> bool {
+/// Copies of files, to have them all as they were.
+struct Before {
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+}
+
+impl Before {
+    fn keep(dir: &Path, files: impl Into<Vec<PathBuf>>) -> Result<Self> {
+        clear(dir)?;
+        fs::create_dir(dir)?;
+        set_mode(dir, 0o700)?;
+        let before = Before {
+            dir: dir.to_owned(),
+            files: files.into(),
+        };
+        for (at, file) in before.files.iter().enumerate() {
+            fs::copy(file, dir.join(at.to_string()))?;
+        }
+        Ok(before)
+    }
+
+    /// Each with the mode it had.
+    fn put_back(&self) -> Result<()> {
+        for (at, file) in self.files.iter().enumerate() {
+            let new = file.with_extension("new");
+            fs::copy(self.dir.join(at.to_string()), &new)?;
+            File::open(&new)?.sync_all()?;
+            fs::rename(new, file)?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether the service that was just started answers, as this version.
+async fn answers(version: &Version) -> bool {
+    let is_up = async || {
+        let service = Endpoint::from_static("http://amux-vmd");
+        let service = service.connect_with_connector(tower::service_fn(|_| async {
+            let connected = tokio::net::UnixStream::connect(vm_core::SOCKET).await;
+            connected.map(hyper_util::rt::TokioIo::new)
+        }));
+        let mut calls = wire::machine_service_client(service.await.ok()?);
+        let told = calls.describe_machines(DescribeMachinesRequest {}).await;
+        (told.ok()?.into_inner().version == version.to_string()).then_some(())
+    };
     let up = async {
-        while tokio::net::UnixStream::connect(vm_core::SOCKET)
-            .await
-            .is_err()
-        {
+        while is_up().await.is_none() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     };
@@ -588,6 +639,34 @@ pub fn make_pool(root: &Path, bytes: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_there_before_is_all_put_back() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("vmd-before-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let files = [("amux", 0o755), ("config.json", 0o600)];
+        let paths = files.map(|(name, _)| dir.join(name));
+        for (path, (name, mode)) in paths.iter().zip(files) {
+            fs::write(path, format!("the old {name}")).unwrap();
+            set_mode(path, mode).unwrap();
+        }
+        let before = Before::keep(&dir.join("before"), paths.clone()).unwrap();
+        for path in &paths {
+            fs::remove_file(path).unwrap();
+            fs::write(path, "new").unwrap();
+        }
+        before.put_back().unwrap();
+        for (path, (name, mode)) in paths.iter().zip(files) {
+            assert_eq!(fs::read_to_string(path).unwrap(), format!("the old {name}"));
+            assert_eq!(
+                fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                mode
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_network_in_use_is_passed_over() {

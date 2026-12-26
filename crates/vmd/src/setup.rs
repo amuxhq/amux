@@ -24,14 +24,35 @@ const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
 const NETWORKS: [[u8; 2]; 4] = [[10, 213], [10, 147], [172, 29], [10, 61]];
 
+/// The sandbox image this amux starts machines from, named by its digest so
+/// that it never changes. None until one is published.
+pub fn image() -> Option<&'static str> {
+    let name = include_str!("../../../sandbox/image.txt").trim();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The names of the sandboxes on this server.
+pub fn sandboxes() -> Result<Vec<String>> {
+    let machines = Path::new(ROOT).join("store/machines");
+    if !machines.exists() {
+        return Ok(Vec::new());
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(machines)? {
+        names.push(entry?.file_name().to_string_lossy().into_owned());
+    }
+    Ok(names)
+}
+
 /// What was found on a server that can hold sandboxes.
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
     pub free_memory_mib: u64,
     pub free_disk: u64,
-    /// What to offer.
+    /// What to offer, or what sandboxes have when they are on already.
     pub memory_mib: u64,
     pub disk_bytes: u64,
+    pub on: bool,
 }
 
 /// Looks at whether this server can do it, or says the first thing that is
@@ -73,6 +94,16 @@ pub fn check() -> Result<Found> {
         .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
         .context("how much memory is free")?;
     let free_disk = free_space(Path::new("/var/lib"))?;
+    if Path::new(ROOT).join("config.json").exists() {
+        let config = Config::read(Path::new(ROOT))?;
+        return Ok(Found {
+            free_memory_mib: available / 1024,
+            free_disk,
+            memory_mib: config.memory_mib,
+            disk_bytes: config.disk_bytes,
+            on: true,
+        });
+    }
     let (memory_mib, disk_bytes) = vm_core::suggest(available / 1024, free_disk);
     if memory_mib < 1024 {
         bail!(
@@ -91,6 +122,7 @@ pub fn check() -> Result<Found> {
         free_disk,
         memory_mib,
         disk_bytes,
+        on: false,
     })
 }
 
@@ -158,7 +190,15 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
         };
         config.write(root)?;
     } else {
-        let mut config: Config = serde_json::from_slice(&fs::read(root.join("config.json"))?)?;
+        mount_pool(root)?;
+        let mut config = Config::read(root)?;
+        config
+            .resize(root, choices.memory_mib, choices.disk_bytes)
+            .map_err(|failed| match failed {
+                Failed::Refused(said) => anyhow::anyhow!(said),
+                Failed::Later(error) => error,
+                other => anyhow::anyhow!("{other:?}"),
+            })?;
         config.image.clone_from(&choices.image);
         config.owner = choices.owner;
         config.write(root)?;

@@ -235,6 +235,7 @@ fn no_order_of_events_loses_a_disk_or_loads_memory_twice() {
     let mut seen: HashSet<World> = queue.iter().copied().collect();
     let mut settled = 0;
     while let Some(world) = queue.pop_front() {
+        assert!(seen.len() < 1_000_000, "the walk has no end");
         let mut then = world.events();
         if let Some(step) = next(world.want, &world.seen()) {
             let mut after = world;

@@ -46,6 +46,25 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn read(root: &Path) -> Result<Self> {
+        Ok(serde_json::from_slice(&fs::read(root.join("config.json"))?)?)
+    }
+
+    /// Gives sandboxes other limits, making the room for them now.
+    pub fn resize(&mut self, root: &Path, memory_mib: u64, disk_bytes: u64) -> Done<()> {
+        if disk_bytes != self.disk_bytes {
+            if root.join("pool").exists() {
+                setup::grow_pool(root, self.disk_bytes, disk_bytes)?;
+            } else {
+                // The same change, seen from what stays free.
+                self.leave_free = (self.leave_free + self.disk_bytes).saturating_sub(disk_bytes);
+            }
+        }
+        self.memory_mib = memory_mib;
+        self.disk_bytes = disk_bytes;
+        Ok(())
+    }
+
     pub fn write(&self, root: &Path) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(self)?;
         Ok(os::fs::write_durably(&root.join("config.json"), &bytes)?)
@@ -255,17 +274,7 @@ impl Service {
     /// Changes what sandboxes may have. What is awake stays awake.
     pub fn set_limits(&self, memory_mib: u64, disk_bytes: u64) -> Done<()> {
         let mut config = self.config();
-        if disk_bytes != config.disk_bytes {
-            if self.root.join("pool").exists() {
-                setup::grow_pool(&self.root, config.disk_bytes, disk_bytes)?;
-            } else {
-                // The same change, seen from what stays free.
-                config.leave_free =
-                    (config.leave_free + config.disk_bytes).saturating_sub(disk_bytes);
-            }
-        }
-        config.memory_mib = memory_mib;
-        config.disk_bytes = disk_bytes;
+        config.resize(&self.root, memory_mib, disk_bytes)?;
         config.write(&self.root)?;
         *lock(&self.config) = config;
         Ok(())

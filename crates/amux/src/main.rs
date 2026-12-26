@@ -22,6 +22,8 @@ mod panics;
 mod profiles;
 mod relaunch;
 mod relay;
+#[cfg(unix)]
+mod sandboxes;
 mod server;
 mod setup;
 mod ssh_add;
@@ -300,6 +302,11 @@ enum Command {
     /// `--config` names.
     #[command(hide = true)]
     Relay,
+    /// Hold this server's virtual machines for sandboxes, as root: what the
+    /// unit `amux setup sandboxes` installs runs.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    Vmd,
     /// What amux runs on itself.
     #[command(hide = true)]
     Internal {
@@ -340,6 +347,10 @@ enum SetupCommand {
         #[arg(long, hide = true)]
         check: bool,
     },
+    /// Let your devices run sandboxes on this Linux server, each in a
+    /// virtual machine of its own. Run it with sudo.
+    #[cfg(unix)]
+    Sandboxes(sandboxes::Options),
 }
 
 #[derive(Debug, Subcommand)]
@@ -536,6 +547,16 @@ fn main() -> ExitCode {
             )
         }
         Command::Relay => report(relay::run(cli.config.as_deref())),
+        #[cfg(unix)]
+        Command::Vmd => {
+            tracing_subscriber::fmt()
+                .with_env_filter("warn,vmd=info")
+                .with_ansi(false)
+                .without_time()
+                .with_writer(std::io::stderr)
+                .init();
+            report(block_on(vmd::serve()))
+        }
         Command::Supervise { inherit } => report(
             connect::load_config(cli.config.as_deref()).and_then(|config| {
                 supervise::run(&config, cli.config.as_deref(), inherit.as_deref())
@@ -551,6 +572,10 @@ fn main() -> ExitCode {
         },
         // The firewall is the machine's, not the installation's: no config
         // is read, and amux needn't be running.
+        #[cfg(unix)]
+        Command::Setup {
+            command: SetupCommand::Sandboxes(options),
+        } => report(block_on(sandboxes::run(options))),
         Command::Setup {
             command: SetupCommand::Firewall { check: true, .. },
         } => match node::firewall::may_listen() {
@@ -1060,6 +1085,8 @@ mod tests {
             &["amux", "supervise", "--inherit", "state"],
             &["amux", "daemon"],
             &["amux", "relay"],
+            #[cfg(unix)]
+            &["amux", "vmd"],
             &["amux", "internal", "agent", "/dir"],
             &[
                 "amux",

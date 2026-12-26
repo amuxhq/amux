@@ -14,4 +14,4 @@ mod setup;
 mod tools;
 
 pub use serve::serve;
-pub use setup::{Choices, Found, ROOT, check, turn_off, turn_on};
+pub use setup::{Choices, Found, check, image, sandboxes, turn_off, turn_on};

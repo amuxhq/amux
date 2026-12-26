@@ -245,6 +245,7 @@ dependencies = [
  "tui",
  "ui-state",
  "uuid",
+ "vmd",
  "wire",
 ]
 

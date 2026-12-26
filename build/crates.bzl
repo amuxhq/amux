@@ -137,7 +137,8 @@ CRATES = {
         "when": {
             "cfg(unix)": [
                 "//crates/app-term:app-term",
-                "//crates/tui:tui"
+                "//crates/tui:tui",
+                "//crates/vmd:vmd"
             ]
         },
         "optional": {},

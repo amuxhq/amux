@@ -343,7 +343,7 @@ impl NewAgent {
             && let (Some(device), Some(agent)) = (self.page.device.id(), &self.page.agent)
             && let Some(catalogue) = self.offers.catalogue(device, &agent.id)
         {
-            chosen.permission = crate::unattended(catalogue, &chosen);
+            chosen.permission = wire::permissions::unattended(catalogue, chosen.model.as_deref());
         }
         chosen
     }

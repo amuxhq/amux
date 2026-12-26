@@ -455,6 +455,15 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     let world = World::new(&["desk"], quick(), two_turns()).await;
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
+    // Nobody picked one, and nobody may be there to ask. The pretend Claude
+    // has no model that takes auto.
+    let runtime = world.net.runtime("desk").unwrap();
+    let agent = world.agent;
+    let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+    let status = row.await.unwrap().unwrap().status;
+    let permission = status.settings().permission.as_deref();
+    assert_eq!(permission, Some("bypassPermissions"));
+    drop(runtime);
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
     world.send("desk", "Close it.").await.unwrap();

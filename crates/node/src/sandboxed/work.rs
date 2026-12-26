@@ -10,10 +10,13 @@ use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, St
 use sandbox_guest::{env_files, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
-use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
+use wire::{
+    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork, permissions,
+};
 
 use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
+use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
 use crate::workspaces::{Maker, git};
 
@@ -65,6 +68,7 @@ impl Sandboxed {
                 })),
             });
         }
+        settle_permission(runtime, &mut task).await;
         // The person who started it did so on the device that made the
         // sandbox, whose own analytics count it.
         let person = Caller::Person {
@@ -104,6 +108,23 @@ impl Sandboxed {
         }
         self.is_done()
     }
+}
+
+/// Where the person picked no permission their agent works unattended: they
+/// may have every device off, and what it can reach is the sandbox's.
+async fn settle_permission(runtime: &Arc<ProfileRuntime>, task: &mut CreateAgentRequest) {
+    let named = |arg: &String| {
+        arg.starts_with("--permission-mode") || arg == "--dangerously-skip-permissions"
+    };
+    let settings = task.settings.get_or_insert_default();
+    if settings.permission.is_some() || task.args.iter().any(named) {
+        return;
+    }
+    let offered = runtime.ask_offered(&task.provider).await;
+    settings.permission = match offered.filter(|offered| !offered.permissions.is_empty()) {
+        Some(offered) => permissions::unattended(&offered, settings.model.as_deref()),
+        None => permissions::unattended_unasked(&task.provider).map(str::to_owned),
+    };
 }
 
 impl Maker for Sandboxed {

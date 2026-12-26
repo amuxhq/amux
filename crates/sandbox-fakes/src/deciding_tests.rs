@@ -21,6 +21,10 @@ struct World {
     resting: bool,
     /// The machine runs without the sandbox's disk, and says so when told.
     diskless: bool,
+    /// Its own stop reaches the provider while it is next told.
+    stops_as_told: bool,
+    /// A link stays up over a machine that stands still.
+    link_lasts: bool,
     done: Vec<Do>,
 }
 
@@ -34,6 +38,8 @@ impl World {
             mute: false,
             resting: false,
             diskless: false,
+            stops_as_told: false,
+            link_lasts: false,
             done: Vec::new(),
         }
     }
@@ -44,8 +50,10 @@ impl World {
 
     fn effects(&mut self, effects: Vec<Effect>) {
         for effect in effects {
-            if let Effect::Freeze { .. } | Effect::Kill { .. } = effect {
-                self.links_at = None;
+            match effect {
+                Effect::Freeze { .. } if self.link_lasts => {}
+                Effect::Freeze { .. } | Effect::Kill { .. } => self.links_at = None,
+                _ => {}
             }
         }
     }
@@ -108,7 +116,10 @@ impl World {
                 self.call(Call::SetDeadline { id, from_now })?;
             }
             Do::Tell { id, .. } => {
-                self.call(Call::Run { id })?;
+                self.call(Call::Run { id: id.clone() })?;
+                if std::mem::take(&mut self.stops_as_told) {
+                    self.call(Call::Stop { id })?;
+                }
                 if self.diskless {
                     return Err(ProviderError::Busy {
                         retry_after: None,
@@ -487,4 +498,22 @@ fn a_device_stops_and_keeps_up_a_machine_that_cannot_itself() {
     world.resting = true;
     let _ = world.run(&mut device, false, 40_000, |_| false);
     assert_eq!(world.power(), Some(Power::Asleep));
+}
+
+/// The sandbox took what it was told, and the stop it had asked for just
+/// before is still coming. Its link says nothing of that for half a minute.
+#[test]
+fn a_machine_told_as_its_stop_was_under_way_is_started_again() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    world.resting = true;
+    world.link_lasts = true;
+    world.stops_as_told = true;
+    // Past when the stop is done.
+    let _ = world.run(&mut device, true, 40_000, |_| false);
+    assert!(!world.stops_as_told, "it was told: {:?}", world.done);
+    assert_eq!(world.power(), Some(Power::Running), "{:?}", world.done);
 }

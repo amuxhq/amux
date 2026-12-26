@@ -172,6 +172,10 @@ pub struct Device {
     started: bool,
     /// When it was last told, since it last came up.
     told_at: Option<Ms>,
+    /// It took what it was told, and has not been seen running since. It may
+    /// have asked to be stopped just before, and go down all the same, which
+    /// its link says nothing of for half a minute.
+    unsure: bool,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
     /// It did not take what it was told for so long that it is let go.
@@ -280,7 +284,16 @@ impl Device {
             });
         }
         if seen.linked && !seen.resting {
-            return self.look_after(seen, facts, now);
+            return match &self.view {
+                View::There(id, Power::Stopping | Power::Asleep) if self.unsure && wanted => {
+                    Next::Do(Do::Start(id.clone(), asked.size))
+                }
+                View::There(_, Power::Stopping | Power::Asleep) => {
+                    self.look_after(seen, facts, now)
+                }
+                _ if self.unsure => Next::Do(Do::List),
+                _ => self.look_after(seen, facts, now),
+            };
         }
         if self.given_up {
             return match &self.view {
@@ -399,6 +412,7 @@ impl Device {
                 self.owes = false;
                 self.started = false;
                 self.told_at = Some(now);
+                self.unsure = true;
                 self.untold_since = None;
                 self.not_before = now + LOOK;
             }
@@ -459,6 +473,7 @@ impl Device {
         self.view = View::There(machine.id.clone(), machine.power);
         match machine.power {
             Power::Running => {
+                self.unsure = false;
                 self.up_at.get_or_insert(now);
                 if self.told_at.is_some() {
                     self.not_before = now + LOOK_FOR_LINK;
@@ -494,6 +509,7 @@ impl Device {
     /// It is on its way up or down: nothing seen of it before counts.
     fn came_up(&mut self) {
         self.went_down();
+        self.unsure = false;
         self.view = View::Unknown;
     }
 }

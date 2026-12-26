@@ -486,7 +486,10 @@ impl SandboxProvider for Folders {
         std::thread::spawn(move || {
             let _ = done.send(shared.run(&id, &script, &input));
         });
-        match answer.await {
+        let answer = answer.await;
+        let answering = self.rules().traits().answering;
+        tokio::time::sleep(answering).await;
+        match answer {
             Ok(Ok(ran)) => Ok(ran),
             Ok(Err(error)) => Err(ProviderError::Busy {
                 retry_after: None,

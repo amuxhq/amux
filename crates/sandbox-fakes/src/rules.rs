@@ -30,6 +30,8 @@ pub struct Traits {
     /// Whether that one runs what it is given, as one reached around the
     /// provider's own way to run things does.
     pub runs_early: bool,
+    /// How long after a script is done that is answered.
+    pub answering: Duration,
     /// How many may be awake at once.
     pub most_awake: usize,
 }
@@ -220,6 +222,10 @@ impl Rules {
             refusing: None,
             created: Vec::new(),
         }
+    }
+
+    pub fn traits(&self) -> &Traits {
+        &self.traits
     }
 
     pub fn facts(&self) -> &Facts {

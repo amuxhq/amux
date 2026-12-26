@@ -240,14 +240,16 @@ impl World {
     }
 
     async fn start(&self, device: &str) {
+        let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
+        self.start_with(device, Some(first)).await;
+    }
+
+    async fn start_with(&self, device: &str, first: Option<wire::PromptSubmission>) {
         let agent = wire::CreateAgentRequest {
             agent_id: self.agent.as_bytes().to_vec(),
             name: Some("open-the-shop".into()),
             provider: "claude".into(),
-            initial_prompt: Some(net_harness::submission(
-                b"open-the-shop-01",
-                "Open the shop.",
-            )),
+            initial_prompt: first,
             ..wire::CreateAgentRequest::default()
         };
         let asked = wire::StartTaskRequest {
@@ -459,6 +461,35 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     world.until_says("desk", "It is closed.").await;
     assert_eq!(world.generation("desk").await, generation);
     assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// Started with nothing written yet, as from a phone: the agent is up and
+/// waits, for as long as any that has nothing to do, and takes its first
+/// message then or from its sleep.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_started_with_no_message_waits_for_its_first() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start_with("desk", None).await;
+    let waits = world.until("the agent to wait", || async {
+        let runtime = world.net.runtime("desk").unwrap();
+        let agent = world.agent;
+        let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        let phase = row.await.unwrap().map(|row| row.status.phase());
+        (phase == Some(wire::Phase::Idle))
+            .then_some(())
+            .ok_or(format!("{phase:?}"))
+    });
+    waits.await.unwrap();
+    let from = std::time::Instant::now();
+    world.until_power(Power::Asleep).await;
+    assert!(
+        from.elapsed() >= Duration::from_millis(1_500),
+        "{:?}",
+        from.elapsed()
+    );
+    world.send("desk", "Open the shop.").await.unwrap();
+    world.until_says("desk", OPENED).await;
     world.end().await;
 }
 

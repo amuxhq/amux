@@ -39,6 +39,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
     let mut values = None;
+    let mut wants = 0;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let is_deleted = me.is_deleted(unit.id);
@@ -54,6 +55,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if values.as_ref() != Some(&given) {
             device.has_news();
             values = Some(given);
+        }
+        let wanted = std::mem::replace(&mut wants, *unit.wants.borrow());
+        if wants > wanted {
+            device.try_now();
         }
         let seen = unit.seen(&me, &sandbox, &device).await;
         let account = me.account_of(&sandbox.provider_id);

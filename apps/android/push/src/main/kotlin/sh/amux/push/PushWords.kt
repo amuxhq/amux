@@ -50,6 +50,7 @@ object PushWords {
             if (detail.isEmpty()) "Stopped unexpectedly" else "Stopped unexpectedly: $detail"
         }
         is Said.TerminalFinished -> terminal(said.command, said.exitCode, said.durationMs)
+        is Said.SetUpWaits -> "Open amux to finish setting up ${said.repository}"
     }
 
     /** A terminal's command that finished: "cargo test failed · exit 101 · 3m 12s". */

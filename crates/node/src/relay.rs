@@ -453,7 +453,7 @@ impl ProfileRuntime {
 
     /// Sends a message, its sender set by whoever took the call, to one of
     /// this host's agents.
-    async fn send_envelope(
+    pub(crate) async fn send_envelope(
         &self,
         mut envelope: Envelope,
     ) -> Result<SendMessageResponse, RelayError> {

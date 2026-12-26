@@ -24,6 +24,7 @@ use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
+use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
@@ -55,6 +56,12 @@ pub struct Real {
     /// real Claude and Codex, for the stories about those.
     #[serde(default)]
     pub real_agents: bool,
+    /// A repository of a test's own, `github.com/<owner>/<name>`, which its
+    /// machines clone with a key that opens nothing else.
+    #[serde(default)]
+    pub repository: String,
+    #[serde(default)]
+    pub repository_key: PathBuf,
 }
 
 impl Real {
@@ -163,6 +170,8 @@ pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
     real_agents: bool,
+    /// The repository its machines have a key to, and that key.
+    repository: Option<(String, Vec<u8>)>,
     /// What the pretend agents play.
     script: Script,
     idle: Duration,
@@ -215,6 +224,13 @@ test -e amux-test/ready && exit 0
 mkdir -p amux-test
 curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
 install -m 755 amux-test/amux /usr/local/bin/amux
+if test -n "$REPOSITORY"; then
+  umask 077
+  cat > amux-test/repository-key
+  git config --system core.sshCommand "ssh -i /opt/amux-test/repository-key \
+-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
+fi
 touch amux-test/ready"#;
 
 /// What that amux is run with, for this story's relay.
@@ -239,6 +255,10 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
+            repository: real.repository.strip_prefix("github.com/").map(|name| {
+                let key = std::fs::read(&real.repository_key).expect("the repository's key");
+                (name.to_owned(), key)
+            }),
             script,
             idle,
             forgets,
@@ -276,11 +296,12 @@ impl OnReal {
             true => STOCK_AMUX_ALONE,
             false => STOCK,
         };
-        let script = format!("PACK='{}'\n{stock}", self.pack);
-        let ran = self
-            .at
-            .run(id, &script, both.to_string().as_bytes())
-            .await?;
+        let (repository, input) = match &self.repository {
+            Some((name, key)) if self.real_agents => (&**name, key.clone()),
+            _ => ("", both.to_string().into_bytes()),
+        };
+        let script = format!("PACK='{}' REPOSITORY='{repository}'\n{stock}", self.pack);
+        let ran = self.at.run(id, &script, &input).await?;
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");
@@ -351,11 +372,14 @@ impl OnReal {
     }
 
     async fn erase(&self) -> Result<usize, ProviderError> {
-        let machines = self.list().await?.machines;
-        for machine in &machines {
+        let listing = self.list().await?;
+        for machine in &listing.machines {
             self.at.delete(&machine.id).await?;
         }
-        Ok(machines.len())
+        for copy in &listing.copies {
+            self.at.delete_copy(&copy.id).await?;
+        }
+        Ok(listing.machines.len() + listing.copies.len())
     }
 }
 
@@ -382,6 +406,9 @@ impl SandboxProvider for OnReal {
         listing
             .machines
             .retain(|machine| machine.name.is_marked(&self.mark));
+        listing
+            .copies
+            .retain(|copy| copy.name.trial(&self.mark).is_some());
         Ok(listing)
     }
 
@@ -438,7 +465,8 @@ impl SandboxProvider for OnReal {
         if script == APPLY {
             self.stock(id).await?;
         }
-        let ran = match self.real_agents && script == APPLY {
+        let from = Instant::now();
+        let ran = match self.real_agents && [APPLY, CLEAN].contains(&script) {
             true => {
                 let script = format!("{AMUX_ALONE_WITH}\n{script}");
                 self.at.run(id, &script, input).await?
@@ -447,6 +475,14 @@ impl SandboxProvider for OnReal {
         };
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
+        }
+        if script == CLEAN {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            println!(
+                "cleaned in {:.1?}: {} {said}",
+                from.elapsed(),
+                ran.exit_code
+            );
         }
         Ok(ran)
     }

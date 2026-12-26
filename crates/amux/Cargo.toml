@@ -28,6 +28,7 @@ node = { workspace = true }
 os = { workspace = true }
 qrcode = { workspace = true }
 semver = { workspace = true }
+sandbox-core = { workspace = true }
 serde = { workspace = true }
 serde_ignored = { workspace = true }
 serde_json = { workspace = true }

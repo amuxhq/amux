@@ -125,6 +125,7 @@ process makes a spawn's call under the same rule.
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
 | `attach_file` | `path`, `name?` | the attachment element | nothing |
+| `check_setup` | `checks`, `inputs?`, `stand_ins?` | a line that says to end the turn | `SandboxService.CheckSetUp` on its own host |
 
 A refusal comes back as the tool's error text, in words a model can act on:
 `no agent named <name>`, `<name> names more than one agent; pick one with
@@ -447,6 +448,16 @@ the element in its reply exactly as returned; when the reply completes, the
 interpreter makes the element an attachment on the reply's item, which both
 clients draw as the image or file. [Attachments](ATTACHMENTS.md) describes
 blobs and the element syntax.
+
+### check_setup
+
+Offered only to the agent that works out how a repository's sandboxes are set
+up. It hands over the `.agents/setup` and `.agents/resume` it wrote, with the
+commands that show the project works (`checks`), files besides lockfiles that
+decide what is installed (`inputs`), and what it had to pretend
+(`stand_ins`), which the person is shown. They are tried on a fresh machine,
+which takes minutes, so the answer comes later as a message from amux. See
+[sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
 
 ## What the interpreter makes of the calls
 

@@ -238,5 +238,6 @@ fn copy(name: String) -> SavedCopy {
     SavedCopy {
         id: CopyRef(name.clone()),
         name: CopyName(name),
+        idle_since: None,
     }
 }

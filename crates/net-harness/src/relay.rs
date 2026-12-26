@@ -96,6 +96,9 @@ struct CloudState {
     /// One-time web sign-in links handed out, in order: the account and
     /// the path each opens.
     web_links: Vec<(String, String)>,
+    /// The hosts each notification was for, and who sent it: the sandbox,
+    /// or none for a device of the account's.
+    pushes: Vec<(Option<Uuid>, Vec<Uuid>)>,
     /// The host every ticket is minted for from now on, whatever the
     /// offerer named, when a story sets one.
     tickets_for: Option<String>,
@@ -415,6 +418,12 @@ impl Relay {
     /// ticket was honoured, in order.
     pub fn redeemed(&self) -> Vec<(String, bool)> {
         self.cloud.state.lock().unwrap().redeemed.clone()
+    }
+
+    /// The hosts each notification taken so far was for, and the sandbox that
+    /// sent it, where one did. What it says is sealed to them.
+    pub fn pushes(&self) -> Vec<(Option<Uuid>, Vec<Uuid>)> {
+        self.cloud.state.lock().unwrap().pushes.clone()
     }
 
     /// Every one-time web sign-in link handed out: the account and path.
@@ -834,6 +843,23 @@ impl Cloud {
                 })),
                 None => status(401, serde_json::json!({})),
             },
+            "/api/push" => {
+                let mut state = self.state.lock().unwrap();
+                let sandbox = presented.and_then(|token| state.sandboxes.get(&token).cloned());
+                let device = bearer.is_some_and(|account| {
+                    let known = state.accounts.get(&account);
+                    known.is_some_and(|known| !known.revoked)
+                });
+                if sandbox.is_none() && !device {
+                    return status(401, serde_json::json!({}));
+                }
+                let asked = json_body().unwrap_or_default();
+                let recipients = asked["recipients"].as_array().into_iter().flatten();
+                let to = recipients.filter_map(|one| one["host_id"].as_str()?.parse().ok());
+                let to = to.collect();
+                state.pushes.push((sandbox.map(|(_, host)| host), to));
+                status(202, serde_json::json!({}))
+            }
             // A report bundle, kept as its sections; the receipt is the
             // real service's.
             "/api/reports" => match bearer {

@@ -2,7 +2,8 @@
 //!
 //! Answered by the node the client is attached to, never on a link: it acts
 //! on the providers itself, with every other device off. An agent may start
-//! a task and nothing else here: the rest spends its person's money or opens
+//! a task, and the one that works out how a repository is set up may have that
+//! checked, and nothing else here: the rest spends its person's money or opens
 //! their accounts.
 
 use std::sync::{Arc, Weak};
@@ -12,13 +13,13 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
-    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
-    DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
-    FindEnvFilesRequest, FindEnvFilesResponse, PreviewDeleteSandboxRequest,
-    PreviewDeleteSandboxResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetEnvFileRequest,
-    SetEnvFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse,
+    CheckSetUpRequest, CheckSetUpResponse, ConnectSandboxProviderRequest,
+    ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
+    DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
+    DisconnectSandboxProviderResponse, ErrorCode, FindEnvFilesRequest, FindEnvFilesResponse,
+    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, RecoverMachineRequest,
+    RecoverMachineResponse, SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse,
+    SetEnvFileRequest, SetEnvFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse,
     SetUpRepositoryRequest, SetUpRepositoryResponse, ShareEnvFilesRequest, ShareEnvFilesResponse,
     SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
     StartTaskRequest, StartTaskResponse, StartWithoutSetupRequest, StartWithoutSetupResponse,
@@ -77,10 +78,6 @@ pub(super) fn typed<T: Send + 'static>(
         }
         None
     })
-}
-
-fn not_yet(what: &str) -> Status {
-    Status::unimplemented(what.to_owned())
 }
 
 #[tonic::async_trait]
@@ -198,16 +195,38 @@ impl SandboxService for Sandboxes {
 
     async fn start_without_setup(
         &self,
-        _: Request<StartWithoutSetupRequest>,
+        request: Request<StartWithoutSetupRequest>,
     ) -> Result<Response<StartWithoutSetupResponse>, Status> {
-        Err(not_yet("starting without setup"))
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        runtime.start_without_set_up(host).map_err(status)?;
+        Ok(Response::new(StartWithoutSetupResponse {}))
     }
 
     async fn set_up_repository(
         &self,
-        _: Request<SetUpRepositoryRequest>,
+        request: Request<SetUpRepositoryRequest>,
     ) -> Result<Response<SetUpRepositoryResponse>, Status> {
-        Err(not_yet("setting a repository up"))
+        let runtime = self.of_a_person(&request)?;
+        let asked = request.into_inner();
+        runtime
+            .set_up_repository(&asked.repository, asked.provider_id)
+            .map_err(status)?;
+        Ok(Response::new(SetUpRepositoryResponse {}))
+    }
+
+    async fn check_set_up(
+        &self,
+        request: Request<CheckSetUpRequest>,
+    ) -> Result<Response<CheckSetUpResponse>, Status> {
+        let runtime = upgrade(&self.runtime)?;
+        let sandboxed = runtime.sandboxed().ok_or_else(|| {
+            let said = "only in a sandbox is a repository's setup worked out";
+            status(wire_error(ErrorCode::FailedPrecondition, said))
+        })?;
+        let checked = sandboxed.check_set_up(request.into_inner()).await;
+        checked.map_err(status)?;
+        Ok(Response::new(CheckSetUpResponse {}))
     }
 
     async fn set_repository_size(

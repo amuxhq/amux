@@ -13,3 +13,7 @@ machine, and with nothing given leaves nothing behind.
 
 `env_files` puts the repository's `.env` files in its checkout when they
 change, so an agent's own edit of one survives a wake.
+
+`scripts` finds what sets a repository up, runs it, and says by a hash of its
+lockfiles whether it has to run again. `disk` looks through a whole disk for
+the secrets the sandbox was given, before that disk is kept for others.

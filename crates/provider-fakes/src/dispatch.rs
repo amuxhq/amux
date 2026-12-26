@@ -284,6 +284,25 @@ pub fn agent_of(args: &[String]) -> Option<String> {
     })
 }
 
+/// The folder, in the choices, of those for an agent by its name: one amux
+/// starts itself, whose id nobody knows before.
+pub const NAMED: &str = "named";
+
+/// The choice in `named` for the agent these arguments start, by the name in
+/// its first spec.
+fn named(named: &Path, args: &[String]) -> Option<PathBuf> {
+    let mut words = args.iter().flat_map(|arg| server_args(arg));
+    let dir = words.find_map(|words| agent_dir(&words))?;
+    let spec = std::fs::read(Path::new(&dir).join("spec.1")).ok()?;
+    let is_its = |name: &std::ffi::OsStr| {
+        let name = name.as_encoded_bytes();
+        spec.windows(name.len()).any(|part| part == name)
+    };
+    let choices = std::fs::read_dir(named).ok()?.filter_map(Result::ok);
+    let mut choices = choices.filter(|choice| is_its(&choice.file_name()));
+    choices.next().map(|choice| choice.path())
+}
+
 /// The tool servers' argument lists `arg` holds, if it is Claude's MCP
 /// config or a Codex `mcp_servers.<name>.args` override.
 fn server_args(arg: &str) -> Vec<Vec<String>> {
@@ -356,7 +375,8 @@ pub fn decide(
     let agent = agent_of(args);
     let mut choice = command.default.clone();
     if let Some(agent) = &agent {
-        let file = command.choices.join(agent);
+        let named = named(&command.choices.join(NAMED), args);
+        let file = named.unwrap_or_else(|| command.choices.join(agent));
         match std::fs::read_to_string(&file) {
             Ok(text) => {
                 choice = serde_json::from_str(&text).map_err(|error| {

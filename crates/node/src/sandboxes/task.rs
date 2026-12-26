@@ -111,6 +111,7 @@ impl ProfileRuntime {
         let (identity, pubkey) = DeviceIdentity::new_key().map_err(|error| failed(&error))?;
         let sandbox = SharedSandbox {
             pubkey: pubkey.clone(),
+            started_by_host_id: self.host().as_bytes().to_vec(),
             ..sandbox
         };
         let (git_name, git_email) = git_person().await;

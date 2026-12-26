@@ -15,17 +15,21 @@ use wire::{
     ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
     DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
     DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
-    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, RecoverMachineRequest,
-    RecoverMachineResponse, SetEnvFileRequest, SetEnvFileResponse, SetRepositorySizeRequest,
-    SetRepositorySizeResponse, SetUpRepositoryRequest, SetUpRepositoryResponse,
+    FindEnvFilesRequest, FindEnvFilesResponse, PreviewDeleteSandboxRequest,
+    PreviewDeleteSandboxResponse, RecoverMachineRequest, RecoverMachineResponse,
+    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetEnvFileRequest,
+    SetEnvFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse,
+    SetUpRepositoryRequest, SetUpRepositoryResponse, ShareEnvFilesRequest, ShareEnvFilesResponse,
     SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
     StartTaskRequest, StartTaskResponse, StartWithoutSetupRequest, StartWithoutSetupResponse,
     SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
-    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse, sign_in_for_sandboxes_request,
+    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{EventStream, status, upgrade, wire_error};
+use crate::pairing::named_host;
 use crate::runtime::ProfileRuntime;
 
 pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
@@ -116,16 +120,37 @@ impl SandboxService for Sandboxes {
 
     async fn connect_sandbox_provider(
         &self,
-        _: Request<Streaming<ConnectSandboxProviderRequest>>,
+        request: Request<Streaming<ConnectSandboxProviderRequest>>,
     ) -> Result<Response<Self::ConnectSandboxProviderStream>, Status> {
-        Err(not_yet("connecting a provider"))
+        use connect_sandbox_provider_request::Step;
+        let runtime = self.of_a_person(&request)?;
+        let mut asked = request.into_inner();
+        let kind = match asked.message().await?.and_then(|asked| asked.step) {
+            Some(Step::Kind(kind)) => SandboxProviderKind::try_from(kind).unwrap_or_default(),
+            _ => return Err(first_names("provider")),
+        };
+        if kind == SandboxProviderKind::Server {
+            return Err(not_yet("connecting a server"));
+        }
+        let keys = typed(asked, |asked| match asked.step {
+            Some(Step::Key(key)) => Some(key),
+            _ => None,
+        });
+        let events = runtime
+            .connect_account(kind, keys.boxed())
+            .map_err(status)?
+            .map(|event| Ok(ConnectSandboxProviderResponse { event: Some(event) }));
+        Ok(Response::new(events.boxed()))
     }
 
     async fn disconnect_sandbox_provider(
         &self,
-        _: Request<DisconnectSandboxProviderRequest>,
+        request: Request<DisconnectSandboxProviderRequest>,
     ) -> Result<Response<DisconnectSandboxProviderResponse>, Status> {
-        Err(not_yet("disconnecting a provider"))
+        self.of_a_person(&request)?
+            .disconnect_account(&request.get_ref().provider_id)
+            .map_err(status)?;
+        Ok(Response::new(DisconnectSandboxProviderResponse {}))
     }
 
     async fn start_task(
@@ -191,11 +216,50 @@ impl SandboxService for Sandboxes {
         Err(not_yet("deleting a sandbox"))
     }
 
+    async fn set_device_yours(
+        &self,
+        request: Request<SetDeviceYoursRequest>,
+    ) -> Result<Response<SetDeviceYoursResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().host_id).map_err(status)?;
+        runtime
+            .say_yours(host, request.get_ref().yours)
+            .map_err(|error| status(error.to_wire()))?;
+        Ok(Response::new(SetDeviceYoursResponse {}))
+    }
+
+    async fn find_env_files(
+        &self,
+        request: Request<FindEnvFilesRequest>,
+    ) -> Result<Response<FindEnvFilesResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let files = runtime.find_env_files(&request.get_ref().repository).await;
+        Ok(Response::new(FindEnvFilesResponse { files }))
+    }
+
+    async fn share_env_files(
+        &self,
+        request: Request<ShareEnvFilesRequest>,
+    ) -> Result<Response<ShareEnvFilesResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let ShareEnvFilesRequest { repository, paths } = request.into_inner();
+        runtime
+            .share_env_files(&repository, paths)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(ShareEnvFilesResponse {}))
+    }
+
     async fn set_env_file(
         &self,
-        _: Request<SetEnvFileRequest>,
+        request: Request<SetEnvFileRequest>,
     ) -> Result<Response<SetEnvFileResponse>, Status> {
-        Err(not_yet("a repository's .env files"))
+        let runtime = self.of_a_person(&request)?;
+        let file = request.into_inner();
+        runtime
+            .set_env_file(&file.repository, &file.path, file.contents)
+            .map_err(status)?;
+        Ok(Response::new(SetEnvFileResponse {}))
     }
 
     async fn recover_machine(

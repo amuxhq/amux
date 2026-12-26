@@ -5073,6 +5073,7 @@ dependencies = [
  "prost",
  "sandbox-core",
  "serde_json",
+ "sha2",
  "shared-values",
  "sign-ins",
  "tempfile",

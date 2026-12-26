@@ -33,7 +33,7 @@ pub(crate) const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 const STRANGER: &str = "stranger";
 pub(crate) const OPENED: &str = "The shop is open.";
 /// A device that runs no programs itself.
-const PHONE: &str = "phone";
+pub(crate) const PHONE: &str = "phone";
 
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
@@ -225,8 +225,12 @@ impl World {
         let real = Real::asked_for();
         let slot = Slot::default();
         let open = slot.clone();
-        let accounts =
-            node::shared::providers::Accounts::new(move |_, _| open.lock().unwrap().clone());
+        let asked = real.clone();
+        let accounts = node::shared::providers::Accounts::new(move |_, key| match &asked {
+            // One a person mistyped is the provider's to refuse.
+            Some(real) if key != "key" && key != real.provider_key() => Some(real.opened_with(key)),
+            _ => open.lock().unwrap().clone(),
+        });
         let mut topology = Topology::new();
         let signed_in = !matches!(on, On::OwnServer(None));
         if real.is_none() && signed_in {
@@ -251,8 +255,9 @@ impl World {
             topology = topology.host_decl(device);
         }
         let github = match &real {
-            None => Some(github().await),
-            Some(_) => None,
+            // Its phone has a made-up sign-in.
+            Some(real) if real.record.is_none() => None,
+            _ => Some(github().await),
         };
         let options = NetOptions {
             clock: ClockMode::Wall,
@@ -292,7 +297,6 @@ impl World {
             On::Provider => Vec::new(),
             On::OwnServer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
         };
-        let mut mark = "abc123".to_owned();
         let ground = match &real {
             None => {
                 let files = [&[(".gitignore", "node_modules\n")], files].concat();
@@ -306,7 +310,6 @@ impl World {
                 };
                 let forgets = traits.facts.memory.is_some();
                 let machines = OnReal::new(real, script, REAL_IDLE, forgets);
-                mark.clone_from(&machines.mark);
                 Ground::Real(Arc::new(machines))
             }
         };
@@ -315,7 +318,7 @@ impl World {
             kind: wire::SandboxProviderKind::Boat as i32,
             key: "key".into(),
             label: "ada".into(),
-            mark,
+            mark: ground.mark(),
             server_host_id,
         };
         let account_id = Uuid::new_v4();
@@ -397,7 +400,7 @@ impl World {
         }
     }
 
-    fn chat(&self) -> wire::AgentRef {
+    pub(crate) fn chat(&self) -> wire::AgentRef {
         wire::AgentRef {
             host_id: self.sandbox.as_bytes().to_vec(),
             agent_id: self.agent.as_bytes().to_vec(),
@@ -405,13 +408,25 @@ impl World {
     }
 
     pub(crate) async fn send(&self, device: &str, text: &str) -> Result<(), client::RpcError> {
+        let answer = self.sends(device, text).await?;
+        let taken = matches!(answer.of, Some(wire::send_input_response::Of::Accepted(_)));
+        assert!(taken, "{text:?} was not taken: {answer:?}");
+        Ok(())
+    }
+
+    /// Sends a message, and answers whether the agent takes it.
+    pub(crate) async fn sends(
+        &self,
+        device: &str,
+        text: &str,
+    ) -> Result<wire::SendInputResponse, client::RpcError> {
         let person = self.net.person(device).await.unwrap();
         let input = prompt(FakeKind::Claude, Uuid::new_v4().as_bytes(), text);
         let chat = person.agent(&self.chat());
         // It is held for as long as the sandbox takes, so the story says how
         // long that may be.
         let sent = tokio::time::timeout(self.ground.patience(), chat.send_input(input)).await;
-        sent.expect("the message is held no longer").map(drop)
+        sent.expect("the message is held no longer")
     }
 
     pub(crate) async fn observe(&self, device: &str) -> Observer {
@@ -626,6 +641,31 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     world.end().await;
 }
 
+/// Settling a chat leaves its sandbox asleep, and a message to it later, from
+/// whichever device, wakes the sandbox and has the agent go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settled_chat_goes_on_when_it_is_written_to() {
+    let world = World::new(&["desk", "laptop"], quick(), many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    let desk = world.net.person("desk").await.unwrap();
+    let chat = desk.agent(&world.chat());
+    chat.set_filing(wire::Filing::Closed).await.unwrap();
+    world.until_power(Power::Asleep).await;
+    let laptop = world.net.person("laptop").await.unwrap();
+    let again = net_harness::submission(b"open-the-shop-02", "Again.");
+    let resumed = laptop.agent(&world.chat()).resume(Some(again)).await;
+    resumed.unwrap();
+    world.until_turns("laptop", 2).await;
+    let agent = world.agent;
+    let runtime = world.net.runtime("desk").unwrap();
+    let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+    let row = row.await.unwrap().unwrap();
+    assert!(!row.is_closed(), "{row:?}");
+    drop((desk, laptop, runtime));
+    world.end().await;
+}
+
 /// A message from the phone to a sandbox on the person's own server, asleep
 /// and awake, by way of the server.
 async fn is_reached_through_its_server(world: &World) {
@@ -805,7 +845,7 @@ async fn a_turn_longer_than_a_machine_may_run_is_finished() {
 }
 
 /// Replies that tell themselves apart.
-fn many_turns() -> Vec<Step> {
+pub(crate) fn many_turns() -> Vec<Step> {
     vec![Step::Repeat {
         times: 30,
         steps: vec![text("Reply {pass}."), Step::TurnEnd],
@@ -1381,6 +1421,7 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
 
 /// A phone has no Git that says whose commits are, so in a sandbox it starts
 /// they are by the GitHub account its person's sandboxes are signed in with.
+/// Locked meanwhile, its app goes on until the sandbox has its task.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account() {
     let world = World::new(&[PHONE], quick(), two_turns()).await;
@@ -1393,9 +1434,12 @@ async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account(
         .shared()
         .set("sign-in/github", sign_in.encode_to_vec());
     kept.unwrap();
-    drop(phone);
+    assert!(!phone.starts_a_sandbox());
     world.start(PHONE).await;
+    assert!(phone.starts_a_sandbox());
     world.until_says(PHONE, OPENED).await;
+    assert!(!phone.starts_a_sandbox());
+    drop(phone);
     let commits = "git commit --quiet --allow-empty -m Dust && git log -1 --format='%an <%ae>'";
     let by = world.on_machine(&format!("{IN_SHOP}; {commits}")).await;
     assert_eq!(by, "ada-shops <4217+ada-shops@users.noreply.github.com>\n");

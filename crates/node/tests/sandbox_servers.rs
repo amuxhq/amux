@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use node::own_server::Places;
 use node::own_server::pretend::{PretendServer, Sudo};
+use node::shared::devices::Sharing;
 use node::shared::providers::connected;
 use node::shared::sandboxes::{is_deleted, sandboxes};
 use node::{Launch, ProfileRuntime};
@@ -185,8 +186,16 @@ async fn a_server_is_set_up_from_another_device() {
     assert_eq!(server.asked(), "-k -n true\n", "found out as it started");
     let wrong = set_up(40, Some("sesame")).await.unwrap();
     assert_eq!(wrong, SetUpServerOutcome::WrongPassword);
+    let laptop = pair.laptop_runtime.host();
+    let sharing = || pair.desk_runtime.sharing_with(laptop);
+    assert_eq!(sharing(), Sharing::Ask);
     let right = set_up(40, Some("open sesame")).await.unwrap();
     assert_eq!(right, SetUpServerOutcome::Started);
+    assert_eq!(
+        sharing(),
+        Sharing::Shared,
+        "who has root there is its person"
+    );
     let told = seen(&pair, "it on", |said| {
         matches!(said.standing, Some(Standing::Held(_)))
     })

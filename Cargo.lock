@@ -3212,6 +3212,7 @@ dependencies = [
  "ui-format",
  "ui-state",
  "uuid",
+ "vm-core",
  "wire",
  "zstd",
 ]

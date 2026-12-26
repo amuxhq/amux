@@ -1111,6 +1111,7 @@ CRATES = {
             "//crates/sandbox-providers:sandbox-providers",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
+            "//crates/vm-core:vm-core",
             "//third-party/rust:async-trait"
         ]
     },

@@ -13,6 +13,7 @@ TEST_DEPS = [
     "//crates/sandbox-providers:sandbox-providers",
     "//crates/ui-state:ui-state",
     "//crates/ui-format:ui-format",
+    "//crates/vm-core:vm-core",
     "//third-party/rust:async-trait",
 ]
 

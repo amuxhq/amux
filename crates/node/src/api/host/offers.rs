@@ -22,7 +22,7 @@ use wire::{
 };
 
 use crate::api::Entry;
-use crate::api::caller::{Caller, for_a_caller};
+use crate::api::caller::{At, Caller, for_a_caller};
 use crate::grpc::{EventStream, settings_status, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
@@ -136,7 +136,14 @@ impl HostService for Offers {
         request: Request<SetUpSandboxServerRequest>,
     ) -> Result<Response<SetUpSandboxServerResponse>, Status> {
         let server = self.as_server(&request)?;
-        let outcome = server.set_up_server(request.into_inner()).await;
+        let from = match Caller::of(&request)? {
+            Caller::Person {
+                at: At::Paired(from),
+                ..
+            } => Some(from),
+            _ => None,
+        };
+        let outcome = server.set_up_server(from, request.into_inner()).await;
         Ok(Response::new(SetUpSandboxServerResponse {
             outcome: outcome.map_err(status)? as i32,
         }))

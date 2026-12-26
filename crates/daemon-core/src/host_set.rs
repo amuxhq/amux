@@ -40,7 +40,7 @@ use crate::io::{Output, ShellWork};
 use crate::payload::{CallError, CarrierKind, Status};
 use crate::presence::{Presence, Route};
 use crate::serve::inventory;
-use crate::trust::TrustChange;
+use crate::trust::{Role, TrustChange};
 use crate::{Daemon, codec};
 
 /// How many unpaired hosts nearby are still a home: with more, only the
@@ -445,9 +445,10 @@ impl Daemon {
                             .introduced_by
                             .map(|by| self.name_of(by))
                             .unwrap_or_default(),
+                        sandbox: matches!(trusted.role, Role::Sandbox { .. }),
                     })),
                     push_key: None,
-                    fresh: !trusted.seen,
+                    fresh: !trusted.seen && !matches!(trusted.role, Role::Sandbox { .. }),
                     folders: self
                         .host_set
                         .folders
@@ -647,8 +648,10 @@ impl Daemon {
     /// relay refuses to forward to it for the account's plan, and offline
     /// otherwise, with why the last dial failed.
     /// A host that said it no longer trusts this one reads offline as
-    /// revoked, whatever route still reaches it.
+    /// revoked, whatever route still reaches it. A sandbox is asleep instead
+    /// of offline.
     pub fn reads(&self, host: HostId) -> trusted::Reach {
+        let role = self.trust().role(Uuid::from_bytes(host.0));
         let revoked = self.routing.catalogue.revoked(host);
         let via = self.route_kind(host);
         match self.presence.view(host).presence {
@@ -657,6 +660,9 @@ impl Daemon {
             }
             Presence::Away if !revoked && via != RouteKind::Unspecified => {
                 trusted::Reach::Away(wire::Away {})
+            }
+            _ if matches!(role, Some(Role::Sandbox { .. })) => {
+                trusted::Reach::Asleep(wire::Asleep {})
             }
             _ => trusted::Reach::Offline(wire::Offline {
                 last_dial_error: self.host_set.dial_errors.get(&host).cloned(),

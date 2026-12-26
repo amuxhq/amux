@@ -9,7 +9,7 @@ use node::harness::LiveRoute;
 use node::{Edge, HostId, Role};
 use provider_fakes::script::{Script, Step};
 use sandbox_core::device::{APPLY, told};
-use sandbox_core::provider::{From, MachineName, MachineRef, Power, ProviderError};
+use sandbox_core::provider::{Facts, From, MachineName, MachineRef, Power, ProviderError};
 use sandbox_fakes::folders::Folders;
 use sandbox_providers::SandboxProvider as _;
 use support::*;
@@ -41,12 +41,16 @@ fn device(name: &str) -> HostDecl {
 /// boat's ways, hurried: asleep in no time, with no memory after, and awake
 /// as a stock machine until its disk is back.
 fn forgetful() -> sandbox_fakes::rules::Traits {
+    let boat = sandbox_fakes::like_boat();
     sandbox_fakes::rules::Traits {
+        facts: Facts {
+            memory: Some(Duration::ZERO),
+            ..boat.facts
+        },
         stopping: Duration::from_millis(300),
-        memory: Some(Duration::ZERO),
         starting: Duration::from_secs(3),
         runs_early: true,
-        ..sandbox_fakes::like_boat()
+        ..boat
     }
 }
 
@@ -66,7 +70,7 @@ async fn tell(
     provider: &Folders,
     machine: &MachineRef,
     config: &wire::SandboxConfig,
-) -> Result<Vec<u8>, ProviderError> {
+) -> Result<(), ProviderError> {
     use prost::Message as _;
     let ran = provider
         .run(machine, APPLY, &config.encode_to_vec())
@@ -105,6 +109,7 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
         }),
         sleep_with: facts.sleeps_itself,
         stay_awake_with: facts.stays_awake,
+        forgets: facts.memory.is_some(),
         idle_seconds: 2,
         sent_at_ms: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -135,8 +140,11 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     let name = MachineName::new("abc123", id.as_bytes(), 1);
     let size = provider.facts().default_size;
     let machine = provider.create(&name, &From::Base, size).await.unwrap().id;
-    let pubkey = tell(&provider, &machine, &config).await.unwrap();
-    config.pubkey = pubkey.clone();
+    let (identity, pubkey) = node::harness::DeviceIdentity::new_key().unwrap();
+    config.pubkey.clone_from(&pubkey);
+    config.identity = identity;
+    tell(&provider, &machine, &config).await.unwrap();
+    config.identity.clear();
     let sandbox = wire::SharedDevice {
         name: "sandbox".into(),
         pubkey,
@@ -187,10 +195,7 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     assert!(refused.is_err(), "a machine without its disk was set up");
     assert!(!stock.exists(), "something was made on it");
     until_power(&provider, Power::Running).await;
-    assert_eq!(
-        tell(&provider, &machine, &config).await.as_ref(),
-        Ok(&config.pubkey)
-    );
+    tell(&provider, &machine, &config).await.unwrap();
     until("the desk to reach it again", || async {
         match desk.via(id).await {
             LiveRoute::Relay => Ok(()),

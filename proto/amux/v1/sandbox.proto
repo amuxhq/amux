@@ -42,10 +42,17 @@ message SandboxConfig {
   // The sender's clock as it sent this: a machine's own stands still while
   // it sleeps.
   int64 sent_at_ms = 13;
-  // The key the machine answered under before; empty until it has. A disk
-  // without it is not this sandbox's, whatever the provider says, and is
-  // left as it is: a machine may answer before its disk is back.
+  // The key the sandbox answers under. A disk without it is not this
+  // sandbox's, whatever the provider says, and is left as it is: a machine
+  // may answer before its disk is back.
   bytes pubkey = 14;
+  // Its provider does not keep the machine's memory for as long as it
+  // sleeps, so a question left open would be lost.
+  bool forgets = 15;
+  // The secret of `pubkey`, made by the device that starts the sandbox, which
+  // so knows whom to trust and what to list before there is a machine. Sent
+  // until the machine has taken it, and never after.
+  bytes identity = 16;
 }
 
 message SandboxRepository {

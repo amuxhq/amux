@@ -165,8 +165,11 @@ message SharedSandbox {
   // device that asks again asks for the same machine. Absent until a
   // device is about to.
   SandboxMachine machine = 5;
-  // The key the machine answers under, once it has said.
+  // The key the sandbox answers under.
   bytes pubkey = 6;
+  // Its machine has taken that key. One that comes up without it after this
+  // has lost its disk, or not got it back yet.
+  bool told = 7;
 }
 
 // What reaches the relay and sends pushes for one sandbox, and does nothing

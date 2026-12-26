@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::device::Ms;
 
 /// How long what an agent left behind keeps the machine up: a command still
-/// running after its turn, or a question nobody answers.
+/// running after its turn, or a question a sleep would lose.
 const LEFT: Ms = 60 * 60_000;
 /// How long a terminal keeps it up after it was last used.
 const TERMINAL_USED: Ms = 10 * 60_000;
@@ -32,9 +32,11 @@ pub struct Work {
     /// An agent is in a turn or starting, setup runs, a terminal has
     /// something running, or a device holds the sandbox awake.
     pub at_work: bool,
-    /// The latest moment an agent ended a turn and left a command running,
-    /// or asked the person something not answered yet.
+    /// The latest moment an agent ended a turn and left a command running.
     pub left_at: Option<Ms>,
+    /// The latest moment an agent asked the person something not answered
+    /// yet.
+    pub asked_at: Option<Ms>,
     pub terminal_used_at: Option<Ms>,
     /// The latest moment a person did something in a preview, sent a
     /// message, or told the sandbox how it should be.
@@ -42,9 +44,14 @@ pub struct Work {
 }
 
 impl Work {
-    fn busy(&self, now: Ms) -> bool {
+    fn busy(&self, ways: &Ways, now: Ms) -> bool {
         let within = |at: Option<Ms>, long: Ms| at.is_some_and(|at| now < at + long);
-        self.at_work || within(self.left_at, LEFT) || within(self.terminal_used_at, TERMINAL_USED)
+        // Asleep with its memory, the turn that asked is still there for the
+        // answer.
+        let asked = self.asked_at.filter(|_| ways.forgets);
+        self.at_work
+            || within(self.left_at.max(asked), LEFT)
+            || within(self.terminal_used_at, TERMINAL_USED)
     }
 }
 
@@ -57,6 +64,8 @@ pub struct Ways {
     pub stops_itself: bool,
     /// It has a command that keeps it up.
     pub stays_awake: bool,
+    /// Its memory is not kept for as long as it sleeps.
+    pub forgets: bool,
 }
 
 /// One thing for the daemon to do. It answers a [`Settle`](Act::Settle)
@@ -104,7 +113,7 @@ impl Rest {
     /// What to do now. Asked about every second.
     pub fn next(&mut self, work: &Work, ways: &Ways, now: Ms) -> Option<Act> {
         match &mut self.stage {
-            Stage::Up if work.busy(now) => {
+            Stage::Up if work.busy(ways, now) => {
                 self.idle_since = None;
                 let due = self
                     .stayed_at
@@ -199,6 +208,7 @@ mod tests {
             idle: Duration::from_secs(120),
             stops_itself,
             stays_awake: true,
+            forgets: true,
         }
     }
 
@@ -235,6 +245,14 @@ mod tests {
                 Some(62),
             ),
             (
+                "a question it would forget",
+                Work {
+                    asked_at: Some(from),
+                    ..Work::default()
+                },
+                Some(62),
+            ),
+            (
                 "a terminal used",
                 Work {
                     terminal_used_at: Some(from),
@@ -256,6 +274,22 @@ mod tests {
             let expected = minutes.map(|minutes| (Act::Settle, from + minutes * MINUTE));
             assert_eq!(acted, expected, "{case}");
         }
+        let keeps = Ways {
+            forgets: false,
+            ..ways
+        };
+        let asked = Work {
+            asked_at: Some(from),
+            ..Work::default()
+        };
+        let acted = first(
+            &mut Rest::default(),
+            &asked,
+            &keeps,
+            from,
+            from + 90 * MINUTE,
+        );
+        assert_eq!(acted, Some((Act::Settle, from + 2 * MINUTE)));
     }
 
     /// Nothing the device says while the machine goes down has it write

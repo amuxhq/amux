@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_core::payload::ClientRequest;
+use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
@@ -42,33 +43,35 @@ const LOOK: Duration = Duration::from_secs(1);
 const STOP_WITHIN: Duration = Duration::from_secs(150);
 const STAY_WITHIN: Duration = Duration::from_secs(60);
 
-/// Whether `root` is on the disk `config` is for. One that ran before has
-/// the key it answered under; without it, setting up here would put an
+/// Whether `root` is on the disk `config` is for: one that may take the
+/// sandbox's key, or that has it. Without it, setting up here would put an
 /// empty sandbox in the place of one with a chat in it.
 pub fn is_here(root: &Path, config: &SandboxConfig) -> std::io::Result<bool> {
     let Ok(id) = HostId::from_slice(&config.sandbox_id) else {
         return Ok(false);
     };
-    if config.pubkey.is_empty() {
+    if !config.identity.is_empty() {
         return Ok(true);
     }
     let dir = crate::profiles::profile_dir(root, id);
-    if !link_layer::identity::device_key_path(&dir).try_exists()? {
+    if !identity::device_key_path(&dir).try_exists()? {
         return Ok(false);
     }
-    let own = link_layer::identity::load_or_create_device_identity_in(&dir, id)
-        .map_err(std::io::Error::other)?;
+    let own =
+        identity::load_or_create_device_identity_in(&dir, id).map_err(std::io::Error::other)?;
     Ok(own.public_key() == config.pubkey)
 }
 
 /// Makes `root` the sandbox `id`'s, for a daemon about to start there. One
 /// made already is left as it is: its daemon is told what is new.
 pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<()> {
-    if !crate::profiles::list(root)?
-        .iter()
-        .any(|profile| profile.id == id)
-    {
+    let mut profiles = crate::profiles::list(root)?.into_iter();
+    if !profiles.any(|profile| profile.id == id) {
         crate::profiles::create_profile_as(root, id)?;
+    }
+    if !config.identity.is_empty() {
+        let dir = crate::profiles::profile_dir(root, id);
+        identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
     match kept(root)? {
         Some(_) => Ok(()),
@@ -98,7 +101,12 @@ pub fn forget(root: &Path) -> std::io::Result<()> {
 }
 
 fn keep(root: &Path, config: &SandboxConfig) -> std::io::Result<()> {
-    os::fs::write_durably(&root.join(SANDBOX), &config.encode_to_vec())
+    // Its key has a file of its own.
+    let kept = SandboxConfig {
+        identity: Vec::new(),
+        ..config.clone()
+    };
+    os::fs::write_durably(&root.join(SANDBOX), &kept.encode_to_vec())
 }
 
 /// A config as a device sends it.
@@ -369,6 +377,7 @@ impl Sandboxed {
             idle: Duration::from_secs(u64::from(config.idle_seconds)),
             stops_itself: config.sleep_with.is_some(),
             stays_awake: config.stay_awake_with.is_some(),
+            forgets: config.forgets,
         }
     }
 
@@ -388,16 +397,11 @@ impl Sandboxed {
             .filter(|agent| agent.agent.host == own && agent.lifecycle == running)
         {
             let since = agent.status.phase_since_ms.max(0) as u64;
-            let left = match agent.status.phase() {
-                wire::Phase::Idle => agent.status.background_jobs > 0,
-                wire::Phase::NeedsYou => true,
-                _ => {
-                    going_on.at_work = true;
-                    false
-                }
-            };
-            if left {
-                going_on.left_at = going_on.left_at.max(Some(since));
+            match agent.status.phase() {
+                wire::Phase::Idle if agent.status.background_jobs == 0 => {}
+                wire::Phase::Idle => going_on.left_at = going_on.left_at.max(Some(since)),
+                wire::Phase::NeedsYou => going_on.asked_at = going_on.asked_at.max(Some(since)),
+                _ => going_on.at_work = true,
             }
         }
         for terminal in runtime

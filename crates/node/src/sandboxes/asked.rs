@@ -42,13 +42,19 @@ impl ProfileRuntime {
     /// Deletes the sandbox with everything in it. Every device forgets its
     /// chats as it hears, and any of them deletes the machine.
     pub(crate) fn delete_sandbox(&self, id: HostId) -> Result<(), wire::Error> {
-        let unit = self.sandbox_unit(id)?;
+        self.sandbox_unit(id)?;
+        self.mark_deleted(id)
+    }
+
+    pub(super) fn mark_deleted(&self, id: HostId) -> Result<(), wire::Error> {
         let at = self.clock_now().to_be_bytes();
         self.shared()
             .set(&format!("{DELETED}{id}"), at.to_vec())
             .map_err(|error| error.to_wire())?;
         self.has_its_task(id);
-        unit.ring.notify_one();
+        if let Some(unit) = self.sandboxes.get(id) {
+            unit.ring.notify_one();
+        }
         Ok(())
     }
 }

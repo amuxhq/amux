@@ -97,6 +97,13 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
+**Signing in from a phone.** A phone runs no programs, so it makes a sandbox
+that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
+GitHub sign in there, and deletes it. To answer, the person opens a page in
+the browser, and a phone closes its links as they leave the app. So the
+sign-in belongs to the sandbox and not to the call: it stays up for it, for
+half an hour at most, and a device that asks again is given the card it is at.
+
 ## What an account needs besides
 
 Half a minute after a device starts and every hour, it lists each connected
@@ -109,7 +116,9 @@ account and:
   unasked: another device may have started one and not met this one since. The
   person deletes such a machine, or has it asked whose it is
   (`amux internal sandbox whose`) and taken up as a sandbox again;
-- wakes for a moment the sandboxes whose disks the provider may soon clear.
+- wakes for a moment the sandboxes whose disks the provider may soon clear;
+- deletes a sandbox made for a sign-in that nothing has changed for an hour.
+  The device that made it went away before it was over, and no list shows it.
 
 Machines are named `amux-<mark>-<sandbox>-<random>`. The mark is the person's
 in that account. Anything without it is somebody else's and is left alone.

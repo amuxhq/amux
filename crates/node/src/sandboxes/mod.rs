@@ -39,6 +39,7 @@ use crate::{HostId, pairing};
 mod asked;
 mod chat;
 mod chores;
+mod sign_in;
 mod size;
 mod status;
 mod task;
@@ -119,6 +120,8 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     strangers: watch::Sender<chores::Strangers>,
+    /// Told whenever another is looked after.
+    known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
     moved: watch::Sender<()>,
 }
@@ -128,6 +131,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
+            known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
     }
@@ -201,6 +205,10 @@ impl ProfileRuntime {
                 new.push(unit.clone());
                 unit
             });
+        }
+        drop(units);
+        if !new.is_empty() {
+            self.sandboxes.known.send_replace(());
         }
         new
     }

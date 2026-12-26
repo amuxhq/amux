@@ -56,6 +56,10 @@ Agents in a sandbox need sign-ins too. On the same page, sign in to:
 These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
 
+You can do this on your phone with every computer off. amux starts a sandbox
+to sign in on, which takes a moment, and deletes it afterwards. Go to your
+browser and back as you need to: you have half an hour.
+
 ## Start an agent in one
 
 Start a [new agent](../get-started/first-agent.md) as usual, and change where it

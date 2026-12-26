@@ -1,0 +1,108 @@
+//! Signing a program in here for the device that controls this sandbox, which
+//! keeps what comes of it.
+//!
+//! It goes on without the call that began it: to answer, the person opens a
+//! page in their phone's browser, and the phone closes its links as they
+//! leave the app. The next call for the same program is told where it is.
+
+use std::sync::Arc;
+
+use futures_util::StreamExt as _;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
+use wire::SignInProgramResponse;
+use wire::program_sign_in_card::State;
+
+use super::Sandboxed;
+use crate::grpc::EventStream;
+use crate::runtime::ProfileRuntime;
+use crate::shared::sign_ins::{Answers, From, SIGN_IN_WITHIN, failed, is_last, state_of};
+
+/// The sign-in under way here, or the last there was. What came of it is
+/// nowhere else in the sandbox.
+pub(super) struct Signing {
+    program: String,
+    /// The newest card, once there is one.
+    card: watch::Receiver<Option<SignInProgramResponse>>,
+    typed: mpsc::Sender<String>,
+}
+
+impl Signing {
+    fn has_failed(&self) -> bool {
+        let card = self.card.borrow();
+        matches!(card.as_ref().and_then(state_of), Some(State::Failed(_)))
+    }
+}
+
+impl Sandboxed {
+    /// Signs `program` in, or goes on with that where it is under way. What
+    /// the sandbox has of an earlier sign-in is no part of it.
+    pub(crate) fn sign_in(
+        self: &Arc<Self>,
+        runtime: &ProfileRuntime,
+        program: &str,
+        mut answers: Answers,
+    ) -> Result<EventStream<SignInProgramResponse>, wire::Error> {
+        let mut signing = self.signing.lock().unwrap();
+        let goes_on = |held: &&Signing| held.program == program && !held.has_failed();
+        let (card, typed) = match signing.as_ref().filter(goes_on) {
+            Some(held) => (held.card.clone(), held.typed.clone()),
+            None => {
+                let begun = self.begin_sign_in(runtime, program)?;
+                let one = (begun.card.clone(), begun.typed.clone());
+                *signing = Some(begun);
+                one
+            }
+        };
+        drop(signing);
+        // Ended with the call.
+        let mut passing = JoinSet::new();
+        passing.spawn(async move {
+            while let Some(answer) = answers.next().await {
+                if typed.send(answer).await.is_err() {
+                    return;
+                }
+            }
+        });
+        let cards = futures_util::stream::unfold(Some((card, passing)), |call| async {
+            let (mut card, passing) = call?;
+            loop {
+                card.changed().await.ok()?;
+                let step = card.borrow_and_update().clone();
+                if let Some(step) = step {
+                    let call = (!is_last(&step)).then_some((card, passing));
+                    return Some((Ok(step), call));
+                }
+            }
+        });
+        Ok(cards.boxed())
+    }
+
+    fn begin_sign_in(
+        self: &Arc<Self>,
+        runtime: &ProfileRuntime,
+        program: &str,
+    ) -> Result<Signing, wire::Error> {
+        let awake = self.enter()?;
+        let (typed, mut taken) = mpsc::channel(4);
+        let answers = futures_util::stream::poll_fn(move |cx| taken.poll_recv(cx));
+        let mut steps = Box::pin(runtime.run_sign_in(program, From::New, answers.boxed()));
+        let (said, card) = watch::channel(None);
+        tokio::spawn(async move {
+            let _awake = awake;
+            let saying = async {
+                while let Some(step) = steps.next().await {
+                    said.send_replace(Some(step));
+                }
+            };
+            if tokio::time::timeout(SIGN_IN_WITHIN, saying).await.is_err() {
+                said.send_replace(Some(failed("Nobody finished signing in.")));
+            }
+        });
+        Ok(Signing {
+            program: program.to_owned(),
+            card,
+            typed,
+        })
+    }
+}

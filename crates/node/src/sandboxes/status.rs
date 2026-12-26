@@ -78,7 +78,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
 impl ProfileRuntime {
     /// Whether the account is a server of the person's that cannot be
     /// reached now.
-    fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
+    pub(super) fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
         account.kind() == SandboxProviderKind::Server
             && HostId::from_slice(&account.server_host_id)
                 .is_ok_and(|server| server != self.host() && !self.is_linked(server))
@@ -175,16 +175,27 @@ impl ProfileRuntime {
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
             )
         });
-        let sandboxes: Vec<SandboxStatus> = held
+        let for_sign_in: Vec<HostId> = held
+            .iter()
+            .filter(|(_, sandbox)| sandbox.for_sign_in)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut sandboxes: Vec<SandboxStatus> = held
             .into_iter()
             .map(|(id, sandbox)| self.status_of(id, sandbox))
             .collect();
         let unknown = self.strange_machines().into_iter();
+        let providers = accounts
+            .into_iter()
+            .map(|(id, account)| self.provider_status(id, account, &sandboxes))
+            .collect();
+        // Their troubles are the account's, and the sign-in says the rest.
+        sandboxes.retain(|one| {
+            let is_it = |id: &HostId| one.sandbox_id == id.as_bytes();
+            !for_sign_in.iter().any(is_it)
+        });
         SubscribeSandboxesResponse {
-            providers: accounts
-                .into_iter()
-                .map(|(id, account)| self.provider_status(id, account, &sandboxes))
-                .collect(),
+            providers,
             repositories,
             sign_ins,
             sandboxes,

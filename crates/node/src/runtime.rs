@@ -91,6 +91,9 @@ pub struct Launch {
     /// ones `wire::agents` names, found on the PATH.
     pub claude_command: String,
     pub codex_command: String,
+    /// Whether this device can run programs at all, which a phone cannot: one
+    /// that cannot signs them in for sandboxes on a sandbox.
+    pub runs_programs: bool,
     /// The ACP agent programs this host knows: the built-ins and a person's
     /// own, merged. Which of them it offers is decided as each is needed, by
     /// whether its command is found then. None by default: whoever starts
@@ -185,6 +188,7 @@ impl Default for Launch {
             install_path: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("amux")),
             claude_command: wire::agents::claude().command.to_owned(),
             codex_command: wire::agents::codex().command.to_owned(),
+            runs_programs: !cfg!(any(target_os = "ios", target_os = "android")),
             agents: Vec::new(),
             accounts: Default::default(),
             provider_env: HashMap::new(),

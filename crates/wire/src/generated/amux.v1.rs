@@ -17684,6 +17684,10 @@ pub struct SharedSandbox {
     /// sandbox lists it. A device with a link to the sandbox keeps it right.
     #[prost(message, optional, tag = "8")]
     pub chat: ::core::option::Option<SharedChat>,
+    /// It is there to sign a program in and for nothing else: it has no chat, no
+    /// list shows it, and it is deleted once that is over.
+    #[prost(bool, tag = "12")]
+    pub for_sign_in: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -18432,7 +18436,9 @@ pub mod sandbox_control_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on.
+        /// GitHub, for someone with no computer to do it on. The sign-in outlives
+        /// the call: asked again for the same program, it answers with the card the
+        /// sign-in is at. Opening a page closes a phone's links.
         pub async fn sign_in_program(
             &mut self,
             request: impl tonic::IntoStreamingRequest<
@@ -18517,7 +18523,9 @@ pub mod sandbox_control_service_server {
             + std::marker::Send
             + 'static;
         /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on.
+        /// GitHub, for someone with no computer to do it on. The sign-in outlives
+        /// the call: asked again for the same program, it answers with the card the
+        /// sign-in is at. Opening a page closes a phone's links.
         async fn sign_in_program(
             &self,
             request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,

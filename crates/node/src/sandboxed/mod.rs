@@ -35,6 +35,7 @@ use crate::shared::devices::devices;
 use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
+mod sign_in;
 mod work;
 
 /// The file, in the installation's root.
@@ -228,6 +229,7 @@ pub(crate) struct Sandboxed {
     applying: tokio::sync::Mutex<()>,
     /// One start of its agent at a time.
     starting: tokio::sync::Mutex<()>,
+    signing: Mutex<Option<sign_in::Signing>>,
 }
 
 /// Something that keeps the sandbox up while it is held.
@@ -265,6 +267,7 @@ impl Sandboxed {
                 }),
                 applying: tokio::sync::Mutex::new(()),
                 starting: tokio::sync::Mutex::new(()),
+                signing: Mutex::default(),
             })
         }))
     }

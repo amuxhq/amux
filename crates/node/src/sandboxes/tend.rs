@@ -16,6 +16,7 @@ use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{SANDBOX, sandbox_values};
+use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
 /// be done after it, which looking again finds.
@@ -304,8 +305,13 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
-        self.shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, false))
+        let mut values = self
+            .shared()
+            .read(|list| sandbox_values(list, &sandbox.repository, false));
+        if sandbox.for_sign_in {
+            values.retain(|value| !value.name.starts_with(SIGN_IN));
+        }
+        values
     }
 
     async fn does(

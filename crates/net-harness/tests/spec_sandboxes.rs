@@ -9,13 +9,16 @@ use net_harness::{
 };
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
+use provider_fakes::sign_in::{CLAUDE_CODE, DEVICE_CODE, claude_token, codex_pass};
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnBoat, Real};
 use support::*;
 use uuid::Uuid;
+use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
+use wire::sign_in_for_sandboxes_request::Step as SignInStep;
 
 use crate::support;
 
@@ -25,6 +28,8 @@ const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
+/// A device that runs no programs itself.
+const PHONE: &str = "phone";
 const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
@@ -145,8 +150,9 @@ impl World {
         }
         let options = NetOptions {
             clock: ClockMode::Wall,
-            launch: Some(Arc::new(move |_, launch| {
+            launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                launch.runs_programs = name != PHONE;
             })),
             ..NetOptions::default()
         };
@@ -1139,5 +1145,118 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
     let told = world.shared(STRANGER).unwrap().chat.unwrap();
     assert_eq!(told.name, "open-the-shop");
     assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// One sign-in on the phone, as its app follows it.
+struct SigningIn {
+    says: tokio::sync::mpsc::Sender<wire::SignInForSandboxesRequest>,
+    cards: tonic::Streaming<wire::SignInForSandboxesResponse>,
+}
+
+impl SigningIn {
+    async fn begin(world: &World, program: &str) -> Self {
+        let (says, mut said) = tokio::sync::mpsc::channel(4);
+        let step = Some(SignInStep::Program(program.to_owned()));
+        let first = wire::SignInForSandboxesRequest { step };
+        says.send(first).await.unwrap();
+        let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
+        let mut service = world.service(PHONE).await;
+        let cards = service.sign_in_for_sandboxes(said).await.unwrap();
+        Self {
+            says,
+            cards: cards.into_inner(),
+        }
+    }
+
+    async fn types(&self, text: &str) {
+        let step = Some(SignInStep::Typed(text.to_owned()));
+        let typed = wire::SignInForSandboxesRequest { step };
+        self.says.send(typed).await.unwrap();
+    }
+
+    async fn card(&mut self) -> Card {
+        let next = tokio::time::timeout(net_harness::PATIENCE, self.cards.message()).await;
+        let card = next.expect("a card in time").unwrap().expect("a card");
+        card.card.unwrap().state.unwrap()
+    }
+
+    /// Past the page the person has already seen, which a call that begins
+    /// again says again.
+    async fn card_after(&mut self, seen: &Card) -> Card {
+        for _ in 0..10 {
+            let card = self.card().await;
+            if card != *seen {
+                return card;
+            }
+        }
+        panic!("the same card again and again: {seen:?}");
+    }
+}
+
+/// With no computer at all, a phone signs programs in on a machine made for
+/// it. It loses its links as its person goes to the browser, which costs the
+/// sign-in nothing. What comes of it is the phone's, and the machine goes,
+/// also when the person gives up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_signs_programs_in_with_no_computer() {
+    let world = World::new(&[PHONE], quick(), Vec::new()).await;
+    let vendor = world.net.pretend_sign_ins(PHONE).unwrap();
+    let pass = codex_pass(1_800_000_000, 1_900_000_000);
+    vendor.next_codex_pass(&pass);
+    let kept = |program: &str| {
+        let runtime = world.net.runtime(PHONE).unwrap();
+        let name = format!("sign-in/{program}");
+        let shared = runtime.shared();
+        let held = shared.read(|list| list.get(&name).map(<[u8]>::to_vec))?;
+        Some(wire::SharedSignIn::decode(&*held).unwrap())
+    };
+    let gone = || {
+        world.until("the machine to be gone", || async {
+            let machines = world.machines().await;
+            let left = format!("{machines:?}");
+            machines.is_empty().then_some(()).ok_or(left)
+        })
+    };
+
+    let mut codex = SigningIn::begin(&world, "codex").await;
+    let page = codex.card().await;
+    let Card::Page(shown) = &page else {
+        panic!("{page:?}")
+    };
+    assert_eq!(shown.code, DEVICE_CODE);
+    let mut service = world.service(PHONE).await;
+    let all = service.subscribe_sandboxes(wire::SubscribeSandboxesRequest {});
+    let all = all.await.unwrap().into_inner().message().await.unwrap();
+    assert_eq!(all.unwrap().sandboxes, []);
+    let edge = edge(&world.net, PHONE);
+    edge.suspend().await;
+    // Longer than a machine with nothing to do stays up.
+    tokio::time::sleep(quick().facts.idle * 2).await;
+    assert_eq!(world.machines().await[0].power, Power::Running);
+    assert_eq!(kept("codex"), None);
+    vendor.approve();
+    edge.resume().await;
+    assert_eq!(codex.card_after(&page).await, Card::Done(true));
+    // The code they typed is the one that counted.
+    assert_eq!(vendor.codes(), 1);
+    let codex = kept("codex").unwrap();
+    assert_eq!(codex.secret, pass);
+    assert!(codex.renewed_by_host_id.is_empty());
+    gone().await.unwrap();
+
+    let mut claude = SigningIn::begin(&world, "claude").await;
+    let page = claude.card().await;
+    claude.types(CLAUDE_CODE).await;
+    assert_eq!(claude.card_after(&page).await, Card::Done(true));
+    assert_eq!(kept("claude").unwrap().secret, claude_token());
+    gone().await.unwrap();
+
+    let mut given_up = SigningIn::begin(&world, "claude").await;
+    given_up.card().await;
+    assert_eq!(world.machines().await.len(), 1);
+    drop(given_up);
+    gone().await.unwrap();
+    drop((edge, service));
     world.end().await;
 }

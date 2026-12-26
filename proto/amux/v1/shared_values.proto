@@ -174,6 +174,9 @@ message SharedSandbox {
   // The chat it was started for, as a device that never heard from the
   // sandbox lists it. A device with a link to the sandbox keeps it right.
   SharedChat chat = 8;
+  // It is there to sign a program in and for nothing else: it has no chat, no
+  // list shows it, and it is deleted once that is over.
+  bool for_sign_in = 12;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

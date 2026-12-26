@@ -61,10 +61,6 @@ impl ProfileRuntime {
         });
         crate::runtime::name_refusal(&name).map_err(|error| error.to_wire())?;
         agent.name = Some(name.clone());
-        let failed = |error: &dyn std::fmt::Display| {
-            wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
-        };
-        let (identity, pubkey) = DeviceIdentity::new_key().map_err(|error| failed(&error))?;
         let chat = SharedChat {
             agent_id: agent.agent_id.clone(),
             provider: agent.provider.clone(),
@@ -78,25 +74,56 @@ impl ProfileRuntime {
             filing: wire::Filing::Open as i32,
         };
         let sandbox = SharedSandbox {
-            chat: Some(chat.clone()),
+            chat: Some(chat),
             repository: asked.repository.clone(),
             provider_id: provider_id.clone(),
             start_from: asked.start_from.clone(),
-            pubkey: pubkey.clone(),
             ..SharedSandbox::default()
         };
+        let task = SandboxConfig {
+            work: Some(Work::Task(agent)),
+            ..SandboxConfig::default()
+        };
+        // Kept here and nowhere else: a sandbox could claim any agent as the
+        // one it was started for.
+        let started_for = match caller {
+            Caller::Agent { agent, .. } if agent.host == self.host() => {
+                Some(*agent.agent.as_bytes())
+            }
+            _ => None,
+        };
+        self.remember_provider(&asked.repository, provider_id)?;
+        self.make_sandbox(id, sandbox, task, started_for).await
+    }
+
+    /// Writes down everything a new sandbox needs: `sandbox` for the list,
+    /// but for its key, and what it is to be handed, `task`.
+    pub(super) async fn make_sandbox(
+        &self,
+        id: HostId,
+        sandbox: SharedSandbox,
+        task: SandboxConfig,
+        started_for: Option<[u8; 16]>,
+    ) -> Result<(), wire::Error> {
+        let failed = |error: &dyn std::fmt::Display| {
+            wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
+        };
+        let (identity, pubkey) = DeviceIdentity::new_key().map_err(|error| failed(&error))?;
+        let sandbox = SharedSandbox {
+            pubkey: pubkey.clone(),
+            ..sandbox
+        };
         let (git_name, git_email) = git_person().await;
-        let repository = (!asked.repository.is_empty()).then_some(SandboxRepository {
-            address: asked.repository,
-            start_from: asked.start_from,
+        let repository = (!sandbox.repository.is_empty()).then(|| SandboxRepository {
+            address: sandbox.repository.clone(),
+            start_from: sandbox.start_from.clone(),
             git_name,
             git_email,
         });
         let task = SandboxConfig {
             identity,
-            work: Some(Work::Task(agent.clone())),
             repository,
-            ..SandboxConfig::default()
+            ..task
         };
         let path = self.task_path(id);
         let bytes = task.encode_to_vec();
@@ -114,31 +141,28 @@ impl ProfileRuntime {
             .ok_or_else(|| failed(&"amux is only just starting"))?;
         let device = SharedDevice {
             platform: wire::Platform::Linux as i32,
-            name: self.runs_on(&provider_id),
+            name: self.runs_on(&sandbox.provider_id),
             pubkey,
             ..SharedDevice::default()
-        };
-        // Kept here and nowhere else: a sandbox could claim any agent as the
-        // one it was started for.
-        let started_for = match caller {
-            Caller::Agent { agent, .. } if agent.host == self.host() => {
-                Some(*agent.agent.as_bytes())
-            }
-            _ => None,
         };
         edge.assign(id, device, Role::Sandbox { started_for })
             .await
             .map_err(|error| failed(&error))?;
-        let chat = row_of(id, chat, wire::Phase::Starting);
-        pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
-        self.remember_provider(&sandbox.repository, provider_id)?;
+        if let Some(chat) = sandbox.chat.clone() {
+            let chat = row_of(id, chat, wire::Phase::Starting);
+            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
+        }
         // Last: once it is in the list, it is looked after.
         self.keep_sandbox(id, &sandbox)
     }
 
     /// The account a task runs on: the one named, else the one the
     /// repository's last ran on, else the only one there is.
-    fn provider_for(&self, named: Vec<u8>, address: &str) -> Result<Vec<u8>, wire::Error> {
+    pub(super) fn provider_for(
+        &self,
+        named: Vec<u8>,
+        address: &str,
+    ) -> Result<Vec<u8>, wire::Error> {
         let (known, last) = self.shared().read(|list| {
             let known: Vec<Vec<u8>> = connected(list)
                 .map(|(id, _)| id.as_bytes().to_vec())

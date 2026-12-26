@@ -8,6 +8,14 @@ use crate::said::{self, capital};
 use crate::{files, writing};
 
 pub const HEADING: &str = "What should we build";
+
+/// What the heading names: the repository its sandbox is of, or the folder.
+pub fn built_in(page: &NewAgentView) -> Option<&str> {
+    match &page.sandbox {
+        Some(sandbox) => sandbox.repository.as_deref(),
+        None => page.folder.as_ref().map(|folder| &*folder.name),
+    }
+}
 pub const PROMPT: &str = "Ask anything";
 pub const CHOOSE: &str = "Choose a folder";
 pub const LOADING: &str = "Loading…";

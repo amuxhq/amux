@@ -32,6 +32,7 @@ mod qr;
 mod rail;
 mod report;
 mod ruler;
+mod sandboxes;
 mod screen;
 mod settings;
 mod setup;

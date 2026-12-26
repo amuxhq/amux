@@ -3,6 +3,7 @@
 
 use app_core::asks::AskField;
 use app_core::composer::Notice;
+use app_core::devices::DevicesAct;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
 use app_core::kit::{Effect, HostNews, Kind, Request};
 use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
@@ -515,7 +516,8 @@ fn it_starts_from_a_branch_or_a_pull_request_of_the_repository() {
     desk.app.type_into(&search, "cart");
     let from = desk.new_page().start_from.clone().expect("it is open");
     assert_eq!((from.open, from.pull_requests.len()), (true, 1));
-    desk.press(&from.pull_requests[0].pick);
+    assert_eq!(from.enter, from.pull_requests[0].pick, "Return takes it");
+    desk.press(&from.enter);
     let from = desk.new_page().start_from.clone().expect("there is a menu");
     assert_eq!((&*from.name, from.open), ("#482", false));
     desk.write("answer the comments");
@@ -562,10 +564,10 @@ fn a_branch_can_be_typed_where_none_are_listed() {
     desk.app.type_into(&search, "ada/totals");
     let from = desk.new_page().start_from.clone().expect("it is open");
     assert_eq!(
-        from.branches.last().map(|row| &*row.name),
+        from.typed.as_ref().map(|row| &*row.name),
         Some("ada/totals")
     );
-    desk.press(&from.branches.last().unwrap().pick);
+    desk.press(&from.enter);
     assert_eq!(
         desk.new_page().start_from.as_ref().unwrap().name,
         "ada/totals"
@@ -610,6 +612,8 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     desk.new_sandbox();
     desk.write("fix the totals");
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NoProvider));
+    let asks = desk.its_sandbox().asks.clone();
+    assert_eq!(asks.as_deref(), Some("Where should sandboxes run?"));
     let offers = desk.its_sandbox().offers.clone();
     let named: Vec<(&str, &str)> = offers.iter().map(|at| (&*at.name, &*at.about)).collect();
     assert_eq!(named[0], ("boat", "$20 a month covers about 1,100 hours"));
@@ -1032,6 +1036,53 @@ fn typing_keeps_its_sandbox_awake_and_stopping_lets_it_sleep() {
     );
     desk.w.advance(40_000);
     assert_eq!(awake(&desk), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn only_an_agent_in_a_sandbox_says_where_it_runs_beside_one_device() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    let rows = desk.app.screen().agents.iter().map(|row| &row.row.card);
+    for card in rows {
+        let boxed = card.agent == agent;
+        assert_eq!(card.place_and_device.ends_with(" · boat"), boxed);
+        assert_eq!(card.place_and_device == card.place, !boxed);
+    }
+}
+
+// --- a lost device --------------------------------------------------------------
+
+#[test]
+fn the_only_other_device_once_unpaired_says_what_it_had_to_replace() {
+    let mut desk = desk();
+    let old = desk.w.machine("old-laptop");
+    desk.w.pair(desk.laptop, old);
+    desk.says(|at| {
+        at.to_replace = vec![
+            "sign-in/claude".into(),
+            format!("env/{SHOP}/.env"),
+            "sign-in-of-a-newer-amux".into(),
+        ];
+    });
+    desk.go(DeskIntent::OpenPage(Page::Devices));
+    let profile = desk.profile();
+    let id = ByteKey(old.host_id());
+    desk.go(Act::Devices(profile, DevicesAct::Unpair(id)));
+    let list = |desk: &Desk| desk.app.screen().pages.devices.clone().expect("the list");
+    let asked = list(&desk).unpair.expect("it asks first");
+    assert!(asked.others.is_empty(), "a sandbox is not named: {asked:?}");
+    desk.press(&asked.unpair);
+    let replace = list(&desk).replace.expect("it says what is to replace");
+    assert_eq!(replace.title, "Replace What old-laptop Had");
+    let things = replace.things.iter();
+    let things: Vec<(&str, bool)> = things
+        .map(|it| (&*it.name, it.open != Offer::Hidden))
+        .collect();
+    assert_eq!(things, [("Claude sign-in", true), (".env of shop", false)]);
+    desk.press(&replace.things[0].open);
+    assert_eq!(desk.opened().len(), 1);
+    desk.press(&replace.done);
+    assert_eq!(list(&desk).replace, None);
 }
 
 // --- deleting -------------------------------------------------------------------

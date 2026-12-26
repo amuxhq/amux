@@ -19,6 +19,7 @@ use crate::does::Do;
 use crate::feed::feed;
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
+use crate::sandboxes::notice_card;
 use crate::theme::*;
 use crate::words::{chat as says, here, offer};
 use crate::{FromApp, icons, middle, open_chat};
@@ -81,7 +82,8 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         .grow_down()
     });
     let writes = composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac);
-    let foot = column([notices(chat, mac), asked, writes]).gap(8.0);
+    let sandbox = maybe(chat.sandbox.as_ref(), notice_card);
+    let foot = column([notices(chat, mac), sandbox, asked, writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, drawn).id("feed"),

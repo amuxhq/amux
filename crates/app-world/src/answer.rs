@@ -110,7 +110,12 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             Ok(Response::AnswerAsk(Box::new(answered)))
         }),
         Request::Unpair(request) => one(async move {
-            let unpaired = pairing::unpair(&here, *request).await?;
+            let lost = request.others_too;
+            let mut unpaired = pairing::unpair(&here, *request).await?;
+            if lost {
+                let had = &here.shell.sandboxes.borrow().to_replace;
+                unpaired.to_replace.clone_from(had);
+            }
             Ok(Response::Unpair(Box::new(unpaired)))
         }),
         Request::SetIgnored(request) => one(async move {

@@ -299,7 +299,9 @@ impl Devices {
                 let others = unpair_others(profile, &unpairing.host, cx.told());
                 let request = wire::UnpairRequest {
                     host_id: unpairing.host.clone(),
-                    others_too: unpairing.others_too && !others.is_empty(),
+                    // With nobody else to ask about, this is everywhere: its
+                    // sandboxes forget the device too.
+                    others_too: unpairing.others_too || others.is_empty(),
                 };
                 unpairing.failed = None;
                 // Gone from the list by the time it is said what it was.

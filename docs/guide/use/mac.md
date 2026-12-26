@@ -26,8 +26,10 @@ message box, or click the paperclip. Files work, and so does a picture dragged
 from another app, such as one on a web page. Text you drag in lands where you
 let go.
 
-Turn on **New workspace** to give the agent its own copy of the repository on a
-new branch, so your checkout stays as it is.
+Beside the folder, choose where in it the agent works. **This Folder** is your
+checkout itself. **New Worktree** gives the agent its own copy of the repository on
+a new branch, so your checkout stays as it is; choose the branch or pull request
+it starts from beside it.
 
 You can leave the page at any time. Your message waits in the list, marked
 **Draft**, and is still there if you quit the app. Click it to carry on. If the

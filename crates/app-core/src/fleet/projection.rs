@@ -482,7 +482,8 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
         .unwrap_or_default();
     let place = place(repository.as_ref(), &agent.folder, &host);
     let device = wire::bare_device_name(&host);
-    let place_and_device = if names_devices && !device.is_empty() && place != device {
+    let sandbox = (fleet.host(&agent.host_id)).is_some_and(HostEntry::is_sandbox);
+    let place_and_device = if (names_devices || sandbox) && !device.is_empty() && place != device {
         format!("{place} · {device}")
     } else {
         place.clone()
@@ -941,9 +942,11 @@ fn live_descendants(fleet: &FleetState, agent: &AgentKey) -> u32 {
 }
 
 /// Whether the whole fleet, unfiltered, spans more than one device: what
-/// every card names its device by.
+/// every card names its device by. A sandbox is none, and its own agents
+/// say what it runs on whatever the rest do.
 fn whole_fleet_names_devices(fleet: &FleetState) -> bool {
     let hosts = fleet.roots().map(|root| root.host_id.as_slice());
+    let hosts = hosts.filter(|id| !fleet.host(id).is_some_and(HostEntry::is_sandbox));
     hosts.collect::<BTreeSet<_>>().len() > 1
 }
 

@@ -364,6 +364,24 @@ that controls it. The answer names every secret the device had that has not
 been replaced since: nothing takes back what it already holds. Pairing with it
 again clears the mark.
 
+**What a person puts in it** goes through `SandboxService`, each a call only a
+person makes. `SignInForSandboxes` signs Claude, Codex or GitHub in: a
+computer runs the vendor's own program in the `amux internal sign-in` helper
+and gives what it is signed in with already; a phone has a sandbox run it
+(`SandboxControlService.SignInProgram`), and the sandbox keeps nothing. Each
+step is a card: a page to open, a code to type there, or a box to paste into.
+What may be kept of each sign-in, and why no more, is in
+[`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
+key pasted from the provider's own page and asks the provider whose it is
+before keeping it. `FindEnvFiles` names the `.env` files a checkout has that
+Git does not, one for production not picked, and `ShareEnvFiles` reads those
+the person picked.
+
+**What a sandbox is given of it** is decided in one place,
+`node::shared::sandboxes::sandbox_values`: the devices that control it, the
+sign-ins, and its own repository's `.env` files. Never a provider key: an
+agent can read all its sandbox holds.
+
 ### Over SSH
 
 `AddOverSsh` adds a machine nobody is at: one SSH session installs amux where

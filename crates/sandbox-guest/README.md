@@ -10,3 +10,6 @@ terminal and script reads as it starts, so a sandbox told of a new sign-in
 needs no restart, and no secret is in an agent's spec. `prepare` is run once
 for a disk and writes nothing secret; `apply` is run after every start of the
 machine, and with nothing given leaves nothing behind.
+
+`env_files` puts the repository's `.env` files in its checkout when they
+change, so an agent's own edit of one survives a wake.

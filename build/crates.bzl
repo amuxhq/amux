@@ -1483,7 +1483,8 @@ CRATES = {
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
             "//third-party/rust:prost",
-            "//third-party/rust:serde_json"
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2"
         ],
         "when": {},
         "optional": {},

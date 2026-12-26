@@ -239,6 +239,7 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
         | Input::Candidates { .. }
         | Input::OwnProfiles { .. }
         | Input::Dialling(_)
+        | Input::Line(_)
         | Input::NetworkChanged
         | Input::Listening(_)
         | Input::Wanted { .. }

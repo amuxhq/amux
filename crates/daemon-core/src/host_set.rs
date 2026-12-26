@@ -635,6 +635,10 @@ impl Daemon {
                 Some(up) => match up.kind {
                     CarrierKind::Direct if up.lan => RouteKind::Local,
                     CarrierKind::Direct => RouteKind::Direct,
+                    // A stream into the link socket: an SSH session's, or
+                    // the line between a sandbox and the computer it runs
+                    // on, which the socket cannot tell from one.
+                    CarrierKind::Ssh if self.shares_a_computer(host) => RouteKind::Local,
                     CarrierKind::Ssh => RouteKind::Ssh,
                     CarrierKind::Relay | CarrierKind::Forwarded => RouteKind::Relay,
                 },
@@ -642,6 +646,12 @@ impl Daemon {
             },
             None => RouteKind::Unspecified,
         }
+    }
+
+    /// Whether `host` is a sandbox, or the computer this sandbox runs on.
+    fn shares_a_computer(&self, host: HostId) -> bool {
+        let role = self.trust().role(Uuid::from_bytes(host.0));
+        matches!(role, Some(Role::Sandbox { .. })) || self.is_over_line(host)
     }
 
     /// How `host` reads, as every client is told: online over the kind of

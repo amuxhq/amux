@@ -40,19 +40,21 @@ const STDERR_KEPT: usize = 2048;
 /// asks what it said: long enough for ssh to finish writing why it gave up.
 const STDERR_PATIENCE: Duration = Duration::from_secs(1);
 
-pub struct SshChildIo {
+/// A running command as a byte stream: what it is given and what it prints.
+/// Dropping it ends the command.
+pub struct CommandIo {
     child: Child,
     stdout: ChildStdout,
     stdin: ChildStdin,
-    stderr: Option<SshStderr>,
+    stderr: Option<CommandStderr>,
 }
 
-impl SshChildIo {
+impl CommandIo {
     /// What the session writes to its error stream, for saying why it ended:
     /// ssh's own refusals ("Permission denied (publickey)") and the far
     /// end's ("amux not found …") both arrive there. Taken once, before the
     /// stream is handed on.
-    pub fn take_stderr(&mut self) -> Option<SshStderr> {
+    pub fn take_stderr(&mut self) -> Option<CommandStderr> {
         self.stderr.take()
     }
 
@@ -65,13 +67,13 @@ impl SshChildIo {
 
 /// The tail of an SSH session's error stream, drained as it is written so
 /// the session never stalls on a full pipe.
-pub struct SshStderr {
+pub struct CommandStderr {
     kept: Arc<Mutex<Vec<u8>>>,
     reader: JoinHandle<()>,
     installing: Arc<Notify>,
 }
 
-impl SshStderr {
+impl CommandStderr {
     fn drain(mut stderr: ChildStderr) -> Self {
         let kept = Arc::new(Mutex::new(Vec::new()));
         let installing = Arc::new(Notify::new());
@@ -133,8 +135,8 @@ impl SshStderr {
     }
 }
 
-/// `failed`, with what the SSH session said appended when it said anything.
-pub async fn with_said(failed: String, stderr: Option<SshStderr>) -> String {
+/// `failed`, with what `program` said appended when it said anything.
+pub async fn with_said(failed: String, program: &str, stderr: Option<CommandStderr>) -> String {
     let said = match stderr {
         Some(stderr) => stderr.said().await,
         None => String::new(),
@@ -142,7 +144,7 @@ pub async fn with_said(failed: String, stderr: Option<SshStderr>) -> String {
     if said.is_empty() {
         failed
     } else {
-        format!("{failed}; ssh: {said}")
+        format!("{failed}; {program}: {said}")
     }
 }
 
@@ -156,7 +158,7 @@ fn ssh_program(path: &std::ffi::OsStr) -> std::ffi::OsString {
         .map_or_else(|| "ssh".into(), std::path::PathBuf::into_os_string)
 }
 
-pub fn spawn_ssh_relay(target: &str, profile: uuid::Uuid) -> Result<SshChildIo> {
+pub fn spawn_ssh_relay(target: &str, profile: uuid::Uuid) -> Result<CommandIo> {
     let profile = profile.to_string();
     spawn_ssh_amux_command(
         &ssh_program(&os::paths::current_path()),
@@ -164,6 +166,14 @@ pub fn spawn_ssh_relay(target: &str, profile: uuid::Uuid) -> Result<SshChildIo> 
         &[RELAY_ARGS[0], RELAY_ARGS[1], "--profile", &profile],
         "SSH relay",
     )
+}
+
+/// Runs `command`, a sandbox's line to the computer it runs on, as its
+/// provider worded it.
+pub fn spawn_line(command: &str) -> Result<CommandIo> {
+    let mut line = Command::new("sh");
+    line.args(["-c", command]);
+    spawn(line, "the line to this machine's computer")
 }
 
 /// How an SSH session that a person is waiting on may ask them something.
@@ -178,7 +188,7 @@ pub struct Asking {
 
 /// Runs `amux internal ssh-add` at `target`, installing amux first when the
 /// machine has none.
-pub fn spawn_ssh_add(target: &str, asking: &Asking) -> Result<SshChildIo> {
+pub fn spawn_ssh_add(target: &str, asking: &Asking) -> Result<CommandIo> {
     let mut ssh = Command::new(ssh_program(&os::paths::current_path()));
     // A machine that is off or gone is said to be, not waited for.
     ssh.args(["-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15"]);
@@ -225,7 +235,7 @@ fn spawn_ssh_amux_command(
     target: &str,
     amux_args: &[&str],
     label: &str,
-) -> Result<SshChildIo> {
+) -> Result<CommandIo> {
     let command = remote_amux_command(amux_args).ok_or_else(|| {
         TransportError::Config(format!("{label} has an argument a shell would read"))
     })?;
@@ -236,7 +246,7 @@ fn spawn_ssh_amux_command(
 
 /// Starts `ssh`, which holds its options so far, running `command` at
 /// `target`.
-fn spawn_ssh(mut ssh: Command, target: &str, command: &str, label: &str) -> Result<SshChildIo> {
+fn spawn_ssh(mut ssh: Command, target: &str, command: &str, label: &str) -> Result<CommandIo> {
     if target.trim().is_empty() {
         return Err(TransportError::Config(format!(
             "{label} target must not be empty"
@@ -247,8 +257,13 @@ fn spawn_ssh(mut ssh: Command, target: &str, command: &str, label: &str) -> Resu
             "{label} target must not begin with '-'"
         )));
     }
-    let mut child = ssh
-        .args(["-T", "--", target, command])
+    ssh.args(["-T", "--", target, command]);
+    spawn(ssh, label)
+}
+
+/// Starts `command` with its input and output as the stream.
+fn spawn(mut command: Command, label: &str) -> Result<CommandIo> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -261,9 +276,9 @@ fn spawn_ssh(mut ssh: Command, target: &str, command: &str, label: &str) -> Resu
         .stdout
         .take()
         .ok_or_else(|| TransportError::Config(format!("{label} child stdout was not piped")))?;
-    let stderr = child.stderr.take().map(SshStderr::drain);
+    let stderr = child.stderr.take().map(CommandStderr::drain);
 
-    Ok(SshChildIo {
+    Ok(CommandIo {
         child,
         stdout,
         stdin,
@@ -307,13 +322,13 @@ fn remote_amux_script() -> String {
     )
 }
 
-impl Drop for SshChildIo {
+impl Drop for CommandIo {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
     }
 }
 
-impl AsyncRead for SshChildIo {
+impl AsyncRead for CommandIo {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -323,7 +338,7 @@ impl AsyncRead for SshChildIo {
     }
 }
 
-impl AsyncWrite for SshChildIo {
+impl AsyncWrite for CommandIo {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -411,7 +426,7 @@ mod tests {
         io.read_to_string(&mut out).await.unwrap();
         assert_eq!(out, "the far end answered\n");
         assert_eq!(
-            with_said("the link ended".to_owned(), stderr).await,
+            with_said("the link ended".to_owned(), "ssh", stderr).await,
             "the link ended; ssh: Connection to far closed by remote host."
         );
     }
@@ -492,7 +507,7 @@ mod tests {
         io.read_to_end(&mut out).await.unwrap();
         assert!(out.is_empty());
         assert_eq!(
-            with_said("the exchange ended".to_owned(), stderr).await,
+            with_said("the exchange ended".to_owned(), "ssh", stderr).await,
             "the exchange ended; ssh: amux not found on PATH or in ~/.amux/bin"
         );
     }

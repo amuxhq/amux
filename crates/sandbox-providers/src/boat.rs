@@ -306,6 +306,7 @@ impl SandboxProvider for Boat {
             deadline: Some(DEADLINE),
             sleeps_itself: Some(SLEEP.to_owned()),
             stays_awake: Some(STAY_AWAKE.to_owned()),
+            links_with: None,
             idle: IDLE,
             memory: Some(MEMORY),
             touch_every: Some(TOUCH_EVERY),

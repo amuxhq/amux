@@ -382,6 +382,7 @@ impl SandboxProvider for E2b {
             deadline: Some(DEADLINE),
             sleeps_itself: None,
             stays_awake: None,
+            links_with: None,
             idle: IDLE,
             memory: None,
             touch_every: None,

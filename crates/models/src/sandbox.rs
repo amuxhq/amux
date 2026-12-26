@@ -753,6 +753,7 @@ impl SandboxLife {
                 deadline: None,
                 sleeps_itself: (kind == Kind::Forgets).then(|| "sleep".into()),
                 stays_awake: None,
+                links_with: None,
                 idle: Duration::from_millis(IDLE),
                 memory: (kind == Kind::Forgets).then_some(Duration::ZERO),
                 touch_every: None,

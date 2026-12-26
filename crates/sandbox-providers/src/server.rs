@@ -22,6 +22,8 @@ use crate::SandboxProvider;
 
 /// Runs inside, as root, and asks the server over the machine's own socket.
 const SLEEP: &str = "echo sleep | socat - VSOCK-CONNECT:2:1025";
+/// The machine's own line to the amux on its server (`crates/vmd`).
+const LINE: &str = "exec socat -b 65536 - VSOCK-CONNECT:2:1026";
 /// Being awake is free there, and each sleep writes a few GB to its disk.
 const IDLE: Duration = Duration::from_secs(15 * 60);
 
@@ -109,6 +111,7 @@ where
             deadline: None,
             sleeps_itself: Some(SLEEP.to_owned()),
             stays_awake: None,
+            links_with: Some(LINE.to_owned()),
             idle: IDLE,
             memory: None,
             touch_every: None,

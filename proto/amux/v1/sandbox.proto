@@ -57,6 +57,18 @@ message SandboxConfig {
   // The agent on one of those devices that `task` is from, when one is. Its
   // subagent there reports to it. Said once, with the work.
   SandboxStarter starter = 21;
+  // The paired device whose virtual machine this is, for a sandbox on a
+  // person's own server.
+  optional SandboxServer server = 22;
+}
+
+// The sandbox links to it over a line inside that computer, which no network
+// and no plan is needed for.
+message SandboxServer {
+  bytes host_id = 1;
+  // The command, run inside, whose input and output are a byte stream into
+  // that device's link socket.
+  string line = 2;
 }
 
 message SandboxStarter {

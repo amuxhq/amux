@@ -26,7 +26,7 @@ use agent_dir::local_socket::{LocalListener, LocalStream};
 use daemon_core::pairing::OverSsh;
 use futures_util::{Stream, StreamExt as _};
 use link_layer::pairing::ssh::{SshError, read_message, write_message};
-use link_layer::transport::{Asking, SshChildIo, SshStderr, spawn_ssh_add};
+use link_layer::transport::{Asking, CommandIo, CommandStderr, spawn_ssh_add};
 use tokio::sync::mpsc;
 use tonic::{Status, Streaming};
 use wire::add_over_ssh_request::Of;
@@ -253,7 +253,7 @@ impl Adding {
     async fn reach(
         &mut self,
         mut replies: Streaming<AddOverSshRequest>,
-    ) -> Result<(SshChildIo, SshStderr, wire::SshReady), Failed> {
+    ) -> Result<(CommandIo, CommandStderr, wire::SshReady), Failed> {
         let connect = |error: String| Failed::at(AddStage::Connect, error);
         self.now(AddStage::Connect).await;
         let amux = self
@@ -313,7 +313,7 @@ impl Adding {
     }
 
     /// Why the session ended before it was done.
-    async fn cut_short(&self, mut session: SshChildIo, stderr: SshStderr) -> Failed {
+    async fn cut_short(&self, mut session: CommandIo, stderr: CommandStderr) -> Failed {
         let ended = tokio::time::timeout(EXIT_PATIENCE, session.ended())
             .await
             .ok()

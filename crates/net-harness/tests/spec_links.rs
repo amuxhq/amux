@@ -140,10 +140,28 @@ async fn route_ssh_reaches_a_session_through_the_far_hosts_link_socket() {
 #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
 #[tokio::test(flavor = "multi_thread")]
 async fn route_via_daemon_goes_on_over_that_daemons_ssh_link() {
+    is_reached_through_the_desk(LiveRoute::Direct).await;
+}
+
+/// The same where the desk itself is reached over SSH, as a server often is.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn route_via_daemon_begins_over_ssh_too() {
+    is_reached_through_the_desk(LiveRoute::Ssh).await;
+}
+
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+async fn is_reached_through_the_desk(desk: LiveRoute) {
     let said = "said past an SSH link";
     let topology = Topology::new()
         .host_decl(lan_host("desk", "home"))
-        .host_decl(lan_host("phone", "home"))
+        .host_decl(match desk {
+            LiveRoute::Direct => lan_host("phone", "home"),
+            _ => HostDecl {
+                name: "phone".to_owned(),
+                ..HostDecl::default()
+            },
+        })
         .host_decl(HostDecl {
             name: "box".to_owned(),
             ..HostDecl::default()
@@ -155,8 +173,16 @@ async fn route_via_daemon_goes_on_over_that_daemons_ssh_link() {
             Step::TurnEnd,
         ]));
     let mut net = Net::start(topology).await.unwrap();
-    pair(&net, "phone", "desk").await;
-    until_via(&net, "phone", "desk", LiveRoute::Direct).await;
+    match desk {
+        LiveRoute::Direct => {
+            pair(&net, "phone", "desk").await;
+        }
+        _ => {
+            net.trust("desk", "phone").await.unwrap();
+            trust_over_ssh(&net, "phone", "desk").await;
+        }
+    }
+    until_via(&net, "phone", "desk", desk).await;
     net.trust("box", "desk").await.unwrap();
     trust_over_ssh(&net, "desk", "box").await;
     until_via(&net, "desk", "box", LiveRoute::Ssh).await;

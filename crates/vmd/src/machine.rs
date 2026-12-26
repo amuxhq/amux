@@ -51,6 +51,8 @@ pub struct Made {
     /// What it starts with next.
     pub size: Size,
     pub at_ms: i64,
+    /// Where the profile that has it takes links.
+    pub links_to: Option<PathBuf>,
 }
 
 /// What every machine on this server shares.

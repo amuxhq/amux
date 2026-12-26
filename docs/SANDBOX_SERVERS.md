@@ -13,7 +13,8 @@ thin a wall. Three parts share the work:
   `MachineService` on `/run/amux-vmd.sock`, which only the server's own amux
   may open.
 - The server's ordinary daemon passes `MachineService` calls from paired
-  devices to that socket unread. It runs agents, so it never has root.
+  devices to that socket unread, and says beside each where the profile takes
+  links. It runs agents, so it never has root.
 
 `sandbox-providers`' `Server` is the other end: `MachineService` as one more
 sandbox provider.
@@ -95,9 +96,31 @@ them at once, whichever filled it. None wakes until something is deleted.
 ## Network
 
 Each machine has a link of its own to the server and a private address. It
-reaches the internet and nothing else: not the server, not the network the
-server is on, not another machine. Names are resolved by the server's own
+reaches the internet and nothing else: not the network the server is on, not
+another machine, and of the server only what the next section says. Names are resolved by the server's own
 resolver, through an address on the machine's link.
+
+## The line to the server's amux
+
+A sandbox here links to the amux on its server, and the person's devices reach
+it through that link, which a paired host forwards on any plan. Nothing listens
+on a network for it: the sandbox runs `socat` to port 1026 of its server over
+vsock, the socket Firecracker puts between the two. The connection comes out
+as a file in that machine's folder, so which machine calls follows from where
+it calls, and `vmd` copies its bytes to the `link.sock` of the profile that
+made or last started the machine. What is on it proves itself there, as any
+paired host does ([The link socket](PROTOCOL.md)).
+
+- `vmd` runs as root and is told by the server's amux where that socket is. It
+  passes nothing to a socket another user listens on.
+- A machine has four connections open at most; it needs one.
+- A sleeping machine's connections end. The sandbox closes its links before
+  it sleeps, and dials again when it wakes.
+- When `vmd` or the server's amux restarts, the link ends and the sandbox
+  dials again, after a second at first and then more slowly.
+
+With Pro a sandbox is on the relay too, with a token as on any provider.
+Without, none is asked for, and it is told one as soon as the account pays.
 
 ## Trying it on a server
 

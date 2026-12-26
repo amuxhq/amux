@@ -135,6 +135,9 @@ pub enum Input {
     /// The driver dials from now on, or no longer: its edge is up, or
     /// stopping.
     Dialling(crate::reach::Dialling),
+    /// This host is a sandbox on a paired computer, with a line to it, or is
+    /// not.
+    Line(Option<crate::reach::Line>),
     /// The driver listens for direct links, or does not: one that does
     /// not dials out and is never dialled.
     Listening(bool),
@@ -348,6 +351,7 @@ impl Input {
             Input::PairingMessage { .. } => "PairingMessage",
             Input::PairingClosed { .. } => "PairingClosed",
             Input::Dialling(_) => "Dialling",
+            Input::Line(_) => "Line",
             Input::Listening(_) => "Listening",
             Input::Wanted { .. } => "Wanted",
             Input::AttemptEnded { .. } => "AttemptEnded",
@@ -917,6 +921,10 @@ mod tests {
                 })),
             },
             Input::Dialling(crate::reach::Dialling::All),
+            Input::Line(Some(crate::reach::Line {
+                host: HostId([4; 16]),
+                command: "line".into(),
+            })),
             Input::Listening(true),
             Input::Wanted {
                 host: HostId([4; 16]),

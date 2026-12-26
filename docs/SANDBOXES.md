@@ -227,6 +227,7 @@ special cases and names no provider.
 | | boat | Sprites | E2B | The person's server |
 | --- | --- | --- | --- | --- |
 | Asked by | its HTTP API, with a key | its HTTP API, with a key | its HTTP API, with a key | `MachineService`, over the link to the server |
+| Reached through | the relay | the relay | the relay | the server's own amux, on any plan ([the line](SANDBOX_SERVERS.md#the-line-to-the-servers-amux)); the relay too with Pro |
 | Sleeps after nothing went on for | 2 minutes | 2 minutes | 2 minutes | 15 minutes |
 | Puts itself to sleep | yes | yes | no: a device stops it, or its limit does | yes |
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |

@@ -202,6 +202,9 @@ pub struct Facts {
     /// The command, run inside again and again while the sandbox is busy,
     /// that keeps the machine awake or moves its deadline.
     pub stays_awake: Option<String>,
+    /// The command, run inside, that is a line to the paired device the
+    /// machine runs on. None on a provider that is no device of the person's.
+    pub links_with: Option<String>,
     /// How long with nothing going on before a sandbox sleeps.
     pub idle: Duration,
     /// How long a sleeping machine's memory is kept. None: as long as it
@@ -257,6 +260,7 @@ mod tests {
             deadline: None,
             sleeps_itself: None,
             stays_awake: None,
+            links_with: None,
             idle: Duration::ZERO,
             memory: None,
             touch_every: None,

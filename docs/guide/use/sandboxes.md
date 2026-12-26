@@ -21,8 +21,9 @@ you've paired.
 ## What you need
 
 - **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
-  devices signed in to that account. Your devices reach a sandbox through
-  amux's relay, those on [your own server](#use-your-own-server) too.
+  devices signed in to that account: they reach a sandbox through amux's
+  relay. On [your own server](#use-your-own-server) you don't need it while
+  they can reach the server directly.
 - **An account with a service that runs the machines:** [boat](https://boat.dev),
   [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
   the machines, not amux. Or a Linux server of your own.
@@ -90,8 +91,15 @@ virtualization.
 3. Open **Sandboxes** on any of your devices. The server is listed by its name.
    Choose **Connect**.
 
-Each sandbox is a virtual machine. It reaches the internet, but not the server,
-the network the server is on, or another sandbox.
+Each sandbox is a virtual machine. It reaches the internet, but not the
+network the server is on or another sandbox, and nothing on the server but
+amux.
+
+Your devices reach these sandboxes through the server, on any plan and with no
+account. They have to reach the server themselves: on the same network, or over
+SSH. Away from it, a phone needs
+[amux Pro](https://amux.sh/docs/account/plans-and-billing/), as it does to
+reach any of your computers.
 
 - **To change the memory or disk,** run the command again.
 - **After you update amux on the server,** run it again too, so that sandboxes

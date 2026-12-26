@@ -286,6 +286,7 @@ impl SandboxProvider for Sprites {
             deadline: Some(HELD),
             sleeps_itself: Some(SLEEP.to_owned()),
             stays_awake: Some(STAY_AWAKE.to_owned()),
+            links_with: None,
             idle: IDLE,
             memory: None,
             touch_every: None,

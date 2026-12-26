@@ -971,6 +971,33 @@ async fn a_turn_longer_than_a_machine_may_run_is_finished() {
     world.end().await;
 }
 
+/// One that a device stopped had its links open, and they are dead as it
+/// wakes. It dials afresh at once, not once each is found out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
+    let quick = quick();
+    let traits = Traits {
+        facts: Facts {
+            sleeps_itself: None,
+            stays_awake: None,
+            ..quick.facts
+        },
+        ..quick
+    };
+    let world = World::new(&["desk"], traits, many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    // A device lets one rest for half a minute before it stops it.
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    world.until_power(Power::Asleep).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    world.send("desk", "Again.").await.unwrap();
+    world.until_says("desk", "Reply 2.").await;
+    let dialled = "grep -ch 'resuming: dialling every host' $(find \"${PRETEND_MACHINE:-$HOME}\" -name daemon.log)";
+    assert_eq!(world.on_machine(dialled).await.trim(), "1");
+    world.end().await;
+}
+
 /// Replies that tell themselves apart.
 pub(crate) fn many_turns() -> Vec<Step> {
     vec![Step::Repeat {

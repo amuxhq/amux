@@ -868,9 +868,12 @@ impl Edge {
     /// dial a host that cannot answer, then cross its dial when it does.
     pub async fn suspend(&self) {
         let mut suspended = self.suspended.lock().await;
-        if std::mem::replace(&mut *suspended, true) {
-            return;
+        if !std::mem::replace(&mut *suspended, true) {
+            self.close_links().await;
         }
+    }
+
+    async fn close_links(&self) {
         tracing::info!(host = %self.host_id(), "suspending: closing every link");
         // Before the links close, so none comes up behind them.
         self.refusing_links.store(true, Ordering::SeqCst);
@@ -895,9 +898,25 @@ impl Edge {
     /// carries its calls.
     pub async fn resume(&self) {
         let mut suspended = self.suspended.lock().await;
-        if !std::mem::take(&mut *suspended) {
-            return;
+        if std::mem::take(&mut *suspended) {
+            self.open_links().await;
         }
+    }
+
+    /// This host stood still with its links open, for so long that they are
+    /// dead: they are closed and dialled again. Waiting for each to be found
+    /// dead would have the relay dialled only after the pause that follows
+    /// any link that ends. Nothing where the links are closed until
+    /// [`Edge::resume`].
+    pub async fn redial(&self) {
+        let suspended = self.suspended.lock().await;
+        if !*suspended {
+            self.close_links().await;
+            self.open_links().await;
+        }
+    }
+
+    async fn open_links(&self) {
         tracing::info!(host = %self.host_id(), "resuming: dialling every host");
         self.refusing_links.store(false, Ordering::SeqCst);
         if let Err(error) = self.network_changed() {

@@ -15,10 +15,9 @@ of that which only reads and decides:
 `agent::sign_in` runs the programs, `sandbox-guest` writes what `inside` says,
 and `node` keeps the results in the list a person's devices share.
 
-Not seen working with a real sign-in: Codex's server says its pass and not the
-`id_token` beside it in its file, so `inside` writes the pass there too. Codex
-reads the account and plan from that token, and its source reads the same
-claims from the pass.
+Codex's server says its pass and not the `id_token` beside it in its file, so
+`inside` writes the pass there too. Codex reads the account and plan from that
+token, and the pass has the same claims.
 
 | Program | What a sandbox gets | Why not more |
 |---|---|---|

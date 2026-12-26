@@ -1101,7 +1101,6 @@ mod tests {
     /// A sandbox's agent can read its token, and could present it from any
     /// machine it likes: the relay takes it from the sandbox alone.
     mod sandboxes {
-        use link_layer::link::run::LinkTokenAuthenticator as _;
         use wire::link_message::Body;
 
         use super::*;

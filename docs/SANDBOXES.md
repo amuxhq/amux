@@ -230,8 +230,8 @@ special cases and names no provider.
   boat takes from 9 to 23 seconds to bring one up, before anything of ours
   runs, so no answer comes within a few seconds then. It counts as one of the
   day's starts, as another size does.
-- **Files come back when they are first used,** each fetched whole. A program
-  is as slow to start as it is large: a test build of amux, 250 MB, took up to
+- **Files seem to come back when they are first used,** so a program is as slow
+  to start as it is large: a test build of amux, 250 MB, took up to
   6 seconds at such a wake, and its own start half a second more. So nothing
   large may be fetched or read before the daemon runs.
 - **It has 2 GB of swap and no program that watches memory.** Filled up, by a

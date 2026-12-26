@@ -8,11 +8,12 @@
 //! `amux`, `fake-provider`, `relay-ca.pem`, `config.toml` and `origins/`.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use net_harness::PATIENCE;
@@ -44,6 +45,9 @@ pub struct Real {
     /// How long a story leaves a machine asleep before it wakes it.
     #[serde(default)]
     pub asleep_secs: u64,
+    /// A file to add to how long a start and a wake took.
+    #[serde(default)]
+    pub times: Option<PathBuf>,
     /// How long its longest turn takes, where that is what it is about.
     #[serde(default)]
     pub works_secs: u64,
@@ -79,7 +83,9 @@ impl Ground {
     pub fn patience(&self) -> Duration {
         match self {
             Ground::Pretend(_) => PATIENCE,
-            Ground::Real(_) => Duration::from_secs(120),
+            // Until the image is published a Sprite installs what is on it
+            // before its first turn, for up to two and a half minutes.
+            Ground::Real(_) => Duration::from_secs(240),
         }
     }
 
@@ -89,6 +95,21 @@ impl Ground {
             Ground::Pretend(_) => Duration::ZERO,
             Ground::Real(real) => real.asleep,
         }
+    }
+
+    /// Notes how long it is since `from`, for the person who asked for a
+    /// story on real machines.
+    pub fn took(&self, what: &str, from: Instant) {
+        let Ground::Real(real) = self else { return };
+        let Some(times) = &real.times else { return };
+        let mut file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(times)
+            .unwrap();
+        let took = from.elapsed().as_secs_f32();
+        let asleep = real.asleep.as_secs();
+        writeln!(file, "{what}: {took:.1}s, asleep for {asleep}s").unwrap();
     }
 
     /// The next machine asked for is made, and the answer lost.
@@ -126,9 +147,13 @@ pub struct OnReal {
     script: Script,
     idle: Duration,
     /// Every sleep costs a machine its memory, as one of over ten minutes
-    /// does.
+    /// does at boat.
     forgets: bool,
+    /// How a machine is put to sleep without its memory, where there is such
+    /// a command. Elsewhere another size does that.
+    sleeps_cold: Option<String>,
     asleep: Duration,
+    times: Option<PathBuf>,
     /// What the story's machines are marked with.
     pub mark: String,
     ready: Mutex<BTreeSet<MachineRef>>,
@@ -193,7 +218,10 @@ impl OnReal {
             script,
             idle,
             forgets,
+            sleeps_cold: (forgets && real.provider == "sprites")
+                .then(|| "/.sprite/bin/sprite-env stop --cold".to_owned()),
             asleep: Duration::from_secs(real.asleep_secs),
+            times: real.times.clone(),
             mark: format!("test-{:x}", now.as_millis()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
@@ -309,6 +337,7 @@ impl SandboxProvider for OnReal {
         let real = self.at.facts();
         Facts {
             idle: self.idle,
+            sleeps_itself: self.sleeps_cold.clone().or(real.sleeps_itself.clone()),
             // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
             default_size: real.sizes[0],
@@ -347,7 +376,7 @@ impl SandboxProvider for OnReal {
 
     async fn start(&self, id: &MachineRef, size: Size) -> Result<(), ProviderError> {
         let mut size = size;
-        if self.forgets {
+        if self.forgets && self.sleeps_cold.is_none() {
             // Another size is another machine, which has the disk alone.
             let sizes = self.at.facts().sizes;
             let started = *self.starts.lock().unwrap() as usize;

@@ -2,7 +2,7 @@
 //! only the relay reaches, made and woken by a person's devices.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
@@ -408,11 +408,16 @@ impl World {
         person.agent(&self.chat()).send_input(input).await
     }
 
+    /// Asks again for as long as it says that it is only just starting.
     async fn sleep_now(&self, device: &str) {
-        let asked = wire::SleepNowRequest {
-            sandbox_id: self.sandbox.as_bytes().to_vec(),
-        };
-        self.service(device).await.sleep_now(asked).await.unwrap();
+        self.until("it to be told to sleep", || async {
+            let asked = wire::SleepNowRequest {
+                sandbox_id: self.sandbox.as_bytes().to_vec(),
+            };
+            self.service(device).await.sleep_now(asked).await
+        })
+        .await
+        .unwrap();
     }
 
     async fn until_turns(&self, device: &str, wanted: usize) {
@@ -451,13 +456,17 @@ fn two_turns() -> Vec<Step> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message() {
     let world = World::new(&["desk"], quick(), two_turns()).await;
+    let asked = Instant::now();
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
+    world.ground.took("a start", asked);
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
     tokio::time::sleep(world.ground.asleep()).await;
+    let asked = Instant::now();
     world.send("desk", "Close it.").await.unwrap();
     world.until_says("desk", "It is closed.").await;
+    world.ground.took("a wake", asked);
     assert_eq!(world.generation("desk").await, generation);
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
@@ -543,9 +552,14 @@ async fn a_task_is_done_with_every_device_off() {
         .await
         .unwrap();
     world.net.stop_daemon("desk").await.unwrap();
-    world.until_power(Power::Asleep).await;
+    match world.ground.provider().facts().sleeps_itself {
+        Some(_) => world.until_power(Power::Asleep).await,
+        // Only a device stops it, or its limit: that is long after the task.
+        None => tokio::time::sleep(REAL_IDLE).await,
+    }
     world.net.restart_daemon("desk").await.unwrap();
     world.until_says("desk", OPENED).await;
+    world.until_power(Power::Asleep).await;
     world.end().await;
 }
 
@@ -856,7 +870,12 @@ async fn a_question_answered_while_it_sleeps_wakes_it_and_the_turn_goes_on() {
 /// told that it was cut off, and what it asks then can be answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_lost_with_its_memory_is_closed_and_the_agent_carries_on() {
-    let world = World::new(&["desk"], forgetful(), asks()).await;
+    // It asks before the provider has answered that it was told what it is.
+    let slow = Traits {
+        answering: Duration::from_secs(3),
+        ..forgetful()
+    };
+    let world = World::new(&["desk"], slow, asks()).await;
     world.start("desk").await;
     let ask = world.until_asked("desk").await;
     // Left alone it stays up for an hour, for the answer.

@@ -18157,6 +18157,10 @@ pub struct SandboxConfig {
     /// subagent there reports to it. Said once, with the work.
     #[prost(message, optional, tag = "21")]
     pub starter: ::core::option::Option<SandboxStarter>,
+    /// The paired device whose virtual machine this is, for a sandbox on a
+    /// person's own server.
+    #[prost(message, optional, tag = "22")]
+    pub server: ::core::option::Option<SandboxServer>,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,
@@ -18180,6 +18184,27 @@ impl ::prost::Name for SandboxConfig {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxConfig".into()
+    }
+}
+/// The sandbox links to it over a line inside that computer, which no network
+/// and no plan is needed for.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxServer {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    /// The command, run inside, whose input and output are a byte stream into
+    /// that device's link socket.
+    #[prost(string, tag = "2")]
+    pub line: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SandboxServer {
+    const NAME: &'static str = "SandboxServer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxServer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxServer".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

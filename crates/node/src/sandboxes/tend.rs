@@ -7,14 +7,15 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxState,
-    SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxServer, SandboxSize,
+    SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
 use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
+use crate::shared::providers::connected;
 use crate::shared::sandboxes::{SANDBOX, sandbox_values};
 use crate::shared::sign_ins::SIGN_IN;
 
@@ -56,7 +57,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             unit.standing.send_modify(|standing| standing.up = false);
             return;
         };
-        let given = me.given_to(&sandbox);
+        let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.
         if values.as_ref() != Some(&given) {
@@ -222,6 +223,7 @@ fn no_facts() -> sandbox_core::provider::Facts {
         deadline: None,
         sleeps_itself: None,
         stays_awake: None,
+        links_with: None,
         idle: Duration::ZERO,
         memory: None,
         touch_every: None,
@@ -434,20 +436,36 @@ impl ProfileRuntime {
         let Some(sandbox) = self.shared_sandbox(unit.id) else {
             return Err(ProviderError::Gone.into());
         };
+        let facts = provider.facts();
+        let server = facts.links_with.clone().and_then(|line| {
+            let host_id = self.server_of(&sandbox)?;
+            Some(SandboxServer { host_id, line })
+        });
         let cloud = match sandbox.cloud.clone().filter(|_| !fresh_token) {
-            Some(cloud) => cloud,
+            Some(cloud) => Some(cloud),
+            // Its devices reach it through the computer it runs on. The relay
+            // is one more way there, for an account that has it.
+            None if server.is_some() && !self.edge().is_some_and(|edge| edge.pays()) => {
+                sandbox.cloud.clone()
+            }
             None => {
                 let edge = self.edge().ok_or_else(|| ProviderError::Busy {
                     retry_after: None,
                     said: "amux is only just starting".into(),
                 })?;
-                let token = edge.new_sandbox_token(unit.id).await;
-                let token = token.map_err(Failed::Token)?;
-                self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
-                token
+                match edge.new_sandbox_token(unit.id).await {
+                    Ok(token) => {
+                        self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
+                        Some(token)
+                    }
+                    Err(error) if server.is_some() => {
+                        tracing::info!(%error, sandbox = %unit.id, "goes on without the relay");
+                        sandbox.cloud.clone()
+                    }
+                    Err(error) => return Err(Failed::Token(error)),
+                }
             }
         };
-        let facts = provider.facts();
         // Its work, and the key it is to answer under, until it has them. One
         // that answers a link has both, though the device that handed them
         // over may have gone before it wrote so.
@@ -466,7 +484,8 @@ impl ProfileRuntime {
                 .map(|machine| machine.name.clone())
                 .unwrap_or_default(),
             values: self.given_to(&sandbox),
-            cloud: Some(cloud),
+            cloud,
+            server,
             sleep_with: facts.sleeps_itself,
             stay_awake_with: facts.stays_awake,
             forgets: facts.memory.is_some(),
@@ -475,6 +494,24 @@ impl ProfileRuntime {
             pubkey: sandbox.pubkey.clone(),
             ..task
         })
+    }
+
+    /// The paired device `sandbox` runs on, by its id; none for one on a
+    /// provider's.
+    fn server_of(&self, sandbox: &SharedSandbox) -> Option<Vec<u8>> {
+        let account = self
+            .shared()
+            .read(|list| connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.provider_id));
+        let server = account?.1.server_host_id;
+        (!server.is_empty()).then_some(server)
+    }
+
+    /// Whether a sandbox on the person's own server that has no token could
+    /// get one now: the account pays since.
+    fn may_have_a_token(&self, sandbox: &SharedSandbox) -> bool {
+        sandbox.cloud.is_none()
+            && self.server_of(sandbox).is_some()
+            && self.edge().is_some_and(|edge| edge.pays())
     }
 
     /// The size a repository's new sandboxes get, where its person chose one.

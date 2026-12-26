@@ -1003,6 +1003,26 @@ impl Edge {
         Ok(())
     }
 
+    /// Links to the paired computer this sandbox runs on over their line, or
+    /// to none.
+    pub(crate) fn line(&self, server: Option<&wire::SandboxServer>) {
+        let line = server.and_then(|server| {
+            Some(daemon_core::reach::Line {
+                host: daemon_core::HostId::from_slice(&server.host_id)?,
+                command: server.line.clone(),
+            })
+        });
+        self.reachability.line(line);
+    }
+
+    /// Whether the relay said this profile's account pays, the last it was
+    /// linked to it.
+    pub(crate) fn pays(&self) -> bool {
+        let paying =
+            |relay| matches!(relay, Relay::Connected { tier, .. } if tier != crate::Tier::Free);
+        self.relay().is_some_and(paying)
+    }
+
     /// What the relay link is doing, none while no link runs.
     pub fn relay(&self) -> Option<Relay> {
         self.status.current()

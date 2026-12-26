@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::task::AbortHandle;
+use tokio::task::JoinSet;
 use tonic::{Request, Response, Status};
 use wire::machine_service_server::MachineService;
 use wire::{
@@ -25,13 +25,18 @@ use wire::{
 
 use crate::machine::{Size, clear};
 use crate::service::{Done, Failed, Power, Service, TOOLS_EVERY, Told};
-use crate::{image, tools};
+use crate::{guest, image, tools};
 
 /// Often enough that a machine writing as fast as it can doesn't fill what
 /// is kept free in between.
 const LOOK_AT_ROOM_EVERY: Duration = Duration::from_secs(1);
 /// How long after a download failed it is tried again.
 const TRY_AGAIN: Duration = Duration::from_secs(60);
+/// The most links a machine has open at once. It needs one; the last may be
+/// a moment in going as it dials the next.
+const OPEN_LINKS: usize = 4;
+/// How much of a link is read at a time.
+const BUFFER: usize = 256 * 1024;
 
 /// Runs the service until it is killed. Its machines don't notice.
 pub async fn serve() -> Result<()> {
@@ -50,7 +55,7 @@ pub async fn serve() -> Result<()> {
     let socket = Path::new(vm_core::SOCKET);
     let calls = Calls {
         service: service.clone(),
-        requests: Arc::default(),
+        listening: Arc::default(),
     };
     for name in service.names() {
         calls.listen(&name)?;
@@ -108,34 +113,48 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
 
 struct Calls {
     service: Arc<Service>,
-    /// Who hears each machine ask to be put to sleep.
-    requests: Arc<std::sync::Mutex<HashMap<String, AbortHandle>>>,
+    /// Who hears what each machine asks, and carries its links.
+    listening: Arc<std::sync::Mutex<HashMap<String, JoinSet<()>>>>,
 }
 
 impl Calls {
+    /// Answers what the machine called `name` asks of its server, each kind
+    /// on a socket of its own: which machine it is follows from where it
+    /// came out, never from what it says.
     fn listen(&self, name: &str) -> Result<()> {
-        let Some(path) = self.service.request_socket(name) else {
-            return Ok(());
-        };
-        clear(&path)?;
-        let listener = UnixListener::bind(&path)?;
-        self.service.hand_over(&path)?;
-        let (service, asking) = (self.service.clone(), name.to_owned());
-        let task = tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                if asks_to_sleep(stream).await {
-                    let _ = service.stop(&asking);
+        let mut tasks = JoinSet::new();
+        for port in [guest::REQUESTS, guest::LINKS] {
+            let Some(path) = self.service.socket(name, port) else {
+                return Ok(());
+            };
+            clear(&path)?;
+            let listener = UnixListener::bind(&path)?;
+            self.service.hand_over(&path)?;
+            let (service, asking) = (self.service.clone(), name.to_owned());
+            tasks.spawn(async move {
+                match port {
+                    guest::LINKS => take_links(service, asking, listener).await,
+                    _ => take_requests(service, asking, listener).await,
                 }
-            }
-        });
-        let mut requests = self
-            .requests
+            });
+        }
+        let mut listening = self
+            .listening
             .lock()
             .unwrap_or_else(|held| held.into_inner());
-        if let Some(earlier) = requests.insert(name.to_owned(), task.abort_handle()) {
-            earlier.abort();
-        }
+        listening.insert(name.to_owned(), tasks);
         Ok(())
+    }
+
+    /// Has the machine called `name` link to the profile a call was for.
+    async fn link_to(&self, name: String, socket: Option<PathBuf>) -> Result<(), Status> {
+        match socket {
+            Some(socket) => {
+                self.ask(move |service| service.link_to(&name, socket))
+                    .await
+            }
+            None => Ok(()),
+        }
     }
 
     async fn ask<T: Send + 'static>(
@@ -153,6 +172,56 @@ impl Calls {
                 Failed::Later(error) => Status::unavailable(format!("{error:#}")),
             })
     }
+}
+
+async fn take_requests(service: Arc<Service>, name: String, listener: UnixListener) {
+    while let Ok((stream, _)) = listener.accept().await {
+        if asks_to_sleep(stream).await {
+            let _ = service.stop(&name);
+        }
+    }
+}
+
+/// Carries each connection of the machine's to where the profile that has it
+/// takes links. What is on it proves itself there.
+async fn take_links(service: Arc<Service>, name: String, listener: UnixListener) {
+    let mut open = JoinSet::new();
+    while let Ok((line, _)) = listener.accept().await {
+        while open.try_join_next().is_some() {}
+        if open.len() >= OPEN_LINKS {
+            tracing::warn!(machine = name, "too many connections at once");
+            continue;
+        }
+        let Some(socket) = service.links_to(&name) else {
+            continue;
+        };
+        let (owner, machine) = (service.config().owner, name.clone());
+        open.spawn(async move {
+            if let Err(error) = carry(line, &socket, owner).await {
+                tracing::info!(machine, "its link ended: {error:#}");
+            }
+        });
+    }
+}
+
+async fn carry(mut line: UnixStream, socket: &Path, owner: u32) -> Result<()> {
+    let mut link = UnixStream::connect(socket)
+        .await
+        .context("amux isn't taking links")?;
+    // The owner said where, and this service may open any socket on the
+    // server: it opens theirs for them and nobody else's.
+    anyhow::ensure!(link.peer_cred()?.uid() == owner, "that isn't its amux");
+    tokio::io::copy_bidirectional_with_sizes(&mut line, &mut link, BUFFER, BUFFER).await?;
+    Ok(())
+}
+
+/// Where the profile a call is for takes links.
+fn links_to<T>(request: &Request<T>) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let said = request.metadata().get_bin(vm_core::LINK_SOCKET)?;
+    let path = said.to_bytes().ok()?.to_vec();
+    Some(std::ffi::OsString::from_vec(path).into())
 }
 
 async fn asks_to_sleep(mut stream: UnixStream) -> bool {
@@ -247,6 +316,7 @@ impl MachineService for Calls {
         &self,
         request: Request<CreateVirtualMachineRequest>,
     ) -> Answer<CreateVirtualMachineResponse> {
+        let links_to = links_to(&request);
         let asked = request.into_inner();
         let name = asked.name.clone();
         let told = self
@@ -254,6 +324,7 @@ impl MachineService for Calls {
                 service.create(&asked.name, asked.copy.as_deref(), size(asked.size))
             })
             .await?;
+        self.link_to(name.clone(), links_to).await?;
         self.listen(&name)
             .map_err(|error| Status::unavailable(format!("{error:#}")))?;
         Ok(Response::new(CreateVirtualMachineResponse {
@@ -265,7 +336,9 @@ impl MachineService for Calls {
         &self,
         request: Request<StartVirtualMachineRequest>,
     ) -> Answer<StartVirtualMachineResponse> {
+        let links_to = links_to(&request);
         let asked = request.into_inner();
+        self.link_to(asked.name.clone(), links_to).await?;
         self.ask(move |service| service.start(&asked.name, size(asked.size)))
             .await?;
         Ok(Response::new(StartVirtualMachineResponse {}))
@@ -287,13 +360,11 @@ impl MachineService for Calls {
         let name = request.into_inner().name;
         let asked = name.clone();
         self.ask(move |service| service.delete(&asked)).await?;
-        let mut requests = self
-            .requests
+        let mut listening = self
+            .listening
             .lock()
             .unwrap_or_else(|held| held.into_inner());
-        if let Some(listening) = requests.remove(&name) {
-            listening.abort();
-        }
+        listening.remove(&name);
         Ok(Response::new(DeleteVirtualMachineResponse {}))
     }
 
@@ -330,5 +401,42 @@ impl MachineService for Calls {
         self.ask(move |service| service.delete_copy(&asked.copy))
             .await?;
         Ok(Response::new(DeleteMachineCopyResponse {}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt as _;
+
+    use super::*;
+
+    /// The owner says where a machine's line goes, and root opens it: a
+    /// socket that is somebody else's gets nothing.
+    #[tokio::test]
+    async fn a_line_goes_to_the_owners_socket_and_nobody_elses() {
+        let dir = std::env::temp_dir().join(format!("vmd-line-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("link.sock");
+        clear(&socket).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let own = listener.local_addr().unwrap();
+        let own = own.as_pathname().unwrap().metadata().unwrap();
+        let own = std::os::unix::fs::MetadataExt::uid(&own);
+        for (owner, arrives) in [(own, true), (own + 1, false)] {
+            let (mut inside, line) = UnixStream::pair().unwrap();
+            inside.write_all(b"hello").await.unwrap();
+            inside.shutdown().await.unwrap();
+            let carried = carry(line, &socket, owner);
+            let taken = async {
+                let (mut link, _) = listener.accept().await.unwrap();
+                let mut said = Vec::new();
+                link.read_to_end(&mut said).await.unwrap();
+                said
+            };
+            let (carried, said) = tokio::join!(carried, taken);
+            assert_eq!(carried.is_ok(), arrives);
+            assert_eq!(said, if arrives { &b"hello"[..] } else { b"" });
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

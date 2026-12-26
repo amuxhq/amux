@@ -175,6 +175,8 @@ impl ProfileRuntime {
         let runtime = self.me();
         let mut hosts = self.subscribe_hosts();
         let mut changes = self.shared().changes();
+        // Where the account begins to pay.
+        let mut relay = self.edge().map(|edge| edge.subscribe_relay());
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.
             let mut tasks = JoinSet::new();
@@ -203,6 +205,12 @@ impl ProfileRuntime {
                 let more = tokio::select! {
                     more = hosts.changed() => more,
                     more = changes.changed() => more,
+                    more = async {
+                        match &mut relay {
+                            Some(relay) => relay.changed().await,
+                            None => std::future::pending().await,
+                        }
+                    } => more,
                 };
                 if more.is_err() {
                     return;

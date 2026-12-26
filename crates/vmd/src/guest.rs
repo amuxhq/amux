@@ -8,10 +8,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 
-/// Where a machine listens for commands, and where it asks its server to
-/// put it to sleep.
+/// Where a machine listens for commands, where it asks its server to put it
+/// to sleep, and its line to the amux of the profile that has it.
 const COMMANDS: u32 = 1024;
 pub const REQUESTS: u32 = 1025;
+pub const LINKS: u32 = 1026;
 
 /// How long a machine that answers may be without a listener.
 const LISTENS_WITHIN: Duration = Duration::from_secs(5);

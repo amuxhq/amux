@@ -429,6 +429,9 @@ impl Sandboxed {
             self.rouse(runtime).await;
         }
         self.set_controllers(runtime, &config).await?;
+        if let Some(edge) = runtime.edge() {
+            edge.line(config.server.as_ref());
+        }
         // Its own device tells a sandbox nothing, and the agent here writes to
         // it by its name.
         if let Some(starter) = config.starter.as_ref().and_then(work::listed)
@@ -493,6 +496,9 @@ impl Sandboxed {
     /// was made for, and puts it to sleep.
     pub(crate) fn start(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> JoinHandle<()> {
         let sandboxed = self.clone();
+        if let Some(edge) = runtime.edge() {
+            edge.line(self.config.lock().unwrap().server.as_ref());
+        }
         let (at_first, runtime) = (runtime.clone(), Arc::downgrade(runtime));
         tokio::spawn(async move {
             if let Err(why) = sandboxed.do_work(&at_first).await {

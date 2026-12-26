@@ -58,7 +58,7 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
         peer::mount(&mut routes, runtime);
         host::sandbox_control::mount(&mut routes, runtime);
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
-        machines::mount(&mut routes);
+        machines::mount(&mut routes, runtime);
     }
     routes
 }

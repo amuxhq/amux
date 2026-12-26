@@ -4,40 +4,46 @@
 //! A root service answers it on a socket only this daemon's user may open
 //! (`amux vmd`, `crates/vmd`). A call from a paired daemon asking for itself
 //! is passed to that socket unread, and the answer passed back, so what one
-//! side adds needs nothing here. A computer with no such service answers
+//! side adds needs nothing here. The service is told beside it where this
+//! profile takes links, for the machines to link to it. A computer with no such service answers
 //! that it has none.
 
 use std::convert::Infallible;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 
 use futures_util::future::BoxFuture;
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::http;
+use tonic::metadata::BinaryMetadataValue;
 use tonic::server::NamedService;
 use tonic::service::RoutesBuilder;
 use tonic::transport::Endpoint;
 use tower::{Service, ServiceExt as _};
 
 use super::caller::PairedDaemon;
+use crate::LINK_SOCKET;
+use crate::runtime::ProfileRuntime;
 
 /// Mounts MachineService, which only links serve.
-pub(in crate::api) fn mount(routes: &mut RoutesBuilder) {
-    routes.add_service(Machines::here());
+pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
+    routes.add_service(Machines::here(runtime.clone()));
 }
 
 /// Asks this host's own service, for what this daemon does itself.
 pub(crate) async fn machines_here(
+    runtime: Weak<ProfileRuntime>,
     request: http::Request<Body>,
 ) -> Result<http::Response<Body>, Status> {
-    Machines::here().ask(request).await
+    Machines::here(runtime).ask(request).await
 }
 
 #[derive(Clone)]
 struct Machines {
     socket: Arc<Path>,
+    runtime: Weak<ProfileRuntime>,
 }
 
 impl NamedService for Machines {
@@ -45,9 +51,10 @@ impl NamedService for Machines {
 }
 
 impl Machines {
-    fn here() -> Self {
+    fn here(runtime: Weak<ProfileRuntime>) -> Self {
         Machines {
             socket: Arc::from(Path::new(vm_core::SOCKET)),
+            runtime,
         }
     }
 
@@ -56,7 +63,16 @@ impl Machines {
         self.ask(request).await
     }
 
-    async fn ask(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
+    async fn ask(self, mut request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
+        if let Some(runtime) = self.runtime.upgrade() {
+            use std::os::unix::ffi::OsStrExt as _;
+
+            let links = runtime.dir().join(LINK_SOCKET);
+            let links = BinaryMetadataValue::from_bytes(links.as_os_str().as_bytes());
+            let links = http::HeaderValue::from_bytes(links.as_encoded_bytes());
+            let links = links.map_err(|error| Status::internal(error.to_string()))?;
+            request.headers_mut().insert(vm_core::LINK_SOCKET, links);
+        }
         if !self.socket.exists() {
             return Err(Status::failed_precondition(
                 "Sandboxes aren't turned on for this server.",
@@ -150,6 +166,7 @@ mod tests {
         let socket = dir.path().join("vmd");
         let machines = Machines {
             socket: Arc::from(&*socket),
+            runtime: Weak::new(),
         };
         let paired = PairedDaemon(HostId::nil());
         let off = machines.clone().pass(ask(Some(paired))).await.unwrap_err();

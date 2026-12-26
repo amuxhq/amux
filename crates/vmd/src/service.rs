@@ -552,6 +552,7 @@ impl Service {
             at_ms: SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |since| since.as_millis() as i64),
+            links_to: None,
         };
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);
@@ -679,10 +680,28 @@ impl Service {
         lock(&self.ready).tools = Some(tools);
     }
 
-    /// Where the machine called `name` asks to be put to sleep.
-    pub fn request_socket(&self, name: &str) -> Option<PathBuf> {
+    /// Where the connections that the machine called `name` makes to `port`
+    /// of its server come out.
+    pub fn socket(&self, name: &str, port: u32) -> Option<PathBuf> {
         let held = self.held(name).ok()?;
-        Some(held.machine.file(&format!("vsock_{}", guest::REQUESTS)))
+        Some(held.machine.file(&format!("vsock_{port}")))
+    }
+
+    /// The machine called `name` links to the profile that takes links on
+    /// `socket` from now on.
+    pub fn link_to(&self, name: &str, socket: PathBuf) -> Done<()> {
+        let held = self.held(name)?;
+        let mut made = lock(&held.made);
+        if made.links_to.as_ref() != Some(&socket) {
+            made.links_to = Some(socket);
+            held.machine.write_made(&made)?;
+        }
+        Ok(())
+    }
+
+    pub fn links_to(&self, name: &str) -> Option<PathBuf> {
+        let held = self.held(name).ok()?;
+        lock(&held.made).links_to.clone()
     }
 
     pub fn hand_over(&self, path: &Path) -> std::io::Result<()> {

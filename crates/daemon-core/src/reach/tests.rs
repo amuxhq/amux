@@ -532,6 +532,52 @@ fn a_host_reached_over_ssh_is_dialled_again_after_a_loss() {
     assert_eq!(plan.paths, vec![DialPath::Ssh("desk.local".into())]);
 }
 
+/// A sandbox follows none of the devices that control it, and dials only the
+/// computer it runs on: over their line, whatever else could reach it, and
+/// beside a link the relay carries.
+#[test]
+fn a_sandbox_dials_the_computer_it_runs_on_over_their_line() {
+    let mut trust = TrustStore::of_hosts([DESK, LAPTOP]);
+    for host in [DESK, LAPTOP] {
+        trust.assign_role(Uuid::from_bytes(host.0), Role::Controller);
+    }
+    let mut daemon = daemon(trust);
+    assert_eq!(
+        dials(&step(&mut daemon, Input::Dialling(Dialling::All))),
+        vec![]
+    );
+    let line = Line {
+        host: DESK,
+        command: "line".into(),
+    };
+    let out = step(&mut daemon, Input::Line(Some(line.clone())));
+    let over = vec![DialPath::Line("line".into())];
+    let (attempt, plan) = dial_of(&out, DESK);
+    assert_eq!((&plan.paths, plan.through_relay), (&over, false));
+    assert_eq!(dials(&step(&mut daemon, Input::Line(Some(line)))), vec![]);
+
+    // Its amux is not up yet, and the relay is there first.
+    failed(&mut daemon, DESK, attempt);
+    at(&mut daemon, 500);
+    up(&mut daemon, 1, DESK, CarrierKind::Forwarded);
+    at(&mut daemon, 1_500);
+    let retry = Input::Timer {
+        id: TimerId::Retry(DESK),
+    };
+    let (attempt, plan) = dial_of(&step(&mut daemon, retry.clone()), DESK);
+    assert_eq!(plan.paths, over);
+    up(&mut daemon, 2, DESK, CarrierKind::Ssh);
+    let linked = AttemptOutcome::Linked { addr: None };
+    assert_eq!(dials(&ended(&mut daemon, DESK, attempt, linked)), vec![]);
+    assert_eq!(daemon.route_kind(DESK), wire::RouteKind::Local);
+
+    // The computer's amux restarts: it is not waited for, as it can't dial.
+    at(&mut daemon, 9_000);
+    closed(&mut daemon, 1, wire::LinkCloseReason::UserShutdown);
+    let out = closed(&mut daemon, 2, wire::LinkCloseReason::UserShutdown);
+    assert_eq!(dial_of(&out, DESK).1.paths, over);
+}
+
 #[test]
 fn an_attempt_every_forwarder_of_which_refused_ends_at_once() {
     let mut daemon = daemon(TrustStore::of_hosts([DESK]));

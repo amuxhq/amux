@@ -333,6 +333,7 @@ impl Daemon {
                 self.stop_reaching(host, out);
             }
             Input::Dialling(dialling) => self.dialling(dialling, out),
+            Input::Line(line) => self.line(line, out),
             Input::Listening(listening) => self.listening(listening),
             Input::Wanted { host } => self.want_host(host, out),
             Input::AttemptEnded {

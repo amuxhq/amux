@@ -604,6 +604,13 @@ as a direct one does. What arrives on `link.sock` is a paired host's link or
 nothing: it never reaches pairing, even while a code is on show, since a
 program that can open the socket is not thereby one that may ask to pair.
 
+A sandbox on a person's own server links to that server the same way, over a
+line inside the computer ([Sandboxes on a server](SANDBOX_SERVERS.md#the-line-to-the-servers-amux)).
+The sandbox dials, as nothing can dial it, and goes on trying while only the
+relay links the two. The socket can't tell the line from an SSH session, so
+which it is follows from who the peer proved to be: a link between a sandbox
+and the computer it runs on reads as local.
+
 How much a link may have on its way is each end's own choice, and no part of
 the wire. Both use Copa (`crates/link-layer/src/link/congestion.rs`), which reads the
 queue its packets build at the slowest hop from the round trip and keeps it a

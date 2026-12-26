@@ -402,6 +402,7 @@ impl SandboxProvider for Empty {
             deadline: None,
             sleeps_itself: Some("sleep".into()),
             stays_awake: None,
+            links_with: None,
             idle: Duration::from_secs(120),
             memory: None,
             touch_every: None,

@@ -77,6 +77,16 @@ pub enum DialPath {
     Through(LinkId),
     /// Over SSH to a destination, which runs the host's link there.
     Ssh(String),
+    /// Over this machine's own line to the host it runs on ([`Line`]): the
+    /// command whose input and output are the link.
+    Line(String),
+}
+
+/// How a sandbox reaches the computer whose virtual machine it is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Line {
+    pub host: HostId,
+    pub command: String,
 }
 
 /// How an attempt ended, as the driver saw it.
@@ -112,6 +122,9 @@ pub struct Reach {
     told: BTreeMap<HostId, Vec<PeerAddress>>,
     /// The link to the relay.
     relay: RelayReach,
+    /// The line to the computer this one runs on, where it is a virtual
+    /// machine of a paired one.
+    line: Option<Line>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,24 +268,57 @@ impl Daemon {
             }
             return;
         }
-        for host in self.sources.trusted().collect::<Vec<_>>() {
+        let line = self.routing.reach.line.as_ref().map(|line| line.host);
+        for host in self.sources.trusted().chain(line).collect::<Vec<_>>() {
             self.reach_host(host, out);
         }
     }
 
+    /// The computer this one runs on has a line to it, or no longer.
+    pub(crate) fn line(&mut self, line: Option<Line>, out: &mut Vec<Output>) {
+        let before = std::mem::replace(&mut self.routing.reach.line, line);
+        if before == self.routing.reach.line {
+            return;
+        }
+        let hosts = [before.as_ref(), self.routing.reach.line.as_ref()];
+        let hosts = hosts.map(|line| line.map(|line| line.host));
+        for host in hosts.into_iter().flatten() {
+            self.reconsider(host, out);
+        }
+    }
+
+    /// Whether `host` is the computer this one runs on: reached over its
+    /// line and dialled from here, which nothing else can do.
+    pub(crate) fn is_over_line(&self, host: HostId) -> bool {
+        let line = self.routing.reach.line.as_ref();
+        line.is_some_and(|line| line.host == host)
+    }
+
+    /// Whether a link of `host`'s own is up, so that it is not dialled. The
+    /// line to the computer this one runs on is wanted beside a link through
+    /// the relay: it stays in the computer, and needs no plan.
+    fn is_linked(&self, host: HostId) -> bool {
+        let links = &self.routing.links;
+        links.routes_to(host).iter().any(|route| match route {
+            Route::Direct(link) if self.is_over_line(host) => links
+                .link(*link)
+                .is_some_and(|up| up.kind != CarrierKind::Forwarded),
+            route => route.is_direct(),
+        })
+    }
+
     /// Whether `host` is to be dialled, attempt and pause aside.
     fn wanted(&self, host: HostId) -> bool {
+        let is_known = match self.is_over_line(host) {
+            true => self.trust().entry(Uuid::from_bytes(host.0)).is_some(),
+            false => self.sources.trusts(host),
+        };
         self.routing.reach.dialling != Dialling::Off
-            && self.sources.trusts(host)
+            && is_known
             && HostId::from_slice(self.store.own_host()) != Some(host)
             && !self.routing.links.is_relay(host)
             && !self.routing.catalogue.revoked(host)
-            && !self
-                .routing
-                .links
-                .routes_to(host)
-                .iter()
-                .any(Route::is_direct)
+            && !self.is_linked(host)
     }
 
     /// Whether `host` said it no longer trusts this one: it is not dialled
@@ -350,6 +396,14 @@ impl Daemon {
     }
 
     fn every_path(&self, host: HostId) -> Plan {
+        if let Some(line) = self.routing.reach.line.as_ref()
+            && line.host == host
+        {
+            return Plan {
+                paths: vec![DialPath::Line(line.command.clone())],
+                through_relay: false,
+            };
+        }
         let mut paths = Vec::new();
         let direct = |addr: SocketAddr, paths: &mut Vec<DialPath>| {
             let path = DialPath::Direct(addr);
@@ -387,7 +441,8 @@ impl Daemon {
                 let Route::Direct(link) = route else {
                     return None;
                 };
-                (links.link(link)?.kind == CarrierKind::Direct).then_some(link)
+                let up = links.link(link)?;
+                matches!(up.kind, CarrierKind::Direct | CarrierKind::Ssh).then_some(link)
             });
             if let Some(link) = carrying {
                 paths.push(DialPath::Through(link));
@@ -498,7 +553,12 @@ impl Daemon {
     /// `host` is pairing with this host as the joiner, which dials this one
     /// once the pairing commits: this host holds off its own dial for as
     /// long as an attempt may take, so the two do not cross.
+    ///
+    /// The computer this one runs on cannot dial it.
     pub(crate) fn expect_link(&mut self, host: HostId, out: &mut Vec<Output>) {
+        if self.is_over_line(host) {
+            return self.reach_host(host, out);
+        }
         let reaching = self.routing.reach.hosts.entry(host).or_default();
         if reaching.attempt.is_some() {
             return;
@@ -542,7 +602,7 @@ impl Daemon {
             .routes_to(host)
             .iter()
             .any(|route| route.is_direct());
-        if !self.wanted(host) || linked {
+        if !self.wanted(host) || linked || self.is_over_line(host) {
             return;
         }
         self.abandon(host, out);
@@ -759,6 +819,20 @@ impl Daemon {
         self.reach_host(host, out);
     }
 
+    /// Dials the computer this one runs on over its line in a moment, where
+    /// only the relay links the two.
+    fn line_beside_relay(&mut self, host: HostId, out: &mut Vec<Output>) {
+        if !self.is_over_line(host) || !self.wanted(host) {
+            return;
+        }
+        let at_ms = self.timers.link_ms.saturating_add(SHORT_LINK_MS);
+        let reaching = self.routing.reach.hosts.entry(host).or_default();
+        if reaching.attempt.is_none() && reaching.pause.is_none() {
+            reaching.pause = Some(Pause::ShortLink);
+            self.arm(TimerId::Retry(host), at_ms, out);
+        }
+    }
+
     /// `host`'s routes moved from `was` to `now`. A link of its own coming
     /// up ends any pause; its last going has it dialled again, at once
     /// after a link that lived, a moment later after one that did not; a
@@ -790,6 +864,11 @@ impl Daemon {
             if reaching.pause.take().is_some() {
                 self.cancel(TimerId::Retry(host), out);
             }
+            self.line_beside_relay(host, out);
+            return;
+        }
+        if own_was && own_now {
+            self.line_beside_relay(host, out);
             return;
         }
         if own_was && !own_now {
@@ -851,7 +930,7 @@ impl Daemon {
         let plan = &attempt.plan;
         let through = plan.paths.iter().filter_map(|path| match path {
             DialPath::Through(link) => Some(*link),
-            DialPath::Direct(_) | DialPath::Ssh(_) => None,
+            DialPath::Direct(_) | DialPath::Ssh(_) | DialPath::Line(_) => None,
         });
         let relayed = relays.iter().copied().filter(|_| plan.through_relay);
         let mut forwarders = through.chain(relayed).peekable();

@@ -49,6 +49,16 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
     }
 }
 
+/// Where a world's machines are, and what reaches them.
+#[derive(Clone, Copy, PartialEq)]
+enum On {
+    /// A provider's, which only the relay reaches: every device pays.
+    Provider,
+    /// The first device, which the others are on one network with, on an
+    /// account of this kind or on none.
+    OwnServer(Option<net_harness::TierDecl>),
+}
+
 /// boat's ways, hurried, with its memory there after any sleep.
 pub(crate) fn quick() -> Traits {
     let boat = sandbox_fakes::like_boat();
@@ -167,17 +177,32 @@ impl World {
         steps: Vec<Step>,
         files: &[(&str, &str)],
     ) -> Self {
+        Self::on(On::Provider, devices, traits, steps, files).await
+    }
+
+    async fn on(
+        on: On,
+        devices: &[&str],
+        mut traits: Traits,
+        steps: Vec<Step>,
+        files: &[(&str, &str)],
+    ) -> Self {
         let real = Real::asked_for();
         let slot = Slot::default();
         let open = slot.clone();
         let accounts =
             node::shared::providers::Accounts::new(move |_, _| open.lock().unwrap().clone());
         let mut topology = Topology::new();
-        if real.is_none() {
+        let signed_in = !matches!(on, On::OwnServer(None));
+        if real.is_none() && signed_in {
             topology = topology.relay(&["ada"]);
         }
         for name in devices {
             let mut device = device(name, steps.clone());
+            if let On::OwnServer(_) = on {
+                (device.lan, device.discovery, device.router) = (true, true, None);
+                device.account = device.account.filter(|_| signed_in);
+            }
             if let Some(real) = &real {
                 (device.account, device.router) = (None, None);
                 if real.real_devices {
@@ -211,6 +236,20 @@ impl World {
                 runtime.say_yours(host_id(&net, other), true).unwrap();
             }
         }
+        if let On::OwnServer(tier) = on {
+            if let Some(tier) = tier {
+                net.set_tier("ada", tier).await.unwrap();
+            }
+            traits.facts.links_with = Some(format!(
+                "exec '{}/ssh-path/amux' internal ssh-link --profile {}",
+                net.ssh_target(devices[0]).unwrap(),
+                host_id(&net, devices[0])
+            ));
+        }
+        let server_host_id = match on {
+            On::Provider => Vec::new(),
+            On::OwnServer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
+        };
         let mut mark = "abc123".to_owned();
         let ground = match &real {
             None => {
@@ -235,6 +274,7 @@ impl World {
             key: "key".into(),
             label: "ada".into(),
             mark,
+            server_host_id,
             ..wire::SharedSandboxProvider::default()
         };
         let account_id = Uuid::new_v4();
@@ -542,6 +582,98 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
         assert_eq!(world.generation("desk").await, generation);
     }
     assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// A message from the phone to a sandbox on the person's own server, asleep
+/// and awake, by way of the server.
+async fn is_reached_through_its_server(world: &World) {
+    let account = format!("sandbox-provider/{}", world.account);
+    let known = world.until("the phone to know of the server's machines", || async {
+        let runtime = world.net.runtime(PHONE).unwrap();
+        let known = runtime.shared().read(|list| list.get(&account).is_some());
+        known.then_some(()).ok_or("not yet")
+    });
+    known.await.unwrap();
+    world.start(PHONE).await;
+    world.until_says(PHONE, "Reply 1.").await;
+    let sandbox = world.sandbox;
+    for turns in 2..4 {
+        world.until_power(Power::Asleep).await;
+        let asked = Instant::now();
+        world.send(PHONE, "Again.").await.unwrap();
+        world.until_turns(PHONE, turns).await;
+        world.ground.took("a wake through the server", asked);
+        for (device, via) in [
+            ("server", wire::RouteKind::Local),
+            (PHONE, wire::RouteKind::Relay),
+        ] {
+            let online = wire::trusted::Reach::Online(wire::Online::via(via));
+            let reads = |events: &[wire::InventoryEvent]| {
+                let hosts = net_harness::observe::inventory_hosts(events);
+                let host = hosts
+                    .iter()
+                    .find(|host| host.host_id() == sandbox.as_bytes());
+                host.is_some_and(|host| host.reach() == Some(&online))
+            };
+            let mut inventory = world.net.observe_inventory(device).await.unwrap();
+            inventory
+                .observe_until(reads, world.ground.patience())
+                .await
+                .unwrap();
+        }
+    }
+}
+
+/// Nothing of it needs amux.sh: neither the person's devices nor the sandbox
+/// have an account.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_on_ones_own_server_needs_no_account() {
+    let on = On::OwnServer(None);
+    let world = World::on(on, &["server", PHONE], quick(), many_turns(), &[]).await;
+    is_reached_through_its_server(&world).await;
+    assert_eq!(world.shared(PHONE).unwrap().cloud, None);
+    world.end().await;
+}
+
+/// The same on a free account, which gets a sandbox no token. Once it pays,
+/// the sandbox is told one, in the middle of a turn too, and is on the relay
+/// from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
+    let long = [
+        text("The paint has to dry."),
+        Step::Pause { ms: 8_000 },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let mut steps = vec![Step::Repeat {
+        times: 3,
+        steps: vec![text("Reply {pass}."), Step::TurnEnd],
+        played: 0,
+    }];
+    steps.extend(long);
+    steps.extend(many_turns());
+    let on = On::OwnServer(Some(net_harness::TierDecl::Free));
+    let mut world = World::on(on, &["server", PHONE], quick(), steps, &[]).await;
+    is_reached_through_its_server(&world).await;
+    assert_eq!(world.shared(PHONE).unwrap().cloud, None);
+
+    world.send(PHONE, "Paint it.").await.unwrap();
+    world.until_says(PHONE, "The paint has to dry.").await;
+    let pro = net_harness::TierDecl::Pro;
+    world.net.set_tier("ada", pro).await.unwrap();
+    let told = world.until("the sandbox to have a token", || async {
+        let cloud = world.shared(PHONE).unwrap().cloud;
+        cloud.is_some().then_some(()).ok_or("none yet")
+    });
+    told.await.unwrap();
+    // With the server's amux gone, nothing else reaches it.
+    world.net.stop_daemon("server").await.unwrap();
+    world.until_says(PHONE, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    world.send(PHONE, "Again.").await.unwrap();
+    world.until_turns(PHONE, 5).await;
     world.end().await;
 }
 

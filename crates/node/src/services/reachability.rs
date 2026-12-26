@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use daemon_core::payload::PeerRequest;
+use daemon_core::reach::Line;
 use daemon_core::{AttemptId, AttemptOutcome, DialPath, Input, Plan};
 use futures_util::future::BoxFuture;
 use link_layer::discovery::{Discovery, DiscoveryEvent, FoundHosts};
@@ -25,7 +26,7 @@ use link_layer::link::quic::DEVICE_SERVER_NAME;
 use link_layer::link::socket::Path;
 use link_layer::link::{ChannelError, ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier};
 use link_layer::routing::{LinkId, LiveLocalHost, core_host};
-use link_layer::transport::spawn_ssh_relay;
+use link_layer::transport::{spawn_line, spawn_ssh_relay};
 use link_layer::trust::SharedTrustStore;
 use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use tokio::task::JoinHandle;
@@ -37,8 +38,9 @@ use crate::edge::first_flight::{FirstFlights, Landed};
 
 /// How long a link's hello may take once its connection is up.
 const LINK_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(10);
-/// SSH's own connection setup comes ahead of the QUIC handshake through it.
-const SSH_LINK_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the handshake over a byte stream may take: SSH's own connection
+/// setup comes ahead of it.
+const STREAM_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a handshake may take before the dial gives it up on its own:
 /// the core abandons an attempt at its deadline, and this only bounds an
 /// attempt whose abandonment never arrives.
@@ -188,6 +190,11 @@ impl ReachabilityLinkConnector {
         }));
     }
 
+    /// This host runs on the paired computer `line` names, or on none.
+    pub(crate) fn line(&self, line: Option<Line>) {
+        self.inner.report(Input::Line(line));
+    }
+
     pub(crate) fn requery(&self) {
         self.inner.discovery.requery();
     }
@@ -271,7 +278,7 @@ impl ReachabilityLinkConnector {
             || plan
                 .paths
                 .iter()
-                .any(|path| !matches!(path, DialPath::Ssh(_)));
+                .any(|path| !matches!(path, DialPath::Ssh(_) | DialPath::Line(_)));
         let landed = on_socket.then(|| inner.first_flights.begin(host));
         let weak = Arc::downgrade(inner);
         let task = tokio::spawn(
@@ -326,7 +333,7 @@ impl Drop for Inner {
 }
 
 /// Makes one attempt on every path of `plan`: the paths on the profile's
-/// socket in one connection, and SSH beside it. The first to connect is the
+/// socket in one connection, and a byte stream beside it. The first to connect is the
 /// attempt's; the other is dropped.
 async fn attempt_on(
     inner: &Weak<Inner>,
@@ -336,13 +343,13 @@ async fn attempt_on(
     landed: Option<OwnedMutexGuard<Landed>>,
 ) -> AttemptOutcome {
     let mut paths = Vec::new();
-    let mut ssh = None;
+    let mut stream = None;
     let planned = plan.paths.clone();
     for path in plan.paths {
         match path {
             DialPath::Direct(addr) => paths.push(Path::Direct(addr)),
             DialPath::Through(link) => paths.push(Path::Forwarded(link)),
-            DialPath::Ssh(target) => ssh = Some(target),
+            path @ (DialPath::Ssh(_) | DialPath::Line(_)) => stream = Some(path),
         }
     }
     let flight = (!paths.is_empty() || plan.through_relay).then_some(Flight {
@@ -355,32 +362,32 @@ async fn attempt_on(
             None => None,
         }
     };
-    let over_ssh = async {
-        match ssh {
-            Some(target) => Some(connect_ssh(inner, host, &target).await),
+    let on_stream = async {
+        match stream {
+            Some(path) => Some(connect_stream(inner, host, &path).await),
             None => None,
         }
     };
     let (first, second) = {
-        tokio::pin!(on_socket, over_ssh);
+        tokio::pin!(on_socket, on_stream);
         let first = tokio::select! {
             flown = &mut on_socket => Either::Socket(flown),
-            connected = &mut over_ssh => Either::Ssh(connected),
+            connected = &mut on_stream => Either::Stream(connected),
         };
         match first {
             Either::Socket(Some(Ok(outcome))) => return outcome,
-            Either::Socket(failed) => (failed.and_then(Result::err), over_ssh.await),
-            Either::Ssh(connected @ Some(Ok(_))) => (None, connected),
-            Either::Ssh(failed) => match on_socket.await {
+            Either::Socket(failed) => (failed.and_then(Result::err), on_stream.await),
+            Either::Stream(connected @ Some(Ok(_))) => (None, connected),
+            Either::Stream(failed) => match on_socket.await {
                 Some(Ok(outcome)) => return outcome,
                 flown => (flown.and_then(Result::err), failed),
             },
         }
     };
     // The flight is over by now: while it is out the host is known where it
-    // is dialled, and the link over SSH could not move to an address later.
+    // is dialled, and the stream's link could not move to an address later.
     let second = match second {
-        Some(Ok(carrier)) => match link_over_ssh(inner, host, carrier).await {
+        Some(Ok(carrier)) => match link_on_stream(inner, host, carrier).await {
             Ok(outcome) => return outcome,
             Err(failure) => Some(failure),
         },
@@ -420,7 +427,7 @@ async fn attempt_on(
 /// Which of an attempt's two dials ended first.
 enum Either {
     Socket(Option<Result<AttemptOutcome, DialFailure>>),
-    Ssh(Option<Result<Arc<QuicCarrier>, DialFailure>>),
+    Stream(Option<Result<Arc<QuicCarrier>, DialFailure>>),
 }
 
 /// Why an attempt's dial did not bring a link up.
@@ -533,40 +540,24 @@ fn answered_at(planned: &[std::net::SocketAddr], path: Path) -> Option<std::net:
     }
 }
 
-/// Runs `amux relay` on the far host over SSH, joining the profile whose
-/// id is the peer's host id, and dials its link socket through the session,
-/// pinning the peer's key as a direct dial does.
-async fn connect_ssh(
+/// Opens the byte stream `path` names, which ends in the peer's link socket,
+/// and dials through it, pinning the peer's key as a direct dial does. Over
+/// SSH the far host joins the profile whose id is the peer's host id.
+async fn connect_stream(
     inner: &Weak<Inner>,
     peer: HostId,
-    target: &str,
+    path: &DialPath,
 ) -> Result<Arc<QuicCarrier>, DialFailure> {
     let Some(me) = inner.upgrade() else {
         return Err(DialFailure::Failed("the edge is stopping".to_owned()));
     };
-    ssh_carrier(&me, peer, target).await
-}
-
-/// Brings the link up over a session that connected.
-async fn link_over_ssh(
-    inner: &Weak<Inner>,
-    peer: HostId,
-    carrier: Arc<QuicCarrier>,
-) -> Result<AttemptOutcome, DialFailure> {
-    let Some(me) = inner.upgrade() else {
-        return Err(DialFailure::Failed("the edge is stopping".to_owned()));
-    };
-    establish(&me, peer, carrier).await?;
-    Ok(AttemptOutcome::Linked { addr: None })
-}
-
-async fn ssh_carrier(
-    me: &Inner,
-    peer: HostId,
-    target: &str,
-) -> Result<Arc<QuicCarrier>, DialFailure> {
     let failed = |error: &dyn std::fmt::Display| DialFailure::Failed(error.to_string());
-    let mut io = spawn_ssh_relay(target, peer).map_err(|error| failed(&error))?;
+    let (program, opened) = match path {
+        DialPath::Ssh(target) => ("ssh", spawn_ssh_relay(target, peer)),
+        DialPath::Line(command) => ("the line", spawn_line(command)),
+        DialPath::Direct(_) | DialPath::Through(_) => unreachable!("not a byte stream"),
+    };
+    let mut io = opened.map_err(|error| failed(&error))?;
     let stderr = io.take_stderr();
     let config = me
         .identity
@@ -576,19 +567,32 @@ async fn ssh_carrier(
         &me.endpoint,
         io,
         FramedKind::Ssh,
-        SSH_LINK_HANDSHAKE_TIMEOUT,
+        STREAM_HANDSHAKE_TIMEOUT,
         config,
         DEVICE_SERVER_NAME,
     );
     match dialled.await {
         Ok(carrier) => Ok(Arc::new(carrier.following(me.endpoint.socket.clone()))),
         Err(error) if error.refused_as_revoked() => Err(DialFailure::Revoked),
-        // A session that ended before the handshake did, and what ssh or
-        // the far end said about it, such as amux not being installed.
+        // A stream that ended before the handshake did, and what the program
+        // or the far end said about it, such as amux not being installed.
         Err(error) => Err(DialFailure::Failed(
-            link_layer::transport::with_said(error.to_string(), stderr).await,
+            link_layer::transport::with_said(error.to_string(), program, stderr).await,
         )),
     }
+}
+
+/// Brings the link up over a stream that connected.
+async fn link_on_stream(
+    inner: &Weak<Inner>,
+    peer: HostId,
+    carrier: Arc<QuicCarrier>,
+) -> Result<AttemptOutcome, DialFailure> {
+    let Some(me) = inner.upgrade() else {
+        return Err(DialFailure::Failed("the edge is stopping".to_owned()));
+    };
+    establish(&me, peer, carrier).await?;
+    Ok(AttemptOutcome::Linked { addr: None })
 }
 
 /// Brings a link up over `carrier`: its connector says Hello and the host

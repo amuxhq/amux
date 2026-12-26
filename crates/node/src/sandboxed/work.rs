@@ -8,15 +8,13 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use daemon_core::workspaces::StartFrom;
-use prost::Message as _;
-use sandbox_guest::sign_ins;
+use sandbox_guest::{env_files, sign_ins};
 use wire::sandbox_config::Work;
-use wire::{SandboxConfig, SandboxRepository, SandboxStep, SharedEnvFile, UnpushedWork};
+use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
 
-use super::{Sandboxed, keep, list, places};
+use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::env_name;
 use crate::workspaces::git;
 
 /// Where a machine that is only a sandbox keeps the repository. One place
@@ -50,7 +48,7 @@ impl Sandboxed {
                 let folder = check_out(&work_folder(), &repository, named.as_deref())?;
                 sign_ins::prepare(&places(&root), &folder)
                     .map_err(|error| format!("setting its programs up: {error}"))?;
-                put_env_files(&folder, &given)?;
+                put_env_files(&root, &given)?;
                 Ok(folder)
             })
             .await?;
@@ -103,6 +101,17 @@ fn work_folder() -> PathBuf {
     }
 }
 
+/// Where the repository goes in `work`.
+fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
+    let address = &repository.address;
+    let name = address
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty() && !name.starts_with('.'));
+    let name = name.ok_or_else(|| format!("{address} is no repository's address"))?;
+    Ok(work.join(name))
+}
+
 /// The repository, cloned if it is not there, on a branch of its own.
 fn check_out(
     work: &Path,
@@ -110,17 +119,12 @@ fn check_out(
     named: Option<&str>,
 ) -> Result<PathBuf, String> {
     let address = &repository.address;
-    let name = address
-        .rsplit('/')
-        .next()
-        .filter(|name| !name.is_empty() && !name.starts_with('.'))
-        .ok_or_else(|| format!("{address} is no repository's address"))?;
-    let folder = work.join(name);
+    let folder = checkout(work, repository)?;
     if !folder.join(".git").exists() {
         std::fs::create_dir_all(work)
             .map_err(|error| format!("making {}: {error}", work.display()))?;
         // Cloned aside, so half a clone is never taken for one.
-        let partial = work.join(format!(".{name}"));
+        let partial = work.join(".partial");
         let _ = std::fs::remove_dir_all(&partial);
         let url = format!("https://{address}.git");
         let into = partial.display().to_string();
@@ -164,41 +168,22 @@ fn check_out(
     Ok(folder)
 }
 
-/// Puts the repository's `.env` files where they go, and takes away those
-/// it no longer has. Git is told not to offer them.
-fn put_env_files(folder: &Path, config: &SandboxConfig) -> Result<(), String> {
+/// Puts the repository's `.env` files in its checkout, once there is one,
+/// and has Git not offer them: a repository may have forgotten to say so.
+pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), String> {
     let Some(repository) = &config.repository else {
         return Ok(());
     };
-    let under = env_name(&repository.address, "");
-    let mut ignored = Vec::new();
-    for (name, entry) in list(config).entries() {
-        let Some(path) = name.strip_prefix(&under) else {
-            continue;
-        };
-        let inside = Path::new(path)
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)));
-        if !inside {
-            return Err(format!("{path} is not a path in the repository"));
-        }
-        let at = folder.join(path);
-        let Some(value) = &entry.value else {
-            let _ = std::fs::remove_file(&at);
-            continue;
-        };
-        let file = SharedEnvFile::decode(&**value).map_err(|error| error.to_string())?;
-        if let Some(parent) = at.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        os::fs::write_durably(&at, &file.contents)
-            .map_err(|error| format!("writing {path}: {error}"))?;
-        ignored.push(format!("/{path}\n"));
+    let folder = checkout(&work_folder(), repository)?;
+    if !folder.join(".git").exists() {
+        return Ok(());
     }
+    env_files::apply(&places(root), &config.values, &repository.address, &folder)
+        .map_err(|error| format!("putting its .env files in place: {error}"))?;
     let exclude = folder.join(".git/info/exclude");
     let held = std::fs::read_to_string(&exclude).unwrap_or_default();
-    let new: String = ignored
-        .into_iter()
+    let new: String = env_files::env_paths(&config.values, &repository.address)
+        .map(|path| format!("/{path}\n"))
         .filter(|line| !held.contains(line.as_str()))
         .collect();
     if new.is_empty() {

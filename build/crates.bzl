@@ -140,7 +140,8 @@ CRATES = {
         "when": {
             "cfg(unix)": [
                 "//crates/app-term:app-term",
-                "//crates/tui:tui"
+                "//crates/tui:tui",
+                "//crates/vmd:vmd"
             ]
         },
         "optional": {},
@@ -1130,6 +1131,7 @@ CRATES = {
             "//crates/sign-ins:sign-ins",
             "//crates/store:store",
             "//crates/tls:tls",
+            "//crates/vm-core:vm-core",
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:aws-lc-rs",
@@ -1487,7 +1489,8 @@ CRATES = {
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
             "//third-party/rust:prost",
-            "//third-party/rust:serde_json"
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2"
         ],
         "when": {},
         "optional": {},
@@ -1499,7 +1502,9 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/sandbox-core:sandbox-core",
-            "//third-party/rust:async-trait"
+            "//crates/wire:wire",
+            "//third-party/rust:async-trait",
+            "//third-party/rust:tonic"
         ],
         "when": {},
         "optional": {},
@@ -1849,6 +1854,41 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": []
+    },
+    "vm-core": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "vmd": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//crates/tls:tls",
+            "//crates/vm-core:vm-core",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:base64",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:tracing",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:zstd"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "wire": {
         "version": "0.1.0",

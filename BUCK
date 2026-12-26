@@ -15,6 +15,7 @@ load("@toolchains//:nix.bzl", "nix_toolchain")
         "clippy.toml",
         "journeys/manifest.json",
         "justfile",
+        "sandbox/image.txt",
         "tests/stories.json",
     ]
 ]

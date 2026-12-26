@@ -2,4 +2,5 @@
 
 #![forbid(unsafe_code)]
 
+pub mod env_files;
 pub mod sign_ins;

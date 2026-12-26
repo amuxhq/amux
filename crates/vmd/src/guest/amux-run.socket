@@ -1,0 +1,11 @@
+[Unit]
+Description=Commands from the server this machine is on
+
+[Socket]
+ListenStream=vsock::1024
+Accept=yes
+MaxConnections=256
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

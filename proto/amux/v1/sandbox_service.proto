@@ -40,7 +40,15 @@ service SandboxService {
   rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
   // Signs a program in for every sandbox, on a sandbox of its own.
   rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
+  // The .env files this device's checkout of a repository has.
+  rpc FindEnvFiles(FindEnvFilesRequest) returns (FindEnvFilesResponse);
+  // Keeps the named ones of them for the repository's sandboxes.
+  rpc ShareEnvFiles(ShareEnvFilesRequest) returns (ShareEnvFilesResponse);
+  // Keeps, or forgets, one file as the person wrote it.
   rpc SetEnvFile(SetEnvFileRequest) returns (SetEnvFileResponse);
+  // Says whether a paired device is this person's, and so may hold every
+  // sign-in, provider key and .env file.
+  rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
   // Takes up a machine none of this person's devices knows.
   rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
   // Deletes a machine none of this person's devices knows.
@@ -55,6 +63,9 @@ message SubscribeSandboxesResponse {
   repeated ProgramSignInStatus sign_ins = 3;
   repeated SandboxStatus sandboxes = 4;
   repeated UnknownMachine unknown_machines = 5;
+  // Paired devices nobody has said are this person's or not: any off the
+  // account, and any server.
+  repeated bytes ask_about_host_ids = 6;
 }
 
 // Why something about sandboxes waits or cannot be done, and so what the
@@ -135,10 +146,12 @@ message UnknownMachine {
 
 message ConnectSandboxProviderRequest {
   oneof step {
+    // An account, opened with a key.
     SandboxProviderKind kind = 1;
     // The key the person made at the provider.
     string key = 2;
-    // The paired host that is to run the machines.
+    // A server, by the paired host it is. It takes no key, so this is the
+    // only message.
     bytes server_host_id = 3;
   }
 }
@@ -245,6 +258,38 @@ message SignInForSandboxesRequest {
 message SignInForSandboxesResponse {
   ProgramSignInCard card = 1;
 }
+
+message SetDeviceYoursRequest {
+  bytes host_id = 1;
+  bool yours = 2;
+}
+
+message SetDeviceYoursResponse {}
+
+message FindEnvFilesRequest {
+  string repository = 1;
+}
+
+message FindEnvFilesResponse {
+  // Empty where this device has no checkout of the repository.
+  repeated FoundEnvFile files = 1;
+}
+
+// A file by name alone: what is in it stays on the computer until its
+// person picks it.
+message FoundEnvFile {
+  // Inside the repository: `apps/web/.env.local`.
+  string path = 1;
+  // It is offered picked. One for production is not.
+  bool picked = 2;
+}
+
+message ShareEnvFilesRequest {
+  string repository = 1;
+  repeated string paths = 2;
+}
+
+message ShareEnvFilesResponse {}
 
 message SetEnvFileRequest {
   string repository = 1;

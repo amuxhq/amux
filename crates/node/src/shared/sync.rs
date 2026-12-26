@@ -95,6 +95,16 @@ impl ProfileRuntime {
         sharing(said, on_account, platform)
     }
 
+    /// The paired devices the person has still to say are theirs or not.
+    pub fn devices_to_ask_about(&self) -> Vec<HostId> {
+        let paired = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
+        paired
+            .into_iter()
+            .map(|(host, ..)| host)
+            .filter(|host| self.sharing_with(*host) == Sharing::Ask)
+            .collect()
+    }
+
     /// The person said whether `host` is theirs.
     pub fn say_yours(&self, host: HostId, yours: bool) -> Result<(), SharedError> {
         let said = match yours {

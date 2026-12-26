@@ -22,6 +22,8 @@ application channels on separate native streams.
 | `terminal_service.proto` | `TerminalService`, a host service: listing, creating, attaching to, capturing and ending shells on a host |
 | `terminal_process.proto` | The terminal process's spec and its `sock` IPC frames between daemon and `amux internal terminal` |
 | `tunnel_service.proto` | `TunnelService`, a host service: opening TCP tunnels to ports on a paired host |
+| `peer_service.proto` | `PeerService`, served on links only: what a paired daemon asks for itself to keep its copy of this host, and a child's report |
+| `machine_service.proto` | `MachineService`, the virtual machines a Linux server holds for sandboxes: answered by `amux vmd` on its own socket, and on links by the server's daemon |
 | `peer_service.proto` | `PeerService`, served on links only: what a paired daemon asks for itself to keep its copy of this host, a child's report, and what is newer in the list the person's devices share |
 | `sandbox.proto` | what a sandbox is told as it starts or wakes, and what it says of itself |
 | `sandbox_control_service.proto` | `SandboxControlService`, served on links by a sandbox to the devices that control it |

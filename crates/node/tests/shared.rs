@@ -94,6 +94,8 @@ async fn a_signed_out_mac_gives_a_stranger_and_a_sandbox_nothing() {
     assert_eq!(stranger.hears(&mac).await, None);
     let asked = mac.runtime.sharing_with(stranger.runtime.host());
     assert_eq!(asked, Sharing::Ask, "the asking was taken for an answer");
+    let ask = mac.runtime.devices_to_ask_about();
+    assert_eq!(ask, [stranger.runtime.host()], "a sandbox is no question");
     assert_eq!(sandbox.hears(&mac).await, None);
     mac.runtime.say_yours(sandbox.runtime.host(), true).unwrap();
     assert_eq!(sandbox.hears(&mac).await, None);

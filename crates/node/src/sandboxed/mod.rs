@@ -218,11 +218,13 @@ impl Sandboxed {
             self.rouse(runtime).await;
         }
         self.set_controllers(runtime, &config).await?;
-        let root = self.root.clone();
-        let values = config.values.clone();
-        blocking(move || sign_ins::apply(&places(&root), &values))
-            .await
-            .map_err(failed("putting its sign-ins in place"))?;
+        let (root, given) = (self.root.clone(), config.clone());
+        blocking(move || {
+            sign_ins::apply(&places(&root), &given.values)?;
+            work::put_env_files(&root, &given).map_err(std::io::Error::other)
+        })
+        .await
+        .map_err(failed("putting what it may use in place"))?;
         if let Some(edge) = runtime.edge() {
             if let Some(cloud) = &config.cloud {
                 edge.use_cloud_token(cloud)

@@ -1,0 +1,37 @@
+[package]
+name = "vmd"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The root service that holds a Linux server's virtual machines for sandboxes"
+publish = false
+
+[[bin]]
+name = "vmd-proof"
+path = "src/bin/vmd-proof.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+futures-util = { workspace = true }
+hyper-util = { workspace = true }
+os = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tls = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+vm-core = { workspace = true }
+wire = { workspace = true, features = ["grpc"] }
+zstd = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

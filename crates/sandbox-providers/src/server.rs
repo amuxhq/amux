@@ -1,0 +1,239 @@
+//! A person's own Linux server, by the calls the service on it answers.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use sandbox_core::provider::{
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
+    ProviderError, RunOutput, SavedCopy, Size,
+};
+use tonic::body::Body;
+use tonic::client::GrpcService;
+use tonic::codegen::{Body as HttpBody, Bytes, StdError};
+use tonic::{Code, Status};
+use wire::machine_service_client::MachineServiceClient;
+use wire::{
+    CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
+    DescribeMachinesRequest, ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest,
+    SaveMachineCopyRequest, StartVirtualMachineRequest, StopVirtualMachineRequest, VirtualMachine,
+};
+
+use crate::SandboxProvider;
+
+/// Runs inside, as root, and asks the server over the machine's own socket.
+const SLEEP: &str = "echo sleep | socat - VSOCK-CONNECT:2:1025";
+/// Being awake is free there, and each sleep writes a few GB to its disk.
+const IDLE: Duration = Duration::from_secs(15 * 60);
+
+/// A server, reached over `T`: the service's own socket on that server, and
+/// a link to the server's daemon from anywhere else.
+pub struct Server<T> {
+    calls: MachineServiceClient<T>,
+}
+
+impl<T> Server<T>
+where
+    T: GrpcService<Body> + Clone + Send + Sync + 'static,
+    T::Future: Send,
+    T::Error: Into<StdError>,
+    T::ResponseBody: HttpBody<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as HttpBody>::Error: Into<StdError> + Send,
+{
+    pub fn new(to: T) -> Self {
+        Server {
+            calls: wire::machine_service_client(to),
+        }
+    }
+}
+
+fn error(status: Status) -> ProviderError {
+    let said = status.message().to_owned();
+    match status.code() {
+        Code::NotFound => ProviderError::Gone,
+        Code::FailedPrecondition | Code::InvalidArgument | Code::Unimplemented => {
+            ProviderError::Plan { said }
+        }
+        Code::Unauthenticated => ProviderError::SignIn { said },
+        Code::ResourceExhausted => ProviderError::TooManyAwake { said },
+        _ => ProviderError::Busy {
+            retry_after: None,
+            said,
+        },
+    }
+}
+
+fn size(size: Size) -> Option<MachineSize> {
+    Some(MachineSize {
+        cpus: size.cpus,
+        memory_mib: size.memory_gb * 1024,
+    })
+}
+
+fn machine(told: VirtualMachine) -> Machine {
+    let (power, word) = match told.power() {
+        MachinePower::Starting => (Power::Starting, "starting"),
+        MachinePower::Running => (Power::Running, "running"),
+        MachinePower::Stopping => (Power::Stopping, "falling asleep"),
+        MachinePower::Asleep => (Power::Asleep, "asleep"),
+        MachinePower::Broken | MachinePower::Unspecified => (Power::Broken, "without its disk"),
+    };
+    Machine {
+        id: MachineRef(told.name.clone()),
+        name: MachineName(told.name),
+        power,
+        said: if told.problem.is_empty() {
+            word.to_owned()
+        } else {
+            told.problem
+        },
+    }
+}
+
+#[async_trait]
+impl<T> SandboxProvider for Server<T>
+where
+    T: GrpcService<Body> + Clone + Send + Sync + 'static,
+    T::Future: Send,
+    T::Error: Into<StdError>,
+    T::ResponseBody: HttpBody<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as HttpBody>::Error: Into<StdError> + Send,
+{
+    fn facts(&self) -> Facts {
+        // A server gives less where it has less.
+        let sizes: Vec<Size> = [2, 4, 8]
+            .map(|memory_gb| Size { cpus: 8, memory_gb })
+            .into();
+        Facts {
+            deadline: None,
+            sleeps_itself: Some(SLEEP.to_owned()),
+            stays_awake: None,
+            idle: IDLE,
+            touch_every: None,
+            default_size: sizes[2],
+            sizes,
+            resizes: true,
+        }
+    }
+
+    async fn check(&self) -> Result<Account, ProviderError> {
+        let mut calls = self.calls.clone();
+        let told = calls.describe_machines(DescribeMachinesRequest {}).await;
+        Ok(Account {
+            label: told.map_err(error)?.into_inner().server_name,
+        })
+    }
+
+    async fn list(&self) -> Result<Listing, ProviderError> {
+        let mut calls = self.calls.clone();
+        let all = calls.list_machines(ListMachinesRequest {}).await;
+        let all = all.map_err(error)?.into_inner();
+        Ok(Listing {
+            machines: all.machines.into_iter().map(machine).collect(),
+            copies: all.copies.into_iter().map(copy).collect(),
+        })
+    }
+
+    async fn create(
+        &self,
+        name: &MachineName,
+        from: &From,
+        asked: Size,
+    ) -> Result<Machine, ProviderError> {
+        let request = CreateVirtualMachineRequest {
+            name: name.0.clone(),
+            size: size(asked),
+            copy: match from {
+                From::Base => None,
+                From::Copy(copy) => Some(copy.0.clone()),
+            },
+        };
+        let mut calls = self.calls.clone();
+        let made = calls.create_virtual_machine(request).await;
+        let made = made.map_err(error)?.into_inner().machine;
+        made.map(machine).ok_or_else(|| ProviderError::Busy {
+            retry_after: None,
+            said: "The server answered without a machine.".to_owned(),
+        })
+    }
+
+    async fn start(&self, id: &MachineRef, asked: Size) -> Result<(), ProviderError> {
+        let request = StartVirtualMachineRequest {
+            name: id.0.clone(),
+            size: size(asked),
+        };
+        let mut calls = self.calls.clone();
+        calls.start_virtual_machine(request).await.map_err(error)?;
+        Ok(())
+    }
+
+    async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        let name = id.0.clone();
+        let mut calls = self.calls.clone();
+        let stopped = calls.stop_virtual_machine(StopVirtualMachineRequest { name });
+        stopped.await.map_err(error)?;
+        Ok(())
+    }
+
+    async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        let name = id.0.clone();
+        let mut calls = self.calls.clone();
+        let deleted = calls.delete_virtual_machine(DeleteVirtualMachineRequest { name });
+        deleted.await.map_err(error)?;
+        Ok(())
+    }
+
+    /// A machine there has no time to be stopped at.
+    async fn set_deadline(&self, _: &MachineRef, _: Duration) -> Result<(), ProviderError> {
+        Ok(())
+    }
+
+    async fn run(
+        &self,
+        id: &MachineRef,
+        script: &str,
+        input: &[u8],
+    ) -> Result<RunOutput, ProviderError> {
+        let request = RunInMachineRequest {
+            name: id.0.clone(),
+            script: script.to_owned(),
+            input: input.to_vec(),
+        };
+        let mut calls = self.calls.clone();
+        let output = calls.run_in_machine(request).await;
+        let output = output.map_err(error)?.into_inner();
+        Ok(RunOutput {
+            exit_code: output.exit_code,
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
+    }
+
+    async fn save_copy(
+        &self,
+        id: &MachineRef,
+        name: &CopyName,
+    ) -> Result<SavedCopy, ProviderError> {
+        let request = SaveMachineCopyRequest {
+            name: id.0.clone(),
+            copy: name.0.clone(),
+        };
+        let mut calls = self.calls.clone();
+        calls.save_machine_copy(request).await.map_err(error)?;
+        Ok(copy(name.0.clone()))
+    }
+
+    async fn delete_copy(&self, gone: &CopyRef) -> Result<(), ProviderError> {
+        let copy = gone.0.clone();
+        let mut calls = self.calls.clone();
+        let deleted = calls.delete_machine_copy(DeleteMachineCopyRequest { copy });
+        deleted.await.map_err(error)?;
+        Ok(())
+    }
+}
+
+fn copy(name: String) -> SavedCopy {
+    SavedCopy {
+        id: CopyRef(name.clone()),
+        name: CopyName(name),
+    }
+}

@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(all(test, unix))]
+mod boat_tests;
 pub mod checks;
 #[cfg(test)]
 mod deciding_tests;

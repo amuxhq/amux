@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 use futures_util::future::BoxFuture;
 use futures_util::{Stream, StreamExt as _};
 use prost::Message as _;
-use sandbox_providers::{SandboxProvider, Server};
+use sandbox_providers::{Boat, SandboxProvider, Server};
 use shared_values::List;
 use tonic::Status;
 use tonic::body::Body;
@@ -49,7 +49,10 @@ impl Accounts {
 
 impl Default for Accounts {
     fn default() -> Self {
-        Self::new(|_, _| None)
+        Self::new(|kind, key| match kind {
+            Kind::Boat => Some(Arc::new(Boat::new(key))),
+            _ => None,
+        })
     }
 }
 

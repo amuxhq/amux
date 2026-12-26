@@ -1,0 +1,536 @@
+//! boat.dev, by its public HTTP API: <https://docs.boat.dev/api/v1>.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use reqwest::{Client, Method, RequestBuilder, StatusCode};
+use sandbox_core::provider::{
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
+    ProviderError, RunOutput, SavedCopy, Size,
+};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::SandboxProvider;
+
+const API: &str = "https://boat.dev/api/v1";
+
+/// boat stops a machine this long after it was started or last asked to go
+/// on: the most a trial allows, and what a machine that lost its daemon costs
+/// at most.
+const DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
+const IDLE: Duration = Duration::from_secs(2 * 60);
+/// Not promised: boat may let a stopped machine go sooner.
+const MEMORY: Duration = Duration::from_secs(10 * 60);
+/// boat keeps a stopped machine's disk for at least fourteen days.
+const TOUCH_EVERY: Duration = Duration::from_secs(10 * 24 * 60 * 60);
+
+/// boat gives its command the machine's own key only in the shell of the
+/// machine's user, where a service has none.
+const SLEEP: &str = "runuser -l user -c 'boat stop self --exact'";
+const STAY_AWAKE: &str = "runuser -l user -c 'boat extend self --ttl 7200'";
+
+/// boat's machines, by its words for them, smallest first.
+const SIZES: [(&str, Size); 4] = [
+    ("small", size(2, 4)),
+    ("default", size(4, 8)),
+    ("large", size(8, 16)),
+    ("xlarge", size(16, 32)),
+];
+
+/// What amux made is found by its labels: a machine made from another takes
+/// labels with it as it is made, and a name only afterwards.
+const OURS: &str = "amux";
+const NAME: &str = "amux-name";
+const COPY: &str = "amux-copy";
+
+/// The longest boat lets one command run.
+const RUN_WITHIN: u64 = 600;
+const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+/// Two hundred machines on each: more is an answer that never ends.
+const MOST_PAGES: usize = 100;
+
+const fn size(cpus: u32, memory_gb: u32) -> Size {
+    Size { cpus, memory_gb }
+}
+
+/// An account at boat, opened with a key made there.
+pub struct Boat {
+    http: Client,
+    api: String,
+    key: String,
+}
+
+impl Boat {
+    pub fn new(key: &str) -> Self {
+        Self::at(API, key)
+    }
+
+    /// One that answers somewhere else, as a test's does.
+    pub fn at(api: &str, key: &str) -> Self {
+        let http = tls::https()
+            .connect_timeout(Duration::from_secs(15))
+            .build()
+            .expect("an HTTPS client of these settings");
+        Boat {
+            http,
+            api: api.to_owned(),
+            key: key.to_owned(),
+        }
+    }
+
+    fn ask(&self, method: Method, path: &str) -> RequestBuilder {
+        self.http
+            .request(method, format!("{}/{path}", self.api))
+            .bearer_auth(&self.key)
+            .timeout(ANSWERS_WITHIN)
+    }
+
+    async fn info(&self, id: &str) -> Result<Sandbox, ProviderError> {
+        let asked = self.ask(Method::GET, &format!("sandboxes/{id}"));
+        let one: One = answer(asked).await.map_err(Refused::error)?;
+        Ok(one.sandbox)
+    }
+
+    /// Everything with the label `label`, over all its pages.
+    async fn labelled(&self, label: &str) -> Result<Vec<Sandbox>, ProviderError> {
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MOST_PAGES {
+            let mut asked = self
+                .ask(Method::GET, "sandboxes")
+                // Oldest first, so one made meanwhile is on a later page.
+                .query(&[("limit", "200"), ("sort", "asc"), ("label", label)]);
+            if let Some(cursor) = &cursor {
+                asked = asked.query(&[("cursor", cursor)]);
+            }
+            let page: Page = answer(asked).await.map_err(Refused::error)?;
+            all.extend(page.sandboxes.into_iter().filter(Sandbox::exists));
+            cursor = page.page_info.next_cursor;
+            if !page.page_info.has_more {
+                return Ok(all);
+            }
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Err(busy("its list does not end"))
+    }
+
+    async fn named(&self, name: &MachineName) -> Result<Option<Machine>, ProviderError> {
+        let found = self.labelled(&format!("{NAME}={name}")).await?;
+        Ok(found.into_iter().find_map(Sandbox::machine))
+    }
+
+    async fn stop_whole(&self, id: &str) -> Result<(), ProviderError> {
+        // Not exact, a stop leaves out what was written through memory, as
+        // SQLite writes.
+        let asked = self
+            .ask(Method::POST, &format!("sandboxes/{id}/stop"))
+            .json(&json!({"exact": true}));
+        done(asked).await.map_err(Refused::error)
+    }
+
+    async fn erase(&self, id: &str) -> Result<(), ProviderError> {
+        let asked = self
+            .ask(Method::DELETE, &format!("sandboxes/{id}"))
+            .header("X-Ascii-Confirm-Delete", id);
+        match done(asked).await.map_err(Refused::error) {
+            Err(ProviderError::Gone) => Ok(()),
+            other => other,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Me {
+    user: User,
+}
+
+#[derive(Deserialize)]
+struct User {
+    login: String,
+    email: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct One {
+    sandbox: Sandbox,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    sandboxes: Vec<Sandbox>,
+    page_info: PageInfo,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    next_cursor: Option<String>,
+    has_more: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sandbox {
+    id: String,
+    state: String,
+    #[serde(default)]
+    r#type: Option<String>,
+    #[serde(default)]
+    labels: Option<std::collections::BTreeMap<String, String>>,
+    /// Why it is in error.
+    #[serde(default)]
+    error: Option<String>,
+    /// Its disk was cleared, though it is still listed.
+    #[serde(default)]
+    data_expired_at: Option<String>,
+}
+
+impl Sandbox {
+    fn exists(&self) -> bool {
+        self.state != "cancelled" && self.data_expired_at.is_none()
+    }
+
+    fn label(&self, label: &str) -> Option<&String> {
+        self.labels.as_ref()?.get(label)
+    }
+
+    fn power(&self) -> Power {
+        match self.state.as_str() {
+            "ready" | "idle" | "running" => Power::Running,
+            "archiving" => Power::Stopping,
+            "archived" => Power::Asleep,
+            "error" => Power::Broken,
+            // It has a machine before it has its files, and runs nothing
+            // until it has both.
+            _ => Power::Starting,
+        }
+    }
+
+    /// None for a copy.
+    fn machine(self) -> Option<Machine> {
+        if self.label(COPY).is_some() {
+            return None;
+        }
+        Some(Machine {
+            name: MachineName(self.label(NAME)?.clone()),
+            power: self.power(),
+            id: MachineRef(self.id),
+            said: self.error.unwrap_or(self.state),
+        })
+    }
+
+    fn copy(&self) -> Option<SavedCopy> {
+        Some(SavedCopy {
+            id: CopyRef(self.id.clone()),
+            name: CopyName(self.label(COPY)?.clone()),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ran {
+    exit_code: Option<i32>,
+    stdout: String,
+    stderr: String,
+    timed_out: bool,
+}
+
+/// An answer that was no success. `code` is boat's own word, and empty where
+/// something else on the way answered.
+struct Refused {
+    status: StatusCode,
+    code: String,
+    said: String,
+    retry_after: Option<Duration>,
+}
+
+impl Refused {
+    fn new(status: StatusCode, header: Option<u64>, body: &[u8]) -> Self {
+        let body: Value = serde_json::from_slice(body).unwrap_or_default();
+        let text = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
+        let within = [
+            &body["error"]["details"]["retryAfter"],
+            &body["retryAfterSeconds"],
+        ];
+        let seconds = header.or_else(|| within.iter().find_map(|seconds| seconds.as_u64()));
+        let mut said = text("message");
+        if said.is_empty() {
+            said = format!("boat answered {status}");
+        }
+        Refused {
+            status,
+            code: text("code"),
+            said,
+            retry_after: seconds.map(Duration::from_secs),
+        }
+    }
+
+    fn error(self) -> ProviderError {
+        let said = self.said;
+        match (self.status.as_u16(), self.code.as_str()) {
+            // The second is a key made for something narrower.
+            (401, _) | (403, "api_key_action_forbidden" | "api_key_sandbox_forbidden") => {
+                ProviderError::SignIn { said }
+            }
+            (402 | 403, code) if !code.is_empty() => ProviderError::Plan { said },
+            (_, "trial_auto_stop_required" | "trial_compute_limit_reached" | "type_too_small") => {
+                ProviderError::Plan { said }
+            }
+            (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
+            (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
+            _ => ProviderError::Busy {
+                retry_after: self.retry_after,
+                said,
+            },
+        }
+    }
+}
+
+fn busy(said: impl Into<String>) -> ProviderError {
+    ProviderError::Busy {
+        retry_after: None,
+        said: said.into(),
+    }
+}
+
+/// Sends what is asked, and answers the body of a success.
+async fn sent(asked: RequestBuilder) -> Result<Vec<u8>, Refused> {
+    // An error's address holds the machine's id and never the key.
+    let lost = |error: reqwest::Error| Refused {
+        status: StatusCode::BAD_GATEWAY,
+        code: String::new(),
+        said: format!("boat could not be reached: {}", error.without_url()),
+        retry_after: None,
+    };
+    let answered = asked.send().await.map_err(lost)?;
+    let status = answered.status();
+    let header = answered.headers().get(reqwest::header::RETRY_AFTER);
+    let header = header.and_then(|value| value.to_str().ok()?.parse().ok());
+    let body = answered.bytes().await.map_err(lost)?;
+    match status.is_success() {
+        true => Ok(body.to_vec()),
+        false => Err(Refused::new(status, header, &body)),
+    }
+}
+
+async fn done(asked: RequestBuilder) -> Result<(), Refused> {
+    sent(asked).await.map(drop)
+}
+
+async fn answer<T: DeserializeOwned>(asked: RequestBuilder) -> Result<T, Refused> {
+    let body = sent(asked).await?;
+    serde_json::from_slice(&body).map_err(|error| Refused {
+        status: StatusCode::BAD_GATEWAY,
+        code: String::new(),
+        said: format!("boat answered something else than it says it does: {error}"),
+        retry_after: None,
+    })
+}
+
+/// The smallest of boat's machines with the memory asked for.
+fn word(wanted: Size) -> &'static str {
+    let fits = SIZES
+        .iter()
+        .find(|(_, size)| size.memory_gb >= wanted.memory_gb);
+    fits.unwrap_or(&SIZES[SIZES.len() - 1]).0
+}
+
+/// `text` as one word of a shell's.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[async_trait]
+impl SandboxProvider for Boat {
+    fn facts(&self) -> Facts {
+        Facts {
+            deadline: Some(DEADLINE),
+            sleeps_itself: Some(SLEEP.to_owned()),
+            stays_awake: Some(STAY_AWAKE.to_owned()),
+            idle: IDLE,
+            memory: Some(MEMORY),
+            touch_every: Some(TOUCH_EVERY),
+            default_size: SIZES[1].1,
+            sizes: SIZES.map(|(_, size)| size).into(),
+            resizes: true,
+        }
+    }
+
+    async fn check(&self) -> Result<Account, ProviderError> {
+        let me: Me = answer(self.ask(Method::GET, "me"))
+            .await
+            .map_err(Refused::error)?;
+        Ok(Account {
+            label: me.user.email.unwrap_or(me.user.login),
+        })
+    }
+
+    async fn list(&self) -> Result<Listing, ProviderError> {
+        let all = self.labelled(&format!("{OURS}=1")).await?;
+        Ok(Listing {
+            copies: all.iter().filter_map(Sandbox::copy).collect(),
+            machines: all.into_iter().filter_map(Sandbox::machine).collect(),
+        })
+    }
+
+    async fn create(
+        &self,
+        name: &MachineName,
+        from: &From,
+        size: Size,
+    ) -> Result<Machine, ProviderError> {
+        // boat knows a create asked for again only for a day, and only at
+        // the same size.
+        if let Some(machine) = self.named(name).await? {
+            return Ok(machine);
+        }
+        let mut asked = json!({
+            "type": word(size),
+            "ttlSeconds": DEADLINE.as_secs(),
+            "labels": {OURS: "1", NAME: name.0},
+        });
+        let path = match from {
+            From::Base => {
+                asked["name"] = json!(name.0);
+                "sandboxes".to_owned()
+            }
+            From::Copy(copy) => {
+                // A copy of one that still runs lacks its last minute.
+                if self.info(&copy.0).await?.power() != Power::Asleep {
+                    self.stop_whole(&copy.0).await?;
+                    return Err(busy("the copy is still being saved"));
+                }
+                format!("sandboxes/{}/fork", copy.0)
+            }
+        };
+        let asked = self
+            .ask(Method::POST, &path)
+            .header("Idempotency-Key", &name.0)
+            .json(&asked);
+        let made: One = match answer(asked).await {
+            Ok(made) => made,
+            // Another device asked for it at another size, just now.
+            Err(refused) if refused.code == "idempotency_key_reused" => {
+                let there = self.named(name).await?;
+                return there.ok_or_else(|| busy("it is being made"));
+            }
+            Err(refused) => return Err(refused.error()),
+        };
+        if matches!(from, From::Copy(_)) {
+            // For whoever looks at boat's own page. Nothing here reads it.
+            let path = format!("sandboxes/{}", made.sandbox.id);
+            let _ = done(
+                self.ask(Method::PATCH, &path)
+                    .json(&json!({"name": name.0})),
+            )
+            .await;
+        }
+        Ok(Machine {
+            name: name.clone(),
+            power: made.sandbox.power(),
+            id: MachineRef(made.sandbox.id),
+            said: made.sandbox.state,
+        })
+    }
+
+    async fn start(&self, id: &MachineRef, size: Size) -> Result<(), ProviderError> {
+        let there = self.info(&id.0).await?;
+        if matches!(there.power(), Power::Running | Power::Starting) {
+            return Ok(());
+        }
+        let mut asked = json!({"ttlSeconds": DEADLINE.as_secs()});
+        // Named at all, a size may cost the machine its memory.
+        if there.r#type.as_deref() != Some(word(size)) {
+            asked["type"] = json!(word(size));
+        }
+        let asked = self
+            .ask(Method::POST, &format!("sandboxes/{}/resume", id.0))
+            .json(&asked);
+        match done(asked).await {
+            Err(refused)
+                if matches!(
+                    refused.code.as_str(),
+                    "sandbox_running_stop_first" | "sandbox_resuming"
+                ) =>
+            {
+                Ok(())
+            }
+            other => other.map_err(Refused::error),
+        }
+    }
+
+    async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        self.stop_whole(&id.0).await
+    }
+
+    async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        self.erase(&id.0).await
+    }
+
+    async fn set_deadline(&self, id: &MachineRef, from_now: Duration) -> Result<(), ProviderError> {
+        let asked = self
+            .ask(Method::PATCH, &format!("sandboxes/{}", id.0))
+            .json(&json!({"ttlSeconds": from_now.as_secs()}));
+        done(asked).await.map_err(Refused::error)
+    }
+
+    async fn run(
+        &self,
+        id: &MachineRef,
+        script: &str,
+        input: &[u8],
+    ) -> Result<RunOutput, ProviderError> {
+        // boat takes its input as text, and keeps the command it was given
+        // for a day, though not the input.
+        let asked = json!({
+            "command": format!("base64 -d | sh -c {}", quoted(script)),
+            "stdin": STANDARD.encode(input),
+            "user": "root",
+            "timeoutSeconds": RUN_WITHIN,
+        });
+        let asked = self
+            .ask(Method::POST, &format!("sandboxes/{}/commands", id.0))
+            // boat waits up to a minute for a machine that is starting.
+            .timeout(ANSWERS_WITHIN + Duration::from_secs(RUN_WITHIN))
+            .json(&asked);
+        let ran: Ran = answer(asked).await.map_err(Refused::error)?;
+        if ran.timed_out {
+            return Err(busy("it took longer than boat waits for"));
+        }
+        Ok(RunOutput {
+            exit_code: ran.exit_code.unwrap_or(-1),
+            stdout: ran.stdout.into_bytes(),
+            stderr: ran.stderr.into_bytes(),
+        })
+    }
+
+    /// boat keeps disks by name only on its dearer plans, so the copy is the
+    /// machine itself, stopped.
+    async fn save_copy(
+        &self,
+        id: &MachineRef,
+        name: &CopyName,
+    ) -> Result<SavedCopy, ProviderError> {
+        let asked = self
+            .ask(Method::PATCH, &format!("sandboxes/{}", id.0))
+            .json(&json!({"name": name.0, "labels": {OURS: "1", COPY: name.0}}));
+        done(asked).await.map_err(Refused::error)?;
+        self.stop_whole(&id.0).await?;
+        Ok(SavedCopy {
+            id: CopyRef(id.0.clone()),
+            name: name.clone(),
+        })
+    }
+
+    async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError> {
+        self.erase(&copy.0).await
+    }
+}

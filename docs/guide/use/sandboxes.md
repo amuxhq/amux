@@ -293,12 +293,12 @@ lists it before you confirm. Once deleted, it can't be brought back.
 ## If you lose a phone
 
 [Unpair it](../understand/security-and-privacy.md#unpairing) from another
-device. Your sandboxes stop answering it: at once if they're awake, and
-otherwise as they wake.
+device. Sandboxes that are awake stop answering it at once.
 
 The phone had your provider's key and sign-ins, and unpairing can't take those back.
-amux lists what it held, with a link to where you replace each one. Work
-through that list.
+amux lists what it held, with a link to where you replace each one. Replace your
+provider's key first: until then the phone can still wake a sandbox that's
+asleep and use it. Then work through the rest of the list.
 
 ## When something goes wrong
 

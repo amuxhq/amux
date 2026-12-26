@@ -84,6 +84,11 @@ the caller is told that another must sleep first. Memory files of machines
 asleep for over a day are dropped, oldest first, when disk is short; those
 machines then start from disk.
 
+A tenth of the disk is kept free besides, for running machines to go on
+writing to. When half of that is gone, every awake machine is put to sleep,
+while there is still room to save them: a full disk would fail under all of
+them at once, whichever filled it. None wakes until something is deleted.
+
 ## Network
 
 Each machine has a link of its own to the server and a private address. It
@@ -96,4 +101,6 @@ resolver, through an address on the machine's link.
 `vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a server with sandboxes
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
-asleep.
+asleep; `fills` has one machine fill the disk beside a busy one. In
+`crates/node`, `sandbox_accounts::a_servers_machines_are_used_over_the_link_to_it`
+is ignored elsewhere and goes the whole way a device does.

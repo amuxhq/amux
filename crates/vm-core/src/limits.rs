@@ -5,8 +5,19 @@ use std::time::Duration;
 pub struct Limits {
     /// What all awake machines may have between them.
     pub memory_mib: u64,
-    /// What stays free on the filesystem the machines are kept on.
+    /// What they may have on the disk.
+    pub disk_bytes: u64,
+    /// What of the filesystem the machines are kept on is not theirs, and
+    /// stays free.
     pub leave_free: u64,
+}
+
+impl Limits {
+    /// What must be free with `awake_mib` awake: room to save all of them,
+    /// and one `part`th of the disk for them to go on writing to.
+    fn needs(self, awake_mib: u64, part: u64) -> u64 {
+        self.leave_free + self.disk_bytes / part + awake_mib * MIB
+    }
 }
 
 /// A sleeping machine's memory file.
@@ -56,7 +67,7 @@ pub fn admit(
     if mib > limits.memory_mib {
         return Admission::Wait(Full::Memory);
     }
-    let mut short = (limits.leave_free + mib * MIB).saturating_sub(free);
+    let mut short = limits.needs(mib, 10).saturating_sub(free);
     if short == 0 {
         return Admission::Go;
     }
@@ -75,6 +86,13 @@ pub fn admit(
     Admission::Wait(Full::Disk)
 }
 
+/// Whether every awake machine must sleep now, while there is still room to
+/// save them. Past this the disk would fail under all of them, whichever one
+/// filled it, and databases don't survive that.
+pub fn is_running_out(limits: Limits, awake_mib: u64, free: u64) -> bool {
+    free < limits.needs(awake_mib, 20)
+}
+
 /// What to offer someone turning this on: three quarters of the memory that
 /// is free, and half the free disk, from 50 GB to 500 GB, with 20 GB left.
 /// Memory in MiB, disk in bytes.
@@ -91,7 +109,8 @@ mod tests {
 
     const LIMITS: Limits = Limits {
         memory_mib: 24 * 1024,
-        leave_free: 20 * GIB,
+        disk_bytes: 100 * GIB,
+        leave_free: 10 * GIB,
     };
     const DAY: Duration = OLD_ENOUGH_TO_DROP;
 
@@ -116,6 +135,16 @@ mod tests {
         let at = |free| admit(LIMITS, 8192, &[], free, 8192);
         assert_eq!(at(36 * GIB), Admission::Go);
         assert_eq!(at(36 * GIB - 1), Admission::Wait(Full::Disk));
+    }
+
+    /// Started with just enough room, they may write half the spare tenth
+    /// before they are put to sleep, and can all be saved then.
+    #[test]
+    fn a_filling_disk_puts_machines_to_sleep_while_they_can_be_saved() {
+        let full = |free| is_running_out(LIMITS, 16 * 1024, free);
+        assert!(!full(36 * GIB));
+        assert!(!full(31 * GIB));
+        assert!(full(31 * GIB - 1));
     }
 
     #[test]

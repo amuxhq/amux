@@ -27,6 +27,9 @@ use crate::machine::{Size, clear};
 use crate::service::{Done, Failed, Power, Service, TOOLS_EVERY, Told};
 use crate::{image, tools};
 
+/// Often enough that a machine writing as fast as it can doesn't fill what
+/// is kept free in between.
+const LOOK_AT_ROOM_EVERY: Duration = Duration::from_secs(1);
 /// How long after a download failed it is tried again.
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 
@@ -35,6 +38,15 @@ pub async fn serve() -> Result<()> {
     let service =
         tokio::task::spawn_blocking(|| Service::open(Path::new(crate::setup::ROOT))).await??;
     tokio::spawn(prepare(service.clone(), std::env::current_exe()?));
+    let keeper = service.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(LOOK_AT_ROOM_EVERY);
+            if let Err(error) = keeper.keep_room() {
+                tracing::warn!("{error:#}");
+            }
+        }
+    });
     let socket = Path::new(vm_core::SOCKET);
     let calls = Calls {
         service: service.clone(),

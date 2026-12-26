@@ -146,7 +146,8 @@ async fn reach<F: Future<Output = Result<()>>>(
 }
 
 /// `machines` at once, `rounds` sleeps each, with the service killed every
-/// second or two. No program may stop and nothing written may be lost.
+/// few seconds: long enough apart that a slow disk can finish a save in
+/// between, which starts over each time. No program may stop and nothing written may be lost.
 pub async fn cycles(machines: usize, rounds: usize, memory_mib: u32) -> Result<()> {
     let names: Vec<_> = (0..machines).map(|n| format!("cycle-{n}")).collect();
     for name in &names {
@@ -159,7 +160,7 @@ pub async fn cycles(machines: usize, rounds: usize, memory_mib: u32) -> Result<(
         let (done, kills) = (done.clone(), kills.clone());
         tokio::spawn(async move {
             while !done.load(Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_millis(500 + random(4000))).await;
+                tokio::time::sleep(Duration::from_millis(500 + random(10_000))).await;
                 kill("amux-vmd.service");
                 kills.fetch_add(1, Ordering::Relaxed);
             }
@@ -295,6 +296,58 @@ pub async fn cuts(rounds: usize, memory_mib: u32) -> Result<()> {
     }
     println!("{rounds} power cuts, {kept} of them with programs kept: nothing written was lost");
     delete(name).await
+}
+
+/// One machine writes until the disk is full. Another, busy beside it, must
+/// lose nothing: both are put to sleep, neither wakes while it is full, and
+/// the other goes on once the first is deleted.
+pub async fn fills(memory_mib: u32) -> Result<()> {
+    let (busy, writer) = ("fill-busy", "fill-writer");
+    let store = std::path::Path::new("/var/lib/amuxvm/store");
+    let ballast = store.join("ballast");
+    create(busy, memory_mib, None).await?;
+    run(busy, BUSY).await?;
+    create(writer, memory_mib, None).await?;
+    // Most of the room is taken at once, so that this ends in a minute.
+    let free = vmd::free_space(store)?;
+    let take = free.saturating_sub((u64::from(memory_mib) * 2) << 20) / 4 * 3;
+    let taken = Command::new("fallocate")
+        .args(["-l", &take.to_string()])
+        .arg(&ballast)
+        .status()?;
+    ensure!(taken.success(), "no ballast");
+    let before = look(busy).await?;
+    run(
+        writer,
+        "setsid sh -c 'cat /dev/zero > /root/fill' > /dev/null 2>&1 &",
+    )
+    .await?;
+    let started = Instant::now();
+    for name in [busy, writer] {
+        while power(name).await? != MachinePower::Asleep {
+            ensure!(
+                started.elapsed() < Duration::from_secs(180),
+                "{name} was not put to sleep"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    println!(
+        "both asleep after {:.1}s, with {} MB free",
+        started.elapsed().as_secs_f64(),
+        vmd::free_space(store)? >> 20
+    );
+    let refused = start(busy).await.err().context("it woke on a full disk")?;
+    println!("asked to wake: {refused:#}");
+    delete(writer).await?;
+    std::fs::remove_file(&ballast)?;
+    awake(busy).await?;
+    let after = look(busy).await?;
+    ensure!(after.boot == before.boot, "it started again");
+    ensure!(after.ledger >= before.ledger, "the ledger went back");
+    check(busy).await?;
+    println!("the other goes on, with nothing lost");
+    delete(busy).await
 }
 
 /// `count` machines asleep at once, then woken one after another and five

@@ -71,10 +71,7 @@ impl Pair {
         notes.go_live();
 
         let mut options = desk.options("boot-1", launch);
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
-        {
-            options.edge.server = options.launch.own_server.is_some();
-        }
+        options.edge.server = options.launch.own_server.is_some();
         let desk_daemon = serving(&desk, options).await;
         let desk_runtime = runtime(&desk_daemon, &desk);
         let laptop_daemon = serving(&laptop, laptop.options("boot-1", quiet_launch())).await;

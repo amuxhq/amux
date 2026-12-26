@@ -380,19 +380,24 @@ impl Told {
 
     /// Files everything that came back, before any feature looks.
     pub(super) fn hear(&mut self, now: Ms, flight: &mut Flight) {
-        let mut set_ups = Vec::new();
+        let mut of_sandboxes = Vec::new();
         for (follow, whole) in &mut self.whole {
             while let Some(said) = whole.line.next(flight) {
                 if let (Follow::Sandboxes(profile), Response::Sandboxes(said)) = (follow, &said) {
-                    set_ups.push((profile.clone(), crate::sandboxes::proposed(said)));
+                    let (proposed, waits) = (
+                        crate::sandboxes::proposed(said),
+                        crate::sandboxes::waits(said),
+                    );
+                    of_sandboxes.push((profile.clone(), FleetMsg::SetUps(proposed)));
+                    of_sandboxes.push((profile.clone(), FleetMsg::Waits(waits)));
                 }
                 whole.newest = Some(said);
                 whole.line.steady();
             }
             whole.line.stopped(now, flight);
         }
-        for (profile, proposed) in set_ups {
-            self.tell_fleet(now, &profile, FleetMsg::SetUps(proposed));
+        for (profile, said) in of_sandboxes {
+            self.tell_fleet(now, &profile, said);
         }
         for fleet in self.fleets.values_mut() {
             fleet.hear(now, flight);

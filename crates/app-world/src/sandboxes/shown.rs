@@ -286,6 +286,31 @@ pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
     }
 }
 
+/// A server paired with `of` that is still getting ready, and what is said of
+/// the sandbox a task there waits for.
+pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> SandboxStatus {
+    let vega = w.server("vega");
+    w.pair(of, vega);
+    vega.says_of_sandboxes(Some(held(|held| {
+        held.getting_ready = true;
+        held.downloaded_percent = Some(40);
+        held.awake = 0;
+    })));
+    let trouble = wire::SandboxTrouble::ServerGettingReady as i32;
+    of.sandboxes(|at| {
+        at.said.providers.push(wire::SandboxProviderStatus {
+            trouble,
+            ..runs_on(vega.host_id(), "vega")
+        });
+    });
+    SandboxStatus {
+        provider_id: vega.host_id(),
+        power: SandboxPower::Starting as i32,
+        trouble,
+        ..one(sandbox)
+    }
+}
+
 /// A server of each kind, paired with `of`: ready, getting ready, one that
 /// could not be set up, one that can be, one that can't, and one that is
 /// somebody else's to use.

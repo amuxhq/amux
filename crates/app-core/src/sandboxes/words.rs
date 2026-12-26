@@ -178,6 +178,14 @@ pub(super) fn server_offline(server: &str) -> String {
     format!("{server} is offline. This starts when it’s back.")
 }
 
+/// `downloaded` is a percentage, while there is something to download.
+pub(super) fn server_unready(server: &str, downloaded: Option<u32>) -> String {
+    match downloaded {
+        Some(done) => format!("Starts when {server} is ready. {done}% downloaded."),
+        None => format!("Starts when {server} is ready."),
+    }
+}
+
 pub(super) const NEVER_ANSWERED: &str =
     "This sandbox started but didn’t answer, so amux stopped it.";
 
@@ -381,6 +389,7 @@ pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
             | SandboxTrouble::Plan
             | SandboxTrouble::Busy
             | SandboxTrouble::ServerOffline
+            | SandboxTrouble::ServerGettingReady
             | SandboxTrouble::NeedsPro
     )
 }

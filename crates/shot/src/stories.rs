@@ -241,6 +241,10 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.chat-memory", sandboxes::chat_memory),
         story("sandboxes.chat-waits", sandboxes::chat_waits),
         story(
+            "sandboxes.chat-getting-ready",
+            sandboxes::chat_getting_ready,
+        ),
+        story(
             "sandboxes.chat-never-answered",
             sandboxes::chat_never_answered,
         ),

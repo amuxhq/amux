@@ -174,6 +174,10 @@ impl Known<'_> {
                 waits: true,
                 ..notice(words::server_offline(&name), None, Vec::new())
             },
+            SandboxTrouble::ServerGettingReady => {
+                let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
+                says(words::server_unready(&name, downloaded), None)
+            }
             SandboxTrouble::NeedsPro => {
                 let pro = AccountsAct::GetPro(ByteKey(profile.clone()));
                 let see = SandboxButton {

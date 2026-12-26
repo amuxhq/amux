@@ -135,7 +135,6 @@ impl ProfileRuntime {
 
     /// Puts this server on the list, or takes it off, as sandboxes are on
     /// here or not.
-    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     pub(crate) fn is_provider(&self, on: bool) {
         let name = format!("{PROVIDER}{}", self.host());
         let listed = self.shared().read(|list| list.get(&name).is_some());
@@ -245,7 +244,6 @@ impl ToHost {
     async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         let gone = || Status::unavailable("amux is stopping.");
         let runtime = self.runtime.upgrade().ok_or_else(gone)?;
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         if self.host == runtime.host() {
             return crate::api::machines_here(&runtime, request).await;
         }

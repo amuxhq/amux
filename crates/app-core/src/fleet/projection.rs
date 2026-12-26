@@ -242,6 +242,9 @@ pub enum SecondLine {
     /// back on its own, only by pairing again. The agent is only as it last
     /// said.
     HostRevoked,
+    /// It has not started, and what it waits for: "Starts when atlas is
+    /// ready".
+    Waits(String),
     /// Starting, or nothing said yet: the line is left out.
     Blank,
 }
@@ -412,6 +415,12 @@ fn second_line(
             repository: proposed.repository.clone(),
             changes: proposed.changes,
         });
+    }
+    if let Some(waits) = fleet
+        .waits_for(&agent.host_id)
+        .filter(|_| agent.filing() != Filing::Closed)
+    {
+        return SecondLine::Waits(waits.to_owned());
     }
     // A stopped agent keeps no stream, so its row says what its record
     // last said: a failure first, then its last words, and how it ended

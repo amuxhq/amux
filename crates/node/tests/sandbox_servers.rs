@@ -351,6 +351,71 @@ async fn a_server_is_changed_and_turned_off_from_another_device() {
     assert_eq!(server.asked(), "-k -n true\n", "nobody was asked for root");
 }
 
+/// What is asked for while a server still gets ready waits for that, and says
+/// so; its machine is made as soon as the server is ready, not when a wait
+/// that grew meanwhile is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_waits_for_its_server_to_be_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    server.prepares(Some(MachinesPreparing::default()));
+    server.says(AMOUNTS, Stage::On);
+    let _serving = server.serve();
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
+    laptop.say_yours(desk, true).unwrap();
+    let there = providers_are(laptop, "the server here", &[desk]).await;
+    let machines = laptop.open_account(&there[0].1).expect("a server");
+    let id = node::HostId::from_u128(7);
+    let sandbox = wire::SharedSandbox {
+        provider_id: desk.as_bytes().to_vec(),
+        // Its machine is any device's to make.
+        told: true,
+        ..Default::default()
+    };
+    let sandbox = prost::Message::encode_to_vec(&sandbox);
+    laptop
+        .shared()
+        .set(&format!("sandbox/{id}"), sandbox)
+        .unwrap();
+    let service = addressed(laptop, "amux.local").await;
+    let wanted = wire::WantAwakeRequest {
+        sandbox_id: id.as_bytes().to_vec(),
+    };
+    let mut says = until("it looked after", || async {
+        let mut service = wire::sandbox_service_client(service.clone());
+        service.want_awake(wanted.clone()).await
+    })
+    .await
+    .unwrap()
+    .into_inner();
+    let waits = async {
+        while let Some(said) = says.message().await.unwrap() {
+            if said.trouble() == wire::SandboxTrouble::ServerGettingReady {
+                return;
+            }
+        }
+        panic!("the wait ended");
+    };
+    let within = Duration::from_secs(10);
+    tokio::time::timeout(within, waits).await.expect("it waits");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    server.prepares(None);
+    let ready = std::time::Instant::now();
+    until("its machine", || async {
+        let made = machines.list().await.unwrap().machines;
+        (made.len() == 1).then_some(()).ok_or(made.len())
+    })
+    .await
+    .unwrap();
+    assert!(ready.elapsed() < Duration::from_secs(3));
+    assert_eq!(server.asked_too_soon(), 0);
+}
+
 /// A machine used the whole way a device uses one: over the link to the
 /// server, through its daemon, to the root service there.
 #[tokio::test(flavor = "multi_thread")]

@@ -1112,7 +1112,7 @@ fn second_words(
             theme.warning(),
         ),
         SecondLine::Step(step) => (step.words.clone(), theme.muted()),
-        SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
+        SecondLine::LastSaid(said) | SecondLine::Waits(said) => (said.clone(), theme.muted()),
         SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,
         SecondLine::Exited(ExitCause::Finished) => ("finished".to_owned(), theme.faint()),
         SecondLine::Exited(ExitCause::Ended) => ("stopped".to_owned(), theme.faint()),

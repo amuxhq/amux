@@ -66,9 +66,7 @@ impl Machines {
     }
 
     async fn ask(self, mut request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
-        use std::os::unix::ffi::OsStrExt as _;
-
-        let links = BinaryMetadataValue::from_bytes(self.links.as_os_str().as_bytes());
+        let links = BinaryMetadataValue::from_bytes(self.links.as_os_str().as_encoded_bytes());
         let links = http::HeaderValue::from_bytes(links.as_encoded_bytes());
         let links = links.map_err(|error| Status::internal(error.to_string()))?;
         request.headers_mut().insert(vm_core::LINK_SOCKET, links);
@@ -101,7 +99,7 @@ impl Service<http::Request<Body>> for Machines {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use tonic::codegen::http::HeaderValue;
 

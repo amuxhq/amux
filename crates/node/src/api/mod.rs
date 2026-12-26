@@ -21,9 +21,7 @@ mod host {
     pub(super) mod tunnels;
 }
 mod local;
-#[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod machines;
-#[cfg(unix)] // out of scope on Windows: holding sandboxes
 pub(crate) use machines::machines_here;
 mod peer;
 #[cfg(any(test, feature = "testing"))]
@@ -57,7 +55,6 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     if entry == Entry::Link {
         peer::mount(&mut routes, runtime);
         host::sandbox_control::mount(&mut routes, runtime);
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         machines::mount(&mut routes, runtime);
     }
     routes

@@ -249,6 +249,10 @@ fn in_its_chat(screens: &Screens) {
     at.show(screens, "sandboxes.chat-never-answered");
     at.in_trouble(SandboxTrouble::NeedsPro);
     at.show(screens, "sandboxes.chat-pro");
+    let (of, sandbox) = (at.p.phone, at.sandbox.host_id());
+    let said = shown::waits_for_a_server(&mut at.p.w, of, sandbox);
+    at.sandbox_is(|at| *at = said);
+    at.show(screens, "sandboxes.chat-getting-ready");
 }
 
 /// With work in it that is nowhere else. The question itself is the

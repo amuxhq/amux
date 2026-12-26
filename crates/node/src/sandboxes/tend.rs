@@ -48,6 +48,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut needs_pro = false;
     let mut values = None;
     let mut wants = 0;
+    let mut unready = false;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let is_deleted = me.is_deleted(unit.id);
@@ -100,8 +101,18 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             }
         }
         let account = me.account_of(&sandbox.provider_id);
+        let waited_for = me.server_waited_for(&sandbox).filter(|_| !is_deleted);
+        let was_unready = std::mem::replace(
+            &mut unready,
+            waited_for == Some(SandboxTrouble::ServerGettingReady),
+        );
+        if was_unready && !unready {
+            device.try_now();
+        }
         let now = me.clock_now().max(0) as u64;
         let next = match &account {
+            // A change of the server's entry looks again.
+            Some(_) if unready => Next::Rest,
             Some(_) if !is_deleted && me.is_being_kept(unit.id, &sandbox) => Next::Rest,
             Some((provider, _)) => {
                 device.next(&entry(&sandbox, is_deleted), seen, &provider.facts(), now)
@@ -117,8 +128,19 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             },
             false => {
                 let mut stands = unit.stands(&device, seen, needs_pro, account.is_some());
-                if stands.trouble == SandboxTrouble::Busy && me.is_on_offline(&sandbox) {
-                    stands.trouble = SandboxTrouble::ServerOffline;
+                match waited_for {
+                    Some(offline @ SandboxTrouble::ServerOffline)
+                        if stands.trouble == SandboxTrouble::Busy =>
+                    {
+                        stands.trouble = offline;
+                    }
+                    Some(waits @ SandboxTrouble::ServerGettingReady)
+                        if stands.power == SandboxPower::Starting =>
+                    {
+                        let why = "the server it is on is still getting ready".to_owned();
+                        (stands.trouble, stands.said) = (waits, why);
+                    }
+                    _ => {}
                 }
                 stands
             }

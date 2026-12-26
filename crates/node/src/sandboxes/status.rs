@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use sandbox_core::provider::Size;
 use shared_values::List;
 use tokio::sync::watch;
+use wire::sandbox_server::Standing as ServerStanding;
 use wire::{
     SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
     SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady, SharedSandbox,
@@ -27,11 +28,12 @@ use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
 /// first.
-const OF_ACCOUNT: [SandboxTrouble; 5] = [
+const OF_ACCOUNT: [SandboxTrouble; 6] = [
     SandboxTrouble::SignIn,
     SandboxTrouble::Plan,
     SandboxTrouble::NeedsPro,
     SandboxTrouble::ServerOffline,
+    SandboxTrouble::ServerGettingReady,
     SandboxTrouble::Busy,
 ];
 
@@ -92,14 +94,32 @@ impl ProfileRuntime {
                 .is_ok_and(|server| server != self.host() && !self.is_linked(server))
     }
 
-    pub(super) fn is_on_offline(&self, sandbox: &SharedSandbox) -> bool {
-        let on = |list: &List| {
+    /// Whether the account is a server of the person's that can start no
+    /// sandbox yet, by its own word.
+    fn is_getting_ready(&self, account: &SharedSandboxProvider) -> bool {
+        let says = || {
+            let server = HostId::from_slice(&account.server_host_id).ok()?;
+            self.host_entry_of(server)?.sandbox_server?.standing
+        };
+        account.kind() == SandboxProviderKind::Server
+            && matches!(says(), Some(ServerStanding::Held(held)) if held.getting_ready)
+    }
+
+    /// What keeps the server a sandbox is on from being asked for anything.
+    pub(super) fn server_waited_for(&self, sandbox: &SharedSandbox) -> Option<SandboxTrouble> {
+        let account = self.shared().read(|list| {
             let account = connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.provider_id);
             account.map(|(_, account)| account)
-        };
-        self.shared()
-            .read(on)
-            .is_some_and(|account| self.is_offline(&account))
+        })?;
+        self.trouble_of_server(&account)
+    }
+
+    fn trouble_of_server(&self, account: &SharedSandboxProvider) -> Option<SandboxTrouble> {
+        match () {
+            () if self.is_offline(account) => Some(SandboxTrouble::ServerOffline),
+            () if self.is_getting_ready(account) => Some(SandboxTrouble::ServerGettingReady),
+            () => None,
+        }
     }
 
     fn status_of(&self, id: HostId, sandbox: SharedSandbox) -> SandboxStatus {
@@ -180,10 +200,10 @@ impl ProfileRuntime {
         let worst = OF_ACCOUNT
             .iter()
             .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
-        let (trouble, said) = match worst {
-            _ if self.is_offline(&account) => (SandboxTrouble::ServerOffline, String::new()),
-            Some(one) => (one.trouble(), one.said.clone()),
-            None => (SandboxTrouble::Unspecified, String::new()),
+        let (trouble, said) = match (self.trouble_of_server(&account), worst) {
+            (Some(trouble), _) => (trouble, String::new()),
+            (None, Some(one)) => (one.trouble(), one.said.clone()),
+            (None, None) => (SandboxTrouble::Unspecified, String::new()),
         };
         SandboxProviderStatus {
             provider_id: id.as_bytes().to_vec(),

@@ -1942,7 +1942,10 @@ fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
     let sheet = desk.set_up(atlas).clone();
     assert_eq!(
         sheet.command_words.as_deref(),
-        Some("jlw isn’t an administrator on atlas. Somebody who is runs this there, once:")
+        Some(
+            "jlw isn’t an administrator on atlas. Somebody who is runs this there, once. Copying \
+             it says atlas is yours, and gives it your sandboxes’ sign-ins and keys."
+        )
     );
     assert!(sheet.field.is_none());
     assert_eq!(labels(&sheet.buttons), ["Copy Command"]);
@@ -2030,6 +2033,53 @@ fn a_servers_amounts_are_changed_and_sandboxes_turned_off_there() {
     desk.press_in_sheet("Turn Off");
     let asked = of_server(atlas).pop().map(|asked| asked.kind());
     assert_eq!(asked, Some(Kind::TurnOffSandboxServer));
+}
+
+/// A task sent to a server still getting ready waits, and says for what and
+/// how far that is, wherever it would otherwise look slow. Another can be
+/// sent there all the while.
+#[test]
+fn a_task_waits_for_its_server_to_get_ready() {
+    let halfway = |held: &mut wire::SandboxesHeld| {
+        held.getting_ready = true;
+        held.downloaded_percent = Some(40);
+    };
+    let (mut desk, atlas) = with_server(shown::held(halfway));
+    desk.runs_on(atlas);
+    desk.says(|it| {
+        let at = it.said.providers.last_mut().unwrap();
+        at.trouble = SandboxTrouble::ServerGettingReady as i32;
+    });
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| {
+        at.provider_id = atlas.host_id();
+        at.power = SandboxPower::Starting as i32;
+        at.trouble = SandboxTrouble::ServerGettingReady as i32;
+    });
+    let says = desk.chat_says().unwrap();
+    assert_eq!(says.title, "Starts when atlas is ready. 40% downloaded.");
+    assert!(says.waits && says.buttons.is_empty() && says.detail.is_none());
+    let line = |desk: &Desk| {
+        let mut rows = desk.app.screen().agents.iter();
+        let row = rows.find(|row| row.row.card.agent == agent);
+        row.expect("it is listed").row.second_line.clone()
+    };
+    let waits = SecondLine::Waits("Starts when atlas is ready".to_owned());
+    assert_eq!(line(&desk), waits);
+    let row = desk.page().providers.last().cloned().unwrap();
+    assert_eq!(row.account, "Getting ready · 40% downloaded");
+    assert_eq!(row.notice, None, "its line says so");
+
+    // Nothing is being downloaded by now.
+    atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
+    desk.w.settle();
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    let says = desk.chat_says().unwrap();
+    assert_eq!(says.title, "Starts when atlas is ready.");
+
+    desk.sandbox_is(|at| at.provider_id = atlas.host_id());
+    assert_eq!(desk.chat_says(), None);
+    assert_ne!(line(&desk), waits);
 }
 
 #[test]

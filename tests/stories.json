@@ -569,6 +569,11 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.chat-getting-ready",
+      "shows": "A chat whose sandbox starts once the person’s server is ready.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.chat-never-answered",
       "shows": "A chat whose sandbox was stopped because it never answered.",
       "clients": ["phone", "terminal", "desktop"]

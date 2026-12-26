@@ -12,6 +12,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use agent_dir::local_socket;
 use tokio::process::Command;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -27,7 +28,7 @@ use wire::{
 use crate::runtime::ProfileRuntime;
 
 mod change;
-#[cfg(feature = "testing")]
+#[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
 pub mod pretend;
 mod set_up;
 
@@ -191,9 +192,8 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
         .connect_with_connector(tower::service_fn(move |_| {
             let socket = socket.clone();
             async move {
-                tokio::net::UnixStream::connect(&*socket)
-                    .await
-                    .map(hyper_util::rt::TokioIo::new)
+                let connected = local_socket::connect(&socket).await;
+                connected.map(hyper_util::rt::TokioIo::new)
             }
         }))
         .await
@@ -527,6 +527,7 @@ mod tests {
     }
 
     /// `sudo` is never run by an account it wouldn't know.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     #[tokio::test]
     async fn how_root_is_reached_is_found_by_asking_sudo_once() {
         use std::os::unix::fs::PermissionsExt as _;

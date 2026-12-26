@@ -54,6 +54,7 @@ struct Held {
     limits: MachineLimits,
     preparing: Option<MachinesPreparing>,
     machines: BTreeMap<String, VirtualMachine>,
+    asked_too_soon: usize,
 }
 
 impl PretendServer {
@@ -167,6 +168,11 @@ impl PretendServer {
         self.held.lock().unwrap().preparing = preparing;
     }
 
+    /// How often a machine was asked for while it got its image.
+    pub fn asked_too_soon(&self) -> usize {
+        self.held.lock().unwrap().asked_too_soon
+    }
+
     /// Everything root had there is gone, as after turning it off.
     pub fn goes(&self) {
         let _ = fs::remove_file(self.dir.join("root/state.json"));
@@ -245,17 +251,18 @@ impl MachineService for PretendServer {
         request: Request<CreateVirtualMachineRequest>,
     ) -> Answer<CreateVirtualMachineResponse> {
         let CreateVirtualMachineRequest { name, size, .. } = request.into_inner();
+        let mut held = self.held.lock().unwrap();
+        if held.preparing.is_some() {
+            held.asked_too_soon += 1;
+            return Err(Status::unavailable("Still getting ready"));
+        }
         let machine = VirtualMachine {
             name: name.clone(),
             power: MachinePower::Running as i32,
             size,
             ..Default::default()
         };
-        self.held
-            .lock()
-            .unwrap()
-            .machines
-            .insert(name, machine.clone());
+        held.machines.insert(name, machine.clone());
         Ok(Response::new(CreateVirtualMachineResponse {
             machine: Some(machine),
         }))

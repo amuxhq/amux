@@ -82,6 +82,12 @@ command, also says that the server is theirs. Only a device said to be theirs
 gets their list of providers, and the server puts itself on that list. Until
 it is there the app says that it is setting up.
 
+A server that is on may still be getting its image. A sandbox asked for there
+is then left alone (`SERVER_GETTING_READY`) by the device that looks after it:
+asking again and again would only space the asking out. That device looks when
+the server's entry changes, so the machine is made within seconds of the server
+being ready.
+
 What an administrator set up only an administrator changes or turns off.
 `vmd` refuses it too, as those agents can reach its socket. Run again with the
 same amounts and the same amux, it changes nothing.

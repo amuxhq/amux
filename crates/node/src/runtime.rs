@@ -106,7 +106,6 @@ pub struct Launch {
     pub github_api: String,
     /// Where this machine keeps sandboxes, or would. None where it can't be
     /// a place for any, and by default: finding out runs `sudo`.
-    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     pub own_server: Option<crate::own_server::Places>,
     /// Environment additions for every provider child.
     pub provider_env: HashMap<String, String>,
@@ -201,7 +200,6 @@ impl Default for Launch {
             agents: Vec::new(),
             accounts: Default::default(),
             github_api: crate::start_points::API.to_owned(),
-            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             own_server: None,
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -534,7 +532,6 @@ pub struct ProfileRuntime {
     /// ([`ProfileRuntime::tell_own_host`]).
     pub(crate) telling_own_host: Mutex<()>,
     /// This machine as a place for sandboxes.
-    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     pub(crate) own_server: Arc<crate::own_server::OwnServer>,
     /// The outbox drains and the retention sweep.
     pub(crate) background: Mutex<Vec<JoinHandle<()>>>,
@@ -889,7 +886,6 @@ impl ProfileRuntime {
             push,
             push_key: std::sync::Mutex::new(None),
             telling_own_host: Mutex::new(()),
-            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             own_server: Default::default(),
             background: Mutex::new(Vec::new()),
             core_dumps: Mutex::new(Some(Vec::new())),
@@ -1677,7 +1673,6 @@ impl ProfileRuntime {
                 self.start_renewing(),
                 self.start_sandboxes(),
             ]);
-            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             self.background
                 .lock()
                 .unwrap()

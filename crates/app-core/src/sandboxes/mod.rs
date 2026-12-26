@@ -34,7 +34,7 @@ use connect::Connecting;
 use env::EnvFiles;
 pub(crate) use proposal::proposed;
 use server::Choosing;
-pub(crate) use server::{may_yet_say, set_up_on, stay_on};
+pub(crate) use server::{may_yet_say, set_up_on, stay_on, waits};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{

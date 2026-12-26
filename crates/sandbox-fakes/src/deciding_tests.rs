@@ -57,6 +57,7 @@ impl World {
     fn seen(&self, wanted: bool) -> Seen {
         Seen {
             wanted,
+            has_task: wanted,
             linked: self.linked(),
             resting: self.linked() && self.resting,
             busy: self.linked() && !self.resting,
@@ -115,6 +116,7 @@ impl World {
                     });
                 }
                 self.resting = false;
+                self.entry.told = true;
                 if !self.mute && self.links_at.is_none() {
                     self.links_at = Some(self.now + LINKS_AFTER);
                 }
@@ -363,8 +365,54 @@ fn a_machine_started_for_nothing_is_told_all_the_same() {
     assert_eq!(world.done, []);
 }
 
-/// Where a machine cannot stop itself, a linked device does it once it
-/// rests, and moves its deadline while it works.
+/// The person writes to a task from another device before the one they started
+/// it on has asked for a machine.
+#[test]
+fn only_the_device_with_the_task_makes_its_machine() {
+    let mut world = World::new(crate::like_boat());
+    let mut other = Device::default();
+    let seen = Seen {
+        wanted: true,
+        ..Seen::default()
+    };
+    let facts = world.rules.facts().clone();
+    let next =
+        |device: &mut Device, world: &World| device.next(&world.entry, seen, &facts, world.now);
+    assert_eq!(next(&mut other, &world), Next::Rest);
+    world.does(&Do::Name).unwrap();
+    assert_eq!(next(&mut other, &world), Next::Rest);
+    world.entry.told = true;
+    assert_eq!(next(&mut other, &world), Next::Do(Do::List));
+}
+
+/// One device starts a machine that cannot stop itself. It comes up at rest,
+/// as it slept, and links to another device that does not want it: that one
+/// leaves it for as long as telling it may take.
+#[test]
+fn a_machine_another_device_just_started_is_not_stopped() {
+    let mut world = World::new(crate::like_e2b());
+    let mut wakes = Device::default();
+    world
+        .run(&mut wakes, true, PATIENCE, World::linked)
+        .unwrap();
+    world.resting = true;
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    let id = id.unwrap();
+    let size = world.rules.facts().default_size;
+    world.call(Call::Stop { id: id.clone() }).unwrap();
+    world.now += 60_000;
+    let passed = world.rules.pass(world.at());
+    world.effects(passed);
+    world.call(Call::Start { id, size }).unwrap();
+    world.links_at = Some(world.now);
+    world.done.clear();
+    let _ = world.run(&mut Device::default(), false, 20_000, |_| false);
+    assert_eq!(world.done, []);
+    assert_eq!(world.power(), Some(Power::Running));
+}
+
+/// Where a machine cannot stop itself, a linked device does it once it has
+/// rested a while, and moves its deadline while it works.
 #[test]
 fn a_device_stops_and_keeps_up_a_machine_that_cannot_itself() {
     let mut world = World::new(crate::like_e2b());
@@ -375,6 +423,6 @@ fn a_device_stops_and_keeps_up_a_machine_that_cannot_itself() {
     let _ = world.run(&mut device, false, 5 * 60 * 60_000, |_| false);
     assert_eq!(world.power(), Some(Power::Running), "it was at work");
     world.resting = true;
-    let _ = world.run(&mut device, false, 5_000, |_| false);
+    let _ = world.run(&mut device, false, 40_000, |_| false);
     assert_eq!(world.power(), Some(Power::Asleep));
 }

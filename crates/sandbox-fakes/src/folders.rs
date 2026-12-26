@@ -294,6 +294,9 @@ impl Shared {
             .env("HOME", folder.join("home"))
             .env("PATH", path)
             .env("AMUX_CONFIG", folder.join("config.toml"))
+            // Its own disk's, where a wrapper of the test's would have the
+            // agents in it keep their chats in a folder of the test's.
+            .env("CLAUDE_CONFIG_DIR", folder.join("home/.claude"))
             .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
             .env("PRETEND_MACHINE", &folder)
             .env_remove("AMUX_LOG")

@@ -98,6 +98,8 @@ pub struct Rest {
     stage: Stage,
     idle_since: Option<Ms>,
     stayed_at: Option<Ms>,
+    /// The person said to sleep now.
+    hurried: bool,
 }
 
 /// It is going to sleep, and is asked again once it has.
@@ -113,6 +115,10 @@ impl Rest {
     /// What to do now. Asked about every second.
     pub fn next(&mut self, work: &Work, ways: &Ways, now: Ms) -> Option<Act> {
         match &mut self.stage {
+            Stage::Up if self.hurried && !work.at_work => {
+                self.stage = Stage::Settling;
+                Some(Act::Settle)
+            }
             Stage::Up if work.busy(ways, now) => {
                 self.idle_since = None;
                 let due = self
@@ -142,6 +148,12 @@ impl Rest {
                 (ways.stops_itself && *looks > STOP_AGAIN).then(|| self.stop())
             }
         }
+    }
+
+    /// The person says to sleep, whatever was left behind here: it does as
+    /// soon as nothing is at work.
+    pub fn sleep_now(&mut self) {
+        self.hurried = true;
     }
 
     /// The daemon settled, or found something at work after all.
@@ -177,6 +189,7 @@ impl Rest {
     /// with no record of a clean end.
     pub fn told(&mut self) -> Result<Option<Act>, GoingToSleep> {
         self.idle_since = None;
+        self.hurried = false;
         match self.stage {
             Stage::Up => Ok(None),
             Stage::Settling | Stage::Stopping => Err(GoingToSleep),
@@ -191,6 +204,7 @@ impl Rest {
 
     fn rouse(&mut self) -> Act {
         self.stage = Stage::Up;
+        self.hurried = false;
         self.idle_since = None;
         self.stayed_at = None;
         Act::Rouse
@@ -316,6 +330,30 @@ mod tests {
             Some((Act::Settle, week + 2 * MINUTE)),
             "it is given its two minutes again"
         );
+    }
+
+    /// Told to sleep, it leaves a question behind but not a turn, and is as
+    /// slow as ever to sleep after it was woken.
+    #[test]
+    fn told_to_sleep_it_waits_only_for_what_is_at_work() {
+        let ways = ways(true);
+        let mut rest = Rest::default();
+        let asked = Work {
+            asked_at: Some(0),
+            ..Work::default()
+        };
+        let turn = Work {
+            at_work: true,
+            ..asked.clone()
+        };
+        rest.sleep_now();
+        rest.next(&turn, &ways, 1_000);
+        assert!(!rest.resting());
+        assert_eq!(rest.next(&asked, &ways, 2_000), Some(Act::Settle));
+        rest.settled(true, &ways);
+        rest.stopped(true);
+        rest.told().unwrap();
+        assert_ne!(rest.next(&asked, &ways, 3_000), Some(Act::Settle));
     }
 
     #[test]

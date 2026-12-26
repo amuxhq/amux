@@ -31,6 +31,10 @@
 //!
 //! Anything the owner answered passes through untouched.
 //!
+//! A sandbox may be asleep. A call that uses one is held here until it is
+//! up, however long that takes, and one that found it falling asleep is held
+//! and sent again: nothing it was refused with then had begun.
+//!
 //! It deals only in plain HTTP requests and responses with streaming
 //! bodies: a link failure is told by the response body ending in an error,
 //! and nothing here depends on the HTTP version underneath.
@@ -52,10 +56,11 @@ use tonic::transport::Channel;
 use tower::{Service, ServiceExt as _};
 
 use crate::HostId;
-use crate::api::Caller;
+use crate::api::{Caller, uses};
 use crate::grpc::status;
 use crate::reach::{ANSWER_PATIENCE, Unreached, uncertain};
 use crate::runtime::ProfileRuntime;
+use crate::sandboxes::Want;
 
 /// How the carrier reaches a host: the channel this node keeps to it, and
 /// the name a person knows it by. A profile's runtime is the one there is;
@@ -71,6 +76,12 @@ pub(crate) trait Reach: Send + Sync + 'static {
 
     /// `host` as a person knows it.
     fn name(&self, host: HostId) -> String;
+
+    /// Has `host` up for a call that uses it, if it is a sandbox, and keeps
+    /// it so while what this answers is held. None: it is no sandbox.
+    fn awake(&self, _: HostId) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 impl Reach for Weak<ProfileRuntime> {
@@ -91,7 +102,17 @@ impl Reach for Weak<ProfileRuntime> {
         self.upgrade()
             .map_or_else(|| format!("host {host}"), |runtime| runtime.host_name(host))
     }
+
+    fn awake(&self, host: HostId) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
+        Box::pin(crate::sandboxes::awake(self, host))
+    }
 }
+
+/// How often a call a sandbox was too sleepy for is sent again, and how long
+/// apart. Between the two is the time it takes to say that it sleeps, after
+/// which it is waited for.
+const ASKS_AGAIN: u32 = 120;
+const APART: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A tower service from an HTTP request addressed to another host to that
 /// host's response. It is always ready: it waits for its channel inside
@@ -145,22 +166,75 @@ impl Carrier {
         };
         let name = || self.reach.name(host);
         let class = class_of(&line.method);
-        let channel = match self.reach.channel(host, class).await {
-            Ok(channel) => channel,
-            Err(unreached) => {
-                let outcome = match unreached {
-                    Unreached::Unreachable => CarriedOutcome::Unreachable,
-                    Unreached::Lapsed => CarriedOutcome::PaymentRequired,
-                    Unreached::Revoked => CarriedOutcome::Revoked,
-                };
-                let refusal = status(unreached.error(&name()));
-                line.end(outcome, refusal.code());
-                return refusal.into_http();
+        let used = uses(&line.method);
+        let (parts, body) = request.into_parts();
+        let mut body = Some(body);
+        let mut again: Option<Again> = None;
+        let mut asked = 0;
+        let (answer, aborted) = loop {
+            asked += 1;
+            // Held until its answer begins: from then on it is the sandbox
+            // that knows it is in use.
+            let want = match used {
+                true => self.reach.awake(host).await,
+                false => Ok(None),
+            };
+            let want = match want {
+                Ok(want) => want,
+                Err(error) => {
+                    let refusal = status(error);
+                    line.end(CarriedOutcome::Unreachable, refusal.code());
+                    return refusal.into_http();
+                }
+            };
+            let may_ask_again = want.is_some() && asked < ASKS_AGAIN;
+            let channel = match self.reach.channel(host, class).await {
+                Ok(channel) => channel,
+                Err(Unreached::Unreachable) if may_ask_again => {
+                    tokio::time::sleep(APART).await;
+                    continue;
+                }
+                Err(unreached) => {
+                    let outcome = match unreached {
+                        Unreached::Unreachable => CarriedOutcome::Unreachable,
+                        Unreached::Lapsed => CarriedOutcome::PaymentRequired,
+                        Unreached::Revoked => CarriedOutcome::Revoked,
+                    };
+                    let refusal = status(unreached.error(&name()));
+                    line.end(outcome, refusal.code());
+                    return refusal.into_http();
+                }
+            };
+            let aborted = status(uncertain(&name()));
+            if want.is_some()
+                && let Some(body) = body.take()
+            {
+                again = Some(Again::new(body));
             }
+            let body = match &again {
+                Some(again) => again.body(),
+                None => body.take().unwrap_or_default(),
+            };
+            let request = http::Request::from_parts(parts.clone(), body);
+            let (request, sent) = sending(request);
+            let answer = answer_begun(channel.oneshot(request), &sent).await;
+            let not_begun = match &answer {
+                Some(Ok(response)) => fell_asleep(response.headers()),
+                // Its link goes only once it takes no more calls, so what
+                // was on its way then was not begun.
+                Some(Err(_)) => true,
+                None => false,
+            };
+            if !(may_ask_again && not_begun) {
+                break (answer, aborted);
+            }
+            drop(want);
+            tokio::time::sleep(APART).await;
         };
-        let aborted = status(uncertain(&name()));
-        let (request, sent) = sending(request);
-        match answer_begun(channel.oneshot(request), &sent).await {
+        if let Some(again) = &again {
+            again.answered();
+        }
+        match answer {
             Some(Ok(response)) => {
                 let (parts, body) = response.into_parts();
                 // A refusal with no messages carries its status in the
@@ -183,6 +257,101 @@ impl Carrier {
                 aborted.into_http()
             }
         }
+    }
+}
+
+/// Whether an answer says that the sandbox takes no more calls until it is
+/// woken.
+fn fell_asleep(headers: &HeaderMap) -> bool {
+    Status::from_header_map(headers)
+        .and_then(|status| link_layer::net_error::from_status(&status))
+        .is_some_and(|error| error.reason() == Some(wire::ErrorReason::Asleep))
+}
+
+/// A request's body that can be sent again from its beginning until the
+/// request is answered.
+struct Again(Arc<std::sync::Mutex<Original>>);
+
+struct Original {
+    inner: Body,
+    /// What was read of it so far.
+    read: Vec<bytes::Bytes>,
+    answered: bool,
+    /// Which sending of it may read on.
+    sending: u32,
+}
+
+impl Again {
+    fn new(inner: Body) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Original {
+            inner,
+            read: Vec::new(),
+            answered: false,
+            sending: 0,
+        })))
+    }
+
+    /// The body from its beginning. One this answered before ends.
+    fn body(&self) -> Body {
+        let sending = {
+            let mut original = self.0.lock().unwrap();
+            original.sending += 1;
+            original.sending
+        };
+        Body::new(Reading {
+            original: self.0.clone(),
+            sending,
+            at: 0,
+        })
+    }
+
+    /// Nothing more of it is kept.
+    fn answered(&self) {
+        self.0.lock().unwrap().answered = true;
+    }
+}
+
+struct Reading {
+    original: Arc<std::sync::Mutex<Original>>,
+    sending: u32,
+    at: usize,
+}
+
+impl http_body::Body for Reading {
+    type Data = bytes::Bytes;
+    type Error = Status;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        let this = self.get_mut();
+        let original = &mut *this.original.lock().unwrap();
+        if original.sending != this.sending {
+            return Poll::Ready(None);
+        }
+        if let Some(read) = original.read.get(this.at) {
+            this.at += 1;
+            return Poll::Ready(Some(Ok(Frame::data(read.clone()))));
+        }
+        if original.answered {
+            original.read = Vec::new();
+        }
+        let polled = ready!(Pin::new(&mut original.inner).poll_frame(cx));
+        if let Some(Ok(frame)) = &polled
+            && let Some(data) = frame.data_ref()
+            && !original.answered
+        {
+            original.read.push(data.clone());
+            this.at += 1;
+        }
+        Poll::Ready(polled)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        let original = self.original.lock().unwrap();
+        original.sending != self.sending
+            || (self.at >= original.read.len() && original.inner.is_end_stream())
     }
 }
 

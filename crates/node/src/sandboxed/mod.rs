@@ -226,6 +226,18 @@ impl Sandboxed {
         Ok(InUse(self.clone()))
     }
 
+    /// The person says to sleep, whatever an agent left behind here.
+    pub(crate) async fn sleep_now(&self, runtime: &ProfileRuntime) -> Result<(), wire::Error> {
+        let at_work = self.going_on(runtime).await.is_none_or(|work| work.at_work);
+        let mut now = self.now.lock().unwrap();
+        if at_work || now.using > 0 {
+            let message = "something is at work in it";
+            return Err(wire::Error::new(ErrorCode::FailedPrecondition, message));
+        }
+        now.rest.sleep_now();
+        Ok(())
+    }
+
     /// Makes this sandbox what `given` says it should be now.
     pub(crate) async fn apply(
         self: &Arc<Self>,
@@ -354,6 +366,12 @@ impl Sandboxed {
                     next
                 }
                 Act::Stop => {
+                    // Its links are closed first, so that every device knows,
+                    // and none waits for an answer from a machine that stands
+                    // still.
+                    if let Some(edge) = runtime.edge() {
+                        edge.suspend().await;
+                    }
                     let command = self.config.lock().unwrap().sleep_with.clone();
                     let stopped = run(command, STOP_WITHIN).await;
                     self.now.lock().unwrap().rest.stopped(stopped)
@@ -453,6 +471,9 @@ impl Sandboxed {
         {
             tracing::error!(?error, "the store could not be written again");
         }
+        if let Some(edge) = runtime.edge() {
+            edge.resume().await;
+        }
         self.state
             .send_if_modified(|state| std::mem::take(&mut state.resting));
     }
@@ -496,8 +517,8 @@ impl Sandboxed {
 
 /// `held` as `given` changes it. The newest of each value stands, whoever
 /// sent it, so a device that has not heard of a removal does not undo it;
-/// of everything else the newest telling does. Work not done yet is kept
-/// until it is.
+/// of everything else the newest telling does. What it was made for is said
+/// once, and kept.
 fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let mut values = list(held);
     for value in given.values.iter().cloned() {
@@ -510,6 +531,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
         false => held.clone(),
     };
     config.work = held.work.clone();
+    config.repository = held.repository.clone();
     config.values = values
         .entries()
         .map(|(name, entry)| shared_value(name.to_owned(), entry.clone()))

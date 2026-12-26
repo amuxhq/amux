@@ -109,8 +109,15 @@ async fn read_packet<R: AsyncRead + Unpin>(io: &mut R, buf: &mut Vec<u8>) -> io:
 pub struct FramedPath {
     pub id: PathId,
     pub kind: FramedKind,
-    closed: watch::Receiver<bool>,
+    ended: watch::Receiver<Option<Ended>>,
     stop: Option<oneshot::Sender<()>>,
+}
+
+/// How a byte stream's path ended.
+#[derive(Clone, Copy)]
+struct Ended {
+    /// Nothing else carried whoever was on it.
+    alone: bool,
 }
 
 impl FramedPath {
@@ -122,7 +129,7 @@ impl FramedPath {
     {
         let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(SEND_QUEUE);
         let id = socket.add_framed(Arc::new(Sender { queue, kind }));
-        let (closed_tx, closed) = watch::channel(false);
+        let (ended_tx, ended) = watch::channel(None);
         let (stop, mut stopped) = oneshot::channel();
         let (reader, writer) = tokio::io::split(io);
         let mut reader = BufReader::with_capacity(STREAM_BUFFER, reader);
@@ -173,23 +180,30 @@ impl FramedPath {
                 let _ = writer.flush().await;
             }
             let _ = writer.shutdown().await;
-            if let Some(socket) = socket.upgrade() {
-                socket.remove_framed(id);
-            }
-            let _ = closed_tx.send(true);
+            let alone = socket
+                .upgrade()
+                .is_none_or(|socket| socket.remove_framed(id));
+            let _ = ended_tx.send(Some(Ended { alone }));
         });
         Self {
             id,
             kind,
-            closed,
+            ended,
             stop: Some(stop),
         }
     }
 
     /// Waits until the stream has ended and the path is gone.
     pub async fn closed(&self) {
-        let mut closed = self.closed.clone();
-        let _ = closed.wait_for(|closed| *closed).await;
+        self.ended().await;
+    }
+
+    async fn ended(&self) -> Ended {
+        let mut ended = self.ended.clone();
+        match ended.wait_for(Option::is_some).await {
+            Ok(ended) => ended.expect("waited for"),
+            Err(_) => Ended { alone: true },
+        }
     }
 
     pub fn close(&mut self) {
@@ -198,17 +212,20 @@ impl FramedPath {
         }
     }
 
-    /// Ties `connection`, carried on this path, and the stream together:
-    /// the stream ending closes the connection, and the connection closing
-    /// ends the stream once the far end has had the close.
+    /// Ties `connection`, which came up on this path, and the stream
+    /// together: the connection closing ends the stream once the far end has
+    /// had the close, and the stream ending closes the connection, unless
+    /// another path carries it by then.
     pub async fn carry(self, connection: quinn::Connection) {
         tokio::select! {
             _ = connection.closed() => {
                 // The far end ends the stream once it has the close.
                 let _ = tokio::time::timeout(CLOSE_DRAIN, self.closed()).await;
             }
-            () = self.closed() => {
-                connection.close(0_u32.into(), b"the byte stream ended");
+            ended = self.ended() => {
+                if ended.alone {
+                    connection.close(0_u32.into(), b"the byte stream ended");
+                }
             }
         }
     }
@@ -546,6 +563,45 @@ mod tests {
                     .expect("the far end hears the close"),
                 wire::LinkCloseReason::UserShutdown
             );
+        }
+    }
+
+    /// A link that came up on a byte stream and moved to an address since
+    /// outlives the stream; one still on it closes with it.
+    #[tokio::test]
+    async fn a_link_outlives_the_stream_it_left() {
+        use crate::HostId;
+        use crate::link::socket::Path;
+
+        for moved in [true, false] {
+            let pair = crate::link::quic::StreamPair::up(FramedKind::Ssh).await;
+            let (near, far) = (HostId::new_v4(), HostId::new_v4());
+            let (dialler, answerer) = (&pair.dialler.socket, &pair.answerer.socket);
+            assert!(dialler.linked(far, pair.connector.remote_address()));
+            assert!(answerer.name(pair.acceptor.remote_address(), near));
+            if moved {
+                dialler.set_carrying(far, Path::Direct(answerer.local_addr().unwrap()));
+                answerer.set_carrying(near, Path::Direct(dialler.local_addr().unwrap()));
+            }
+            pair.wire.abort();
+            if !moved {
+                for end in [&pair.connector, &pair.acceptor] {
+                    tokio::time::timeout(Duration::from_secs(5), end.closed())
+                        .await
+                        .expect("the link closes with its stream");
+                }
+                continue;
+            }
+            let mut opened = pair.connector.open_stream().await.unwrap();
+            opened.write_all(b"past the stream").await.unwrap();
+            let mut accepted =
+                tokio::time::timeout(Duration::from_secs(5), pair.acceptor.accept_stream())
+                    .await
+                    .expect("the link goes on")
+                    .unwrap();
+            let mut read = [0; 15];
+            accepted.read_exact(&mut read).await.unwrap();
+            assert_eq!(&read, b"past the stream");
         }
     }
 }

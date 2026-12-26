@@ -385,8 +385,8 @@ fn alternate_families(addrs: impl IntoIterator<Item = SocketAddr>) -> Vec<Socket
 }
 
 pub struct QuicCarrier {
-    /// What the connection is apart from its path: a host's own link, one
-    /// over SSH, or one between a host and a relay (on either end).
+    /// What the connection is apart from its path: a host's own link, or
+    /// one between a host and a relay (on either end).
     kind: CarrierKind,
     path: PathKind,
     connection: quinn::Connection,
@@ -669,11 +669,10 @@ impl QuicCarrier {
         IO: AsyncRead + AsyncWrite + Send + 'static,
     {
         let path = super::framed::FramedPath::attach(&endpoint.socket, io, kind);
+        let connecting = endpoint.connect_on_framed(config, path.id, server_name)?;
+        let dialled = endpoint.socket.hold_dial(connecting.remote_address());
         let (connection, early) = tokio::select! {
-            connection = async {
-                let connecting = endpoint.connect_on_framed(config, path.id, server_name)?;
-                handshake(connecting, patience).await
-            } => connection?,
+            connection = handshake(connecting, patience) => connection?,
             () = path.closed() => return Err(ConnectError::StreamEnded),
         };
         let control = open_control(&connection, early.as_ref()).await?;
@@ -681,7 +680,8 @@ impl QuicCarrier {
         Ok(
             Self::new(connection, stream_carrier_kind(kind), Some(control))
                 .with_path(stream_path(kind))
-                .with_early(early),
+                .with_early(early)
+                .holding(dialled),
         )
     }
 
@@ -864,17 +864,12 @@ pub fn accepted_quic_bidi_stream(send: quinn::SendStream, recv: quinn::RecvStrea
 }
 
 impl QuicCarrier {
-    /// How the link reaches its peer: a host's own link whose path goes
-    /// through a forwarder (the relay, or a paired daemon) is a forwarded
-    /// one, whatever it came up on.
+    /// How the link reaches its peer: a host's own link is what the path
+    /// it is on now makes it, whatever it came up on.
     pub fn kind(&self) -> CarrierKind {
-        let forwarded = matches!(
-            self.path_kind(),
-            PathKind::RelayUdp | PathKind::RelayTcp | PathKind::ViaDaemon
-        );
         match self.kind {
-            CarrierKind::Direct if forwarded => CarrierKind::Forwarded,
-            kind => kind,
+            CarrierKind::Relay => CarrierKind::Relay,
+            _ => super::paths::carrier_kind(self.path_kind()),
         }
     }
 
@@ -1020,64 +1015,89 @@ impl QuicCarrier {
 /// relay and a host on TCP are: the connector checks a self-signed
 /// certificate, and the acceptor asks for none.
 #[cfg(test)]
-pub(crate) async fn stream_pair(
-    kind: FramedKind,
-) -> (std::sync::Arc<QuicCarrier>, std::sync::Arc<QuicCarrier>) {
-    const NAME: &str = "relay.test";
-    let rcgen::CertifiedKey { cert, signing_key } =
-        rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).expect("a certificate");
-    let der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
-    let server = crate::transport::relay_quic_server_config_from_der(
-        vec![der.clone()],
-        rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-            signing_key.serialize_der(),
-        )),
-        &super::resumption::SessionTickets::in_memory(16),
-    )
-    .expect("a server configuration");
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add(der).expect("the certificate as a root");
-    let client = crate::transport::relay_quic_client_config_with_roots(roots)
-        .expect("a client configuration");
-    // A test's paused clock jumps past any idle timeout in one step.
-    let mut transport = crate::identity::quic_transport_base();
-    transport.max_idle_timeout(None);
-    let transport = std::sync::Arc::new(transport);
-    let mut server = server;
-    server.transport_config(transport.clone());
-    let mut client = client;
-    client.transport_config(transport);
-    let (near, far) = tokio::io::duplex(2 * 1024 * 1024);
-    let bind = |server| {
-        LinkEndpoint::bind("127.0.0.1:0".parse().expect("an address"), server).expect("an endpoint")
-    };
-    let (dialler, answerer) = (bind(None), bind(Some(server)));
-    let streams = super::framed::WaitingStreams::default();
-    let patience = std::time::Duration::MAX;
-    streams.attach(&answerer.socket, far, kind, patience);
-    let accept = async {
-        let incoming = answerer.endpoint.accept().await.expect("a connection");
-        let Some(super::socket::Path::Framed(path)) =
-            answerer.socket.path_of(incoming.remote_address())
-        else {
-            panic!("the connection came on the stream");
+pub(crate) async fn stream_pair(kind: FramedKind) -> (Arc<QuicCarrier>, Arc<QuicCarrier>) {
+    let pair = StreamPair::up(kind).await;
+    (pair.connector, pair.acceptor)
+}
+
+/// [`stream_pair`]'s carriers with the sockets they are on, and the pipe
+/// between them, which aborting cuts.
+#[cfg(test)]
+pub(crate) struct StreamPair {
+    pub connector: Arc<QuicCarrier>,
+    pub acceptor: Arc<QuicCarrier>,
+    pub dialler: LinkEndpoint,
+    pub answerer: LinkEndpoint,
+    pub wire: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(test)]
+impl StreamPair {
+    pub async fn up(kind: FramedKind) -> Self {
+        const NAME: &str = "relay.test";
+        let rcgen::CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).expect("a certificate");
+        let der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
+        let server = crate::transport::relay_quic_server_config_from_der(
+            vec![der.clone()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
+                signing_key.serialize_der(),
+            )),
+            &super::resumption::SessionTickets::in_memory(16),
+        )
+        .expect("a server configuration");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(der).expect("the certificate as a root");
+        let client = crate::transport::relay_quic_client_config_with_roots(roots)
+            .expect("a client configuration");
+        // A test's paused clock jumps past any idle timeout in one step.
+        let mut transport = crate::identity::quic_transport_base();
+        transport.max_idle_timeout(None);
+        let transport = std::sync::Arc::new(transport);
+        let mut server = server;
+        server.transport_config(transport.clone());
+        let mut client = client;
+        client.transport_config(transport);
+        let (near, mut near_end) = tokio::io::duplex(1024 * 1024);
+        let (far, mut far_end) = tokio::io::duplex(1024 * 1024);
+        let wire = tokio::spawn(async move {
+            let _ = tokio::io::copy_bidirectional(&mut near_end, &mut far_end).await;
+        });
+        let bind = |server| {
+            LinkEndpoint::bind("127.0.0.1:0".parse().expect("an address"), server)
+                .expect("an endpoint")
         };
-        let connection = incoming.await.expect("the acceptor's handshake");
-        streams
-            .take(path)
-            .expect("the stream waits")
-            .carries(connection.clone());
-        QuicCarrier::from_accepted_with_kind(connection, stream_carrier_kind(kind))
-            .with_path(stream_path(kind))
-    };
-    let (connector, acceptor) = tokio::join!(
-        QuicCarrier::connect_framed(&dialler, near, kind, patience, client, NAME),
-        accept,
-    );
-    (
-        std::sync::Arc::new(connector.expect("the connector's handshake")),
-        std::sync::Arc::new(acceptor),
-    )
+        let (dialler, answerer) = (bind(None), bind(Some(server)));
+        let streams = super::framed::WaitingStreams::default();
+        let patience = std::time::Duration::MAX;
+        streams.attach(&answerer.socket, far, kind, patience);
+        let accept = async {
+            let incoming = answerer.endpoint.accept().await.expect("a connection");
+            let Some(super::socket::Path::Framed(path)) =
+                answerer.socket.path_of(incoming.remote_address())
+            else {
+                panic!("the connection came on the stream");
+            };
+            let connection = incoming.await.expect("the acceptor's handshake");
+            streams
+                .take(path)
+                .expect("the stream waits")
+                .carries(connection.clone());
+            QuicCarrier::from_accepted_with_kind(connection, stream_carrier_kind(kind))
+                .with_path(stream_path(kind))
+        };
+        let (connector, acceptor) = tokio::join!(
+            QuicCarrier::connect_framed(&dialler, near, kind, patience, client, NAME),
+            accept,
+        );
+        Self {
+            connector: Arc::new(connector.expect("the connector's handshake")),
+            acceptor: Arc::new(acceptor),
+            dialler,
+            answerer,
+            wire,
+        }
+    }
 }
 
 /// An endpoint on loopback whose arrivals each wait `delay` before quinn
@@ -1172,13 +1192,11 @@ impl Datagrams for SlowArrivals {
     }
 }
 
-/// What a link over a byte stream is to the rest of the host. An
-/// in-process link stands for a direct one.
+/// Whether a byte stream's link is a host's own or one to the relay.
 pub fn stream_carrier_kind(kind: FramedKind) -> CarrierKind {
     match kind {
         FramedKind::RelayTcp => CarrierKind::Relay,
-        FramedKind::Ssh => CarrierKind::Ssh,
-        FramedKind::Loopback => CarrierKind::Direct,
+        FramedKind::Ssh | FramedKind::Loopback => CarrierKind::Direct,
     }
 }
 

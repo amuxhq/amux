@@ -326,8 +326,8 @@ impl Drop for Inner {
 }
 
 /// Makes one attempt on every path of `plan`: the paths on the profile's
-/// socket in one connection, and SSH beside it. The first link up is the
-/// attempt's; the others are dropped.
+/// socket in one connection, and SSH beside it. The first to connect is the
+/// attempt's; the other is dropped.
 async fn attempt_on(
     inner: &Weak<Inner>,
     host: HostId,
@@ -357,31 +357,36 @@ async fn attempt_on(
     };
     let over_ssh = async {
         match ssh {
-            Some(target) => Some(dial_ssh(inner, host, &target).await),
+            Some(target) => Some(connect_ssh(inner, host, &target).await),
             None => None,
         }
     };
-    tokio::pin!(on_socket, over_ssh);
-    let (first, other) = tokio::select! {
-        first = &mut on_socket => (first, Either::Ssh),
-        first = &mut over_ssh => (first, Either::Socket),
+    let (first, second) = {
+        tokio::pin!(on_socket, over_ssh);
+        let first = tokio::select! {
+            flown = &mut on_socket => Either::Socket(flown),
+            connected = &mut over_ssh => Either::Ssh(connected),
+        };
+        match first {
+            Either::Socket(Some(Ok(outcome))) => return outcome,
+            Either::Socket(failed) => (failed.and_then(Result::err), over_ssh.await),
+            Either::Ssh(connected @ Some(Ok(_))) => (None, connected),
+            Either::Ssh(failed) => match on_socket.await {
+                Some(Ok(outcome)) => return outcome,
+                flown => (flown.and_then(Result::err), failed),
+            },
+        }
     };
-    let first = match first {
-        Some(Ok(outcome)) => return outcome,
-        first => first,
+    // The flight is over by now: while it is out the host is known where it
+    // is dialled, and the link over SSH could not move to an address later.
+    let second = match second {
+        Some(Ok(carrier)) => match link_over_ssh(inner, host, carrier).await {
+            Ok(outcome) => return outcome,
+            Err(failure) => Some(failure),
+        },
+        failed => failed.and_then(Result::err),
     };
-    let second = match other {
-        Either::Ssh => over_ssh.await,
-        Either::Socket => on_socket.await,
-    };
-    if let Some(Ok(outcome)) = second {
-        return outcome;
-    }
-    let failures: Vec<DialFailure> = [first, second]
-        .into_iter()
-        .flatten()
-        .filter_map(Result::err)
-        .collect();
+    let failures: Vec<DialFailure> = [first, second].into_iter().flatten().collect();
     if failures
         .iter()
         .any(|failure| matches!(failure, DialFailure::Revoked))
@@ -412,9 +417,10 @@ async fn attempt_on(
     })
 }
 
+/// Which of an attempt's two dials ended first.
 enum Either {
-    Socket,
-    Ssh,
+    Socket(Option<Result<AttemptOutcome, DialFailure>>),
+    Ssh(Option<Result<Arc<QuicCarrier>, DialFailure>>),
 }
 
 /// Why an attempt's dial did not bring a link up.
@@ -528,17 +534,28 @@ fn answered_at(planned: &[std::net::SocketAddr], path: Path) -> Option<std::net:
 }
 
 /// Runs `amux relay` on the far host over SSH, joining the profile whose
-/// id is the peer's host id, dials its link socket through the session,
-/// pinning the peer's key as a direct dial does, and brings the link up.
-async fn dial_ssh(
+/// id is the peer's host id, and dials its link socket through the session,
+/// pinning the peer's key as a direct dial does.
+async fn connect_ssh(
     inner: &Weak<Inner>,
     peer: HostId,
     target: &str,
+) -> Result<Arc<QuicCarrier>, DialFailure> {
+    let Some(me) = inner.upgrade() else {
+        return Err(DialFailure::Failed("the edge is stopping".to_owned()));
+    };
+    ssh_carrier(&me, peer, target).await
+}
+
+/// Brings the link up over a session that connected.
+async fn link_over_ssh(
+    inner: &Weak<Inner>,
+    peer: HostId,
+    carrier: Arc<QuicCarrier>,
 ) -> Result<AttemptOutcome, DialFailure> {
     let Some(me) = inner.upgrade() else {
         return Err(DialFailure::Failed("the edge is stopping".to_owned()));
     };
-    let carrier = ssh_carrier(&me, peer, target).await?;
     establish(&me, peer, carrier).await?;
     Ok(AttemptOutcome::Linked { addr: None })
 }

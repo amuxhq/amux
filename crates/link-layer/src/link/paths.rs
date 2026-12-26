@@ -299,6 +299,12 @@ impl PathDriver {
                 state.relays.remove(&link);
                 self.step_all(&mut state, || Input::ForwardingDown { link });
             }
+            PathEvent::StreamEnded { peer, path } => {
+                if let Some(machine) = state.machines.get_mut(&peer) {
+                    machine.probes.remove(&Path::Framed(path));
+                    self.step(&mut state, peer, vec![Input::StreamEnded { id: path }]);
+                }
+            }
             PathEvent::Arrived { peer, path } => {
                 let Some(machine) = state
                     .machines
@@ -608,7 +614,7 @@ fn same_path(a: Path, b: Path) -> bool {
 }
 
 /// The kind of carrier the core reads a link by, from the path carrying it.
-fn carrier_kind(kind: PathKind) -> CarrierKind {
+pub(super) fn carrier_kind(kind: PathKind) -> CarrierKind {
     match kind {
         PathKind::Lan | PathKind::Direct | PathKind::Punched => CarrierKind::Direct,
         PathKind::RelayUdp | PathKind::RelayTcp | PathKind::ViaDaemon => CarrierKind::Forwarded,

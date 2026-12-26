@@ -524,13 +524,16 @@ impl LinkSocket {
         Some(self.lock().framed.get(&path)?.kind())
     }
 
-    /// Forgets a byte-stream path; see [`Peers::remove_framed`].
-    pub fn remove_framed(&self, path: PathId) {
+    /// Forgets a byte-stream path; see [`Peers::remove_framed`]. Whether it
+    /// was all that led to whoever was on it.
+    pub fn remove_framed(&self, path: PathId) -> bool {
         let mut state = self.lock();
         state.framed.remove(&path);
+        let alone = state.peers.carries_alone(path);
         for event in state.peers.remove_framed(path) {
             state.tell(event);
         }
+        alone
     }
 
     /// One packet arrived on a byte-stream path.
@@ -2872,6 +2875,29 @@ mod tests {
         fake.push("192.0.2.61:5000".parse().unwrap(), QUIC);
         receive(&socket).unwrap();
         assert_eq!(socket.path_of(direct), None);
+    }
+
+    /// A host this host is dialling is not named at a byte stream's stand-in
+    /// too: the dial's connection and the stream's each hear only what
+    /// arrives at their own. Once the dial is over, it is.
+    #[test]
+    fn socket_leaves_a_byte_stream_unnamed_beside_a_dial_to_its_host() {
+        let (_fake, socket, own) = fake_socket();
+        let desk = HostId::new_v4();
+        let dialled = socket.dial_on_all(desk, Vec::new(), false);
+        let dial = socket.hold_dial(dialled);
+        socket.set_carrying(desk, Path::Forwarded(LinkId(7)));
+        socket.release(desk);
+        let path = socket.add_framed(Arc::new(Recorded::default()));
+        socket.deliver_framed(path, encode_sent(own, QUIC));
+        let (on_stream, _) = receive(&socket).unwrap();
+        assert!(!socket.linked(desk, on_stream));
+        assert_eq!(socket.path_of(on_stream), Some(Path::Framed(path)));
+        assert_eq!(socket.carrying(desk), Some(Path::Forwarded(LinkId(7))));
+
+        drop(dial);
+        assert!(socket.linked(desk, on_stream));
+        assert_eq!(socket.carrying(desk), Some(Path::Framed(path)));
     }
 
     /// A host whose byte-stream link ended is named where it comes back

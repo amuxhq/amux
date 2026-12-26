@@ -2017,7 +2017,6 @@ impl Machine for SandboxLife {
                 s.counts.crashes += 1;
                 let at = vm(s, id)?;
                 s.vms[at].daemon = None;
-                s.vms[at].settled = false;
                 true
             }
             Action::LosesPower { vm: id, loses } => {

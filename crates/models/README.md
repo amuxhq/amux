@@ -428,6 +428,53 @@ every holder but no failures, edits or restarts. The whole world is checked
 at the nightly bounds. The
 properties are in `src/workspaces.rs`.
 
+## A sandbox's life
+
+`SandboxLife` follows one sandbox from its first start to its deletion,
+looked after by two of a person's devices with nobody in charge. What
+decides is real: each device's `sandbox_core::device::Device` and its own
+`shared_values::List`, the tidying rule `sandbox_core::chores::loose`, the
+sandbox's `sandbox_core::rest::Rest`, the list it was told, and the
+generation `daemon_core::generation::at_start` gives it. What carries those
+decisions out is the model's: the sandbox's entry in the shared list, the
+command that tells a machine what it is, the clean mark, the links, and each
+copy of the one chat. Setup is modelled by its meaning, as an end that comes
+or does not, since no core decides it. The model calls the tidying rule
+itself, whenever it likes; that a daemon calls it is not shown here.
+
+The provider is the model's own, and freer than a real one. It is of two
+kinds: one where the sandbox stops itself and its memory goes a while after,
+and one where a device stops it and its memory stays. A stop takes any time
+and is called off by a start. An answer may be lost, a call never heard, or
+carried out long after its caller gave up. The machine may lose its power,
+stop at its time limit, vanish, or be put back to an older disk; the daemon
+in it may die; either device may go off in the middle of anything and miss
+what the other did. A person sends messages, starts to type and thinks
+better of it, deletes the chat, and removes the second device.
+
+What must come right in the end is judged in every state rather than on
+paths that end: from each state the world is left alone, with no more
+faults and every wait run out as the code asks, until nothing moves. What is
+wanted must then be awake with its message taken, what is not wanted asleep,
+what was deleted gone, one machine at most left, and linked devices must
+hold one list. So a wait that never ends, or a round without end, is found
+wherever it begins. While the world is explored the clock stands still and a
+wait may be over at any moment; a long while passes only as an action of
+its own, a bounded number of times.
+
+One order of events is left out, because the code is known to get it wrong
+and is left so. The provider puts back an older disk. The device that links
+first wakes the sandbox and works in it until the chat is as long again as
+the other device's copy, which still holds what the disk lost. That device
+then links, asks for what follows its last item, and is taken to be up to
+date, so it goes on showing messages the sandbox no longer has. It takes one
+message that the disk loses and another after it, so a world with a put-back
+has a single message beside the one the sandbox was started with.
+
+Each mistake in `Plant` puts back a bug the design is meant to rule out, and
+a test shows that the model finds it. The properties are in
+`src/sandbox.rs`, and the sizes measured beside the worlds they are of.
+
 ## Bounds
 
 A model explores real stores, so a state costs a store transaction or two

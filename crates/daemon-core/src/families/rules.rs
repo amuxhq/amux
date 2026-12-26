@@ -141,10 +141,10 @@ impl Daemon {
     ) -> Result<(), StoreError> {
         self.store.put_agent(row)?;
         self.deliveries_due();
-        self.publish_row(&row.agent, out)?;
         if row.is_closed() {
-            self.arm_tidy(row, out);
+            self.clear_later(out);
         }
+        self.publish_row(&row.agent, out)?;
         self.recount_from(row.parent.clone(), out)
     }
 

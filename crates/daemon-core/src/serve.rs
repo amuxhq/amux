@@ -287,14 +287,6 @@ impl Daemon {
                 self.remove_folder(call, &path, out);
                 Ok(())
             }
-            ClientRequest::OfferedWorktrees => {
-                self.worktree_offer_call(call, None, out);
-                Ok(())
-            }
-            ClientRequest::AnswerWorktreeOffer { clear } => {
-                self.worktree_offer_call(call, Some(clear), out);
-                Ok(())
-            }
             ClientRequest::ChangeTrust(change) => {
                 self.change_trust_call(call, change, out);
                 Ok(())

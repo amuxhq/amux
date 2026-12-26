@@ -9935,84 +9935,6 @@ impl ::prost::Name for RemoveFolderResponse {
         "type.googleapis.com/amux.v1.RemoveFolderResponse".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct GetSettledWorktreesRequest {}
-impl ::prost::Name for GetSettledWorktreesRequest {
-    const NAME: &'static str = "GetSettledWorktreesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.GetSettledWorktreesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.GetSettledWorktreesRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GetSettledWorktreesResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub worktrees: ::prost::alloc::vec::Vec<SettledWorktree>,
-}
-impl ::prost::Name for GetSettledWorktreesResponse {
-    const NAME: &'static str = "GetSettledWorktreesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.GetSettledWorktreesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.GetSettledWorktreesResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SettledWorktree {
-    #[prost(string, tag = "1")]
-    pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub branch: ::prost::alloc::string::String,
-    /// What its files take on disk.
-    #[prost(uint64, tag = "3")]
-    pub bytes: u64,
-}
-impl ::prost::Name for SettledWorktree {
-    const NAME: &'static str = "SettledWorktree";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SettledWorktree".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SettledWorktree".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AnswerSettledWorktreesRequest {
-    /// Remove them, in the background, as any settled worktree is: each stays
-    /// if something in it is unsaved by then, and comes back when one of its
-    /// chats is written to. False leaves them until their chats are settled
-    /// again or deleted.
-    #[prost(bool, tag = "1")]
-    pub clear: bool,
-}
-impl ::prost::Name for AnswerSettledWorktreesRequest {
-    const NAME: &'static str = "AnswerSettledWorktreesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AnswerSettledWorktreesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AnswerSettledWorktreesRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AnswerSettledWorktreesResponse {}
-impl ::prost::Name for AnswerSettledWorktreesResponse {
-    const NAME: &'static str = "AnswerSettledWorktreesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AnswerSettledWorktreesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AnswerSettledWorktreesResponse".into()
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -10294,62 +10216,6 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "RemoveFolder"));
             self.inner.unary(req, path, codec).await
         }
-        /// The worktrees amux made here whose chats were all settled before this
-        /// host began removing such worktrees by itself, and that hold nothing
-        /// unsaved: what it offers, once, to clear. Empty once the offer was
-        /// answered. It measures each, so it may take some seconds. A person's to
-        /// ask, refused to an agent.
-        pub async fn get_settled_worktrees(
-            &mut self,
-            request: impl tonic::IntoRequest<super::GetSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::GetSettledWorktreesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/GetSettledWorktrees",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.HostService", "GetSettledWorktrees"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Answers that offer for good. A person's act, refused to an agent.
-        pub async fn answer_settled_worktrees(
-            &mut self,
-            request: impl tonic::IntoRequest<super::AnswerSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AnswerSettledWorktreesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/AnswerSettledWorktrees",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.HostService", "AnswerSettledWorktrees"),
-                );
-            self.inner.unary(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -10426,26 +10292,6 @@ pub mod host_service_server {
             request: tonic::Request<super::RemoveFolderRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RemoveFolderResponse>,
-            tonic::Status,
-        >;
-        /// The worktrees amux made here whose chats were all settled before this
-        /// host began removing such worktrees by itself, and that hold nothing
-        /// unsaved: what it offers, once, to clear. Empty once the offer was
-        /// answered. It measures each, so it may take some seconds. A person's to
-        /// ask, refused to an agent.
-        async fn get_settled_worktrees(
-            &self,
-            request: tonic::Request<super::GetSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::GetSettledWorktreesResponse>,
-            tonic::Status,
-        >;
-        /// Answers that offer for good. A person's act, refused to an agent.
-        async fn answer_settled_worktrees(
-            &self,
-            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AnswerSettledWorktreesResponse>,
             tonic::Status,
         >;
     }
@@ -10780,101 +10626,6 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemoveFolderSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.HostService/GetSettledWorktrees" => {
-                    #[allow(non_camel_case_types)]
-                    struct GetSettledWorktreesSvc<T: HostService>(pub Arc<T>);
-                    impl<
-                        T: HostService,
-                    > tonic::server::UnaryService<super::GetSettledWorktreesRequest>
-                    for GetSettledWorktreesSvc<T> {
-                        type Response = super::GetSettledWorktreesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::GetSettledWorktreesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as HostService>::get_settled_worktrees(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = GetSettledWorktreesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.HostService/AnswerSettledWorktrees" => {
-                    #[allow(non_camel_case_types)]
-                    struct AnswerSettledWorktreesSvc<T: HostService>(pub Arc<T>);
-                    impl<
-                        T: HostService,
-                    > tonic::server::UnaryService<super::AnswerSettledWorktreesRequest>
-                    for AnswerSettledWorktreesSvc<T> {
-                        type Response = super::AnswerSettledWorktreesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as HostService>::answer_settled_worktrees(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = AnswerSettledWorktreesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

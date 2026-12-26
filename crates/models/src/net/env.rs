@@ -3150,7 +3150,7 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::RelayRetry => "RelayRetry",
         TimerId::ReleaseHeld => "ReleaseHeld",
         TimerId::Accounts => "Accounts",
-        TimerId::Tidy => "Tidy",
+        TimerId::Clear => "Clear",
     }
 }
 
@@ -3185,7 +3185,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
     };
     Some(match job {
         WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
-        WorkspaceJob::Resolve { folder, .. } => JobResult::Workspace(WorkspaceDone::Resolved {
+        WorkspaceJob::Resolve { folder } => JobResult::Workspace(WorkspaceDone::Resolved {
             resolved: Resolved {
                 workspace: Key {
                     kind: Kind::Folder,
@@ -3194,7 +3194,6 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
                 made_here: false,
             },
             folder,
-            exists: true,
         }),
         WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
             PlanRefusal::Refused(wire::Error {
@@ -3212,19 +3211,6 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
             workspace,
             result: Ok(()),
         }),
-        WorkspaceJob::Inspect { workspace } => JobResult::Workspace(WorkspaceDone::Inspected {
-            workspace,
-            tidied: None,
-        }),
-        WorkspaceJob::Tidy { workspace } => JobResult::Workspace(WorkspaceDone::Tidied {
-            workspace,
-            removed: false,
-            rest: false,
-        }),
-        WorkspaceJob::Remake { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
-            workspace,
-            result: Ok(()),
-        }),
         WorkspaceJob::Start { workspace } => JobResult::Workspace(WorkspaceDone::Started {
             workspace,
             result: Ok(()),
@@ -3238,6 +3224,10 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
         WorkspaceJob::Delete { workspace, .. } => JobResult::Workspace(WorkspaceDone::Deleted {
             workspace,
             removal: Removal::Removed,
+        }),
+        WorkspaceJob::Clear { workspace } => JobResult::Workspace(WorkspaceDone::Cleared {
+            workspace,
+            result: Ok(()),
         }),
     })
 }

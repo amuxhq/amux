@@ -8,8 +8,7 @@ about to launch, stopped being awake, was deleted with or without consent to
 discard its changes) and what each job it asked for came back with. It says
 which jobs to run: make the workspace, take or release amux's claim on it,
 run its start hook, stop it once nothing else holds it, or delete it. It
-also says when a member may launch. Once a person is done with every member, it has the workspace tidied away, and
-made again before one of them next launches. The backends that run the jobs (git and
+also says when a member may launch. The backends that run the jobs (git and
 wt) and the resolving of a folder to its workspace belong to the driver.
 
 Per workspace it holds only what amux decides: the kind and id, whether this
@@ -31,11 +30,7 @@ The rules it enforces:
   with its changes discarded only once a member's delete gave consent while
   every other member was its descendant, following it by the family rule:
   a delete agrees to lose no one else's work. Removal never waits, so a
-  refused delete means the workspace is kept and is no longer this host's;
-- a workspace this host made is tidied away only while every member is
-  settled and asleep, and one the backend would not remove is still this
-  host's; a member that wakes meanwhile waits, and a workspace tidied away is
-  made again before any member launches.
+  refused delete means the workspace is kept and is no longer this host's.
 
 Outputs are performed in order. A claim is registered with the backend
 before the next output runs, and a release is done at once, so a stop or

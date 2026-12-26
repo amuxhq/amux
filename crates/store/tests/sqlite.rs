@@ -428,43 +428,6 @@ fn a_removed_directory_stays_off_until_it_is_used_again() {
     assert!(!kept.removed.contains("/src/a"));
 }
 
-/// What makes a removed worktree again, and what the person said of the
-/// older ones, outlive the daemon that wrote them.
-#[test]
-fn tidied_worktrees_and_the_offer_are_read_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut store = open(&dir);
-    assert_eq!(store.worktree_offer().unwrap(), None);
-    let tidied = |path: &str, by_wt| store::TidiedWorktree {
-        path: path.into(),
-        by_wt,
-        repository: "/src/shop".into(),
-        branch: "fix".into(),
-        head: "c0ffee".into(),
-        interrupted: by_wt,
-    };
-    store
-        .put_tidied_worktree(&tidied("/trees/b", true))
-        .unwrap();
-    store
-        .put_tidied_worktree(&tidied("/trees/a", false))
-        .unwrap();
-    let offer = store::WorktreeOffer {
-        settled_before_ms: 5,
-        answered: true,
-    };
-    store.put_worktree_offer(offer).unwrap();
-    drop(store);
-    let mut store = open(&dir);
-    assert_eq!(
-        store.tidied_worktrees().unwrap(),
-        vec![tidied("/trees/a", false), tidied("/trees/b", true)]
-    );
-    assert_eq!(store.worktree_offer().unwrap(), Some(offer));
-    store.remove_tidied_worktree("/trees/a").unwrap();
-    assert_eq!(store.tidied_worktrees().unwrap().len(), 1);
-}
-
 /// Every table in the file, by name, with whether it has rows.
 fn tables(path: &std::path::Path) -> Vec<(String, bool)> {
     let conn = Connection::open(path).unwrap();
@@ -1127,33 +1090,6 @@ fn deleting_own_agent_clears_draft_while_replica_keeps_it() {
     assert_eq!(
         store.draft(&replica.agent).unwrap().as_deref(),
         Some(&b"unsent"[..])
-    );
-}
-
-#[test]
-fn a_redacted_copy_names_no_worktree_that_was_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
-    let mut store = Sqlite::open(&path, OWN).unwrap();
-    let tidied = |path: &str, repository: &str, branch: &str, head: &str| store::TidiedWorktree {
-        path: path.into(),
-        by_wt: true,
-        repository: repository.into(),
-        branch: branch.into(),
-        head: head.into(),
-        interrupted: false,
-    };
-    store
-        .put_tidied_worktree(&tidied("/secret", "/shop", "fix", "c0ffee"))
-        .unwrap();
-    drop(store);
-    store::redact::redact_file(&path, &Blank).unwrap();
-    assert_eq!(
-        Sqlite::open(&path, OWN)
-            .unwrap()
-            .tidied_worktrees()
-            .unwrap(),
-        [tidied("xxxxxxx", "xxxxx", "xxx", "xxxxxx")]
     );
 }
 

@@ -48,6 +48,9 @@ mod work;
 const SANDBOX: &str = "sandbox";
 /// How often it looks at what goes on in it.
 const LOOK: Duration = Duration::from_secs(1);
+/// Longer than this from one look to the next, in milliseconds, and the
+/// machine stood still between them.
+const STOOD_STILL: u64 = 5_000;
 /// A disk with less left than this is nearly full.
 const ROOM: u64 = 1 << 30;
 /// How long the command that stops the machine has. A provider may take a
@@ -263,6 +266,7 @@ struct Now {
     /// Calls being answered, and holds.
     using: usize,
     used_at: Option<u64>,
+    looked_at: Option<u64>,
 }
 
 pub(crate) struct Sandboxed {
@@ -415,6 +419,7 @@ impl Sandboxed {
             let message = "this machine is another sandbox";
             return Err(wire::Error::new(ErrorCode::FailedPrecondition, message));
         }
+        self.dials_after_standing_still(runtime);
         let told = self.now.lock().unwrap().rest.told();
         let roused = told.map_err(|GoingToSleep| asleep())?;
         let config = merged(&self.config.lock().unwrap(), given);
@@ -440,16 +445,12 @@ impl Sandboxed {
         })
         .await
         .map_err(failed("putting what it may use in place"))?;
-        if let Some(edge) = runtime.edge() {
-            if let Some(cloud) = &config.cloud {
-                edge.use_cloud_token(cloud)
-                    .await
-                    .map_err(failed("using its token"))?;
-            }
-            // Its connections died as it slept, whether or not it noticed.
-            if let Err(error) = edge.network_changed() {
-                tracing::warn!(%error, "dialling again after a wake");
-            }
+        if let Some(edge) = runtime.edge()
+            && let Some(cloud) = &config.cloud
+        {
+            edge.use_cloud_token(cloud)
+                .await
+                .map_err(failed("using its token"))?;
         }
         // Answered once its chat is there, so a device that follows it finds
         // the chat it already shows.
@@ -509,7 +510,28 @@ impl Sandboxed {
         })
     }
 
+    /// Dials again where the machine stood still since this was last asked:
+    /// its connections died meanwhile, whether or not it noticed. Not for
+    /// anything less, as a link's path on the same network can stay silent
+    /// for seconds after its socket is bound afresh. A rest that ends dials
+    /// again by itself.
+    fn dials_after_standing_still(&self, runtime: &ProfileRuntime) {
+        let at = self.now_ms();
+        let stood_still = {
+            let mut now = self.now.lock().unwrap();
+            let last = now.looked_at.replace(at);
+            !now.rest.resting() && last.is_some_and(|last| at > last + STOOD_STILL)
+        };
+        if stood_still
+            && let Some(edge) = runtime.edge()
+            && let Err(error) = edge.network_changed()
+        {
+            tracing::warn!(%error, "dialling again after a wake");
+        }
+    }
+
     async fn look(&self, runtime: &Arc<ProfileRuntime>) {
+        self.dials_after_standing_still(runtime);
         let Some(going_on) = self.going_on(runtime).await else {
             return;
         };

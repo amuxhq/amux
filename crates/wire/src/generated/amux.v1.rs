@@ -18216,6 +18216,30 @@ impl ::prost::Name for HoldAwakeResponse {
         "type.googleapis.com/amux.v1.HoldAwakeResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepRequest {}
+impl ::prost::Name for SleepRequest {
+    const NAME: &'static str = "SleepRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepResponse {}
+impl ::prost::Name for SleepResponse {
+    const NAME: &'static str = "SleepResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SignInProgramRequest {
@@ -18407,6 +18431,29 @@ pub mod sandbox_control_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxControlService", "HoldAwake"));
             self.inner.server_streaming(req, path, codec).await
         }
+        /// Puts it to sleep, though a question or a command an agent left would keep
+        /// it up. Refused while something is at work in it.
+        pub async fn sleep(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SleepRequest>,
+        ) -> std::result::Result<tonic::Response<super::SleepResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxControlService/Sleep",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxControlService", "Sleep"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Signs a program in there with the person's answers: Claude, Codex or
         /// GitHub, for someone with no computer to do it on.
         pub async fn sign_in_program(
@@ -18480,6 +18527,12 @@ pub mod sandbox_control_service_server {
             &self,
             request: tonic::Request<super::HoldAwakeRequest>,
         ) -> std::result::Result<tonic::Response<Self::HoldAwakeStream>, tonic::Status>;
+        /// Puts it to sleep, though a question or a command an agent left would keep
+        /// it up. Refused while something is at work in it.
+        async fn sleep(
+            &self,
+            request: tonic::Request<super::SleepRequest>,
+        ) -> std::result::Result<tonic::Response<super::SleepResponse>, tonic::Status>;
         /// Server streaming response type for the SignInProgram method.
         type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
@@ -18670,6 +18723,50 @@ pub mod sandbox_control_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxControlService/Sleep" => {
+                    #[allow(non_camel_case_types)]
+                    struct SleepSvc<T: SandboxControlService>(pub Arc<T>);
+                    impl<
+                        T: SandboxControlService,
+                    > tonic::server::UnaryService<super::SleepRequest> for SleepSvc<T> {
+                        type Response = super::SleepResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SleepRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxControlService>::sleep(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SleepSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

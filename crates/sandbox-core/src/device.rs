@@ -221,6 +221,8 @@ impl Device {
         let rests = seen.linked && seen.resting;
         if rests && self.rests.is_none() {
             self.told_at = None;
+            // Another device may have woken it since this one last looked.
+            self.view = View::Unknown;
         }
         self.rests = rests.then(|| self.rests.unwrap_or(now));
         let next = self.decide(entry, seen, facts, now);

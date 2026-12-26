@@ -19,6 +19,9 @@ service SandboxControlService {
   // its chats, or has one of its terminals open. Refused with UNAVAILABLE
   // once it is going to sleep. The one answer says it is held.
   rpc HoldAwake(HoldAwakeRequest) returns (stream HoldAwakeResponse);
+  // Puts it to sleep, though a question or a command an agent left would keep
+  // it up. Refused while something is at work in it.
+  rpc Sleep(SleepRequest) returns (SleepResponse);
   // Signs a program in there with the person's answers: Claude, Codex or
   // GitHub, for someone with no computer to do it on.
   rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
@@ -33,6 +36,10 @@ message WatchSandboxResponse {
 message HoldAwakeRequest {}
 
 message HoldAwakeResponse {}
+
+message SleepRequest {}
+
+message SleepResponse {}
 
 message SignInProgramRequest {
   oneof step {

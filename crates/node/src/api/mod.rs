@@ -35,7 +35,7 @@ pub(crate) use caller::surface_named;
 pub use caller::{AgentRef as CallingAgent, At, Caller, Surface};
 #[cfg(test)]
 pub(crate) use entry::client_entrance;
-pub(crate) use entry::{Entrance, Entry, entrance, layer};
+pub(crate) use entry::{Entrance, Entry, entrance, layer, uses};
 pub use local::Owner;
 use tonic::service::RoutesBuilder;
 

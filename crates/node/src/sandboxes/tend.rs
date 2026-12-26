@@ -1,0 +1,477 @@
+//! Looking after one sandbox: what [`Device`] says to do, done.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, told};
+use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
+use sandbox_providers::SandboxProvider;
+use wire::{
+    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxTrouble,
+    SharedSandbox, WatchSandboxRequest,
+};
+
+use super::{Runtime, Standing, Unit};
+use crate::account_service::SandboxTokenError;
+use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::{SANDBOX, sandbox_values};
+
+/// The longest one call to a provider may take. What it was asked may still
+/// be done after it, which looking again finds.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(150);
+/// How long before a call to the sandbox that failed is made again.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// Why something was not done.
+enum Failed {
+    Provider(ProviderError),
+    Token(SandboxTokenError),
+}
+
+impl std::convert::From<ProviderError> for Failed {
+    fn from(error: ProviderError) -> Self {
+        Self::Provider(error)
+    }
+}
+
+/// Does what is next for `unit` until it is deleted and forgotten.
+pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
+    let mut device = Device::default();
+    let mut needs_pro = false;
+    let mut values = None;
+    loop {
+        let Some(me) = runtime.upgrade() else { return };
+        let is_deleted = me.is_deleted(unit.id);
+        let Some(sandbox) = me.shared_sandbox(unit.id) else {
+            // Deleted, and its machine too.
+            me.sandboxes.units.lock().unwrap().remove(&unit.id);
+            unit.standing.send_modify(|standing| standing.up = false);
+            return;
+        };
+        let given = me.given_to(&sandbox);
+        // The first look too: what changed just before this device was last
+        // stopped, a removed phone say, may not have been passed on.
+        if values.as_ref() != Some(&given) {
+            device.has_news();
+            values = Some(given);
+        }
+        let seen = unit.seen(&me, &sandbox, &device).await;
+        let account = me.account_of(&sandbox.provider_id);
+        let now = me.clock_now().max(0) as u64;
+        let next = match &account {
+            Some((provider, _)) => {
+                device.next(&entry(&sandbox, is_deleted), seen, &provider.facts(), now)
+            }
+            None => Next::Rest,
+        };
+        let standing = match is_deleted {
+            true => Standing {
+                power: SandboxPower::Gone,
+                trouble: SandboxTrouble::Gone,
+                said: "it was deleted".into(),
+                up: false,
+            },
+            false => unit.stands(&device, seen, needs_pro, account.is_some()),
+        };
+        unit.standing.send_if_modified(|held| {
+            let moved = *held != standing;
+            *held = standing;
+            moved
+        });
+        let clock = me.clock().clone();
+        match (next, account) {
+            (Next::Do(Do::Forget), _) => {
+                me.has_its_task(unit.id);
+                if let Err(error) = me.shared().delete(&format!("{SANDBOX}{}", unit.id)) {
+                    tracing::warn!(%error, sandbox = %unit.id, "a deleted sandbox stays listed");
+                    clock.sleep_until(me.clock_now() + 60_000).await;
+                }
+                if let Some(edge) = me.edge()
+                    && let Err(error) = edge.end_sandbox_tokens(unit.id).await
+                {
+                    tracing::warn!(%error, sandbox = %unit.id, "a deleted sandbox's token goes on");
+                }
+                device.did(&Entry::default(), &no_facts(), Done::Done, now);
+            }
+            (Next::Do(what), Some((provider, mark))) => {
+                tracing::debug!(sandbox = %unit.id, ?what, "doing");
+                let telling = matches!(what, Do::Tell { .. });
+                let does = me.does(&unit, &*provider, &mark, &sandbox, what);
+                let done = match tokio::time::timeout(ANSWERS_WITHIN, does).await {
+                    Ok(done) => done,
+                    Err(_) => Err(Failed::Provider(ProviderError::Busy {
+                        retry_after: None,
+                        said: "it did not answer".into(),
+                    })),
+                };
+                let now = me.clock_now().max(0) as u64;
+                let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
+                match done {
+                    Ok(done) => {
+                        needs_pro &= !telling;
+                        device.did(&entry(&kept, is_deleted), &provider.facts(), done, now);
+                    }
+                    Err(Failed::Provider(error)) => {
+                        tracing::info!(sandbox = %unit.id, ?error, "a provider refused");
+                        device.failed(error, now);
+                    }
+                    Err(Failed::Token(error)) => {
+                        needs_pro = matches!(error, SandboxTokenError::NeedsPro);
+                        let said = error.to_string();
+                        device.failed(
+                            match error {
+                                SandboxTokenError::NeedsPro => ProviderError::Plan { said },
+                                SandboxTokenError::SignedOut => ProviderError::SignIn { said },
+                                SandboxTokenError::Unreachable(_) => ProviderError::Busy {
+                                    retry_after: None,
+                                    said,
+                                },
+                            },
+                            now,
+                        );
+                    }
+                }
+            }
+            (Next::Do(_), None) => unreachable!("nothing is decided with no account"),
+            (Next::Wait(until), _) => {
+                drop(me);
+                tokio::select! {
+                    () = unit.ring.notified() => {}
+                    () = clock.sleep_until(until.min(i64::MAX as u64) as i64) => {}
+                }
+            }
+            (Next::Rest, _) => {
+                drop(me);
+                unit.ring.notified().await;
+            }
+        }
+    }
+}
+
+/// A sandbox that is forgotten has no provider to have facts of.
+fn no_facts() -> sandbox_core::provider::Facts {
+    let size = Size {
+        cpus: 0,
+        memory_gb: 0,
+    };
+    sandbox_core::provider::Facts {
+        deadline: None,
+        sleeps_itself: None,
+        stays_awake: None,
+        idle: Duration::ZERO,
+        memory: None,
+        touch_every: None,
+        default_size: size,
+        sizes: Vec::new(),
+        resizes: false,
+    }
+}
+
+fn entry(sandbox: &SharedSandbox, deleted: bool) -> Entry {
+    Entry {
+        asked: sandbox.machine.as_ref().map(asked),
+        told: sandbox.told,
+        deleted,
+    }
+}
+
+fn asked(machine: &SandboxMachine) -> Asked {
+    let size = machine.size.unwrap_or_default();
+    Asked {
+        name: MachineName(machine.name.clone()),
+        from: match machine.copy.is_empty() {
+            true => From::Base,
+            false => From::Copy(sandbox_core::provider::CopyRef(machine.copy.clone())),
+        },
+        size: Size {
+            cpus: size.cpus,
+            memory_gb: size.memory_gb,
+        },
+        seen: machine.seen,
+    }
+}
+
+impl Unit {
+    async fn seen(&self, me: &ProfileRuntime, sandbox: &SharedSandbox, device: &Device) -> Seen {
+        let linked = me.is_linked(self.id);
+        let wants = *self.wants.borrow() > 0;
+        let (said, heard) = {
+            let mut now = self.now.lock().unwrap();
+            now.heard |= linked;
+            (now.said.clone().unwrap_or_default(), now.heard)
+        };
+        // Or it was cut off by its provider, or has gone to sleep since this
+        // device last heard of it, if it ever did.
+        let wanted = wants
+            || !linked
+                && device.power() != Some(Power::Running)
+                && me.waits_to_hear(self.id, heard).await;
+        Seen {
+            wanted,
+            has_task: !sandbox.told && me.has_task_for(self.id),
+            linked,
+            resting: linked && said.resting,
+            busy: linked && said.busy,
+        }
+    }
+
+    /// How it stands, from what the provider and the sandbox last said.
+    fn stands(&self, device: &Device, seen: Seen, needs_pro: bool, connected: bool) -> Standing {
+        let up = seen.linked && !seen.resting;
+        let trouble = device.trouble();
+        let gone = matches!(trouble, Some(ProviderError::Gone));
+        let power = match () {
+            () if gone => SandboxPower::Gone,
+            () if up => SandboxPower::Awake,
+            () if seen.wanted || seen.has_task || device.power() == Some(Power::Running) => {
+                SandboxPower::Starting
+            }
+            () => SandboxPower::Asleep,
+        };
+        let (trouble, said) = match trouble {
+            _ if up => (SandboxTrouble::Unspecified, String::new()),
+            _ if !connected => {
+                let said = "its account is no longer connected".to_owned();
+                (SandboxTrouble::SignIn, said)
+            }
+            None => (SandboxTrouble::Unspecified, String::new()),
+            Some(error) => {
+                let trouble = match error {
+                    ProviderError::Plan { .. } if needs_pro => SandboxTrouble::NeedsPro,
+                    ProviderError::SignIn { .. } => SandboxTrouble::SignIn,
+                    ProviderError::Plan { .. } => SandboxTrouble::Plan,
+                    ProviderError::TooManyAwake { .. } => SandboxTrouble::TooManyAwake,
+                    ProviderError::Busy { .. } => SandboxTrouble::Busy,
+                    ProviderError::Gone => SandboxTrouble::Gone,
+                };
+                (trouble, error.to_string())
+            }
+        };
+        Standing {
+            power,
+            trouble,
+            said,
+            up,
+        }
+    }
+}
+
+impl ProfileRuntime {
+    /// Whether there is a link to `host`, and this device's copy of its chats
+    /// is current.
+    fn is_linked(&self, host: crate::HostId) -> bool {
+        self.host_entry_of(host).is_some_and(|entry| {
+            entry.current() && matches!(entry.reach(), Some(wire::trusted::Reach::Online(_)))
+        })
+    }
+
+    /// What of the list a sandbox is given.
+    fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
+        self.shared()
+            .read(|list| sandbox_values(list, &sandbox.repository, false))
+    }
+
+    async fn does(
+        &self,
+        unit: &Unit,
+        provider: &dyn SandboxProvider,
+        mark: &str,
+        sandbox: &SharedSandbox,
+        what: Do,
+    ) -> Result<Done, Failed> {
+        match what {
+            Do::Name => {
+                let facts = provider.facts();
+                let random = uuid::Uuid::new_v4().as_fields().0;
+                let name = MachineName::new(mark, unit.id.as_bytes(), random);
+                let size = sandbox.machine.as_ref().and_then(|machine| machine.size);
+                let size = size.or_else(|| self.size_for(&sandbox.repository));
+                let machine = SandboxMachine {
+                    name: name.0,
+                    size: Some(size.unwrap_or(SandboxSize {
+                        cpus: facts.default_size.cpus,
+                        memory_gb: facts.default_size.memory_gb,
+                    })),
+                    ..SandboxMachine::default()
+                };
+                self.change_sandbox(unit, |sandbox| sandbox.machine = Some(machine))?;
+            }
+            Do::KeepSeen => self.change_sandbox(unit, |sandbox| {
+                if let Some(machine) = &mut sandbox.machine {
+                    machine.seen = true;
+                }
+            })?,
+            Do::List => return Ok(Done::Listed(provider.list().await?)),
+            Do::Create(asked) => {
+                provider
+                    .create(&asked.name, &asked.from, asked.size)
+                    .await?;
+            }
+            Do::Start(id, size) => provider.start(&id, size).await?,
+            Do::Stop(id) => provider.stop(&id).await?,
+            Do::Delete(id) => provider.delete(&id).await?,
+            Do::SetDeadline(id, ahead) => provider.set_deadline(&id, ahead).await?,
+            Do::Tell { id, fresh_token } => {
+                let config = self.config_for(unit, provider, fresh_token).await?;
+                let config = prost::Message::encode_to_vec(&config);
+                told(&provider.run(&id, APPLY, &config).await?)?;
+                self.change_sandbox(unit, |sandbox| sandbox.told = true)?;
+                self.has_its_task(unit.id);
+            }
+            Do::Forget => {}
+        }
+        Ok(Done::Done)
+    }
+
+    /// Changes the sandbox's entry in the list, unless it was deleted.
+    fn change_sandbox(
+        &self,
+        unit: &Unit,
+        change: impl FnOnce(&mut SharedSandbox),
+    ) -> Result<(), ProviderError> {
+        let Some(mut sandbox) = self.shared_sandbox(unit.id) else {
+            return Ok(());
+        };
+        if self.is_deleted(unit.id) {
+            return Ok(());
+        }
+        change(&mut sandbox);
+        self.keep_sandbox(unit.id, &sandbox)
+            .map_err(|error| ProviderError::Busy {
+                retry_after: None,
+                said: error.message,
+            })
+    }
+
+    /// How the sandbox should be now.
+    async fn config_for(
+        &self,
+        unit: &Unit,
+        provider: &dyn SandboxProvider,
+        fresh_token: bool,
+    ) -> Result<SandboxConfig, Failed> {
+        let Some(sandbox) = self.shared_sandbox(unit.id) else {
+            return Err(ProviderError::Gone.into());
+        };
+        let cloud = match sandbox.cloud.clone().filter(|_| !fresh_token) {
+            Some(cloud) => cloud,
+            None => {
+                let edge = self.edge().ok_or_else(|| ProviderError::Busy {
+                    retry_after: None,
+                    said: "amux is only just starting".into(),
+                })?;
+                let token = edge.new_sandbox_token(unit.id).await;
+                let token = token.map_err(Failed::Token)?;
+                self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
+                token
+            }
+        };
+        let facts = provider.facts();
+        // Its work, and the key it is to answer under, until it has them.
+        let task = match sandbox.told {
+            true => SandboxConfig::default(),
+            false => self.task_for(unit.id).ok_or_else(|| ProviderError::Busy {
+                retry_after: None,
+                said: "the device that started it has not finished doing so".into(),
+            })?,
+        };
+        Ok(SandboxConfig {
+            sandbox_id: unit.id.as_bytes().to_vec(),
+            machine: sandbox
+                .machine
+                .as_ref()
+                .map(|machine| machine.name.clone())
+                .unwrap_or_default(),
+            values: self.given_to(&sandbox),
+            cloud: Some(cloud),
+            sleep_with: facts.sleeps_itself,
+            stay_awake_with: facts.stays_awake,
+            forgets: facts.memory.is_some(),
+            idle_seconds: facts.idle.as_secs() as u32,
+            sent_at_ms: self.clock_now(),
+            pubkey: sandbox.pubkey.clone(),
+            ..task
+        })
+    }
+
+    /// The size a repository's new sandboxes get, where its person chose one.
+    fn size_for(&self, repository: &str) -> Option<SandboxSize> {
+        self.shared()
+            .read(|list| crate::shared::sandboxes::repository(list, repository))?
+            .size
+    }
+}
+
+/// Follows what the sandbox says of itself, whenever there is a link to it.
+pub(super) async fn listen(runtime: Runtime, unit: Arc<Unit>) {
+    loop {
+        let Some(channel) = linked_to(&runtime, &unit).await else {
+            return;
+        };
+        let mut client = wire::sandbox_control_service_client(channel);
+        if let Ok(states) = client.watch_sandbox(WatchSandboxRequest {}).await {
+            let mut states = states.into_inner();
+            while let Ok(Some(said)) = states.message().await {
+                unit.says(said.state);
+            }
+        }
+        unit.says(None);
+        if !waits(&runtime, &unit).await {
+            return;
+        }
+    }
+}
+
+/// Holds the sandbox up for as long as somebody here wants it, whenever it
+/// can be held.
+pub(super) async fn hold(runtime: Runtime, unit: Arc<Unit>) {
+    let mut wants = unit.wants.subscribe();
+    loop {
+        if wants.wait_for(|wants| *wants > 0).await.is_err() {
+            return;
+        }
+        let Some(channel) = linked_to(&runtime, &unit).await else {
+            return;
+        };
+        let mut client = wire::sandbox_control_service_client(channel);
+        let holding = async {
+            if let Ok(held) = client.hold_awake(HoldAwakeRequest {}).await {
+                let mut held = held.into_inner();
+                while let Ok(Some(_)) = held.message().await {}
+            }
+        };
+        let let_go = tokio::select! {
+            () = holding => false,
+            _ = wants.wait_for(|wants| *wants == 0) => true,
+        };
+        if !let_go && !waits(&runtime, &unit).await {
+            return;
+        }
+    }
+}
+
+/// A channel to the sandbox once there is a link to it; none once it is
+/// looked after no more.
+async fn linked_to(runtime: &Runtime, unit: &Unit) -> Option<tonic::transport::Channel> {
+    let mut hosts = runtime.upgrade()?.subscribe_hosts();
+    loop {
+        let me = runtime.upgrade()?;
+        me.sandboxes.get(unit.id)?;
+        hosts.borrow_and_update();
+        if me.is_linked(unit.id)
+            && let Ok(channel) = me.reach(unit.id).await
+        {
+            return Some(channel);
+        }
+        drop(me);
+        hosts.changed().await.ok()?;
+    }
+}
+
+/// Waits a moment; whether the sandbox is still looked after.
+async fn waits(runtime: &Runtime, unit: &Unit) -> bool {
+    tokio::time::sleep(AGAIN).await;
+    runtime
+        .upgrade()
+        .is_some_and(|me| me.sandboxes.get(unit.id).is_some())
+}

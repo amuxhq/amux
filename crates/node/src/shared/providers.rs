@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 use futures_util::future::BoxFuture;
 use futures_util::{Stream, StreamExt as _};
 use prost::Message as _;
-use sandbox_providers::{Boat, SandboxProvider, Server};
+use sandbox_providers::{Boat, E2b, SandboxProvider, Server, Sprites};
 use shared_values::List;
 use tonic::Status;
 use tonic::body::Body;
@@ -28,8 +28,7 @@ use crate::runtime::ProfileRuntime;
 /// Where each connected account is kept, by an id picked as it is.
 pub const PROVIDER: &str = "sandbox-provider/";
 
-/// How an account is opened with its key; none for a kind this build cannot
-/// use. A test opens pretend ones.
+/// How an account is opened with its key; none for a kind that has none. A test opens pretend ones.
 #[derive(Clone)]
 pub struct Accounts(Arc<Open>);
 
@@ -51,7 +50,9 @@ impl Default for Accounts {
     fn default() -> Self {
         Self::new(|kind, key| match kind {
             Kind::Boat => Some(Arc::new(Boat::new(key))),
-            _ => None,
+            Kind::Sprites => Some(Arc::new(Sprites::new(key))),
+            Kind::E2b => Some(Arc::new(E2b::new(key))),
+            Kind::Server | Kind::Unspecified => None,
         })
     }
 }

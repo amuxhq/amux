@@ -5069,13 +5069,18 @@ name = "sandbox-fakes"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "jiff",
+ "reqwest",
  "sandbox-core",
  "sandbox-providers",
+ "serde",
  "serde_json",
  "tempfile",
+ "tls",
  "tokio",
 ]
 
@@ -5106,8 +5111,10 @@ dependencies = [
  "sandbox-core",
  "serde",
  "serde_json",
+ "sha2",
  "tls",
  "tonic",
+ "uuid",
  "wire",
 ]
 

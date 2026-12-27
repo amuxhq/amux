@@ -76,7 +76,8 @@ fn inside(path: &str) -> Result<&str, wire::Error> {
 /// What is in the file at `path` of the checkout at `root`, when it may be
 /// shared.
 fn read(root: &Path, path: &str) -> Result<Vec<u8>, wire::Error> {
-    if is_tracked(root, path) {
+    let is_in_git = is_tracked(root, path);
+    if is_in_git.map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))? {
         let said = format!("Git has {path}, so sandboxes have it already");
         return Err(wire_error(ErrorCode::FailedPrecondition, said));
     }

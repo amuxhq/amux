@@ -85,6 +85,19 @@ fn git(folder: &Path, args: &[&str]) -> io::Result<Option<String>> {
     Ok(ran.status.success().then_some(said))
 }
 
+/// What Git says to `args`. One that fails has said nothing, which is never
+/// an answer.
+fn said(folder: &Path, args: &[&str]) -> io::Result<String> {
+    let mut git = Command::new("git");
+    git.args(args).current_dir(folder).stdin(Stdio::null());
+    let ran = git.env("GIT_OPTIONAL_LOCKS", "0").output()?;
+    if !ran.status.success() {
+        let why = String::from_utf8_lossy(&ran.stderr);
+        return Err(io::Error::other(format!("Git: {}", why.trim())));
+    }
+    Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
+}
+
 fn hex(bytes: impl AsRef<[u8]>) -> String {
     let mut text = String::new();
     for byte in bytes.as_ref() {
@@ -93,10 +106,10 @@ fn hex(bytes: impl AsRef<[u8]>) -> String {
     text
 }
 
-/// Whether what is checked out in `folder` has `text` in it, for whoever
-/// reads the repository.
-pub fn has(folder: &Path, text: &str) -> bool {
-    let look = ["grep", "--quiet", "--fixed-strings", "-e", text, "HEAD"];
+/// Whether the repository in `folder` has `text` in it at `revision`, for
+/// whoever reads the repository.
+pub fn has(folder: &Path, revision: &str, text: &str) -> bool {
+    let look = ["grep", "--quiet", "--fixed-strings", "-e", text, revision];
     // One line at a time, which none of these goes over.
     git(folder, &look).is_ok_and(|found| found.is_some())
 }
@@ -182,22 +195,72 @@ pub fn put_back(folder: &Path, changed: &[&str]) -> io::Result<()> {
 }
 
 /// Whether Git has the file at `path` in the checkout at `folder`.
-pub fn is_tracked(folder: &Path, path: &str) -> bool {
-    let look = ["--literal-pathspecs", "ls-files", "--error-unmatch", "--"];
-    let look = [&look[..], &[path]].concat();
-    git(folder, &look).is_ok_and(|found| found.is_some())
+pub fn is_tracked(folder: &Path, path: &str) -> io::Result<bool> {
+    let look = ["--literal-pathspecs", "ls-files", "-z", "--", path];
+    Ok(!said(folder, &look)?.is_empty())
+}
+
+/// Whether what is at `path` in the checkout at `folder` is the branch's to
+/// say: Git has it, or something on the way there is no folder. A link there
+/// may lead to a file Git has.
+pub fn is_the_branchs(folder: &Path, path: &str) -> io::Result<bool> {
+    let mut at = folder.to_owned();
+    for part in Path::new(path).parent().into_iter().flatten() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(there) if there.is_dir() => {}
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    is_tracked(folder, path)
 }
 
 /// Has Git not offer the file at `path` in the checkout at `folder`.
 pub fn leave_out(folder: &Path, path: &str) -> io::Result<()> {
     let exclude = folder.join(".git/info/exclude");
     let held = std::fs::read_to_string(&exclude).unwrap_or_default();
-    let line = format!("/{path}");
+    let mut line = "/".to_owned();
+    for letter in path.chars() {
+        // These would make a pattern of a name, and a space at its end is
+        // left out of it.
+        if "\\*?[ ".contains(letter) {
+            line.push('\\');
+        }
+        line.push(letter);
+    }
     if held.lines().any(|held| held == line) {
         return Ok(());
     }
     std::fs::create_dir_all(folder.join(".git/info"))?;
-    std::fs::write(&exclude, format!("{}\n{line}\n", held.trim_end()))
+    // A line may end in a space that counts.
+    let held = held.trim_end_matches('\n');
+    std::fs::write(&exclude, format!("{held}\n{line}\n"))
+}
+
+/// The same for one nobody else may ever read: fails where Git would offer it
+/// all the same, as when the repository's own `.gitignore` asks for it.
+pub fn keep_out(folder: &Path, path: &str) -> io::Result<()> {
+    leave_out(folder, path)?;
+    // Without the dot, a name that begins with a colon says more than a name.
+    let at = format!("./{path}");
+    let mut look = Command::new("git");
+    look.args(["check-ignore", "--quiet", "--", &at])
+        .current_dir(folder)
+        .stdin(Stdio::null());
+    let looked = look.output()?;
+    match looked.status.code() {
+        Some(0) => Ok(()),
+        Some(1) => Err(io::Error::other(format!(
+            "the repository's .gitignore has Git take {path}, and what is in it would be shared \
+             with the next commit"
+        ))),
+        _ => {
+            let why = String::from_utf8_lossy(&looked.stderr);
+            Err(io::Error::other(format!("Git: {}", why.trim())))
+        }
+    }
 }
 
 /// Runs things in a checkout, one after another, within a time for all of
@@ -266,7 +329,7 @@ impl Runs {
 }
 
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn script(setup: &str) -> SetUpScript {
@@ -276,7 +339,7 @@ mod tests {
         }
     }
 
-    fn repository(folder: &Path, files: &[(&str, &str)]) {
+    pub(crate) fn repository(folder: &Path, files: &[(&str, &str)]) {
         git(folder, &["init", "--quiet"]).unwrap().unwrap();
         for (path, text) in files {
             let at = folder.join(path);
@@ -286,7 +349,7 @@ mod tests {
         commit(folder);
     }
 
-    fn commit(folder: &Path) {
+    pub(crate) fn commit(folder: &Path) {
         git(folder, &["add", "--all"]).unwrap().unwrap();
         let commit = [
             "-c",
@@ -330,7 +393,8 @@ mod tests {
         };
         let changed = put(folder, &script).unwrap();
         assert_eq!(changed, [RESUME]);
-        assert!(is_tracked(folder, RESUME) && !is_tracked(folder, SET_UP));
+        assert!(is_tracked(folder, RESUME).unwrap());
+        assert!(!is_tracked(folder, SET_UP).unwrap());
         let runs = Runs {
             folder: folder.to_owned(),
             log: folder.join(".git/log"),
@@ -343,6 +407,50 @@ mod tests {
         let status = git(folder, &["status", "--porcelain"]).unwrap().unwrap();
         assert_eq!(status, "");
         assert_eq!(own(folder, "HEAD").unwrap(), None);
+    }
+
+    /// A name is never read as a pattern, and one Git would take all the same
+    /// is refused.
+    #[test]
+    fn a_file_is_kept_out_of_git_by_its_name_whatever_that_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        repository(folder, &[(".gitignore", "!asked-for.json\n")]);
+        let names = [
+            "keys[dev].json",
+            "st*r.key",
+            "wh?t",
+            "back\\slash",
+            "a space/and one ",
+            "#hash",
+            "!bang",
+            ":(top)colon",
+            "é.txt",
+        ];
+        for name in names {
+            keep_out(folder, name).unwrap();
+            let at = folder.join(name);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "a secret").unwrap();
+        }
+        let status = || git(folder, &["status", "--porcelain"]).unwrap().unwrap();
+        assert_eq!(status(), "");
+        keep_out(folder, "asked-for.json").unwrap_err();
+        // Nothing else of a like name is kept out.
+        std::fs::write(folder.join("star.key"), "").unwrap();
+        assert_eq!(status(), "?? star.key\n");
+    }
+
+    /// No answer is not a no.
+    #[test]
+    fn a_git_that_fails_does_not_say_that_it_has_no_such_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        repository(folder, &[("shop.js", "1")]);
+        assert!(!is_tracked(folder, "none").unwrap());
+        std::fs::write(folder.join(".git/index"), "junk").unwrap();
+        is_tracked(folder, "shop.js").unwrap_err();
+        is_the_branchs(folder, "shop.js").unwrap_err();
     }
 
     /// A server left running holds nothing up, and one that is waited for is

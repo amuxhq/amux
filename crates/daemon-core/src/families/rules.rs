@@ -4,7 +4,8 @@ impl Daemon {
     // --- the family rule ---------------------------------------------------------
 
     /// Each of this host's own agents under `parent`, whose row now says
-    /// `says`, follows it: exited stops each live child, closed closes
+    /// `says`, follows it: exited stops each child that is live or waits for
+    /// its person, closed closes
     /// each child not yet closed, deleted deletes each child. A parent that is merely out of reach says neither, so
     /// its children carry on and their reports wait in the outbox. An exit
     /// or a close is of the incarnation the parent's row holds here, and a
@@ -25,7 +26,9 @@ impl Daemon {
         };
         for child in self.store.agents_of_parent(parent)? {
             if child.agent.host != self.store.own_host()
-                || (says == ParentSays::Exited && child.lifecycle != Lifecycle::Live as i32)
+                || (says == ParentSays::Exited
+                    && child.lifecycle != Lifecycle::Live as i32
+                    && !self.store.waits_for_its_person(&child)?)
                 || said_at.is_some_and(|said| child.parent_incarnation > said)
                 || (says == ParentSays::Closed && child.is_closed())
             {
@@ -224,8 +227,10 @@ impl Daemon {
             row.exit_detail = fallback.detail;
         }
         // A one-shot child that did its work is done with, as its parent
-        // closing it would make it.
-        if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() {
+        // closing it would make it. One that asked its person for something
+        // is told to end its turn, and goes on once it is answered.
+        let waits = self.store.waits_for_its_person(&row)?;
+        if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() && !waits {
             row.filing = wire::Filing::Closed as i32;
             row.filed_at_ms = self.timers.now_ms as i64;
         }
@@ -243,6 +248,10 @@ impl Daemon {
         let mut rows = vec![row.clone()];
         rows.extend(subagents.iter().cloned());
         let ended = self.store.put_agents(&rows)?;
+        if waits && row.parent.is_some() && row.exit_cause == ExitCause::Stopped as i32 {
+            // Nobody is asked any more for a child its parent stopped.
+            self.store.set_approvals(&row.agent, None)?;
+        }
         self.deliveries_due();
         self.publish_turns(ended, out)?;
         self.publish_row(&row.agent, out)?;
@@ -252,10 +261,10 @@ impl Daemon {
         self.recount_from(row.parent.clone(), out)?;
         self.parent_changed(&row.agent, ParentSays::Exited, out)?;
         self.store.remove_notifications(&row.agent.agent)?;
-        let Some(parent) = &row.parent else {
+        if row.parent.is_none() {
             self.owe_news_of_a_death(&row, &cause, out)?;
             return Ok(());
-        };
+        }
         // As committed: the phase at exit says nothing here, since a
         // provider's exit leaves it starting whether or not the turn ended.
         let held = self.store.agent(&row.agent)?.unwrap_or(row.clone());
@@ -264,14 +273,32 @@ impl Daemon {
         if !held.owes_report || held.native.is_some() {
             return Ok(());
         }
+        // Its parent has heard that it waits, and hears the rest when it has
+        // gone on, or when it is settled before that.
+        if cause.cause == ExitCause::Finished as i32 && waits {
+            return Ok(());
+        }
+        self.report_exit(&held, cause)
+    }
+
+    /// Owes the child's parent the word that this incarnation of it ended for
+    /// `cause`, its last report.
+    pub(super) fn report_exit(
+        &mut self,
+        child: &AgentRow,
+        cause: wire::IncarnationEnd,
+    ) -> Result<(), StoreError> {
+        let Some(parent) = child.parent.clone() else {
+            return Ok(());
+        };
         // For the parent incarnation the child last heard from, as a turn
         // end's report is.
         self.store.put_delivery(&Delivery {
-            child_id: row.agent.agent.clone(),
-            incarnation: row.incarnation,
+            child_id: child.agent.agent.clone(),
+            incarnation: child.incarnation,
             turn_id: 0,
-            parent: parent.clone(),
-            parent_incarnation: held.parent_incarnation,
+            parent,
+            parent_incarnation: child.parent_incarnation,
             end: wire::child_report::End::Exited(wire::Exited { ended: Some(cause) }),
         })?;
         self.deliveries_due();

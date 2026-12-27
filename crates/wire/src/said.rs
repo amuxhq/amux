@@ -7,7 +7,10 @@
 
 use serde::Serialize;
 
-use crate::{ExitCause, IncarnationEnd, Notice, ask_notice, blocked_notice, notice};
+use crate::{
+    ApprovalRequest, ExitCause, IncarnationEnd, Notice, RequestEffect, approval_request,
+    ask_notice, blocked_notice, notice,
+};
 
 impl ExitCause {
     /// Whether the agent ended in a way nobody meant. A cause this build
@@ -114,6 +117,15 @@ pub enum Said {
         /// It changes the setup there is.
         changes: bool,
     },
+    /// It asks for something that takes a key it must not see.
+    KeyWanted {
+        /// The key, as whoever asks calls it: `Hetzner key`.
+        key: String,
+        /// The website it would change something at. Empty where it only reads.
+        changes: String,
+        /// What it would run. Empty for a website.
+        command: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -183,7 +195,36 @@ impl From<Option<ask_notice::Wants>> for Wants {
     }
 }
 
+/// A secret's name and that it is a key, unless the name says so.
+pub fn key_called(name: &str) -> String {
+    let last = name.split_whitespace().last().unwrap_or_default();
+    let says = ["key", "token", "password", "secret"];
+    match says.contains(&&*last.to_lowercase()) {
+        true => name.to_owned(),
+        false => format!("{name} key"),
+    }
+}
+
 impl Said {
+    /// What asks to be allowed because it takes a key.
+    pub fn key_wanted(request: &ApprovalRequest) -> Self {
+        let names = request.secrets.iter().map(|one| key_called(&one.name));
+        let names: Vec<_> = names.collect();
+        let (changes, command) = match &request.wants {
+            Some(approval_request::Wants::Website(website)) => match website.effect() {
+                RequestEffect::Reads | RequestEffect::Queries => (String::new(), String::new()),
+                _ => (website.host.clone(), String::new()),
+            },
+            Some(approval_request::Wants::Run(run)) => (String::new(), run.command.join(" ")),
+            None => (String::new(), String::new()),
+        };
+        Self::KeyWanted {
+            key: names.join(", "),
+            changes,
+            command,
+        }
+    }
+
     /// None for a notice that says nothing, as one from a newer build might.
     pub fn of(notice: Notice) -> Option<Self> {
         Some(match notice.of? {

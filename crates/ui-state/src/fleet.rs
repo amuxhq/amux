@@ -94,8 +94,18 @@ pub fn parent_key(agent: &Agent) -> Option<AgentKey> {
     })
 }
 
+/// The oldest of what the agent asked its person to allow that takes a key.
+/// It does not wait for it, and may have ended meanwhile.
+pub fn key_wanted(agent: &Agent) -> Option<&wire::ApprovalRequest> {
+    let asked = agent.approvals.as_ref()?.waiting.first();
+    asked.filter(|_| agent.filing() != wire::Filing::Closed)
+}
+
 /// How loudly the row asks for the person.
 pub fn attention(agent: &Agent) -> Attention {
+    if key_wanted(agent).is_some() {
+        return Attention::NeedsYou;
+    }
     if agent.lifecycle() == wire::Lifecycle::Exited {
         return Attention::Exited;
     }

@@ -267,7 +267,7 @@ pub use rpc::Code as ErrorCode;
 /// amux's error, a `google.rpc.Status`: named apart so it never reads as
 /// tonic's `Status`, the transport's carrier for it.
 pub use rpc::Status as Error;
-pub use said::{Said, Wants};
+pub use said::{Said, Wants, key_called};
 
 /// Bound for link-control messages.
 pub const MESSAGE_SIZE_LIMIT: usize = 16 * 1024 * 1024;
@@ -871,6 +871,8 @@ pub const WORKING_ON_TOOL: &str = "set_working_on";
 pub const MESSAGE_TOOL: &str = "message_agent";
 /// amux's tool that proposes how a repository is set up to its person.
 pub const PROPOSE_SETUP_TOOL: &str = "propose_setup";
+/// amux's tool that makes a web request with a key the caller never sees.
+pub const REQUEST_WITH_SECRET_TOOL: &str = "request_with_secret";
 /// amux's tool that attaches a file to the caller's reply.
 pub const ATTACH_TOOL: &str = "attach_file";
 /// amux's tool that starts a child agent.

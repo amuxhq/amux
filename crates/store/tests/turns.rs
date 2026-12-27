@@ -455,6 +455,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
             text: text.into(),
             outcome: outcome as i32,
             last,
+            waits: false,
         }),
     };
     assert_eq!(
@@ -464,6 +465,45 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
             report(4, "", TurnOutcome::Unspecified, false),
         ]
     );
+}
+
+/// A child asked its person for something, and its turn ends before it has
+/// heard, and then again after: its row says a moment later that it has.
+#[test]
+fn a_child_waits_for_its_person_until_its_chat_has_the_outcome() {
+    let mut fresh = fresh();
+    let mut row = fresh.store.agent(&fresh.agent).unwrap().unwrap();
+    row.parent = Some(AgentKey::new(PEER, b"parent".as_slice()));
+    fresh.store.put_agent(&row).unwrap();
+    let asked = wire::ApprovalRequest {
+        request_id: b"asked".to_vec(),
+        ..Default::default()
+    };
+    let asked = wire::AgentApprovals {
+        refused: vec![asked],
+        ..Default::default()
+    };
+    let agent = fresh.agent.clone();
+    fresh.store.set_approvals(&agent, Some(&asked)).unwrap();
+    let step = |turn: u64, items: Vec<Item>| Step {
+        items,
+        turns: vec![ended(turn, 1, 2, &[], &[])],
+        report: Some(TurnReport {
+            turn_id: turn,
+            last: true,
+        }),
+        ..Default::default()
+    };
+    fresh.commit(vec![step(1, vec![item("a", 1, 1)])]);
+    let mut told = item("told", 2, 2);
+    told.input_id = b"asked".to_vec();
+    fresh.commit(vec![step(2, vec![told])]);
+    let reports = fresh.store.deliveries().unwrap().into_iter();
+    let reports = reports.map(|one| match one.end {
+        wire::child_report::End::TurnEnded(turn) => (turn.waits, turn.last),
+        end => panic!("{end:?}"),
+    });
+    assert_eq!(reports.collect::<Vec<_>>(), [(true, false), (false, true)]);
 }
 
 #[test]

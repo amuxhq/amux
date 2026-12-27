@@ -48,6 +48,7 @@ zstd = { workspace = true }
 [dev-dependencies]
 analytics = { workspace = true }
 app-core = { workspace = true }
+app-desk = { workspace = true }
 app-driver = { workspace = true }
 app-phone = { workspace = true }
 async-trait = { workspace = true }
@@ -57,6 +58,7 @@ sandbox-providers = { workspace = true }
 ui-state = { workspace = true }
 ui-format = { workspace = true }
 vm-core = { workspace = true }
+zeroize = { workspace = true }
 
 [[test]]
 name = "integration"

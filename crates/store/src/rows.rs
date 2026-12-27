@@ -416,6 +416,7 @@ fn delivery_row(row: &Row<'_>) -> rusqlite::Result<Delivery> {
             text: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             outcome: row.get::<_, Option<i32>>(10)?.unwrap_or_default(),
             last: row.get::<_, i64>(11)? != 0,
+            waits: row.get::<_, i64>(14)? != 0,
         })
     };
     Ok(Delivery {
@@ -993,6 +994,20 @@ impl Rows<'_> {
             .optional()?
             .map(finish_item)
             .transpose()
+    }
+
+    /// See [`crate::Sqlite::waits_for_its_person`].
+    pub(crate) fn waits_for_its_person(&self, row: &AgentRow) -> Result<bool, StoreError> {
+        for asked in row.approvals.iter() {
+            let all = [&asked.waiting, &asked.doing, &asked.refused];
+            for request in all.into_iter().flatten() {
+                let id = &request.request_id;
+                if id.is_empty() || self.item_by_input(&row.agent, id)?.is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// One held item's text, empty when the key is not held.
@@ -1655,20 +1670,26 @@ impl Rows<'_> {
 
     pub(crate) fn put_delivery(&self, delivery: &Delivery) -> Result<(), StoreError> {
         use wire::child_report::End;
-        let (text, ended, outcome, last) = match &delivery.end {
-            End::TurnEnded(turn) => (Some(turn.text.clone()), None, Some(turn.outcome), turn.last),
-            End::Exited(exited) => (None, exited.ended.clone(), None, false),
+        let turn = match &delivery.end {
+            End::TurnEnded(turn) => Some(turn),
+            End::Exited(_) => None,
+        };
+        let ended = match &delivery.end {
+            End::TurnEnded(_) => None,
+            End::Exited(exited) => exited.ended.clone(),
         };
         self.conn
             .prepare_cached(
                 "INSERT INTO deliveries (child_id, incarnation, turn_id, parent_incarnation, \
-                 exited, text, exit_cause, exit_detail, outcome, last, exit_code, exit_signal) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+                 exited, text, exit_cause, exit_detail, outcome, last, exit_code, exit_signal, \
+                 waits) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
                  ON CONFLICT (child_id, incarnation, exited, turn_id) DO UPDATE SET \
                  parent_incarnation = excluded.parent_incarnation, text = excluded.text, \
                  exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
                  outcome = excluded.outcome, last = excluded.last, \
-                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal",
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
+                 waits = excluded.waits",
             )?
             .execute(params![
                 delivery.child_id,
@@ -1676,13 +1697,14 @@ impl Rows<'_> {
                 signed(delivery.turn_id),
                 delivery.parent_incarnation,
                 i64::from(delivery.is_exit()),
-                text,
+                turn.map(|turn| &turn.text),
                 ended.as_ref().map(|end| end.cause),
                 ended.as_ref().and_then(|end| end.detail.clone()),
-                outcome,
-                i64::from(last),
+                turn.map(|turn| turn.outcome),
+                i64::from(turn.is_some_and(|turn| turn.last)),
                 ended.as_ref().and_then(|end| end.exit_code),
                 ended.as_ref().and_then(|end| end.signal),
+                i64::from(turn.is_some_and(|turn| turn.waits)),
             ])?;
         Ok(())
     }
@@ -1691,7 +1713,7 @@ impl Rows<'_> {
         let mut statement = self.conn.prepare_cached(
             "SELECT d.child_id, d.incarnation, d.turn_id, IFNULL(a.parent_host, x''), \
              a.parent_id, d.parent_incarnation, d.exited, d.text, d.exit_cause, d.exit_detail, \
-             d.outcome, d.last, d.exit_code, d.exit_signal FROM deliveries d JOIN agents a \
+             d.outcome, d.last, d.exit_code, d.exit_signal, d.waits FROM deliveries d JOIN agents a \
              ON a.origin_host = ?1 AND a.agent_id = d.child_id AND a.parent_id IS NOT NULL \
              ORDER BY d.child_id, d.incarnation, d.exited, d.turn_id",
         )?;

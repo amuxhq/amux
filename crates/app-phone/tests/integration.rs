@@ -3,6 +3,7 @@
 
 mod coming;
 mod files;
+mod keys;
 mod notices;
 mod previews;
 mod sandboxes;

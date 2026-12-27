@@ -9,6 +9,7 @@ mod composing;
 mod devices;
 mod files;
 mod fleet;
+mod keys;
 mod new_agent;
 mod pocket;
 mod review;
@@ -30,7 +31,7 @@ use app_world::World;
 use pocket::{Scene, Screens};
 
 /// Each module by its name.
-const PARTS: [(&str, &[Scene]); 13] = [
+const PARTS: [(&str, &[Scene]); 14] = [
     ("fleet", fleet::SCENES),
     ("devices", devices::SCENES),
     ("usage", usage::SCENES),
@@ -44,6 +45,7 @@ const PARTS: [(&str, &[Scene]); 13] = [
     ("settings", settings::SCENES),
     ("sandboxes", sandboxes::SCENES),
     ("secrets", secrets::SCENES),
+    ("keys", keys::SCENES),
 ];
 
 /// Writes the screens to files in `to`; only the part called `only`, if one

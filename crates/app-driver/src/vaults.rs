@@ -10,9 +10,12 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use app_core::approvals::{Answer, GivenKey};
 use app_core::kit::{LetInWent, ProfileId, Request, Response};
 use app_core::secrets::Typed;
-use client::secrets::{Guard, GuardFailed, Guarding, NotDone, Vault, VaultName};
+use client::secrets::{
+    self, Guard, GuardFailed, Guarding, NotDone, Opened, Said, Vault, VaultName,
+};
 use client::{Client, RpcError};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -329,6 +332,48 @@ impl Vaults {
             typed.vault = Some(vault.as_bytes().to_vec());
         }
         Ok(None)
+    }
+
+    /// The saved keys an answer names, having asked the person once for all of
+    /// them. The site it adds to one is kept first: the person is told what
+    /// went wrong while nothing was sent yet.
+    pub(crate) async fn opens(
+        &self,
+        client: &Client,
+        profile: &ProfileId,
+        answer: &Answer,
+    ) -> Result<Vec<Opened>, NotDone> {
+        let mut ids: Vec<&Vec<u8>> = Vec::new();
+        let given = answer.requests.iter().flat_map(|one| &one.allowed);
+        for given in given.flatten() {
+            if let GivenKey::Saved(id) = &given.key
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let held = self.of(profile);
+        let secrets = client.secrets();
+        let now = secrets.now().await?.secrets;
+        let saved = ids.iter().map(|id| now.iter().find(|one| one.id == **id));
+        let saved: Option<Vec<_>> = saved.collect();
+        let saved = saved.ok_or(NotDone::CannotOpen)?;
+        let opened = secrets::open(&*held.kept, &saved, &answer.why).await?;
+        if let Some(saves) = &answer.saves
+            && let Some(one) = opened.iter().find(|one| one.id == saves.secret)
+        {
+            let mut said = Said {
+                name: one.about.name.clone(),
+                note: one.about.note.clone(),
+                websites: one.about.websites.clone(),
+            };
+            said.websites.push(saves.website.clone());
+            secrets.say(one, said).await?;
+        }
+        Ok(opened)
     }
 
     /// Says something else of a secret, which keeps its key.

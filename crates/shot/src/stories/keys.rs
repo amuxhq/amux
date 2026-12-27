@@ -1,0 +1,121 @@
+//! A key an agent asks for, in its chat and in the list of agents.
+
+use app_world::{Machine, Secrets, World, asked};
+use crossterm::event::KeyCode;
+use tui::Theme;
+use ui_state::AgentKey;
+use wire::{ApprovalRequest, SecretDevice};
+
+use super::Shown;
+use super::world::term;
+use crate::seen::Seen;
+
+struct Asking {
+    seen: Seen,
+    here: Machine,
+    agent: AgentKey,
+}
+
+/// An agent that looks into a slow server, and waits for all of `requests`.
+fn asking(
+    theme: Theme,
+    requests: Vec<ApprovalRequest>,
+    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
+) -> Asking {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let phone = w.phone("iPhone");
+    w.pair(here, phone);
+    here.secrets(|at| change(at, &[here.as_opener(), phone.as_opener()]));
+    here.write("src/shop/README.md", "# Shop\n");
+    let agent = here.agent_of("claude", "slow-shop", "~/src/shop");
+    here.say(&agent, asked::TASK);
+    here.agent_says(&agent, asked::SAYS);
+    here.approvals(&agent, |asked| asked.waiting = requests);
+    let mut seen = term(w, here, theme);
+    seen.w.settle();
+    seen.draw();
+    Asking { seen, here, agent }
+}
+
+fn in_chat(
+    theme: Theme,
+    requests: Vec<ApprovalRequest>,
+    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
+) -> Asking {
+    let mut at = asking(theme, requests, change);
+    at.seen.open(&at.agent);
+    // It takes the keys once nobody types any more.
+    at.seen.w.advance(1000);
+    at.seen.draw();
+    at
+}
+
+fn none(at: &mut Secrets, opens: &[SecretDevice]) {
+    at.of(Vec::new(), opens);
+}
+
+pub fn fleet(theme: Theme) -> Shown {
+    asking(theme, vec![asked::servers(1)], none).seen.into()
+}
+
+pub fn paste(theme: Theme) -> Shown {
+    in_chat(theme, vec![asked::servers(1)], none).seen.into()
+}
+
+pub fn pasted(theme: Theme) -> Shown {
+    let mut at = in_chat(theme, vec![asked::servers(1)], none);
+    at.seen.paste("not-a-key-only-a-picture");
+    at.seen.into()
+}
+
+pub fn paste_two(theme: Theme) -> Shown {
+    in_chat(theme, vec![asked::takes_two(1)], none).seen.into()
+}
+
+pub fn change(theme: Theme) -> Shown {
+    let requests = vec![asked::resizes(1)];
+    in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
+pub fn several(theme: Theme) -> Shown {
+    let metrics = "https://api.hetzner.cloud/v1/servers/4711/metrics?type=cpu";
+    let requests = vec![
+        asked::servers(1),
+        asked::reads(2, metrics),
+        asked::restarts(3),
+    ];
+    in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
+pub fn new_site(theme: Theme) -> Shown {
+    let requests = vec![asked::elsewhere(1)];
+    in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
+pub fn elsewhere(theme: Theme) -> Shown {
+    let requests = vec![asked::servers(1)];
+    in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
+fn allowed(theme: Theme) -> Asking {
+    let mut at = in_chat(theme, vec![asked::servers(1)], Secrets::in_use);
+    at.seen.paste("not-a-key-only-a-picture");
+    at.seen.code(KeyCode::Enter);
+    at.seen.w.advance(1000);
+    at.seen.draw();
+    at
+}
+
+pub fn reading(theme: Theme) -> Shown {
+    allowed(theme).seen.into()
+}
+
+pub fn doing(theme: Theme) -> Shown {
+    let mut at = allowed(theme);
+    at.here
+        .approvals(&at.agent, |asked| asked.doing = vec![asked::restarts(2)]);
+    at.seen.w.advance(1000);
+    at.seen.draw();
+    at.seen.into()
+}

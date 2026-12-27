@@ -725,6 +725,7 @@ fn turn_report(incarnation: u32, text: &str) -> wire::ChildReport {
             text: text.to_owned(),
             outcome: wire::TurnOutcome::Completed as i32,
             last: false,
+            waits: false,
         })),
     }
 }

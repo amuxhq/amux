@@ -40,6 +40,7 @@ pub fn headline(body: &AskBody) -> String {
                 false => format!("Wants to set up sandboxes for {repository}"),
             };
         }
+        AskBody::Key { title, .. } => return title.clone(),
         AskBody::Unknown => "Can’t answer this here",
     };
     said.to_owned()
@@ -107,6 +108,10 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         }
         ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t Use",
         ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t Update",
+        ChoiceOutcome::AllowKey => "Allow",
+        ChoiceOutcome::AllowKeyToRead => "Allow Only Reading",
+        ChoiceOutcome::SendWithKey => "Send",
+        ChoiceOutcome::NotNow => "Not Now",
     };
     said.to_owned()
 }

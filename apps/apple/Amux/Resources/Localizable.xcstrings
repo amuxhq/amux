@@ -2664,6 +2664,42 @@
           }
         }
       }
+    },
+    "Wants to change something at %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to change something at %@"
+          }
+        }
+      }
+    },
+    "Wants to use your %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to use your %@"
+          }
+        }
+      }
+    },
+    "Wants to run %@ with your %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to run %@ with your %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

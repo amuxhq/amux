@@ -104,6 +104,8 @@ pub struct Launch {
     pub accounts: crate::shared::providers::Accounts,
     /// Where GitHub's API is.
     pub github_api: String,
+    /// Where the web requests a person allows an agent go.
+    pub websites: crate::approvals::Websites,
     /// Where this machine keeps sandboxes, or would. None where it can't be
     /// a place for any, and by default: finding out runs `sudo`.
     pub own_server: Option<crate::own_server::Places>,
@@ -200,6 +202,7 @@ impl Default for Launch {
             agents: Vec::new(),
             accounts: Default::default(),
             github_api: crate::start_points::API.to_owned(),
+            websites: Default::default(),
             own_server: None,
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -589,6 +592,8 @@ pub struct ProfileRuntime {
     folders: crate::repositories::Offered,
     /// The recent chats the installed agents hold from outside amux.
     pub(crate) outside: Arc<crate::outside::Outside>,
+    /// What the agents asked their person to allow, with the keys it takes.
+    pub(crate) approvals: crate::approvals::Approvals,
 }
 
 /// A write waiting for its verdict: its number, and where the verdict
@@ -921,6 +926,7 @@ impl ProfileRuntime {
             pins,
             folders: crate::repositories::Offered::default(),
             outside: Default::default(),
+            approvals: Default::default(),
         });
         core.expect("built with the runtime").start(&runtime.driver);
         runtime.tell_own_host();
@@ -1488,6 +1494,7 @@ impl ProfileRuntime {
         handle.replies.lock().unwrap().clear();
         let _ = std::fs::remove_file(handle.dir.join(agent_dir::TOOLS_SOCK));
         handle.exited.send_replace(true);
+        self.agent_with_keys_ended(id);
     }
 
     /// Kills the agent's process, as the core's job.
@@ -1669,6 +1676,7 @@ impl ProfileRuntime {
     pub fn start_background(&self) {
         let retention = self.start_retention();
         self.background.lock().unwrap().push(retention);
+        self.tell_what_was_cut_off();
         // A sandbox is told what it may have of the list its person's devices
         // share, so it shares and renews nothing.
         if self.sandboxed.is_none() {
@@ -1825,9 +1833,12 @@ impl ProfileRuntime {
     }
 
     /// Counts what one ingest step committed.
-    pub(crate) fn ingested(self: &Arc<Self>, report: &daemon_core::Ingested) {
+    pub(crate) fn ingested(self: &Arc<Self>, agent: AgentId, report: &daemon_core::Ingested) {
         if report.frames == 0 {
             return;
+        }
+        if report.turn_ends > 0 {
+            self.turn_ended_with_keys(agent);
         }
         // An ACP agent met a sign-in, or found it gone, or a conversation
         // with it published a catalogue the host's copy was not made from:

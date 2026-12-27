@@ -498,6 +498,16 @@ impl<I> Inner<I> {
             return Ok(Some(answer));
         }
         let conn = self.places.conn(to).await?;
+        let request = match (request, to, &self.vaults) {
+            (Request::AnswerApproval(answer), Address::Host(profile, _), Some(vaults)) => {
+                let client = self.places.profile(profile).await?;
+                let opened = vaults.opens(&client, profile, &answer).await;
+                let opened = opened.map_err(|why| failure::of_secret(why, to))?;
+                let made = carry::answer_with(conn, *answer, &opened).await;
+                return made.map(Some).map_err(|error| failure::of_call(error, to));
+            }
+            (request, ..) => request,
+        };
         let made = carry::run(conn, request, says, hear).await;
         made.map_err(|error| failure::of_call(error, to))
     }

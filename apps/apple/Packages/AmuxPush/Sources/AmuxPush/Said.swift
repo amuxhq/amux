@@ -23,6 +23,10 @@ public enum Said: Codable, Hashable, Sendable {
     /// An agent in a sandbox proposes how its repository is set up, or
     /// `changes` to that: pushed, never on a row.
     case setUpProposed(repository: String, changes: Bool)
+    /// It asks its person to allow what takes a key, as whoever asks calls
+    /// it: to change something at the website `changes`, to run `command`, or
+    /// to read where both are empty.
+    case keyWanted(key: String, changes: String, command: String)
 
     private enum Tag: String, CodingKey {
         case ask = "Ask"
@@ -31,6 +35,7 @@ public enum Said: Codable, Hashable, Sendable {
         case died = "Died"
         case terminalFinished = "TerminalFinished"
         case setUpProposed = "SetUpProposed"
+        case keyWanted = "KeyWanted"
     }
 
     private enum AskKeys: String, CodingKey {
@@ -62,6 +67,12 @@ public enum Said: Codable, Hashable, Sendable {
     private enum SetUpProposedKeys: String, CodingKey {
         case repository
         case changes
+    }
+
+    private enum KeyWantedKeys: String, CodingKey {
+        case key
+        case changes
+        case command
     }
 
     public init(from decoder: any Decoder) throws {
@@ -121,6 +132,13 @@ public enum Said: Codable, Hashable, Sendable {
             self = .setUpProposed(
                 repository: try _fields.decode(String.self, forKey: .repository),
                 changes: try _fields.decode(Bool.self, forKey: .changes))
+        case .keyWanted:
+            let _fields = try _container.nestedContainer(
+                keyedBy: KeyWantedKeys.self, forKey: .keyWanted)
+            self = .keyWanted(
+                key: try _fields.decode(String.self, forKey: .key),
+                changes: try _fields.decode(String.self, forKey: .changes),
+                command: try _fields.decode(String.self, forKey: .command))
         }
     }
 
@@ -162,6 +180,13 @@ public enum Said: Codable, Hashable, Sendable {
                 keyedBy: SetUpProposedKeys.self, forKey: .setUpProposed)
             try _fields.encode(repository, forKey: .repository)
             try _fields.encode(changes, forKey: .changes)
+        case .keyWanted(let key, let changes, let command):
+            var _container = encoder.container(keyedBy: Tag.self)
+            var _fields = _container.nestedContainer(
+                keyedBy: KeyWantedKeys.self, forKey: .keyWanted)
+            try _fields.encode(key, forKey: .key)
+            try _fields.encode(changes, forKey: .changes)
+            try _fields.encode(command, forKey: .command)
         }
     }
 }

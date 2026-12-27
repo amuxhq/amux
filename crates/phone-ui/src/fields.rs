@@ -118,6 +118,19 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
                 }
             }
             (AskField::QuestionNote(_), _) => one(field, given, "A note on this answer".to_owned()),
+            (AskField::Key(at), _) => {
+                let slots = asks.key.iter().flat_map(|key| &key.slots);
+                let slot = slots.into_iter().find(|slot| slot.at == at);
+                let (name, hint) = slot.map_or(("", ""), |it| (&*it.name, &*it.empty));
+                Written {
+                    secret: true,
+                    ..one(field, given, hint.to_owned()).called(if name.is_empty() {
+                        hint
+                    } else {
+                        name
+                    })
+                }
+            }
             (AskField::Reply, _) => one(field, given, String::new()).called(REPLY),
             _ => {
                 let required = asks.note.as_ref().is_some_and(|note| note.required);

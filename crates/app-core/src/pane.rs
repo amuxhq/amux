@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
+use crate::approvals::KeyUse;
 use crate::asks::AsksView;
 use crate::buying::ProView;
 use crate::card::CardView;
@@ -148,6 +149,8 @@ parts! {
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
         sandbox: Option<SandboxNotice>,
+        /// What its agent uses of the person's keys just now.
+        keys_in_use: Option<KeyUse>,
         /// Nobody knows whether its agent was started.
         start: Option<UnsureStart>,
         review_map: ReviewMap,

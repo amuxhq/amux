@@ -1131,6 +1131,7 @@ CRATES = {
         "dev": [
             "//crates/analytics:analytics",
             "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-phone:app-phone",
             "//crates/interpret:interpret",
@@ -1139,7 +1140,8 @@ CRATES = {
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/vm-core:vm-core",
-            "//third-party/rust:async-trait"
+            "//third-party/rust:async-trait",
+            "//third-party/rust:zeroize"
         ]
     },
     "node": {
@@ -1161,6 +1163,7 @@ CRATES = {
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-guest:sandbox-guest",
             "//crates/sandbox-providers:sandbox-providers",
+            "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/shared-values:shared-values",
             "//crates/sign-ins:sign-ins",
@@ -1195,6 +1198,7 @@ CRATES = {
             "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:uuid",
+            "//third-party/rust:zeroize",
             "//third-party/rust:zstd"
         ],
         "when": {
@@ -1563,6 +1567,24 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": []
+    },
+    "secret-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:apollo-parser",
+            "//third-party/rust:base64",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:url",
+            "//third-party/rust:zeroize"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:proptest"
+        ]
     },
     "secret-lock": {
         "version": "0.1.0",

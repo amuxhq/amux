@@ -114,10 +114,35 @@ message AgentApprovals {
   repeated ApprovalRequest doing = 2;
   // What it can read with a key until it is done.
   repeated OpenWebsite reading = 3;
+  // Its person said no, and it hasn't been told yet.
+  repeated ApprovalRequest refused = 4;
 }
 
 message OpenWebsite {
   string host = 1;
   // The names of the secrets it is read with.
   repeated string secrets = 2;
+}
+
+// What came of a request, as its host tells the agent that made it. Only the
+// host writes one.
+message ApprovalOutcome {
+  // In words, for the agent: with the website's answer where it was allowed.
+  string text = 1;
+  ApprovalRequest request = 2;
+  ApprovalEnd end = 3;
+  // What allowing it opened for reading. It stays open until the turn this
+  // reaches the agent in has ended, or its person stops it before that.
+  optional OpenWebsite opened = 4;
+}
+
+enum ApprovalEnd {
+  APPROVAL_END_UNSPECIFIED = 0;
+  // Its person allowed it, and it was done.
+  APPROVAL_END_ALLOWED = 1;
+  APPROVAL_END_REFUSED = 2;
+  // Its person stopped everything the agent waited for.
+  APPROVAL_END_STOPPED = 3;
+  // Allowed, and cut off by its host stopping: it may have been done.
+  APPROVAL_END_CUT_OFF = 4;
 }

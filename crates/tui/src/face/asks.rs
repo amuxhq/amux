@@ -8,6 +8,7 @@
 //! long subject or patch shown whole, and the answer last pressed, so the
 //! line shown while it goes can say what it was.
 
+use app_core::approvals::{KeyLine, KeyLineKind, KeyView};
 use app_core::asks::{AnswerOffer, AskField, AsksView, FormEntry, PickOffer, QuestionsView};
 use app_core::kit::ChatId;
 use app_core::{
@@ -186,6 +187,10 @@ impl At<'_> {
                 ..
             } => {
                 self.link(server, message, url);
+                return;
+            }
+            AskBody::Key { title, why } => {
+                self.key(card, title, why);
                 return;
             }
             AskBody::Unknown => {
@@ -671,6 +676,7 @@ impl At<'_> {
                     | AskBody::Form { .. }
                     | AskBody::Link { .. }
                     | AskBody::SetUp { .. }
+                    | AskBody::Key { .. }
             ) =>
             {
                 "Sending…".to_owned()
@@ -1001,6 +1007,113 @@ impl At<'_> {
         self.answers_or_step();
     }
 
+    /// A key that is asked for: what it is for, which it is to be or where one
+    /// is pasted, and the answers.
+    fn key(&mut self, card: &AskCard, title: &str, why: &str) {
+        let theme = self.theme;
+        self.head(title);
+        self.rejected(card);
+        if !why.is_empty() {
+            self.wrapped(why, theme.faint());
+        }
+        let Some(key) = &self.asks.key else {
+            self.doc.bare();
+            self.answers_or_step();
+            return;
+        };
+        self.doc.bare();
+        let labels = key.lines.iter().map(|it| text::str_width(&it.label));
+        let column = labels.max().unwrap_or(0) + 2;
+        for it in &key.lines {
+            self.key_line(it, column);
+        }
+        if let Some(warning) = &key.warning {
+            self.doc.bare();
+            self.wrapped(warning, theme.warning());
+        }
+        if self.asks.mode == AskMode::Normal {
+            self.key_entered(key);
+        }
+        self.doc.bare();
+        self.answers_or_step();
+    }
+
+    fn key_line(&mut self, it: &KeyLine, column: usize) {
+        let theme = self.theme;
+        let ink = match it.kind {
+            KeyLineKind::Words => theme.text(),
+            KeyLineKind::Good => theme.ok(),
+            KeyLineKind::Code => theme.code(),
+        };
+        let room = self.width.saturating_sub(column).max(12);
+        let mut parts = text::wrap(&it.said, room).into_iter();
+        self.doc.bare().put(&it.label, theme.muted()).pad_to(column);
+        let first = parts.next().unwrap_or_default();
+        match it.open.ready() {
+            Some(act) => {
+                self.doc.press(&first, ink, TermIntent::Act(act.clone()));
+            }
+            None => {
+                self.doc.put(first, ink);
+            }
+        }
+        for part in parts {
+            self.doc.bare().pad_to(column).put(part, ink);
+        }
+        for part in text::wrap(&it.aside, room) {
+            if !part.is_empty() {
+                self.doc.bare().pad_to(column).put(part, theme.faint());
+            }
+        }
+        if !it.sent.is_empty() {
+            self.capped(&it.sent);
+        }
+    }
+
+    fn key_entered(&mut self, key: &KeyView) {
+        let theme = self.theme;
+        // Return sends nothing to a site the person did not know of.
+        let main = self.asks.main.as_ref();
+        let main = main.map_or(&Offer::Hidden, |main| &main.press);
+        for slot in &key.slots {
+            self.doc.bare();
+            if !slot.name.is_empty() {
+                self.doc.bare().put(&slot.name, theme.bright());
+            }
+            for pick in &slot.picks {
+                let (mark, ink) = match pick.picked {
+                    true => ("(•) ", theme.bright()),
+                    false => ("( ) ", theme.text()),
+                };
+                self.doc
+                    .bare()
+                    .put("  ", theme.muted())
+                    .put(format!("{mark}{}", pick.name), ink);
+                if let Offer::Ready(act) = &pick.pick {
+                    self.doc.press_line(TermIntent::Act(act.clone()));
+                }
+                let room = self.width.saturating_sub(6).max(12);
+                for part in text::wrap(&pick.note, room) {
+                    if !part.is_empty() {
+                        self.doc.bare().put("      ", ink).put(part, theme.faint());
+                    }
+                }
+            }
+            if slot.field.is_some() {
+                self.doc.bare().put("  Key: ", theme.muted());
+                self.field(AskField::Key(slot.at), &slot.empty, main, true);
+            }
+        }
+        if let Some(tick) = &key.tick {
+            let mark = if tick.on { "[x] " } else { "[ ] " };
+            self.doc.bare().put("  ", theme.muted());
+            self.doc.put(format!("{mark}{}", tick.label), theme.text());
+            if let Offer::Ready(act) = &tick.turn {
+                self.doc.press_line(TermIntent::Act(act.clone()));
+            }
+        }
+    }
+
     fn link(&mut self, server: &str, message: &str, url: &str) {
         let theme = self.theme;
         let asks = self.asks;
@@ -1130,6 +1243,10 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         }
         ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t use".to_owned(),
         ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t update".to_owned(),
+        ChoiceOutcome::AllowKey => "Allow".to_owned(),
+        ChoiceOutcome::AllowKeyToRead => "Allow only reading".to_owned(),
+        ChoiceOutcome::SendWithKey => "Send".to_owned(),
+        ChoiceOutcome::NotNow => "Not now".to_owned(),
     };
     if choice.takes_note {
         format!("{label}…")
@@ -1173,7 +1290,11 @@ fn box_label(choice: &Choice) -> String {
         ChoiceOutcome::OpenLink => "Done".to_owned(),
         ChoiceOutcome::UseSetUp { .. }
         | ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
-        | ChoiceOutcome::DontUseSetUp { .. } => choice_label(choice),
+        | ChoiceOutcome::DontUseSetUp { .. }
+        | ChoiceOutcome::AllowKey
+        | ChoiceOutcome::AllowKeyToRead
+        | ChoiceOutcome::SendWithKey
+        | ChoiceOutcome::NotNow => choice_label(choice),
         _ => {
             let words = choice_label(choice);
             let mut chars = words.chars();

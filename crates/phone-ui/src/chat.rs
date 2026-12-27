@@ -20,7 +20,7 @@ use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::said::offer;
 use ui_parts::{around, icons, middle, writing};
 
-use crate::asks::asks;
+use crate::asks::{asks, keys_in_use};
 use crate::composer::{device, over_message, writes_in};
 use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
@@ -75,6 +75,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         held(look, chat),
         notices(look, chat),
         maybe(chat.sandbox.as_ref(), |it| notice_panel(look, it)),
+        maybe(chat.keys_in_use.as_ref(), |it| keys_in_use(look, it)),
         maybe(writes.then_some(()), |()| over_message(look, chat)),
     ]);
     let over = over.gap(8.0).pad_xy(FLOATS_IN, 8.0);

@@ -4,8 +4,8 @@
 //! every letter.
 
 use app_core::new_agent::{FirstSandbox, NewAgentView};
-use app_core::sandboxes::{ProviderOffer, SandboxNotice};
-use app_core::{Act, Offer};
+use app_core::sandboxes::{ProviderOffer, SandboxButton, SandboxNotice};
+use app_core::{Act, ChatPane, Offer};
 
 /// Drawn from top to bottom in this order.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,6 +41,27 @@ impl Needs {
             notice: notice.cloned(),
             ..Self::default()
         }
+    }
+
+    /// What a chat says of its sandbox, else of the keys its agent uses.
+    pub(crate) fn of_chat(chat: &ChatPane) -> Self {
+        let used = chat.keys_in_use.as_ref().map(|it| {
+            let doing = it.doing.iter().map(|said| format!("Sending {said}"));
+            let mut said = it.reading.iter().cloned().chain(doing);
+            SandboxNotice {
+                title: said.next().unwrap_or_default(),
+                detail: Some(said.collect::<Vec<_>>().join("\n")).filter(|more| !more.is_empty()),
+                waits: true,
+                buttons: match it.stop {
+                    Offer::Hidden => Vec::new(),
+                    ref stop => vec![SandboxButton {
+                        label: "Stop".to_owned(),
+                        act: stop.clone(),
+                    }],
+                },
+            }
+        });
+        Self::of_notice(chat.sandbox.as_ref().or(used.as_ref()))
     }
 
     pub fn is_empty(&self) -> bool {

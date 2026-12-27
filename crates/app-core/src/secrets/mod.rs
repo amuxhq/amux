@@ -24,10 +24,12 @@ mod view;
 mod words;
 
 use letting::Letting;
+pub(crate) use letting::opens_here;
 use once::{about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
 use wire::shared_secret::About;
 use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};
+pub(crate) use words::COMMANDS;
 
 use crate::kit::{Cx, Edit, Failure, Field, Follow, Outcome, ProfileId, Told, Words};
 

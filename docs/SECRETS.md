@@ -35,6 +35,34 @@ provisioning profile. Without one, as in a development build, the key's bytes
 lie beside what it locked, and any program of the person's could have them
 asked. The two keep different folders, as neither opens what the other locked.
 
+## When an agent asks
+
+An agent's request waits on its row, so every device that follows the list has
+it. The app finds what fits
+([`asked`](../crates/app-core/src/approvals/asked.rs)): a saved secret by the
+site the request goes to, and a pasted one by nothing but the name the agent
+used. The agent's device is never told what there is.
+
+What waits for one site, by host and port, with the same secrets is one card.
+The card is named by the requests on it, so another one that arrives makes it
+another card: a press meant for the old one answers nothing. What was typed
+stays.
+
+The core says which saved secret each request may use, and
+[`carry`](../crates/app-driver/src/carry.rs) opens them, all with one prompt. The
+key goes into the answer there and to the agent's device, and the core never has
+it. A pasted key is in the core only as the words of its field. With **Save in
+Secrets** it is saved first, and answered with only once that worked: the other
+way round, a key could be used and then lost.
+
+An answer names each request it is to. One that another device answered
+meanwhile, or that the allowing of an earlier one did too, is no longer there,
+and is counted as answered.
+
+A site's name is shown as the request has it, with its port where that isn't
+443, and the link to where a key is made as its bare host, since the agent chose
+both.
+
 ## Letting another device in
 
 A device that opens a vault offers to let in those that could guard one and

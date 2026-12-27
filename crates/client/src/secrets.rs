@@ -20,7 +20,7 @@ use uuid::Uuid;
 use wire::guard_vaults_request::{self as step, Step};
 use wire::guard_vaults_response::Event;
 use wire::secret_service_client::SecretServiceClient;
-use wire::shared_secret::About;
+pub use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
 use wire::{
     GuardVaultsRequest, SavedSecret, SealedVault, SharedSecret, SubscribeSecretsResponse,
@@ -112,14 +112,71 @@ pub fn lock(
     key: Key,
     replaces: Option<Vec<u8>>,
 ) -> Result<wire::SaveSecretRequest, NotDone> {
-    locked(Uuid::new_v4(), vault, said, key, now_ms(), replaces)
+    locked(Uuid::new_v4(), vault, said, &key, now_ms(), replaces)
+}
+
+/// A saved secret, with its key.
+pub struct Opened {
+    pub id: Vec<u8>,
+    pub about: About,
+    pub key: Key,
+    vault: VaultName,
+}
+
+impl Opened {
+    /// What the node is given to say `said` of it from now on, with the key it
+    /// has: locked again, in place of what it was.
+    fn say(&self, said: Said) -> Result<wire::SaveSecretRequest, NotDone> {
+        let (id, saved_at) = (Uuid::new_v4(), self.about.key_saved_at_ms);
+        locked(
+            id,
+            self.vault,
+            said,
+            &self.key,
+            saved_at,
+            Some(self.id.clone()),
+        )
+    }
+}
+
+/// Opens each of `secrets`, in order, having asked the person once with `why`
+/// for all of them where the device can. The vaults are let go of before this
+/// returns.
+pub async fn open(
+    guard: &impl Guard,
+    secrets: &[&SavedSecret],
+    why: &str,
+) -> Result<Vec<Opened>, NotDone> {
+    let mut vaults = Vec::new();
+    for one in secrets {
+        let held = one.secret.as_ref().ok_or(NotDone::CannotOpen)?;
+        let vault = VaultName::read(&held.vault)?;
+        if !vaults.contains(&vault) {
+            vaults.push(vault);
+        }
+    }
+    let vaults = guard.open(&vaults, why).await?;
+    let open = |one: &&SavedSecret| {
+        let held = one.secret.as_ref().ok_or(NotDone::CannotOpen)?;
+        let mut its = vaults
+            .iter()
+            .filter(|vault| vault.name().as_bytes()[..] == held.vault[..]);
+        let vault = its.next().ok_or(NotDone::CannotOpen)?;
+        Ok(Opened {
+            id: one.id.clone(),
+            about: About::decode(&*held.about).map_err(|_| NotDone::CannotOpen)?,
+            key: vault.open(&id_of(&one.id)?, &held.about, &held.locked)?,
+            vault: vault.name(),
+        })
+    };
+    secrets.iter().map(open).collect()
 }
 
 fn locked(
     id: Uuid,
     vault: VaultName,
     said: Said,
-    key: Key,
+    key: &Key,
     key_saved_at_ms: i64,
     replaces: Option<Vec<u8>>,
 ) -> Result<wire::SaveSecretRequest, NotDone> {
@@ -130,7 +187,7 @@ fn locked(
         key_saved_at_ms,
     };
     let about = about.encode_to_vec();
-    let locked = vault.lock(id.as_bytes(), &about, &key)?;
+    let locked = vault.lock(id.as_bytes(), &about, key)?;
     Ok(wire::SaveSecretRequest {
         secret_id: id.as_bytes().to_vec(),
         secret: Some(SharedSecret {
@@ -167,7 +224,7 @@ impl Secrets {
 
     /// Locks `key` to `vault` and keeps it. Answers its id.
     pub async fn save(&self, vault: VaultName, said: Said, key: Key) -> Result<Uuid, NotDone> {
-        self.keep(vault, said, key, now_ms(), None).await
+        self.keep(vault, said, key, None).await
     }
 
     /// Puts another in place of `old`: with another key, or, given none, with
@@ -180,20 +237,18 @@ impl Secrets {
         key: Option<Key>,
         why: &str,
     ) -> Result<Uuid, NotDone> {
+        let Some(key) = key else {
+            let opened = open(guard, &[old], why).await?.pop();
+            return self.say(&opened.ok_or(NotDone::CannotOpen)?, said).await;
+        };
         let held = old.secret.as_ref().ok_or(NotDone::CannotOpen)?;
         let vault = VaultName::read(&held.vault)?;
-        let (key, saved_at) = match key {
-            Some(key) => (key, now_ms()),
-            None => {
-                let about = About::decode(&*held.about).map_err(|_| NotDone::CannotOpen)?;
-                let opened = guard.open(&[vault], why).await?;
-                let opened = opened.first().ok_or(NotDone::CannotOpen)?;
-                let key = opened.open(&id_of(&old.id)?, &held.about, &held.locked)?;
-                (key, about.key_saved_at_ms)
-            }
-        };
-        let replaces = Some(old.id.clone());
-        self.keep(vault, said, key, saved_at, replaces).await
+        self.keep(vault, said, key, Some(old.id.clone())).await
+    }
+
+    /// Says something else of a secret that was opened, which keeps its key.
+    pub async fn say(&self, opened: &Opened, said: Said) -> Result<Uuid, NotDone> {
+        self.put(opened.say(said)?).await
     }
 
     async fn keep(
@@ -201,11 +256,13 @@ impl Secrets {
         vault: VaultName,
         said: Said,
         key: Key,
-        key_saved_at_ms: i64,
         replaces: Option<Vec<u8>>,
     ) -> Result<Uuid, NotDone> {
-        let id = Uuid::new_v4();
-        let request = locked(id, vault, said, key, key_saved_at_ms, replaces)?;
+        self.put(lock(vault, said, key, replaces)?).await
+    }
+
+    async fn put(&self, request: wire::SaveSecretRequest) -> Result<Uuid, NotDone> {
+        let id = Uuid::from_slice(&request.secret_id).map_err(|_| NotDone::CannotOpen)?;
         self.stub().save_secret(request).await?;
         Ok(id)
     }

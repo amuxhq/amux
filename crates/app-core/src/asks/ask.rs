@@ -142,6 +142,14 @@ pub enum AskBody {
         /// Said where a stranger wrote what the chat works on; else empty.
         warning: Vec<InlineRun>,
     },
+    /// Something that takes a key the agent must not see. amux asks it, and
+    /// the agent works on meanwhile. What it is for is the view's
+    /// [`KeyView`](crate::approvals::KeyView).
+    Key {
+        title: String,
+        /// The agent's words.
+        why: String,
+    },
     /// An ask this build cannot read, one a newer protocol added: the only
     /// way out is Stop.
     Unknown,
@@ -279,6 +287,14 @@ pub enum ChoiceOutcome {
     DontUseSetUp {
         changes: bool,
     },
+    /// The agent may read a website with the person's key, until it is done.
+    AllowKey,
+    /// The same, and nothing that waits to change something there is sent.
+    AllowKeyToRead,
+    /// What the card shows is sent with the key.
+    SendWithKey,
+    /// No key is used. The agent may ask again.
+    NotNow,
 }
 
 impl ChoiceOutcome {
@@ -293,7 +309,8 @@ impl ChoiceOutcome {
             | Self::DenyAndStop
             | Self::Decline
             | Self::SendBack
-            | Self::DontUseSetUp { .. } => true,
+            | Self::DontUseSetUp { .. }
+            | Self::NotNow => true,
             Self::AllowOnce
             | Self::AllowAlways { .. }
             | Self::AllowForSession
@@ -305,7 +322,10 @@ impl ChoiceOutcome {
             | Self::GrantForTurn
             | Self::GrantForSession
             | Self::UseSetUp { .. }
-            | Self::UseSetUpAndOpenPullRequest { .. } => false,
+            | Self::UseSetUpAndOpenPullRequest { .. }
+            | Self::AllowKey
+            | Self::AllowKeyToRead
+            | Self::SendWithKey => false,
         }
     }
 }
@@ -336,6 +356,9 @@ pub enum Answer {
     /// What becomes of a proposed setup. This device keeps it: the agent is
     /// sent nothing.
     SetUp(wire::SetUpAnswer),
+    /// Of a key that is asked for. It is made of what the card holds when it
+    /// is given, and goes to the agent's host.
+    Key,
 }
 
 /// The head ask, or None when nothing is open or, before CaughtUp, when the

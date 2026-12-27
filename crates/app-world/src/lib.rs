@@ -47,7 +47,7 @@ use std::task::{Context, Poll, Waker};
 use app_core::accounts::SignedIn;
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::{Disk, TestApp};
-pub use approvals::Approvals;
+pub use approvals::{Approvals, shown as asked};
 use cloud::Cloud;
 pub use cloud::CloudAccount;
 use daemon_core::payload::Status;

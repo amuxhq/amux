@@ -30,7 +30,9 @@ pub use view::{
     AnswerOffer, AsksView, FormEntry, FormFieldView, LinkView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, ReplyView, SwitchView,
 };
+use wire::ByteKey;
 
+use crate::approvals::answering::Answering;
 use crate::kit::{Edit, Field, Memo, Ms, Outcome, Shared};
 use crate::{AskCard, AskDraft, AskEvent};
 
@@ -114,6 +116,23 @@ pub enum AsksAct {
     Discard {
         ask: String,
     },
+    /// Which saved key it is to be, of those that fit.
+    PickKey {
+        ask: String,
+        slot: u32,
+        secret: ByteKey,
+    },
+    /// Keeps what the card offers to keep, or no longer.
+    TickKey {
+        ask: String,
+    },
+    /// Opens the page where such a key is made.
+    GetKey {
+        ask: String,
+        slot: u32,
+    },
+    /// The agent reads nothing with a key any more. It is not about an ask.
+    StopKeys,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -135,6 +154,8 @@ pub enum AskField {
     Other(u32),
     QuestionNote(u32),
     Form(u32),
+    /// A key that is pasted.
+    Key(u32),
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +167,8 @@ pub struct Asks {
     card: Memo<u64, Option<Shared<AskCard>>>,
     /// The last answer to a setup the agent proposed.
     set_up: Option<SetUpGiven>,
+    /// A key the agent asks for.
+    using: Answering,
 }
 
 /// An answer to a proposed setup, which this device's daemon keeps.

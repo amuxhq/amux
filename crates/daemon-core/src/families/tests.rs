@@ -314,6 +314,111 @@ fn closing_a_parent_files_it_and_its_child_and_stops_both() {
     );
 }
 
+impl Rig {
+    /// A child that asked its person for something and ended its turn: its
+    /// process finished, having told its parent that it waits.
+    fn waits(&mut self) {
+        self.live(PARENT, "lead", None);
+        self.live(CHILD, "helper", Some(PARENT));
+        let asked = wire::AgentApprovals {
+            waiting: vec![wire::ApprovalRequest::default()],
+            ..Default::default()
+        };
+        self.call(ClientRequest::SetApprovals {
+            agent: CHILD,
+            approvals: asked,
+        });
+        self.ends(CHILD, ExitCause::Finished);
+    }
+
+    fn ends(&mut self, agent: AgentId, cause: ExitCause) -> Vec<Output> {
+        let mut row = self.row(agent).unwrap();
+        row.exit_cause = cause as i32;
+        self.daemon.store.put_agent(&row).unwrap();
+        self.step(Input::ControlClosed {
+            agent,
+            ended: Ended::Exited,
+        })
+    }
+
+    /// How each process of the child ended, as its parent is told.
+    fn exits(&self) -> Vec<ExitCause> {
+        let owed = self.daemon.store.deliveries().unwrap().into_iter();
+        let exits = owed.filter_map(|one| match one.end {
+            wire::child_report::End::Exited(exited) => Some(exited.ended.unwrap().cause()),
+            wire::child_report::End::TurnEnded(_) => None,
+        });
+        exits.collect()
+    }
+}
+
+#[test]
+fn a_child_that_waits_for_its_person_is_not_done_when_its_process_is() {
+    let mut rig = rig();
+    rig.waits();
+    let row = rig.row(CHILD).unwrap();
+    assert_eq!(
+        (
+            row.lifecycle,
+            row.is_closed(),
+            rig.daemon.store.waits_for_its_person(&row).unwrap()
+        ),
+        (Lifecycle::Exited as i32, false, true)
+    );
+    assert_eq!(rig.exits(), [], "its parent has heard that it waits");
+}
+
+/// Its parent settles it, is settled itself, or ends: nobody is asked for it
+/// any more, and a parent that goes on isn't left waiting for its report.
+#[test]
+fn a_child_that_waits_is_asked_for_no_longer_than_its_parent_wants_it() {
+    let settles = |agent| ClientRequest::SetFiling {
+        agent,
+        filing: Filing::Closed,
+    };
+    let told = vec![ExitCause::Stopped];
+    for (ends, exits) in [
+        (Some(settles(CHILD)), told.clone()),
+        // Its process has yet to stop, so it may still hear.
+        (Some(settles(PARENT)), told),
+        (None, vec![]),
+    ] {
+        let mut rig = rig();
+        rig.waits();
+        let settled = ends.is_some();
+        match ends {
+            Some(request) => {
+                rig.call(request);
+            }
+            None => {
+                rig.ends(PARENT, ExitCause::Stopped);
+            }
+        }
+        let row = rig.row(CHILD).unwrap();
+        assert_eq!((row.approvals.clone(), row.is_closed()), (None, settled));
+        assert_eq!(rig.exits(), exits);
+    }
+}
+
+/// The same for one that has yet to end its turn.
+#[test]
+fn a_child_stopped_with_its_turn_open_asks_for_nothing() {
+    let mut rig = rig();
+    rig.live(PARENT, "lead", None);
+    rig.live(CHILD, "helper", Some(PARENT));
+    rig.call(ClientRequest::SetApprovals {
+        agent: CHILD,
+        approvals: wire::AgentApprovals {
+            waiting: vec![wire::ApprovalRequest::default()],
+            ..Default::default()
+        },
+    });
+    let out = rig.ends(PARENT, ExitCause::Stopped);
+    assert_eq!(stops(&out, CHILD), [false]);
+    rig.ends(CHILD, ExitCause::Stopped);
+    assert_eq!(rig.row(CHILD).unwrap().approvals, None);
+}
+
 #[test]
 fn only_an_agent_with_no_parent_is_pinned_and_a_pin_stops_nothing() {
     let mut rig = rig();

@@ -515,6 +515,7 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
                 text: "the answer".into(),
                 outcome: wire::TurnOutcome::Interrupted as i32,
                 last: true,
+                waits: false,
             }),
         }]
     );

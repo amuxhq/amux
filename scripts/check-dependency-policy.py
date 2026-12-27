@@ -37,6 +37,8 @@ CORES_ALLOWED_LOCAL = {
     "workspace-core": set(),
     "vm-core": set(),
     "sandbox-core": set(),
+    # A request it judges is the one on an agent's row.
+    "secret-core": {"wire"},
     "secret-lock": set(),
     "shared-values": set(),
     "sign-ins": set(),

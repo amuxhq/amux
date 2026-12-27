@@ -1,6 +1,6 @@
 //! What waits for its person because it takes a key.
 
-use app_core::approvals::{Answer, Given, GivenKey};
+use app_core::approvals::{Answer, Answered, Given, GivenKey};
 use app_core::kit::{Address, CallId};
 use app_test::TestApp;
 use app_world::{Machine, World};
@@ -42,11 +42,13 @@ fn allows(id: u8) -> Answer {
         key: "made-up".to_owned(),
     };
     Answer {
-        request_id: vec![id; 16],
-        allowed: Some(vec![Given {
-            placeholder: "key".to_owned(),
-            key,
-        }]),
+        requests: vec![Answered {
+            request_id: vec![id; 16],
+            allowed: Some(vec![Given {
+                placeholder: "key".to_owned(),
+                key,
+            }]),
+        }],
         ..Answer::default()
     }
 }
@@ -145,7 +147,10 @@ fn a_terminals_request_is_on_its_hosts_entry_until_it_is_answered() {
     assert_eq!(two.in_terminals(), [asked]);
 
     let refuses = Answer {
-        request_id: vec![1; 16],
+        requests: vec![Answered {
+            request_id: vec![1; 16],
+            allowed: None,
+        }],
         ..Answer::default()
     };
     two.answer(refuses.clone()).unwrap();

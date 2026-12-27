@@ -64,10 +64,10 @@ pub(crate) struct Shell {
     pub(crate) no_review_counter: Cell<bool>,
     /// Its sandboxes, as the test has them.
     pub(crate) sandboxes: crate::sandboxes::Kept,
-    /// What waits to be allowed in its terminals, and every answer.
-    pub(crate) approvals: RefCell<crate::approvals::Approvals>,
     /// And its secrets.
     pub(crate) secrets: std::rc::Rc<std::cell::RefCell<crate::secrets::Secrets>>,
+    /// What waits to be allowed in its terminals, and every answer.
+    pub(crate) approvals: RefCell<crate::approvals::Approvals>,
 }
 
 impl Shell {
@@ -110,8 +110,8 @@ impl Shell {
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
             sandboxes: Default::default(),
-            approvals: RefCell::default(),
             secrets: Default::default(),
+            approvals: RefCell::default(),
         }
     }
 

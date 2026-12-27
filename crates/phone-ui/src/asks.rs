@@ -1,6 +1,7 @@
 //! What the agent asks, on a card over the end of its chat in place of the
 //! composer, and every way to answer it.
 
+use app_core::approvals::{KeyLine, KeyLineKind, KeySlot, KeyUse, KeyView};
 use app_core::asks::{
     AskField, AsksView, FormEntry, FormFieldView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, SwitchView,
@@ -120,6 +121,32 @@ pub fn asks(
     column([whole.id(&card.key).grow_down()]).grow_down()
 }
 
+/// What the agent uses of the person's keys just now, over the message.
+pub fn keys_in_use(look: &Look, it: &KeyUse) -> El<Do> {
+    let line = |icon, said: String, ink, stop: El<Do>| {
+        row([
+            mark(icon, look.grown(16.0), MUTED).stiff(),
+            words(span(said, look.detail, ink)).lines(2).grow(),
+            stop,
+        ])
+        .gap(10.0)
+    };
+    let doing = it.doing.iter();
+    let sending = |said: &String| format!("Sending {said}");
+    let doing = doing.map(|said| line(icons::CIRCLE_ARROW_UP, sending(said), MUTED, nothing()));
+    let reading = it.reading.iter().map(|said| {
+        let stop = words(span("Stop", look.detail.weight(SEMIBOLD), INK))
+            .lines(1)
+            .pad_xy(8.0, 4.0)
+            .round(6.0)
+            .press(offer(&it.stop))
+            .stiff();
+        line(icons::KEY, said.clone(), INK, stop)
+    });
+    let all = column(doing.chain(reading)).gap(8.0);
+    panel(look, [all.pads([10.0, 8.0, 10.0, 14.0])])
+}
+
 /// Large words on a small phone, or beside its keyboard, leave next to nothing
 /// of what is asked between the card's head and its buttons: all of it scrolls
 /// there.
@@ -139,6 +166,7 @@ impl Ask<'_> {
             AskBody::Plan { .. } => icons::LIST,
             AskBody::Link { .. } => icons::LINK,
             AskBody::Access { .. } => icons::LOCK,
+            AskBody::Key { .. } => icons::KEY,
             AskBody::Unknown => icons::CIRCLE_ALERT,
             _ => icons::SHIELD,
         };
@@ -308,6 +336,10 @@ impl Ask<'_> {
                 });
                 vec![self.why(reason), well(column(facts).gap(16.0))]
             }
+            AskBody::Key { why, .. } => {
+                let lines = maybe(self.view.key.as_ref(), |key| self.key_lines(key));
+                vec![self.why(why), lines]
+            }
             AskBody::Unknown => vec![self.why(UNKNOWN)],
         };
         parts.extend(self.answers());
@@ -337,6 +369,7 @@ impl Ask<'_> {
             parts.extend(fields.map(|(at, (field, view))| self.field(at, field, view)));
         }
         parts.extend(view.switch.as_ref().map(|turns| self.besides(turns)));
+        parts.extend(view.key.iter().flat_map(|key| self.key_entered(key)));
         // A switch is one of them, had with the main answer instead.
         let others = match view.switch {
             Some(_) => &[],
@@ -346,6 +379,9 @@ impl Ask<'_> {
             let (said, detail) = scoped(&it.outcome);
             let icon = match it.outcome {
                 ChoiceOutcome::UseSetUpAndOpenPullRequest { .. } => icons::GIT_BRANCH,
+                ChoiceOutcome::AllowKey
+                | ChoiceOutcome::AllowKeyToRead
+                | ChoiceOutcome::SendWithKey => icons::KEY,
                 _ => icons::REPEAT,
             };
             self.offered(icon, said, detail, offer(&it.press))
@@ -557,6 +593,94 @@ impl Ask<'_> {
         .gap(10.0)
     }
 
+    /// What there is to know of a key before it is allowed, each beside its
+    /// label, or under it for somebody who reads large words.
+    fn key_lines(&self, key: &KeyView) -> El<Do> {
+        let look = self.look;
+        column(key.lines.iter().map(|it| {
+            let label = words(span(it.label.clone(), look.detail, MUTED));
+            let said = self.key_line(it);
+            match (look.stacks(), it.label.is_empty()) {
+                (true, true) => said,
+                (true, false) => column([label, said]).gap(2.0),
+                (false, _) => row([label.width(look.grown(92.0)).stiff(), said.grow()])
+                    .gap(8.0)
+                    .cross(Align::Start),
+            }
+        }))
+        .gap(9.0)
+    }
+
+    fn key_line(&self, it: &KeyLine) -> El<Do> {
+        let look = self.look;
+        let (set, ink) = match it.kind {
+            KeyLineKind::Words => (look.detail, INK),
+            KeyLineKind::Good => (look.detail.weight(SEMIBOLD), ADDED),
+            KeyLineKind::Code => (look.small_mono, INK),
+        };
+        let said = words(span(it.said.clone(), set, ink));
+        let said = match it.open {
+            Offered::Hidden => said.selects(),
+            _ => row([
+                said.lines(1),
+                mark(icons::EXTERNAL_LINK, look.grown(13.0), MUTED).stiff(),
+                space(),
+            ])
+            .gap(5.0)
+            .round(6.0)
+            .name(format!("Open {}", it.said))
+            .press(offer(&it.open)),
+        };
+        let aside = maybe((!it.aside.is_empty()).then_some(&it.aside), |aside| {
+            words(span(aside.clone(), look.caption, MUTED))
+        });
+        let sent = maybe((!it.sent.is_empty()).then_some(&it.sent), |sent| {
+            self.given(sent)
+        });
+        column([said, aside, sent]).gap(4.0)
+    }
+
+    /// Which key it is to be, or where one is pasted, and what is kept of it.
+    fn key_entered(&self, key: &KeyView) -> Vec<El<Do>> {
+        let look = self.look;
+        let warning = key.warning.iter().map(|warning| {
+            row([
+                mark(icons::CIRCLE_ALERT, look.grown(16.0), NEARLY_OUT).stiff(),
+                words(span(warning.clone(), look.detail, NEARLY_OUT))
+                    .selects()
+                    .grow(),
+            ])
+            .gap(8.0)
+            .cross(Align::Start)
+        });
+        let slots = key.slots.iter().map(|slot| self.key_slot(slot));
+        let tick = key.tick.iter().map(|it| {
+            let said = words(span(it.label.clone(), look.body, INK));
+            let turn = switch(look, &it.label, it.on, offer(&it.turn));
+            row([said.unsaid().grow(), turn]).gap(10.0)
+        });
+        warning.chain(slots).chain(tick).collect()
+    }
+
+    fn key_slot(&self, slot: &KeySlot) -> El<Do> {
+        let look = self.look;
+        let named = maybe((!slot.name.is_empty()).then_some(&slot.name), |name| {
+            words(span(name.clone(), look.detail.weight(MEDIUM), INK))
+        });
+        let picks = slot.picks.iter().map(|it| {
+            let note = maybe((!it.note.is_empty()).then_some(&it.note), |note| {
+                words(span(note.clone(), look.detail, MUTED))
+            });
+            let said = words(span(it.name.clone(), look.body.weight(SEMIBOLD), INK));
+            self.picks(false, it.picked, column([said, note]).gap(2.0))
+                .name(format!("{}, {}", it.name, it.note))
+                .press(offer(&it.pick))
+        });
+        let field = slot.field.as_ref();
+        let field = field.map(|_| self.written(AskField::Key(slot.at), 1.0, 1.0));
+        column([named].into_iter().chain(picks).chain(field)).gap(6.0)
+    }
+
     /// One thing written in place of the answers, and the way back.
     fn step(&self, said: &str, field: Option<AskField>) -> El<Do> {
         let look = self.look;
@@ -578,12 +702,12 @@ impl Ask<'_> {
         let field = FieldId::Ask(self.id.clone(), self.view.card.key.clone(), which);
         // One that opened by a press on the card is what the person goes on
         // to write in.
-        let opened = !matches!(which, AskField::Form(_));
+        let opened = !matches!(which, AskField::Form(_) | AskField::Key(_));
         let number = number(&field);
         let field = hosted(number).takes_keys(opened.then_some(number));
         let field = field.least(0.0, least * line).most_height(most * line);
         let ink = match which {
-            AskField::Form(_) | AskField::QuestionNote(_) => LINE,
+            AskField::Form(_) | AskField::QuestionNote(_) | AskField::Key(_) => LINE,
             _ => INK,
         };
         row([field])

@@ -598,6 +598,7 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             let how = match (kind, sent) {
                 (EnvelopeKind::Finished, _) => "finished".to_owned(),
                 (EnvelopeKind::Failed, _) => "failed".to_owned(),
+                (EnvelopeKind::Waits, _) => "waiting for you".to_owned(),
                 (_, SendState::Sending) => "sending".to_owned(),
                 (_, SendState::Rejected) => format!("not delivered · {rejection}"),
                 _ => String::new(),

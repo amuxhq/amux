@@ -13,7 +13,7 @@ pub(super) const LOST: &str = "No device of yours can open these any more. Delet
 pub(super) const NOTE: &str = "Agents see this once you allow the key.";
 pub(super) const WEBSITES: &str = "Leave it empty for a key that only commands use.";
 pub(super) const DELETES: &str = "No agent can use it any more. The key itself still works until you delete it where you made it.";
-pub(super) const COMMANDS: &str = "Only for commands";
+pub(crate) const COMMANDS: &str = "Only for commands";
 pub(super) const LETTING_IN: &str = "Letting it in…";
 /// One written by a version of amux newer than this.
 pub(super) const UNREADABLE: &str = "A secret from a newer amux";

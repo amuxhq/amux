@@ -18,6 +18,7 @@ use ui_format::markdown::{InlineRun, Markdown};
 use ui_format::segments::{AttachmentView, ProsePart, prose_parts, segments};
 use ui_format::text::{terminal_text, within, without_direction_controls};
 
+use crate::approvals::{past, words};
 use crate::asks::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::feed::run::{InRun, Run, RunClause, RunCounts};
 use crate::feed::subagents::{Groups, SubagentGroup};
@@ -330,8 +331,57 @@ pub enum RowKind {
     SetUpReady {
         repository: String,
     },
+    /// A web request the agent made that takes a key of the person's: "Asked
+    /// Hetzner". It has the answer where the person had allowed reading
+    /// there; else that it waits for them, and what comes of it is
+    /// [`RowKind::KeyAnswer`].
+    Asked {
+        /// What the keys are called: "Hetzner".
+        keys: String,
+        /// `GET /v1/servers`.
+        request: String,
+        /// The whole of it, with a name where each key goes.
+        sent: String,
+        state: CallPhase,
+        result: String,
+    },
+    /// What the person answered about a key, and what came of it.
+    KeyAnswer {
+        answered: KeyAnswered,
+        names: Vec<String>,
+        /// "You allowed Hetzner until it’s done".
+        said: String,
+        /// `POST /v1/servers/4711/actions/reboot`; empty where it was reading
+        /// that was allowed, whatever was read first.
+        request: String,
+        sent: String,
+        /// What the website answered; empty where it was not asked.
+        answer: String,
+    },
+    /// The agent is done, and with it what it was allowed to read: "Hetzner
+    /// is locked again". Its id is `key-locked:<turn>`. Only the feed draws
+    /// it.
+    KeyLocked {
+        said: String,
+    },
     /// An item that belongs to the overview or the activity line, never a row.
     Hidden,
+}
+
+/// What a person answered about a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum KeyAnswered {
+    /// Allowed, and the agent can read there with it until it is done.
+    Open,
+    /// The same, and it is over.
+    WasOpen,
+    /// Allowed for this one request.
+    Once,
+    Refused,
+    /// The person stopped it before it was made.
+    Stopped,
+    /// Allowed, and cut off by its device stopping.
+    CutOff,
 }
 
 /// A finished turn's line.
@@ -582,6 +632,7 @@ pub(crate) fn phase_of(kind: &RowKind) -> Option<CallPhase> {
         | RowKind::Subagent { state, .. }
         | RowKind::FileChange { state, .. }
         | RowKind::Command { state, .. }
+        | RowKind::Asked { state, .. }
         | RowKind::Explore { state, .. } => Some(*state),
         _ => None,
     }
@@ -948,6 +999,9 @@ fn explore_tally(verb: ExploreVerb, subject: impl FnOnce() -> String, denied: bo
 /// `Counting::count(&kind_of(state, held).0)` without formatting outputs or
 /// parsing patches.
 pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally> {
+    if key_request(held).is_some() {
+        return None;
+    }
     match &held.body {
         ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
             let denied = step_denied(tool.state, tool.decision.as_ref());
@@ -1077,6 +1131,9 @@ pub(crate) fn tally_step(state: &SessionState, held: &Held) -> Option<StepTally>
 /// nothing will move it again (see [`settle`]).
 pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {
     let (mut kind, decision, failed) = reported_kind(state, held);
+    if let Some(asked) = asked_with_a_key(held, &kind) {
+        kind = asked;
+    }
     if settled(state, held) {
         settle(&mut kind, held);
     }
@@ -1104,6 +1161,7 @@ fn settle(kind: &mut RowKind, held: &Held) {
         | RowKind::FileChange { state, .. }
         | RowKind::Child { state, .. }
         | RowKind::Command { state, .. }
+        | RowKind::Asked { state, .. }
         | RowKind::Explore { state, .. }
         | RowKind::Subagent { state, .. }
         | RowKind::Task { state, .. }
@@ -1119,6 +1177,15 @@ fn settle(kind: &mut RowKind, held: &Held) {
             *streaming = false;
         }
         RowKind::Thinking { open, .. } => *open = false,
+        RowKind::KeyAnswer {
+            answered: answered @ KeyAnswered::Open,
+            names,
+            said,
+            ..
+        } => {
+            *answered = KeyAnswered::WasOpen;
+            *said = words::answered(*answered, names);
+        }
         RowKind::Ask(ask) => settle_ask(ask, held),
         _ => {}
     }
@@ -1231,7 +1298,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
             }),
             Claude::Status(_) => plain(RowKind::Hidden),
             Claude::Boundary(b) => plain(boundary(state, b)),
-            Claude::AgentMessage(m) => plain(agent_message(held, m)),
+            Claude::AgentMessage(m) => plain(agent_message(state, held, m)),
             Claude::ApiError(e) => error(e),
             Claude::Slash(s) => plain(slash(held, s)),
             Claude::Unrecognized(u) => plain(unrecognized(u)),
@@ -1270,7 +1337,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
             Codex::Work(work) => codex_work(state, held, work),
             Codex::Boundary(b) => plain(boundary(state, b)),
             Codex::Compaction(c) => plain(compaction(c)),
-            Codex::AgentMessage(m) => plain(agent_message(held, m)),
+            Codex::AgentMessage(m) => plain(agent_message(state, held, m)),
             Codex::Error(e) => error(e),
             Codex::Unrecognized(u) => plain(unrecognized(u)),
             Codex::Verdict(v) => plain(RowKind::AutoReview {
@@ -1589,7 +1656,68 @@ fn continued() -> RowKind {
 /// boundary's own word.
 pub const CONTINUED_WORDS: &str = "after the device restarted";
 
-fn agent_message(held: &Held, m: &wire::AgentMessage) -> RowKind {
+/// What the agent handed amux's tool that makes a web request with a key of
+/// the person's, where the item is a call of it.
+fn key_request(held: &Held) -> Option<&[u8]> {
+    let asks = |server: &str, tool: &str| {
+        server == wire::AMUX_TOOL_SERVER && tool == wire::REQUEST_WITH_SECRET_TOOL
+    };
+    match &held.body {
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) if asks(&tool.server, &tool.name) => {
+            match read_input(tool).1 {
+                Some(claude_tool_input::Of::Other(other)) => Some(other.json.as_ref()),
+                _ => None,
+            }
+        }
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
+            Some(wire::work::Of::Mcp(call)) if asks(&call.server, &call.tool) => {
+                Some(&call.arguments_json)
+            }
+            _ => None,
+        },
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool))
+            if tool.amux_tool == wire::REQUEST_WITH_SECRET_TOOL =>
+        {
+            Some(&tool.input_json)
+        }
+        _ => None,
+    }
+}
+
+/// The row of a web request made with a key of the person's, which its
+/// provider reports as a call like any other: `kind`.
+fn asked_with_a_key(held: &Held, kind: &RowKind) -> Option<RowKind> {
+    let input = std::str::from_utf8(key_request(held)?).ok()?;
+    let result = match kind {
+        RowKind::ToolCall { result, .. } | RowKind::Explore { result, .. } => result,
+        _ => return None,
+    };
+    let result = match &held.body {
+        ItemBody::Codex(_) => mcp_text(result),
+        _ => result.clone(),
+    };
+    past::call(input, phase_of(kind)?, result)
+}
+
+/// The words of a tool server's answer, which Codex keeps as it came.
+fn mcp_text(answer: &str) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(answer).ok();
+    let content = parsed
+        .as_ref()
+        .and_then(|answer| answer["content"].as_array());
+    let Some(content) = content else {
+        return answer.to_owned();
+    };
+    let words = content.iter().filter_map(|part| part["text"].as_str());
+    words.collect::<Vec<_>>().join("\n")
+}
+
+fn agent_message(state: &SessionState, held: &Held, m: &wire::AgentMessage) -> RowKind {
+    let approvals = state.agent().approvals.as_ref();
+    let reading = approvals.map_or(&[][..], |approvals| &approvals.reading);
+    if let Some(came) = past::came(m, &held.item.text, reading) {
+        return came;
+    }
     let from = match m.from.as_ref().and_then(|from| from.value.as_ref()) {
         Some(wire::sender::Value::Agent(agent)) => agent.name.clone(),
         Some(wire::sender::Value::Person(_)) | None => String::new(),

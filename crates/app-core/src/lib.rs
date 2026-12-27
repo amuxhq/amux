@@ -86,12 +86,13 @@ pub use feed::inputs::{act_input, create_request};
 pub use feed::live::{LiveRow, live_row, newest_row};
 pub use feed::rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
-    ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, NoticeReason, NoticeSeverity,
-    PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution, Row, RowKind, TurnClosing,
-    TurnEnding, TurnLine, patch_head,
+    ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, KeyAnswered, NoticeReason,
+    NoticeSeverity, PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution, Row, RowKind,
+    TurnClosing, TurnEnding, TurnLine, patch_head,
 };
 pub use feed::run::{
-    Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,
+    AskedCount, Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open,
+    toggle_run,
 };
 pub use feed::subagents::{
     AgentStanding, ChatAgents, GroupState, GroupView, OpenedAgent, StandingCount, SubagentGroup,

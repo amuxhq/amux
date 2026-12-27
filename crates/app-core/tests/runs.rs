@@ -269,6 +269,7 @@ fn text_splits_a_turn_into_runs_stated_on_every_row() {
             clauses: vec![app_core::RunClause {
                 kind: app_core::RunClauseKind::Reads,
                 count: app_core::RunCount::Exact(2),
+                of: None,
             }],
             kept: false,
         })
@@ -327,6 +328,7 @@ fn a_run_at_the_head_is_live_and_shows_its_newest_step_under_what_the_rest_did()
             clauses: vec![app_core::RunClause {
                 kind: app_core::RunClauseKind::Reads,
                 count: app_core::RunCount::Exact(2),
+                of: None,
             }],
             open: false,
         }),
@@ -359,6 +361,7 @@ fn a_live_run_shows_every_step_still_running() {
             clauses: vec![app_core::RunClause {
                 kind: app_core::RunClauseKind::Reads,
                 count: app_core::RunCount::Exact(1),
+                of: None,
             }],
             open: false,
         }),
@@ -410,10 +413,12 @@ fn a_run_counts_each_file_once() {
                 app_core::RunClause {
                     kind: app_core::RunClauseKind::Reads,
                     count: app_core::RunCount::Exact(1),
+                    of: None,
                 },
                 app_core::RunClause {
                     kind: app_core::RunClauseKind::Edits,
                     count: app_core::RunCount::Exact(2),
+                    of: None,
                 },
             ],
             kept: false,
@@ -551,6 +556,7 @@ fn a_runs_placement_says_whether_it_is_open() {
         clauses: vec![app_core::RunClause {
             kind: app_core::RunClauseKind::Reads,
             count: app_core::RunCount::Exact(reads),
+            of: None,
         }],
         kept: false,
     };
@@ -570,6 +576,7 @@ fn a_runs_placement_says_whether_it_is_open() {
                     clauses: vec![app_core::RunClause {
                         kind: app_core::RunClauseKind::Reads,
                         count: app_core::RunCount::Exact(2),
+                        of: None,
                     }],
                     open: true,
                 }

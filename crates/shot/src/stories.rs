@@ -296,6 +296,8 @@ pub fn all() -> Vec<Story> {
         story("keys.elsewhere", keys::elsewhere),
         story("keys.reading", keys::reading),
         story("keys.doing", keys::doing),
+        story("keys.asked", keys::asked_with_it),
+        story("keys.locked", keys::locked),
         story("keys.fleet", keys::fleet),
         // Pairing.
         story("pair.compare", homes::pair_compare),

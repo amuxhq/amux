@@ -16,8 +16,9 @@
 
 pub(crate) mod answering;
 pub(crate) mod asked;
+pub(crate) mod past;
 mod view;
-mod words;
+pub(crate) mod words;
 
 pub(crate) use view::in_use;
 pub use view::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyTick, KeyUse, KeyView};

@@ -1,7 +1,8 @@
 //! A key an agent asks for, in its chat.
 
 use app_core::asks::{AskField, AsksView};
-use app_core::{ChoiceOutcome, FieldId, Offer};
+use app_core::feed::FeedAct;
+use app_core::{Act, ChoiceOutcome, FieldId, Offer, Row, RowKind};
 use app_desk::{DeskConfig, DeskIntent};
 use app_world::{Machine, Secrets, World, asked};
 use ui_state::AgentKey;
@@ -10,7 +11,14 @@ use wire::{ApprovalRequest, SecretDevice};
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
 
-pub const SCENES: &[Scene] = &[pasting, using, changing, at_a_new_site, opened_elsewhere];
+pub const SCENES: &[Scene] = &[
+    pasting,
+    using,
+    asked_with_it,
+    changing,
+    at_a_new_site,
+    opened_elsewhere,
+];
 
 struct Asking {
     window: Window,
@@ -67,6 +75,15 @@ impl Asking {
 
     fn show(&mut self, screens: &Screens, name: &str) {
         self.window.show(screens, name);
+    }
+
+    /// Opens the newest row that `opens`.
+    fn unfolds(&mut self, opens: impl Fn(&Row) -> Option<FeedAct>) {
+        let chat = self.mac.chat(&self.agent);
+        let rows = self.window.app.screen().chats[&chat].rows.iter();
+        let act = rows.rev().find_map(|row| opens(row));
+        self.window
+            .go(Act::Feed(chat, act.expect("there is one to open")));
     }
 
     fn card(&self) -> &AsksView {
@@ -126,6 +143,23 @@ fn using(screens: &Screens) {
     at.mac.approvals(&at.agent, |asked| asked.doing = doing);
     at.window.w.settle();
     at.show(screens, "keys.doing");
+}
+
+/// What the chat keeps of a key that was allowed, while the agent reads with
+/// it and once it is done.
+fn asked_with_it(screens: &Screens) {
+    let mut at = asking(Secrets::in_use);
+    asked::reads_there(at.mac, &at.agent);
+    at.window.w.settle();
+    at.unfolds(|row| row.run.as_ref().map(|run| FeedAct::Run(run.last.clone())));
+    at.show(screens, "keys.asked");
+    asked::is_done(at.mac, &at.agent);
+    at.window.w.settle();
+    at.unfolds(|row| match &row.kind {
+        RowKind::TurnLine(line) => Some(FeedAct::Turn(line.turn)),
+        _ => None,
+    });
+    at.show(screens, "keys.locked");
 }
 
 fn changing(screens: &Screens) {

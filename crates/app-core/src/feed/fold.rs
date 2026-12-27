@@ -37,7 +37,9 @@ use ui_format::{AttachmentView, ProsePart};
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Transcript, Unread, Work};
 use wire::TurnOutcome;
 
-use crate::feed::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, file_of, row};
+use crate::feed::rows::{
+    KeyAnswered, Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, file_of, row,
+};
 use crate::feed::subagents::Groups;
 
 /// What the reader opened, one value every client holds for a chat: the
@@ -148,6 +150,11 @@ pub fn turn_line_id(turn: u64) -> Key {
 /// The id of the row that keeps in view what the item `key` presented.
 pub fn presented_id(key: &str) -> Key {
     format!("presented:{key}")
+}
+
+/// The id of the row that says a turn's keys are locked again.
+pub fn key_locked_id(turn: u64) -> Key {
+    format!("key-locked:{turn}")
 }
 
 /// The id of the running turn's earlier-work row.
@@ -601,6 +608,46 @@ impl Out<'_> {
             Arc::make_mut(&mut self.rows[under]).closing = Some(closing);
         }
         self.presented(turn, first, line + 1);
+        self.locked_again(turn, first);
+    }
+
+    /// What the agent could read with a person's key until it was done is
+    /// locked again: said last, where a row from `first` on says that it was
+    /// allowed.
+    fn locked_again(&mut self, turn: &HeldTurn, first: usize) {
+        let mut opened: Vec<String> = Vec::new();
+        for row in &self.rows[first..] {
+            if let RowKind::KeyAnswer {
+                answered: KeyAnswered::WasOpen,
+                names,
+                ..
+            } = &row.kind
+            {
+                let new = names.iter().filter(|name| !opened.contains(name));
+                let new: Vec<String> = new.cloned().collect();
+                opened.extend(new);
+            }
+        }
+        let Some(last) = self.rows.last().filter(|_| !opened.is_empty()) else {
+            return;
+        };
+        let row = Row {
+            id: key_locked_id(turn.id()),
+            order: last.order,
+            at_ms: turn.record.ended_at_ms.unwrap_or(last.at_ms),
+            kind: RowKind::KeyLocked {
+                said: crate::approvals::words::locked_again(&opened),
+            },
+            run: None,
+            placement: Placement::Own,
+            decision: None,
+            attention: false,
+            opens: None,
+            reads: None,
+            group: None,
+            closing: None,
+        };
+        self.rows.push(Arc::new(row));
     }
 
     /// What the turn presented outside its reply stays in view: at `at`,

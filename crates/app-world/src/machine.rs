@@ -38,7 +38,7 @@ impl Machine {
         Self { place, at }
     }
 
-    fn here(&self) -> Here {
+    pub(crate) fn here(&self) -> Here {
         Here::new(self.place, self.at)
     }
 

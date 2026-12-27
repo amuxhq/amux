@@ -400,6 +400,7 @@ fn last_step(state: &SessionState) -> Option<LastStep> {
                 {
                     (description, false)
                 }
+                RowKind::Asked { keys, .. } => (format!("Asked {keys}"), false),
                 // Its subagents, running or done, are its own business.
                 RowKind::Subagent { .. } | RowKind::Child { .. } => return None,
                 _ => (

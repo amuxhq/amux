@@ -805,6 +805,16 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "keys.asked",
+      "shows": "A chat’s lines on a key that was allowed, and what was read with it.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.locked",
+      "shows": "The same once the agent is done, and the key is locked again.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "keys.fleet",
       "shows": "An agent that waits for a key, in the list of agents.",
       "clients": ["phone", "terminal"],

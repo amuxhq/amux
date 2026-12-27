@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use app_core::RowKind;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, by_hand, column, mark, maybe, nothing, rich, row, words};
 use gui::geom::rect;
@@ -26,6 +27,8 @@ pub const WORDS: f32 = 30.0;
 /// Between two steps of one run, and after the last.
 const GOES_ON: f32 = 10.0;
 const ENDS: f32 = 14.0;
+/// More of the same between two lines a finger must tell apart.
+const APART: f32 = 6.0;
 /// Words no longer than this are never cut on a line.
 const KEPT: usize = 24;
 
@@ -59,7 +62,10 @@ pub fn step(look: &Look, shown: &Shown) -> El<Do> {
             .fill(SUNKEN)
             .round(CONTROL),
     });
-    column(lines.chain([below]))
+    // The line of its turn comes right under it, and is pressed too.
+    let alone = matches!(shown.row.kind, RowKind::KeyAnswer { .. });
+    let under = if alone { APART } else { 0.0 };
+    column(lines.chain([below])).pads([0.0, 0.0, under, 0.0])
 }
 
 /// A step over the next of its run, with the line between their icons.

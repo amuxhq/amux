@@ -39,8 +39,9 @@ const GIB: u64 = 1 << 30;
 /// How often it looks while sandboxes are being set up or got ready, which
 /// somebody may be watching.
 const WHILE_UNDER_WAY: Duration = Duration::from_secs(1);
-/// How long what the machine has free is taken to be so: an offer that moved
-/// with every program that starts would be new to every device each time.
+/// How long what the machine has free is taken to be so, while sandboxes stand
+/// as they did: an offer that moved with every program that starts would be new
+/// to every device each time.
 const FACTS_FOR: Duration = Duration::from_secs(5 * 60);
 const SUDO_PATIENCE: Duration = Duration::from_secs(10);
 
@@ -59,7 +60,7 @@ pub struct Places {
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
     #[cfg(all(unix, feature = "testing"))]
-    pub pretend: Option<(Server, Account)>,
+    pub pretend: Option<(std::sync::Arc<Mutex<Server>>, Account)>,
 }
 
 impl Places {
@@ -94,7 +95,7 @@ impl Places {
     fn look(&self) -> Server {
         #[cfg(all(unix, feature = "testing"))]
         if let Some((server, _)) = &self.pretend {
-            return server.clone();
+            return server.lock().unwrap().clone();
         }
         facts()
     }
@@ -337,12 +338,23 @@ impl ProfileRuntime {
             *own.may.lock().unwrap() = Some((account.clone(), root));
             let (mut server, mut looked) = (places.look(), Instant::now());
             let mut handed_over: Option<Instant> = None;
+            let mut stood = None;
             loop {
-                if looked.elapsed() > FACTS_FOR {
-                    (server, looked) = (places.look(), Instant::now());
-                }
+                let at_work = at_work(&places.root);
                 let under_way = match state(&places.root) {
+                    // Root is still clearing up after them, or has only just
+                    // begun: what this server can do is told once it is done.
+                    Ok(None) if at_work => true,
                     Ok(state) => {
+                        // Sandboxes take their disk as they are turned on, and
+                        // the system may be a while giving it back once they
+                        // are off. Meanwhile there is too little for any.
+                        let stands = Some((state.clone(), at_work));
+                        let moved = stood != stands || server.obstacle().is_some();
+                        if moved || looked.elapsed() > FACTS_FOR {
+                            (server, looked) = (places.look(), Instant::now());
+                            stood = stands;
+                        }
                         let found = found(&places, &account, state).await;
                         let version = found.doing.as_ref().map(|doing| doing.version.clone());
                         let Some(me) = runtime.upgrade() else { return };

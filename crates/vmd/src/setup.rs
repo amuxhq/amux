@@ -147,11 +147,22 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     if before.is_none() {
         say(&state(Stage::SettingUp))?;
     }
-    let done = install(choices, said).await;
-    if let Err(error) = &done
-        && before.is_none()
-    {
-        say(&state(Stage::Failed(format!("{error:#}"))))?;
+    let mut done = install(choices, said).await;
+    if before.is_none() {
+        if done.is_ok() && !answers(&choices.version).await {
+            done = Err(anyhow::anyhow!(
+                "amux {} was started there and doesn’t answer",
+                choices.version
+            ));
+        }
+        if let Err(error) = &done {
+            // The disk it took with it: there may be too little left to try
+            // again, which is what would be said in place of what went wrong.
+            if let Err(error) = take_away() {
+                tracing::warn!("a setup that failed isn't all gone: {error:#}");
+            }
+            say(&state(Stage::Failed(format!("{error:#}"))))?;
+        }
     }
     done.map(|()| true)
 }
@@ -417,6 +428,14 @@ pub fn turn_off() -> Result<()> {
     let _at_work = alone(Path::new(ROOT))?;
     // First, so that nobody takes them for being on while they go.
     clear(&Path::new(ROOT).join(vm_core::STATE))?;
+    take_away()?;
+    Ok(clear(Path::new(ROOT))?)
+}
+
+/// Removes everything a setup makes but what is written down of it, and the
+/// lock whoever does this holds: those who wait for that then ask what the
+/// disk has free.
+fn take_away() -> Result<()> {
     let _ = command("systemctl", &["disable", "--now", "--quiet", SERVICE]);
     let _ = command("systemctl", &["stop", host::SLICE]);
     host::remove_rules();
@@ -432,7 +451,12 @@ pub fn turn_off() -> Result<()> {
         // The kernel lets go of the file with the mount on some systems.
         let _ = command("losetup", &["--detach", device.trim()]);
     }
-    clear(Path::new(ROOT))?;
+    for entry in fs::read_dir(ROOT)? {
+        let entry = entry?;
+        if entry.file_name() != vm_core::STATE && entry.file_name() != vm_core::AT_WORK {
+            clear(&entry.path())?;
+        }
+    }
     clear(Path::new(PROGRAMS))?;
     clear(Path::new(UNIT))?;
     clear(Path::new(vm_core::SOCKET))?;
@@ -520,7 +544,11 @@ async fn fetch_firecracker() -> Result<()> {
     let client = tls::https()
         .connect_timeout(Duration::from_secs(30))
         .build()?;
-    let answer = client.get(&url).send().await?.error_for_status()?;
+    let answer = client.get(&url).send().await.map_err(|error| {
+        let error = anyhow::Error::new(error);
+        anyhow::anyhow!("github.com couldn’t be reached: {}", error.root_cause())
+    })?;
+    let answer = answer.error_for_status()?;
     let new = Path::new(PROGRAMS).join("new");
     clear(&new)?;
     fs::create_dir(&new)?;

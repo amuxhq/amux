@@ -97,6 +97,45 @@ async fn a_server_says_how_it_stands_to_every_device() {
     .await;
 }
 
+/// Turned off, it goes on standing as it did while root clears up, and is
+/// offered again once the disk they had is back, however long that takes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_turned_off_is_offered_again_once_its_disk_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    server.has_free(27);
+    server.says(AMOUNTS, Stage::On);
+    let serving = server.serve();
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let on = |said: &SandboxServer| matches!(said.standing, Some(Standing::Held(_)));
+    seen(&pair, "it on", on).await;
+
+    let at_work = server.at_work();
+    serving.abort();
+    server.goes();
+    // Longer than it goes between two looks.
+    for _ in 0..5 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        seen(&pair, "it as it was", on).await;
+    }
+    drop(at_work);
+    seen(
+        &pair,
+        "too little disk",
+        |said| matches!(&said.standing, Some(Standing::Cannot(why)) if why.contains("27 GB")),
+    )
+    .await;
+    server.has_free(310);
+    seen(&pair, "it offered", |said| {
+        matches!(said.standing, Some(Standing::Offered(_)))
+    })
+    .await;
+}
+
 /// What a device's sandboxes can run on, by id.
 fn providers(runtime: &ProfileRuntime) -> Vec<(uuid::Uuid, SharedSandboxProvider)> {
     runtime.shared().read(|list| connected(list).collect())

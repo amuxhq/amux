@@ -2,6 +2,8 @@
 //! Root's part does both because the account they are for asks, so neither
 //! takes a password; it refuses where an administrator set them up.
 
+use std::time::Duration;
+
 use tonic::Status;
 use vm_core::{Amounts, State};
 use wire::machine_service_client::MachineServiceClient;
@@ -69,10 +71,18 @@ impl ProfileRuntime {
     }
 
     pub(crate) async fn turn_off_server(&self) -> Result<(), wire::Error> {
-        let (_, _, mut root) = self.held_here().await?;
+        let (places, _, mut root) = self.held_here().await?;
         root.turn_off_machines(TurnOffMachinesRequest {})
             .await
             .map_err(said)?;
+        // Root answered that it will. It begins by taking away what says that
+        // they are on, which the look below is to find gone.
+        for _ in 0..50 {
+            if matches!(super::state(&places.root), Ok(None)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         self.own_server.ring.notify_one();
         Ok(())
     }

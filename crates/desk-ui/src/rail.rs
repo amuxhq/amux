@@ -35,7 +35,7 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
     };
     let home = [icons::HOME, icons::HOME_SOLID];
     let machines = [icons::DEVICES, icons::DEVICES_SOLID];
-    let boxes = [icons::BOX, icons::BOX];
+    let boxes = [icons::SANDBOX, icons::SANDBOX_SOLID];
     let used = [icons::USAGE, icons::USAGE_SOLID];
     let cog = [icons::SETTINGS, icons::SETTINGS_SOLID];
     column([

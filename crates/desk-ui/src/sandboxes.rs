@@ -108,7 +108,7 @@ fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
         quiet(button).name(format!("{} {}", button.label, it.name))
     });
     let line = listed(
-        device_tile(icons::BOX, TILE),
+        device_tile(icons::SANDBOX, TILE),
         column([name, stands.gap(6.0), note]).gap(2.0),
         [button, more],
     )
@@ -134,7 +134,7 @@ pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
         SECONDARY
     };
     listed(
-        device_tile(icons::BOX, TILE),
+        device_tile(icons::SANDBOX, TILE),
         // What it costs is never cut short.
         column([
             words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1),
@@ -258,7 +258,7 @@ fn signed_in(it: &SignInRow) -> El<Do> {
 fn unknown(it: &UnknownRow) -> El<Do> {
     let delete = small_button(&it.delete.label, Tone::Destructive, offer(&it.delete.act));
     listed(
-        device_tile(icons::BOX, TILE),
+        device_tile(icons::SANDBOX, TILE),
         two_lines(it.name.clone(), it.provider.clone()),
         [
             quiet(&it.recover).name(format!("Recover {}", it.name)),

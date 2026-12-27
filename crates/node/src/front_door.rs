@@ -257,11 +257,13 @@ impl InstallationService for FrontDoor {
             // between the two rings again rather than being lost.
             loop {
                 moved.borrow_and_update();
-                let listed = registry.list().map(|states| SubscribeProfilesResponse {
+                // Stopping, it says no more: a client takes a refusal for
+                // the last word, and asks again after a stream that ends.
+                let Ok(states) = registry.list() else { return };
+                let listed = SubscribeProfilesResponse {
                     profiles: states.into_iter().map(info).collect(),
-                });
-                let stopping = listed.is_err();
-                if events.send(listed.map_err(Status::from)).await.is_err() || stopping {
+                };
+                if events.send(Ok(listed)).await.is_err() {
                     return;
                 }
                 tokio::select! {

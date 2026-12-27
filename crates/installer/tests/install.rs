@@ -464,6 +464,95 @@ async fn the_mac_app_stages_a_newer_version_only_once_it_checks_out() {
     assert!(!home.dir.path().join("Updates/0.0.2").exists());
 }
 
+/// An app that waits gives way to a newer one only once that is whole, and
+/// goes when the feed no longer names anything newer.
+#[cfg(target_os = "macos")] // macOS only by nature: the Mac app's own update feed
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mac_app_that_waits_gives_way_only_to_a_whole_newer_one() {
+    use installer::update::{self, Staged};
+
+    let work = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(work.path().join("Amux.app/Contents")).unwrap();
+    let zip = work.path().join("Amux.zip");
+    let zipped = std::process::Command::new("ditto")
+        .args(["-c", "-k", "--keepParent"])
+        .arg(work.path().join("Amux.app"))
+        .arg(&zip)
+        .status()
+        .unwrap();
+    assert!(zipped.success());
+    let zip = std::fs::read(zip).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let feed = |path: &str, version: &str| {
+        let mut signed = manifest(&base, path, &zip, version);
+        let entry = signed.targets.remove(release::TARGET).unwrap();
+        signed.targets.insert(update::TARGET.to_owned(), entry);
+        signed.signature = release::sign(&release::TEST_SEED, &signed);
+        serde_json::to_vec(&signed).unwrap()
+    };
+    serve(
+        vec![
+            ("/first/stable.json".into(), feed("/Amux.zip", "0.0.2")),
+            ("/broken/stable.json".into(), feed("/gone.zip", "0.0.3")),
+            ("/second/stable.json".into(), feed("/Amux.zip", "0.0.3")),
+            ("/pulled/stable.json".into(), feed("/Amux.zip", "0.0.1")),
+            ("/Amux.zip".into(), zip.clone()),
+        ],
+        listener,
+    );
+
+    let home = Home::new(&format!("{base}/first"));
+    let updates = home.dir.path().join("Updates");
+    let app = |version: &str| updates.join(version).join("Amux.app");
+    let waits = |version: &str| {
+        Some(Staged {
+            version: version.into(),
+            app: app(version),
+        })
+    };
+    // Put in place whole: a check may read it at any moment.
+    let names = |feed: &str| {
+        let config = std::fs::read_to_string(&home.config).unwrap();
+        let (rest, _) = config.split_once("releases_url").unwrap();
+        let next = home.dir.path().join("next.toml");
+        let url = format!("{base}/{feed}");
+        std::fs::write(&next, format!("{rest}releases_url = {url:?}\n")).unwrap();
+        std::fs::rename(&next, &home.config).unwrap();
+    };
+    let options = update::Options {
+        config: Some(home.config.clone()),
+        current: "0.0.1".into(),
+        dir: updates.clone(),
+    };
+    let (say, mut said) = tokio::sync::mpsc::unbounded_channel();
+    let every = std::time::Duration::from_millis(10);
+    let following = tokio::spawn(async move {
+        let say = |checked| _ = say.send(checked);
+        update::follow(&options, every, say).await;
+    });
+
+    assert_eq!(said.recv().await.unwrap().unwrap(), waits("0.0.2"));
+    names("broken");
+    said.recv().await.unwrap().unwrap_err();
+    assert!(app("0.0.2").exists());
+    names("second");
+    let newer = loop {
+        // Checks of the broken feed may still have been under way.
+        if let Ok(newer) = said.recv().await.unwrap() {
+            break newer;
+        }
+    };
+    assert_eq!(newer, waits("0.0.3"));
+    assert!(app("0.0.3").exists());
+    assert!(!app("0.0.2").exists());
+    names("pulled");
+    assert_eq!(said.recv().await.unwrap().unwrap(), None);
+    assert!(!app("0.0.3").exists());
+    following.abort();
+}
+
 /// The stable channel naming `path` on `base` for this target, signed with
 /// the key debug builds trust.
 fn manifest(base: &str, path: &str, binary: &[u8], version: &str) -> Manifest {

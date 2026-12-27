@@ -385,7 +385,7 @@ impl Player {
                 self.desk.quitting();
                 std::process::exit(0)
             }
-            "newer" => self.desk.newer(rest.to_owned()),
+            "newer" => self.desk.newer(Some(rest.to_owned())),
             "carry" | "drop" => {
                 let (at, files) = steps::parts(rest);
                 let files: Vec<_> = files.split_whitespace().map(PathBuf::from).collect();

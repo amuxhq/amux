@@ -416,9 +416,11 @@ impl Before {
 
     /// All that can be, whatever becomes of one.
     fn put_back(self) -> Result<()> {
-        let put = self.0.iter().map(|file| fs::rename(Self::of(file), file));
-        let failed = put.filter_map(std::io::Result::err).last();
-        Ok(failed.map_or(Ok(()), Err)?)
+        let mut put = Ok(());
+        for file in &self.0 {
+            put = put.and(fs::rename(Self::of(file), file));
+        }
+        Ok(put?)
     }
 
     fn let_go(&self) -> Result<()> {
@@ -955,6 +957,26 @@ mod tests {
             );
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn one_that_cannot_be_put_back_keeps_no_other_from_it() {
+        let dir = std::env::temp_dir().join(format!("vmd-one-lost-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let files = ["first", "lost", "last"].map(|name| dir.join(name));
+        for file in &files {
+            fs::write(file, "old").unwrap();
+        }
+        let before = Before::keep(files.clone()).unwrap();
+        for file in &files {
+            fs::write(file, "new").unwrap();
+        }
+        fs::remove_file(Before::of(&files[1])).unwrap();
+        let put = before.put_back();
+        let now = files.map(|file| fs::read_to_string(file).unwrap());
+        clear(&dir).unwrap();
+        put.unwrap_err();
+        assert_eq!(now, ["old", "new", "old"]);
     }
 
     /// A folder whoever runs this can write to, by a name with no link in it.

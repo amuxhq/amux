@@ -290,6 +290,35 @@ pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn punch_hole(file: &File, bytes: std::ops::Range<u64>) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+
+    let within = |at: u64| libc::off_t::try_from(at).map_err(io::Error::other);
+    let (start, length) = (within(bytes.start)?, within(bytes.end - bytes.start)?);
+    #[cfg(target_os = "linux")]
+    let how = libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE;
+    // SAFETY: the descriptor is open for the length of the call.
+    #[cfg(target_os = "linux")]
+    let rc = unsafe { libc::fallocate(file.as_raw_fd(), how, start, length) };
+    #[cfg(target_os = "macos")]
+    let hole = libc::fpunchhole_t {
+        fp_flags: 0,
+        reserved: 0,
+        fp_offset: start,
+        fp_length: length,
+    };
+    // SAFETY: the descriptor is open and `hole` lives for the length of the
+    // call.
+    #[cfg(target_os = "macos")]
+    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_PUNCHHOLE, &raw const hole) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn exchange(one: &Path, other: &Path) -> io::Result<()> {
     let (one, other) = (c_path(one)?, c_path(other)?);
     // SAFETY: both strings are NUL-terminated and outlive the call;

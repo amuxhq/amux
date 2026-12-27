@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
@@ -136,6 +136,8 @@ pub struct Service {
     door: Mutex<()>,
     /// What a machine needs to start, once it is here.
     ready: Mutex<Ready>,
+    /// When there was last too little room for one, or for those awake.
+    short_at: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -286,6 +288,7 @@ impl Service {
             machines: Mutex::default(),
             door: Mutex::default(),
             ready: Mutex::default(),
+            short_at: Mutex::default(),
         });
         for entry in fs::read_dir(&service.shared.machines)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
@@ -382,6 +385,11 @@ impl Service {
         Ok(config.disk_bytes.saturating_sub(left))
     }
 
+    /// Whether somebody waits for what a machine on its way to sleep gives up.
+    fn is_short(&self) -> bool {
+        lock(&self.short_at).is_some_and(|at| at.elapsed() < SHORT_FOR)
+    }
+
     /// Whether `held` may start beside those awake, making room for it if
     /// that takes only memory files nobody has woken for a day.
     fn admit(&self, except: &str, size: Size) -> Done<()> {
@@ -407,14 +415,18 @@ impl Service {
             })
             .collect();
         let files: Vec<Asleep> = asleep.iter().map(|(_, file)| *file).collect();
-        match vm_core::admit(
+        let admission = vm_core::admit(
             limits,
             awake,
             host::memory_for_machines()?,
             &files,
             self.free()?,
             size.memory_mib.into(),
-        ) {
+        );
+        if let Admission::Wait(Full::Memory | Full::Server) = admission {
+            *lock(&self.short_at) = Some(Instant::now());
+        }
+        match admission {
             Admission::Go => Ok(()),
             Admission::Drop(which) => {
                 for at in which {
@@ -463,6 +475,7 @@ impl Service {
         if !vm_core::is_running_out(self.config().limits(), mib, self.free()?) {
             return Ok(());
         }
+        *lock(&self.short_at) = Some(Instant::now());
         for held in &awake {
             tracing::warn!(machine = held.machine.name, "asleep: the disk is full");
             self.carry(held, Want::Asleep);
@@ -533,6 +546,7 @@ impl Service {
             &made,
             tools.as_deref(),
             || lock(&held.work).want,
+            || self.is_short(),
             || {
                 let _door = lock(&self.door);
                 match self.admit(&held.machine.name, made.size) {
@@ -790,6 +804,9 @@ pub fn free_space(path: &Path) -> Result<u64> {
 
 /// How long until the newest amux and agents are looked for again.
 pub const TOOLS_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
+/// How long after somebody was told to wait for room they are taken to still:
+/// a device asks again within a minute.
+const SHORT_FOR: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 mod tests {

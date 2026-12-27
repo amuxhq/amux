@@ -187,9 +187,26 @@ the same loop: look at the folder and the process, ask `vm-core` for the next
 step, take it. There is no journal of steps, so a service killed anywhere goes
 on from what it finds.
 
-**Sleeping:** stop writes to the disk, pause, write memory to a new folder,
-swap it with the old one, end the process. Firecracker writes only the pages
-in use, over a clone of the last memory file.
+**Sleeping:** drop what the machine keeps of its files in memory, stop writes
+to the disk, pause, write memory to a new folder, swap it with the old one, end
+the process. Firecracker writes only the pages in use, over a clone of the last
+memory file.
+
+- Linux fills all the memory it has with files it read, which would be most of
+  what is saved. About 500 MB of them stay. The machine gives back some 500 MB
+  every two seconds, so an 8 GB one full of files takes 15 to 20 seconds longer
+  to fall asleep. The wait ends when nothing came back for a while, after 30
+  seconds at most, at once when the machine is wanted, and at once when another
+  was refused for want of room: until this one is asleep it counts for all its
+  memory. If the dropping fails, it sleeps all the same.
+- An awake machine gives back memory it stops using, through a balloon device
+  that only ever reports (`free_page_reporting`). It is given one as it boots,
+  so one that has slept since before it had one gives nothing back until it
+  next starts from its disk.
+- What a woken machine gave back is still in the clone of its last memory file,
+  and Firecracker doesn't write there. Those parts are emptied before it saves.
+  `/proc/<pid>/maps` says which they are: they are mapped from the file no
+  longer.
 
 **Waking:** clone the disk, start an empty Firecracker, mark the memory used,
 load it, wait for an answer, drop the clone, connect the network. The network
@@ -257,7 +274,10 @@ Without, none is asked for, and it is told one as soon as the account pays.
 `vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a server with sandboxes
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
-asleep; `fills` has one machine fill the disk beside a busy one. In
+asleep; `gives-back` says what a machine full of files takes of the memory and
+the disk over three sleeps, and how long one waits that needs its room, where
+it gets more than half of what machines may have; `fills` has one machine fill
+the disk beside a busy one. In
 `crates/node`, `sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
 

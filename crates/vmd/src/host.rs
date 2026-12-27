@@ -2,6 +2,7 @@
 //! its own, and to be on the hardware its memory was saved on.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -116,12 +117,42 @@ impl Place {
         let _ = command("ip", &["link", "delete", &self.tap()]);
     }
 
+    fn group(self) -> PathBuf {
+        Path::new("/sys/fs/cgroup").join(SLICE).join(self.unit())
+    }
+
+    /// Its process's folder in `/proc`.
+    fn process(self) -> Option<PathBuf> {
+        let processes = fs::read_to_string(self.group().join("cgroup.procs")).ok()?;
+        Some(Path::new("/proc").join(processes.lines().next()?))
+    }
+
+    /// What its process has of the server's memory, in MiB.
+    pub fn holds_mib(self) -> Option<u64> {
+        let status = fs::read_to_string(self.process()?.join("status")).ok()?;
+        let held = status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmRSS:"))?;
+        Some(held.split_whitespace().next()?.parse::<u64>().ok()? / 1024)
+    }
+
+    /// Empties the parts of `memory`, a clone of the machine's last memory
+    /// file, that it gave back since it was loaded. The next save leaves out
+    /// what the process doesn't have, and what it doesn't have it either
+    /// still reads from the file it loaded, or gave back.
+    pub fn drop_given_back(self, memory: &Path) -> Result<()> {
+        let process = self.process().context("it has no process")?;
+        let maps = fs::read_to_string(process.join("maps"))?;
+        let file = fs::File::options().write(true).open(memory)?;
+        for part in given_back(&maps, file.metadata()?.len()) {
+            os::fs::punch_hole(&file, part)?;
+        }
+        Ok(())
+    }
+
     /// Whether the machine's process, or anything it left, is alive.
     pub fn is_alive(self) -> bool {
-        let events = Path::new("/sys/fs/cgroup")
-            .join(SLICE)
-            .join(self.unit())
-            .join("cgroup.events");
+        let events = self.group().join("cgroup.events");
         fs::read_to_string(events).is_ok_and(|events| events.contains("populated 1"))
     }
 
@@ -181,6 +212,41 @@ impl Place {
         }
         Ok(())
     }
+}
+
+/// The parts of a memory file of `size` that a process which loaded it no
+/// longer reads from it, by the process's `maps`. Memory that is given back
+/// is mapped anew, from no file. None where it reads from no memory file at
+/// all, as one that booted: emptying what it does need would break it.
+fn given_back(maps: &str, size: u64) -> Vec<Range<u64>> {
+    let mut read: Vec<Range<u64>> = maps
+        .lines()
+        .filter_map(|line| {
+            let path = line[line.find('/')?..].trim_end_matches(" (deleted)");
+            if Path::new(path).file_name()? != "memory" {
+                return None;
+            }
+            let mut fields = line.split_whitespace();
+            let (start, end) = fields.next()?.split_once('-')?;
+            let hex = |digits: &str| u64::from_str_radix(digits, 16).ok();
+            let at = hex(fields.nth(1)?)?;
+            Some(at..at + hex(end)?.checked_sub(hex(start)?)?)
+        })
+        .collect();
+    if read.is_empty() {
+        return Vec::new();
+    }
+    read.sort_by_key(|part| part.start);
+    read.push(size..size);
+    let mut done = 0;
+    let mut given = Vec::new();
+    for part in read {
+        if part.start > done {
+            given.push(done..part.start);
+        }
+        done = done.max(part.end);
+    }
+    given
 }
 
 /// What all machines could have between them now, in MiB: what is free, and
@@ -347,6 +413,26 @@ mod tests {
         assert_eq!(place.inside(), "10.213.255.254");
         assert_eq!(place.outside(), "10.213.255.253");
         assert!(place.tap().len() < 16, "the kernel's limit on a name");
+    }
+
+    /// As Linux writes it: 3 GB below the gap for devices and 1 GB above, with
+    /// two parts given back, one of them the end of the lower 3 GB.
+    #[test]
+    fn only_what_is_read_from_no_file_any_more_was_given_back() {
+        const GB: u64 = 1 << 30;
+        let maps = "\
+55d0c0a00000-55d0c0c00000 r-xp 00001000 fd:01 1234  /usr/lib/amuxvm/firecracker-1.19.0
+7f0000000000-7f0040000000 rw-p 00000000 07:00 99    /var/lib/amuxvm/store/machines/a/memory/memory (deleted)
+7f0040000000-7f0080000000 rw-p 00000000 00:00 0
+7f0080000000-7f00b0000000 rw-p 80000000 07:00 99    /memory/memory (deleted)
+7f00b0000000-7f00c0000000 rw-p 00000000 00:00 0
+7f0100000000-7f0140000000 rw-p c0000000 07:00 99    /memory/memory
+7ffc00000000-7ffc00021000 rw-p 00000000 00:00 0     [stack]
+";
+        let given = given_back(maps, 4 * GB);
+        assert_eq!(given, [GB..2 * GB, 0xb000_0000..3 * GB]);
+        let booted = maps.replace("/memory", "/other");
+        assert!(given_back(&booted, 4 * GB).is_empty());
     }
 
     #[test]

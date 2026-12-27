@@ -53,7 +53,7 @@ pub const NIGHTLY: &str = "nightly";
 /// The keys a manifest for `channel` read from `manifest_url` may be signed
 /// with, or None when this build installs nothing from there. Compiled in
 /// at build time, comma-separated, 64 hex digits each:
-/// `AMUX_RELEASE_KEY_FINGERPRINTS`, the key the release Mac signs with and
+/// `AMUX_RELEASE_KEY_FINGERPRINTS`, the key deploys sign with and
 /// the backup kept offline, and `AMUX_NIGHTLY_KEY_FINGERPRINTS`, the key CI
 /// signs nightlies with ([`channel_keys`]). A release build without the
 /// release keys never installs anything. A debug build without them trusts
@@ -87,8 +87,8 @@ pub fn feed_keys(manifest_url: &str, channel: &str) -> Option<Vec<[u8; 32]>> {
 /// The keys `channel`'s manifests may be signed with: the release keys on
 /// every channel, and the nightly key only on nightly. The nightly key's
 /// seed is in CI, which signs unattended, so a build on stable never
-/// trusts it: a stable manifest is signed on the release Mac, where every
-/// signature asks the operator.
+/// trusts it: a stable manifest is signed with a release key, and every use
+/// of one asks the operator.
 pub fn channel_keys(channel: &str, release: &[[u8; 32]], nightly: &[[u8; 32]]) -> Vec<[u8; 32]> {
     let mut keys = release.to_vec();
     if channel == NIGHTLY {

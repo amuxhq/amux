@@ -13,24 +13,27 @@ bounded := "scripts/bounded"
 default:
     @just --list amux
 
-# `just amux release 0.8.0` builds all three platforms and the Mac app
-# through Buck2 + NativeLink (macOS and the app locally, Linux and Windows on
-# the build host), stamps the version, signs what runs on a Mac with
-# Developer ID, notarizes the app's disk image, tags v0.8.0 and creates the
-# GitHub Release. `--rehearse` builds and checks everything without tagging
-# or uploading; `--no-notarize` skips Apple.
-# Cut a release of amux and the Mac app.
+# `just amux deploy 0.10.45` puts a version in front of machines: a nightly,
+# whose files become the release v0.10.45 with nothing rebuilt, or a release
+# that exists already. It signs the stable manifest with the release key,
+# uploads it to the release, makes that what amux.sh's download links offer,
+# and waits for amux.sh to serve it. `--channel nightly` and `--rollout 10`
+# choose who takes it, and `--key-file PATH` signs with the backup instead.
+# It runs from a fresh clone of main (scripts/from-main).
+# Put a nightly or a release in front of a channel.
+deploy VERSION *ARGS:
+    shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 5400 scripts/from-main cargo run --locked -q -p xtask -- release deploy {{VERSION}} "$@"
+
+# `just amux release 0.8.0` cuts one by hand, for a fix that can't wait for a
+# nightly. It builds all three platforms and the Mac app through Buck2 (macOS
+# and the app locally, Linux and Windows on the build host), stamps the
+# version, signs what runs on a Mac with Developer ID, notarizes the app's
+# disk image, tags v0.8.0 and creates the GitHub Release. `--rehearse` builds
+# and checks everything without tagging or uploading, and with it
+# `--no-notarize` skips Apple.
+# Cut a release of amux and the Mac app from this checkout.
 release VERSION *ARGS:
     shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 7200 cargo run --locked -q -p xtask -- release cut {{VERSION}} "$@"
-
-# `just amux deploy 0.8.0` signs the release's binaries with the keychain's
-# key and publishes the stable manifest, with the install scripts, and makes
-# the release what amux.sh's download links offer; `--channel nightly` and
-# `--rollout 10` choose who takes it, and `--key-file PATH` signs with the
-# backup instead.
-# Put a cut release in front of a channel.
-deploy VERSION *ARGS:
-    shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release deploy {{VERSION}} "$@"
 
 # `just amux windows-app 0.90.0 FOLDER` builds the Windows app for x64 and Arm64
 # on the build host and packs it into FOLDER, to try one that is in no release
@@ -53,3 +56,10 @@ release-key *ARGS:
 # Serve the newest nightly.
 pull-nightly FILE:
     {{bounded}} 1800 cargo run --locked -q -p xtask -- release pull-nightly --to {{FILE}}
+
+# `just amux pull-stable FOLDER` does the same for stable: it writes
+# stable.json and the install scripts it names into FOLDER (docs/RELEASE.md,
+# "What amux.sh serves").
+# Serve what was last deployed to stable.
+pull-stable FOLDER:
+    {{bounded}} 1800 cargo run --locked -q -p xtask -- release pull-stable --to {{FOLDER}}

@@ -2,9 +2,9 @@
 //!
 //! A release signs the macOS binary and the Mac app with the Developer ID
 //! Application certificate in the keychain, under the hardened runtime and
-//! a secure timestamp: the release Mac's login keychain for a stable
-//! release, a keychain CI makes for the job from the `nightly`
-//! environment's secrets for a nightly. A Developer ID signature gives amux
+//! a secure timestamp: the release Mac's login keychain for a release cut
+//! there, a keychain CI makes for the job from the `nightly` environment's
+//! secrets for a nightly. A Developer ID signature gives amux
 //! one code identity across releases, so privacy grants macOS keys to it
 //! (an agent reading Documents, say) survive updates, and macOS names
 //! amux's login item by its developer.

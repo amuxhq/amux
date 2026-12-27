@@ -76,6 +76,9 @@ pub struct Real {
     /// The folder the story of a person's day leaves its record in.
     #[serde(default)]
     pub record: Option<PathBuf>,
+    /// The only steps of that day to do, where it is not all of them.
+    #[serde(default)]
+    pub only: Vec<u32>,
     /// How long that story waits for the next day to come, and a file it
     /// waits for as well.
     #[serde(default)]

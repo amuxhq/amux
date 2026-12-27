@@ -236,6 +236,10 @@ impl Day {
         title: &'static str,
         step: impl AsyncFnOnce(&mut Self) -> Step,
     ) {
+        let only = self.real.as_ref().map_or(&[][..], |real| &real.only);
+        if !only.is_empty() && !only.contains(&number) {
+            return;
+        }
         println!("\n{number}. {title}");
         self.record.steps.push(Tried {
             number,
@@ -475,20 +479,34 @@ impl Day {
         let address = self.world.chat();
         let sends = async {
             tokio::time::sleep(Duration::from_secs(4)).await;
-            if stopped {
-                // An agent that was settled is started with the message.
+            let sent = match stopped {
+                true => Err("Exited".to_owned()),
+                false => self.sends(device, says).await,
+            };
+            let mut refused = false;
+            if let Err(why) = sent {
+                if !why.contains("Exited") {
+                    return Err(why);
+                }
+                refused = !stopped;
+                // The app starts one that was settled, or that it was just
+                // told has ended, with the message.
                 let first = submission(Uuid::new_v4().as_bytes(), says);
                 let resumed = person.agent(&address).resume(Some(first)).await;
                 resumed.map_err(words)?;
-            } else {
-                self.sends(device, says).await?;
             }
-            Ok::<_, String>(first.elapsed())
+            Ok::<_, String>((first.elapsed(), refused))
         };
         let within = self.world.ground.patience();
         let both = tokio::time::timeout(within, async { tokio::join!(awake, sends) });
         let ((woke, _wanted), sent) = both.await.map_err(|_| "it never woke".to_owned())?;
-        let sent = sent?;
+        let (sent, refused) = sent?;
+        if refused {
+            self.record.fault(
+                "the first press was refused, as its agent had ended with the machine's amux; a \
+                 second one started it again",
+            );
+        }
         self.record.sees(format!(
             "awake {:.1} s after the first letter; the message was taken after {:.1} s",
             woke.as_secs_f32(),
@@ -1310,16 +1328,29 @@ async fn writes_the_next_day(day: &mut Day) -> Step {
 
 /// Nothing is left that could stop the machine but its provider.
 async fn kills_amux(day: &mut Day) -> Step {
-    let Some(chat) = day.ten.get(2).cloned() else {
-        return day.not_run("there are none of the ten");
-    };
     if day.real.is_none() {
         return day.not_run("a pretend machine's amux is this computer's");
     }
+    let chat = match day.ten.get(2).cloned() {
+        Some(chat) => chat,
+        // This step is done without those before it.
+        None => {
+            day.pretends(&[], many_turns());
+            let chat = day.new_chat("alone");
+            let asked = day.task(&chat, "Say that you are there.");
+            let mut service = day.world.service(DESK).await;
+            service.start_task(asked).await.map_err(words)?;
+            day.first = Some(chat.clone());
+            let all = [chat.clone()];
+            let answered = |now: &Shown| now.replies > 0 && now.rests();
+            day.follows(DESK, &all, day.within(300), answered).await?;
+            chat
+        }
+    };
     day.types(DESK, &chat, "Say it again.").await?;
     // Whatever starts it again is ended with it.
-    let kills = "for try in 1 2 3 4 5; do pkill -9 -x amux; pkill -9 -f '/amux-test/amux '; \
-                 sleep 1; done; pgrep -x amux | wc -l";
+    let kills = "for try in 1 2 3 4 5; do pkill -9 -x amux; sleep 1; done; \
+                 pgrep -x amux | wc -l";
     let left = day.on(&chat, kills).await?;
     day.record.sees(format!(
         "amux is killed on the machine; {left} of its processes are left"

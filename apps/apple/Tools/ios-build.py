@@ -108,6 +108,7 @@ def rewrite_bundle_for_override(app: Path, bundle_id: str, team: str) -> None:
     info["CFBundleDisplayName"] = os.environ.get("AMUX_IOS_APP_NAME", "Amux Perf")
     if "AmuxPushKeychainGroup" in info:
         info["AmuxPushKeychainGroup"] = f"{team}.{bundle_id}.push"
+    info["AmuxSecretsKeychainGroup"] = f"{team}.{bundle_id}"
     for url_type in info.get("CFBundleURLTypes", []):
         if url_type.get("CFBundleURLName") == "sh.amux.app":
             url_type["CFBundleURLName"] = bundle_id

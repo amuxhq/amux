@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
 
+use app_driver::Chip;
 use block2::RcBlock;
 use desk_ui::Editor;
 use gui::window::Life;
@@ -368,6 +369,12 @@ pub fn begin() {}
 /// Finder replaces no app that is open.
 pub fn newer_in_place() -> Option<String> {
     None
+}
+
+pub fn guard() -> Option<(Arc<dyn Chip>, &'static str)> {
+    let enclave = guard_apple::Enclave::of_this_app();
+    let folder = enclave.folder();
+    Some((Arc::new(enclave), folder))
 }
 
 /// Whether this copy of the app is one a newer can take the place of: not one

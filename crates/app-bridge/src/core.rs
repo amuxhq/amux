@@ -95,13 +95,14 @@ fn seed() -> Result<Seed, String> {
 /// installation's cores wait on a descriptor beside a stop latch.
 #[cfg(unix)]
 mod phone {
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
     use std::time::Duration;
 
     use app_core::ScreenMoved;
     use app_core::kit::HostNews;
-    use app_driver::{Changes, Driver, Runner, Wake, Woken};
+    use app_driver::{Changes, Chip, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
     #[cfg(any(target_os = "ios", target_os = "android"))]
     use app_phone::PhoneScreen;
@@ -114,6 +115,7 @@ mod phone {
     use wire::ByteKey;
 
     use super::{FileRead, ReadFile, seed};
+    use crate::guard::{Phones, SecretLock};
     use crate::installed::Installed;
     use crate::page::{self, DrawnPage, DrawnSheet, PageHost};
     use crate::unix::StopLatch;
@@ -137,18 +139,35 @@ mod phone {
     }
 
     /// Starts the installation under `config` and the phone app over it.
-    /// Blocks until every profile's store is open.
-    #[uniffi::export]
+    /// Blocks until every profile's store is open. `lock` is what Android
+    /// locks the person's secrets with; an iPhone's is reached without it.
+    #[uniffi::export(default(lock = None))]
     pub fn phone_start(
         config: StartConfig,
         phone: PhoneConfig,
+        lock: Option<Arc<dyn SecretLock>>,
     ) -> Result<Arc<PhoneApp>, BridgeError> {
-        start_phone(&config, phone)
+        start_phone(&config, phone, lock)
             .map(Arc::new)
             .map_err(BridgeError::from)
     }
 
-    fn start_phone(config: &StartConfig, shape: PhoneConfig) -> Result<PhoneApp, String> {
+    /// What locks secrets on this phone, and the folder for what it locks.
+    fn guard(lock: Option<Arc<dyn SecretLock>>) -> Option<(Arc<dyn Chip>, &'static str)> {
+        #[cfg(target_os = "ios")]
+        if lock.is_none() {
+            let enclave = guard_apple::Enclave::of_this_app();
+            let folder = enclave.folder();
+            return Some((Arc::new(enclave), folder));
+        }
+        Some((Arc::new(Phones(lock?)), "secrets"))
+    }
+
+    fn start_phone(
+        config: &StartConfig,
+        mut shape: PhoneConfig,
+        lock: Option<Arc<dyn SecretLock>>,
+    ) -> Result<PhoneApp, String> {
         #[cfg(target_os = "android")]
         let surface = client::Surface::Android;
         #[cfg(not(target_os = "android"))]
@@ -173,13 +192,18 @@ mod phone {
                 })
                 .map_err(|error| error.to_string())?
         };
-        let driver = Driver::new(
+        let mut driver = Driver::new(
             installation,
             phone.handle().clone(),
             Arc::new(SystemClock),
             Wake::new(),
         )
         .hosting(Arc::new(Installed(Arc::downgrade(phone.embedded()))));
+        let guard = guard(lock);
+        shape.guards_secrets = guard.is_some();
+        if let Some((chip, folder)) = guard {
+            driver = driver.guarding(chip, Path::new(&config.data_dir).join(folder));
+        }
         Ok(PhoneApp {
             runner: Runner::start(seed()?, shape, driver),
             phone: Mutex::new(Some(phone)),

@@ -49,7 +49,7 @@ pub struct PhoneConfig {
     /// before it leaves the app.
     pub system_back: bool,
     /// What opens the person's secrets can be kept on this phone. The bridge
-    /// says so, which has the phone's lock.
+    /// says so, which is given the phone's lock.
     #[uniffi(default = false)]
     pub guards_secrets: bool,
 }

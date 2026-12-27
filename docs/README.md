@@ -74,6 +74,7 @@ paths to the `.md` files, so they work both here and on the site.
   client: the process, views and size, frames, captures for the chat, the push, and what was rejected.
 - [Sandboxes](SANDBOXES.md) — how a person's devices make, wake, tell and delete them, what each provider does,
   adding one, and running the checks and stories on real machines.
+- [Secrets](SECRETS.md) — what opens a person's secrets, how each device guards its copy, and letting another in.
 - [Sandboxes on a server](SANDBOX_SERVERS.md) — how a person's own Linux server holds sandboxes: the root service,
   a machine's steps through sleep and wake, what is kept when, limits and network.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and

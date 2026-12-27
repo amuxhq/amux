@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use app_desk::Window as Which;
+use app_driver::Chip;
 use desk_ui::Editor;
 use gui::window::{Opening, Window as Asked};
 use jiff::Zoned;
@@ -60,6 +62,10 @@ pub trait Reach {
     fn remembers(&self) -> bool;
     /// What time the screens take it to be.
     fn moment(&self) -> Zoned;
+
+    /// What locks the person's secrets on this device, and the folder for
+    /// what it locks; none where they can't be kept.
+    fn guard(&self) -> Option<(Arc<dyn Chip>, &'static str)>;
 
     /// Whether a newer app can take this one's place, so that it is worth
     /// looking for one.
@@ -146,6 +152,10 @@ impl Reach for Real {
 
     fn moment(&self) -> Zoned {
         Zoned::now()
+    }
+
+    fn guard(&self) -> Option<(Arc<dyn Chip>, &'static str)> {
+        system::guard()
     }
 
     fn replaceable(&self) -> bool {

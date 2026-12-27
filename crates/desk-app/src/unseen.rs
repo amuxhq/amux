@@ -11,10 +11,12 @@ use std::collections::VecDeque;
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_desk::Window as Which;
+use app_driver::Chip;
 use desk_ui::{Do, Editor};
 use gui::film::Film;
 use gui::geom::{Point, Size};
@@ -710,6 +712,11 @@ impl Reach for Unseen {
 
     fn moment(&self) -> Zoned {
         self.moment.borrow().clone().unwrap_or_else(Zoned::now)
+    }
+
+    fn guard(&self) -> Option<(Arc<dyn Chip>, &'static str)> {
+        // The Mac's own would ask the person.
+        None
     }
 
     fn replaceable(&self) -> bool {

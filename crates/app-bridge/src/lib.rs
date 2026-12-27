@@ -5,6 +5,7 @@ uniffi::setup_scaffolding!("amux_bridge");
 
 mod account;
 mod core;
+mod guard;
 #[cfg(unix)]
 mod installed;
 #[cfg(unix)]
@@ -15,6 +16,7 @@ mod unix;
 pub use core::{FileRead, ReadFile};
 #[cfg(unix)]
 pub use core::{PhoneApp, phone_start};
+pub use guard::{LockWent, SecretLock};
 use std::sync::OnceLock;
 
 use app_embedded::Phone;

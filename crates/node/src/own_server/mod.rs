@@ -9,7 +9,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+#[cfg(feature = "testing")]
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use agent_dir::local_socket;
@@ -59,6 +61,7 @@ pub struct Places {
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
+    #[cfg(feature = "testing")]
     pub pretend: Option<(Arc<Mutex<Server>>, Account)>,
 }
 
@@ -71,6 +74,7 @@ impl Places {
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
+            #[cfg(feature = "testing")]
             pretend: None,
         })
     }
@@ -91,10 +95,19 @@ pub(crate) struct OwnServer {
 
 impl Places {
     fn look(&self) -> Server {
-        match &self.pretend {
-            Some((server, _)) => server.lock().unwrap().clone(),
-            None => facts(),
+        #[cfg(feature = "testing")]
+        if let Some((server, _)) = &self.pretend {
+            return server.lock().unwrap().clone();
         }
+        facts()
+    }
+
+    async fn account(&self) -> std::io::Result<Account> {
+        #[cfg(feature = "testing")]
+        if let Some((_, account)) = &self.pretend {
+            return Ok(account.clone());
+        }
+        Account::this().await
     }
 }
 
@@ -316,15 +329,12 @@ impl ProfileRuntime {
         let places = self.launch().own_server?;
         let (runtime, own) = (self.me(), self.own_server.clone());
         Some(tokio::spawn(async move {
-            let account = match &places.pretend {
-                Some((_, account)) => account.clone(),
-                None => match Account::this().await {
-                    Ok(account) => account,
-                    Err(error) => {
-                        tracing::warn!(%error, "the account amux runs as is not known");
-                        return;
-                    }
-                },
+            let account = match places.account().await {
+                Ok(account) => account,
+                Err(error) => {
+                    tracing::warn!(%error, "the account amux runs as is not known");
+                    return;
+                }
             };
             let root = account.root(&places.sudo).await;
             *own.may.lock().unwrap() = Some((account.clone(), root));

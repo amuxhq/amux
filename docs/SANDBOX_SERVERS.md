@@ -26,9 +26,10 @@ its entry (`HostEntry.sandbox_server`), which every device of its person's
 holds. So all of them show the same line and follow it with no call or stream
 of its own. `vm-core`'s `Server` has the rules: what is in the way, else how
 much to offer, in whole sandboxes. What is free is looked at every few minutes,
-so that an offer doesn't move with each program that starts. Virtual machines
-turned off in the firmware show only once root tries, and are a failed setup
-then.
+so that an offer doesn't move with each program that starts, and at once where
+root's part moved or the answer is no: the disk sandboxes had can come back a
+while after they are off. Virtual machines turned off in the firmware show only
+once root tries, and are a failed setup then.
 
 How the account gets root is told from its groups before `sudo` is run:
 `sudo` writes to the administrator about an account it doesn't know. Where it
@@ -70,6 +71,11 @@ root side says `granted` first, so what goes wrong before that is `sudo`'s
 doing. A wrong password is known by the words both programs called `sudo` have
 for it. Any other refusal means this account isn't let in, and every device
 then offers the administrator's command.
+
+Setting up refuses while an account other than root can write to the folder
+root's program goes in, or to one above it, as after `sudo chown -R $USER
+/usr/local`: an agent there could swap the program. It isn't done before the
+service answers. One that fails takes away all it made but `state.json`.
 
 The rest takes minutes and goes on by itself, in a systemd scope of its own:
 the amux that asked may be updated meanwhile. It isn't a service, because

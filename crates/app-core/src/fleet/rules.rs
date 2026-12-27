@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
-use wire::{Agent, Filing, Kind};
+use ui_state::{AgentKey, DeleteWarning, FleetState, shown_name};
+use wire::{Agent, Filing, Kind, Lifecycle};
 
 use super::{
     Asking, Change, Doing, Fleet, FleetAct, Later, NotDone, SandboxGoing, Sent, Stood, Trouble,
@@ -446,7 +446,7 @@ impl Fleet {
             let session = cx.told().session(&at);
             if session.is_some_and(|session| {
                 session.refused().is_none()
-                    && ui_state::attention(row) != Attention::Exited
+                    && row.lifecycle() != Lifecycle::Exited
                     && !session.state().can_send()
             }) {
                 return true;

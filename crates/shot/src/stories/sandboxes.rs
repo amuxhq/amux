@@ -435,6 +435,7 @@ fn losing(theme: Theme) -> Seen {
     seen.w.pair(seen.here, laptop);
     seen.w.pair(seen.here, den);
     seen.here.sandboxes(Sandboxes::had_everything);
+    (seen.here).secrets(|it| it.in_use(&[laptop.as_opener()]));
     seen.w.settle();
     seen.press('h');
     let profile = ByteKey(seen.here.profile());

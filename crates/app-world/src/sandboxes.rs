@@ -92,11 +92,11 @@ impl Sandboxes {
     }
 }
 
-fn no_such_service() -> wire::Error {
+pub(crate) fn no_such_service() -> wire::Error {
     wire::Error::new(wire::ErrorCode::Unimplemented, wire::HOST_NEEDS_UPDATE)
 }
 
-fn refused(words: impl Into<String>) -> wire::Error {
+pub(crate) fn refused(words: impl Into<String>) -> wire::Error {
     wire::Error::new(wire::ErrorCode::FailedPrecondition, words.into())
 }
 

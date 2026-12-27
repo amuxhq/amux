@@ -464,6 +464,7 @@ pub(super) fn placeholder(doc: &mut super::doc::Doc, page: Page) {
         Page::Settings => "Settings",
         Page::Usage => "Usage",
         Page::Sandboxes => "Sandboxes",
+        Page::Secrets => "Secrets",
         Page::Devices | Page::DevicesPeek => "Devices",
         Page::Setup => "Setting up",
         Page::Accounts => "Accounts",

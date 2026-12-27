@@ -56,6 +56,14 @@ object PushWords {
             } else {
                 "Wants to set up sandboxes for ${said.repository}"
             }
+        is Said.KeyWanted -> {
+            val named = firstLine(said.command)
+            when {
+                said.changes.isNotEmpty() -> "Wants to change something at ${said.changes}"
+                named.isNotEmpty() -> "Wants to run $named with your ${said.key}"
+                else -> "Wants to use your ${said.key}"
+            }
+        }
     }
 
     /** A terminal's command that finished: "cargo test failed · exit 101 · 3m 12s". */

@@ -1,58 +1,126 @@
 ---
-title: Keys agents never see
-description: Let an agent use a key, such as your hosting provider's, without the key ever being in the chat. What you allow, what the agent gets, and what this doesn't protect you from.
+title: Secrets
+description: Let an agent use a key or a password without ever giving it one. How to save secrets, what you allow when an agent asks, and which of your devices can open them.
 sidebar:
-  order: 6
+  order: 5
 ---
 
-Agents often need a key: to read a graph at your hosting provider, or to look at
-a payment that failed. If you paste it into the chat, it's in the chat for good,
-on every device that shows it and at the company that runs the model.
+Agents often need a key: to read graphs at your hosting company, look up a
+failed payment, or restart a server. Paste one into the chat and it stays
+there, in the agent's history and in every copy of it.
 
-With amux an agent can use a key without seeing it. It says what it wants to
-send, and where the key goes. You allow it on any of your devices, amux sends the
-request with the key in it, and the agent gets the answer.
+Save it as a secret instead. The agent says what it wants to do, you allow it,
+and amux sends the request with the key in it. The agent gets the answer and
+never sees the key.
 
-This is for keys an agent shouldn't have. A key it may use without asking belongs
-in your project's `.env`, which agents can read.
+## When an agent asks
 
-## What you allow
+You don't have to set anything up first. When an agent needs a key, its chat
+shows a card, and your phone says that the agent needs you.
 
-| The agent wants to | Allowing it covers |
-| --- | --- |
-| Read from a website | Reading from that website until the agent is done |
-| Change something | That one request, exactly as you see it. Then the agent can read there, to check that it worked |
+The card says which key it wants, why, the only site the key is sent to, and
+the request itself.
 
-"Until it's done" is the end of the turn in which it reads the answer. After
-that it has to ask again.
+- **You haven't saved that key.** Paste it on the card. **Get one** opens the
+  page where you can make it. The agent chose that link, so look at where it
+  goes. **Save in Secrets** keeps the key for next time. Turn it off and it's
+  used only for this.
+- **You have one saved for that site.** The card names it, and shows your note
+  about it.
+- **You have several.** Choose one.
 
-- **You can take your time.** The agent goes on with what doesn't need the key and
-  then stops. When you answer, amux sends the request and the agent goes on with
-  the result. If it's in a sandbox that's asleep, your answer wakes it.
-- **You can stop it.** Stop ends the reading at once, and takes back whatever is
-  still waiting for you.
-- **Each request is sent once.** If the connection drops half way, the agent is
-  told that it may have gone through, and it has to ask before it tries again.
+Then allow it, or press **Not Now**. **Reply Instead** refuses it too, and tells
+the agent what to do in its place.
 
-amux decides whether a request reads by its kind, not by what the website does
-with it. Nearly every service keeps to that, but a few change things when they're
-only read from. GraphQL queries count as reading and mutations as changes.
+An agent doesn't wait with its work half done. It goes on with what doesn't need
+the key, and starts again when you've answered. You can answer hours later, from
+any of your devices. If the agent is in a sandbox that's asleep, your answer
+wakes it.
 
-## What the agent gets
+### What you allow
 
-The website's answer. If your key comes back in it, amux shows `••••` in its
-place, also in the file it makes of a long answer.
+| The agent wants to | You allow |
+|---|---|
+| Read something | Reading from that site until the agent is done |
+| Change something | That one request, which you see whole. The agent may then read from that site until it's done, to check that it worked |
+| Send your key to a site it isn't saved for | The same, at the new site |
 
-amux sends a key over HTTPS only, to exactly the address you allowed. If the
-website sends the request on to somewhere else, amux doesn't follow it.
+An agent is done when the turn in which it gets the answer has ended. After that
+it has to ask again. While it can read a site, its chat says so above the
+message, with **Stop** beside it. Stop also takes back whatever still waits for
+you.
 
-## What this doesn't protect you from
+When several requests for one site wait, they're one card. **Allow Only Reading**
+does those that read, and goes on asking about the rest.
 
-- **A key that can read other keys.** Some hosting services answer a read with
+"Read" is what the request says it does. Nearly every service keeps to that, but
+amux can't check it. GraphQL queries count as reading, and mutations as changes.
+When a service lets you choose, make a key that can only read.
+
+### A new site
+
+An agent can ask to send a key you saved to a site you didn't save it for. The
+card shows both. It may be right, as when a service has a second address. But
+the agent chose the site, and may have read about it somewhere it shouldn't
+trust. Send the key only if you know who the site belongs to. **Save This Site
+Too** adds it to the secret.
+
+## Save a secret
+
+Open **Secrets** in the settings of the Mac or Windows app, or from your picture
+on a phone. In the terminal, `amux secret add <name>` does the same.
+
+| | |
+|---|---|
+| **Name** | What you call it, such as `Hetzner` |
+| **Key** | The key or the password. Nothing shows it again, so keep your own copy if you need one |
+| **Note** | Anything that helps you or an agent use it: `Read-only`, or an account number. Agents see it once you allow the key |
+| **Websites** | Where it may be sent, such as `api.hetzner.cloud` |
+
+Don't save a key an agent may have without asking. Put that in the project's
+`.env`.
+
+## Which devices can open them
+
+Your secrets are on all your devices, locked. Only some can open them:
+
+| | |
+|---|---|
+| **Mac, iPhone** | After Face ID, Touch ID or your passcode, each time |
+| **Android** | After your fingerprint, face or screen lock, each time |
+| **Windows, Linux and the terminal app** | Can't open any. They can save new ones once another device can open them |
+
+On a device that can't, the card says which of yours can. You can also paste the
+key there, for that once.
+
+The first device you save a secret on can open them. Let in another from the
+Secrets page there. With two, you don't lose your secrets when you lose one.
+
+If none of your devices can open a secret any more, nobody can. Delete it, and
+make a new key where the old one came from.
+
+## What amux does with the key
+
+- It goes from the device where you allow it to the device the agent runs on,
+  over the [encrypted link](../understand/security-and-privacy.md) between them.
+  amux sends the request from there, and keeps the key only in memory, until the
+  agent is done.
+- It's sent only over HTTPS and only to the site on the card. If the site sends
+  amux on to another address, the key doesn't follow.
+- Each request is sent once. If the connection drops half way, the agent is told
+  that it may have gone through, and has to ask before it tries again.
+- If the site's answer repeats the key, the agent sees `••••` in its place.
+- The key is never in the chat, in amux's history or in a problem report.
+
+Two things to know when you choose what to allow:
+
+- **Some keys can read other keys.** A few hosting services answer a read with
   other secrets of yours, and those are then in the chat. Give agents a narrower
   key there.
-- **An agent that sets out to steal a key.** While amux uses it, it's in amux's
-  memory on the computer the agent runs on.
-- **A sandbox its provider pauses.** amux forgets your keys before it lets a
-  sandbox sleep. E2B also pauses one by itself after an hour or more, and then keeps
-  the machine's memory in your own account there.
+- **E2B can pause a sandbox by itself.** amux forgets your keys before it lets a
+  sandbox sleep. E2B also pauses one after an hour or more, in the middle of its
+  work, and then keeps the machine's memory in your own account there.
+
+This keeps a key out of an agent's way. It isn't a wall against an agent that
+sets out to steal one: agents run commands as you, so one could try to read
+what other programs on that device hold.

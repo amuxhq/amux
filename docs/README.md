@@ -22,7 +22,7 @@ people will notice updates the page that describes it.
   [Reviewing changes](guide/use/reviews.md),
   [Previewing your app](guide/use/previews.md),
   [Sandboxes](guide/use/sandboxes.md),
-  [Keys agents never see](guide/use/secrets.md),
+  [Secrets](guide/use/secrets.md),
   [Agents working together](guide/use/agents-working-together.md),
   [Usage](guide/use/usage.md),
   [Other agents](guide/use/other-agents.md),
@@ -75,6 +75,7 @@ paths to the `.md` files, so they work both here and on the site.
   client: the process, views and size, frames, captures for the chat, the push, and what was rejected.
 - [Sandboxes](SANDBOXES.md) — how a person's devices make, wake, tell and delete them, what each provider does,
   adding one, and running the checks and stories on real machines.
+- [Secrets](SECRETS.md) — what opens a person's secrets, how each device guards its copy, and letting another in.
 - [Sandboxes on a server](SANDBOX_SERVERS.md) — how a person's own Linux server holds sandboxes: the root service,
   a machine's steps through sleep and wake, what is kept when, limits and network.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and

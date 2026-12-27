@@ -55,12 +55,6 @@ pub struct Files {
     pub launcher_staged: PathBuf,
 }
 
-/// Where the manifest that named an installed release is kept: with it and
-/// the binary, anybody can tell for themselves that the binary is one.
-pub fn manifest(binary: &Path) -> PathBuf {
-    beside(binary, ".manifest")
-}
-
 fn beside(binary: &Path, suffix: &str) -> PathBuf {
     let mut name = binary
         .file_name()

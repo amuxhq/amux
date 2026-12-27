@@ -10,6 +10,7 @@ use super::{
     Writing,
 };
 use crate::act::FieldId;
+use crate::approvals::{self, KeyUse, asked};
 use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, Offer, Shared, Told, Words};
 use crate::sandboxes::chat::in_sandbox;
 use crate::sandboxes::{proposal, words};
@@ -29,10 +30,31 @@ pub(super) const WRITING_MS: Ms = 3_000;
 
 impl Asks {
     pub fn act(&mut self, chat: &ChatId, act: AsksAct, way: Questions, cx: &mut Cx<'_>) {
+        if act == AsksAct::StopKeys {
+            self.using.stop(chat, cx);
+            return;
+        }
         let Some(card) = self.card(chat, cx.told()) else {
             return;
         };
         match act {
+            AsksAct::StopKeys => {}
+            AsksAct::PickKey { ref ask, .. }
+            | AsksAct::TickKey { ref ask }
+            | AsksAct::GetKey { ref ask, .. } => {
+                if *ask == card.key && answerable(&card) {
+                    self.using.act(chat, &act, cx);
+                }
+            }
+            AsksAct::Typed {
+                ask,
+                field: AskField::Key(slot),
+                edit,
+            } => {
+                if ask == card.key && answerable(&card) {
+                    self.using.typed(chat, slot, edit, cx);
+                }
+            }
             AsksAct::KeyPressed => {
                 if let Some(entered) = &mut self.entered
                     && matches!(entered.keys, Keys::Quiet(_))
@@ -123,6 +145,7 @@ impl Asks {
                         field,
                         value: FormValue::Text(text),
                     },
+                    AskField::Key(_) => return,
                 };
                 self.change(chat, &card, event, cx);
             }
@@ -151,7 +174,8 @@ impl Asks {
         }
     }
 
-    /// Says why the last answer was turned away, when its ask had already
+    /// `guards` is whether this app can keep vaults on its device. Says why
+    /// the last answer was turned away, when its ask had already
     /// closed and nothing else is left to say so.
     pub(crate) fn settle(
         &mut self,
@@ -159,9 +183,11 @@ impl Asks {
         way: Questions,
         open: bool,
         writing: Writing,
+        guards: bool,
         cx: &mut Cx<'_>,
     ) -> Option<NotTaken> {
         self.hear_set_up(chat, cx);
+        self.using.settle(chat, guards, cx);
         self.stand(chat, way, open, writing, cx);
         self.hear_given(chat, cx)
     }
@@ -298,12 +324,17 @@ impl Asks {
     /// Whether an answer was begun and not sent: letting the chat go would
     /// lose it.
     pub fn half_written(&self) -> bool {
-        self.entered.as_ref().is_some_and(Entered::begun)
+        self.entered.as_ref().is_some_and(Entered::begun) || self.using.begun()
     }
 
-    /// The ask that stands. What the agent waits for comes before a setup it
-    /// proposes, which it does not wait for, and that before a record of what
-    /// nobody can answer any more.
+    /// Keys the agent uses now.
+    pub(crate) fn keys_in_use(&self, chat: &ChatId, told: &Told) -> Option<KeyUse> {
+        approvals::in_use(chat, self.using.stopping(), told)
+    }
+
+    /// The ask that stands. What the agent waits for comes before a key it
+    /// asks for and a setup it proposes, which it does not wait for, and those
+    /// before a record of what nobody can answer any more.
     pub(super) fn card(&self, chat: &ChatId, told: &Told) -> Option<Shared<AskCard>> {
         let state = told.session(chat)?.state();
         let card = self
@@ -324,7 +355,8 @@ impl Asks {
                 Some(SetUpCame::NotKept(why)) => proposal::refused(why.clone()),
             }
         };
-        proposal::card(chat, told, stands).map(Shared::new).or(card)
+        let beside = (self.using.card(chat, told)).or_else(|| proposal::card(chat, told, stands));
+        beside.map(Shared::new).or(card)
     }
 
     /// Keeps the person's answer to a proposed setup.
@@ -418,6 +450,22 @@ impl Asks {
     fn answer(&mut self, chat: &ChatId, card: &AskCard, submit: AskSubmit, cx: &mut Cx<'_>) {
         if proposal::is_one(&card.key) {
             self.answer_set_up(chat, card, &submit, cx);
+            return;
+        }
+        if asked::is_one(&card.key) {
+            let (outcome, then) = match submit {
+                AskSubmit::Choice { choice, .. } => {
+                    let choice = card.choices.get(choice as usize);
+                    (choice.map(|choice| choice.outcome.clone()), None)
+                }
+                AskSubmit::Reply { text, .. } => {
+                    (Some(ChoiceOutcome::NotNow), Some(text.trim().to_owned()))
+                }
+                AskSubmit::Questions { .. } | AskSubmit::Form { .. } => (None, None),
+            };
+            if let Some(outcome) = outcome {
+                self.using.answer(chat, card, &outcome, then, cx);
+            }
             return;
         }
         let Some(input) = ask_submit_input(card, &submit) else {
@@ -545,6 +593,7 @@ fn text_in(draft: &AskDraft, field: AskField) -> &str {
             Some(FormValue::Text(text)) => text,
             _ => "",
         },
+        AskField::Key(_) => "",
     }
 }
 

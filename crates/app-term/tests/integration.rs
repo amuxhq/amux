@@ -4,12 +4,14 @@
 mod asks;
 mod everywhere;
 mod home;
+mod keys;
 mod leader;
 mod links;
 mod mouse;
 mod panes;
 mod places;
 mod sandboxes;
+mod secrets;
 mod settings_key;
 mod setup;
 mod support;

@@ -29,6 +29,7 @@ wire = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
+guard-apple = { workspace = true }
 gui-mac = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }

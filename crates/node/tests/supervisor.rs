@@ -710,7 +710,7 @@ async fn installs_a_newer_signed_release_and_execs_it_keeping_pid_child_pipe_and
     assert!(!fixture.prev().exists(), "activation deleted prev");
     assert!(!fixture.beside().staged.exists());
     // Beside it is what tells anybody else that it is a release.
-    let kept = std::fs::read(node::supervisor::manifest(&fixture.bin)).unwrap();
+    let kept = std::fs::read(node::release::manifest(&fixture.bin)).unwrap();
     let kept: release::Manifest = serde_json::from_slice(&kept).unwrap();
     let trusted = [release::TEST_RELEASE_KEY];
     release::verify_manifest(&kept, &kept.channel, &trusted).unwrap();

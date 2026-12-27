@@ -396,6 +396,8 @@ impl Outside {
             | Effect::DeleteAccount { .. }
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
+            | Effect::GuardSecrets { .. }
+            | Effect::LetIn { .. }
             | Effect::Browse(_)
             | Effect::OpenSettings(_)
             | Effect::ShareText(_)

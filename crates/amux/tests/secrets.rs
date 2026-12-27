@@ -4,7 +4,7 @@
 use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 
-use client::secrets::{Guard, Vault, VaultName};
+use client::secrets::{Guard, GuardFailed, Vault, VaultName};
 use support::desk::{Desk, LONG_GRACE_SECS};
 use tokio::io::AsyncWriteExt as _;
 
@@ -17,15 +17,15 @@ const PLANTED: &str = "sk_PLANTED_command";
 struct Pretend(Mutex<Vec<Vault>>);
 
 impl Guard for Pretend {
-    fn vaults(&self) -> Vec<VaultName> {
-        self.0.lock().unwrap().iter().map(Vault::name).collect()
+    fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed> {
+        Ok(self.0.lock().unwrap().iter().map(Vault::name).collect())
     }
 
-    async fn open(&self, _: &[VaultName]) -> Result<Vec<Vault>, String> {
-        Err("no command opens a vault".to_owned())
+    async fn open(&self, _: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {
+        Err(GuardFailed::Failed("no command opens a vault".to_owned()))
     }
 
-    async fn keep(&self, vaults: Vec<Vault>) -> Result<(), String> {
+    async fn keep(&self, vaults: Vec<Vault>) -> Result<(), GuardFailed> {
         self.0.lock().unwrap().extend(vaults);
         Ok(())
     }

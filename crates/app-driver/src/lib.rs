@@ -20,11 +20,14 @@ mod owned;
 mod places;
 pub mod proxies;
 mod runner;
+mod vaults;
 mod wake;
 
+pub use client::secrets::GuardFailed;
 pub use driver::{Driver, Poster, SAVES_WITHIN};
 pub use failure::of_call as failure_of;
 pub use hosted::{AccountCall, Hosted, Session};
 pub use owned::Owned;
 pub use runner::{Changes, Runner};
+pub use vaults::{Chip, Plain};
 pub use wake::{Wake, Woken};

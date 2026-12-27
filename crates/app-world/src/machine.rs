@@ -18,6 +18,7 @@ use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::sandboxes::Sandboxes;
+use crate::secrets::Secrets;
 use crate::shell::Shell;
 use crate::{Place, approvals, gits, install};
 
@@ -220,6 +221,35 @@ impl Machine {
         self.place.settle();
     }
 
+    /// Changes what its daemon says of its secrets.
+    pub fn secrets(&self, change: impl FnOnce(&mut Secrets)) {
+        {
+            let here = self.here();
+            let mut kept = here.shell.secrets.borrow_mut();
+            change(&mut kept);
+            kept.version += 1;
+        }
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// The device as its person's daemons list it among those that may open
+    /// secrets.
+    pub fn as_opener(&self) -> wire::SecretDevice {
+        let here = self.here();
+        wire::SecretDevice {
+            host_id: self.host_id(),
+            name: here.shell.name(),
+            platform: here.shell.install.platform as i32,
+            ..Default::default()
+        }
+    }
+
+    /// Its secrets, looked at.
+    pub fn of_secrets<R>(&self, look: impl FnOnce(&Secrets) -> R) -> R {
+        look(&self.here().shell.secrets.borrow())
+    }
+
     /// Has the device say this of being a server for sandboxes.
     pub fn says_of_sandboxes(&self, said: Option<wire::SandboxServer>) {
         self.here().shell.sandboxes.borrow_mut().server = said;
@@ -250,6 +280,7 @@ impl Machine {
         let written = approvals::write(&here, &agent.agent, approvals);
         let written = self.place.finish(written);
         written.unwrap_or_else(|error| panic!("the row is written: {}", error.message));
+        self.place.work();
         self.place.settle();
     }
 

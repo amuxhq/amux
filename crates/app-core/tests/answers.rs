@@ -209,6 +209,7 @@ fn body_name(body: &AskBody) -> &'static str {
         AskBody::Link { .. } => "link",
         AskBody::Access { .. } => "access",
         AskBody::SetUp { .. } => "set up",
+        AskBody::Key { .. } => "key",
         AskBody::Unknown => "unknown",
     }
 }

@@ -267,7 +267,7 @@ pub use rpc::Code as ErrorCode;
 /// amux's error, a `google.rpc.Status`: named apart so it never reads as
 /// tonic's `Status`, the transport's carrier for it.
 pub use rpc::Status as Error;
-pub use said::{Said, Wants};
+pub use said::{Said, Wants, key_called};
 
 /// Bound for link-control messages.
 pub const MESSAGE_SIZE_LIMIT: usize = 16 * 1024 * 1024;

@@ -391,6 +391,9 @@ pub fn unpairs(it: &UnpairQuestion, mac: bool) -> El<Do> {
         maybe(it.sandboxes.as_ref(), |stay| {
             words(span(stay.clone(), BODY, SECONDARY))
         }),
+        maybe(it.secrets.as_ref(), |only| {
+            words(span(only.clone(), BODY, SECONDARY))
+        }),
         ticks_others(true, &it.others, it.others_too, [&it.turn_on, &it.turn_off]),
         maybe(it.failed.as_ref(), |why| {
             words(span(said::still_paired(why), BODY, FAILURE)).selects()

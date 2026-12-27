@@ -3,6 +3,7 @@
 
 mod accounts;
 mod agents;
+mod approvals;
 mod asks;
 mod card;
 mod comments;
@@ -22,6 +23,7 @@ mod previews;
 mod reports;
 mod review;
 mod sandboxes;
+mod secrets;
 mod seen;
 mod settings;
 mod setup;

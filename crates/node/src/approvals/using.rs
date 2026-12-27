@@ -6,6 +6,7 @@
 //! device; the keys are here alone, in memory.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use super::push;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -74,6 +75,7 @@ impl ProfileRuntime {
             why: asked.why,
             asked_at_ms: self.clock_now(),
         };
+        let wanted = request.clone();
         let asked = self.change_approvals(agent, |uses| {
             let there = uses.calls();
             let there = [&there.waiting, &there.doing, &there.refused];
@@ -98,7 +100,10 @@ impl ProfileRuntime {
                 let websites = self.launch().websites;
                 Ok(websites.ask(&website, &keys, WHILE_IT_WAITS, &blobs).await)
             }
-            (Asked::Waits, number) => Ok(format!("Asked: this is request {number}. {ASKED}")),
+            (Asked::Waits, number) => {
+                push::wanted(self, agent, &wanted).await;
+                Ok(format!("Asked: this is request {number}. {ASKED}"))
+            }
             (Asked::WaitsAlready(_), number) => Ok(format!(
                 "You asked for exactly this already: it is request {number}. {ASKED}"
             )),

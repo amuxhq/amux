@@ -1060,6 +1060,9 @@ iPhone running a Release build before a release:
   composer says it is listening, and Stop Dictation keeps the draft. Denied
   access offers Settings, and unavailable on-device recognition leaves the
   draft intact. The simulator covers the denied state only.
+- Secrets: save one, and Face ID isn't asked for. Change its note, and it is
+  asked for once. Cancel that, and nothing changed. Let another device in, and
+  it is asked for once more. The passcode does in its place.
 - VoiceOver navigation, Dynamic Type, Reduce Motion, Reduce Transparency and
   the system pickers, on supported phones.
 - Timing on the oldest supported phone: cold start, reaching a paired host's

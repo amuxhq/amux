@@ -18,7 +18,7 @@ use ui_parts::{
 };
 use ui_state::{Composer, Waiting};
 
-use crate::accounts::to_sandboxes;
+use crate::accounts::{to_sandboxes, to_secrets};
 use crate::agents::from_frame;
 use crate::does::Do;
 use crate::look::{Look, System};
@@ -289,6 +289,7 @@ fn accounts(screen: &PhoneScreen) -> Vec<Vec<Choice>> {
     };
     let elsewhere = [
         choice("box", "Sandboxes", to_sandboxes(screen)),
+        choice("lock", "Secrets", to_secrets(screen)),
         choice("usage", "Usage", usage),
         choice(
             "settings",
@@ -382,6 +383,7 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
         PhonePage::DeviceFiles(of, tool) => files(screen, of, tool),
         PhonePage::Settled => titled("Settled"),
         PhonePage::Sandboxes => titled("Sandboxes"),
+        PhonePage::Secrets => titled("Secrets"),
         PhonePage::Usage => titled("Usage"),
         PhonePage::UsageAccount => {
             // The page itself is headed with whose it is.
@@ -745,6 +747,7 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
         | InSheet::Unpair(_)
         | InSheet::Replace(_)
         | InSheet::Sandbox(..)
+        | InSheet::Secret(..)
         | InSheet::Leaving(_)
         | InSheet::Redeem(_) => Bar::default(),
     }

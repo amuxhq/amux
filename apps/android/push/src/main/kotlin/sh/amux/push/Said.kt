@@ -67,6 +67,17 @@ sealed interface Said {
         val repository: String,
         val changes: Boolean,
     ) : Said
+
+    /**
+     * It asks its person to allow what takes a key, as whoever asks calls it:
+     * to change something at the website [changes], to run [command], or to
+     * read where both are empty.
+     */
+    data class KeyWanted(
+        val key: String,
+        val changes: String,
+        val command: String,
+    ) : Said
 }
 
 object SaidSerializer : KSerializer<Said> {
@@ -171,6 +182,27 @@ object SaidSerializer : KSerializer<Said> {
                     ),
                 )
             }
+            "KeyWanted" -> {
+                val fields = payload as? JsonObject
+                    ?: throw SerializationException("Said.KeyWanted payload must be an object")
+                Said.KeyWanted(
+                    key = json.decodeFromJsonElement(
+                        serializer<String>(),
+                        fields["key"]
+                            ?: throw SerializationException("Said.KeyWanted missing field key"),
+                    ),
+                    changes = json.decodeFromJsonElement(
+                        serializer<String>(),
+                        fields["changes"]
+                            ?: throw SerializationException("Said.KeyWanted missing field changes"),
+                    ),
+                    command = json.decodeFromJsonElement(
+                        serializer<String>(),
+                        fields["command"]
+                            ?: throw SerializationException("Said.KeyWanted missing field command"),
+                    ),
+                )
+            }
             else -> throw SerializationException("unknown Said variant $tag")
         }
     }
@@ -229,6 +261,15 @@ object SaidSerializer : KSerializer<Said> {
                     "SetUpProposed" to buildJsonObject {
                         put("repository", json.encodeToJsonElement(serializer<String>(), value.repository))
                         put("changes", json.encodeToJsonElement(serializer<Boolean>(), value.changes))
+                    },
+                ),
+            )
+            is Said.KeyWanted -> JsonObject(
+                mapOf(
+                    "KeyWanted" to buildJsonObject {
+                        put("key", json.encodeToJsonElement(serializer<String>(), value.key))
+                        put("changes", json.encodeToJsonElement(serializer<String>(), value.changes))
+                        put("command", json.encodeToJsonElement(serializer<String>(), value.command))
                     },
                 ),
             )

@@ -221,6 +221,14 @@ pub fn to_sandboxes(screen: &PhoneScreen) -> Offer<Do> {
     }
 }
 
+/// The way to the page about secrets, where the app's daemon keeps any.
+pub fn to_secrets(screen: &PhoneScreen) -> Offer<Do> {
+    match screen.pages.secrets_offered {
+        true => Offer::Ready(PhoneIntent::Open(PhonePage::Secrets).into()),
+        false => Offer::Hidden,
+    }
+}
+
 /// The accounts, on their sheet: switch between them, add one, and the way to
 /// what sandboxes run on, to what they used and to settings.
 pub fn switcher(accounts: &AccountsView, screen: &PhoneScreen, app: &FromApp) -> El<Do> {
@@ -252,6 +260,7 @@ pub fn switcher(accounts: &AccountsView, screen: &PhoneScreen, app: &FromApp) ->
     };
     let elsewhere = [
         goes(icons::BOX, "Sandboxes", INK, to_sandboxes(screen)),
+        goes(icons::LOCK, "Secrets", INK, to_secrets(screen)),
         goes(icons::USAGE, "Usage", INK, usage),
         goes(icons::SETTINGS, "Settings", INK, settings),
     ];

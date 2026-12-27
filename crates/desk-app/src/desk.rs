@@ -160,14 +160,20 @@ impl Desk {
 
     /// Amux is reached: the core starts, and its screens are in the windows.
     fn run(&self, installation: Installation) {
-        let driver = Driver::new(
+        let mut driver = Driver::new(
             installation,
             self.runtime.handle().clone(),
             Arc::new(SystemClock),
             Wake::calling(system::wake),
         );
+        let guard = self.start.reach.guard();
+        let guards_secrets = guard.is_some();
+        if let Some((chip, folder)) = guard {
+            driver = driver.guarding(chip, self.start.kept.join(folder));
+        }
         let config = DeskConfig {
             opened_for_ask: self.for_ask.get(),
+            guards_secrets,
             ..DeskConfig::default()
         };
         let owned = Owned::<DeskCore>::start(seed(), config, driver);

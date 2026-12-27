@@ -12,7 +12,7 @@ use gui::text::span;
 use gui::window::ScrollBars;
 use ui_parts::feed::{leads, preview_of};
 
-use crate::asks::asks;
+use crate::asks::{asks, keys_in_use};
 use crate::composer::composer;
 use crate::controls::cross_button;
 use crate::does::Do;
@@ -83,7 +83,8 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     });
     let writes = composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac);
     let sandbox = maybe(chat.sandbox.as_ref(), notice_card);
-    let foot = column([notices(chat, mac), sandbox, asked, writes]).gap(8.0);
+    let used = maybe(chat.keys_in_use.as_ref(), keys_in_use);
+    let foot = column([notices(chat, mac), sandbox, asked, used, writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();
     let kids = [
         feed(id, chat, card, now_ms, drawn).id("feed"),

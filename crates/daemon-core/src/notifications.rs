@@ -179,6 +179,7 @@ impl Daemon {
             notice: row.notice,
             terminal: None,
             set_up: None,
+            key: None,
             recipients,
         }
     }

@@ -155,8 +155,10 @@ fn whole(id: &'static str, build: fn(Theme) -> Shown) -> Story {
 pub(crate) mod chats;
 pub use chats::big_review;
 mod homes;
+mod keys;
 mod pages;
 mod sandboxes;
+mod secrets;
 mod setup;
 mod world;
 
@@ -267,6 +269,25 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.server-change", sandboxes::server_change),
         story("sandboxes.server-turn-off", sandboxes::server_turn_off),
         story("sandboxes.new-server", sandboxes::new_server),
+        story("secrets.page", secrets::page),
+        story("secrets.none", secrets::none),
+        story("secrets.stranded", secrets::stranded),
+        story("secrets.removed", secrets::removed),
+        story("secrets.no-vault", secrets::no_vault),
+        story("secrets.add", secrets::add),
+        story("secrets.add-refused", secrets::add_refused),
+        story("secrets.replace", secrets::replace),
+        story("secrets.delete", secrets::delete),
+        story("keys.paste", keys::paste),
+        story("keys.pasted", keys::pasted),
+        story("keys.paste-two", keys::paste_two),
+        story("keys.change", keys::change),
+        story("keys.several", keys::several),
+        story("keys.new-site", keys::new_site),
+        story("keys.elsewhere", keys::elsewhere),
+        story("keys.reading", keys::reading),
+        story("keys.doing", keys::doing),
+        story("keys.fleet", keys::fleet),
         // Pairing.
         story("pair.compare", homes::pair_compare),
         story("pair.nobody", homes::pair_nobody),

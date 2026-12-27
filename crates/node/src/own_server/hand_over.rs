@@ -30,7 +30,7 @@ pub(super) async fn hand_over(places: &Places, amux: &Path, there: &str) -> Resu
     }
     // Kept as the supervisor installed it. A build that came another way, or
     // that is back after a newer one failed, has none that names it.
-    let manifest = tokio::fs::read(crate::supervisor::manifest(amux)).await?;
+    let manifest = tokio::fs::read(crate::release::manifest(amux)).await?;
     let named: Manifest = serde_json::from_slice(&manifest)?;
     let release = named
         .targets

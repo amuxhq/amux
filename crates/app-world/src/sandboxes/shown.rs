@@ -5,6 +5,7 @@ use wire::sandbox_server::Standing;
 use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpProposal, SetUpScript};
 
 use super::Sandboxes;
+use crate::secrets::{VAULT, in_the_list, secret};
 use crate::{Machine, World};
 
 pub const SHOP: &str = "github.com/acme/shop";
@@ -238,6 +239,7 @@ impl Sandboxes {
             "sign-in/github".to_owned(),
             format!("sandbox-provider/{boat}"),
             format!("file/{SHOP}//.env"),
+            in_the_list(&secret("Hetzner", "", &[], VAULT)),
         ];
     }
 }

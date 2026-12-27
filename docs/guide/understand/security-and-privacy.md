@@ -85,6 +85,10 @@ Two more things to keep in mind:
 - Profiles keep amux's own state apart, but they don't sandbox your agents.
   Every agent runs as your user, with your user's access to the device.
 
+Agents can use the keys you save as [secrets](../use/secrets.md) only when you
+allow it, and never see one. A saved secret opens only on a device you let in,
+after your face, your finger or your passcode.
+
 ## What the relay can and can't see
 
 When two of your devices can't reach each other directly, amux's relay

@@ -2,8 +2,10 @@
 //! within itself, and back as what a core reads.
 
 use app_core::kit::{Address, CallId, Failure, Input, NotSent, Output, Request, Response};
+use app_core::secrets::Typed;
 use app_core::with_calls;
 use client::RpcError;
+use client::secrets::Vault;
 use tonic::Status;
 use wire::{
     AttachTerminalRequest, ErrorCode, ErrorReason, TerminalInput, attach_terminal_request,
@@ -31,6 +33,22 @@ struct Row {
     answer: Response,
 }
 
+/// A secret is locked on its way, and there is no locking one to no vault. An
+/// answer goes to each request it is to.
+fn lockable(request: Request) -> Request {
+    match request {
+        Request::SaveSecret(mut typed) => {
+            typed.vault = Some(Vault::new().name().as_bytes().to_vec());
+            Request::SaveSecret(typed)
+        }
+        Request::AnswerApproval(mut answer) => {
+            answer.requests.push(Default::default());
+            Request::AnswerApproval(answer)
+        }
+        other => other,
+    }
+}
+
 macro_rules! rows {
     ($($how:ident $place:ident $service:ident $method:ident $name:ident($request:ty) -> $answer:ty;)*) => {
         fn rows() -> Vec<Row> {
@@ -43,7 +61,7 @@ macro_rules! rows {
                 },
                 service: stringify!($service),
                 method: stringify!($method),
-                request: Request::$name(Box::default()),
+                request: lockable(Request::$name(Box::default())),
                 answer: Response::$name(Box::default()),
             }),*]
         }
@@ -87,6 +105,32 @@ fn every_call_in_the_table_is_carried_to_its_method() {
             assert_eq!(outside.came(), Input::Answer { call, result }, "{method}");
         }
     }
+}
+
+#[test]
+fn a_secret_s_key_is_locked_before_it_is_sent() {
+    let outside = Outside::new();
+    let vault = Vault::new();
+    outside.carry(Output::Call {
+        call: CallId(1),
+        to: profile(),
+        request: Request::SaveSecret(Box::new(Typed {
+            name: "Stripe".to_owned(),
+            key: Some("sk_PLANTED".to_owned()),
+            vault: Some(vault.name().as_bytes().to_vec()),
+            replaces: Some(vec![1; 16]),
+            ..Typed::default()
+        })),
+    });
+    let mut arrived = outside.arrived();
+    let sent: wire::SaveSecretRequest = outside.runtime.block_on(arrived.heard());
+    let held = sent.secret.unwrap();
+    assert_eq!(sent.replaces, Some(vec![1; 16]));
+    let id = sent.secret_id[..].try_into().unwrap();
+    let key = vault.open(&id, &held.about, &held.locked).unwrap();
+    assert_eq!(key.as_bytes(), b"sk_PLANTED");
+    let sent = [held.about, held.locked].concat();
+    assert!(!sent.windows(7).any(|part| part == b"PLANTED"));
 }
 
 fn open(call: u64) -> Output {

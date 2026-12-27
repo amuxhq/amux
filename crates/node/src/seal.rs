@@ -81,18 +81,23 @@ fn uuid(bytes: &[u8]) -> Result<String, SealError> {
 
 /// `push`, sealed to one recipient's public key, as base64.
 pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealError> {
-    let said = match (&push.set_up, &push.terminal) {
-        (Some(proposed), _) => Said::SetUpProposed {
+    let said = match (&push.key, &push.set_up, &push.terminal) {
+        (Some(wanted), ..) => Said::KeyWanted {
+            key: wanted.key.clone(),
+            changes: wanted.changes.clone(),
+            command: wanted.command.clone(),
+        },
+        (None, Some(proposed), _) => Said::SetUpProposed {
             repository: proposed.repository.clone(),
             changes: proposed.changes,
         },
-        (None, Some(finished)) => Said::TerminalFinished {
+        (None, None, Some(finished)) => Said::TerminalFinished {
             terminal: finished.terminal.clone(),
             command: finished.command.clone(),
             exit_code: finished.exit_code,
             duration_ms: finished.duration_ms,
         },
-        (None, None) => {
+        (None, None, None) => {
             let notice = wire::Notice::decode(push.notice.as_slice())
                 .map_err(|error| SealError::Notice(error.to_string()))?;
             Said::of(notice).ok_or_else(|| SealError::Notice("it says nothing".to_owned()))?
@@ -168,6 +173,7 @@ mod tests {
             .encode_to_vec(),
             terminal: None,
             set_up: None,
+            key: None,
             recipients: Vec::new(),
         }
     }
@@ -237,6 +243,7 @@ mod tests {
             notice: Notice { of: Some(of) }.encode_to_vec(),
             terminal: None,
             set_up: None,
+            key: None,
             recipients: Vec::new(),
         };
         let run = |command: &str| {
@@ -359,7 +366,31 @@ mod tests {
                     ..terminal("", None, 0)
                 },
             ),
+            (
+                "an agent asks to read with a key",
+                wanted("Hetzner key", "", ""),
+            ),
+            (
+                "an agent asks to change something with a key",
+                wanted("Hetzner key", "api.hetzner.cloud", ""),
+            ),
+            (
+                "an agent asks to run a command with a key",
+                wanted("Fly token", "", "fly deploy --app shop"),
+            ),
         ]
+    }
+
+    fn wanted(key: &str, changes: &str, command: &str) -> Push {
+        Push {
+            terminal: None,
+            key: Some(daemon_core::payload::KeyWanted {
+                key: key.to_owned(),
+                changes: changes.to_owned(),
+                command: command.to_owned(),
+            }),
+            ..terminal("", None, 0)
+        }
     }
 
     fn terminal(command: &str, exit_code: Option<i32>, duration_ms: u64) -> Push {
@@ -376,6 +407,7 @@ mod tests {
                 duration_ms,
             }),
             set_up: None,
+            key: None,
             recipients: Vec::new(),
         }
     }

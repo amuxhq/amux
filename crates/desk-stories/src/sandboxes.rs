@@ -306,6 +306,7 @@ fn a_lost_device(screens: &Screens) {
     at.window.w.pair(at.mac, laptop);
     at.window.w.pair(at.mac, studio);
     at.says(Sandboxes::had_everything);
+    at.mac.secrets(|it| it.in_use(&[laptop.as_opener()]));
     at.window.go(DeskIntent::OpenPage(Page::Devices));
     let profile = at.window.profile();
     let id = ByteKey(laptop.host_id());

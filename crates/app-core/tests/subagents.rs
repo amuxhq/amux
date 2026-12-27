@@ -291,6 +291,20 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
             ..expected_live
         }
     );
+
+    // What takes a key is still to be answered when the one that asked is
+    // over, unless the person put it away.
+    let mut over = subagent(3, Phase::Idle, Some(wire::ExitCause::Finished));
+    over.approvals = Some(wire::AgentApprovals {
+        waiting: vec![wire::ApprovalRequest::default()],
+        ..Default::default()
+    });
+    fleet.update(listed(over.clone()));
+    let phase = |fleet: &FleetState| opened_agent(fleet, &subagent_id(3)).unwrap().phase;
+    assert_eq!(phase(&fleet), PhaseView::NeedsYou);
+    over.filing = wire::Filing::Closed as i32;
+    fleet.update(listed(over));
+    assert!(matches!(phase(&fleet), PhaseView::Exited { .. }));
 }
 
 /// Calls in different turns do not group, and one call alone is not a

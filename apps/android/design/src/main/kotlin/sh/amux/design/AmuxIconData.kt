@@ -75,6 +75,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Home("home", true),
     Image("image", false),
     Info("info", false),
+    Key("key", false),
     Keyboard("keyboard", false),
     KeyboardOff("keyboard-off", false),
     Laptop("laptop", true),
@@ -211,6 +212,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Home -> listOf(IconOp.Stroke("M10.0 20.5H6.75A2.75 2.75 0 0 1 4 17.75V11.2A2.75 2.75 0 0 1 5.05 9.05L10.3 4.85A2.75 2.75 0 0 1 13.7 4.85L18.95 9.05A2.75 2.75 0 0 1 20 11.2V17.75A2.75 2.75 0 0 1 17.25 20.5H14.0V17A2.0 2.0 0 0 0 10.0 17Z"))
             Image -> listOf(IconOp.Stroke("M5.0 3.0H19.0A2.0 2.0 0 0 1 21.0 5.0V19.0A2.0 2.0 0 0 1 19.0 21.0H5.0A2.0 2.0 0 0 1 3.0 19.0V5.0A2.0 2.0 0 0 1 5.0 3.0Z"), IconOp.Stroke("M7.0 9.0A2.0 2.0 0 1 0 11.0 9.0A2.0 2.0 0 1 0 7.0 9.0Z"), IconOp.Stroke("m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"))
             Info -> listOf(IconOp.Stroke("M2.0 12.0A10.0 10.0 0 1 0 22.0 12.0A10.0 10.0 0 1 0 2.0 12.0Z"), IconOp.Stroke("M12 16v-4"), IconOp.Stroke("M12 8h.01"))
+            Key -> listOf(IconOp.Stroke("m2 21 9.6-9.6"), IconOp.Stroke("m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"), IconOp.Stroke("M10.0 7.5A5.5 5.5 0 1 0 21.0 7.5A5.5 5.5 0 1 0 10.0 7.5Z"))
             Keyboard -> listOf(IconOp.Stroke("M10 8h.01"), IconOp.Stroke("M12 12h.01"), IconOp.Stroke("M14 8h.01"), IconOp.Stroke("M16 12h.01"), IconOp.Stroke("M18 8h.01"), IconOp.Stroke("M6 8h.01"), IconOp.Stroke("M7 16h10"), IconOp.Stroke("M8 12h.01"), IconOp.Stroke("M4.0 4.0H20.0A2.0 2.0 0 0 1 22.0 6.0V18.0A2.0 2.0 0 0 1 20.0 20.0H4.0A2.0 2.0 0 0 1 2.0 18.0V6.0A2.0 2.0 0 0 1 4.0 4.0Z"))
             KeyboardOff -> listOf(IconOp.Stroke("M20 4a2 2 0 0 1 2 2"), IconOp.Stroke("M22 6v10.41"), IconOp.Stroke("M7 16h9"), IconOp.Stroke("M9.69 4H20"), IconOp.Stroke("M14 8h.01"), IconOp.Stroke("M18 8h.01"), IconOp.Stroke("m2 2 20 20"), IconOp.Stroke("M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"), IconOp.Stroke("M6 8h.01"), IconOp.Stroke("M8 12h.01"))
             Laptop -> listOf(IconOp.Stroke("M7 5H17A3 3 0 0 1 20 8V13A3 3 0 0 1 17 16H7A3 3 0 0 1 4 13V8A3 3 0 0 1 7 5Z"), IconOp.Stroke("M2.5 19.25H21.5"))

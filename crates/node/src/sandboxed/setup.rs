@@ -401,6 +401,7 @@ impl Sandboxed {
                 repository: name,
                 changes: saved.is_some(),
             }),
+            key: None,
             recipients: crate::terminals::phones(runtime).await,
         };
         crate::terminals::send_push(runtime, push);

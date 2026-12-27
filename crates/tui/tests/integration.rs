@@ -9,6 +9,7 @@ mod home;
 mod pages;
 mod report;
 mod sandboxes;
+mod secrets;
 mod selection;
 mod setup;
 mod theme;

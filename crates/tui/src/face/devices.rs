@@ -163,8 +163,8 @@ pub(super) fn draw(
             MARGIN,
             theme.warning(),
         );
-        if let Some(stay) = &question.sandboxes {
-            doc.para(stay, MARGIN, theme.muted());
+        for said in question.sandboxes.iter().chain(&question.secrets) {
+            doc.para(said, MARGIN, theme.muted());
         }
         if !question.others.is_empty() {
             let flip = if question.others_too {

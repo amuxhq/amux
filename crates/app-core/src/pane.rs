@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
+use crate::approvals::KeyUse;
 use crate::asks::AsksView;
 use crate::buying::ProView;
 use crate::card::CardView;
@@ -26,6 +27,7 @@ use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewRows, ReviewShown};
 use crate::sandboxes::{SandboxNotice, Sandboxes, SandboxesAround, SandboxesPage};
+use crate::secrets::{Secrets, SecretsPage};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalsView};
@@ -45,6 +47,8 @@ pub enum Page {
     Usage,
     /// Where sandboxes run, and what they have.
     Sandboxes,
+    /// The keys and passwords agents may ask for.
+    Secrets,
     Accounts,
     Settings,
     /// Buying Pro in a phone's own store.
@@ -102,6 +106,9 @@ parts! {
         setup: Option<SetupView>,
         usage: Option<UsagePage>,
         sandboxes: Option<SandboxesPage>,
+        secrets: Option<SecretsPage>,
+        /// This daemon keeps secrets: the way to their page is shown.
+        secrets_offered: bool,
         /// What there is about sandboxes wherever the person is.
         sandboxes_around: SandboxesAround,
         settings: Option<SettingsPage>,
@@ -142,6 +149,8 @@ parts! {
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
         sandbox: Option<SandboxNotice>,
+        /// What its agent uses of the person's keys just now.
+        keys_in_use: Option<KeyUse>,
         /// Nobody knows whether its agent was started.
         start: Option<UnsureStart>,
         review_map: ReviewMap,
@@ -319,7 +328,12 @@ impl<F> Screen<F> {
         let sandboxes = agents.zip(self.pages.sandboxes_around.sheet.as_ref());
         let sandboxes =
             sandboxes.and_then(|(agents, sheet)| Sandboxes::field(&agents.profile, sheet));
-        let fields = fields.chain(reply).chain(ssh).chain(sandboxes);
+        let secrets = self.pages.secrets.iter().flat_map(Secrets::fields);
+        let fields = fields
+            .chain(reply)
+            .chain(ssh)
+            .chain(sandboxes)
+            .chain(secrets);
         fields.chain(setup).chain(report).collect()
     }
 }

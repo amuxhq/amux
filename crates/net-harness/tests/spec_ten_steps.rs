@@ -479,20 +479,34 @@ impl Day {
         let address = self.world.chat();
         let sends = async {
             tokio::time::sleep(Duration::from_secs(4)).await;
-            if stopped {
-                // An agent that was settled is started with the message.
+            let sent = match stopped {
+                true => Err("Exited".to_owned()),
+                false => self.sends(device, says).await,
+            };
+            let mut refused = false;
+            if let Err(why) = sent {
+                if !why.contains("Exited") {
+                    return Err(why);
+                }
+                refused = !stopped;
+                // The app starts one that was settled, or that it was just
+                // told has ended, with the message.
                 let first = submission(Uuid::new_v4().as_bytes(), says);
                 let resumed = person.agent(&address).resume(Some(first)).await;
                 resumed.map_err(words)?;
-            } else {
-                self.sends(device, says).await?;
             }
-            Ok::<_, String>(first.elapsed())
+            Ok::<_, String>((first.elapsed(), refused))
         };
         let within = self.world.ground.patience();
         let both = tokio::time::timeout(within, async { tokio::join!(awake, sends) });
         let ((woke, _wanted), sent) = both.await.map_err(|_| "it never woke".to_owned())?;
-        let sent = sent?;
+        let (sent, refused) = sent?;
+        if refused {
+            self.record.fault(
+                "the first press was refused, as its agent had ended with the machine's amux; a \
+                 second one started it again",
+            );
+        }
         self.record.sees(format!(
             "awake {:.1} s after the first letter; the message was taken after {:.1} s",
             woke.as_secs_f32(),

@@ -95,6 +95,9 @@ vmd-proof mac /tmp/sandboxes .wt/build/amux    # goes on until it is stopped
 
 `just live sandboxes server <keys file>` makes the checks every provider passes,
 with a line `server: /tmp/sandboxes/service.sock` in the file.
+`AMUX_TEST_MAC_SANDBOXES=/tmp/sandboxes` lets the ignored test that uses a
+server's machines as a paired device does
+(`sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`) use a Mac's.
 `vmd-proof cycles` and `cuts` have databases sleep and wake while the service, or
 everything, is killed; `$VMD_KILL` is a script that does it, given the name of
 the unit it is on a server.

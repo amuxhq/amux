@@ -64,7 +64,9 @@ pub async fn serve(ready: impl FnOnce()) -> Result<()> {
     }
     set_up()?;
     ready();
-    tokio::spawn(take_datagrams(AsyncFd::new(datagrams)?));
+    // SAFETY: the socket is open and stays as it is for as long as this has it.
+    let datagrams = unsafe { AsyncFd::register(datagrams)? };
+    tokio::spawn(take_datagrams(datagrams));
     loop {
         match connections.accept().await {
             Ok((stream, _)) => {

@@ -1,10 +1,11 @@
 //! A person's own server as a place for their sandboxes, seen from another
 //! device of theirs.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use node::own_server::Places;
 use node::own_server::pretend::{PretendServer, Sudo};
+use node::own_server::{Own, Places};
 use node::shared::devices::Sharing;
 use node::shared::providers::connected;
 use node::shared::sandboxes::{is_deleted, sandboxes};
@@ -526,8 +527,16 @@ async fn a_newer_amux_is_handed_to_roots_part() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run alone on a server with sandboxes turned on: docs/SANDBOX_SERVERS.md"]
 async fn a_servers_machines_are_used_over_the_link_to_it() {
+    let on_a_mac = std::env::var_os("AMUX_TEST_MAC_SANDBOXES").map(|root| {
+        let root = std::path::PathBuf::from(root);
+        let own = Own {
+            has_image: true,
+            turn_on: Arc::new(|_| Ok(())),
+        };
+        Places::own(root.clone(), root.join("service.sock"), own)
+    });
     let pair = Pair::with(Launch {
-        own_server: Places::here("stable"),
+        own_server: on_a_mac.or_else(|| Places::here("stable")),
         ..quiet_launch()
     })
     .await;

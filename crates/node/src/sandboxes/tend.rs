@@ -321,13 +321,17 @@ impl Unit {
         let up = seen.linked && !seen.resting;
         let trouble = device.trouble();
         let gone = matches!(trouble, Some(ProviderError::Gone));
+        // With nothing to do when it was last heard of, it is on its way to
+        // sleep, or nobody could say.
+        let at_work = self.said.lock().unwrap().as_ref().is_some_and(|it| it.busy);
+        let left = device.is_cut_off() && !at_work;
         let power = match () {
             () if gone => SandboxPower::Gone,
             () if up => SandboxPower::Awake,
             () if device.given_up() => SandboxPower::Asleep,
             () if device.wants(&seen)
                 || seen.has_task
-                || device.power() == Some(Power::Running) =>
+                || device.power() == Some(Power::Running) && !left =>
             {
                 SandboxPower::Starting
             }

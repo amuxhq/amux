@@ -1,0 +1,18 @@
+[package]
+name = "secret-lock"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Locks a person's secrets, and hands what opens them from one of their devices to another"
+publish = false
+
+[dependencies]
+hpke = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

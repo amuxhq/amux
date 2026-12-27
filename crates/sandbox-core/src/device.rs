@@ -168,6 +168,19 @@ enum View {
     There(MachineRef, Power),
 }
 
+/// What became of the link to one that was taken to be running.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum Cut {
+    #[default]
+    No,
+    /// Just now: it went to sleep, or its provider stopped it at its limit in
+    /// the middle of its work, or somebody deleted it. It is looked at.
+    Now,
+    /// It was looked at, and nobody has wanted it since. The provider may
+    /// have said that it ran only because it was still going down.
+    Before,
+}
+
 /// What this device is in the middle of for one sandbox. All of it can be
 /// lost: it is found out again.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -200,9 +213,7 @@ pub struct Device {
     has_linked: bool,
     /// The link to it, there when this device last decided.
     linked: bool,
-    /// The link was cut while it was taken to be running: its provider may
-    /// have stopped it at its limit, in the middle of its work.
-    cut_off: bool,
+    cut: Cut,
     /// It was started only to hear more than this.
     catching_up: Option<Heard>,
     /// It was started for that before, and linked. While this device has
@@ -245,6 +256,12 @@ impl Device {
         seen.wanted || seen.behind.is_some() && seen.behind != self.caught_up
     }
 
+    /// Whether the link to it was cut and nobody has wanted it since. Where
+    /// its provider still has it running, it is not coming up.
+    pub fn is_cut_off(&self) -> bool {
+        self.cut != Cut::No
+    }
+
     /// Whether it was told just now, and is about to be looked at again.
     pub fn looks_again(&self) -> bool {
         self.unsure
@@ -285,8 +302,16 @@ impl Device {
             self.given_up = false;
             self.caught_up = self.catching_up.take().or(self.caught_up);
         }
-        self.cut_off |= self.linked && !seen.linked && self.power() == Some(Power::Running);
+        if seen.linked {
+            self.cut = Cut::No;
+        } else if self.linked && self.power() == Some(Power::Running) {
+            self.cut = Cut::Now;
+        }
         self.linked = seen.linked;
+        if seen.wanted && self.cut == Cut::Before {
+            self.cut = Cut::No;
+            self.view = View::Unknown;
+        }
         self.used = self.unsure && (self.used || seen.wanted);
         if seen.wanted {
             self.catching_up = None;
@@ -360,7 +385,7 @@ impl Device {
                 _ => self.look_after(seen, facts, now),
             };
         }
-        if self.cut_off {
+        if self.cut == Cut::Now {
             return Next::Do(Do::List);
         }
         if self.given_up {
@@ -541,7 +566,6 @@ impl Device {
     }
 
     fn listed(&mut self, entry: &Entry, listing: &Listing, now: Ms) {
-        self.cut_off = false;
         let asked = entry.asked.as_ref();
         let Some(machine) = asked.and_then(|asked| listing.machine(&asked.name)) else {
             self.view = View::Absent;
@@ -553,6 +577,7 @@ impl Device {
                 }
                 self.trouble = Some(ProviderError::Gone);
             }
+            self.cut = Cut::No;
             return;
         };
         self.missing_since = None;
@@ -561,6 +586,9 @@ impl Device {
             Power::Running => {
                 self.unsure = false;
                 self.up_at.get_or_insert(now);
+                if self.cut == Cut::Now {
+                    self.cut = Cut::Before;
+                }
                 if self.told_at.is_some() {
                     self.not_before = now + LOOK_FOR_LINK;
                 }
@@ -590,6 +618,7 @@ impl Device {
         self.untold_since = None;
         self.up_at = None;
         self.has_linked = false;
+        self.cut = Cut::No;
     }
 
     /// It is on its way up or down: nothing seen of it before counts.
@@ -597,5 +626,85 @@ impl Device {
         self.went_down();
         self.unsure = false;
         self.view = View::Unknown;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Size = Size {
+        cpus: 2,
+        memory_gb: 4,
+    };
+
+    /// The provider still says of one that went to sleep that it runs. Its
+    /// link may be gone before it was heard to rest.
+    #[test]
+    fn one_still_said_to_run_as_it_goes_to_sleep_is_not_coming_up() {
+        let facts = Facts {
+            deadline: None,
+            sleeps_itself: Some("sleep".into()),
+            stays_awake: None,
+            links_with: None,
+            idle: Duration::from_secs(10),
+            memory: None,
+            touch_every: None,
+            default_size: SIZE,
+            sizes: vec![SIZE],
+            resizes: false,
+        };
+        let name = MachineName::new("a1b2c3", &[7; 16], 1);
+        let entry = Entry {
+            asked: Some(Asked {
+                name: name.clone(),
+                from: From::Base,
+                size: SIZE,
+                seen: true,
+            }),
+            told: true,
+            deleted: false,
+        };
+        let list = |power| {
+            let machine = crate::provider::Machine {
+                id: MachineRef("one".into()),
+                name: name.clone(),
+                power,
+                said: String::new(),
+                made_at: None,
+                asleep_since: None,
+            };
+            Done::Listed(Listing {
+                machines: vec![machine],
+                copies: Vec::new(),
+            })
+        };
+        let up = Seen {
+            linked: true,
+            ..Seen::default()
+        };
+        let mut device = Device {
+            view: View::There(MachineRef("one".into()), Power::Running),
+            ..Device::default()
+        };
+        assert_eq!(device.next(&entry, up, &facts, 0), Next::Rest);
+        let gone = Seen::default();
+        assert_eq!(device.next(&entry, gone, &facts, 1_000), Next::Do(Do::List));
+        device.did(&entry, &facts, list(Power::Running), 1_000);
+        assert_eq!(device.next(&entry, gone, &facts, 60_000), Next::Rest);
+        assert!(device.is_cut_off());
+        // Somebody writes to it: it is not taken to run still.
+        let wanted = Seen {
+            wanted: true,
+            ..gone
+        };
+        assert_eq!(
+            device.next(&entry, wanted, &facts, 90_000),
+            Next::Do(Do::List)
+        );
+        device.did(&entry, &facts, list(Power::Asleep), 90_000);
+        assert!(!device.is_cut_off());
+        let start = Next::Do(Do::Start(MachineRef("one".into()), SIZE));
+        assert_eq!(device.next(&entry, wanted, &facts, 90_000), start);
     }
 }

@@ -20,6 +20,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
+use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
@@ -428,6 +429,17 @@ impl World {
         let node = self.net.person(device).await.unwrap().node();
         let origin = node.origin();
         SandboxServiceClient::with_origin(node, origin)
+    }
+
+    /// How `device` shows every sandbox, from now on.
+    async fn sandboxes(&self, device: &str) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
+        let asked = wire::SubscribeSandboxesRequest {};
+        let mut service = self.service(device).await;
+        service
+            .subscribe_sandboxes(asked)
+            .await
+            .unwrap()
+            .into_inner()
     }
 
     pub(crate) async fn start(&self, device: &str) {
@@ -971,6 +983,33 @@ async fn a_turn_longer_than_a_machine_may_run_is_finished() {
     world.end().await;
 }
 
+/// One that a device stopped had its links open, and they are dead as it
+/// wakes. It dials afresh at once, not once each is found out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
+    let quick = quick();
+    let traits = Traits {
+        facts: Facts {
+            sleeps_itself: None,
+            stays_awake: None,
+            ..quick.facts
+        },
+        ..quick
+    };
+    let world = World::new(&["desk"], traits, many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    // A device lets one rest for half a minute before it stops it.
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    world.until_power(Power::Asleep).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    world.send("desk", "Again.").await.unwrap();
+    world.until_says("desk", "Reply 2.").await;
+    let dialled = "grep -ch 'resuming: dialling every host' $(find \"${PRETEND_MACHINE:-$HOME}\" -name daemon.log)";
+    assert_eq!(world.on_machine(dialled).await.trim(), "1");
+    world.end().await;
+}
+
 /// Replies that tell themselves apart.
 pub(crate) fn many_turns() -> Vec<Step> {
     vec![Step::Repeat {
@@ -1087,6 +1126,25 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     let said = String::from_utf8_lossy(&removed.stderr);
     assert!(removed.status.success(), "{said}");
     world.until_nowhere().await;
+    world.end().await;
+}
+
+/// Nobody writes to it, or opens it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_deleted_while_it_is_up_is_said_to_be_gone_unasked() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let mut said = world.sandboxes("desk").await;
+    let machine = world.machines().await.remove(0);
+    world.ground.vanish(&machine.id).await;
+    until_said(&mut said, "gone", |now| {
+        let [sandbox] = &*now.sandboxes else {
+            return None;
+        };
+        (sandbox.power() == SandboxPower::Gone).then_some(())
+    })
+    .await;
     world.end().await;
 }
 

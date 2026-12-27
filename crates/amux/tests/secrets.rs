@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use client::secrets::{Guard, GuardFailed, Vault, VaultName};
 use support::desk::{Desk, LONG_GRACE_SECS};
+#[cfg(unix)] // out of scope on Windows: the tests hold no terminal there
+use support::term::Term;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::support;
@@ -116,4 +118,35 @@ async fn a_key_is_saved_listed_and_deleted_and_never_printed() {
     assert_eq!(desk.run(&["secret", "list"]).await, "No secrets yet.\n");
     let said = refused(&desk, &["secret", "rm", "Hetzner"]).await;
     assert!(said.contains("no secret called Hetzner"), "{said}");
+}
+
+/// Whatever programs the person has: nothing but the terminal is needed to
+/// keep it from showing the key.
+#[cfg(unix)] // out of scope on Windows: the tests hold no terminal there
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_is_typed_is_not_shown() {
+    let desk = Desk::new(
+        false,
+        LONG_GRACE_SECS,
+        node::version(),
+        "http://127.0.0.1:9/",
+        Vec::new(),
+    );
+    desk.run(&["server", "start"]).await;
+    let client = support::client(&desk.socket).await;
+    let own = client.admin().get_device_identity().await.unwrap();
+    let own = own.host_id[..].try_into().unwrap();
+    let guard = Arc::new(Pretend::default());
+    let guarding = client.secrets().guard(own, guard).await.unwrap();
+    guarding.vault_to_save_to().await.unwrap();
+    drop(guarding);
+
+    let args = ["secret", "add", "Fly"];
+    let no_programs = [("PATH", "/nowhere")];
+    let mut term = Term::run_with(&desk, &desk.amux_path(), &args, &no_programs, 24, 80);
+    term.shows("Paste the key:").await;
+    term.type_keys(format!("{PLANTED}\r").as_bytes()).await;
+    let said = term.exits().await;
+    assert!(said.contains("Saved Fly"), "{said}");
+    assert!(!said.contains(PLANTED), "the key was shown");
 }

@@ -23,7 +23,7 @@ mod hidden;
 mod uses;
 mod website;
 
-pub use hidden::{Hidden, Key};
+pub use hidden::{Hidden, Hiding, Key};
 pub use uses::{
     Asked, Call, Calls, Do, Given, MOST_WAITING, Need, NotAllowed, RequestId, Uses, Which,
 };

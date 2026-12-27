@@ -143,40 +143,25 @@ impl Typed {
 /// How long after a line the next of the same paste comes at the latest.
 const PASTING: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// Waits for what is typed with the terminal not showing it.
+/// Waits for what is typed with the terminal not showing it. Where it can't be
+/// kept from that, nothing is asked for.
 async fn hidden(typed: impl Future<Output = Result<Option<String>>>) -> Result<Option<String>> {
-    let hidden = Hidden::start();
+    let unshown = match std::io::stdin().is_terminal() {
+        true => Some(os::echo::Unshown::start().context(
+            "this terminal can't be kept from showing what is typed in it, so nothing was asked \
+             for. Pipe it in, or use another terminal",
+        )?),
+        false => None,
+    };
     let typed = tokio::select! {
         typed = typed => typed,
         // Left to itself Ctrl+C would leave the terminal showing nothing
         // of what is typed in it next.
         _ = tokio::signal::ctrl_c() => Ok(None),
     };
-    drop(hidden);
+    drop(unshown);
     println!();
     typed
-}
-
-/// The terminal not showing what is typed, until dropped.
-struct Hidden;
-
-impl Hidden {
-    fn start() -> Option<Hidden> {
-        (std::io::stdin().is_terminal() && Hidden::echo("-echo")).then(|| Hidden)
-    }
-
-    fn echo(to: &str) -> bool {
-        std::process::Command::new("stty")
-            .arg(to)
-            .status()
-            .is_ok_and(|status| status.success())
-    }
-}
-
-impl Drop for Hidden {
-    fn drop(&mut self) {
-        Hidden::echo("echo");
-    }
 }
 
 /// Says who else will pair with the device just paired, or unpair the one

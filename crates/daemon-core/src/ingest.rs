@@ -931,7 +931,7 @@ mod tests {
                 })),
                 ..Default::default()
             }),
-            if_suspended: true,
+            starts: crate::Startable::Suspended,
         };
         let out = step(
             &mut rig.daemon,

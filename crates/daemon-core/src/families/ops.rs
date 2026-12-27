@@ -26,7 +26,7 @@ impl Daemon {
 
     pub(crate) fn resume(&mut self, call: CallId, resume: Box<Resume>, out: &mut Vec<Output>) {
         let agent = resume.agent;
-        if resume.if_suspended && self.ending(agent) {
+        if resume.starts != Startable::Any && self.ending(agent) {
             self.reply(agent, Caller::Client(call), Err(Refusal::Ending), out);
             return;
         }

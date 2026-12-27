@@ -1058,7 +1058,7 @@ mod tests {
                 request: ClientRequest::ResumeAgent(Box::new(crate::Resume {
                     agent: AgentId([5; 16]),
                     bootstrap: None,
-                    if_suspended: false,
+                    starts: crate::Startable::Any,
                 })),
             },
             Input::ControlClosed {

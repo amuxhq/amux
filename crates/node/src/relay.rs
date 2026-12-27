@@ -11,6 +11,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use daemon_core::Startable;
 use daemon_core::payload::{CallError, ClientRequest, MessageRefusal, Status as CoreStatus};
 use store::StoreError;
 use tokio::sync::oneshot;
@@ -227,8 +228,8 @@ async fn relay_input(
         .ok_or(RelayError::NoAgent)?;
     if row.lifecycle == Lifecycle::Exited as i32 {
         let refused = rejected(Refusal::Exited);
-        if host.is_sandbox() && is_prompt(&input) && ended_with_amux(&row) {
-            return wake_with(host, id, input, refused, false).await;
+        if host.is_sandbox() && row.native.is_none() && is_prompt(&input) {
+            return wake_with(host, id, input, refused, Startable::LeftBehind).await;
         }
         return Ok(refused);
     }
@@ -245,13 +246,13 @@ async fn relay_input(
         host.relay(id, input.input_id.clone(), of).await?
     };
     match rejection(&verdict).map(Rejected::refusal) {
-        Some(Refusal::Exited) => wake_with(host, id, input, verdict, true).await,
+        Some(Refusal::Exited) => wake_with(host, id, input, verdict, Startable::Suspended).await,
         // On its way out: as it suspends the input waits for the exit and
         // wakes it. One the daemon is stopping is answered at once, not
         // after the stop's deadline.
         Some(Refusal::Exiting) => {
             host.mark_exiting(id);
-            wake_with(host, id, input, verdict, true).await
+            wake_with(host, id, input, verdict, Startable::Suspended).await
         }
         _ => Ok(verdict),
     }
@@ -264,15 +265,14 @@ async fn relay_input(
 /// chose (one it refused an input for, or whose row already carries the cause
 /// its journal's last step put there, so a row read as suspended is never one
 /// whose process is handed the input) and then wakes it only if the exit left
-/// it suspended, else the input is refused as exited; an agent the daemon is
-/// stopping is answered at once with the refusal the input had. Without
-/// `if_suspended` one that exited is started too.
+/// it one of `starts`, else the input is refused as exited; an agent the
+/// daemon is stopping is answered at once with the refusal the input had.
 async fn wake_with(
     host: &impl Relays,
     id: AgentId,
     input: wire::Input,
     mut refused: SendInputResponse,
-    if_suspended: bool,
+    starts: Startable,
 ) -> Result<SendInputResponse, RelayError> {
     use crate::runtime::RegistryError;
     // Twice at most: a process found running is handed the input, and one
@@ -281,7 +281,7 @@ async fn wake_with(
         let wake = daemon_core::Resume {
             agent: core_agent(id),
             bootstrap: None,
-            if_suspended,
+            starts,
         };
         let woken = host.ask(ClientRequest::ResumeAgent(Box::new(wake))).await;
         match woken.map_err(|error| registry_error(id, error)) {
@@ -309,14 +309,6 @@ async fn wake_with(
         }
     }
     Ok(refused)
-}
-
-/// Whether the agent ended because its amux was gone, and nobody ended it. Not
-/// where the person has settled the chat since.
-fn ended_with_amux(row: &store::AgentRow) -> bool {
-    use wire::ExitCause::{DaemonLost, EndedWhileAway, Orphaned};
-    let causes = [EndedWhileAway, DaemonLost, Orphaned];
-    !row.is_closed() && causes.iter().any(|cause| row.exit_cause == *cause as i32)
 }
 
 /// Whether an input is a message, and not a key, a setting or an answer to

@@ -865,7 +865,7 @@ impl Daemon {
                 of: Some(bootstrap::Of::AgentMessage(envelope.clone())),
                 ..Default::default()
             }),
-            if_suspended: false,
+            starts: crate::Startable::Any,
         };
         self.registry_call(
             Caller::Lane,

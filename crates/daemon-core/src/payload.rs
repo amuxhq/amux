@@ -137,6 +137,13 @@ pub enum ClientRequest {
         agent: AgentId,
         turn: u64,
     },
+    /// What the agent asked its person to allow, whole, in place of what its
+    /// row says of that; answered with nothing.
+    SetApprovals {
+        agent: AgentId,
+        #[serde(with = "codec::message")]
+        approvals: wire::AgentApprovals,
+    },
     /// Kills the agent's process at once, as the stop deadline does.
     KillAgent {
         agent: AgentId,

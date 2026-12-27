@@ -1018,6 +1018,19 @@ impl Sqlite {
         self.write(|rows| rows.mark_seen(agent, turn))
     }
 
+    /// Writes what an own agent asked its person to allow; None for nothing.
+    /// False when there is no such row.
+    pub fn set_approvals(
+        &mut self,
+        agent: &AgentKey,
+        approvals: Option<&wire::AgentApprovals>,
+    ) -> Result<bool, StoreError> {
+        if !self.is_own(agent) {
+            return Err(StoreError::NotOwn);
+        }
+        self.write(|rows| rows.set_approvals(agent, approvals))
+    }
+
     /// Writes an own row's phase and when it began, which otherwise only a
     /// committed snapshot sets: the daemon's word for a process that is
     /// gone and left its row live. False when there is no such row.

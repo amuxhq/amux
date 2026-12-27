@@ -1,12 +1,14 @@
 //! Makes one call. The dispatch is made from the apps' table of calls, so a
 //! call added there is carried or this does not compile.
 
+use app_core::approvals::{Answer, Given, GivenKey};
 use app_core::kit::{Request, Response};
 use app_core::with_calls;
 use client::Conn;
 use futures_util::{StreamExt as _, future, stream};
 use tokio::sync::mpsc;
 use tonic::{Status, Streaming};
+use wire::answer_approval_request::Answer as Answered;
 
 /// What more the core says on a stream that goes both ways.
 pub(crate) type Says = mpsc::UnboundedReceiver<Request>;
@@ -23,6 +25,7 @@ macro_rules! service {
     (ProfileAdminService) => { wire::profile_admin_service_client::ProfileAdminServiceClient<Conn> };
     (HostService) => { wire::host_service_client::HostServiceClient<Conn> };
     (AgentService) => { wire::agent_service_client::AgentServiceClient<Conn> };
+    (ApprovalService) => { wire::approval_service_client::ApprovalServiceClient<Conn> };
     (FileService) => { wire::file_service_client::FileServiceClient<Conn> };
     (ReviewService) => { wire::review_service_client::ReviewServiceClient<Conn> };
     (SandboxService) => { wire::sandbox_service_client::SandboxServiceClient<Conn> };
@@ -31,6 +34,10 @@ macro_rules! service {
 
 /// How each kind of call travels.
 macro_rules! travel {
+    (Change $stub:ident answer_approval $name:ident($request:ident) $says:ident $hear:ident) => {{
+        let answer = $stub.answer_approval(answer(*$request)?).await?.into_inner();
+        Ok(Some(Response::$name(Box::new(answer))))
+    }};
     (Ask $($call:tt)*) => { travel!(once $($call)*) };
     (Change $($call:tt)*) => { travel!(once $($call)*) };
     (once $stub:ident $method:ident $name:ident($request:ident) $says:ident $hear:ident) => {{
@@ -59,6 +66,31 @@ macro_rules! travel {
         })
         .await
     }};
+}
+
+/// The answer as its host takes it, with the keys in it. A saved one is
+/// refused: nothing here can open it.
+fn answer(answer: Answer) -> Result<wire::AnswerApprovalRequest, Status> {
+    let given = |given: Given| match given.key {
+        GivenKey::Typed { name, key } => Ok(wire::GivenSecret {
+            placeholder: given.placeholder,
+            name,
+            note: String::new(),
+            key: key.into_bytes(),
+        }),
+        GivenKey::Saved(_) => Err(Status::failed_precondition(
+            "no key to open that secret is on this device",
+        )),
+    };
+    let given = answer.allowed.map(|all| all.into_iter().map(given));
+    let allowed = given.map(|all| all.collect::<Result<_, _>>()).transpose()?;
+    Ok(wire::AnswerApprovalRequest {
+        request_id: answer.request_id,
+        answer: Some(match allowed {
+            Some(given) => Answered::Allowed(wire::Allowed { given }),
+            None => Answered::Refused(wire::Empty {}),
+        }),
+    })
 }
 
 async fn listen<T>(

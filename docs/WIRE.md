@@ -17,6 +17,8 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
 | [`secret_service.proto`](../proto/amux/v1/secret_service.proto) | `SecretService`: the keys a person saved for their agents, already locked, and what an app that opens them says and is handed |
 | [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
+| [`approval_service.proto`](../proto/amux/v1/approval_service.proto) | `ApprovalService`: an agent asking for the use of a key it does not see, and a person allowing it |
+| [`approval.proto`](../proto/amux/v1/approval.proto) | What an agent's row and a host's entry say waits to be allowed |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base, and a person's review of them |
 | [`review.proto`](../proto/amux/v1/review.proto) | What an agent's row and a sent message say of its review |
@@ -52,7 +54,7 @@ to show something, ask your node; to do something, address the owner.
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where
   an agent lives to read it. They are never served on a link.
-- **Host services** (`AgentService`, `HostService`, `ReviewService`,
+- **Host services** (`AgentService`, `ApprovalService`, `HostService`, `ReviewService`,
   `FileService`, `TerminalService`, `TunnelService`) are answered by the host a call is addressed to, for what
   that host owns: only an agent's own host acts on it, makes an agent, or
   says what it offers. A call addressed to the node itself goes no further.
@@ -244,6 +246,14 @@ it and answers from its copy, so the caller's call is never passed on.
 | `SendInput` | a verdict | The interpreter's verdict on one input |
 | `SendMessage` | nothing | Agent messaging: who it is from is the caller, never the request (see [Messages](#messages) and [agent tools](AGENT_TOOLS.md)) |
 | `PutBlob` | `BlobRef` | Bytes into an agent's directory, for a prompt or message to reference |
+
+`service ApprovalService` in [`approval_service.proto`](../proto/amux/v1/approval_service.proto):
+
+| Call | Answers with | Meaning |
+| --- | --- | --- |
+| `AskApproval` | words for the agent | One of the host's own agents asks for a web request or a command that takes a key, saying where the key goes and why. What it asks for waits on its row (`Agent.approvals`), with no key in it. Refused to a person, and to another host's agent |
+| `AnswerApproval` | nothing | Allows or refuses what waits, by its id alone. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
+| `StopApprovals` | nothing | Ends what an agent may read with a key and takes back what it waits for. Refused to an agent |
 
 `service HostService` in [`host_service.proto`](../proto/amux/v1/host_service.proto):
 

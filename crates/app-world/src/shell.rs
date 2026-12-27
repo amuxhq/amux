@@ -64,6 +64,8 @@ pub(crate) struct Shell {
     pub(crate) no_review_counter: Cell<bool>,
     /// Its sandboxes, as the test has them.
     pub(crate) sandboxes: crate::sandboxes::Kept,
+    /// What waits to be allowed in its terminals, and every answer.
+    pub(crate) approvals: RefCell<crate::approvals::Approvals>,
 }
 
 impl Shell {
@@ -106,6 +108,7 @@ impl Shell {
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
             sandboxes: Default::default(),
+            approvals: RefCell::default(),
         }
     }
 
@@ -214,6 +217,7 @@ impl Shell {
             folders: self.folders(&launch.repositories, recent),
             experimental: wire::experimental::Map::new(),
             sandbox_server: self.sandboxes.borrow().server.clone(),
+            approvals: self.approvals.borrow().in_terminals.clone(),
             ..entry
         }
     }

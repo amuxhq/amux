@@ -74,6 +74,10 @@ type Experimental = wire::experimental::Map;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct AsServer(#[serde(with = "codec::message")] wire::SandboxServer);
 
+/// What commands in a trusted host's terminals wait to be allowed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Waiting(#[serde(with = "codec::messages")] Vec<wire::ApprovalRequest>);
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostSet {
     /// This host's entry as the driver describes it.
@@ -98,6 +102,8 @@ pub struct HostSet {
     experimental: BTreeMap<HostId, Experimental>,
     #[serde(default)]
     sandbox_servers: BTreeMap<HostId, AsServer>,
+    #[serde(default)]
+    approvals: BTreeMap<HostId, Waiting>,
     /// The set as last published, by host id.
     #[serde(with = "codec::messages")]
     published: Vec<HostEntry>,
@@ -380,6 +386,18 @@ impl Daemon {
         }
     }
 
+    /// What a trusted host said waits to be allowed in its terminals.
+    pub(crate) fn approvals_said(&mut self, host: HostId, said: Vec<wire::ApprovalRequest>) {
+        let said = (!said.is_empty()).then_some(Waiting(said));
+        let before = match said.clone() {
+            Some(said) => self.host_set.approvals.insert(host, said),
+            None => self.host_set.approvals.remove(&host),
+        };
+        if before != said {
+            self.touched.host_set = true;
+        }
+    }
+
     /// What a trusted host's experiments said on its own entry.
     pub(crate) fn experiments_said(&mut self, host: HostId, said: Experimental) {
         if self.host_set.experimental.get(&host) != Some(&said) {
@@ -485,6 +503,12 @@ impl Daemon {
                         .sandbox_servers
                         .get(&host)
                         .map(|said| said.0.clone()),
+                    approvals: self
+                        .host_set
+                        .approvals
+                        .get(&host)
+                        .map(|said| said.0.clone())
+                        .unwrap_or_default(),
                     experimental: self
                         .host_set
                         .experimental

@@ -5,6 +5,43 @@ use zeroize::Zeroizing;
 /// What a key is replaced by wherever it comes back.
 const MASK: &str = "••••";
 
+/// The most bytes one byte of a key takes where it is written another way.
+const LONGEST_FORM: usize = 6;
+
+/// How many bytes at the start of `text` say `byte`, for each way they may:
+/// as it is, and as JSON or an address writes it, which a website that says a
+/// key back may do to any part of it.
+fn forms(text: &[u8], byte: u8) -> impl Iterator<Item = usize> {
+    let hex = |digits: Option<&[u8]>| {
+        let digits = digits.and_then(|digits| std::str::from_utf8(digits).ok());
+        digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) == Some(byte)
+    };
+    let itself = text.first() == Some(&byte);
+    let escaped = matches!(byte, b'/' | b'"' | b'\\') && text.starts_with(&[b'\\', byte]);
+    let in_address = text.first() == Some(&b'%') && hex(text.get(1..3));
+    let as_number = byte.is_ascii() && text.starts_with(b"\\u00") && hex(text.get(4..6));
+    let all = [(itself, 1), (escaped, 2), (in_address, 3), (as_number, 6)];
+    all.into_iter().filter_map(|(is, len)| is.then_some(len))
+}
+
+/// How much of the start of `text` is `key`, written in any of those ways.
+fn starts_with(text: &[u8], key: &[u8]) -> Option<usize> {
+    if !matches!(text.first(), Some(first) if [key[0], b'\\', b'%'].contains(first)) {
+        return None;
+    }
+    let mut ends = vec![0];
+    for byte in key {
+        let next = ends.iter().flat_map(|end| {
+            let rest = &text[*end..];
+            forms(rest, *byte).map(move |len| end + len)
+        });
+        ends = next.collect();
+        ends.sort_unstable();
+        ends.dedup();
+    }
+    ends.last().copied()
+}
+
 /// A key as its person gave it: wiped with its last copy, and never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Key(Arc<Zeroizing<String>>);
@@ -47,13 +84,13 @@ impl Hidden {
         // or begin inside it.
         let mut hidden = vec![false; text.len()];
         for key in keys() {
-            for (at, there) in text.windows(key.len()).enumerate() {
-                if there == key {
-                    hidden[at..at + key.len()].fill(true);
+            for at in 0..text.len() {
+                if let Some(len) = starts_with(&text[at..], key) {
+                    hidden[at..at + len].fill(true);
                 }
             }
         }
-        let longest = keys().map(<[u8]>::len).max().unwrap_or(0);
+        let longest = keys().map(<[u8]>::len).max().unwrap_or(0) * LONGEST_FORM;
         let end = match cut {
             true => text.len().saturating_sub(longest.saturating_sub(1)),
             false => text.len(),
@@ -96,6 +133,26 @@ mod tests {
         );
         assert_eq!(hide("abcabcabc, abc"), "••••, ••••");
         assert_eq!(hide("ab c"), "ab c");
+    }
+
+    /// A website may say it back inside JSON or an address, where encoders
+    /// differ in what they leave as it is.
+    #[test]
+    fn a_key_is_hidden_however_it_is_written() {
+        let hidden = hidden(&[r#"a/b+c="\\d"#]);
+        for written in [
+            r#"a/b+c="\\d"#,
+            r#"a\/b+c=\"\\\\d"#,
+            r#"a/b\u002bc\u003D\"\\\\d"#,
+            "a%2Fb%2bc%3D%22%5C%5Cd",
+            "a/b%2Bc=%22%5c%5cd",
+        ] {
+            let text = format!("<{written}>");
+            let shown = hidden.hide(text.as_bytes(), false);
+            assert_eq!(String::from_utf8(shown).unwrap(), "<••••>", "{written}");
+        }
+        let other = r#"a%2Eb%"#;
+        assert_eq!(hidden.hide(other.as_bytes(), false), other.as_bytes());
     }
 
     #[test]

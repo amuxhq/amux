@@ -75,6 +75,9 @@ impl State {
         id: Vec<u8>,
         of: child_input::Of,
     ) {
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         let Some(child) = self.shared.subagent_child(agent_id).map(str::to_owned) else {
             return self.shared.reject(emit, &id, Refusal::Unsupported);
         };

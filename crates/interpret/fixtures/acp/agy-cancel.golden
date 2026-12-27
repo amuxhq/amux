@@ -60,6 +60,7 @@ report 1
 effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: after\",\"type\":\"text\"}],\"sessionId\":\"f4bea624-bd4c-4c75-bc9f-bf7806c006b1\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=5889 text="Reply with exactly the word: after" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=5889 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=?
 turn 2 open at=5889 opened_by=[prompt:70312d35]
 ## 37 recorded 36: fact Rpc method=session/update

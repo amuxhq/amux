@@ -36,6 +36,7 @@ turn 1 ended completed at=1138 started=1138 opened_by=[prompt:1] steers=[] answe
 effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"What was the secret word you found earlier? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"ses_d990d2046ffe5Y8XzVGYis3xeP\"}}"
 item prompt:70322d31 prompt final input=p2-1 at=5164 text="What was the secret word you found earlier? Reply with that word only." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=5164 conversation=ses_d990d2046ffe5Y8XzVGYis3xeP model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 turn 2 open at=5164 opened_by=[prompt:70322d31]
 ## 23 recorded 22: fact Rpc method=session/update
@@ -44,6 +45,7 @@ item message:3 message open at=7077 text="lighthouse" turn=2
 snapshot WORKING queue=[] working_on=- at=7081 conversation=ses_d990d2046ffe5Y8XzVGYis3xeP model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12827/200000 plan=?
 ## 27 recorded 26: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:3 message final at=7077 text="lighthouse" turn=2
+snapshot said "lighthouse"
 snapshot IDLE queue=[] working_on=- at=7082 conversation=ses_d990d2046ffe5Y8XzVGYis3xeP model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12827/200000 plan=?
 usage at=7082 account=? spent opencode/deepseek-v4.1-flash-free in=12827 read=0 write=0 out=4 thought=0 worked=1918ms
 turn 2 ended completed at=7082 started=5164 opened_by=[prompt:70322d31] steers=[] answer=[message:3]

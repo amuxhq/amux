@@ -4,8 +4,8 @@ use ui_state::{AgentKey, FleetState};
 use wire::{Agent, ByteKey, Kind};
 
 use super::{Change, Fleet, FleetAct};
-use crate::kit::{Keyed, ProfileId, RowsMoved, Shared, Told, memos_off};
-use crate::{Act, FleetFilter, FleetOnly, FleetRow, Offer, SectionKind, SessionLine, Why};
+use crate::kit::{Keyed, ProfileId, RowsMoved, Shared, Told};
+use crate::{Act, FleetFilter, FleetOnly, FleetRow, Offer, SectionKind, Why};
 
 /// The agents listed, in order, those of every section that is unfolded one
 /// after the other.
@@ -64,7 +64,6 @@ pub(super) struct List {
 #[derive(Debug, PartialEq)]
 pub(super) struct Key {
     fleet: u64,
-    lines: u64,
     words: String,
     only: Option<FleetOnly>,
     folds: HashMap<SectionKind, bool>,
@@ -74,51 +73,11 @@ pub(super) struct Key {
     drafts: BTreeSet<Vec<u8>>,
 }
 
-/// What each agent's session says for its row, read again only once the
-/// session has said something.
-#[derive(Debug, Default)]
-pub(super) struct Lines {
-    of: HashMap<AgentKey, SessionLine>,
-    read_at: HashMap<AgentKey, u64>,
-    /// Moves when a row would read differently, which is far less often
-    /// than an agent says something.
-    revision: u64,
-}
-
-impl Lines {
-    fn read(&mut self, profile: &ProfileId, told: &Told) {
-        let sessions = told.sessions().filter(|(chat, _)| chat.profile == *profile);
-        let mut gone: BTreeSet<AgentKey> = self.of.keys().cloned().collect();
-        for (chat, session) in sessions {
-            let (agent, state) = (&chat.agent, session.state());
-            gone.remove(agent);
-            let now = state.revision();
-            if self.read_at.get(agent) == Some(&now) && !memos_off() {
-                continue;
-            }
-            self.read_at.insert(agent.clone(), now);
-            let line = crate::session_line(state);
-            if self.of.get(agent) != Some(&line) {
-                self.of.insert(agent.clone(), line);
-                self.revision += 1;
-            }
-        }
-        for agent in gone {
-            self.of.remove(&agent);
-            self.read_at.remove(&agent);
-            self.revision += 1;
-        }
-    }
-}
-
 impl Fleet {
     pub(super) fn list(&self, profile: &ProfileId, told: &Told) -> Shared<List> {
-        let mut lines = self.lines.borrow_mut();
-        lines.read(profile, told);
         let doing = self.doing.iter();
         let key = Key {
             fleet: told.fleet_revision(profile),
-            lines: lines.revision,
             words: self.search.words().text.trim().to_owned(),
             only: self.only.clone(),
             folds: self.folds.clone(),
@@ -128,7 +87,7 @@ impl Fleet {
             drafts: self.drafts.of.clone(),
         };
         self.built.get(key, || match told.fleet_so_far(profile) {
-            Some(fleet) => self.build(profile, fleet, &lines.of),
+            Some(fleet) => self.build(profile, fleet),
             None => List {
                 rows: AgentRows::default(),
                 sections: Vec::new(),
@@ -138,19 +97,14 @@ impl Fleet {
         })
     }
 
-    fn build(
-        &self,
-        profile: &ProfileId,
-        fleet: &FleetState,
-        lines: &HashMap<AgentKey, SessionLine>,
-    ) -> List {
+    fn build(&self, profile: &ProfileId, fleet: &FleetState) -> List {
         let here = super::view::here(fleet);
         let filter = FleetFilter {
             words: self.search.words().text.clone(),
             only: self.only.clone(),
         };
         let keep = |agent: &Agent| filter.keeps(fleet, here, agent);
-        let view = crate::fleet_view(fleet, here, lines, &keep);
+        let view = crate::fleet_view(fleet, here, &keep);
         let mut rows = Vec::new();
         let mut sections = Vec::new();
         for section in view.sections {

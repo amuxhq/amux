@@ -43,6 +43,8 @@ append msg_0f244491af0e524f016ae5d7430de08191bc71ba9bf938d88c "FIRST"
 append msg_0f244491af0e524f016ae5d7430de08191bc71ba9bf938d88c "_NOTE"
 ## 42 recorded 41: fact Rpc method=item/completed
 item msg_0f244491af0e524f016ae5d7430de08191bc71ba9bf938d88c working_note final at=1793447747077 text="FIRST_NOTE" turn=1
+snapshot said "FIRST_NOTE"
+snapshot WORKING queue=[] working_on=- at=1793447747078 conversation=01a191d0-caa6-7810-8571-1d3c1c3b4228 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 44 recorded 43: fact Rpc method=item/started
 item msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593 message open at=1793447747080 text="" turn=1
 ## 45 recorded 44: fact Rpc method=item/agentMessage/delta
@@ -53,11 +55,12 @@ append msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593 "_"
 append msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593 "ANSWER"
 ## 49 recorded 48: fact Rpc method=item/completed
 item msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593 message final at=1793447747080 text="SECOND_ANSWER" turn=1
+snapshot said "SECOND_ANSWER"
+snapshot WORKING queue=[] working_on=- at=1793447747151 conversation=01a191d0-caa6-7810-8571-1d3c1c3b4228 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 51 recorded 50: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447747158 conversation=01a191d0-caa6-7810-8571-1d3c1c3b4228 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15339/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447747158 account=? spent gpt-6.1-sol in=3035 read=12288 write=0 out=16 thought=0
 ## 56 recorded 55: fact Rpc method=turn/completed
-snapshot said "SECOND_ANSWER"
 snapshot IDLE queue=[] working_on=- at=1793447747161 conversation=01a191d0-caa6-7810-8571-1d3c1c3b4228 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15339/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447747161 account=? worked=4929ms
 turn 1 ended completed at=1793447747161 started=1793447742224 opened_by=[prompt:415f4caf366b4137a2b96eb5513c3eda] steers=[] answer=[msg_0f244491af0e524f016ae5d7430de881919abdb43b08ab7593] measured=4929

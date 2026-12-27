@@ -72,8 +72,8 @@ item error:rpc:amux-4 error final at=1800000000000 text="" request "model gpt-5.
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=[] asks=[] approval=on-request context=? plan=? servers=[]
 turn 2 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7033] steers=[] answer=[] detail="model gpt-5.6 is not available"
 report 2
-## 22 input {"id":"c4","model":{}}
-effect reply c4 accepted
+## 22 input {"id":"c9","model":{}}
+effect reply c9 accepted
 snapshot settings model=gpt-5.6-luna effort=high permission=auto mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? servers=[]
 ## 23 input {"id":"p4","prompt":{"text":"Try again."}}

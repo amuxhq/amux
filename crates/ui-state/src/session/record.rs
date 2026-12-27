@@ -316,7 +316,6 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
         at_ms: snapshot.at_ms,
         status: snapshot.status.map(|held| Box::new(status(*held))),
         catalogue: snapshot.catalogue,
-        notice: None,
         capabilities: snapshot.capabilities,
         model_name: None,
         sign_in: None,
@@ -361,9 +360,10 @@ fn status(status: wire::AgentStatus) -> wire::AgentStatus {
         git: None,
         background_jobs: status.background_jobs,
         title: None,
-        last_said: None,
         settings: status.settings.map(|_| wire::AgentSettings::default()),
         newest_job_at_ms: status.newest_job_at_ms,
+        notice: None,
+        line: None,
     }
 }
 

@@ -38,9 +38,12 @@ turn 2 open at=2000 opened_by=[u2]
 item m1 message open at=2000 text="done" turn=2
 ## 14 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
 item m1 message final at=2000 text="done" turn=2
+snapshot said "done"
+snapshot WORKING queue=[p2] working_on=- at=2000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 15 tick 3000
 ## 16 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"from the phone\",\"type\":\"user\"}"
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=3000 conversation=? model_name=? sign_in=? background=? asks=[]
 usage at=3000 account=? worked=1000ms
 turn 2 ended completed at=3000 started=2000 opened_by=[u2] steers=[] answer=[m1]

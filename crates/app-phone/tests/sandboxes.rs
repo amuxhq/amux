@@ -1,11 +1,12 @@
 //! Sandboxes from a phone: their page, starting one, and going back.
 
-use app_core::Act;
-use app_core::kit::Request;
+use app_core::kit::{HostNews, Request};
 use app_core::new_agent::{NewAgentAct, RunsIn};
-use app_phone::{PhoneIntent, PhonePage};
+use app_core::{Act, FieldId};
+use app_phone::{PhoneCore, PhoneIntent, PhonePage};
 use app_world::Sandboxes;
 use app_world::shown::SHOP;
+use wire::SandboxPower;
 
 use crate::support::{Pocket, on_each_phone};
 
@@ -79,5 +80,45 @@ fn one_starts_with_nothing_written_and_its_chat_is_on_top() {
         assert_eq!(asked, (Some(SHOP.to_owned()), None));
         assert!(!p.on_new_agent());
         assert!(matches!(p.stack()[..], [PhonePage::Chat(_)]));
+    });
+}
+
+/// What the phone goes on for once it is put away: a message that waits for
+/// its sandbox, and one that starts an agent again. Suspended before either
+/// is taken, it has the words in the box.
+#[test]
+fn a_phone_goes_on_while_a_message_is_yet_to_be_taken() {
+    on_each_phone(|p| {
+        let mut p = with_sandboxes(p);
+        p.phone.has_its_sandbox(p.studio, SandboxPower::Asleep);
+        let agent = p.agent("brisk-otter");
+        p.open(&agent);
+        let chat = p.chat(&agent);
+        let field = FieldId::Message(chat.clone());
+        let sends = |p: &mut Pocket, words: &str| {
+            p.app.type_into(&field, words);
+            let send = p.app.screen().chats[&chat].composer.send.clone();
+            p.app.press(&send);
+            p.w.settle();
+        };
+        assert!(!p.app.beside(PhoneCore::sends));
+        sends(&mut p, "go on");
+        p.host(HostNews::Foreground(false));
+        p.w.advance(20_000);
+        assert!(p.app.beside(PhoneCore::sends));
+        p.host(HostNews::Suspending);
+        assert!(!p.app.beside(PhoneCore::sends) && p.app.saved());
+        assert_eq!(p.app.written(&field).text, "go on");
+
+        p.host(HostNews::Foreground(true));
+        let send = p.app.screen().chats[&chat].composer.send.clone();
+        p.app.press(&send);
+        p.w.settle();
+        p.host(HostNews::Foreground(false));
+        assert!(p.app.beside(PhoneCore::sends));
+        p.phone.has_its_sandbox(p.studio, SandboxPower::Awake);
+        p.w.settle();
+        assert!(!p.app.beside(PhoneCore::sends));
+        assert_eq!(p.studio.prompts_of(&agent), ["go on"]);
     });
 }

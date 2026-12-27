@@ -35,12 +35,16 @@ item msg_011CgZmQF9Hc13K2AkQz6Emm:0 thinking final at=1793424669052 text="" turn
 item toolu_01DHURjhAAt57YEtWxGmX1Ad tool final at=1793424669574 text="" ToolSearch TOOL_STATE_RUNNING search input="null" turn=1
 ## 41 recorded 40: fact Stream type=assistant uuid=50ecdf25-6698-4f27-9b37-69206619a0bc
 item toolu_01DHURjhAAt57YEtWxGmX1Ad tool final at=1793424669574 text="" ToolSearch TOOL_STATE_RUNNING search input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
+snapshot step `select:mcp__external__ask_the_operator`
+snapshot WORKING queue=[] working_on=- at=1793424669576 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20411/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 45 recorded 44: fact Stream type=user uuid=dd1bec3d-393c-471b-949d-366f20819bb0
 item toolu_01DHURjhAAt57YEtWxGmX1Ad tool final at=1793424669574 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1793424669583 input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
 ## 56 recorded 55: fact Stream type=stream_event uuid=62262f41-3592-499f-9064-388a0ea9037a
 item toolu_013S6DrSm9oi34Z7JNWwNbtS tool final at=1793424671000 text="" external·ask_the_operator TOOL_STATE_RUNNING input="null" turn=1
 ## 63 recorded 62: fact Stream type=assistant uuid=59897b6b-1884-4fed-a4ed-02dee541dc95
 item toolu_013S6DrSm9oi34Z7JNWwNbtS tool final at=1793424671000 text="" external·ask_the_operator TOOL_STATE_RUNNING input="{\"word\":\"LINK\"}" turn=1
+snapshot step `LINK`
+snapshot WORKING queue=[] working_on=- at=1793424671076 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20707/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 71 recorded 70: fact Stream type=control_request
 item ask:f478e87e-8aae-4e54-abfb-1b6605a013fc ask final at=1793424671092 text="" link external open turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=1793424671092 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[f478e87e-8aae-4e54-abfb-1b6605a013fc->ask:f478e87e-8aae-4e54-abfb-1b6605a013fc link:external "Open the page to confirm." https://example.com/confirm] context=20707/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
@@ -58,8 +62,9 @@ item msg_011CgZmQTyi7UhEhQYN2gEVD:0 message open at=1793424671974 text="" turn=1
 append msg_011CgZmQTyi7UhEhQYN2gEVD:0 "LINK"
 ## 85 recorded 84: fact Stream type=assistant uuid=d62147c7-6a1e-4c2f-8a04-b455ff56467d
 item msg_011CgZmQTyi7UhEhQYN2gEVD:0 message final at=1793424671974 text="LINK" turn=1
-## 91 recorded 90: fact Stream type=result subtype=success uuid=d75ba858-3b45-4a7a-8121-49d91d2476b2
 snapshot said "LINK"
+snapshot WORKING queue=[] working_on=- at=1793424671975 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20798/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+## 91 recorded 90: fact Stream type=result subtype=success uuid=d75ba858-3b45-4a7a-8121-49d91d2476b2
 snapshot IDLE queue=[] working_on=- at=1793424671981 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20798/1000000 tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793424671981 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=54046 write=7864 out=222 thought=70 cost=2225u$ worked=3848ms
 turn 1 ended completed at=1793424671981 started=1793424667838 opened_by=[8941e734-6cd9-442b-932e-ce2b6db9f6ee] steers=[] answer=[msg_011CgZmQTyi7UhEhQYN2gEVD:0] measured=3848

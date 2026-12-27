@@ -40,6 +40,8 @@ snapshot WORKING queue=[] working_on=- at=1424 conversation=9f3b65d6-2129-49d6-a
 turn 1 open at=1424 opened_by=[prompt:70312d33]
 ## 28 recorded 27: fact Rpc method=session/update
 item tool:call_4107950908435498325 tool open at=3477 text="" OTHER RUNNING "Run ask_question" input="{\"questions\":[{\"is_multi_select\":false,\"options\":[\"Tea\",\"Coffee\"],\"question\":\"Do…" turn=1
+snapshot step `Run ask_question`
+snapshot WORKING queue=[] working_on=- at=3477 conversation=9f3b65d6-2129-49d6-a8ab-7c0fcf5f11ff model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9012/1048576 plan=?
 ## 30 recorded 29: fact Rpc method=session/update
 item tool:call_4107950908435498325 tool open at=3477 text="" OTHER PENDING "Run ask_question" input="{\"questions\":[{\"is_multi_select\":false,\"options\":[\"Tea\",\"Coffee\"],\"question\":\"Do…" turn=1
 ## 31 recorded 30: fact Rpc method=elicitation/create

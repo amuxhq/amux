@@ -781,6 +781,7 @@ impl Machine for ClientModel {
                     InputOutcome::Reply(SendInputResponse {
                         of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
                             queued: false,
+                            repeated: false,
                         })),
                     })
                 } else {

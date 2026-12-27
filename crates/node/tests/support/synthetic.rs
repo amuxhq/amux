@@ -570,6 +570,7 @@ async fn answer_input(
             }
             send_input_response::Of::Accepted(Accepted {
                 queued: message.is_none(),
+                repeated: false,
             })
         }
     };

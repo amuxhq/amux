@@ -582,7 +582,8 @@ impl Body {
                 interest.keep = true;
             }
         }
-        // What each agent at work says is read in the list too.
+        // Every live agent's chat is held a few entries deep, so opening one
+        // draws at once.
         if let Some(current) = self.accounts.current()
             && let Some(fleet) = told.fleet_so_far(current)
         {
@@ -1137,6 +1138,12 @@ pub struct Core<S: Shape> {
 }
 
 impl<S: Shape> Core<S> {
+    /// Whether anything the person sent is still to be answered or to go.
+    pub fn sends(&self) -> bool {
+        let mut chats = self.body.chats.values();
+        self.kit.sends() || chats.any(|chat| chat.composer.restarts_with_words())
+    }
+
     /// A picture's or a file's bytes, once they are here: too large to be
     /// on the screen, which names them by their hash. Checks chat session
     /// blobs as well as unsent attachments in New Agent and Composer drafts.

@@ -270,6 +270,9 @@ pub(super) const GETTING_READY: &str = "Getting new sandboxes ready";
 /// There is a script and no copy of what it did.
 pub(super) const SETS_ITSELF_UP: &str = "Each new sandbox sets it up";
 
+pub(super) const NONE_KEPT: &str =
+    "Each new sandbox sets it up. One couldn’t be kept ready; amux tries again in a day.";
+
 /// Before why.
 pub(super) const NOT_SET_UP: &str = "Couldn’t be set up.";
 

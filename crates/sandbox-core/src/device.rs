@@ -681,7 +681,9 @@ impl Device {
             | ProviderError::StartsUsed {
                 retry_after: after, ..
             } => self.wait = self.wait.max(after.as_millis() as Ms),
-            ProviderError::SignIn { .. } | ProviderError::Plan { .. } => self.wait = LONGEST_WAIT,
+            ProviderError::SignIn { .. }
+            | ProviderError::Plan { .. }
+            | ProviderError::Refused { .. } => self.wait = LONGEST_WAIT,
             ProviderError::TooManyAwake { .. } | ProviderError::Busy { .. } => {}
         }
         self.not_before = now + self.wait;

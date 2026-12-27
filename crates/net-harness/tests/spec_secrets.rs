@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use client::Client;
-use client::secrets::{Guard, GuardFailed, Guarding, Key, NotDone, Said, Vault, VaultName};
+use client::secrets::{
+    Guard, GuardFailed, Guarding, Key, NotDone, Said, Vault, VaultName, vault_to_save_to,
+};
 use net_harness::{ClockMode, Net, NetOptions, Topology, until};
 use prost::Message as _;
 use wire::host_service_client::HostServiceClient;
@@ -37,6 +39,8 @@ enum Goes {
     CannotKeep,
     /// What it keeps can't be read for now.
     CannotTell,
+    /// What it keeps works until it is used.
+    OpensNone,
 }
 
 /// An app's guard, which keeps its vaults in memory.
@@ -71,8 +75,10 @@ impl Guard for Pretend {
 
     async fn open(&self, vaults: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        if *self.goes.lock().unwrap() == Goes::Refused {
-            return Err(GuardFailed::SaidNo);
+        match *self.goes.lock().unwrap() {
+            Goes::Refused => return Err(GuardFailed::SaidNo),
+            Goes::OpensNone => return Ok(Vec::new()),
+            _ => {}
         }
         let held = self.held.lock().unwrap();
         let held = held.iter().filter(|(name, _)| vaults.contains(name));
@@ -87,8 +93,9 @@ impl Guard for Pretend {
         }
         let mut held = self.held.lock().unwrap();
         for vault in vaults {
-            held.retain(|(name, _)| *name != vault.name());
-            held.push((vault.name(), *vault.private()));
+            if held.iter().all(|(name, _)| *name != vault.name()) {
+                held.push((vault.name(), *vault.private()));
+            }
         }
         Ok(())
     }
@@ -124,11 +131,12 @@ impl App {
     /// Saves `key` as the app does: to the vault it saves to, made first
     /// where there is none.
     pub(crate) async fn save(&self, name: &str, key: &str) -> VaultName {
+        let vault = vault_to_save_to(&*self.guard).await.unwrap();
         let guarding = self.guarding.as_ref().unwrap();
-        let vault = guarding.vault_to_save_to().await.unwrap();
+        guarding.say_what_it_guards().unwrap();
         let secrets = self.client.secrets();
         let key = Key::new(key.to_owned());
-        secrets.save(vault, said(name), key).await.unwrap();
+        secrets.save(vault, said(name), key, None).await.unwrap();
         vault
     }
 
@@ -150,7 +158,7 @@ impl App {
     }
 
     /// The key of the secret called `name`, if this device opens it.
-    async fn opens(&self, name: &str) -> Option<String> {
+    pub(crate) async fn opens(&self, name: &str) -> Option<String> {
         let saved = named(&self.now().await, name)?;
         self.opened(&saved).await
     }
@@ -374,11 +382,13 @@ async fn a_hand_over_that_cannot_be_written_down_ends() {
     let phone = App::open(&net, "phone", &guard).await;
     mac.until_reads(&phone, &[], true).await;
 
-    // Nothing can be put where a folder is.
-    let known = net.host("phone").unwrap();
-    let known = node::profile_dir(&known.data_dir, known.profile).join("vaults.json");
-    std::fs::remove_file(&known).unwrap();
-    std::fs::create_dir(&known).unwrap();
+    // More than one value of the list has room for.
+    let many = (0..2100_u32).map(|at| {
+        let mut half = [1; 32];
+        half[..4].copy_from_slice(&at.to_be_bytes());
+        (VaultName::read(&half).unwrap(), half)
+    });
+    guard.held.lock().unwrap().extend(many);
     let within = Duration::from_secs(20);
     let handed = tokio::time::timeout(within, mac.lets_in(&phone)).await;
     handed.expect("the Mac to hear of it").unwrap_err();
@@ -386,7 +396,11 @@ async fn a_hand_over_that_cannot_be_written_down_ends() {
     let ended = tokio::time::timeout(within, guarding.ended()).await;
     ended.expect("the phone's app to hear of it");
 
-    std::fs::remove_dir(&known).unwrap();
+    guard
+        .held
+        .lock()
+        .unwrap()
+        .retain(|(name, _)| *name == vault);
     let phone = App::open(&net, "phone", &guard).await;
     mac.until_reads(&phone, &[vault], true).await;
     phone.until_has("Stripe").await;
@@ -395,20 +409,40 @@ async fn a_hand_over_that_cannot_be_written_down_ends() {
     net.shutdown().await.unwrap();
 }
 
-/// The same as a phone makes its first vault: whoever saves the key hears that
-/// it failed, though amux goes on saying everything else about the secrets.
+/// The Mac's copy stopped working, or does as it is opened, and the phone is
+/// there to be let in. Both hear that nothing comes of it, and so does one
+/// that is told of nothing to take.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_first_vault_that_cannot_be_written_down_is_not_waited_for() {
-    let net = start(&["phone"]).await;
+async fn a_device_that_opens_none_lets_none_in_and_nobody_waits() {
+    let net = start(&["mac", "phone"]).await;
+    yours(&net, "mac", "phone");
+    let mac = App::open(&net, "mac", &Pretend::new()).await;
+    let vault = mac.save("Stripe", PLANTED).await;
     let phone = App::open(&net, "phone", &Pretend::new()).await;
-    let known = net.host("phone").unwrap();
-    let known = node::profile_dir(&known.data_dir, known.profile).join("vaults.json");
-    std::fs::remove_file(&known).unwrap();
-    std::fs::create_dir(&known).unwrap();
-    let guarding = phone.guarding.as_ref().unwrap();
-    let vault = tokio::time::timeout(Duration::from_secs(20), guarding.vault_to_save_to());
-    vault.await.expect("the app to hear of it").unwrap_err();
-    assert!(guarding.has_ended());
+    mac.until_reads(&phone, &[], true).await;
+    let within = Duration::from_secs(20);
+
+    mac.guard.goes(Goes::OpensNone);
+    let went = tokio::time::timeout(within, mac.lets_in(&phone)).await;
+    let went = went.expect("the Mac to hear of it").unwrap_err();
+    assert!(matches!(went, NotDone::OpensNone), "{went:?}");
+    mac.guard.goes(Goes::Well);
+
+    let held = std::mem::take(&mut *mac.guard.held.lock().unwrap());
+    let went = tokio::time::timeout(within, mac.lets_in(&phone)).await;
+    let went = went.expect("the Mac to hear of it").unwrap_err();
+    assert!(matches!(went, NotDone::OpensNone), "{went:?}");
+    *mac.guard.held.lock().unwrap() = held;
+
+    let (says, mut asking) = mac.asks(&phone).await;
+    let said = asking.message().await.unwrap().unwrap();
+    assert!(matches!(said.event, Some(Taking::Opener(_))), "{said:?}");
+    says.send(TakeVaultsRequest::default()).unwrap();
+    let ended = tokio::time::timeout(within, asking.message()).await;
+    ended.expect("the phone to say so").unwrap_err();
+
+    mac.lets_in(&phone).await.unwrap();
+    mac.until_reads(&phone, &[vault], true).await;
     net.shutdown().await.unwrap();
 }
 
@@ -447,44 +481,93 @@ async fn two_vaults_made_apart_both_go_on() {
     net.shutdown().await.unwrap();
 }
 
-/// A server can guard nothing. It saves to a vault a device of the person's
-/// told it of on a link, and never to one it only read of in the list, where
-/// any device can write.
+/// Two PCs can guard nothing, and only ever meet the server, which has the
+/// list from the Mac and the phone. A key saved on one opens on the Mac. While
+/// each of those has its own vault, both PCs save to the same one, and once
+/// the phone opens both, to the one that most devices open.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_cannot_guard_saves_where_it_was_told_to() {
-    let net = start(&["mac", "nova"]).await;
-    let nova = net.person("nova").await.unwrap().secrets();
-    let planted = Vault::new().name();
-    let runtime = net.runtime("nova").unwrap();
-    let stranger = wire::SharedDevice {
-        name: "stranger".to_owned(),
-        opens_vaults: vec![planted.as_bytes().to_vec()],
-        ..Default::default()
+async fn devices_that_cannot_guard_save_where_the_most_can_open_it() {
+    let hosts = ["mac", "phone", "nova", "office", "study"];
+    let mut topology = Topology::new().link("mac", "phone");
+    for host in hosts {
+        topology = topology.host(host);
+    }
+    for host in ["mac", "phone", "office", "study"] {
+        topology = topology.link(host, "nova");
+    }
+    let options = NetOptions {
+        clock: ClockMode::Wall,
+        ..NetOptions::default()
     };
-    let name = format!("device/{}", uuid::Uuid::from_u128(9));
-    let list = runtime.shared();
-    list.set(&name, stranger.encode_to_vec()).unwrap();
-    drop(runtime);
-    assert_eq!(nova.now().await.unwrap().save_to, None);
-    let key = || Key::new("re_1".to_owned());
-    nova.save(planted, said("Resend"), key()).await.unwrap_err();
+    let net = Net::start_with(topology, options).await.unwrap();
+    yours(&net, "mac", "phone");
+    for host in ["mac", "phone", "office", "study"] {
+        yours(&net, host, "nova");
+    }
+    let office = net.person("office").await.unwrap().secrets();
+    let study = net.person("study").await.unwrap().secrets();
+    assert_eq!(office.now().await.unwrap().save_to, None);
+    let both_save_to = async |vault: VaultName| {
+        for pc in [&office, &study] {
+            let saves = until("where the PCs save to", || async {
+                let to = pc.now().await.unwrap().save_to;
+                let is = to.as_deref() == Some(&vault.as_bytes()[..]);
+                is.then_some(()).ok_or_else(|| format!("{to:?}"))
+            });
+            saves.await.unwrap();
+        }
+    };
 
-    yours(&net, "mac", "nova");
     let mac = App::open(&net, "mac", &Pretend::new()).await;
-    let vault = mac.save("Stripe", "sk_1").await;
-    let told = until("nova to be told where to save", || async {
-        nova.now().await.unwrap().save_to.ok_or("nowhere yet")
-    });
-    assert_eq!(told.await.unwrap(), vault.as_bytes());
-    nova.save(planted, said("Resend"), key()).await.unwrap_err();
-    nova.save(vault, said("Resend"), key()).await.unwrap();
+    let macs = mac.save("Stripe", "sk_1").await;
+    both_save_to(macs).await;
+    let key = Key::new("re_1".to_owned());
+    office.save(macs, said("Resend"), key, None).await.unwrap();
     mac.until_has("Resend").await;
     assert_eq!(mac.opens("Resend").await.as_deref(), Some("re_1"));
+
+    let phone = App::open(&net, "phone", &Pretend::new()).await;
+    let phones = phone.save("Linear", "lin_1").await;
+    let smaller = macs.as_bytes().min(phones.as_bytes());
+    both_save_to(VaultName::read(smaller).unwrap()).await;
+
+    // Whichever of them it is that both open.
+    let (from, to, vault) = match smaller == macs.as_bytes() {
+        true => (&phone, &mac, phones),
+        false => (&mac, &phone, macs),
+    };
+    from.until_reads(to, &[if vault == macs { phones } else { macs }], true)
+        .await;
+    from.lets_in(to).await.unwrap();
+    both_save_to(vault).await;
     net.shutdown().await.unwrap();
 }
 
-/// A paired device that isn't the person's hears of no vault, and can't hand
-/// one over.
+/// A device that guards some saves to its own, though most open another, and
+/// one that guards none, once it could, to none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_can_guard_saves_only_to_what_it_opens() {
+    let net = start(&["mac", "phone"]).await;
+    yours(&net, "mac", "phone");
+    let mac = App::open(&net, "mac", &Pretend::new()).await;
+    mac.save("Stripe", "sk_1").await;
+    let phone = App::open(&net, "phone", &Pretend::new()).await;
+    phone.until_has("Stripe").await;
+    phone
+        .until_reads(&mac, &mac.guard.vaults().unwrap(), true)
+        .await;
+    assert_eq!(phone.now().await.save_to, None);
+    let own = phone.save("Linear", "lin_1").await;
+    phone
+        .until("its own vault", |now| {
+            now.save_to.as_deref() == Some(&own.as_bytes()[..])
+        })
+        .await;
+    net.shutdown().await.unwrap();
+}
+
+/// A paired device that isn't the person's hears nothing, and can't hand a
+/// vault over.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
     let net = start(&["mac", "colleague"]).await;
@@ -496,7 +579,9 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
 
     let to = host_id(&net, "mac");
     let mut link = edge(&net, "colleague").peer(to).await.unwrap();
-    let said = link.peer.follow_vaults(wire::FollowVaultsRequest {});
+    let said = link
+        .peer
+        .follow_can_be_let_in(wire::FollowCanBeLetInRequest {});
     let mut said = said.await.unwrap().into_inner();
     let heard = tokio::time::timeout(Duration::from_millis(300), said.message()).await;
     assert!(heard.is_err(), "{heard:?}");
@@ -525,16 +610,18 @@ async fn an_app_that_cannot_read_its_vaults_yet_is_not_taken_to_have_none() {
     mac.until_reads(&phone, &[vault], true).await;
 
     guard.goes(Goes::CannotTell);
-    let guarding = phone.guarding.take().unwrap();
-    guarding.vault_to_save_to().await.unwrap_err();
-    drop(guarding);
+    vault_to_save_to(&*guard).await.unwrap_err();
+    phone.guarding = None;
     mac.until_reads(&phone, &[vault], false).await;
     let secrets = phone.client.secrets();
     let refused = secrets.guard(phone.host, guard.clone()).await;
     assert!(matches!(refused, Err(NotDone::Guard(_))));
     // What the phone says next comes after anything it said of its vaults.
     let key = Key::new("typed".to_owned());
-    secrets.save(vault, said("Resend"), key).await.unwrap();
+    secrets
+        .save(vault, said("Resend"), key, None)
+        .await
+        .unwrap();
     mac.until_has("Resend").await;
     mac.until_reads(&phone, &[vault], false).await;
 
@@ -568,16 +655,14 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
         description: "live".to_owned(),
         ..said("Stripe, noted")
     };
-    secrets
-        .change(&*mac.guard, &old, noted, None, WHY)
-        .await
-        .unwrap();
+    secrets.change(&*mac.guard, &old, noted, WHY).await.unwrap();
     net.stop_daemon("mac").await.unwrap();
     net.restart_daemon("phone").await.unwrap();
     let phone = App::open(&net, "phone", &guard).await;
-    let key = Some(Key::new("new".to_owned()));
+    let key = Key::new("new".to_owned());
+    let vault = vault_to_save_to(&*guard).await.unwrap();
     let secrets = phone.client.secrets();
-    let changed = secrets.change(&*phone.guard, &old, said("Stripe, new"), key, WHY);
+    let changed = secrets.save(vault, said("Stripe, new"), key, Some(old.id.clone()));
     changed.await.unwrap();
     net.restart_daemon("mac").await.unwrap();
 
@@ -685,13 +770,14 @@ async fn a_lost_device_leaves_its_keys_to_be_replaced() {
 
     let secrets = phone.client.secrets();
     let resend = named(&now, "Resend").unwrap();
-    let noted = secrets.change(&*phone.guard, &resend, said("Resend, noted"), None, WHY);
+    let noted = secrets.change(&*phone.guard, &resend, said("Resend, noted"), WHY);
     noted.await.unwrap();
     let still = names(&["Linear", "Resend, noted", "Stripe"]);
     assert_eq!(lost(&phone.now().await), still);
     let linear = named(&now, "Linear").unwrap();
-    let key = Some(Key::new("lin_2".to_owned()));
-    let replaced = secrets.change(&*phone.guard, &linear, said("Linear"), key, WHY);
+    let key = Key::new("lin_2".to_owned());
+    let vault = vault_to_save_to(&*phone.guard).await.unwrap();
+    let replaced = secrets.save(vault, said("Linear"), key, Some(linear.id));
     replaced.await.unwrap();
     let stripe = named(&now, "Stripe").unwrap();
     secrets.delete(&stripe.id).await.unwrap();

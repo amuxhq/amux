@@ -212,8 +212,8 @@ pub async fn send_input(
 /// this is where input to an agent with no process, or to one leaving of its
 /// own accord, wakes it if it is or ends up suspended (see [`wake_with`]).
 ///
-/// In a sandbox a message also starts an agent that ended with its amux. The
-/// person wrote to a chat that was idle when their device last heard of it,
+/// In a sandbox it also starts an agent that ended with its amux. The person
+/// wrote to a chat that was idle when their device last heard of it,
 /// and the machine may have died since with nobody watching.
 async fn relay_input(
     host: &impl Relays,
@@ -228,7 +228,7 @@ async fn relay_input(
         .ok_or(RelayError::NoAgent)?;
     if row.lifecycle == Lifecycle::Exited as i32 {
         let refused = rejected(Refusal::Exited);
-        if host.is_sandbox() && row.native.is_none() && is_prompt(&input) {
+        if host.is_sandbox() && row.native.is_none() {
             return wake_with(host, id, input.into(), refused, Startable::LeftBehind).await;
         }
         return Ok(refused);
@@ -338,18 +338,6 @@ async fn wake_with(
         }
     }
     Ok(refused)
-}
-
-/// Whether an input is a message, and not a key, a setting or an answer to
-/// something an agent that ended no longer asks.
-fn is_prompt(input: &wire::Input) -> bool {
-    use wire::{KindInput, acp_input, claude_input, codex_input};
-    match input.decode_body() {
-        Some(KindInput::Claude(input)) => matches!(input.of, Some(claude_input::Of::Prompt(_))),
-        Some(KindInput::Codex(input)) => matches!(input.of, Some(codex_input::Of::Prompt(_))),
-        Some(KindInput::Acp(input)) => matches!(input.of, Some(acp_input::Of::Prompt(_))),
-        None => false,
-    }
 }
 
 /// A person's input to a provider subagent, which has no process: it goes to

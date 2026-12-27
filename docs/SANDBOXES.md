@@ -99,7 +99,10 @@ hears it at its next wake.
 **Waking.** Whatever needs the sandbox holds a `Want`. While one is held the
 machine is started, told and waited for. When the last is dropped the device
 does nothing more: the sandbox decides when to sleep. A message sent to a
-sleeping sandbox is held by the device and delivered once it is up.
+sleeping sandbox waits in the app it was written in, which holds a `Want`
+meanwhile and hands it over once the sandbox is up ([client](CLIENT.md#inputs)).
+Any other call, such as an answer or one from `amux send`, is held by the
+device until then.
 
 A device also wakes a sandbox nobody asked for if the last it heard of a chat
 there was that it was at work, or if it never heard from it at all. When a
@@ -114,6 +117,18 @@ the provider's command that stops it. Where a provider has no such command, a
 device that sees it rest for half a minute stops it. From settling until it is
 next told, it refuses calls as asleep, and whoever called wakes it and asks
 again.
+
+The last of settling is to close what the machine's programs have open to
+anywhere outside it (`node/src/sandboxed/connections.rs`). The other end drops a
+connection after some minutes of silence, and a machine that stands still hears
+nothing of that. The first message after a wake then went into Claude's dead
+connection, and Linux sends such bytes again for up to a quarter of an hour
+before it tells the program: at Sprites the answer took over three minutes. A
+program whose connection was closed makes a new one at once. A machine that
+finds it stood still without having settled, because its provider paused it in
+the middle of a turn, closes them as it notices. Connections inside the machine
+and to its containers are left, since both ends slept; those of programs in a
+container aren't reached.
 
 An unanswered question keeps a sandbox up for an hour where sleep loses
 memory, because the turn that asked would be lost with it. Where memory is
@@ -314,6 +329,24 @@ special cases and names no provider.
   boat takes from 9 to 23 seconds to bring one up, before anything of ours
   runs, so no answer comes within a few seconds then. It counts as one of the
   day's starts, as another size does.
+- **On a new machine boat swaps its folders under running programs.** It runs
+  commands before the files are there and serves each folder from a mount of
+  its own (`ascii-lazyfs` in `/proc/mounts`). Once a folder has all its files
+  the real one is put in its place: seen after 2 to 5 seconds, and with 3 GB
+  in `/root` after 20 to 90; `/work` and `/home` come last. Nobody waits for
+  that. A program that runs meanwhile keeps the files and databases it has
+  open: a repository, a database and a file watcher were seen to come through
+  it. What is found by its path is another matter:
+  - **A lock keeps out nobody who looks after the swap, and a socket answers
+    nobody.** amux finds itself by both, and once ran twice on one machine,
+    each taking the link from the other. So a sandbox's locks and sockets are
+    in `/run`, which is never swapped, with links to them at their usual paths
+    (`node/src/sandboxed/links.rs`).
+  - The person's own programs can meet it still. A build that began in the
+    first minute or so after a long sleep doesn't keep out a second, and a
+    server that listens on a socket in a folder has to be started again.
+  - A file renamed at the very moment of the swap is refused ("Invalid
+    cross-device link"). Telling the machine again is what follows.
 - **Files seem to come back when they are first used,** so a program is as slow
   to start as it is large: a test build of amux, 250 MB, took up to
   6 seconds at such a wake, and its own start half a second more. So nothing

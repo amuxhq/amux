@@ -130,6 +130,50 @@ PAGE = rrect(5, 3, 14, 18, 3.5)
 # Three bars of no particular trend: rising ones read as signal strength.
 BARS = rrect(3.5, 12.25, 3.5, 7.75, 1.75) + rrect(10.25, 4, 3.5, 16, 1.75) + rrect(17, 8.75, 3.5, 11.25, 1.75)
 
+def rounded(corners, r):
+    """The polygon with these corners, clockwise, each rounded by `r`."""
+    out = ""
+    for i, at in enumerate(corners):
+        ways = [corners[i - 1], corners[(i + 1) % len(corners)]]
+        far = [math.dist(at, to) for to in ways]
+        (ux, uy), (vx, vy) = (
+            ((to[0] - at[0]) / d, (to[1] - at[1]) / d) for to, d in zip(ways, far)
+        )
+        cut = r / math.tan(math.acos(ux * vx + uy * vy) / 2)
+        out += f"{'L' if out else 'M'}{at[0] + ux * cut:.3f} {at[1] + uy * cut:.3f}"
+        out += f"A{r} {r} 0 0 1 {at[0] + vx * cut:.3f} {at[1] + vy * cut:.3f}"
+    return out + "Z"
+
+
+def cube(r, tip, half, top, shoulder, middle=12.1):
+    """A cube seen from above one edge, tipped `tip` degrees: its outline, and
+    the three edges that meet at `middle` and end where the outline is. It is
+    `half` as wide and `top` as tall either way, its side corners `shoulder`
+    from the middle."""
+    hull = rounded(
+        [
+            (12, 12 - top),
+            (12 + half, 12 - shoulder),
+            (12 + half, 12 + shoulder),
+            (12, 12 + top),
+            (12 - half, 12 + shoulder),
+            (12 - half, 12 - shoulder),
+        ],
+        r,
+    )
+    # How far a rounded corner lies inside the sharp one.
+    inside = r * (1 / math.sin(math.radians(60)) - 1)
+    along = inside / math.hypot(half, shoulder)
+    side, up = half - half * along, shoulder - shoulder * along
+    edges = (
+        f"M{12 + side:.3f} {12 - up:.3f}L12 {middle}L{12 - side:.3f} {12 - up:.3f}"
+        f"M12 {middle}L12 {12 + top - inside:.3f}"
+    )
+    return rot(hull, tip), rot(edges, tip)
+
+
+CUBE, CUBE_EDGES = cube(4, 0, 8.25, 9.3, 4.7)
+
 ICONS = {
     # Where you are: the rail and the tab bar.
     "home": {
@@ -151,6 +195,11 @@ ICONS = {
             ("k", PHONE_SMALL, GAP),
             ("sf", PHONE_SMALL),
         ],
+    },
+    # Filled, its three faces part along the edges between them.
+    "sandbox": {
+        "outline": [("s", CUBE), ("s", CUBE_EDGES)],
+        "solid": [("sf", CUBE), ("k", CUBE_EDGES, W)],
     },
     "usage": {
         "outline": [("s", BARS)],

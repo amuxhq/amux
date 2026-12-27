@@ -713,6 +713,9 @@ impl State {
 
     fn input(&mut self, emit: &mut Emit, input: Input) {
         let id = input.input_id.clone();
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         // Another kind's input, or an arm a newer client sends that this
         // version cannot read.
         let arm = match input.decode_body() {
@@ -1027,7 +1030,6 @@ impl State {
                     },
                 );
                 self.shared.note_message(&key);
-                self.shared.reply_said(emit, &key);
             }
             self.shared
                 .past_turn_ends(turn.ended_at_ms, wire::TurnOutcome::Completed, None);

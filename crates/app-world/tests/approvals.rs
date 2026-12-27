@@ -39,6 +39,7 @@ fn reads(id: u8) -> ApprovalRequest {
 fn allows(id: u8) -> Answer {
     let key = GivenKey::Typed {
         name: "Hetzner".to_owned(),
+        description: String::new(),
         key: "made-up".to_owned(),
     };
     Answer {

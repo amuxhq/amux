@@ -1093,15 +1093,26 @@ impl At<'_> {
                     self.doc.press_line(TermIntent::Act(act.clone()));
                 }
                 let room = self.width.saturating_sub(6).max(12);
-                for part in text::wrap(&pick.description, room) {
+                for part in text::wrap(&pick.about, room) {
                     if !part.is_empty() {
                         self.doc.bare().put("      ", ink).put(part, theme.faint());
                     }
                 }
             }
-            if slot.field.is_some() {
-                self.doc.bare().put("  Key: ", theme.muted());
-                self.field(AskField::Key(slot.at), &slot.empty, main, true);
+            for it in &slot.lines {
+                let label = format!("  {}: ", it.label);
+                self.doc.bare().put(label, theme.muted());
+                self.field(AskField::Key(slot.at, it.line), &it.empty, main, it.hidden);
+                if let Some(note) = &it.note {
+                    self.wrapped(note, theme.faint());
+                }
+            }
+            if let Some(other) = &slot.other
+                && let Offer::Ready(act) = &other.turn
+            {
+                self.doc.bare().put("  ", theme.muted());
+                self.doc.put(&other.label, theme.text());
+                self.doc.press_line(TermIntent::Act(act.clone()));
             }
         }
         if let Some(tick) = &key.tick {

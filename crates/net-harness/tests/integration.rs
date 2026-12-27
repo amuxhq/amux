@@ -22,6 +22,8 @@ mod spec_pairing;
 mod spec_replication;
 mod spec_reports;
 mod spec_reviews;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+mod spec_sandbox_messages;
 mod spec_sandbox_tokens;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_sandboxes;

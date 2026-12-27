@@ -2150,7 +2150,7 @@ struct Carried<'a> {
     git: Option<&'a wire::Git>,
     catalogue: Option<&'a Vec<u8>>,
     title: Option<&'a str>,
-    last_said: Option<&'a str>,
+    line: Option<&'a wire::agent_status::Line>,
     settings: Option<&'a wire::AgentSettings>,
     capabilities: Option<&'a wire::AgentCapabilities>,
     /// What each provider subagent's own parts carry, by its agent id.
@@ -2299,13 +2299,17 @@ fn render_part<'a, I: Interpreter>(
             carried.title.unwrap_or("-")
         );
     }
-    if status.last_said.as_deref() != carried.last_said {
-        carried.last_said = status.last_said.as_deref();
-        let _ = writeln!(
-            out,
-            "{prefix}snapshot said {:?}",
-            carried.last_said.unwrap_or("-")
-        );
+    if status.line.as_ref() != carried.line {
+        carried.line = status.line.as_ref();
+        let label = match carried.line {
+            Some(wire::agent_status::Line::Said(words)) => format!("said {words:?}"),
+            Some(wire::agent_status::Line::Step(step)) if step.code => {
+                format!("step `{}`", step.words)
+            }
+            Some(wire::agent_status::Line::Step(step)) => format!("step {:?}", step.words),
+            None => "says nothing".to_owned(),
+        };
+        let _ = writeln!(out, "{prefix}snapshot {label}");
     }
     if status.settings.as_ref() != carried.settings {
         carried.settings = status.settings.as_ref();
@@ -2350,7 +2354,7 @@ fn render_part<'a, I: Interpreter>(
         crate::shared::describe_jobs(snapshot.jobs.as_ref()),
         I::describe_snapshot(snapshot).text
     );
-    if let Some(notice) = &snapshot.notice {
+    if let Some(notice) = &snapshot.status().notice {
         let _ = writeln!(out, "{prefix}notice {}", crate::notice::describe(notice));
     }
 }

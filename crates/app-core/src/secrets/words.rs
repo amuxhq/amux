@@ -10,7 +10,7 @@ pub(super) const NO_VAULT: &str = "This device can’t lock a secret by itself. 
 pub(super) const LOST_TITLE: &str = "Can’t Be Opened";
 pub(super) const LOST: &str = "No device of yours can open these any more. Delete them, and make new keys where each came \
      from.";
-pub(super) const DESCRIPTION: &str =
+pub(crate) const DESCRIPTION: &str =
     "What the key is and can do. Agents can see this, the name and the websites.";
 pub(super) const WEBSITES: &str = "Leave it empty for a key that only commands use.";
 pub(super) const DELETES: &str = "No agent can use it any more. The key itself still works until you delete it where you made it.";
@@ -19,7 +19,7 @@ pub(super) const LETTING_IN: &str = "Letting it in…";
 /// One written by a version of amux newer than this.
 pub(super) const UNREADABLE: &str = "A secret from a newer amux";
 
-pub(super) fn taken(name: &str) -> String {
+pub(crate) fn taken(name: &str) -> String {
     format!("You already have a secret called {name}.")
 }
 

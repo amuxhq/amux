@@ -30,8 +30,7 @@ const WIDE_TAIL: u32 = 24;
 /// screen and what is paged in above it after trimming, or each new entry
 /// would trim what the next page reads again.
 const WIDE_CAP: u32 = 200;
-/// What is held of a chat nobody has open: its line in the list reads the
-/// newest of it.
+/// What is held of a chat nobody has open, for opening it to draw at once.
 const NARROW: u32 = 8;
 /// How many older entries a page asks for.
 const PAGE: u32 = 24;
@@ -56,7 +55,7 @@ pub const TRANSCRIPT_CHECK: &str = "transcript.window";
 pub enum Depth {
     #[default]
     Off,
-    /// Enough for its line in a list.
+    /// Enough to draw something the moment it opens.
     Narrow,
     /// Enough to read.
     Wide,
@@ -174,6 +173,9 @@ pub struct SessionFollow {
     /// model they had picked by then, and an effort after the model that has
     /// it.
     behind: VecDeque<Input>,
+    /// The agent's sandbox is not up. Messages and settings wait here until it
+    /// is: a call held on its way there would be lost with this app.
+    held: bool,
     /// The messages that were behind and will not go, whose words are for the
     /// composer to have back. A setting before them did not take, and they
     /// were written for what was picked; or the app is ending.
@@ -186,6 +188,17 @@ struct Sending {
     in_turn: bool,
     setting: bool,
     outcome: Outcome<wire::SendInputResponse>,
+}
+
+fn prompt_of(input: &Input) -> Option<PromptInput> {
+    match InputWhat::of(input) {
+        InputWhat::Prompt { text, attachments } => Some(PromptInput {
+            text,
+            attachments,
+            ..Default::default()
+        }),
+        _ => None,
+    }
 }
 
 impl SessionFollow {
@@ -211,6 +224,7 @@ impl SessionFollow {
             catalogue: Catalogue::default(),
             sending: Vec::new(),
             behind: VecDeque::new(),
+            held: false,
             unsent: Vec::new(),
             reported: false,
         }
@@ -489,7 +503,7 @@ impl SessionFollow {
         let what = InputWhat::of(&input);
         let setting = what == InputWhat::Setting;
         let in_turn = setting || matches!(what, InputWhat::Prompt { .. });
-        if in_turn && self.sending.iter().any(|sent| sent.in_turn) {
+        if in_turn && (self.held || self.sending.iter().any(|sent| sent.in_turn)) {
             self.behind.push_back(input);
             return;
         }
@@ -545,24 +559,44 @@ impl SessionFollow {
                 self.recall(now, flight);
             }
         }
-        if !self.sending.iter().any(|sent| sent.in_turn)
+        self.next_goes(flight);
+    }
+
+    fn next_goes(&mut self, flight: &mut Flight) {
+        if !self.held
+            && !self.sending.iter().any(|sent| sent.in_turn)
             && let Some(next) = self.behind.pop_front()
         {
             self.carry(flight, next);
         }
     }
 
+    /// Whether what is sent waits here for its agent's sandbox.
+    pub(super) fn hold(&mut self, flight: &mut Flight, held: bool) {
+        self.held = held;
+        self.next_goes(flight);
+    }
+
+    /// Whether something waits its turn.
+    pub(crate) fn waits(&self) -> bool {
+        !self.behind.is_empty()
+    }
+
+    /// The messages that wait their turn, oldest first.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = PromptInput> {
+        self.behind.iter().filter_map(prompt_of)
+    }
+
+    /// Whether anything the person sent is still to be answered or to go.
+    pub(super) fn sends(&self) -> bool {
+        !self.sending.is_empty() || self.waits()
+    }
+
     /// Lets nothing more go of what waits its turn.
     pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
         for input in std::mem::take(&mut self.behind) {
             self.apply(now, flight, Msg::Discard(input.input_id.clone()));
-            if let InputWhat::Prompt { text, attachments } = InputWhat::of(&input) {
-                self.unsent.push(PromptInput {
-                    text,
-                    attachments,
-                    ..Default::default()
-                });
-            }
+            self.unsent.extend(prompt_of(&input));
         }
     }
 

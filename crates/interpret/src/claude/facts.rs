@@ -660,13 +660,16 @@ impl State {
     /// Claude took the message with this uuid: an agent message is
     /// consumed.
     fn taken(&mut self, uuid: &str) {
-        if let Some(client) = self.clients.get(uuid)
-            && client.message
-        {
-            let id = client.id.clone();
+        let Some(client) = self.clients.get(uuid) else {
+            return;
+        };
+        let id = client.id.clone();
+        if client.message {
             self.clients.remove(uuid);
             self.shared.message_consumed(&id);
             self.shared.turn_started();
+        } else {
+            self.shared.reflect_prompt_id(&id);
         }
     }
 
@@ -1311,6 +1314,7 @@ impl State {
                 return true;
             }
         }
+        self.shared.prompts_taken();
         if named.is_empty() {
             self.unanswered.clear();
         } else {

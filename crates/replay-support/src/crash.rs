@@ -101,8 +101,9 @@ pub fn calls(crash: &Crash) -> Vec<Frame> {
 /// Where the symbols of the program that crashed are, or why there are none.
 pub fn symbols(crash: &Crash) -> Result<Symbols, String> {
     let version = &crash.version;
-    // A stable release and a nightly build never share a version.
-    let tags = vec![format!("v{version}"), format!("nightly-v{version}")];
+    // A stable release that was a nightly has the nightly's programs, and
+    // leaves their symbols on the nightly's release.
+    let tags = vec![format!("nightly-v{version}"), format!("v{version}")];
     let named = |files: &[&str], image, base| Symbols {
         tags: tags.clone(),
         files: files.iter().map(|file| (*file).to_owned()).collect(),

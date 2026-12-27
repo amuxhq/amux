@@ -853,7 +853,7 @@ impl ProfileRuntime {
             pins,
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
-        let vaults = Arc::new(crate::shared::vaults::Vaults::open(&dir));
+        let vaults = Arc::<crate::shared::vaults::Vaults>::default();
         let roots = Roots {
             agents: dir.join(AGENTS),
             home: pins.home().map(Path::to_owned),
@@ -1125,6 +1125,7 @@ impl ProfileRuntime {
                 tokio::spawn(crate::terminals::push_finished(self.me.clone(), heard));
                 crate::terminals::Terminals::start(
                     &self.dir,
+                    self.sandboxed().is_some(),
                     self.launch().install_path.clone(),
                     Duration::from_millis(self.launch().terminal_push_after_ms),
                     finished,
@@ -1387,6 +1388,9 @@ impl ProfileRuntime {
                 });
         }
         private_dir(dir)?;
+        if self.sandboxed().is_some() {
+            crate::sandboxed::links::for_agent(dir)?;
+        }
         spec::write(dir, &spec)?;
         let tools = self.bind_tools(id, dir)?;
         handle.tasks.lock().unwrap().push(tools);

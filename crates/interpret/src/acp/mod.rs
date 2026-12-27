@@ -1666,7 +1666,6 @@ impl State {
         );
         if kind == Streamed::Message {
             self.shared.note_message(&key);
-            self.shared.reply_said(emit, &key);
         }
     }
 
@@ -1942,7 +1941,6 @@ impl State {
             Some(envelope) => crate::shared::carried(envelope),
             None => entry.text.clone(),
         };
-        self.shared.reflect_prompt_id(&entry.input_id);
         let id = prompt_request(&entry.input_id);
         let request = ClientRequest::SessionPrompt(PromptRequest {
             session_id: self.session(),
@@ -2065,6 +2063,9 @@ impl State {
 
     fn input(&mut self, emit: &mut Emit, input: Input) {
         let id = input.input_id.clone();
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         let arm = match input.decode_body() {
             Some(KindInput::Acp(wire::AcpInput { of: Some(arm) })) => arm,
             _ => return self.shared.reject(emit, &id, Refusal::Unsupported),

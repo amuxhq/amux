@@ -21,13 +21,17 @@ shows a card, and your phone says that the agent needs you.
 The card says which key it wants, why, the only site the key is sent to, and
 the request itself.
 
-- **You haven't saved that key.** Paste it on the card. **Get one** opens the
-  page where you can make it. The agent chose that link, so look at where it
-  goes. **Save in Secrets** keeps the key for next time. Turn it off and it's
-  used only for this.
-- **You have one saved for that site.** The card names it, and shows your description
-  about it.
-- **You have several.** Choose one.
+- **It asks for one you saved.** The card names it, with your description. If you
+  have two with that name, choose one. **Choose Another…** shows the rest.
+- **It asks for a new one.** Paste it on the card. **Get one** opens the page
+  where you can make it. The agent chose that link, so look at where it goes.
+  The agent also suggests a name and a description: correct them, as your agents
+  choose by them next time. **Save in Secrets** keeps the key. Turn it off and
+  it's used only for this. If you have one that will do, press **Choose a Saved
+  One…**.
+
+amux never picks a key for you because it has a similar name or is for the same
+site.
 
 Then allow it, or press **Not Now**. **Reply Instead** refuses it too, and tells
 the agent what to do in its place.

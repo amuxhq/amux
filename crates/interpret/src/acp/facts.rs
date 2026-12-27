@@ -549,16 +549,20 @@ impl State {
         let history = self.in_history();
         if history {
             self.history_heard();
-            if matches!(
-                update,
-                SessionUpdate::AgentMessageChunk(_)
-                    | SessionUpdate::AgentThoughtChunk(_)
-                    | SessionUpdate::ToolCall(_)
-                    | SessionUpdate::ToolCallUpdate(_)
-                    | SessionUpdate::Notice(_)
-                    | SessionUpdate::CompactionUpdate(_)
-            ) {
+        }
+        if matches!(
+            update,
+            SessionUpdate::AgentMessageChunk(_)
+                | SessionUpdate::AgentThoughtChunk(_)
+                | SessionUpdate::ToolCall(_)
+                | SessionUpdate::ToolCallUpdate(_)
+                | SessionUpdate::Notice(_)
+                | SessionUpdate::CompactionUpdate(_)
+        ) {
+            if history {
                 self.past_prompt(emit);
+            } else {
+                self.shared.prompts_taken();
             }
         }
         let draws = self.opened || history;
@@ -1693,6 +1697,7 @@ impl State {
         result: Result<Value, RpcError>,
     ) {
         self.prompts.retain(|prompt| prompt != id);
+        self.shared.reflect_prompt_id(&input_id);
         if let Ok(answer) = &result
             && let Ok(PromptResponse {
                 usage: Some(Some(used)),

@@ -44,7 +44,9 @@ use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
 pub mod clean;
+mod connections;
 mod instructions;
+pub(crate) mod links;
 pub mod memory;
 mod setup;
 mod sign_in;
@@ -102,6 +104,7 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
         let dir = crate::profiles::profile_dir(root, id);
         identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
+    links::for_amux(root, id)?;
     match kept(root)? {
         Some(_) => Ok(()),
         None => keep(root, config),
@@ -617,12 +620,22 @@ impl Sandboxed {
     /// closed them, and dials as its rest ends.
     fn dials_after_standing_still(&self, runtime: &ProfileRuntime) {
         let at = self.now_ms();
-        let last = self.now.lock().unwrap().looked_at.replace(at);
-        if last.is_some_and(|last| at > last + STOOD_STILL)
-            && let Some(edge) = runtime.edge()
-        {
+        let (last, settled) = {
+            let mut now = self.now.lock().unwrap();
+            (now.looked_at.replace(at), now.rest.resting())
+        };
+        if last.is_some_and(|last| at > last + STOOD_STILL) {
+            let edge = runtime.edge();
             // Not waited for: a device is telling it what it should be.
-            tokio::spawn(async move { edge.redial().await });
+            tokio::spawn(async move {
+                // Its provider stopped it in the middle of something.
+                if !settled {
+                    connections::close().await;
+                }
+                if let Some(edge) = edge {
+                    edge.redial().await;
+                }
+            });
         }
     }
 
@@ -771,7 +784,10 @@ impl Sandboxed {
             return false;
         }
         match runtime.mark_clean(true).await {
-            Ok(()) => true,
+            Ok(()) => {
+                connections::close().await;
+                true
+            }
             Err(error) => {
                 tracing::warn!(%error, "recording a clean end failed, so the sandbox stays up");
                 false

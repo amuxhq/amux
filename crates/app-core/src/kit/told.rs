@@ -421,6 +421,11 @@ impl Told {
         self.hand_rows_over(now, flight);
     }
 
+    /// Whether anything the person sent is still to be answered or to go.
+    pub(super) fn sends(&self) -> bool {
+        self.sessions.values().any(SessionFollow::sends)
+    }
+
     /// Lets no message go that still waits its turn in any chat.
     pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
         for session in self.sessions.values_mut() {

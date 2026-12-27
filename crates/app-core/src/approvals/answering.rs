@@ -1,17 +1,16 @@
 //! What the person does about a key that is asked for: which it is, one they
 //! paste, whether it is kept, and their answer until it is taken.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use wire::StopApprovalsRequest;
 
-use super::asked::{Asked, reads, website};
+use super::asked::{Asked, Saved, Slot, alike, reads, website};
 use super::view::{KeyView, page};
 use super::{Answer, Answered, Given, GivenKey, SavesSite, words};
 use crate::asks::AsksAct;
-use crate::fleet::repository::Repository;
-use crate::kit::{ChatId, Cx, Edit, Effect, Failure, Field, Outcome, Told};
-use crate::secrets::Typed;
+use crate::kit::{ChatId, Cx, Edit, Effect, Failure, Field, Outcome, Told, Words};
+use crate::secrets::{SecretLine, Typed};
 use crate::{AskCard, ChoiceOutcome, Offer, Why};
 
 #[derive(Debug, Default)]
@@ -30,9 +29,20 @@ pub(super) struct Written {
     place: String,
     /// The secret picked for each slot.
     pub picked: BTreeMap<u32, Vec<u8>>,
-    pub typed: BTreeMap<u32, Field>,
+    /// The slots that any saved one is chosen for.
+    pub choosing: BTreeSet<u32>,
+    pub typed: BTreeMap<(u32, SecretLine), Field>,
     /// Whether to keep it, once the person said.
     pub keeps: Option<bool>,
+}
+
+/// An answer to a card, and the pasted keys that are saved before it goes, by
+/// their place on the card.
+struct Answers {
+    saves: Vec<(u32, Typed)>,
+    answer: Answer,
+    /// The card it is for.
+    place: String,
 }
 
 /// Without the keys.
@@ -57,8 +67,8 @@ pub(super) struct Sent {
 
 #[derive(Debug)]
 enum Came {
-    /// Each pasted key is saved before it is used.
-    Saving(Vec<Outcome<wire::SaveSecretResponse>>, Answer),
+    /// Each pasted key is saved before it is used, with the slot it is for.
+    Saving(Vec<(u32, Outcome<wire::SaveSecretResponse>)>, Answer),
     Sending(Outcome<wire::AnswerApprovalResponse>),
     /// It counts, or another did first: the card goes as soon as the agent's
     /// host says so to everybody.
@@ -70,7 +80,7 @@ fn place(asked: &Asked<'_>) -> String {
     let names = asked
         .slots
         .iter()
-        .map(|slot| slot.wanted.name.to_lowercase());
+        .map(|slot| format!("{} {}", slot.wanted.new.is_some(), slot.wanted.name));
     let site = asked.at.as_ref().map_or("", |at| &at.shown);
     std::iter::once(site.to_owned())
         .chain(names)
@@ -83,14 +93,14 @@ fn said_no(why: &Failure) -> bool {
     matches!(why, Failure::Refused(why) if why.code() == wire::ErrorCode::Cancelled)
 }
 
-/// What an agent works on, as its person calls it.
-fn project(chat: &ChatId, told: &Told) -> String {
-    let agent = (told.fleet_so_far(&chat.profile)).and_then(|fleet| fleet.agent(&chat.agent));
-    let repository = agent.and_then(|agent| {
-        let checkout = agent.git().and_then(|git| git.checkout.as_deref());
-        Repository::of_checkout(checkout, &agent.folder)
-    });
-    repository.map(|it| it.name).unwrap_or_default()
+/// What a key is to be, as the card stands.
+pub(super) enum Comes<'a> {
+    /// The key of this saved one.
+    Saved(&'a Saved<'a>),
+    /// Of a saved one, and the person has not said which.
+    Unchosen,
+    /// What the person pastes.
+    Pasted,
 }
 
 impl Answering {
@@ -114,11 +124,8 @@ impl Answering {
 
     /// Whether a key was pasted and not used.
     pub(crate) fn begun(&self) -> bool {
-        let typed = self
-            .written
-            .iter()
-            .flat_map(|written| written.typed.values());
-        typed.into_iter().any(|field| !field.words().is_blank())
+        let mut typed = self.written.iter().flat_map(|written| &written.typed);
+        typed.any(|((_, line), field)| *line == SecretLine::Key && !field.words().is_blank())
     }
 
     pub(crate) fn stopping(&self) -> bool {
@@ -141,10 +148,10 @@ impl Answering {
         }
     }
 
-    pub(crate) fn typed(&mut self, chat: &ChatId, slot: u32, edit: Edit, cx: &Cx<'_>) {
+    pub(crate) fn typed(&mut self, chat: &ChatId, at: (u32, SecretLine), edit: Edit, cx: &Cx<'_>) {
         if let Some(asked) = Asked::first(chat, self.guards, cx.told()) {
             let typed = &mut self.entered(&asked).typed;
-            if let Some(field) = typed.get_mut(&slot) {
+            if let Some(field) = typed.get_mut(&at) {
                 field.edit(edit);
                 self.sent = None;
             }
@@ -161,6 +168,14 @@ impl Answering {
                 AsksAct::PickKey { slot, secret, .. } => {
                     let picked = &mut self.entered(&asked).picked;
                     picked.insert(*slot, secret.0.clone());
+                    None
+                }
+                AsksAct::ChooseKey { slot, .. } => {
+                    let written = self.entered(&asked);
+                    written.picked.remove(slot);
+                    if !written.choosing.remove(slot) {
+                        written.choosing.insert(*slot);
+                    }
                     None
                 }
                 AsksAct::TickKey { .. } => {
@@ -189,17 +204,52 @@ impl Answering {
         if asked.loading {
             return Some(Why::Working);
         }
-        let mut slots = asked.slots.iter().enumerate();
-        slots.find_map(|(at, slot)| match slot.pastes() {
-            true => self.pasted(at).is_none().then_some(Why::NotFilledIn),
-            false => (self.picked(at, slot).is_none()).then_some(Why::NoKeyChosen),
+        let saves = self.saves(&asked);
+        let mut slots = (0..).zip(&asked.slots);
+        slots.find_map(|(at, slot)| match self.comes(at, slot) {
+            Comes::Saved(_) => None,
+            Comes::Unchosen => Some(Why::NoKeyChosen),
+            Comes::Pasted if self.written(at, SecretLine::Key).is_empty() => Some(Why::NotFilledIn),
+            Comes::Pasted if saves && slot.is_missing() => {
+                let name = self.written(at, SecretLine::Name);
+                (name.is_empty() || asked.is_taken(&name, slot)).then_some(Why::NotFilledIn)
+            }
+            Comes::Pasted => None,
         })
     }
 
-    fn pasted(&self, at: usize) -> Option<String> {
-        let field = self.written.as_ref()?.typed.get(&(at as u32))?;
-        let key = field.words().text.trim().to_owned();
-        (!key.is_empty()).then_some(key)
+    /// Whether what is pasted is kept.
+    pub(super) fn saves(&self, asked: &Asked<'_>) -> bool {
+        self.any_missing(asked) && self.tick(asked).is_some_and(|(_, on)| on)
+    }
+
+    /// The saved one of exactly the name that is asked for is used unless the
+    /// person picks another. Of two they say which, and nothing else is ever
+    /// chosen before they do.
+    pub(super) fn comes<'a>(&self, at: u32, slot: &'a Slot<'a>) -> Comes<'a> {
+        let written = self.written.as_ref();
+        let picked = written.and_then(|written| written.picked.get(&at));
+        if let Some(picked) = picked {
+            let picked = slot.here.iter().find(|one| one.held.id == *picked);
+            return picked.map_or(Comes::Unchosen, Comes::Saved);
+        }
+        match (slot.named, slot.elsewhere.is_empty()) {
+            (1, true) => Comes::Saved(&slot.here[0]),
+            (0, _) if !self.is_choosing(at) => Comes::Pasted,
+            _ => Comes::Unchosen,
+        }
+    }
+
+    pub(super) fn is_choosing(&self, at: u32) -> bool {
+        let written = self.written.as_ref();
+        written.is_some_and(|written| written.choosing.contains(&at))
+    }
+
+    /// What is written in a line of what is pasted.
+    fn written(&self, at: u32, line: SecretLine) -> String {
+        let written = self.written.as_ref();
+        let field = written.and_then(|written| written.typed.get(&(at, line)));
+        field.map_or_else(String::new, |field| field.words().text.trim().to_owned())
     }
 
     /// Answers the card that stands. `then` is what the person wrote to the
@@ -230,13 +280,18 @@ impl Answering {
         else {
             return;
         };
-        let Some((saves, answer, place)) = self.written_out(chat, outcome, cx.told()) else {
+        let Some(answers) = self.written_out(chat, outcome, cx.told()) else {
             return;
         };
+        let Answers {
+            saves,
+            answer,
+            place,
+        } = answers;
         let came = match saves.is_empty() {
             true => Came::Sending(cx.host(&chat.profile, &chat.agent.host).change(answer)),
             false => {
-                let save = |typed| cx.profile(&chat.profile).change(typed);
+                let save = |(at, typed)| (at, cx.profile(&chat.profile).change(typed));
                 Came::Saving(saves.into_iter().map(save).collect(), answer)
             }
         };
@@ -251,12 +306,7 @@ impl Answering {
     }
 
     /// What is to be saved first, and the answer, for the card that stands.
-    fn written_out(
-        &self,
-        chat: &ChatId,
-        outcome: &ChoiceOutcome,
-        told: &Told,
-    ) -> Option<(Vec<Typed>, Answer, String)> {
+    fn written_out(&self, chat: &ChatId, outcome: &ChoiceOutcome, told: &Told) -> Option<Answers> {
         let asked = Asked::first(chat, self.guards, told)?;
         let place = place(&asked);
         if outcome.refuses() {
@@ -268,38 +318,57 @@ impl Answering {
                 requests: requests.collect(),
                 ..Answer::default()
             };
-            return Some((Vec::new(), answer, place));
+            return Some(Answers {
+                saves: Vec::new(),
+                answer,
+                place,
+            });
         }
         let site = asked.at.as_ref()?;
         let keeps = self.tick(&asked).is_some_and(|(_, on)| on);
         let save_to = told.secrets(&chat.profile).newest();
         let save_to = save_to.and_then(|said| said.save_to.clone());
         let (mut keys, mut names, mut saves) = (Vec::new(), Vec::new(), Vec::new());
-        for (at, slot) in asked.slots.iter().enumerate() {
-            let Some(fit) = self.picked(at, slot) else {
-                let (name, key) = (slot.wanted.name.trim().to_owned(), self.pasted(at)?);
-                if keeps && slot.missing() {
-                    saves.push(Typed {
-                        name: match name.is_empty() {
-                            true => site.host.clone(),
-                            false => name.clone(),
-                        },
-                        description: words::saved_for(&project(chat, told)),
-                        websites: vec![site.host.clone()],
-                        key: Some(key.clone()),
-                        vault: save_to.clone(),
-                        replaces: slot.lost.map(<[u8]>::to_vec),
-                        why: String::new(),
-                    });
+        for (at, slot) in (0..).zip(&asked.slots) {
+            match self.comes(at, slot) {
+                Comes::Saved(one) => {
+                    names.push(one.about.name.clone());
+                    keys.push((slot.wanted, GivenKey::Saved(one.held.id.clone())));
                 }
-                keys.push((slot.wanted, GivenKey::Typed { name, key }));
-                continue;
-            };
-            names.push(fit.about.name.clone());
-            keys.push((slot.wanted, GivenKey::Saved(fit.held.id.clone())));
+                Comes::Unchosen => return None,
+                Comes::Pasted => {
+                    let key = self.written(at, SecretLine::Key);
+                    let kept = keeps && slot.is_missing();
+                    let (name, description) = match kept {
+                        true => (
+                            self.written(at, SecretLine::Name),
+                            self.written(at, SecretLine::Description),
+                        ),
+                        false => (slot.wanted.name.clone(), slot.wanted.description.clone()),
+                    };
+                    if kept {
+                        let typed = Typed {
+                            name: name.clone(),
+                            description: description.clone(),
+                            websites: vec![site.host.clone()],
+                            key: Some(key.clone()),
+                            vault: save_to.clone(),
+                            replaces: slot.lost.map(<[u8]>::to_vec),
+                            why: String::new(),
+                        };
+                        saves.push((at, typed));
+                    }
+                    let typed = GivenKey::Typed {
+                        name,
+                        description,
+                        key,
+                    };
+                    keys.push((slot.wanted, typed));
+                }
+            }
         }
         let adds = match &keys[..] {
-            [(_, GivenKey::Saved(id))] if keeps && asked.new_site() => Some(SavesSite {
+            [(_, GivenKey::Saved(id))] if keeps && self.new_site(&asked) => Some(SavesSite {
                 secret: id.clone(),
                 website: site.host.clone(),
             }),
@@ -310,12 +379,10 @@ impl Answering {
         let requests = requests.filter(|one| !only_reads || website(one).is_some_and(reads));
         let requests = requests.map(|request| {
             let given = request.secrets.iter().filter_map(|secret| {
-                let named = |(wanted, _): &&(&wire::WantedSecret, _)| {
-                    super::asked::same(&wanted.name, &secret.name)
-                };
+                let is_it = |(wanted, _): &&(&wire::WantedSecret, _)| alike(wanted, secret);
                 Some(Given {
                     placeholder: secret.placeholder.clone(),
-                    key: keys.iter().find(named)?.1.clone(),
+                    key: keys.iter().find(is_it)?.1.clone(),
                 })
             });
             Answered {
@@ -328,7 +395,11 @@ impl Answering {
             saves: adds,
             why: words::allows(&names, &site.shown),
         };
-        Some((saves, answer, place))
+        Some(Answers {
+            saves,
+            answer,
+            place,
+        })
     }
 
     pub(crate) fn settle(&mut self, chat: &ChatId, guards: bool, cx: &mut Cx<'_>) {
@@ -338,9 +409,21 @@ impl Answering {
         self.hear(chat, cx);
         let asked = Asked::first(chat, guards, cx.told());
         for (at, slot) in (0..).zip(asked.iter().flat_map(|asked| &asked.slots)) {
-            if let Some(asked) = asked.as_ref().filter(|_| slot.pastes()) {
+            if let Some(asked) = &asked {
                 // What is typed first belongs to the field that is shown.
-                self.entered(asked).typed.entry(at).or_default();
+                let typed = &mut self.entered(asked).typed;
+                typed.entry((at, SecretLine::Key)).or_default();
+                let suggested = [
+                    (SecretLine::Name, &slot.wanted.name),
+                    (SecretLine::Description, &slot.wanted.description),
+                ];
+                for (line, words) in suggested {
+                    typed.entry((at, line)).or_insert_with(|| {
+                        let mut field = Field::default();
+                        field.give(Words::plain(words.trim()));
+                        field
+                    });
+                }
             }
         }
         let now = asked.map(|asked| (asked.key(), place(&asked)));
@@ -360,10 +443,20 @@ impl Answering {
         };
         if let Came::Saving(saves, answer) = &mut sent.came {
             let mut wrong = None;
-            saves.retain_mut(|save| match cx.heard(save) {
+            let written = &mut self.written;
+            saves.retain_mut(|(at, save)| match cx.heard(save) {
                 None => true,
-                Some(came) => {
-                    wrong = wrong.take().or(came.err());
+                Some(Ok(saved)) => {
+                    // Should the answer not arrive, the next one gives what is
+                    // saved by then.
+                    if let Some(written) = written {
+                        written.picked.insert(*at, saved.secret_id);
+                        written.choosing.insert(*at);
+                    }
+                    false
+                }
+                Some(Err(why)) => {
+                    wrong.get_or_insert(why);
                     false
                 }
             });

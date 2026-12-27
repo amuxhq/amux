@@ -81,6 +81,7 @@ snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8
 effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Which word did I ask you to remember? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa63-8232-77a3-93d8-6d5bec109e44\"}}"
 item prompt:70322d31 prompt final input=p2-1 at=4236 text="Which word did I ask you to remember? Reply with that word only." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=4236 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=1426/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 2 open at=4236 opened_by=[prompt:70322d31]
 ## 153 recorded 51: fact Rpc method=session/update

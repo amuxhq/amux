@@ -1,11 +1,13 @@
-//! The one line a fleet row quotes from what an agent said, and the start of
-//! a longer text as the plain words a small card shows.
-//!
-//! The agent's host reads it from each reply as the reply is written, so a
-//! row can say it with no stream open, and a client that holds the chat
-//! reads it from the chat. Both read it here, so the line a stopped agent's
-//! row keeps is the line its row showed while it was live.
+//! The one line a fleet row says of an agent, from the words it wrote or the
+//! step it took, and the start of a longer text as the plain words a small
+//! card shows.
 
+mod step;
+
+pub use step::{
+    acp_command, acp_step, acp_subject, claude_step, claude_subject, codex_step, web_subject,
+    within,
+};
 use wire::Attachment;
 
 /// The longest line kept, in characters: more than a row draws at the

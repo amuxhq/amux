@@ -138,8 +138,10 @@ def covered(rev: str, wanted: list[str]) -> int:
     workflows = list(dict.fromkeys(JOBS[key][0] for key in wanted))
     names = ", ".join(JOBS[key][1] for key in wanted)
     verify_jobs = [key for key in wanted if JOBS[key][0] == "verify.yml"]
+    # A nightly's commit is behind main's head, and a run is of the ref it names.
+    ref = rev if version_of(rev) else "main"
     how = (
-        f"Run `gh workflow run verify.yml --ref main -f jobs={','.join(verify_jobs)}` (and wait for `ci.yml`), then try again."
+        f"Run `gh workflow run verify.yml --ref {ref} -f jobs={','.join(verify_jobs)}` (and wait for `ci.yml`), then try again."
         if verify_jobs
         else "Wait for `ci.yml` on main to pass, then try again."
     )

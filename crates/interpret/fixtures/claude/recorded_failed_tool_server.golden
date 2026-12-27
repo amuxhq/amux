@@ -29,8 +29,9 @@ item msg_011CgZkRmeFVtjpk1vres7Nr:0 message open at=1793423902827 text="" turn=1
 append msg_011CgZkRmeFVtjpk1vres7Nr:0 "pong"
 ## 22 recorded 21: fact Stream type=assistant uuid=c76e3eca-54b1-4d03-8113-0842299153aa
 item msg_011CgZkRmeFVtjpk1vres7Nr:0 message final at=1793423902827 text="pong" turn=1
-## 31 recorded 30: fact Stream type=result subtype=success uuid=f9545910-5b6c-4feb-9de0-c1100a8a67c5
 snapshot said "pong"
+snapshot WORKING queue=[] working_on=- at=1793423902828 conversation=9d056977-f3a1-4b93-9c5e-3233855d44ae model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20555/? tasks=? active=[] servers=[broken:TOOL_SERVER_STATUS_FAILED,amux:TOOL_SERVER_STATUS_READY]
+## 31 recorded 30: fact Stream type=result subtype=success uuid=f9545910-5b6c-4feb-9de0-c1100a8a67c5
 snapshot IDLE queue=[] working_on=- at=1793423902858 conversation=9d056977-f3a1-4b93-9c5e-3233855d44ae model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20555/1000000 tasks=? active=[] servers=[broken:TOOL_SERVER_STATUS_FAILED,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793423902858 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=2 read=12932 write=7621 out=4 thought=0 cost=1656u$ worked=1145ms
 turn 1 ended completed at=1793423902858 started=1793423900215 opened_by=[ee1b6fb8-0cd3-4623-bc5e-a7c65d611880] steers=[] answer=[msg_011CgZkRmeFVtjpk1vres7Nr:0] measured=1145

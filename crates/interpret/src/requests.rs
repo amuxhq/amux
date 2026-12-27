@@ -139,11 +139,11 @@ impl Requests {
         self.uses.awaited().into_iter().collect()
     }
 
-    /// The turn that took up what came of `told` is over, and with it what
-    /// each of those opened.
-    pub(crate) fn turn_ended(&mut self, told: impl Fn(&[u8]) -> bool) {
+    /// A turn is over, and with it what each request opened, but for one that
+    /// isn't done, or whose outcome the model has yet to read.
+    pub(crate) fn turn_ended(&mut self, unread: impl Fn(&[u8]) -> bool) {
         for id in self.uses.awaited() {
-            if told(&id) {
+            if !self.doing.iter().any(|doing| doing.id == id) && !unread(&id) {
                 self.uses.finished(id);
             }
         }

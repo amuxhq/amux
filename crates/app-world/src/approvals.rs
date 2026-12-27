@@ -85,15 +85,21 @@ pub mod shown {
                 placeholder: "key".to_owned(),
                 name: "Hetzner".to_owned(),
                 description: "Read-only key for the shop’s servers".to_owned(),
-                new: Some(NewSecret {
-                    get_it_at: "https://console.hetzner.cloud/projects".to_owned(),
-                    advice: "Security, API tokens. Read is enough".to_owned(),
-                }),
+                new: None,
                 ..WantedSecret::default()
             }],
             why: "To see why the server has been slow since 9:00".to_owned(),
             asked_at_ms: 1,
         }
+    }
+
+    /// The same request with a key that nobody saved.
+    pub fn with_a_new_key(mut request: ApprovalRequest) -> ApprovalRequest {
+        request.secrets[0].new = Some(NewSecret {
+            get_it_at: "https://console.hetzner.cloud/projects".to_owned(),
+            advice: "Security, API tokens. Read is enough".to_owned(),
+        });
+        request
     }
 
     pub fn reads(number: u8, url: &str) -> ApprovalRequest {
@@ -180,6 +186,8 @@ pub mod shown {
 pub struct Approvals {
     pub in_terminals: Vec<ApprovalRequest>,
     pub answered: Vec<Answer>,
+    /// The next answer is refused with these words.
+    pub refuses: Option<String>,
 }
 
 fn nothing_waits() -> wire::Error {
@@ -209,6 +217,9 @@ pub(crate) async fn answer(
     answer: Answer,
 ) -> Result<AnswerApprovalResponse, wire::Error> {
     approvals::decides(who)?;
+    if let Some(words) = here.shell.approvals.borrow_mut().refuses.take() {
+        return Err(wire::Error::new(wire::ErrorCode::Unavailable, words));
+    }
     let (mut taken, mut gone) = (false, None);
     let mut asked = asked(here);
     let before = asked.clone();

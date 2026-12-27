@@ -91,12 +91,16 @@ snapshot WORKING queue=[] working_on=- at=4491 conversation=01a1fe54-79dd-75d3-9
 ## 113 recorded 112: fact Rpc method=session/update
 item message:1 message final at=4472 text="I'll look up the spec server's `ask_the_operator` tool and call it with \"kiwi\"." turn=1
 item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED RUNNING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}" turn=1
+snapshot said "I'll look up the spec server's ask_the_operator tool and call it with \"kiwi\"."
+snapshot WORKING queue=[] working_on=- at=4493 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20935/256000 plan=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 114 recorded 113: fact Rpc method=_x.ai/session_notification
 item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED PENDING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}" turn=1
 ## 115 recorded 114: fact Rpc method=session/update
 item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER PENDING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
 ## 116 recorded 115: fact Rpc method=_x.ai/session_notification
 item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER RUNNING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
+snapshot step `Search tools: "spec ask_the_operator"`
+snapshot WORKING queue=[] working_on=- at=4493 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20935/256000 plan=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 118 recorded 117: fact Rpc method=session/update
 item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool final at=4493 text="{\n  \"results\": [\n    {\n      \"server\": \"spec\",\n      \"tools\": [\n        {\n          \"tool_name\": \"spec__ask_the_operator\",\n          \"description\": \"Ask the operator to confirm a word, then return it.\",\n          \"score\": 1.8699337244033813,\n          \"input_schema\": {\n            \"properties\": {\n              \"word\": {\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"word\"\n            ],\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 1,\n  \"status\": \"ready\",\n  \"note\": null\n}" OTHER SUCCEEDED "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
 ## 126 recorded 125: fact Rpc method=session/update
@@ -107,6 +111,8 @@ item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" 
 item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER PENDING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…" turn=1
 ## 130 recorded 129: fact Rpc method=_x.ai/session_notification
 item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER RUNNING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…" turn=1
+snapshot step `spec__ask_the_operator`
+snapshot WORKING queue=[] working_on=- at=8299 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21285/256000 plan=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 133 recorded 132: fact Rpc method=_x.ai/mcp/elicit
 effect write "{\"error\":{\"code\":-32601,\"message\":\"amux does not handle _x.ai/mcp/elicit\"},\"id\":0,\"jsonrpc\":\"2.0\"}"
 ## 137 recorded 136: fact Rpc method=session/update

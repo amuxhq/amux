@@ -226,7 +226,8 @@ fn an_app_follows_a_chat_and_writes_in_it_over_the_socket_and_in_memory() {
             }),
         )
     });
-    let shown = [socket, memory].map(|installation| {
+    // Each app names what it sends by its own seed.
+    let shown = [(1, socket), (2, memory)].map(|(seed, installation)| {
         let driver = Driver::new(
             installation,
             runtime.handle().clone(),
@@ -234,7 +235,7 @@ fn an_app_follows_a_chat_and_writes_in_it_over_the_socket_and_in_memory() {
             Wake::new(),
         );
         Shown {
-            runner: Runner::start([7; 32], (), driver),
+            runner: Runner::start([seed; 32], (), driver),
             copy: None,
         }
     });

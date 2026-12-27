@@ -1274,12 +1274,15 @@ mod tests {
         let mut rig = rig();
         rig.host_writes(&[starts(SUB, &["s1"])]);
         let asking = wire::Snapshot {
-            status: wire::AgentStatus::in_phase(wire::Phase::NeedsYou),
-            notice: Some(Box::new(wire::Notice {
-                of: Some(wire::notice::Of::Ask(wire::AskNotice {
-                    key: "ask-1".into(),
-                    ..wire::AskNotice::default()
+            status: Some(Box::new(wire::AgentStatus {
+                phase: wire::Phase::NeedsYou as i32,
+                notice: Some(Box::new(wire::Notice {
+                    of: Some(wire::notice::Of::Ask(wire::AskNotice {
+                        key: "ask-1".into(),
+                        ..wire::AskNotice::default()
+                    })),
                 })),
+                ..Default::default()
             })),
             ..wire::Snapshot::default()
         };

@@ -4,7 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::asks::{AskField, AsksView};
-use app_core::composer::Notice;
+use app_core::composer::{Notice, UnderwayView};
 use app_core::devices::DevicesAct;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
 use app_core::kit::{Effect, HostNews, Kind, Request};
@@ -2375,4 +2375,164 @@ fn a_server_out_of_reach_is_not_asked_for_anything() {
     let connect = row.and_then(|it| it.connect.clone());
     let act = connect.expect("it still says what it can").act;
     assert_eq!(act, Offer::Disabled(Why::OutOfReach));
+}
+
+// --- a message to a sandbox that is not up --------------------------------------------
+
+/// A chat whose sandbox sleeps.
+fn asleep() -> (Desk, AgentKey) {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| at.power = SandboxPower::Asleep as i32);
+    (desk, agent)
+}
+
+impl Desk {
+    /// Types this and presses Send, and lets nothing more happen.
+    fn sends(&mut self, agent: &AgentKey, words: &str) {
+        let field = FieldId::Message(self.laptop.chat(agent));
+        self.app.type_into(&field, words);
+        let mut chats = self.app.screen().chats.values();
+        let send = chats.next().unwrap().composer.send.clone();
+        self.app.press(&send);
+    }
+
+    /// What is in the message box, and what is on its way in the chat.
+    fn boxed_and_sent(&self, agent: &AgentKey) -> (String, Vec<String>) {
+        let chat = self.laptop.chat(agent);
+        let words = self.app.written(&FieldId::Message(chat.clone())).text;
+        let underway = &self.app.screen().chats[&chat].composer.underway;
+        (words, underway.iter().map(UnderwayView::words).collect())
+    }
+
+    /// Ends the app as it stands, without a word to it, and opens it and the
+    /// chat again.
+    fn killed(mut self, agent: &AgentKey) -> Self {
+        self.app = self.w.relaunch(self.app);
+        self.w.settle();
+        self.go(DeskIntent::OpenChat(self.laptop.chat(agent)));
+        self
+    }
+
+    fn wanted(&self) -> usize {
+        self.laptop.of_sandboxes(|at| at.awake.len())
+    }
+}
+
+fn sent(words: &str) -> (String, Vec<String>) {
+    (String::new(), vec![words.to_owned()])
+}
+
+fn boxed(words: &str) -> (String, Vec<String>) {
+    (words.to_owned(), Vec::new())
+}
+
+#[test]
+fn a_message_waits_in_the_app_until_its_sandbox_is_up() {
+    let (mut desk, agent) = asleep();
+    desk.sends(&agent, "go on");
+    // Long after it stopped wanting it for the typing.
+    desk.w.advance(10 * 60_000);
+    assert_eq!(desk.boxed_and_sent(&agent), sent("go on"));
+    assert_eq!(desk.wanted(), 1, "it is wanted for as long as one waits");
+    assert_eq!(desk.sandbox.prompts_of(&agent), [""; 0]);
+
+    desk.sandbox_is(|at| at.power = SandboxPower::Starting as i32);
+    assert_eq!(desk.sandbox.prompts_of(&agent), [""; 0]);
+    desk.sandbox_is(|_| {});
+    assert_eq!(desk.sandbox.prompts_of(&agent), ["go on"]);
+    assert_eq!(desk.boxed_and_sent(&agent), boxed(""));
+    assert_eq!(desk.wanted(), 0);
+}
+
+#[test]
+fn messages_that_wait_go_in_order_whatever_chat_is_in_front() {
+    let (mut desk, agent) = asleep();
+    desk.sends(&agent, "first");
+    desk.sends(&agent, "second");
+    desk.go(DeskIntent::OpenPage(Page::NewAgent));
+    desk.w.advance(10 * 60_000);
+    assert_eq!(desk.wanted(), 1);
+    // The words are in one place, however often the chat is opened.
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    let (written, waits) = desk.boxed_and_sent(&agent);
+    assert_eq!(
+        (&*written, &waits[..]),
+        ("", &["first", "second"].map(str::to_owned)[..])
+    );
+    desk.go(DeskIntent::OpenPage(Page::NewAgent));
+    desk.w.advance(10 * 60_000);
+    desk.sandbox_is(|_| {});
+    // Its agent has both by now, and gets to the second after the first.
+    desk.sandbox.agent_does(&agent, &[Step::TurnEnd]);
+    desk.w.settle();
+    assert_eq!(desk.sandbox.prompts_of(&agent), ["first", "second"]);
+}
+
+/// As when a terminal's window is closed: nothing is said to the app, which
+/// may not even have heard yet that its daemon keeps the words.
+#[test]
+fn a_killed_app_leaves_what_waited_in_the_box() {
+    for after in [None, Some(0), Some(400), Some(60_000)] {
+        let (mut desk, agent) = asleep();
+        let keeps = desk.w.hold_reply(&desk.app, Kind::UpdateDraft, &agent);
+        desk.sends(&agent, "go on");
+        desk.w.until_held(&keeps);
+        if let Some(after) = after {
+            desk.w.release(keeps);
+            desk.w.advance(after);
+        }
+        let mut desk = desk.killed(&agent);
+        assert_eq!(desk.boxed_and_sent(&agent), boxed("go on"), "{after:?}");
+        desk.sandbox_is(|_| {});
+        desk.w.advance(60_000);
+        assert_eq!(desk.sandbox.prompts_of(&agent), [""; 0], "{after:?}");
+    }
+}
+
+#[test]
+fn a_message_that_went_is_not_in_the_box_again() {
+    let (mut desk, agent) = asleep();
+    desk.sends(&agent, "go on");
+    desk.w.settle();
+    desk.sandbox_is(|_| {});
+    assert_eq!(desk.sandbox.prompts_of(&agent), ["go on"]);
+    let desk = desk.killed(&agent);
+    assert_eq!(desk.boxed_and_sent(&agent), boxed(""));
+}
+
+#[test]
+fn quitting_or_suspending_puts_what_waits_back_in_the_box() {
+    for news in [HostNews::Quitting, HostNews::Suspending] {
+        let (mut desk, agent) = asleep();
+        desk.sends(&agent, "first");
+        desk.sends(&agent, "second");
+        let field = FieldId::Message(desk.laptop.chat(&agent));
+        desk.app.type_into(&field, "third");
+        desk.app.host(HostNews::Foreground(false));
+        desk.app.host(news.clone());
+        assert_eq!(desk.boxed_and_sent(&agent), boxed("first\nsecond\nthird"));
+        desk.w.settle();
+        assert!(desk.app.saved(), "{news:?}");
+        desk.sandbox_is(|_| {});
+        desk.w.advance(60_000);
+        assert_eq!(desk.sandbox.prompts_of(&agent), [""; 0], "{news:?}");
+        let desk = desk.killed(&agent);
+        assert_eq!(desk.boxed_and_sent(&agent), boxed("first\nsecond\nthird"));
+    }
+}
+
+/// The daemon refuses at once what no waiting would help, and the words come
+/// back beside what there is to do.
+#[test]
+fn a_message_to_a_sandbox_that_cannot_wake_does_not_wait() {
+    let (mut desk, agent) = asleep();
+    desk.sends(&agent, "go on");
+    desk.w.settle();
+    let held = desk.w.hold_request(&desk.app, Kind::SendInput, &agent);
+    desk.sandbox_is(|at| {
+        at.power = SandboxPower::Asleep as i32;
+        at.trouble = SandboxTrouble::SignIn as i32;
+    });
+    desk.w.until_held(&held);
 }

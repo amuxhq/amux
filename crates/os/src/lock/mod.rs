@@ -37,11 +37,12 @@ pub struct FileLock {
 impl FileLock {
     /// Takes the lock on `path`, creating the file if needed and keeping
     /// what it holds; `None` when another process (or another handle in
-    /// this one) holds it.
+    /// this one) holds it. Where `path` is a link, the file is the one it
+    /// points to, made with its folder where they are gone.
     pub fn try_acquire(path: &Path) -> io::Result<Option<FileLock>> {
         let mut options = crate::fs::private_open_options();
         options.read(true).create(true).truncate(false);
-        let file = options.open(path)?;
+        let file = options.open(crate::fs::made_at(path)?)?;
         Ok(imp::try_lock(&file)?.then_some(FileLock { file }))
     }
 

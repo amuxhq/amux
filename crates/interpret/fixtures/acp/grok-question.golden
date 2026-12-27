@@ -71,16 +71,19 @@ snapshot WORKING queue=[] working_on=- at=2761 conversation=01a1fe50-2d8e-7a91-8
 ## 96 recorded 95: fact Rpc method=session/update
 item message:1 message final at=2652 text="I'll ask with the question tool, then answer in one word." turn=1
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED RUNNING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…" turn=1
+snapshot said "I'll ask with the question tool, then answer in one word."
+snapshot WORKING queue=[] working_on=- at=2767 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20976/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 97 recorded 96: fact Rpc method=_x.ai/session_notification
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED PENDING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…" turn=1
 ## 99 recorded 98: fact Rpc method=session/update
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER PENDING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 ## 100 recorded 99: fact Rpc method=_x.ai/session_notification
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
+snapshot step `Ask: Do you prefer tea or coffee?`
+snapshot WORKING queue=[] working_on=- at=2770 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20976/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 103 recorded 102: fact Rpc method=_x.ai/ask_user_question
 item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 item ask:ask-1 ask open at=2771 text="" question×1 open turn=1
-snapshot said "I'll ask with the question tool, then answer in one word."
 snapshot NEEDS_YOU queue=[] working_on=- at=2771 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[ask-1:question "Do you prefer tea or coffee?"] context=20976/256000 plan=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 notice ask ask-1 question "Do you prefer tea or coffee?" why="" more=0
 ## 104 recorded 103: input p1-4

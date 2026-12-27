@@ -35,12 +35,16 @@ item msg_011CgZnCuYdGDKqEQu51pieB:0 thinking final at=1793425302074 text="" turn
 item toolu_01Y6DD1aeKxBFa6S5khPo8P7 tool final at=1793425302603 text="" ToolSearch TOOL_STATE_RUNNING search input="null" turn=1
 ## 38 recorded 37: fact Stream type=assistant uuid=65d8f373-9fb4-477f-bdc6-70a4ddd8ea3d
 item toolu_01Y6DD1aeKxBFa6S5khPo8P7 tool final at=1793425302603 text="" ToolSearch TOOL_STATE_RUNNING search input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
+snapshot step `select:mcp__external__ask_the_operator`
+snapshot WORKING queue=[] working_on=- at=1793425302604 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20411/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 42 recorded 41: fact Stream type=user uuid=b5a280c9-408d-4298-a7ec-2b8da9f1e1ae
 item toolu_01Y6DD1aeKxBFa6S5khPo8P7 tool final at=1793425302603 text="" ToolSearch TOOL_STATE_SUCCEEDED search ended=1793425302608 input="{\"max_results\":1,\"query\":\"select:mcp__external__ask_the_oper…" turn=1
 ## 52 recorded 51: fact Stream type=stream_event uuid=c096378e-ae62-4070-8052-7c066a221f15
 item toolu_01DN4rNPX6e9XsqeJ9qP7o6H tool final at=1793425306284 text="" external·ask_the_operator TOOL_STATE_RUNNING input="null" turn=1
 ## 58 recorded 57: fact Stream type=assistant uuid=d89c3457-9b1a-43cb-a14e-09bfe8708964
 item toolu_01DN4rNPX6e9XsqeJ9qP7o6H tool final at=1793425306284 text="" external·ask_the_operator TOOL_STATE_RUNNING input="{\"word\":\"ALBATROSS\"}" turn=1
+snapshot step `ALBATROSS`
+snapshot WORKING queue=[] working_on=- at=1793425306285 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20709/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 62 recorded 61: fact Stream type=control_request
 snapshot NEEDS_YOU queue=[] working_on=- at=1793425306287 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[f32317b2-172a-4ee1-aadc-077b2157789c->toolu_01DN4rNPX6e9XsqeJ9qP7o6H permission:ask_the_operator@external/localSettings mcp__external__ask_the_operator] context=20709/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 notice ask f32317b2-172a-4ee1-aadc-077b2157789c use "external" "ask_the_operator" why="" more=0
@@ -66,8 +70,9 @@ item msg_011CgZnDHp5tCsqDYU6Mg7DY:0 message open at=1793425307332 text="" turn=1
 append msg_011CgZnDHp5tCsqDYU6Mg7DY:0 "ALBATROSS"
 ## 84 recorded 83: fact Stream type=assistant uuid=0fc8f246-bb91-4336-96d9-3d7ed7a7f970
 item msg_011CgZnDHp5tCsqDYU6Mg7DY:0 message final at=1793425307332 text="ALBATROSS" turn=1
-## 90 recorded 89: fact Stream type=result subtype=success uuid=af5358cd-4b3e-4755-80b4-2e6c8611872c
 snapshot said "ALBATROSS"
+snapshot WORKING queue=[] working_on=- at=1793425307333 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20808/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+## 90 recorded 89: fact Stream type=result subtype=success uuid=af5358cd-4b3e-4755-80b4-2e6c8611872c
 snapshot IDLE queue=[] working_on=- at=1793425307338 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20808/1000000 tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793425307338 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=54048 write=7874 out=232 thought=72 cost=2232u$ worked=6007ms
 turn 1 ended completed at=1793425307338 started=1793425301192 opened_by=[78ed57c7-d923-4db2-8a6c-0781c670177b] steers=[] answer=[msg_011CgZnDHp5tCsqDYU6Mg7DY:0] measured=6007

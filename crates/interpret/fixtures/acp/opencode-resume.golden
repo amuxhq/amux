@@ -56,6 +56,7 @@ snapshot IDLE queue=[] working_on=- at=3387 conversation=ses_e059d42ccffepEqynZf
 effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Which word did I ask you to remember? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"ses_e059d42ccffepEqynZfNOqOGDI\"}}"
 item prompt:70322d31 prompt final input=p2-1 at=3387 text="Which word did I ask you to remember? Reply with that word only." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=3387 conversation=ses_e059d42ccffepEqynZfNOqOGDI model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12903/200000 plan=?
 turn 2 open at=3387 opened_by=[prompt:70322d31]
 ## 30 recorded 9: fact Rpc method=session/update

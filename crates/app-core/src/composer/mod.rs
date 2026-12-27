@@ -156,6 +156,9 @@ pub struct Around {
 pub struct Composer {
     message: Message,
     draft: Draft,
+    /// The messages sent and not gone yet, oldest first. They are part of the
+    /// draft until they go.
+    waiting: Vec<wire::PromptInput>,
     /// Messages to an agent still being started, oldest first. They go once
     /// it is there, after the files they carry.
     parcels: Vec<Parcel>,

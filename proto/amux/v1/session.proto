@@ -159,6 +159,9 @@ message SendInputResponse {
 
 message Accepted {
   bool queued = 1;
+  // The agent had taken this input before, by its id, and did nothing more
+  // for it now.
+  bool repeated = 2;
 }
 
 message Rejected {

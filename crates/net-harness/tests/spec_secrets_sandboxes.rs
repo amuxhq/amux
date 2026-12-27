@@ -7,6 +7,7 @@ use provider_fakes::script::{Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
 use ui_state::ItemBody;
 use wire::Kind;
+use wire::approval_service_client::ApprovalServiceClient;
 
 use crate::spec_sandboxes::{World, quick};
 use crate::spec_secrets::{App, Pretend};
@@ -63,6 +64,85 @@ async fn on_the_disk(world: &World) -> Vec<(std::path::PathBuf, Vec<u8>)> {
 
 fn has(bytes: &[u8], what: &[u8]) -> bool {
     bytes.windows(what.len()).any(|part| part == what)
+}
+
+/// It asks for a saved one by the name it was told, and the device that opens
+/// it allows that. The sandbox has no way to the made-up website, but it was
+/// given the key to go there with, and keeps it nowhere. A name that is only
+/// like the secret's is refused, and nobody is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_in_a_sandbox_asks_for_a_saved_secret_and_a_laptop_allows_it() {
+    let asks = |name: &str| {
+        Step::Tool(Tool {
+            name: Some("mcp__amux__request_with_secret".into()),
+            class: ToolClass::Consequential,
+            input: Some(serde_json::json!({
+                "secrets": { "key": { "saved": name } },
+                "method": "GET",
+                "url": "https://nowhere.invalid/v1/charges",
+                "headers": { "Authorization": "Bearer {{key}}" },
+                "why": "To see which payments failed",
+            })),
+            outcome: Default::default(),
+            wait_for: None,
+        })
+    };
+    let steps = vec![
+        asks("stripe"),
+        asks("Stripe"),
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("I can't get there."),
+        Step::TurnEnd,
+    ];
+    let world = World::new(&["desk", "laptop"], quick(), steps).await;
+    let laptop = App::open(&world.net, "laptop", &Pretend::new()).await;
+    let vault = laptop.save("Stripe", PLANTED).await;
+    let runtime = world.net.runtime("desk").unwrap();
+    until("the desk to hear of it", || async {
+        let there = runtime.shared().read(|list| list.under("secret/").count());
+        (there == 1).then_some(()).ok_or(there)
+    })
+    .await
+    .unwrap();
+    drop(runtime);
+    world.start("desk").await;
+    world.until_says("laptop", "I asked for it.").await;
+
+    let agent = world.agent;
+    let runtime = world.net.runtime("laptop").unwrap();
+    let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+    let asked = row.await.unwrap().unwrap().approvals.unwrap();
+    assert_eq!(asked.waiting.len(), 1, "one for the exact name");
+    let wanted = &asked.waiting[0].secrets[0];
+    assert_eq!((&*wanted.name, &wanted.new), ("Stripe", &None));
+    assert_eq!(wanted.description, "restricted", "as the list says");
+    let key = laptop.opens("Stripe").await.unwrap();
+    let given = wire::GivenSecret {
+        placeholder: "key".to_owned(),
+        name: "Stripe".to_owned(),
+        description: "restricted".to_owned(),
+        key: key.into_bytes(),
+    };
+    let answer = wire::AnswerApprovalRequest {
+        request_id: asked.waiting[0].request_id.clone(),
+        answer: Some(wire::answer_approval_request::Answer::Allowed(
+            wire::Allowed { given: vec![given] },
+        )),
+    };
+    let there = laptop.client.carried_to(world.sandbox.as_bytes()).unwrap();
+    let origin = there.origin();
+    let mut there = ApprovalServiceClient::with_origin(there, origin);
+    there.answer_approval(answer).await.unwrap();
+    world.until_says("desk", "I can't get there.").await;
+
+    for (path, bytes) in on_the_disk(&world).await {
+        for what in [PLANTED.as_bytes(), vault.as_bytes()] {
+            assert!(!has(&bytes, what), "{path:?} has what no sandbox may");
+        }
+    }
+    drop((laptop, runtime));
+    world.end().await;
 }
 
 /// An agent in a sandbox is told of a secret by its name, its description and

@@ -33,9 +33,10 @@ item message:1 message open at=1800000000000 text="Checking." turn=1
 ## 9 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"kind":"execute","sessionUpdate":"tool_call","status":"pending","title":"Run cargo test","toolCallId":"c1"}}}}
 item message:1 message final at=1800000000000 text="Checking." turn=1
 item tool:c1 tool open at=1800000000000 text="" EXECUTE PENDING "Run cargo test" turn=1
+snapshot said "Checking."
+snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 ## 10 fact {"channel":"rpc","json":{"id":7,"jsonrpc":"2.0","method":"session/request_permission","params":{"options":[{"kind":"allow_once","name":"Allow","optionId":"yes"},{"kind":"reject_once","name":"Reject","optionId":"no"}],"sessionId":"s1","toolCall":{"toolCallId":"c1"}}}}
 item tool:c1 tool open at=1800000000000 text="" EXECUTE PENDING "Run cargo test" turn=1
-snapshot said "Checking."
 snapshot NEEDS_YOU queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[ask-1:permission[yes=ALLOW_ONCE,no=REJECT_ONCE]] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 notice ask ask-1 other "" "Run cargo test" why="" more=0
 ## 11 input {"answer":{"answer":{"option":"maybe"},"ask":"ask-1"},"id":"i2"}
@@ -60,6 +61,7 @@ report 1
 effect reply p1 accepted
 effect write "{\"id\":\"amux-prompt-7031\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write the summary.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Write the summary." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 turn 2 open at=1800000000000 opened_by=[prompt:7031]
 ## 16 input {"id":"p2","prompt":{"text":"And then stop."}}
@@ -76,6 +78,7 @@ item notice:3 notice final at=1800000000000 text="The model is slow today." AGEN
 item compaction:k1 compaction final at=1800000000000 text="" before=? after=? automatic=false turn=2
 ## 21 fact {"channel":"rpc","json":{"id":"amux-prompt-7031","jsonrpc":"2.0","result":{"stopReason":"refusal"}}}
 item notice:4 notice final at=1800000000000 text="The model refused to go on." REFUSAL WARNING - turn=2
+snapshot said "Stopping."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[]
 report 2
@@ -83,10 +86,12 @@ report 2
 effect reply p3 accepted
 effect write "{\"id\":\"amux-prompt-7033\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Try once more.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
 item prompt:7033 prompt final input=p3 at=1800000000000 text="Try once more." turn=3
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 turn 3 open at=1800000000000 opened_by=[prompt:7033]
 ## 23 fact {"channel":"rpc","json":{"error":{"code":-32603,"message":"model overloaded"},"id":"amux-prompt-7033","jsonrpc":"2.0"}}
 item error:5 error final at=1800000000000 text="" -32603 "model overloaded" turn=3
+snapshot said "Stopping."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 notice blocked failed "model overloaded"
 turn 3 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7033] steers=[] answer=[] detail="model overloaded"
@@ -95,12 +100,16 @@ report 3
 effect reply p4 accepted
 effect write "{\"id\":\"amux-prompt-7034\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Last try.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
 item prompt:7034 prompt final input=p4 at=1800000000000 text="Last try." turn=4
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 turn 4 open at=1800000000000 opened_by=[prompt:7034]
 ## 25 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":[{"newText":"hello\n","path":"/work/notes.md","type":"diff"}],"kind":"edit","locations":[{"path":"/work/notes.md"}],"sessionUpdate":"tool_call","status":"completed","title":"Write notes.md","toolCallId":"c2"}}}}
 item tool:c2 tool final at=1800000000000 text="" EDIT SUCCEEDED "Write notes.md" at=/work/notes.md diff=/work/notes.md(new) +1 turn=4
+snapshot step `/work/notes.md`
+snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 ## 26 fact {"channel":"rpc","json":{"id":"amux-prompt-7034","jsonrpc":"2.0","result":{"stopReason":"max_tokens","usage":{"inputTokens":6,"outputTokens":4,"totalTokens":10}}}}
 item notice:6 notice final at=1800000000000 text="The turn reached the model's token limit." MAX_TOKENS WARNING - turn=4
+snapshot said "Stopping."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 usage at=1800000000000 account=? spent  in=6 read=0 write=0 out=4 thought=0
 turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7034] steers=[] answer=[]

@@ -52,6 +52,7 @@ snapshot WORKING queue=[p1-4(steered)] working_on=- at=2876 conversation=f20dec9
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=2876 text="The spiral staircase was seventy-four steps of cold cast iron, and Arthur climbed them three" turn=1
 item prompt:70312d34 steer final input=p1-4 at=2878 text="Stop the story now and reply with exactly the word: steered" turn=1
+snapshot said "The spiral staircase was seventy-four steps of cold cast iron, and Arthur climbed them three"
 snapshot WORKING queue=[] working_on=- at=2878 conversation=f20dec95-3ea9-4156-9692-7781d7cbfd5e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=?
 turn 1 open at=942 opened_by=[prompt:70312d33] steers=[prompt:70312d34]
 ## 31 recorded 30: fact Rpc method=session/update

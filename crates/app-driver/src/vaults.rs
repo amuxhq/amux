@@ -9,19 +9,16 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use app_core::approvals::{Answer, GivenKey};
 use app_core::kit::{LetInWent, ProfileId, Request, Response};
 use app_core::secrets::Typed;
+use client::Client;
 use client::secrets::{
     self, Guard, GuardFailed, Guarding, NotDone, Opened, Said, Vault, VaultName,
 };
-use client::{Client, RpcError};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
-use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 /// Bytes nobody but the person may have: wiped once let go of.
@@ -48,10 +45,6 @@ pub trait Chip: Send + Sync + 'static {
         why: &str,
     ) -> BoxFuture<'static, Result<Vec<Plain>, GuardFailed>>;
 }
-
-/// How long what needs the daemon to know of this app's vaults waits for it
-/// to. It is told as the app opens, and again a moment after it restarted.
-const GUARDS_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long a vault's name is, and its private half.
 const HALF: usize = 32;
@@ -224,7 +217,7 @@ impl Guard for Kept {
 /// One profile's vaults, and the daemon's knowing that this app guards them.
 struct Held {
     kept: Arc<Kept>,
-    guarding: watch::Sender<Option<Arc<Guarding<Kept>>>>,
+    guarding: Mutex<Option<Arc<Guarding<Kept>>>>,
 }
 
 /// What an app that can guard vaults does with them for its core.
@@ -245,29 +238,19 @@ impl Drop for Until<'_> {
 
 impl Held {
     fn says(&self, guarding: Option<Arc<Guarding<Kept>>>) {
-        self.guarding.send_replace(guarding);
+        *self.guarding.lock().unwrap_or_else(PoisonError::into_inner) = guarding;
     }
 
-    /// The vault to save a new secret to, once the daemon knows of what this
-    /// app guards. One that forgets it meanwhile is told again.
-    async fn vault_to_save_to(&self) -> Result<VaultName, NotDone> {
-        let until = Instant::now() + GUARDS_WITHIN;
-        let mut told = self.guarding.subscribe();
-        loop {
-            let up = |now: &Option<Arc<Guarding<Kept>>>| {
-                now.as_ref().is_some_and(|guarding| !guarding.has_ended())
-            };
-            let guarding = match tokio::time::timeout_at(until, told.wait_for(up)).await {
-                Ok(Ok(now)) => now.clone(),
-                _ => None,
-            };
-            let gone = || RpcError::Transport("amux isn’t ready yet. Try again.".to_owned());
-            let guarding = guarding.ok_or_else(gone)?;
-            match guarding.vault_to_save_to().await {
-                Err(NotDone::Rpc(_)) if guarding.has_ended() => {}
-                vault => return vault,
-            }
-        }
+    /// Has the daemon know which vaults open now. A copy can stop working at
+    /// any time, as when the screen lock is taken off, and nothing says so
+    /// but the lock when it is asked: it is, each time they are used. A
+    /// daemon that isn't there is told as the app guards them again.
+    fn says_what_opens(&self) -> Result<(), GuardFailed> {
+        let guarding = self.guarding.lock();
+        let guarding = guarding.unwrap_or_else(PoisonError::into_inner);
+        guarding
+            .as_ref()
+            .map_or(Ok(()), |it| it.say_what_it_guards())
     }
 }
 
@@ -287,7 +270,7 @@ impl Vaults {
             let file = self.folder.join(format!("{name}.json"));
             Arc::new(Held {
                 kept: Arc::new(Kept::new(self.chip.clone(), file)),
-                guarding: watch::Sender::new(None),
+                guarding: Mutex::default(),
             })
         });
         held.clone()
@@ -325,7 +308,11 @@ impl Vaults {
             return LetInWent::Failed(NotDone::NotTaken.to_string());
         };
         let held = self.of(profile);
-        match client.let_in(own, to, &*held.kept, why).await {
+        let went = match held.says_what_opens() {
+            Ok(()) => client.let_in(own, to, &*held.kept, why).await,
+            Err(why) => Err(why.into()),
+        };
+        match went {
             Ok(()) => LetInWent::Done,
             Err(NotDone::Guard(GuardFailed::SaidNo)) => LetInWent::SaidNo,
             Err(why) => LetInWent::Failed(why.to_string()),
@@ -333,8 +320,8 @@ impl Vaults {
     }
 
     /// Does what saving `request` takes that only this device's guard can:
-    /// makes the vault a first secret is locked to, or, where the key is the
-    /// one there was, locks that again. The answer, when that is all of it.
+    /// says which vault it is locked to, or, where the key is the one there
+    /// was, locks that again. The answer, when that is all of it.
     pub(crate) async fn save(
         &self,
         client: &Client,
@@ -346,13 +333,13 @@ impl Vaults {
         };
         let held = self.of(profile);
         if typed.key.is_none() {
-            let answer = Response::SaveSecret(Box::default());
-            return Self::say(client, &held, typed).await.map(|()| Some(answer));
+            let secret_id = Self::say(client, &held, typed).await?;
+            let answer = wire::SaveSecretResponse { secret_id };
+            return Ok(Some(Response::SaveSecret(Box::new(answer))));
         }
-        if typed.vault.is_none() {
-            let vault = held.vault_to_save_to().await?;
-            typed.vault = Some(vault.as_bytes().to_vec());
-        }
+        let vault = secrets::vault_to_save_to(&*held.kept).await?;
+        typed.vault = Some(vault.as_bytes().to_vec());
+        held.says_what_opens()?;
         Ok(None)
     }
 
@@ -378,6 +365,7 @@ impl Vaults {
             return Ok(Vec::new());
         }
         let held = self.of(profile);
+        held.says_what_opens()?;
         let secrets = client.secrets();
         let now = secrets.now().await?.secrets;
         let saved = ids.iter().map(|id| now.iter().find(|one| one.id == **id));
@@ -399,15 +387,15 @@ impl Vaults {
     }
 
     /// Says something else of a secret, which keeps its key.
-    async fn say(client: &Client, held: &Held, typed: &Typed) -> Result<(), NotDone> {
+    async fn say(client: &Client, held: &Held, typed: &Typed) -> Result<Vec<u8>, NotDone> {
         let secrets = client.secrets();
         let now = secrets.now().await?.secrets;
         let mut now = now.into_iter();
         let old = now.find(|one| Some(&one.id) == typed.replaces.as_ref());
         let old = old.ok_or(NotDone::CannotOpen)?;
         let said = crate::carry::said(typed);
-        let changed = secrets.change(&*held.kept, &old, said, None, &typed.why);
-        changed.await.map(drop)
+        let changed = secrets.change(&*held.kept, &old, said, &typed.why);
+        changed.await.map(|id| id.as_bytes().to_vec())
     }
 }
 

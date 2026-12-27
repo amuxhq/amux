@@ -51,9 +51,11 @@ report 1
 effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"/compact\",\"type\":\"text\"}],\"sessionId\":\"5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=2798 text="/compact" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=2798 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=?
 turn 2 open at=2798 opened_by=[prompt:70312d34]
 ## 35 recorded 34: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
+snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=7053 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=10100/1048576 plan=?
 usage at=7053 account=? spent gemini-3.8-flash in=2942 read=6897 write=0 out=261 thought=0 worked=4255ms
 turn 2 ended completed at=7053 started=2798 opened_by=[prompt:70312d34] steers=[] answer=[]

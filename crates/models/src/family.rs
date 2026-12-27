@@ -1383,6 +1383,7 @@ impl<'a> Transition<'a> {
                     verdict: Some(wire::SendInputResponse {
                         of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
                             queued: false,
+                            repeated: false,
                         })),
                     }),
                 },
@@ -1675,7 +1676,10 @@ impl<'a> Transition<'a> {
                                 input_id: id,
                                 verdict: Some(wire::SendInputResponse {
                                     of: Some(wire::send_input_response::Of::Accepted(
-                                        wire::Accepted { queued: false },
+                                        wire::Accepted {
+                                            queued: false,
+                                            repeated: false,
+                                        },
                                     )),
                                 }),
                             },

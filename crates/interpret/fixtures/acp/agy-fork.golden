@@ -44,12 +44,14 @@ snapshot IDLE queue=[] working_on=- at=5238 conversation=723b41c9-5de2-4c51-9ea2
 effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"What was the secret word you found earlier? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"723b41c9-5de2-4c51-9ea2-139d68c9ef40\"}}"
 item prompt:70322d31 prompt final input=p2-1 at=5239 text="What was the secret word you found earlier? Reply with that word only." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=5239 conversation=723b41c9-5de2-4c51-9ea2-139d68c9ef40 model_name="Gemini 4 Hydrogen" sign_in=SIGNED_IN - background=? asks=[] context=10434/1048576 plan=?
 turn 2 open at=5239 opened_by=[prompt:70322d31]
 ## 32 recorded 31: fact Rpc method=session/update
 item message:3 message open at=7699 text="lighthouse" turn=2
 ## 36 recorded 35: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:3 message final at=7699 text="lighthouse" turn=2
+snapshot said "lighthouse"
 snapshot IDLE queue=[] working_on=- at=7742 conversation=723b41c9-5de2-4c51-9ea2-139d68c9ef40 model_name="Gemini 4 Hydrogen" sign_in=SIGNED_IN - background=? asks=[] context=10525/1048576 plan=?
 usage at=7742 account=? spent gemini-4-hydrogen in=10514 read=0 write=0 out=11 thought=9 worked=2503ms
 turn 2 ended completed at=7742 started=5239 opened_by=[prompt:70322d31] steers=[] answer=[message:3]

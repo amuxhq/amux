@@ -40,6 +40,8 @@ snapshot WORKING queue=[] working_on=- at=1377 conversation=3e3ea054-2142-41b2-9
 turn 1 open at=1377 opened_by=[prompt:70312d33]
 ## 30 recorded 29: fact Rpc method=session/update
 item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+snapshot step `./amux-make-file.sh amux-shell-allowed.txt`
+snapshot WORKING queue=[] working_on=- at=3548 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=?
 ## 32 recorded 31: fact Rpc method=session/update
 item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 33 recorded 32: fact Rpc method=session/request_permission

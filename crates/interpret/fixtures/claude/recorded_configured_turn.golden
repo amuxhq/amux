@@ -71,8 +71,9 @@ append msg_011CgZmNJpyUdndWHoftW9Hr:1 "The capital of France is"
 append msg_011CgZmNJpyUdndWHoftW9Hr:1 " Paris."
 ## 81 recorded 80: fact Stream type=assistant uuid=24e6a754-f351-4b87-a962-b8bb82622205
 item msg_011CgZmNJpyUdndWHoftW9Hr:1 message final at=1793424642951 text="The capital of France is Paris." turn=1
-## 89 recorded 88: fact Stream type=result subtype=success uuid=93eb7fd4-822b-43f7-bdb6-5e51a27164b2
 snapshot said "The capital of France is Paris."
+snapshot WORKING queue=[] working_on=- at=1793424642959 conversation=9e0487ee-a75e-4fca-b03f-59f54ed80c67 model_name="Haiku 4.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23815/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 89 recorded 88: fact Stream type=result subtype=success uuid=93eb7fd4-822b-43f7-bdb6-5e51a27164b2
 snapshot IDLE queue=[] working_on=- at=1793424642973 conversation=9e0487ee-a75e-4fca-b03f-59f54ed80c67 model_name="Haiku 4.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23815/200000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1793424642973 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-4-5 in=10 read=15678 write=8127 out=83 thought=70 cost=18247u$ worked=1417ms
 turn 1 ended completed at=1793424642973 started=1793424641218 opened_by=[d41cadcb-777a-4c59-bdb1-01be73043638] steers=[] answer=[msg_011CgZmNJpyUdndWHoftW9Hr:1] measured=1417

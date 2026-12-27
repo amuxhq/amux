@@ -115,8 +115,6 @@ pub(super) struct Child {
     pub(super) over_outcome: i32,
     /// What it said it works on, with amux's `status` tool on its thread.
     pub(super) working_on: Option<String>,
-    /// The line its row quotes from its newest answer.
-    pub(super) said: Option<String>,
     /// The person stopped it, and it has not ended yet.
     pub(super) stopping: bool,
     /// Its parent was told of the stop.
@@ -416,22 +414,6 @@ impl State {
             }
         }
         self.begin_child(emit, thread);
-    }
-
-    /// The subagent of the thread being read answered: the line its row
-    /// quotes.
-    pub(super) fn child_said(
-        &mut self,
-        thread: &str,
-        text: &str,
-        attachments: &[wire::Attachment],
-    ) {
-        if let (Some(said), Some(child)) = (
-            preview::said_line(text, attachments),
-            self.children.get_mut(thread),
-        ) {
-            child.said = Some(said);
-        }
     }
 
     // --- the parent's side ---------------------------------------------
@@ -811,7 +793,6 @@ impl State {
         let model = child.model.clone();
         let effort = child.effort.clone();
         let working_on = child.working_on.clone();
-        let said = child.said.clone();
         let mut sub = self.shared.subagent(emit, thread);
         let asks = sub.asks().open_asks().to_vec();
         let notice = asks
@@ -836,11 +817,10 @@ impl State {
                 // not its own job, which its chat stops and which is the
                 // child.
                 background_jobs: child_jobs(&jobs),
-                last_said: said,
                 settings: (!settings.is_none()).then_some(settings),
+                notice: notice.map(Box::new),
                 ..Default::default()
             })),
-            notice: notice.map(Box::new),
             conversation: Some(thread.to_owned()),
             jobs: Some(wire::BackgroundJobs { known: true, jobs }),
             capabilities: Some(Box::new(crate::shared::subagent_capabilities(
@@ -862,6 +842,9 @@ impl State {
         id: Vec<u8>,
         of: wire::child_input::Of,
     ) {
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         let Some(thread) = self.shared.subagent_child(agent_id).map(str::to_owned) else {
             return self.shared.reject(emit, &id, Refusal::Unsupported);
         };

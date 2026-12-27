@@ -8,10 +8,11 @@ use std::time::Duration;
 
 use app_core::asks::{AnswerOffer, AskField, AsksView};
 use app_core::fleet::AgentsView;
-use app_core::kit::{ChatId, Effect, Handed, Words};
+use app_core::kit::{ChatId, Handed, Words};
+use app_core::secrets::SecretLine;
 use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
-use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
+use app_driver::{Chip, GuardFailed, Plain};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
 use client::{Installation, Surface, SystemClock};
 use fake_website::{Website, ok};
@@ -23,12 +24,12 @@ use ui_state::AgentKey;
 use wire::{Filing, Lifecycle};
 use zeroize::Zeroizing;
 
-use crate::spec_key_requests::{KEY, asks_to, has_no_key, near};
+use crate::spec_key_requests::{KEY, asks_saved, asks_to, asks_with, has_no_key, near};
 use crate::spec_secrets::yours;
+use crate::support::app::Running;
 use crate::support::*;
 
 const NEW: &str = "Needs an Example key";
-const CHANGES: &str = "Change something at Example?";
 const READS: &str = "Use your Example key?";
 
 /// A lock that turns what it is given around.
@@ -36,15 +37,19 @@ const READS: &str = "Use your Example key?";
 struct Pretend {
     /// How often the person was asked.
     asked: AtomicU32,
+    /// How often the screen lock was taken off and set again. What was locked
+    /// before then opens no more.
+    set_again: AtomicU32,
 }
 
 impl Chip for Pretend {
-    fn opens(&self, _: &[u8]) -> bool {
-        true
+    fn opens(&self, locked: &[u8]) -> bool {
+        locked.ends_with(&self.set_again.load(Ordering::SeqCst).to_be_bytes())
     }
 
     fn lock(&self, plain: Plain) -> BoxFuture<'static, Result<Vec<u8>, GuardFailed>> {
-        let locked = plain.iter().rev().copied().collect();
+        let set = self.set_again.load(Ordering::SeqCst).to_be_bytes();
+        let locked = plain.iter().rev().copied().chain(set).collect();
         async { Ok(locked) }.boxed()
     }
 
@@ -54,7 +59,7 @@ impl Chip for Pretend {
         _: &str,
     ) -> BoxFuture<'static, Result<Vec<Plain>, GuardFailed>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        let plain = |one: &Vec<u8>| Zeroizing::new(one.iter().rev().copied().collect());
+        let plain = |one: &Vec<u8>| Zeroizing::new(one.iter().rev().skip(4).copied().collect());
         let opened = locked.iter().map(plain).collect();
         async { Ok(opened) }.boxed()
     }
@@ -108,9 +113,7 @@ struct App<A: app_core::kit::App>
 where
     A::Screen: Handed,
 {
-    profile: Vec<u8>,
-    runner: Arc<Runner<A>>,
-    core: std::thread::JoinHandle<()>,
+    app: Running<A>,
     chip: Arc<Pretend>,
     look: fn(&A::Screen, &ChatId) -> Seen,
     opens: fn(ChatId) -> A::Intent,
@@ -130,69 +133,32 @@ where
         look: fn(&A::Screen, &ChatId) -> Seen,
         opens: fn(ChatId) -> A::Intent,
     ) -> Self {
-        let info = net.host(host).unwrap();
-        let installation = Installation::connect(&info.front_door, Surface::Ios);
-        let driver = Driver::new(
-            installation.await.unwrap(),
-            tokio::runtime::Handle::current(),
-            Arc::new(SystemClock),
-            Wake::new(),
-        );
         let chip = Arc::new(Pretend::default());
         let vaults = net.root().join(format!("{host}-vaults"));
-        let driver = driver.guarding(chip.clone(), vaults);
-        let runner = Arc::new(Runner::<A>::start([0; 32], config, driver));
-        let steps = runner.clone();
-        let core = std::thread::spawn(move || {
-            while steps.wait_wake(-1) != Woken::Stopped {
-                steps.pump();
-            }
-        });
+        let guarded = chip.clone();
+        let app = Running::open(net, host, config, |driver| driver.guarding(guarded, vaults));
         Self {
-            profile: info.profile.as_bytes().to_vec(),
-            runner,
-            core,
+            app: app.await,
             chip,
             look,
             opens,
         }
     }
 
-    fn chat(&self, agent: &AgentKey) -> ChatId {
-        ChatId {
-            profile: self.profile.clone(),
-            agent: agent.clone(),
-        }
-    }
-
-    fn hears(&self, changes: Changes<<A::Screen as Handed>::Change>) {
-        for effect in changes.effects {
-            if let Effect::ReadKept { name } = effect {
-                self.runner.kept(name, None);
-            }
-        }
-    }
-
-    fn does(&self, intent: impl Into<A::Intent>) {
-        self.hears(self.runner.send(intent.into()));
-    }
-
     /// What it shows now of the chat of `agent`.
     fn sees(&self, agent: &AgentKey) -> Option<Seen> {
-        self.hears(self.runner.take());
-        let screen = self.runner.shown()?;
-        Some((self.look)(&screen, &self.chat(agent)))
+        let screen = self.app.screen()?;
+        Some((self.look)(&screen, &self.app.chat(agent)))
     }
 
     /// Until this app shows that, with the chat of `agent` open.
     async fn until(&self, what: &str, agent: &AgentKey, is: impl Fn(&Seen) -> bool) -> Seen {
-        let chat = self.chat(agent);
+        let chat = self.app.chat(agent);
         let seen = until(what, || async {
-            self.hears(self.runner.take());
-            let screen = self.runner.shown().ok_or("there is no screen")?;
+            let screen = self.app.screen().ok_or("there is no screen")?;
             let seen = (self.look)(&screen, &chat);
             if !seen.open {
-                self.does((self.opens)(chat.clone()));
+                self.app.does((self.opens)(chat.clone()));
             }
             match seen.open && is(&seen) {
                 true => Ok(seen),
@@ -219,9 +185,13 @@ where
     async fn pastes(&self, agent: &AgentKey, card: &AsksView) -> AsksView {
         let key = card.key.as_ref().expect("it is about a key");
         assert!(key.tick.as_ref().expect("it can be kept").on);
-        let empty = key.slots[0].field.as_ref().expect("a key is pasted");
-        let field = FieldId::Ask(self.chat(agent), card.card.key.clone(), AskField::Key(0));
-        self.does(field.typed(empty.edit(&Words::plain(KEY))));
+        let empty = &key.slots[0].lines.first().expect("a key is pasted").given;
+        let field = FieldId::Ask(
+            self.app.chat(agent),
+            card.card.key.clone(),
+            AskField::Key(0, SecretLine::Key),
+        );
+        self.app.does(field.typed(empty.edit(&Words::plain(KEY))));
         let seen = self.until("the key to be there", agent, Seen::ready);
         seen.await.asks.unwrap()
     }
@@ -236,13 +206,13 @@ where
     }
 
     fn ends(self) {
-        self.runner.stop();
-        self.core.join().unwrap();
+        self.app.ends();
     }
 
     fn allows(&self, card: &AsksView) {
         let yes = yes(card).expect("it can be allowed");
-        self.does(yes.press.ready().expect("it can be pressed").clone());
+        self.app
+            .does(yes.press.ready().expect("it can be pressed").clone());
     }
 }
 
@@ -277,8 +247,8 @@ fn lead_of(net: &Net) -> AgentKey {
     }
 }
 
-/// The first key is pasted on the phone and saved, though the phone's amux has
-/// yet to hear that the app opens any. The second is the one that was saved.
+/// The first key is pasted on the phone and saved. The second is the one that
+/// was saved.
 /// The computer, which opens none, shows the same cards. Then a subagent asks:
 /// its turn is over, but its person is still needed, and it settles with their
 /// answer.
@@ -293,7 +263,7 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         asks_to("GET", &site.url("/graphs")),
         text("I asked for it."),
         Step::TurnEnd,
-        asks_to("POST", &site.url("/restart")),
+        asks_saved("POST", &site.url("/restart")),
         text("I asked to restart it."),
         Step::TurnEnd,
     ];
@@ -311,12 +281,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         .await
         .unwrap();
     yours(&net, "desk", "phone");
-    // Nothing can be put where a folder is, and the app isn't heard before
-    // what it says is written down.
-    let phone_host = net.host("phone").unwrap();
-    let profile = node::profile_dir(&phone_host.data_dir, phone_host.profile);
-    let not_yet = profile.join("vaults.json");
-    std::fs::create_dir(&not_yet).unwrap();
     let desk = on_desk(&net).await;
     let phone = on_phone(&net).await;
 
@@ -326,8 +290,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     assert!(site.asked().is_empty());
     let pasted = phone.pastes(&lead, &card).await;
     phone.allows(&pasted);
-    phone.stays_sending(&lead).await;
-    std::fs::remove_dir(&not_yet).unwrap();
 
     // The answer started the agent again, which asks for the next thing.
     until("the restart to be asked for", || async {
@@ -352,11 +314,14 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     assert_eq!(saved.now().await.unwrap().secrets.len(), 1);
     assert_eq!(phone.chip.asked.load(Ordering::SeqCst), 0);
 
-    desk.asks(&lead, CHANGES).await;
+    let restart = site.url("/restart");
+    let at = restart.split('/').nth(2).unwrap();
+    let changes = format!("Change something at {at}?");
+    desk.asks(&lead, &changes).await;
     let has_it = |seen: &Seen| {
         let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
         Seen::ready(seen)
-            && key.is_some_and(|key| key.slots.iter().all(|slot| slot.field.is_none()))
+            && key.is_some_and(|key| key.slots.iter().all(|slot| slot.lines.is_empty()))
     };
     let card = phone.until("the saved key", &lead, has_it).await;
     phone.allows(&card.asks.unwrap());
@@ -368,7 +333,7 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     let helper = AgentDecl::new("helper", "desk")
         .prompt("Look at the memory.")
         .steps(vec![
-            asks_to("GET", &site.url("/memory")),
+            asks_saved("GET", &site.url("/memory")),
             text("I asked for it."),
             Step::TurnEnd,
             text("The memory is fine."),
@@ -411,6 +376,61 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     net.shutdown().await.unwrap();
 }
 
+/// The phone's screen lock is taken off and set again after a first key was
+/// saved, and nothing opens that one any more. The next is saved to a vault
+/// the phone opens, and its devices read which that is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_saved_after_the_screen_lock_was_set_again_can_be_opened() {
+    let site = Website::new(|_| ok("", "All is well.")).await;
+    let another =
+        serde_json::json!({ "new": { "name": "Sentry", "description": "Reads the errors" } });
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Is it well?")
+        .steps(vec![
+            asks_to("GET", &site.url("/first")),
+            text("I asked for it."),
+            Step::TurnEnd,
+            asks_with(another, "GET", &site.url("/second")),
+            text("I asked the other."),
+            Step::TurnEnd,
+            text("Noted."),
+            Step::TurnEnd,
+        ]);
+    let topology = Topology::new()
+        .host("desk")
+        .host("phone")
+        .link("desk", "phone")
+        .agent(lead);
+    let net = Net::start_with(topology, near(&site)).await.unwrap();
+    yours(&net, "desk", "phone");
+    let phone = on_phone(&net).await;
+    let lead = lead_of(&net);
+    let card = phone.asks(&lead, NEW).await;
+    phone.allows(&phone.pastes(&lead, &card).await);
+    let card = phone.asks(&lead, "Needs a Sentry key").await;
+    phone.chip.set_again.fetch_add(1, Ordering::SeqCst);
+    phone.allows(&phone.pastes(&lead, &card).await);
+    phone.asks_no_more(&lead).await;
+
+    let desk = net.person("desk").await.unwrap().secrets();
+    let opens = until("who opens the two", || async {
+        let now = desk.now().await.unwrap();
+        let opened = |saved: &wire::SavedSecret| {
+            let vault = &saved.secret.as_ref().unwrap().vault;
+            now.devices.iter().any(|it| it.opens_vaults.contains(vault))
+        };
+        let mut opened: Vec<_> = now.secrets.iter().map(opened).collect();
+        opened.sort_unstable();
+        (opened == [false, true])
+            .then_some(())
+            .ok_or_else(|| format!("{now:?}"))
+    });
+    opens.await.unwrap();
+
+    phone.ends();
+    net.shutdown().await.unwrap();
+}
+
 /// Somebody back from the page where they made the key presses Allow before
 /// the phone has a link again, and so does somebody who gives a saved key to a
 /// site it isn't for yet: each answer goes once there is one, and their face
@@ -425,7 +445,7 @@ async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
             asks_to("GET", &site.url("/first")),
             text("I asked for it."),
             Step::TurnEnd,
-            asks_to("GET", &other),
+            asks_saved("GET", &other),
             text("I asked the other."),
             Step::TurnEnd,
             text("Noted."),
@@ -467,7 +487,7 @@ async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
     let card = phone.until("the other site's card", &lead, at_other).await;
     let key = card.asks.unwrap().key.unwrap();
     let tick = key.tick.unwrap().turn.ready().unwrap().clone();
-    phone.does(tick);
+    phone.app.does(tick);
     let kept = |seen: &Seen| {
         let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
         key.is_some_and(|key| key.tick.as_ref().is_some_and(|tick| tick.on))

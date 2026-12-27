@@ -134,7 +134,7 @@ fn acts_in(look: &Look, inset: f32, lead: El<Do>, what: [El<Do>; 2], does: Vec<E
 }
 
 fn boxed_mark(look: &Look) -> El<Do> {
-    mark(icons::BOX, look.grown(LEAD).min(32.0), MUTED)
+    mark(icons::SANDBOX, look.grown(LEAD).min(32.0), MUTED)
 }
 
 pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {

@@ -59,6 +59,7 @@ import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FieldId
 import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Offer
+import sh.amux.appcore.SecretLine
 import sh.amux.appcore.fieldTyped
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.DrawnField
@@ -378,7 +379,11 @@ private fun Among(field: FieldId, all: MutableMap<FieldId, Writes>, of: Any, wri
 
 /** It is looked for by, or is a name: a line of its own ends no such thing. */
 private fun DrawnField.isOneLine() = secret || numberWanted || isSearch() || when (val field = field) {
-    is FieldId.Ask -> field.v3 is AskField.Form
+    is FieldId.Ask -> when (val line = field.v3) {
+        is AskField.Key -> line.v2 == SecretLine.NAME
+        else -> line is AskField.Form
+    }
+    is FieldId.Secret -> field.v2 == SecretLine.NAME
     is FieldId.NewAgentName, is FieldId.AgentName, FieldId.AccountEmail, is FieldId.Address, is FieldId.SandboxCode -> true
     else -> false
 }

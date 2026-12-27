@@ -249,7 +249,8 @@ impl Composer {
         }
         let id = if !running {
             let typed = Some(self.message.words().clone());
-            self.restart(chat, Some((prompt, typed)), cx)
+            let id = cx.new_id();
+            self.restart(chat, Some(First { id, prompt, typed }), cx)
         } else if made(chat, cx.told()) && self.parcels.is_empty() && !self.message.holds_files() {
             self.message.take(cx).let_go(cx);
             send_act(chat, KindAct::Prompt(prompt), cx)
@@ -346,20 +347,16 @@ impl Composer {
         true
     }
 
+    /// Whether an exited agent is being started again with a message, whose
+    /// words stay in the box until it answers.
+    pub(crate) fn restarts_with_words(&self) -> bool {
+        let restarting = self.restarting.as_ref();
+        restarting.is_some_and(|restarting| restarting.with.is_some())
+    }
+
     /// Starts the exited agent again. The words stay in the field until
-    /// that has worked; `with` is the message it starts with, and the words
-    /// in the field that message is made of.
-    fn restart(
-        &mut self,
-        chat: &ChatId,
-        with: Option<(PromptInput, Option<Words>)>,
-        cx: &mut Cx<'_>,
-    ) -> Option<Vec<u8>> {
-        let with = with.map(|(prompt, typed)| First {
-            id: cx.new_id(),
-            prompt,
-            typed,
-        });
+    /// that has worked; `with` is the message it starts with.
+    fn restart(&mut self, chat: &ChatId, with: Option<First>, cx: &mut Cx<'_>) -> Option<Vec<u8>> {
         let initial_prompt = with.as_ref().map(|first| {
             show_prompt(chat, &first.id, first.prompt.clone(), cx);
             PromptSubmission {
@@ -415,8 +412,9 @@ impl Composer {
         }
     }
 
-    /// Sends a message again that may not have arrived. Review comments it
-    /// carried go as they now read, if they still wait.
+    /// Sends a message again that may not have arrived, as the same message:
+    /// an agent that has it does nothing more. Review comments it carried go
+    /// as they now read, if they still wait.
     fn resend(
         &mut self,
         chat: &ChatId,
@@ -437,14 +435,18 @@ impl Composer {
             comments = self.comments(around).cloned();
             prompt = with_comments(prompt, &comments);
         }
-        cx.discard(chat, id);
+        cx.discard(chat, id.clone());
         if prompt.text.is_empty() {
             // Comments alone, which wait no longer.
             return;
         }
         let id = match mode {
-            Some(Mode::Resume) => self.restart(chat, Some((prompt, None)), cx),
-            _ => send_act(chat, KindAct::Prompt(prompt), cx),
+            Some(Mode::Resume) => {
+                let typed = None;
+                self.restart(chat, Some(First { id, prompt, typed }), cx)
+            }
+            _ => input_of(chat, id, KindAct::Prompt(prompt), cx.told())
+                .and_then(|input| cx.send(chat, input)),
         };
         if comments.is_some() {
             self.carried = carried(chat, id, comments, cx.told());
@@ -468,6 +470,12 @@ impl Composer {
         // A setting that did not take is said with the agent's settings.
         for unsent in cx.unsent(chat).into_iter().rev() {
             (self.message).put_back(&unsent.text, &unsent.attachments);
+        }
+        let session = cx.told().session(chat);
+        let waiting: Vec<_> = session.map_or_else(Vec::new, |session| session.waiting().collect());
+        if self.waiting != waiting {
+            self.waiting = waiting;
+            self.draft.save_at = Some(cx.now);
         }
         self.hear_refused(chat, cx);
         self.hear_withdrawn(chat, cx);
@@ -849,7 +857,7 @@ impl Composer {
         if self.draft.saving.is_some() {
             return;
         }
-        let written = self.message.kept();
+        let written = self.kept();
         if written == *kept {
             self.draft.save_at = None;
             self.draft.failed = false;
@@ -891,9 +899,24 @@ impl Composer {
 
     fn unkept(&self) -> bool {
         match &self.draft.kept {
-            Some(kept) => self.message.kept() != *kept,
-            None => !self.message.is_blank(),
+            Some(kept) => self.kept() != *kept,
+            None => !self.message.is_blank() || !self.waiting.is_empty(),
         }
+    }
+
+    /// What this device keeps: what is written, behind the messages that
+    /// have not gone yet.
+    fn kept(&self) -> wire::Draft {
+        let written = self.message.kept();
+        if self.waiting.is_empty() {
+            return written;
+        }
+        let mut all = Message::default();
+        all.put_back(&written.text, &written.attachments);
+        for waiting in self.waiting.iter().rev() {
+            all.put_back(&waiting.text, &waiting.attachments);
+        }
+        all.kept()
     }
 
     /// Whether forgetting this chat now would lose something.
@@ -902,6 +925,7 @@ impl Composer {
             || self.draft.saving.is_some()
             || self.message.holds_files()
             || self.message.storing()
+            || !self.waiting.is_empty()
             || !self.parcels.is_empty()
             || self.restarting.is_some()
             || self.commanding.is_some()
@@ -1010,8 +1034,9 @@ fn unconfirmed(chat: &ChatId, id: &[u8], told: &Told) -> Option<PromptInput> {
     let state = told.session(chat)?.state();
     let sent = state.inputs().get(id)?;
     match (&sent.what, &sent.state) {
-        // Until the chat is current it is still being looked for.
-        (InputWhat::Prompt { text, attachments }, InputState::Uncertain) if state.caught_up() => {
+        (InputWhat::Prompt { text, attachments }, InputState::Uncertain)
+            if !super::session::looked_for(state) =>
+        {
             Some(PromptInput {
                 text: text.clone(),
                 attachments: attachments.clone(),
@@ -1082,7 +1107,10 @@ fn take_comments(prompt: &mut PromptInput) -> bool {
 pub(crate) fn accepted() -> InputOutcome {
     use wire::send_input_response::Of;
     InputOutcome::Reply(wire::SendInputResponse {
-        of: Some(Of::Accepted(wire::Accepted { queued: false })),
+        of: Some(Of::Accepted(wire::Accepted {
+            queued: false,
+            repeated: false,
+        })),
     })
 }
 

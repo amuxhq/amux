@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 /// tool call; an attach answers with the attachment's element, which its
 /// step carries as the attachment, never as text.
 pub use wire::AMUX_TOOL_SERVER;
+use wire::agent_status::Line;
 use wire::{
     ATTACH_TOOL, AgentMessage, AgentSpec, Append, Attachment, Envelope, Item, MESSAGE_TOOL, Notice,
     Phase, PromptInput, QueuedInput, Refusal, Rejected, Sender, Snapshot, Step, TurnReport,
@@ -23,6 +24,10 @@ use crate::requests::Requests;
 use crate::subagent::{Native, Subagent, subagent_id};
 use crate::usage::Usage;
 use crate::{Effect, Stepped, reply, serde_pb};
+
+/// How many inputs an agent remembers having accepted: some days of a
+/// person's, in 4 KB of its checkpoint.
+const REMEMBERED: usize = 256;
 
 /// An open ask as the shared list needs to see it. Implemented by the
 /// per-kind ask messages.
@@ -294,6 +299,14 @@ pub struct OpenTurn {
     /// ([`Shared::past_turn_begins`]): the agent did none of its work.
     #[serde(default)]
     past: bool,
+    /// What a fleet row says of it: its newest item with anything to say,
+    /// by its key, and what that is.
+    #[serde(default)]
+    line: Option<(String, Line)>,
+    /// The keys of its items the row has said, so one written again after a
+    /// newer (a long command that ends) does not come back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lines: BTreeSet<String>,
 }
 
 impl OpenTurn {
@@ -313,7 +326,20 @@ impl OpenTurn {
             waited_ms: 0,
             waits_since_ms: None,
             past: false,
+            line: None,
+            lines: BTreeSet::new(),
         }
+    }
+
+    /// The item `key` of this turn has `line` for a row to say; whether it
+    /// is the turn's newest.
+    fn says(&mut self, key: String, line: Line) -> bool {
+        let newest = self.line.as_ref().is_some_and(|(held, _)| *held == key);
+        if !newest && !self.lines.insert(key.clone()) {
+            return false;
+        }
+        self.line = Some((key, line));
+        true
     }
 
     /// How long it had worked at `now_ms`: neither longer than its provider
@@ -1002,11 +1028,12 @@ pub struct Shared<A: OpenAsk> {
     /// envelope id. A one-shot agent does not exit while this is non-empty.
     #[serde(with = "serde_pb::bytes_set")]
     pending_messages: BTreeSet<Vec<u8>>,
-    /// Agent messages the provider consumed, by envelope id. With the
-    /// pending set this is every message the incarnation took, so a second
-    /// hand-off of one is answered without a second inject or item.
-    #[serde(with = "serde_pb::bytes_set")]
-    taken_messages: BTreeSet<Vec<u8>>,
+    /// The newest inputs and agent messages accepted, by id, oldest first
+    /// and at most [`REMEMBERED`]. Whoever sent one and lost the answer
+    /// sends it again under its id: it is accepted again, and nothing more
+    /// is done for it.
+    #[serde(with = "serde_pb::bytes_vec")]
+    accepted_ids: Vec<Vec<u8>>,
     /// Agent messages accepted and not yet given to the provider, oldest
     /// first: one that came before the provider took input, the one the
     /// incarnation begins with among them. Their rows are still to be drawn,
@@ -1024,8 +1051,11 @@ pub struct Shared<A: OpenAsk> {
     working_on: Option<String>,
     /// What a person reads the agent as, when it is not the name.
     title: Option<String>,
-    /// The line a fleet row quotes from the newest reply the agent wrote
-    /// to the person ([`preview::said_line`]).
+    /// Where the agent works, which its row names files from.
+    #[serde(default)]
+    folder: String,
+    /// The first line of the newest words the agent wrote to the person, in
+    /// whichever turn: what its row says once no turn runs.
     #[serde(default)]
     said: Option<String>,
     /// Nobody chose the name, so the provider's title stands in for it.
@@ -1232,12 +1262,13 @@ impl<A: OpenAsk> Shared<A> {
             drawn_early: None,
             asks: Asks::default(),
             pending_messages: BTreeSet::new(),
-            taken_messages: BTreeSet::new(),
+            accepted_ids: Vec::new(),
             waiting_messages: Vec::new(),
             accepted: Vec::new(),
             usage: Usage::default(),
             working_on: None,
             title: spec.title.clone(),
+            folder: spec.folder.clone(),
             said: None,
             provider_titles: !spec.name_given,
             person_title: None,
@@ -1296,6 +1327,7 @@ impl<A: OpenAsk> Shared<A> {
         for turns in self.subagent_turns.values_mut() {
             turns.end(now_ms, wire::TurnOutcome::Exited, None, None);
         }
+        self.submitted_lost();
         self.stopping = false;
         self.leaving = false;
         self.ended_idle = false;
@@ -1353,20 +1385,16 @@ impl<A: OpenAsk> Shared<A> {
         let Some(entry) = queued_from_submission(submission) else {
             return;
         };
+        if self.accepted_ids.contains(&entry.input_id) {
+            return;
+        }
+        self.remember(&entry.input_id);
         if submission.continuation {
             self.continued = Some(submission.input_id.clone());
         }
         let from = bootstrap.prompt_from.as_ref();
         if from.is_some() && !is_person(from) {
             self.agents_prompt = Some(submission.input_id.clone());
-        }
-        let held = self.queue.contains(&entry.input_id)
-            || self
-                .opening
-                .as_ref()
-                .is_some_and(|held| held.input_id == entry.input_id);
-        if held {
-            return;
         }
         if self.opens(&entry) {
             self.opening = Some(entry);
@@ -1406,6 +1434,13 @@ impl<A: OpenAsk> Shared<A> {
     /// Finishes a step: appends a Snapshot if anything a client draws from
     /// it changed, and judges the step by every interpreter's checks.
     pub fn finish(&mut self, mut emit: Emit, body: Vec<u8>, notice: Option<Notice>) -> Stepped {
+        for effect in &emit.effects {
+            if let Effect::Reply { input_id, verdict } = effect
+                && matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+            {
+                self.remember(input_id);
+            }
+        }
         self.settle_subagents(&mut emit);
         self.turn.waits(!self.asks.is_empty(), self.now_ms);
         self.flush_turns(&mut emit);
@@ -1550,7 +1585,7 @@ impl<A: OpenAsk> Shared<A> {
         let notice = self
             .last_snapshot
             .as_ref()
-            .and_then(|last| last.notice.as_deref().cloned());
+            .and_then(|last| last.status().notice.as_deref().cloned());
         self.snapshot_into(&mut emit, body, notice, true);
         emit.step
     }
@@ -1590,16 +1625,10 @@ impl<A: OpenAsk> Shared<A> {
             git: self.git.clone(),
             background_jobs: self.job_count() as u32,
             title: self.title.clone(),
-            // Taken only while the agent is not working, so the replies a
-            // turn writes as it goes cost no snapshot beyond the turn's
-            // end, where the phase changes anyway. A working agent's row
-            // says its step, not what it last said.
-            last_said: match last {
-                Some(last) if phase == Phase::Working as i32 => last.last_said.clone(),
-                _ => self.said.clone(),
-            },
             settings: self.reported.settings.clone(),
             newest_job_at_ms: self.newest_job_at_ms(),
+            notice: notice.map(Box::new),
+            line: self.line(),
         };
         let snapshot = Snapshot {
             revision: 0,
@@ -1609,7 +1638,6 @@ impl<A: OpenAsk> Shared<A> {
             at_ms: self.now_ms,
             status: Some(Box::new(status)),
             catalogue: self.catalogue.clone(),
-            notice: notice.map(Box::new),
             capabilities: self.capabilities.map(Box::new),
             model_name: self.reported.model_name.clone(),
             sign_in: Some(
@@ -1932,9 +1960,45 @@ impl<A: OpenAsk> Shared<A> {
         }
         let opener = opens.then(|| draft.key.clone());
         let (kind, now_ms) = (self.kind, self.now_ms);
+        let line = crate::line::of(&self.folder, kind, &draft);
+        let key = line.is_some().then(|| draft.key.clone());
         self.lane(emit).item(kind, now_ms, draft);
         if let Some(key) = opener {
             self.turn.opened_by(&key);
+        }
+        if let (Some(line), Some(key)) = (line, key) {
+            self.says(emit, key, line);
+        }
+    }
+
+    /// The item `key`, just written, has `line` for the agent's row to say.
+    /// One of a turn that ended, written again, is no news.
+    fn says(&mut self, emit: &Emit, key: String, line: Line) {
+        if self.turn.was_ended(&key) {
+            return;
+        }
+        let of = |item: &Item| item.key == key && item.turn != 0;
+        let in_turn = emit.step.items.iter().any(of);
+        let said = match &line {
+            Line::Said(said) => Some(said.clone()),
+            Line::Step(_) => None,
+        };
+        let newest = match &mut self.turn.current {
+            Some(turn) if in_turn => turn.says(key, line),
+            _ => true,
+        };
+        if newest && said.is_some() {
+            self.said = said;
+        }
+    }
+
+    /// What the agent's row says it last did or said.
+    fn line(&self) -> Option<Line> {
+        match self.turn.current() {
+            Some(turn) if !turn.past => turn.line.as_ref().map(|(_, line)| line.clone()),
+            // Housekeeping, which is no turn and says nothing.
+            _ if self.phase() == Phase::Working => None,
+            _ => self.said.clone().map(Line::Said),
         }
     }
 
@@ -1999,6 +2063,40 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     // --- inputs ----------------------------------------------------------
+
+    /// An input the agent accepted before is accepted again and goes no
+    /// further, whatever became of it since: its sender never saw the first
+    /// answer. True when the kind must do nothing more.
+    pub fn input_repeated(&mut self, emit: &mut Emit, input_id: &[u8]) -> bool {
+        let repeated = self.accepted_ids.iter().any(|id| id == input_id);
+        if repeated {
+            emit.effect(Effect::Reply {
+                input_id: input_id.to_vec(),
+                verdict: reply::repeated(self.queue.contains(input_id)),
+            });
+        }
+        repeated
+    }
+
+    fn remember(&mut self, id: &[u8]) {
+        if id.is_empty() || self.accepted_ids.iter().any(|held| held == id) {
+            return;
+        }
+        if self.accepted_ids.len() == REMEMBERED {
+            self.accepted_ids.remove(0);
+        }
+        self.accepted_ids.push(id.to_vec());
+    }
+
+    /// The provider went with prompts it was given and never took: they are
+    /// as if never sent, and may be sent again.
+    fn submitted_lost(&mut self) {
+        let steered = self.queue.entries().iter().filter(|entry| entry.steer);
+        let mut lost = std::mem::take(&mut self.submitted);
+        lost.extend(steered.map(|entry| entry.input_id.clone()));
+        self.queue.drop_steered();
+        self.accepted_ids.retain(|id| !lost.contains(id));
+    }
 
     pub fn accept(&mut self, emit: &mut Emit, input_id: &[u8], queued: bool) {
         emit.effect(Effect::Reply {
@@ -2164,6 +2262,12 @@ impl<A: OpenAsk> Shared<A> {
     pub fn reflect_prompt_id(&mut self, input_id: &[u8]) -> bool {
         let at = self.submitted.iter().position(|id| id == input_id);
         at.map(|at| self.submitted.remove(at)).is_some()
+    }
+
+    /// The provider is at work on what it was given, or done with it: a
+    /// provider that reflects no prompt says it took them so.
+    pub fn prompts_taken(&mut self) {
+        self.submitted.clear();
     }
 
     pub fn awaiting_reflection(&self) -> &[Vec<u8>] {
@@ -2336,6 +2440,7 @@ impl<A: OpenAsk> Shared<A> {
     /// whenever its row is drawn.
     pub fn message_accepted(&mut self, envelope: Envelope) {
         self.pending_messages.insert(envelope.id.clone());
+        self.remember(&envelope.id);
         self.accepted.push(envelope.id.clone());
         self.waiting_messages.push(envelope);
     }
@@ -2392,11 +2497,7 @@ impl<A: OpenAsk> Shared<A> {
 
     /// The carrier consumed the message. False if it was not pending.
     pub fn message_consumed(&mut self, envelope_id: &[u8]) -> bool {
-        let pending = self.pending_messages.remove(envelope_id);
-        if pending {
-            self.taken_messages.insert(envelope_id.to_vec());
-        }
-        pending
+        self.pending_messages.remove(envelope_id)
     }
 
     /// An agent message this incarnation already took, pending or consumed,
@@ -2415,7 +2516,8 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     fn message_known(&self, envelope_id: &[u8]) -> bool {
-        self.pending_messages.contains(envelope_id) || self.taken_messages.contains(envelope_id)
+        self.pending_messages.contains(envelope_id)
+            || self.accepted_ids.iter().any(|id| id == envelope_id)
     }
 
     pub fn pending_messages(&self) -> &BTreeSet<Vec<u8>> {
@@ -2490,18 +2592,6 @@ impl<A: OpenAsk> Shared<A> {
         self.turn.replied_instead(key);
     }
 
-    /// A complete reply to the person, emitted in this step under `key`:
-    /// the line a fleet row quotes from it is the agent's newest. A reply
-    /// with no words and nothing attached leaves the last one standing.
-    pub fn reply_said(&mut self, emit: &Emit, key: &str) {
-        let Some(item) = emit.step.items.iter().find(|item| item.key == key) else {
-            return;
-        };
-        if let Some(said) = preview::said_line(&item.text, &item.attachments) {
-            self.said = Some(said);
-        }
-    }
-
     /// The provider account the agent works on, and what it used of it.
     pub fn usage(&mut self) -> &mut Usage {
         &mut self.usage
@@ -2566,8 +2656,8 @@ impl<A: OpenAsk> Shared<A> {
         if !turn.past {
             self.usage.worked(worked);
             opener_first(&mut self.watch, &turn);
-            let taken = &self.taken_messages;
-            self.requests.turn_ended(|told| taken.contains(told));
+            let unread = &self.pending_messages;
+            self.requests.turn_ended(|came_of| unread.contains(came_of));
         }
         Some(record)
     }
@@ -2705,14 +2795,12 @@ impl<A: OpenAsk> Shared<A> {
         self.busy = false;
         self.housekeeping = false;
         self.idle_since_ms = None;
-        self.submitted.clear();
-        self.queue.drop_steered();
+        self.submitted_lost();
         // A message the provider was given went with it: delivered, never
         // sent again. One still waiting is the next provider's.
         let waiting = &self.waiting_messages;
         let given = |id: &Vec<u8>| waiting.iter().all(|envelope| envelope.id != *id);
-        self.taken_messages
-            .extend(self.pending_messages.extract_if(.., given));
+        self.pending_messages.extract_if(.., given).for_each(drop);
         self.close_turn(outcome, None, end)
     }
 
@@ -3828,6 +3916,91 @@ mod tests {
             .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
             .unwrap();
         assert_eq!(turn.answer, ["a", "b", "c"]);
+    }
+
+    /// Writes an item of the test's own words or command, whole.
+    fn wrote(shared: &mut Shared<ClaudeAsk>, key: &str, words: &str) -> Option<Line> {
+        use wire::claude_item::Kind;
+        let mut emit = Emit::default();
+        let (body, text) = match words.strip_prefix("$ ") {
+            Some(command) => (
+                Kind::Tool(wire::ClaudeToolCall {
+                    input: Some(wire::ClaudeToolInput {
+                        subject: command.into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                "",
+            ),
+            None => (Kind::Message(wire::Text { complete: true }), words),
+        };
+        shared.item(
+            &mut emit,
+            ItemDraft {
+                key: key.into(),
+                text: text.into(),
+                body: self::body(body),
+                complete: true,
+                ..Default::default()
+            },
+        );
+        line(shared, emit)
+    }
+
+    /// What the row says once a step is done.
+    fn line(shared: &mut Shared<ClaudeAsk>, emit: Emit) -> Option<Line> {
+        shared.finish(emit, Vec::new(), None);
+        let last = shared.last_snapshot.as_ref().unwrap();
+        last.status().line.clone()
+    }
+
+    #[test]
+    fn a_row_says_the_newest_thing_of_the_turn_and_nothing_of_an_earlier_one() {
+        let said = |words: &str| Some(Line::Said(words.into()));
+        let step = |words: &str| {
+            let words = words.into();
+            Some(Line::Step(wire::StepLine { words, code: true }))
+        };
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        assert_eq!(
+            wrote(&mut shared, "a", "First answer.\nMore."),
+            said("First answer.")
+        );
+        let mut emit = Emit::default();
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
+        assert_eq!(line(&mut shared, emit), said("First answer."));
+
+        shared.turn_started();
+        assert_eq!(
+            line(&mut shared, Emit::default()),
+            None,
+            "it only thinks yet"
+        );
+        assert_eq!(wrote(&mut shared, "b", "$ cargo test"), step("cargo test"));
+        assert_eq!(wrote(&mut shared, "c", "Tests pass."), said("Tests pass."));
+        assert_eq!(wrote(&mut shared, "d", "$ git push"), step("git push"));
+        // The first command ends after the second began: it is no news.
+        assert_eq!(wrote(&mut shared, "b", "$ cargo test"), step("git push"));
+        let mut emit = Emit::default();
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Interrupted, None);
+        assert_eq!(
+            line(&mut shared, emit),
+            said("Tests pass."),
+            "at rest, its words"
+        );
+    }
+
+    #[test]
+    fn a_chat_continued_from_elsewhere_says_its_last_words() {
+        let mut shared = shared();
+        shared.past_turn_begins(5);
+        wrote(&mut shared, "past", "Merged.");
+        shared.past_turn_ends(9, wire::TurnOutcome::Completed, None);
+        let said = line(&mut shared, Emit::default());
+        assert_eq!(said, Some(Line::Said("Merged.".into())));
     }
 
     #[test]

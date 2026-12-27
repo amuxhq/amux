@@ -38,9 +38,10 @@ in up to five sections:
 
 Each row shows the agent's name, which agent it is (Claude or Codex), its
 repository and, when it isn't this device, its device. The line under the
-name is the agent's own words: the question it's asking, the last step
-it took (a command by what Claude says it's for, when it says), why it
-failed, or otherwise the last thing it said. A blue `●` means
+name says how the agent is getting on: the question it's asking, why it
+failed, or the last thing it did or said. While it works that's only from its
+current turn (a command by what Claude says it's for, when it says), so the
+line stays empty until the turn has something to show. A blue `●` means
 it needs you, and a `✓` that it finished and you haven't looked yet. Both
 have their names in bold, as does an agent that finished but left something
 running, such as a dev server. Open its chat, on any of your devices, and its

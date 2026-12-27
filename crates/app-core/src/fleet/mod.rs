@@ -20,7 +20,6 @@ mod rules;
 pub mod status;
 mod view;
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub use list::{AgentMenu, AgentRow, AgentRows, AgentsMoved};
@@ -125,7 +124,6 @@ pub struct Fleet {
     /// The agents whose chats are open.
     open: BTreeSet<AgentKey>,
     drafts: drafts::Drafts,
-    lines: RefCell<list::Lines>,
     built: Memo<list::Key, list::List>,
     answered: Memo<u64, Vec<AgentKey>>,
 }

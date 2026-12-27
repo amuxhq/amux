@@ -582,7 +582,8 @@ impl Body {
                 interest.keep = true;
             }
         }
-        // What each agent at work says is read in the list too.
+        // Every live agent's chat is held a few entries deep, so opening one
+        // draws at once.
         if let Some(current) = self.accounts.current()
             && let Some(fleet) = told.fleet_so_far(current)
         {

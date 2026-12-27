@@ -37,6 +37,10 @@ const CLOCK: CommitClock = CommitClock {
     notify_delay_ms: 30_000,
 };
 
+fn said(words: &str) -> Option<wire::agent_status::Line> {
+    Some(wire::agent_status::Line::Said(words.into()))
+}
+
 fn own(agent: &str) -> AgentKey {
     AgentKey::new(OWN, agent.as_bytes())
 }
@@ -298,17 +302,17 @@ fn snapshots_copy_their_envelope_onto_the_row() {
         permission: Some("plan".into()),
         mode: None,
     };
-    let mut said = snapshot(Phase::Working, Some("fixing the build"), 777);
-    let status = said.status_mut();
+    let mut snapshot = snapshot(Phase::Working, Some("fixing the build"), 777);
+    let status = snapshot.status_mut();
     status.phase_since_ms = 700;
     status.git = Some(git.clone());
     status.background_jobs = 2;
     status.title = Some("Fix the build".into());
-    status.last_said = Some("The build is green.".into());
+    status.line = said("The build is green.");
     status.settings = Some(settings.clone());
     let step = Step {
         items: vec![item("m1", "hi")],
-        snapshot: Some(said),
+        snapshot: Some(snapshot),
         ..Default::default()
     };
     let committed = store.commit(&agent, &[(5, step)], CLOCK).unwrap();
@@ -324,7 +328,7 @@ fn snapshots_copy_their_envelope_onto_the_row() {
     assert_eq!(row.status.git, Some(git));
     assert_eq!(row.status.background_jobs, 2);
     assert_eq!(row.title.as_deref(), Some("Fix the build"));
-    assert_eq!(row.status.last_said.as_deref(), Some("The build is green."));
+    assert_eq!(row.status.line, said("The build is green."));
     assert_eq!(row.status.settings, Some(settings));
     assert_eq!(held_snapshot(&row), 2);
     assert_eq!(row.snapshot.as_ref(), Some(snap));
@@ -373,37 +377,25 @@ fn live_descendants_walk_own_rows_and_take_a_replicas_own_count() {
 fn a_replica_takes_its_last_words_from_its_inventory_row() {
     let mut store = fresh();
     let mut row = AgentRow::new(peer("helper"), wire::Kind::Claude, "/src/amux");
-    row.status.last_said = Some("Merged.".into());
+    row.status.line = said("Merged.");
     store.put_agent(&row).unwrap();
     assert_eq!(
-        store
-            .agent(&peer("helper"))
-            .unwrap()
-            .unwrap()
-            .status
-            .last_said
-            .as_deref(),
-        Some("Merged.")
+        store.agent(&peer("helper")).unwrap().unwrap().status.line,
+        said("Merged.")
     );
-    row.status.last_said = Some("Merged, and tagged.".into());
+    row.status.line = said("Merged, and tagged.");
     store.put_agent(&row).unwrap();
     assert_eq!(
-        store
-            .agent(&peer("helper"))
-            .unwrap()
-            .unwrap()
-            .status
-            .last_said
-            .as_deref(),
-        Some("Merged, and tagged.")
+        store.agent(&peer("helper")).unwrap().unwrap().status.line,
+        said("Merged, and tagged.")
     );
 
     let lead = own("lead");
     store = with_agent(store, &lead);
     let mut own_row = store.agent(&lead).unwrap().unwrap();
-    own_row.status.last_said = Some("not from a snapshot".into());
+    own_row.status.line = said("not from a snapshot");
     store.put_agent(&own_row).unwrap();
-    assert_eq!(store.agent(&lead).unwrap().unwrap().status.last_said, None);
+    assert_eq!(store.agent(&lead).unwrap().unwrap().status.line, None);
 }
 
 /// Whether the incarnation still owes its parent its last report: from its
@@ -557,7 +549,7 @@ fn ask_notice(key: &str, more: u32) -> wire::Notice {
 
 fn noticing(phase: Phase, notice: Option<wire::Notice>) -> Step {
     let mut snapshot = snapshot(phase, Some("deploying"), 9);
-    snapshot.notice = notice.map(Box::new);
+    snapshot.status_mut().notice = notice.map(Box::new);
     Step {
         snapshot: Some(snapshot),
         ..Default::default()

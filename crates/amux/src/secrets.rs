@@ -40,7 +40,10 @@ pub async fn add(client: &Client, name: &str, description: String, sites: &[Stri
         description: description.trim().to_owned(),
         websites,
     };
-    secrets.save(vault, said, key).await.map_err(not_done)?;
+    secrets
+        .save(vault, said, key, None)
+        .await
+        .map_err(not_done)?;
     println!("✓ Saved {name}");
     Ok(())
 }

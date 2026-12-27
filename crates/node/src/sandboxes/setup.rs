@@ -456,12 +456,15 @@ impl ProfileRuntime {
                 Ok(Err(ProviderError::Gone)) => {
                     return Err(Seen::Lost(ProviderError::Gone.to_string()));
                 }
+                Ok(Err(error @ (ProviderError::Refused { .. } | ProviderError::Plan { .. }))) => {
+                    return Err(Seen::Unkept(error.to_string()));
+                }
                 Ok(Err(error)) => error,
                 Err(_) => failed("it did not answer"),
             };
             tracing::info!(%error, "a set-up disk is not kept yet");
             if tokio::time::Instant::now() >= until {
-                return Err(Seen::Lost(format!("its disk could not be kept: {error}")));
+                return Err(Seen::Unkept(error.to_string()));
             }
             tokio::time::sleep(AGAIN).await;
         }

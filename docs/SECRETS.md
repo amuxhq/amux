@@ -9,12 +9,25 @@ all their devices, with the shared list. What opens it, the vault's private
 half, is only on the devices that were let in. No daemon ever has it: it is the
 apps that open, and that lock.
 
+## What one's own devices trust each other with
+
+There are two levels. A person's own devices trust each other with all they
+share, so somebody in one of them has the sign-ins, the provider keys and the
+shared files. Saved keys have a lock beyond that: they open only on a device
+that was let in, with the person's face, finger or passcode each time.
+
+The first level costs the second something. Which device opens which vault is
+in the shared list, and each device is believed. So somebody in one device
+could have a key that is typed in later, on a device without a lock, go to a
+vault of their own.
+
 ## How a device guards its copy
 
 [`app-driver`](../crates/app-driver/src/vaults.rs) keeps the private halves in a
 file for each profile, locked by what only this device's own key opens
 (`Chip`). They are in the clear while they are used and wiped after. The app
-tells its daemon which vaults still open. One whose key is gone, as on a phone
+tells its daemon which vaults still open, as it starts and each time it uses
+them, and the daemon writes that in the shared list. One whose key is gone, as on a phone
 restored from another's backup, isn't among them, and the person is asked to let
 the device in again. What can't be looked at for now, as while a phone is
 locked, isn't taken for gone. Nor is a file that can't be read yet taken for
@@ -27,6 +40,12 @@ but holds no vaults is set aside before another is written.
 | Mac, iPhone | In the Secure Enclave, used after Face ID, Touch ID or the passcode ([`guard-apple`](../crates/guard-apple/src/lib.rs)) | Once for each thing the person allows |
 | Android | In the Android Keystore, made for each thing it locks, and used once for each fingerprint, face or screen lock (`AndroidSecretLock`) | Once for each thing opened, and once to lock one |
 | Windows, Linux, the terminal | None. Windows Hello signs, but it unlocks nothing | Can save to a vault another device opens, and can't open any |
+
+A device that guards vaults saves a new key to one it opens as it is saved, and
+makes one where it opens none: on an Android phone whose screen lock was taken
+off and set again, the vault it had yesterday is gone. A replaced key goes to
+that vault too, not to the one the old key was in. The rest save to the vault
+most of the person's devices open.
 
 On a Mac and an iPhone the key is in the keychain, in the group that is the
 app's alone, so another program can't use it even if the person says yes to a
@@ -80,7 +99,8 @@ A device that opens a vault offers to let in those that could guard one and
 don't. The person says yes on the first. It seals each vault it opens to a key
 the second made for this once, and both daemons carry that without being able to
 read it. The second guards it and says so, and only then does the first say it
-is let in.
+is let in. Where the first turns out to open none any more, both hear that, and
+the list stops saying that it does.
 
 ## What is checked by hand
 

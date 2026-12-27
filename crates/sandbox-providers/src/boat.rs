@@ -265,6 +265,7 @@ fn error(refused: Refused) -> ProviderError {
         }
         (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
         (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
+        (400 | 422, _) => ProviderError::Refused { said },
         _ => {
             let within = [
                 &refused.body["error"]["details"]["retryAfter"],

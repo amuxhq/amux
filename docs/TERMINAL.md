@@ -191,7 +191,7 @@ otherwise, then faint which agent it is,
 by the name its host gives it (`Claude`, `Codex`, `OpenCode`), its folder from `~` and its host when that is not this machine. Short of room, the folder is cut from the left down to its last name,
 then the host goes, then the agent. An agent at work takes that one line and no more, since it is
 not news until it stops; a filter draws what it finds in full. The second line says what the agent's state calls for: what it asks (`wants to
-run cargo test -p auth`), the newest step it took since it last spoke, what it last said, or why it cannot go on (`signed out of
+run cargo test -p auth`), the newest thing it did or said this turn, at rest what it last said, or why it cannot go on (`signed out of
 Codex`, `usage limit reached`); why it exited (`finished`, a crash in red). An agent on a host that is away keeps
 the line it last had, its faint mark saying the host is out of reach. A head speaking for a member that needs you reads as needing you, and its second line says
 what that member asks, without naming the member. The

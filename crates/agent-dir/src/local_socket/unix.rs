@@ -24,8 +24,10 @@ pub struct Listener {
 impl Listener {
     /// Binds under the socket's lock, which [`Listener::unbind`] takes
     /// too, so a predecessor's unbind can't fall between this bind and
-    /// its check of what is at the path.
+    /// its check of what is at the path. Where the path is a link, what it
+    /// points to is bound, and the link stays.
     pub fn bind(path: &Path) -> io::Result<Self> {
+        let path = &os::fs::made_at(path)?;
         let address = address(path)?;
         let _locked = lock_socket(path)?;
         match fs::remove_file(&address) {
@@ -71,6 +73,7 @@ impl Listener {
     /// [`Listener::unbind`], running `between` after the check and before
     /// the removal: a test's way in.
     fn unbind_between(&self, path: &Path, between: impl FnOnce()) {
+        let path = &fs::read_link(path).unwrap_or_else(|_| path.to_owned());
         // A socket that can't be locked (its directory has gone) has
         // nothing to keep.
         let Ok(_locked) = lock_socket(path) else {

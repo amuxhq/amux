@@ -70,8 +70,9 @@ append msg_011CgZkUceLXT9mEkW4mUDRn:0 " complet"
 append msg_011CgZkUceLXT9mEkW4mUDRn:0 "ion notification arrives."
 ## 71 recorded 70: fact Stream type=assistant uuid=0db7ab00-0657-4e25-bf0b-a90bf9e5ea10
 item msg_011CgZkUceLXT9mEkW4mUDRn:0 message final at=1793423941582 text="The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives." turn=1
-## 76 recorded 75: fact Stream type=result subtype=success uuid=f49078d5-ea51-40ff-addb-80446ac59a83
 snapshot said "The counter subagent is running in the background. I'll reply with its exact output once its completion notification arrives."
+snapshot WORKING queue=[] working_on=- at=1793423941584 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20917/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 76 recorded 75: fact Stream type=result subtype=success uuid=f49078d5-ea51-40ff-addb-80446ac59a83
 snapshot IDLE queue=[] working_on=- at=1793423941587 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20917/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1793423941587 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=33329 write=8922 out=157 thought=0 cost=2126u$ worked=2673ms
 turn 1 ended completed at=1793423941587 started=1793423938839 opened_by=[b6abf140-06d3-4c66-98d9-5f197546f4a5] steers=[] answer=[msg_011CgZkUceLXT9mEkW4mUDRn:0] measured=2673

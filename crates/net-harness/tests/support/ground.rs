@@ -99,6 +99,10 @@ pub struct Real {
     pub next_day_secs: u64,
     #[serde(default)]
     pub next_day: Option<PathBuf>,
+    /// Somebody uses that day's desk by hand, from its connecting to the file
+    /// `next_day` names: its machines sleep when a person's would.
+    #[serde(default)]
+    pub by_hand: bool,
 }
 
 impl Real {
@@ -343,6 +347,10 @@ impl OnReal {
             "its machines never lose their memory asleep"
         );
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let idle = match real.by_hand {
+            true => at.facts().idle,
+            false => idle,
+        };
         OnReal {
             at,
             pack: real.pack.clone(),

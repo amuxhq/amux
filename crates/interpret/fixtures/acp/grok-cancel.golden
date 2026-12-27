@@ -75,6 +75,7 @@ report 1
 effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: after\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-4f96-7cb1-934f-e89eb12d95ad\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=4355 text="Reply with exactly the word: after" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=4355 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1430/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 2 open at=4355 opened_by=[prompt:70312d35]
 ## 105 recorded 104: fact Rpc method=session/update

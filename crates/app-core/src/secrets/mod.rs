@@ -51,8 +51,8 @@ pub struct Typed {
     pub websites: Vec<String>,
     /// None for the one that the secret this replaces has.
     pub key: Option<String>,
-    /// The vault to lock it to. Where there is none yet, an app that guards
-    /// vaults makes one.
+    /// The vault to lock it to, where this app guards none itself. One that
+    /// does finds out as it saves which of its own still opens.
     pub vault: Option<Vec<u8>>,
     /// The secret this takes the place of.
     pub replaces: Option<Vec<u8>>,

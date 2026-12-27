@@ -2147,13 +2147,6 @@ pub struct Snapshot {
     /// directory; absent until its provider says what it offers.
     #[prost(bytes = "vec", optional, tag = "7")]
     pub catalogue: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    /// What the agent wants of the person now, made small enough for a
-    /// notification; absent when it wants nothing. The interpreter projects it
-    /// from its own state, so the daemon can hold and send it without decoding
-    /// a body. Never an exit: a process that has gone says nothing, and its
-    /// daemon writes that notice itself.
-    #[prost(message, optional, boxed, tag = "8")]
-    pub notice: ::core::option::Option<::prost::alloc::boxed::Box<Notice>>,
     /// What this agent can do that differs between agents, filled by its
     /// interpreter from what its program said. Every client reads it, for
     /// every kind, the same way, to decide which controls to offer.
@@ -2239,16 +2232,45 @@ pub struct AgentStatus {
     /// description its parent's provider gave it, whatever a snapshot says.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
-    /// The line a fleet row quotes from the newest reply the agent wrote to
-    /// the person, its markdown read as words and clipped short. Taken
-    /// whenever the agent is not working, so a turn's own replies cost no
-    /// snapshot beyond its end.
-    #[prost(string, optional, tag = "7")]
-    pub last_said: ::core::option::Option<::prost::alloc::string::String>,
     /// The model, effort, permission and mode the agent runs with, by the
     /// values its catalogue names.
     #[prost(message, optional, tag = "8")]
     pub settings: ::core::option::Option<AgentSettings>,
+    /// What the agent wants of the person now, made small enough for a
+    /// notification; absent when it wants nothing. A fleet row says it before
+    /// `line`. The interpreter projects it from its own state, so the daemon
+    /// can hold and send it without decoding a body. Never an exit: a process
+    /// that has gone says nothing, and its daemon writes that notice itself.
+    #[prost(message, optional, boxed, tag = "10")]
+    pub notice: ::core::option::Option<::prost::alloc::boxed::Box<Notice>>,
+    /// What a fleet row says the agent last did or said, which its interpreter
+    /// alone picks: every reader draws it as it is. While a turn runs, the
+    /// newest thing of that turn, and absent until there is one, so an earlier
+    /// turn's words never read as progress; otherwise the newest words the
+    /// agent wrote. A provider subagent, which no fleet list shows, says
+    /// nothing.
+    #[prost(oneof = "agent_status::Line", tags = "7, 9")]
+    pub line: ::core::option::Option<agent_status::Line>,
+}
+/// Nested message and enum types in `AgentStatus`.
+pub mod agent_status {
+    /// What a fleet row says the agent last did or said, which its interpreter
+    /// alone picks: every reader draws it as it is. While a turn runs, the
+    /// newest thing of that turn, and absent until there is one, so an earlier
+    /// turn's words never read as progress; otherwise the newest words the
+    /// agent wrote. A provider subagent, which no fleet list shows, says
+    /// nothing.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Line {
+        /// The first line of words it wrote to the person (a reply, a note on
+        /// the way to one, a plan), their markdown read as words and clipped.
+        #[prost(string, tag = "7")]
+        Said(::prost::alloc::string::String),
+        /// A step it took since it last wrote anything.
+        #[prost(message, tag = "9")]
+        Step(super::StepLine),
+    }
 }
 impl ::prost::Name for AgentStatus {
     const NAME: &'static str = "AgentStatus";
@@ -2258,6 +2280,29 @@ impl ::prost::Name for AgentStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentStatus".into()
+    }
+}
+/// A step an agent took, named in one line.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StepLine {
+    /// What the agent said a command is for, else the command, the file, the
+    /// query or the tool.
+    #[prost(string, tag = "1")]
+    pub words: ::prost::alloc::string::String,
+    /// The words are a command, a path, a query or a tool's name rather than
+    /// the agent's own, and are drawn as code.
+    #[prost(bool, tag = "2")]
+    pub code: bool,
+}
+impl ::prost::Name for StepLine {
+    const NAME: &'static str = "StepLine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.StepLine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.StepLine".into()
     }
 }
 /// An agent's model, effort, permission and mode, by the values its
@@ -10392,11 +10437,9 @@ pub struct SharedDevice {
     /// The key its notifications are sealed to, when it wants them.
     #[prost(bytes = "vec", optional, tag = "4")]
     pub push_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    /// The vaults it has a guarded copy of, so what secrets it can open. Only for
-    /// showing: which vault a device saves to is told on a link, in
-    /// PeerService.FollowVaults, as any device can write here.
-    #[prost(bytes = "vec", repeated, tag = "5")]
-    pub opens_vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    /// What it guards, where an app that can guard a vault was open there.
+    #[prost(message, optional, tag = "5")]
+    pub guards: ::core::option::Option<GuardedVaults>,
 }
 impl ::prost::Name for SharedDevice {
     const NAME: &'static str = "SharedDevice";
@@ -10406,6 +10449,24 @@ impl ::prost::Name for SharedDevice {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedDevice".into()
+    }
+}
+/// The vaults a device has a copy of that works, so what secrets it can open.
+/// It saves to the first. A device that can guard none saves to the one most
+/// of these name.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GuardedVaults {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for GuardedVaults {
+    const NAME: &'static str = "GuardedVaults";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GuardedVaults".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GuardedVaults".into()
     }
 }
 /// What the person said of a device. A name apart from what the device says
@@ -26427,33 +26488,31 @@ impl ::prost::Name for SyncSharedResponse {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowVaultsRequest {}
-impl ::prost::Name for FollowVaultsRequest {
-    const NAME: &'static str = "FollowVaultsRequest";
+pub struct FollowCanBeLetInRequest {}
+impl ::prost::Name for FollowCanBeLetInRequest {
+    const NAME: &'static str = "FollowCanBeLetInRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowVaultsRequest".into()
+        "amux.v1.FollowCanBeLetInRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowVaultsRequest".into()
+        "type.googleapis.com/amux.v1.FollowCanBeLetInRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowVaultsResponse {
-    #[prost(bytes = "vec", repeated, tag = "1")]
-    pub opens: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowCanBeLetInResponse {
     /// amux is open there, and can guard a vault.
-    #[prost(bool, tag = "2")]
+    #[prost(bool, tag = "1")]
     pub can_be_let_in: bool,
 }
-impl ::prost::Name for FollowVaultsResponse {
-    const NAME: &'static str = "FollowVaultsResponse";
+impl ::prost::Name for FollowCanBeLetInResponse {
+    const NAME: &'static str = "FollowCanBeLetInResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowVaultsResponse".into()
+        "amux.v1.FollowCanBeLetInResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowVaultsResponse".into()
+        "type.googleapis.com/amux.v1.FollowCanBeLetInResponse".into()
     }
 }
 /// Generated client implementations.
@@ -26804,15 +26863,14 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "SyncShared"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// The vaults this host can open, and whether it can be let in to more, now
-        /// and on every change. Answered to the same devices as the list, and the
-        /// only place the name of a vault to save to is taken from: the link proves
-        /// whose word it is.
-        pub async fn follow_vaults(
+        /// Whether this host can be let in to a vault, now and on every change:
+        /// the list can't say what is open at the moment. Answered to the same
+        /// devices as the list.
+        pub async fn follow_can_be_let_in(
             &mut self,
-            request: impl tonic::IntoRequest<super::FollowVaultsRequest>,
+            request: impl tonic::IntoRequest<super::FollowCanBeLetInRequest>,
         ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::FollowVaultsResponse>>,
+            tonic::Response<tonic::codec::Streaming<super::FollowCanBeLetInResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -26825,11 +26883,11 @@ pub mod peer_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FollowVaults",
+                "/amux.v1.PeerService/FollowCanBeLetIn",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowVaults"));
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowCanBeLetIn"));
             self.inner.server_streaming(req, path, codec).await
         }
     }
@@ -26960,21 +27018,23 @@ pub mod peer_service_server {
             &self,
             request: tonic::Request<super::SyncSharedRequest>,
         ) -> std::result::Result<tonic::Response<Self::SyncSharedStream>, tonic::Status>;
-        /// Server streaming response type for the FollowVaults method.
-        type FollowVaultsStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::FollowVaultsResponse, tonic::Status>,
+        /// Server streaming response type for the FollowCanBeLetIn method.
+        type FollowCanBeLetInStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<
+                    super::FollowCanBeLetInResponse,
+                    tonic::Status,
+                >,
             >
             + std::marker::Send
             + 'static;
-        /// The vaults this host can open, and whether it can be let in to more, now
-        /// and on every change. Answered to the same devices as the list, and the
-        /// only place the name of a vault to save to is taken from: the link proves
-        /// whose word it is.
-        async fn follow_vaults(
+        /// Whether this host can be let in to a vault, now and on every change:
+        /// the list can't say what is open at the moment. Answered to the same
+        /// devices as the list.
+        async fn follow_can_be_let_in(
             &self,
-            request: tonic::Request<super::FollowVaultsRequest>,
+            request: tonic::Request<super::FollowCanBeLetInRequest>,
         ) -> std::result::Result<
-            tonic::Response<Self::FollowVaultsStream>,
+            tonic::Response<Self::FollowCanBeLetInStream>,
             tonic::Status,
         >;
     }
@@ -27507,26 +27567,28 @@ pub mod peer_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.PeerService/FollowVaults" => {
+                "/amux.v1.PeerService/FollowCanBeLetIn" => {
                     #[allow(non_camel_case_types)]
-                    struct FollowVaultsSvc<T: PeerService>(pub Arc<T>);
+                    struct FollowCanBeLetInSvc<T: PeerService>(pub Arc<T>);
                     impl<
                         T: PeerService,
-                    > tonic::server::ServerStreamingService<super::FollowVaultsRequest>
-                    for FollowVaultsSvc<T> {
-                        type Response = super::FollowVaultsResponse;
-                        type ResponseStream = T::FollowVaultsStream;
+                    > tonic::server::ServerStreamingService<
+                        super::FollowCanBeLetInRequest,
+                    > for FollowCanBeLetInSvc<T> {
+                        type Response = super::FollowCanBeLetInResponse;
+                        type ResponseStream = T::FollowCanBeLetInStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::FollowVaultsRequest>,
+                            request: tonic::Request<super::FollowCanBeLetInRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as PeerService>::follow_vaults(&inner, request).await
+                                <T as PeerService>::follow_can_be_let_in(&inner, request)
+                                    .await
                             };
                             Box::pin(fut)
                         }
@@ -27537,7 +27599,7 @@ pub mod peer_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = FollowVaultsSvc(inner);
+                        let method = FollowCanBeLetInSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

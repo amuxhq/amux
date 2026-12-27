@@ -20,7 +20,7 @@ mod waking_message;
 fn nobodys_news(step: &wire::Step) {
     assert_eq!(step.report, None);
     if let Some(snapshot) = &step.snapshot {
-        assert_eq!(snapshot.notice, None);
+        assert_eq!(snapshot.status().notice, None);
         let phase = snapshot.status.as_ref().unwrap().phase;
         assert_ne!(phase, wire::Phase::NeedsYou as i32);
     }

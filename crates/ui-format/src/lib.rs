@@ -38,7 +38,9 @@ pub use markdown::{
     GALLERY, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign, gallery, inline_runs,
     runs_text,
 };
-pub use preview::{plain_words, said_line, without_direction_controls};
+pub use preview::{
+    acp_command, acp_subject, plain_words, said_line, web_subject, without_direction_controls,
+};
 pub use saved_file::saved_file_name;
 pub use scopes::{CodeScope, code_scopes, scope_at};
 pub use segments::{

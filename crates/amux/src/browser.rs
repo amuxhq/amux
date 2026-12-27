@@ -411,7 +411,7 @@ async fn subscribe_fleet(
 }
 
 fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Value>, Vec<Value>) {
-    let view = app_core::fleet_view(state, local_host, &HashMap::new(), &|_| true);
+    let view = app_core::fleet_view(state, local_host, &|_| true);
     let mut agents = Vec::new();
     for section in view.sections {
         for row in section.rows {

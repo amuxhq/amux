@@ -62,6 +62,7 @@ effect write "{\"id\":\"amux-2\",\"method\":\"turn/interrupt\",\"params\":{\"thr
 effect reply stdin-8 accepted
 ## 58 recorded 57: fact Rpc method=turn/completed
 item msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 message final at=1793447667908 text="1\n2\n3\n4\n" turn=1
+snapshot said "1"
 snapshot IDLE queue=[] working_on=- at=1793447667982 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447667982 account=? worked=3498ms
 turn 1 ended interrupted at=1793447667982 started=1793447664479 opened_by=[prompt:371a4613dac3420287c72563ba7f65d9] steers=[] answer=[] measured=3498

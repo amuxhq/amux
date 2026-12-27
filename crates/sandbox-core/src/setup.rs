@@ -50,7 +50,8 @@ pub enum Ended {
     Ready,
     /// The script does not work, and what was used before is used on.
     Failed,
-    /// No machine lasted, which says nothing of the script.
+    /// No machine lasted, or none could be kept, which says nothing of the
+    /// script.
     Lost,
 }
 
@@ -91,6 +92,9 @@ pub enum Seen {
     Unclean(String),
     /// It is gone, or never took what it was told.
     Lost(String),
+    /// Setup ran there, and its provider does not keep its disk. Another
+    /// machine would come to the same.
+    Unkept(String),
 }
 
 /// What the device that carries it does now.
@@ -130,6 +134,7 @@ impl Run {
             Seen::Failed(said) | Seen::Unclean(said) => {
                 self.keep(|run| run.ends(Ended::Failed, said))
             }
+            Seen::Unkept(said) => self.keep(|run| run.ends(Ended::Lost, said)),
             Seen::Lost(said) => self.keep(|run| {
                 run.losses += 1;
                 match run.losses < LOSSES {
@@ -270,6 +275,18 @@ mod tests {
         let (run, did) = carried(proposed(), |_| vec![Seen::Lost("gone".into())]);
         assert_eq!(run.ended, Some(Ended::Lost));
         assert_eq!(did, ["make"; LOSSES as usize]);
+    }
+
+    /// The script worked, and running it again would come to the same.
+    #[test]
+    fn a_disk_its_provider_does_not_keep_costs_one_machine() {
+        let refused = |_| vec![Seen::Ran, Seen::Unkept("its name is too long".into())];
+        let (run, did) = carried(proposed(), refused);
+        assert_eq!(did, ["make", "save"]);
+        assert_eq!(
+            (run.ended, &*run.said),
+            (Some(Ended::Lost), "its name is too long")
+        );
     }
 
     #[test]

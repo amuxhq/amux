@@ -2742,17 +2742,6 @@ fn a_childs_items_are_its_own_and_its_turn_end_finishes_it() {
         keys.contains(&"child-cmd") && keys.contains(&"child-msg"),
         "{keys:?}"
     );
-    assert_eq!(
-        agent
-            .sub("child")
-            .snapshot
-            .as_ref()
-            .unwrap()
-            .status()
-            .last_said
-            .as_deref(),
-        Some("hi")
-    );
     let ended = child_turn_ends(&mut agent, "completed");
     assert!(ended.broken.is_none(), "{:?}", ended.broken);
     let end = agent.sub("child").end.clone().expect("the subagent ended");

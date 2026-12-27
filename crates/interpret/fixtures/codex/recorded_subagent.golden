@@ -61,8 +61,6 @@ agent sub-8130de30 append msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab
 agent sub-8130de30 append msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab "_DONE"
 ## 57 recorded 56: fact Rpc method=item/completed
 agent sub-8130de30 item msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab message final at=1793447812464 text="CHILD_DONE" turn=1
-agent sub-8130de30 snapshot said "CHILD_DONE"
-agent sub-8130de30 snapshot WORKING queue=[] working_on=- at=1793447812536 conversation=01a191d1-d044-7700-8114-6e5e81275e41 model_name=? sign_in=? background=[-:"subagent"@1793447809117] asks=[] approval=? context=? plan=? servers=[]
 ## 64 recorded 63: fact Rpc method=turn/completed
 agent sub-8130de30 snapshot WORKING queue=[] working_on=- at=1793447812562 conversation=01a191d1-d044-7700-8114-6e5e81275e41 model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? servers=[]
 agent sub-8130de30 turn 1 ended completed at=1793447812562 started=1793447812465 opened_by=[] steers=[] answer=[msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab]
@@ -79,8 +77,9 @@ append msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f "ILD"
 append msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f "_DONE"
 ## 79 recorded 78: fact Rpc method=item/completed
 item msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f message final at=1793447813913 text="CHILD_DONE" turn=1
-## 87 recorded 86: fact Rpc method=turn/completed
 snapshot said "CHILD_DONE"
+snapshot WORKING queue=[] working_on=- at=1793447813955 conversation=01a191d1-c38c-7c11-823d-8f50b87ef540 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15406/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+## 87 recorded 86: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1793447813999 conversation=01a191d1-c38c-7c11-823d-8f50b87ef540 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15475/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447813999 account=? worked=8044ms
 turn 1 ended completed at=1793447813999 started=1793447805946 opened_by=[prompt:93d1dfb3cab64daea690783b6044bdfb] steers=[] answer=[msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f] measured=8044

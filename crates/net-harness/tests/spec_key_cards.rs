@@ -23,7 +23,7 @@ use ui_state::AgentKey;
 use wire::{Filing, Lifecycle};
 use zeroize::Zeroizing;
 
-use crate::spec_key_requests::{KEY, asks_saved, asks_to, has_no_key};
+use crate::spec_key_requests::{KEY, asks_saved, asks_to, asks_with, has_no_key};
 use crate::spec_secrets::yours;
 use crate::support::app::Running;
 use crate::support::*;
@@ -36,15 +36,19 @@ const READS: &str = "Use your Example key?";
 struct Pretend {
     /// How often the person was asked.
     asked: AtomicU32,
+    /// How often the screen lock was taken off and set again. What was locked
+    /// before then opens no more.
+    set_again: AtomicU32,
 }
 
 impl Chip for Pretend {
-    fn opens(&self, _: &[u8]) -> bool {
-        true
+    fn opens(&self, locked: &[u8]) -> bool {
+        locked.ends_with(&self.set_again.load(Ordering::SeqCst).to_be_bytes())
     }
 
     fn lock(&self, plain: Plain) -> BoxFuture<'static, Result<Vec<u8>, GuardFailed>> {
-        let locked = plain.iter().rev().copied().collect();
+        let set = self.set_again.load(Ordering::SeqCst).to_be_bytes();
+        let locked = plain.iter().rev().copied().chain(set).collect();
         async { Ok(locked) }.boxed()
     }
 
@@ -54,7 +58,7 @@ impl Chip for Pretend {
         _: &str,
     ) -> BoxFuture<'static, Result<Vec<Plain>, GuardFailed>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        let plain = |one: &Vec<u8>| Zeroizing::new(one.iter().rev().copied().collect());
+        let plain = |one: &Vec<u8>| Zeroizing::new(one.iter().rev().skip(4).copied().collect());
         let opened = locked.iter().map(plain).collect();
         async { Ok(opened) }.boxed()
     }
@@ -242,8 +246,8 @@ fn lead_of(net: &Net) -> AgentKey {
     }
 }
 
-/// The first key is pasted on the phone and saved, though the phone's amux has
-/// yet to hear that the app opens any. The second is the one that was saved.
+/// The first key is pasted on the phone and saved. The second is the one that
+/// was saved.
 /// The computer, which opens none, shows the same cards. Then a subagent asks:
 /// it is over, but its person is still needed, and it settles with their
 /// answer.
@@ -282,12 +286,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         .await
         .unwrap();
     yours(&net, "desk", "phone");
-    // Nothing can be put where a folder is, and the app isn't heard before
-    // what it says is written down.
-    let phone_host = net.host("phone").unwrap();
-    let profile = node::profile_dir(&phone_host.data_dir, phone_host.profile);
-    let not_yet = profile.join("vaults.json");
-    std::fs::create_dir(&not_yet).unwrap();
     let desk = on_desk(&net).await;
     let phone = on_phone(&net).await;
 
@@ -297,8 +295,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     assert!(site.asked().is_empty());
     let pasted = phone.pastes(&lead, &card).await;
     phone.allows(&pasted);
-    phone.stays_sending(&lead).await;
-    std::fs::remove_dir(&not_yet).unwrap();
 
     // The answer started the agent again, which asks for the next thing.
     until("the restart to be asked for", || async {
@@ -388,6 +384,67 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     desk.ends();
     has_no_key(net.root(), "/restart");
     drop(runtime);
+    net.shutdown().await.unwrap();
+}
+
+/// The phone's screen lock is taken off and set again after a first key was
+/// saved, and nothing opens that one any more. The next is saved to a vault
+/// the phone opens, and its devices read which that is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_saved_after_the_screen_lock_was_set_again_can_be_opened() {
+    let site = Website::new(|_| ok("", "All is well.")).await;
+    let client = site.client();
+    let options = NetOptions {
+        clock: ClockMode::Wall,
+        launch: Some(Arc::new(move |_, launch| launch.websites = client.clone())),
+        ..NetOptions::default()
+    };
+    let another =
+        serde_json::json!({ "new": { "name": "Sentry", "description": "Reads the errors" } });
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Is it well?")
+        .steps(vec![
+            asks_to("GET", &site.url("/first")),
+            text("I asked for it."),
+            Step::TurnEnd,
+            asks_with(another, "GET", &site.url("/second")),
+            text("I asked the other."),
+            Step::TurnEnd,
+            text("Noted."),
+            Step::TurnEnd,
+        ]);
+    let topology = Topology::new()
+        .host("desk")
+        .host("phone")
+        .link("desk", "phone")
+        .agent(lead);
+    let net = Net::start_with(topology, options).await.unwrap();
+    yours(&net, "desk", "phone");
+    let phone = on_phone(&net).await;
+    let lead = lead_of(&net);
+    let card = phone.asks(&lead, NEW).await;
+    phone.allows(&phone.pastes(&lead, &card).await);
+    let card = phone.asks(&lead, "Needs a Sentry key").await;
+    phone.chip.set_again.fetch_add(1, Ordering::SeqCst);
+    phone.allows(&phone.pastes(&lead, &card).await);
+    phone.asks_no_more(&lead).await;
+
+    let desk = net.person("desk").await.unwrap().secrets();
+    let opens = until("who opens the two", || async {
+        let now = desk.now().await.unwrap();
+        let opened = |saved: &wire::SavedSecret| {
+            let vault = &saved.secret.as_ref().unwrap().vault;
+            now.devices.iter().any(|it| it.opens_vaults.contains(vault))
+        };
+        let mut opened: Vec<_> = now.secrets.iter().map(opened).collect();
+        opened.sort_unstable();
+        (opened == [false, true])
+            .then_some(())
+            .ok_or_else(|| format!("{now:?}"))
+    });
+    opens.await.unwrap();
+
+    phone.ends();
     net.shutdown().await.unwrap();
 }
 

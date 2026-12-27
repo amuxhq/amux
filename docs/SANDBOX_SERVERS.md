@@ -240,6 +240,11 @@ writing to. When half of that is gone, every awake machine is put to sleep,
 while there is still room to save them: a full disk would fail under all of
 them at once, whichever filled it. None wakes until something is deleted.
 
+A machine that sleeps because its work is over forgets the secrets its agents
+used first. One put to sleep by a full disk is saved as it stands, so a key in
+use at that moment is in its memory file, which only root can read, until the
+machine next falls asleep.
+
 ## Network
 
 Each machine has a link of its own to the server and a private address. It

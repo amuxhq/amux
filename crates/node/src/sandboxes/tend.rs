@@ -414,7 +414,9 @@ impl Unit {
                 let trouble = match error {
                     ProviderError::Plan { .. } if needs_pro => SandboxTrouble::NeedsPro,
                     ProviderError::SignIn { .. } => SandboxTrouble::SignIn,
-                    ProviderError::Plan { .. } => SandboxTrouble::Plan,
+                    ProviderError::Plan { .. } | ProviderError::Refused { .. } => {
+                        SandboxTrouble::Plan
+                    }
                     ProviderError::Gone => SandboxTrouble::Gone,
                     _ if device.given_up() => SandboxTrouble::NeverAnswered,
                     ProviderError::TooManyAwake { .. } => SandboxTrouble::TooManyAwake,

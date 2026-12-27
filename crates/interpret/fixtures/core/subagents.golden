@@ -48,7 +48,10 @@ agent sub-b659ad36 end FINISHED
 effect reply a3 rejected:UNSUPPORTED
 ## 17 fact {"channel":"stream","json":{"id":"call-1","output":"surveyed","type":"tool_result"}}
 item call-1 tool final at=1000 text="" Agent TOOL_STATE_SUCCEEDED turn=1
+snapshot step `Agent`
+snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 18 fact {"channel":"stream","json":{"type":"turn_end"}}
+snapshot says nothing
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[] answer=[]
 report 1

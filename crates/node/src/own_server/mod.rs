@@ -9,8 +9,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-#[cfg(feature = "testing")]
-use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -61,8 +59,8 @@ pub struct Places {
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
-    #[cfg(feature = "testing")]
-    pub pretend: Option<(Arc<Mutex<Server>>, Account)>,
+    #[cfg(all(unix, feature = "testing"))]
+    pub pretend: Option<(std::sync::Arc<Mutex<Server>>, Account)>,
 }
 
 impl Places {
@@ -74,7 +72,7 @@ impl Places {
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
-            #[cfg(feature = "testing")]
+            #[cfg(all(unix, feature = "testing"))]
             pretend: None,
         })
     }
@@ -95,7 +93,7 @@ pub(crate) struct OwnServer {
 
 impl Places {
     fn look(&self) -> Server {
-        #[cfg(feature = "testing")]
+        #[cfg(all(unix, feature = "testing"))]
         if let Some((server, _)) = &self.pretend {
             return server.lock().unwrap().clone();
         }
@@ -103,7 +101,7 @@ impl Places {
     }
 
     async fn account(&self) -> std::io::Result<Account> {
-        #[cfg(feature = "testing")]
+        #[cfg(all(unix, feature = "testing"))]
         if let Some((_, account)) = &self.pretend {
             return Ok(account.clone());
         }

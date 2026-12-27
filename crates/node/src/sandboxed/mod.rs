@@ -608,21 +608,16 @@ impl Sandboxed {
 
     /// Dials again where the machine stood still since this was last asked:
     /// its connections died meanwhile, whether or not it noticed. Not for
-    /// anything less, as a link's path on the same network can stay silent
-    /// for seconds after its socket is bound afresh. A rest that ends dials
-    /// again by itself.
+    /// anything less, as they are alive then. One that put itself to sleep
+    /// closed them, and dials as its rest ends.
     fn dials_after_standing_still(&self, runtime: &ProfileRuntime) {
         let at = self.now_ms();
-        let stood_still = {
-            let mut now = self.now.lock().unwrap();
-            let last = now.looked_at.replace(at);
-            !now.rest.resting() && last.is_some_and(|last| at > last + STOOD_STILL)
-        };
-        if stood_still
+        let last = self.now.lock().unwrap().looked_at.replace(at);
+        if last.is_some_and(|last| at > last + STOOD_STILL)
             && let Some(edge) = runtime.edge()
-            && let Err(error) = edge.network_changed()
         {
-            tracing::warn!(%error, "dialling again after a wake");
+            // Not waited for: a device is telling it what it should be.
+            tokio::spawn(async move { edge.redial().await });
         }
     }
 

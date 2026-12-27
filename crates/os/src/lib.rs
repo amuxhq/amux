@@ -6,6 +6,7 @@
 //! doc comment says otherwise. docs/ARCHITECTURE.md's crate map says who
 //! may depend on this crate.
 
+pub mod echo;
 pub mod fs;
 pub mod lock;
 pub mod paths;

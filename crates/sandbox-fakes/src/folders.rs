@@ -1,9 +1,8 @@
 //! Pretend machines that are real daemons: each a folder with a home and a
 //! config of its own, running the amux under test and whatever that starts.
 //!
-//! A machine's processes are those whose command line names its folder, and
-//! their children: the daemon has its config there and each agent its
-//! directory. Asleep they are stopped where they are, and with their memory
+//! A machine's processes are those that have its folder in their environment
+//! or their command, and their children. Asleep they are stopped where they are, and with their memory
 //! gone they are killed, which is what a power cut is to them: what was not
 //! written is lost.
 
@@ -32,6 +31,9 @@ pub const STAY_AWAKE: &str = "echo >> \"$PRETEND_MACHINE/stayed\"";
 const LOOK: Duration = Duration::from_millis(50);
 /// How long a command run on a machine has.
 const RUN_WITHIN: Duration = Duration::from_secs(100);
+
+/// Where a machine finds the system's own programs.
+const SYSTEM: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 /// What every machine is made with.
 #[derive(Clone, Debug)]
@@ -73,7 +75,7 @@ impl Folders {
             boots: Mutex::default(),
             ended: false.into(),
         });
-        ends_with_us(&shared.root)?;
+        ends_with(std::process::id(), &shared.root)?;
         let watched = shared.clone();
         let watching = std::thread::spawn(move || {
             while !watched.ended.load(std::sync::atomic::Ordering::Relaxed) {
@@ -292,13 +294,13 @@ impl Shared {
         let folder = self.folder(id);
         self.write_config(&folder)?;
         let boot = self.boots.lock().unwrap().get(id).copied().unwrap_or(1);
+        // Nothing of the developer's own: an agent found there would be started
+        // as the machine's.
         let path = std::env::join_paths(
             [self.inside.programs.clone()]
                 .into_iter()
                 .chain(self.inside.amux.parent().map(Path::to_owned))
-                .chain(std::env::split_paths(
-                    &std::env::var_os("PATH").unwrap_or_default(),
-                )),
+                .chain(SYSTEM.map(PathBuf::from)),
         )
         .map_err(io::Error::other)?;
         let mut child = Command::new("sh")
@@ -344,23 +346,67 @@ impl Shared {
     }
 }
 
-/// Has every machine under `root` killed once this process is gone: a story
-/// stopped from outside ends nothing itself.
-fn ends_with_us(root: &Path) -> io::Result<()> {
-    const WATCH: &str = r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done
-exec pkill -KILL -f "$2""#;
-    // The root is given as a pattern the watcher's own command line does not
-    // match, or it would be one of the machines' processes.
-    let text = root.display().to_string();
-    let (rest, last) = text.split_at(text.len() - 1);
+/// Prints the machines' processes under the folder whose name is `$1$2`:
+/// those that have it in their environment or their command, and all their
+/// children. macOS shows no environment of its own programs, a `sleep` for
+/// one, so those are found by the other two. The name comes in two parts, or
+/// this search would find itself.
+const FIND: &str = r#"
+find_programs() {
+    case $(uname) in Darwin) every=-axwwE ;; *) every=axwwe ;; esac
+    ps "$every" -o pid=,ppid=,command= | LC_ALL=C awk -v head="$1" -v tail="$2" '
+        BEGIN { folder = head tail }
+        {
+            parent[$1] = $2
+            rest = $0
+            while (at = index(rest, folder)) {
+                rest = substr(rest, at + length(folder))
+                # Whole, or a machine called m1 would take those of m10.
+                if (rest !~ /^[[:alnum:]-]/) { found[$1]; break }
+            }
+        }
+        END {
+            # Each round finds the children of those found before, and no tree
+            # is deeper than there are processes.
+            for (round = 0; round < NR; round++) {
+                more = 0
+                for (pid in parent)
+                    if (!(pid in found) && (parent[pid] in found)) { found[pid]; more = 1 }
+                if (!more) break
+            }
+            for (pid in found) print pid
+        }'
+}
+"#;
+
+/// `folder` as the search takes it.
+fn halves(folder: &Path) -> [String; 2] {
+    let mut head = folder.display().to_string();
+    let tail = head.pop().map(String::from).unwrap_or_default();
+    [head, tail]
+}
+
+/// Has every machine under `root` killed once the process `story` is gone: a
+/// story stopped from outside ends nothing itself.
+fn ends_with(story: u32, root: &Path) -> io::Result<()> {
+    // All at once, as a program that is frozen stays so when only its parent
+    // is killed. What was running may have started more meanwhile.
+    const WATCH: &str = r#"
+while kill -0 "$3" 2>/dev/null; do sleep 1; done
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pids=$(find_programs "$1" "$2")
+    [ -n "$pids" ] || break
+    kill -KILL $pids 2>/dev/null
+    sleep 0.1
+done"#;
     let mut watcher = Command::new("sh");
     // Out of reach of what ends the story with all its processes.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
     std::os::unix::process::CommandExt::process_group(&mut watcher, 0);
     watcher
-        .args(["-c", WATCH, "ends-with"])
-        .arg(std::process::id().to_string())
-        .arg(format!("{rest}[{last}]/"))
+        .args(["-c", &format!("{FIND}{WATCH}"), "ends-with"])
+        .args(halves(root))
+        .arg(story.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -368,47 +414,20 @@ exec pkill -KILL -f "$2""#;
         .map(drop)
 }
 
-/// The processes whose command names `folder`, and all their children.
+/// The processes of the machines in `folder`.
 fn processes(folder: &Path) -> BTreeSet<u32> {
-    let listed = Command::new("ps")
-        .args(["-axww", "-o", "pid=,ppid=,command="])
+    let script = format!("{FIND}find_programs \"$1\" \"$2\"");
+    let found = Command::new("sh")
+        .args(["-c", &script, "find"])
+        .args(halves(folder))
         .output()
-        .map(|listed| String::from_utf8_lossy(&listed.stdout).into_owned())
+        .map(|found| String::from_utf8_lossy(&found.stdout).into_owned())
         .unwrap_or_default();
-    let named = folder.display().to_string();
-    let mut found = BTreeSet::new();
-    let mut parents = Vec::new();
-    for line in listed.lines() {
-        let mut words = line.split_whitespace();
-        let (Some(pid), Some(parent)) = (
-            words.next().and_then(|pid| pid.parse::<u32>().ok()),
-            words.next().and_then(|pid| pid.parse::<u32>().ok()),
-        ) else {
-            continue;
-        };
-        // Whole, or a machine called m1 would take m10's for its own.
-        let its = line.split(&named).skip(1).any(|rest| {
-            !rest.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '-')
-        });
-        if its && pid != std::process::id() {
-            found.insert(pid);
-        }
-        parents.push((pid, parent));
-    }
-    // Each round finds the children of those found before; no tree is
-    // deeper than there are processes.
-    for _ in 0..parents.len() {
-        let before = found.len();
-        for (pid, parent) in &parents {
-            if found.contains(parent) {
-                found.insert(*pid);
-            }
-        }
-        if found.len() == before {
-            break;
-        }
-    }
     found
+        .lines()
+        .filter_map(|pid| pid.parse().ok())
+        .filter(|pid| *pid != std::process::id())
+        .collect()
 }
 
 /// Copies a machine's folder whole. The sockets in it are left behind, as
@@ -531,5 +550,60 @@ impl SandboxProvider for Folders {
     async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError> {
         let id = copy.clone();
         self.shared.ask(&Call::DeleteCopy { id }).map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_alive(pid: u32) -> bool {
+        let listed = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        // One that is dead may wait for its parent to ask after it.
+        let state = String::from_utf8_lossy(&listed.stdout).trim().to_owned();
+        !state.is_empty() && !state.starts_with('Z')
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_story_ended_from_outside_leaves_nothing_of_a_frozen_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let traits = Traits {
+            stopping: Duration::ZERO,
+            ..crate::like_e2b()
+        };
+        let machines = crate::stand_in::machines(dir.path(), traits);
+        let size = machines.facts().default_size;
+        let name = MachineName("amux-test".into());
+        let made = machines.create(&name, &From::Base, size).await.unwrap();
+        // Only the shell's command names the machine: the program it waits
+        // for is the system's.
+        let script = r#"sh -c 'sleep 300 & echo $! > inner; wait' "$PRETEND_MACHINE" >/dev/null 2>&1 &
+echo $! > outer
+while ! [ -s inner ]; do sleep 0.05; done"#;
+        machines.run(&made.id, script, b"").await.unwrap();
+        let home = machines.folder(&made.id).join("home");
+        let started = ["outer", "inner"].map(|which| {
+            let pid = std::fs::read_to_string(home.join(which)).unwrap();
+            pid.trim().parse::<u32>().unwrap()
+        });
+        machines.stop(&made.id).await.unwrap();
+        crate::stand_in::settled(&machines, &made.id.0).await;
+        assert!(started.into_iter().all(is_alive), "it is only frozen");
+
+        let mut story = Command::new("sleep").arg("300").spawn().unwrap();
+        ends_with(story.id(), &machines.shared.root).unwrap();
+        story.kill().unwrap();
+        story.wait().unwrap();
+        for _ in 0..200 {
+            if !started.into_iter().any(is_alive) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let left = started.into_iter().filter(|pid| is_alive(*pid)).count();
+        panic!("{left} of the machine's programs outlived the story");
     }
 }

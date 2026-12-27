@@ -48,6 +48,8 @@ item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool open at=2086 text="" 
 item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool open at=2086 text="" UNSPECIFIED PENDING "read_file" input="{\"target_file\":\"<MACHINE_PATH>\"}" turn=1
 ## 85 recorded 84: fact Rpc method=session/update
 item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool open at=2086 text="" READ PENDING "Read `<MACHINE_PATH>" at=<MACHINE_PATH> input="{\"target_file\":\"<MACHINE_PATH>\",\"variant\":\"ReadFile\"}" turn=1
+snapshot step `<MACHINE_PATH>`
+snapshot WORKING queue=[] working_on=- at=2086 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20924/256000 plan=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 86 recorded 85: fact Rpc method=_x.ai/session_notification
 item tool:call-f0058f5f-8b40-465d-aa3d-f41255294fba-0 tool open at=2086 text="" READ RUNNING "Read `<MACHINE_PATH>" at=<MACHINE_PATH> input="{\"target_file\":\"<MACHINE_PATH>\",\"variant\":\"ReadFile\"}" turn=1
 ## 88 recorded 87: fact Rpc method=session/update

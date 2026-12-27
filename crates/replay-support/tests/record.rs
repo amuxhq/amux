@@ -381,7 +381,14 @@ fn marked_history() -> ClientSessionHistory {
             }),
             background_jobs: 0,
             title: None,
-            last_said: Some(marked()),
+            line: Some(wire::agent_status::Line::Said(marked())),
+            notice: Some(Box::new(wire::Notice {
+                of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
+                    why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
+                        message: marked(),
+                    })),
+                })),
+            })),
             settings: Some(wire::AgentSettings {
                 model: Some(marked()),
                 permission: Some(marked()),
@@ -392,13 +399,6 @@ fn marked_history() -> ClientSessionHistory {
         catalogue: Some(b"catalogue".to_vec()),
         model_name: Some(marked()),
         conversation: Some(marked()),
-        notice: Some(Box::new(wire::Notice {
-            of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-                why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
-                    message: marked(),
-                })),
-            })),
-        })),
         capabilities: Some(Box::new(wire::AgentCapabilities::claude())),
         ..Default::default()
     };

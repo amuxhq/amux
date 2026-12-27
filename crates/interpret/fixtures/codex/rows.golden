@@ -47,8 +47,12 @@ item note-1 working_note open at=1800000000000 text="" turn=1
 append note-1 "Splitting the lexer out first."
 ## 21 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"note-1","phase":"commentary","text":"Splitting the lexer out first.","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
 item note-1 working_note final at=1800000000000 text="Splitting the lexer out first." turn=1
+snapshot said "Splitting the lexer out first."
+snapshot WORKING queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 ## 22 fact {"channel":"rpc","json":{"method":"item/started","params":{"item":{"command":"/bin/zsh -lc 'cargo watch'","commandActions":[{"command":"cargo watch","type":"unknown"}],"cwd":"/work","exitCode":null,"id":"cmd-1","status":"inProgress","type":"commandExecution"},"startedAtMs":1800000001000,"threadId":"t1","turnId":"turn-1"}}}
 item cmd-1 work open at=1800000001000 text="" command "cargo watch" cwd=/work TOOL_STATE_RUNNING turn=1
+snapshot step `cargo watch`
+snapshot WORKING queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 ## 23 fact {"channel":"rpc","json":{"method":"item/commandExecution/outputDelta","params":{"delta":"[watching]\n","itemId":"cmd-1","threadId":"t1","turnId":"turn-1"}}}
 append cmd-1 "[watching]\n"
 ## 24 fact {"channel":"rpc","json":{"method":"turn/diff/updated","params":{"diff":"diff --git a/lexer.rs b/lexer.rs\n","threadId":"t1","turnId":"turn-1"}}}
@@ -68,10 +72,11 @@ item msg-1 message open at=1800000000000 text="" turn=1
 append msg-1 "The lexer is split."
 ## 33 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-1","phase":"final_answer","text":"The lexer is split.","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
 item msg-1 message final at=1800000000000 text="The lexer is split." turn=1
+snapshot said "The lexer is split."
+snapshot WORKING queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 ## 34 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"durationMs":4000,"id":"turn-1","status":"completed"}}}}
 effect write "{\"id\":\"amux-jobs-1-1\",\"method\":\"thread/backgroundTerminals/list\",\"params\":{\"threadId\":\"t1\"}}"
 item cmd-1 work final at=1800000001000 text="[watching]\n" command "cargo watch" cwd=/work background TOOL_STATE_RUNNING turn=1
-snapshot said "The lexer is split."
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 usage at=1800000000000 account=? worked=4000ms
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[msg-1] measured=4000
@@ -89,6 +94,7 @@ snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 convers
 effect reply p2 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"input\":[{\"text\":\"Run the tests.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7032 prompt final input=p2 at=1800000000000 text="Run the tests." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 turn 2 open at=1800000000000 opened_by=[prompt:7032]
 ## 38 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
@@ -99,6 +105,7 @@ item error:turn-2 error final at=1800000000000 text="" responseStreamDisconnecte
 item error:turn-2 error final at=1800000000000 text="" responseStreamDisconnected "upstream returned 502" retry=true 2/3 turn=2
 ## 42 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"error":{"additionalDetails":null,"codexErrorInfo":"other","message":"stream closed"},"id":"turn-2","status":"failed"}}}}
 item error:turn-2 error final at=1800000000000 text="" other "stream closed" retry=false 0/0 turn=2
+snapshot said "The lexer is split."
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] servers=[docs:TOOL_SERVER_STATUS_FAILED]
 notice blocked failed "stream closed"
 turn 2 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7032] steers=[] answer=[] detail="stream closed"

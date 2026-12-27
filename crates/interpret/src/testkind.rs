@@ -278,7 +278,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     },
                 );
                 shared.note_message(&id);
-                shared.reply_said(emit, &id);
             }
             "tool" => {
                 let name = text_of(&value, "name");
@@ -360,7 +359,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 if child.is_empty() {
                     shared.set_capabilities(*said.capabilities.clone().unwrap_or_default());
                     shared.set_jobs(said.jobs.clone().unwrap_or_default().jobs);
-                    let notice = said.notice.as_ref().and_then(|notice| notice.of.clone());
+                    let notice = said
+                        .status()
+                        .notice
+                        .as_ref()
+                        .and_then(|notice| notice.of.clone());
                     if let Some(wire::notice::Of::Blocked(why)) = notice {
                         shared.stopped_by(why);
                     }
@@ -369,6 +372,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     let mut sub = shared.subagent(emit, &child);
                     let status = wire::AgentStatus {
                         phase: sub.phase() as i32,
+                        notice: said.status().notice.clone(),
                         ..Default::default()
                     };
                     sub.snapshot(Snapshot {

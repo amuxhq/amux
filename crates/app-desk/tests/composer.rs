@@ -929,10 +929,13 @@ fn an_agent_that_reached_a_limit_says_until_when_and_is_still_sent_to() {
     });
     desk.agent_stands(Snapshot {
         capabilities: Some(Box::new(able())),
-        notice: Some(Box::new(wire::Notice {
-            of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-                why: Some(spent),
+        status: Some(Box::new(wire::AgentStatus {
+            notice: Some(Box::new(wire::Notice {
+                of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
+                    why: Some(spent),
+                })),
             })),
+            ..Default::default()
         })),
         ..Default::default()
     });

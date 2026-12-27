@@ -2,18 +2,18 @@
 //! its head, else by what its members are doing, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use ui_format::text::{within, without_direction_controls};
 pub use ui_state::ExitCause;
 use ui_state::{
-    Activity, ActivityKind, AgentKey, Attention, FleetState, ItemBody, ItemClass, SessionState,
-    Stopped, StoppedBy,
+    Activity, ActivityKind, AgentKey, Attention, FleetState, ItemClass, SessionState, Stopped,
+    StoppedBy,
 };
+use wire::agent_status::Line;
 use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, trusted};
 
-use crate::feed::rows::RowKind;
 use crate::fleet::repository::Repository;
 use crate::fleet::status::{SettleCuts, settle_cuts};
 
@@ -256,13 +256,13 @@ pub enum SecondLine {
     /// What it wants of the person: what it asks, or what stops it. The
     /// same words a push says.
     Said(Said),
-    /// Working, and the newest thing it did is newer than the last thing
-    /// it said: that step, named as its row in the chat names it.
+    /// Working, and the newest thing it did this turn is newer than
+    /// anything it said in it: that step.
     Step(LastStep),
-    /// The first line of what it last said: idle, or working with nothing
-    /// done since it spoke. What it is thinking, and how it is getting on
-    /// (compacting, retrying, waiting on its subagents), is its chat's to
-    /// show, not the list's.
+    /// The first line of what it last said: in this turn while it works, in
+    /// whichever turn once it rests. What it is thinking, and how it is
+    /// getting on (compacting, retrying, waiting on its subagents), is its
+    /// chat's to show, not the list's.
     LastSaid(String),
     Exited(ExitCause),
     /// The agent's host no longer trusts this machine: it will not come
@@ -275,13 +275,13 @@ pub enum SecondLine {
         words: String,
         starts_from_ms: Option<i64>,
     },
-    /// Starting, or nothing said yet: the line is left out.
+    /// Starting, or nothing done or said yet, in this turn while it works:
+    /// the line is left out.
     Blank,
 }
 
-/// A step the agent took, as its row in the chat names it: what the agent
-/// said a command is for, else the command, the file or the query, which
-/// are drawn as code.
+/// A step the agent took: what the agent said a command is for, else the
+/// command, the file, the query or the tool, which are drawn as code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct LastStep {
     pub words: String,
@@ -299,37 +299,6 @@ pub fn stopped_words(
         Some(at) => format!("{words} {}", clock(at)),
         None => words.to_owned(),
     }
-}
-
-/// What one agent's session knows for its row. Read from the session alone,
-/// so a client never holds the fleet and a session at once; [`fleet_view`]
-/// picks from it by the state the inventory row says.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SessionLine {
-    pub said: Option<Said>,
-    pub step: Option<LastStep>,
-    pub last_said: Option<String>,
-}
-
-pub fn session_line(state: &SessionState) -> SessionLine {
-    SessionLine {
-        said: said(state),
-        step: last_step(state),
-        last_said: last_said(state),
-    }
-}
-
-/// What the agent's notice says, its path as the chat's ask card shows it.
-fn said(state: &SessionState) -> Option<Said> {
-    let mut said = Said::of(state.agent_state().notice.clone()?)?;
-    if let Said::Ask {
-        wants: Wants::Change { path, .. },
-        ..
-    } = &mut said
-    {
-        *path = within(&state.agent().folder, path);
-    }
-    Some(said)
 }
 
 /// The chat's activity line. While
@@ -373,82 +342,33 @@ pub(crate) fn activity(state: &SessionState) -> Option<Activity> {
     })
 }
 
-/// The newest step the agent took since it last said anything in this
-/// turn, if it took one. A step stays named after it ends, so the line
-/// holds still while the agent thinks between steps. Hidden steps are not
-/// shown anywhere.
-fn last_step(state: &SessionState) -> Option<LastStep> {
-    state
-        .transcript()
-        .iter()
-        .rev()
-        .take_while(|held| {
-            !matches!(
-                held.class,
-                ItemClass::Prompt
-                    | ItemClass::Steer
-                    | ItemClass::Prose { .. }
-                    | ItemClass::AgentMessage
-                    | ItemClass::Boundary
-            )
-        })
-        .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if !tool.hidden))
-        .find_map(|held| {
-            let (words, code) = match crate::feed::rows::kind_of(state, held).0 {
-                RowKind::Command { description, .. } | RowKind::Background { description, .. }
-                    if !description.trim().is_empty() =>
-                {
-                    (description, false)
-                }
-                RowKind::Asked { keys, .. } => (format!("Asked {keys}"), false),
-                // Its subagents, running or done, are its own business.
-                RowKind::Subagent { .. } | RowKind::Child { .. } => return None,
-                _ => (
-                    within(&state.agent().folder, &crate::feed::rows::subject_of(held)),
-                    true,
-                ),
-            };
-            let words = words.trim().lines().next().unwrap_or_default().to_owned();
-            (!words.is_empty()).then_some(LastStep { words, code })
-        })
+/// What the agent wants of the person, its path as the chat's ask card
+/// shows it.
+fn said(agent: &Agent) -> Option<Said> {
+    let mut said = Said::of(agent.notice()?.clone())?;
+    if let Said::Ask {
+        wants: Wants::Change { path, .. },
+        ..
+    } = &mut said
+    {
+        *path = within(&agent.folder, path);
+    }
+    Some(said)
 }
 
-/// The first line of the newest message the agent wrote to the person, as
-/// the words the chat draws it with: its markdown read, not shown.
-fn last_said(state: &SessionState) -> Option<String> {
-    use wire::acp_item::Kind as Acp;
-    use wire::claude_item::Kind as Claude;
-    use wire::codex_item::Kind as Codex;
-    state
-        .transcript()
-        .iter()
-        .rev()
-        .filter(|held| {
-            matches!(
-                held.body,
-                ItemBody::Claude(Claude::Message(_))
-                    | ItemBody::Codex(Codex::Message(_))
-                    | ItemBody::Acp(Acp::Message(_))
-            )
-        })
-        .find_map(|held| ui_format::said_line(&held.item.text, &held.item.attachments))
-}
-
-/// The row's second line: the state comes from the inventory row, so it
-/// agrees with the section; the words come from the agent's session. How an
-/// agent ended comes before its host's reach: an exited agent's row is
-/// history, whatever its host is doing now. A host out of reach changes
-/// nothing here: the row says what this machine last held of the agent,
-/// and each client marks the host's reach from `FleetCard::host_reach`.
-/// Spelling it out put the same words on every row of that host in place
-/// of what they said. A host that no longer trusts this machine is the
-/// exception, since only pairing again brings it back.
-fn second_line(
-    fleet: &FleetState,
-    local_host: &[u8],
-    agent: &Agent,
-    line: Option<&SessionLine>,
-) -> SecondLine {
+/// The row's second line, all of it from the agent's record. The agent's
+/// own host picks what it last did or said, as it alone sees everything the
+/// agent wrote, in order: a client's copy of the chat may be behind the
+/// record, cut short or held still for a reader, and a line read from it
+/// said what the agent had long moved on from. How an agent ended comes
+/// before its host's reach: an exited agent's row is history, whatever its
+/// host is doing now. A host out of reach changes nothing here: the row says
+/// what this machine last held of the agent, and each client marks the
+/// host's reach from `FleetCard::host_reach`. Spelling it out put the same
+/// words on every row of that host in place of what they said. A host that
+/// no longer trusts this machine is the exception, since only pairing again
+/// brings it back.
+fn second_line(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> SecondLine {
     let attention = ui_state::attention(agent);
     // What stops it is said first, and what keeps its sandbox from starting
     // before that: no answer reaches it until the person has seen to it.
@@ -473,51 +393,35 @@ fn second_line(
             changes: proposed.changes,
         });
     }
-    // A stopped agent keeps no stream, so its row says what its record
-    // last said: a failure first, then its last words, and how it ended
-    // only when it said nothing.
-    let recorded = || {
-        agent
-            .last_said()
-            .map(str::to_owned)
-            .filter(|said| !said.is_empty())
-    };
+    // A failure first, then its last words, and how it ended only when it
+    // said nothing. A process killed as it worked may leave a step, which
+    // it is no longer taking.
     if attention == Attention::Exited {
         return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
             cause @ ExitCause::Failed(_) => SecondLine::Exited(cause),
-            cause => recorded().map_or(SecondLine::Exited(cause), SecondLine::LastSaid),
+            cause => match agent.line() {
+                Some(Line::Said(words)) => SecondLine::LastSaid(words.clone()),
+                _ => SecondLine::Exited(cause),
+            },
         };
     }
     if reach(fleet, local_host, &agent.host_id) == Reach::Offline(Offline::Revoked) {
         return SecondLine::HostRevoked;
     }
-    // An idle agent whose stream has not opened yet, as on a launch, says
-    // what its record holds rather than nothing until the stream comes.
-    let Some(line) = line else {
-        return match attention {
-            Attention::Idle => recorded().map_or(SecondLine::Blank, SecondLine::LastSaid),
-            _ => SecondLine::Blank,
-        };
-    };
-    let said = match attention {
-        Attention::NeedsYou => line.said.clone().map(SecondLine::Said),
-        // Waiting on its subagents, it is as it last said: what they do is
-        // its chat's to show, not the list's.
-        Attention::Working => line.step.clone().map(SecondLine::Step).or_else(|| {
-            line.last_said
-                .clone()
-                .or_else(recorded)
-                .map(SecondLine::LastSaid)
+    if attention == Attention::Starting {
+        return SecondLine::Blank;
+    }
+    if let Some(said) = said(agent) {
+        return SecondLine::Said(said);
+    }
+    match agent.line() {
+        Some(Line::Said(words)) => SecondLine::LastSaid(words.clone()),
+        Some(Line::Step(step)) => SecondLine::Step(LastStep {
+            words: step.words.clone(),
+            code: step.code,
         }),
-        Attention::Idle => line.said.clone().map(SecondLine::Said).or_else(|| {
-            line.last_said
-                .clone()
-                .or_else(recorded)
-                .map(SecondLine::LastSaid)
-        }),
-        Attention::Starting | Attention::Exited => None,
-    };
-    said.unwrap_or(SecondLine::Blank)
+        None => SecondLine::Blank,
+    }
 }
 
 /// An agent's attention as home places and counts it: one whose host is
@@ -711,15 +615,12 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
 /// are doing, newest since-when first. Only heads are listed. A
 /// family stays when `keep` holds for any member, so a filter finds a
 /// member's words too.
-/// `lines` holds what each session knows; an agent without one says only
-/// what its inventory row does.
 ///
 /// Since-when moves only when an agent's state does, so streaming never
 /// reorders rows.
 pub fn fleet_view(
     fleet: &FleetState,
     local_host: &[u8],
-    lines: &HashMap<AgentKey, SessionLine>,
     keep: &dyn Fn(&Agent) -> bool,
 ) -> FleetView {
     let mut families: Vec<(SectionKind, i64, &Agent)> = fleet
@@ -777,7 +678,7 @@ pub fn fleet_view(
         }
         let rows = heads
             .iter()
-            .map(|head| row(fleet, local_host, lines, head, names_devices))
+            .map(|head| row(fleet, local_host, head, names_devices))
             .collect();
         Some(FleetSection {
             kind,
@@ -819,13 +720,7 @@ fn counted(fleet: &FleetState, local_host: &[u8], wanted: &[Attention]) -> u32 {
 /// A family's head as home lists it. A head that does not itself need the
 /// person speaks for the newest member that does, so the person is never
 /// kept waiting by an agent the list does not show.
-fn row(
-    fleet: &FleetState,
-    local_host: &[u8],
-    lines: &HashMap<AgentKey, SessionLine>,
-    agent: &Agent,
-    names_devices: bool,
-) -> FleetRow {
+fn row(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: bool) -> FleetRow {
     let mut card_ = card(fleet, local_host, agent, names_devices);
     // Whether the head needs the person is judged as its row shows it: a
     // head whose host is out of reach is only as it last said, so its old
@@ -846,15 +741,7 @@ fn row(
                 })
         })
         .flatten();
-    let second_line = match member {
-        Some(member) => second_line(
-            fleet,
-            local_host,
-            member,
-            lines.get(&ui_state::agent_key(member)),
-        ),
-        None => second_line(fleet, local_host, agent, lines.get(&card_.agent)),
-    };
+    let second_line = second_line(fleet, local_host, member.unwrap_or(agent));
     // The row needs the person whatever its head is doing: the member that
     // asks is reachable (it was placed as needing the person), and every
     // client reads the card's state alone.

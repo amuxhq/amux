@@ -79,6 +79,8 @@ append msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 " answer"
 append msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 "."
 ## 74 recorded 73: fact Rpc method=item/completed
 item msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 working_note final at=1794788070561 text="I started one agent with that exact task. I’ll wait for its answer." turn=1
+snapshot said "I started one agent with that exact task. I’ll wait for its answer."
+snapshot WORKING queue=[] working_on=- at=1794788071210 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15525/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 76 recorded 75: fact Rpc method=item/started
 item call_86a3ec09b2884a16b0ccea027cb03596 work open at=1794788071358 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 77 recorded 76: tick 1794788073553
@@ -146,8 +148,9 @@ append msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 "STOP"
 append msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 "PED"
 ## 133 recorded 132: fact Rpc method=item/completed
 item msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 message final at=1794788102971 text="STOPPED" turn=1
-## 140 recorded 139: fact Rpc method=turn/completed
 snapshot said "STOPPED"
+snapshot WORKING queue=[] working_on=- at=1794788103113 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15591/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 140 recorded 139: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1794788103142 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15651/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1794788103142 account=? worked=40342ms
 turn 1 ended completed at=1794788103142 started=1794788062772 opened_by=[prompt:1097dcb0cee54067a3fec0a4f9f3b7cd] steers=[steer:df0d8fd0ed23486fa1bbc8d608ff3a86] answer=[msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039] measured=40342

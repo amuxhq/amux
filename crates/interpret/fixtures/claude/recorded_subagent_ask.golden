@@ -70,8 +70,9 @@ append msg_011Ch5da45zATPer2AkrXgzM:0 " DONE once it reports back"
 append msg_011Ch5da45zATPer2AkrXgzM:0 "."
 ## 83 recorded 82: fact Stream type=assistant uuid=44bf5415-da45-4aa1-8e0d-3ac86290a99b
 item msg_011Ch5da45zATPer2AkrXgzM:0 message final at=1794787577190 text="The subagent is running in the background. I'll reply with DONE once it reports back." turn=1
-## 90 recorded 89: fact Stream type=result subtype=success uuid=b6c495e3-eba8-4fb0-9516-aa644310c876
 snapshot said "The subagent is running in the background. I'll reply with DONE once it reports back."
+snapshot WORKING queue=[] working_on=- at=1794787577345 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 90 recorded 89: fact Stream type=result subtype=success uuid=b6c495e3-eba8-4fb0-9516-aa644310c876
 snapshot IDLE queue=[] working_on=- at=1794787577363 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1794787577363 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=33538 write=18347 out=250 thought=0 cost=3371u$ worked=4074ms
 turn 1 ended completed at=1794787577363 started=1794787573280 opened_by=[e4e846d9-c4b1-4ea2-9db9-0e9c1ceace9f] steers=[] answer=[msg_011Ch5da45zATPer2AkrXgzM:0] measured=4074
@@ -80,6 +81,7 @@ report 1
 agent sub-9fd6e1c8 item msg_011Ch5daBuXTCh99n7kXW94G:0 message final at=1794787578759 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." turn=1
 ## 97 recorded 96: fact Stream type=system subtype=task_notification uuid=526dfa73-20bb-4b69-a5bd-4065b6b2ad1c tool_use_id=toolu_01WFYCEu3G8Nxh7XvSXTYb5t
 item notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c task final at=1794787578796 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." a4b33a612008c0942 TASK_STATE_COMPLETED "Create asked.txt file" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794787578796 opened_by=[notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c]
 agent sub-9fd6e1c8 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] servers=[]
@@ -91,8 +93,9 @@ item msg_011Ch5daJiJG4hks2hEwv7E9:0 message open at=1794787580389 text="" turn=2
 append msg_011Ch5daJiJG4hks2hEwv7E9:0 "DONE"
 ## 108 recorded 107: fact Stream type=assistant uuid=5ba42a35-8a2b-492c-bcf5-b8c7ead4875e
 item msg_011Ch5daJiJG4hks2hEwv7E9:0 message final at=1794787580389 text="DONE" turn=2
-## 114 recorded 113: fact Stream type=result subtype=success uuid=2f31be8e-733b-466b-ac39-4ed7f4622ab0
 snapshot said "DONE"
+snapshot WORKING queue=[] working_on=- at=1794787580390 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21761/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 114 recorded 113: fact Stream type=result subtype=success uuid=2f31be8e-733b-466b-ac39-4ed7f4622ab0
 snapshot IDLE queue=[] working_on=- at=1794787580394 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21761/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1794787580394 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=6 read=31276 write=2071 out=58 thought=0 cost=647u$ worked=1523ms
 turn 2 ended completed at=1794787580394 started=1794787578796 opened_by=[notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c] steers=[] answer=[msg_011Ch5daJiJG4hks2hEwv7E9:0] measured=1523

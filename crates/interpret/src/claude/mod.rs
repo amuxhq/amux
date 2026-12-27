@@ -1030,7 +1030,6 @@ impl State {
                     },
                 );
                 self.shared.note_message(&key);
-                self.shared.reply_said(emit, &key);
             }
             self.shared
                 .past_turn_ends(turn.ended_at_ms, wire::TurnOutcome::Completed, None);

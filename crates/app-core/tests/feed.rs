@@ -963,19 +963,6 @@ fn a_described_command_reads_as_its_description() {
 }
 
 #[test]
-fn the_fleet_row_names_a_running_command_by_its_description() {
-    let mut chat = Chat::new();
-    chat.open();
-    chat.add(It::Prompt("test"));
-    chat.put(command("Run the store's tests", "", ToolState::Running));
-    let line = app_core::session_line(&chat.state);
-    assert_eq!(
-        line.step.map(|step| (step.words, step.code)),
-        Some(("Run the store's tests".to_owned(), false))
-    );
-}
-
-#[test]
 fn the_feed_never_holds_a_row_that_does_not_draw() {
     let mut chat = Chat::new();
     chat.add(It::Think);
@@ -1575,34 +1562,6 @@ fn an_unreachable_turn_stays_folded_and_says_so() {
         app_core::toggle_turn(&chat.state, 1, &mut open),
         app_core::TurnToggle::Opened
     );
-}
-
-#[test]
-fn the_fleet_row_holds_the_newest_step_until_the_agent_speaks() {
-    let mut chat = Chat::new();
-    chat.open();
-    chat.add(It::Prompt("start them"));
-    chat.add(It::Say("Starting the jobs."));
-    assert_eq!(app_core::session_line(&chat.state).step, None);
-    // A finished step stays on the line while the agent thinks after it.
-    chat.add(It::Run("sleep 1", 0));
-    chat.add(It::Think);
-    assert_eq!(
-        app_core::session_line(&chat.state)
-            .step
-            .map(|step| (step.words, step.code)),
-        Some(("sleep 1".to_owned(), true))
-    );
-    // Its subagents are not its steps.
-    chat.add(It::Subagent("Review the store"));
-    assert_eq!(
-        app_core::session_line(&chat.state)
-            .step
-            .map(|step| step.words),
-        Some("sleep 1".to_owned())
-    );
-    chat.add(It::Say("Both are running."));
-    assert_eq!(app_core::session_line(&chat.state).step, None);
 }
 
 /// Folded turns' rows are reused from one build of the feed to the next

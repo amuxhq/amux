@@ -12,6 +12,8 @@ item u1 prompt final input=p1 at=1000 text="delete the build dir" turn=1
 turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"t1","input":{"command":"rm -rf build"},"name":"Bash","type":"tool"}}
 item t1 tool final at=1000 text="" Bash TOOL_STATE_RUNNING turn=1
+snapshot step `rm -rf build`
+snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 5 fact {"channel":"stream","json":{"id":"a1","tool":"t1","tool_name":"Bash","type":"ask"}}
 snapshot NEEDS_YOU queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[a1]
 notice ask a1 use "" "Bash" why="" more=0
@@ -28,6 +30,8 @@ snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? s
 effect reply ans2 rejected:CLOSED_ASK
 ## 10 fact {"channel":"stream","json":{"id":"t1","output":"removed","type":"tool_result"}}
 item t1 tool final at=600000 text="" Bash TOOL_STATE_SUCCEEDED turn=1
+snapshot step `Bash`
+snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 11 fact {"channel":"stream","json":{"id":"t2","name":"Write","type":"tool"}}
 item t2 tool final at=600000 text="" Write TOOL_STATE_RUNNING turn=1
 ## 12 fact {"channel":"stream","json":{"id":"a2","tool":"t2","tool_name":"Write","type":"ask"}}
@@ -35,9 +39,11 @@ snapshot NEEDS_YOU queue=[p2] working_on=- at=600000 conversation=? model_name=?
 notice ask a2 use "" "Write" why="" more=0
 ## 13 fact {"channel":"stream","json":{"id":"t2","output":"answered in the provider's own interface","type":"tool_result"}}
 item t2 tool final at=600000 text="" Write TOOL_STATE_SUCCEEDED turn=1
+snapshot step `Write`
 snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 14 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"while asked\",\"type\":\"user\"}"
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 1 ended completed at=600000 started=1000 opened_by=[u1] steers=[] answer=[] measured=0
 turn 2 open at=600000

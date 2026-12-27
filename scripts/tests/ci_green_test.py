@@ -81,6 +81,20 @@ class Vouching(unittest.TestCase):
         self.assertFalse(ci_green.only_versions(["apps/apple/version.bzl", "crates/node/src/lib.rs"]))
 
 
+class Covered(unittest.TestCase):
+    def test_a_nightlys_missing_checks_are_run_at_its_own_commit(self):
+        for rev, ref in [("nightly-v0.10.46", "nightly-v0.10.46"), ("HEAD", "main")]:
+            said = io.StringIO()
+            with (
+                mock.patch.object(ci_green, "git", return_value="a" * 40),
+                mock.patch.object(ci_green, "vouching", return_value=["a" * 40]),
+                mock.patch.object(ci_green, "runs_at", return_value=[]),
+                contextlib.redirect_stderr(said),
+            ):
+                self.assertEqual(ci_green.covered(rev, AMUX), 1)
+            self.assertIn(f"--ref {ref} -f jobs=mac,windows", said.getvalue())
+
+
 class PlanNightly(unittest.TestCase):
     def test_scheduled_run_of_published_commit_skips(self):
         outputs, why = ci_green.plan_nightly(True, "", True, ["v0.10.7"])

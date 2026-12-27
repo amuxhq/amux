@@ -403,7 +403,7 @@ host did. It also holds the sessions:
 
 | Method | What it does |
 |---|---|
-| `session(agent)` | The live agent's session, held off screen with `HELD_ENTRIES` (8) entries; `None` for an exited agent no chat shows, or while the session is still opening. |
+| `session(agent)` | The live agent's session, held off screen with 8 entries; `None` for an exited agent no chat shows, or while the session is still opening. |
 | `open(agent, window)` | The same session widened to a chat's `Window { tail, cap }`: older history pages in from the local runtime up to the tail. An exited agent's session opens here. |
 | `close(agent)` | The chat left the screen. The last close narrows a live agent's session back to its few rows and drops an exited agent's. Every `open` is paired with a `close`. |
 | `start(host, request, first)` | Starts an agent with its first message and holds its session from then, so `open` opens its chat before its host has made it ([Starting an agent](#starting-an-agent)). |
@@ -462,7 +462,7 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
 | `controls(state)` | The `ControlsSummary` beside the composer: the running model by its one name, the effort in force, and the permission and mode only while they are not the agent's normal ones. |
 | `new_agent_settings(catalogue, chosen)`, `new_agent_pick(catalogue, chosen, pick)` | A new agent's settings from its host's catalogue, in the settings view's own choices (what can be set at start, the chosen ones marked, the normal mode in force when none is chosen, a chosen value the host does not list kept); and what is chosen after a pick: another model starts at its default effort and gives up a permission it does not take for the normal one, and picking the normal mode leaves the mode unchosen. |
-| `fleet_view(fleet, local_host, lines, keep)`, `session_line(state)` | Home's sections (pinned, needs you, live, working, settled), each listing family heads only, newest since-when first; whether each starts folded; every row's second line, and its card's state (`NeedsYou` when the head speaks for a member that asks); each card's place, with its device when the listed rows span devices; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
+| `fleet_view(fleet, local_host, keep)` | Home's sections (pinned, needs you, live, working, settled), each listing family heads only, newest since-when first; whether each starts folded; every row's second line, and its card's state (`NeedsYou` when the head speaks for a member that asks); each card's place, with its device when the listed rows span devices; the fleet-wide counts of agents that need you and that are working. |
 | `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, its place (repository, else folder, else device) with its device when the whole fleet spans devices, its row state, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
 | `opened_agent(fleet, agent_id)`, `group_state(fleet, agents)`, `chat_agents(state, fleet)` | The agent a call row opens as its fleet row has it (its key to open, its title else its name, its kind, its `PhaseView`), or None when the fleet does not hold it; what a group's agents come to (`GroupState`: running, needing you, idle, finished, ended, failed, unknown); and every agent a chat's held rows open with each group's state, which the phone is handed when the fleet moves. |
 | `toggle_group(state, member, open)`, `toggle_run(state, member, open)` | Opens or closes the group a call belongs to, or the run a step belongs to, in the set the client's `FoldState` holds for it. |
@@ -737,14 +737,19 @@ go by it at once, and the fleet tells the agent's host, holding the call while t
 ([seen turns](PROTOCOL.md#seen-turns)). Rows say no time: what is new reads bright and the order says the rest,
 where a count in seconds had every row moving and none of them standing out.
 
-Each row's second line goes by the state the inventory row says, in words its session supplies: the snapshot's
-notice, the same one a push says, when it needs you; when working, the newest step it took since it last said
-anything (`LastStep`: what it said a command is for, else the command, file or query, drawn as code), held after the
-step ends so the line stays still while the agent thinks, else what it last said. Its thinking, how it is getting on
-(compacting, retrying) and its subagents are its chat's to show, not the list's; when idle, what stops it (signed out, a spent usage window, a failed turn),
-also from the notice, or else the first line of what it last said, its markdown read as words; nothing while starting or before its session opens; how it ended once exited,
-whatever its host is doing; or that its host no longer trusts this machine (`HostRevoked`), which only pairing
-again undoes. A host out of reach otherwise changes nothing in the line: the row says what this machine last held,
+Each row's second line is read from the agent's inventory row alone, whose `status` carries it: the agent's own host
+picks what the agent last did or said, as only its interpreter sees everything the agent wrote, whole and in order
+([INTERPRETERS.md](INTERPRETERS.md#the-row-line)). A client doesn't work the line out from the chat it holds: that
+copy can be behind the row, trimmed, or held still for a reader who scrolled up, and a line read from it said what the
+agent had moved on from. The line is the notice, the same one a push says, when the agent needs you or something stops
+it (signed out, a spent usage window, a failed turn). Otherwise, while it works, it is the newest thing it did or said in the
+running turn: a step (`LastStep`: what it said a command is for, else the command, file or query, drawn as code),
+held after the step ends so the line stays still while the agent thinks, or the first line of its words, their
+markdown read as words. It is blank until the turn has one, so a row never shows the last turn's answer as this turn's.
+At rest it is the first line of what the agent last said. Its thinking, how it is getting on (compacting, retrying)
+and its subagents are its chat's to show, not the list's. It is blank while starting; once exited, it is the failure,
+else what the agent last said, else how it ended, whatever its host is doing; or it says that its host no longer
+trusts this machine (`HostRevoked`), which only pairing again undoes. A host out of reach otherwise changes nothing in the line: the row says what this machine last held,
 and each client marks the host's reach from the card's `host_reach`. The header's working and needs-you
 counts leave out agents whose host is out of reach, as their rows do. Names reach the row without direction
 controls, so a right-to-left override cannot make one read as something else. How an agent ended is typed from the row's `exit` (an `IncarnationEnd`: its `ExitCause` and the cause's words)
@@ -752,7 +757,6 @@ controls, so a right-to-left override cannot make one read as something else. Ho
 does not know, since unknown is not failure; failed for every other cause, carrying the cause's words followed by
 its own ("the provider exited: exit code 1"), as on the chat's phase. What an agent is working on is how agents find each
 other and is not shown.
-A client reads each session with `session_line` on its own, then the fleet, so it never holds both at once.
 
 What a row says about its agent is one `RowState` on its card, read in one order so no client recombines the
 facts behind it: a kind this build cannot read (`Unsupported`) first, since nothing on it can be acted on from
@@ -763,20 +767,18 @@ doing (`NeedsYou`, `Working`, `Starting`, `Idle`). Each client words and marks i
 apps' marks and words, and the Mac's status all draw from it, and a folded head speaks for its member that
 needs the person only through `loud`.
 
-The fleet keeps one live session per live agent, and it is the only session that agent has: home reads it for the
-row's second line, and a chat on the agent reads the same one, so one agent never has two subscriptions.
+The fleet keeps one live session per live agent, and it is the only session that agent has, so one agent never has
+two subscriptions. It is held before a chat needs it so that opening one draws at once.
 
-- **Off screen** a session holds `HELD_ENTRIES` (8) outline entries while its reader follows, enough for what the
-  agent last said or the step it is running, and gathers no changes for a list. Opening a chat widens it and pages
+- **Off screen** a session holds 8 outline entries while its reader follows, enough to draw something the moment its
+  chat opens, and gathers no changes for a list. Opening a chat widens it and pages
   older entries in from the local runtime; closing the chat narrows it again and lets go of the work read for the
   turns its reader opened (`Msg::Left`): which turns were open was the chat's to know, so that work is held for no one.
 - **An exited agent has no session** until a chat opens it, and loses it when that chat closes. An agent that
   exits while no chat shows it loses its session at once; one going live again gets a new one.
-- **Home is woken by what changes its line.** A session's rows streaming in redraw its chat, and wake home only
-  when they change the line home draws for the agent (`session_line`): a new running step, the step ending, what
-  the agent last said. Rows that leave that line as it was never wake home, and a step's age moving is not a
-  change; a client redraws home on a wake, never on a tick. A snapshot (which is how a turn ending arrives), the
-  queue or the stream's markers wake it too. A wake marks the agent changed in `take_changed()` and fires the
+- **Home is woken by the inventory.** A session's rows streaming in redraw its chat and never home: a new step or
+  new words reach the row as a change of its `status`. A step's age moving is not a change; a client redraws home on
+  a wake, never on a tick. A wake marks the agent changed in `take_changed()` and fires the
   fleet's change signal.
 - **The foreground.** `set_foreground(false)` drops every session's stream, an open chat's included, leaving
   its rows and reading as reconnecting; `set_foreground(true)` reopens each with a tail at once and starts

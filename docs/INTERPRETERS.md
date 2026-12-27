@@ -131,10 +131,30 @@ minutes (Claude), or no turn started after two (Codex), stops
 holding it. The row says so: `Compaction.idle`, on Claude's
 compaction item and on Codex's.
 
+## The row line
+
+A fleet row says what its agent last did or said, and the interpreter picks it
+([`line.rs`](../crates/interpret/src/line.rs)), as it alone sees every item, whole
+and in order. Each item written through `Shared::item` may have a line: a finished
+message, working note or plan its first line of words, a tool call its step as
+[`preview`](../crates/preview/src/step.rs) names it. Thinking, asks, subagents and
+amux's own tools have none. While a turn runs the snapshot's `status` carries the
+turn's newest, so a new step or message is a snapshot of its own; at rest, the newest words of
+any turn. Two rules keep the line from going back or flickering:
+
+- An item written again after a newer one (a long command that ends) doesn't
+  return to the line.
+- A call whose input hasn't arrived is not named by its bare tool name, which
+  would say `Read` for a moment and then the file. It gets that name only once it
+  ends with nothing better.
+
+Words still streaming aren't quoted: a line that grew with every word would be a
+snapshot for each.
+
 ## Notices
 
 Each interpreter projects its state into a notice, what the agent wants of the
-person, beside the body every time it builds a snapshot
+person, on the snapshot's `status` every time it builds one
 ([`notice.rs`](../crates/interpret/src/notice.rs)). A push and the agent's fleet
 row both say it, so they can't disagree. The daemon holds and sends it without
 decoding anything, so this is where a provider's asks and failures become the

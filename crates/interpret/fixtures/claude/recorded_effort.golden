@@ -29,8 +29,9 @@ item msg_011CgZjixwkrEzUw4wCXFmE4:0 message open at=1793423349303 text="" turn=1
 append msg_011CgZjixwkrEzUw4wCXFmE4:0 "pong"
 ## 21 recorded 20: fact Stream type=assistant uuid=bcd9849a-f933-4d82-9ef6-2a6bc765c4ee
 item msg_011CgZjixwkrEzUw4wCXFmE4:0 message final at=1793423349303 text="pong" turn=1
-## 30 recorded 29: fact Stream type=result subtype=success uuid=db478ecb-c5c4-4f29-8618-d160cd2cb72e
 snapshot said "pong"
+snapshot WORKING queue=[] working_on=- at=1793423349304 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 30 recorded 29: fact Stream type=result subtype=success uuid=db478ecb-c5c4-4f29-8618-d160cd2cb72e
 snapshot IDLE queue=[] working_on=- at=1793423349322 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1793423349322 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-sonnet-5-5 in=2 read=12932 write=6599 out=4 thought=0 cost=27733u$ worked=1516ms
 turn 1 ended completed at=1793423349322 started=1793423347783 opened_by=[bc33b008-46dd-4552-87f7-69962790a749] steers=[] answer=[msg_011CgZjixwkrEzUw4wCXFmE4:0] measured=1516
@@ -42,6 +43,7 @@ effect reply stdin-4 accepted
 effect reply 0x7e2eddb9f81f4336a64956df771bb86a accepted
 effect user 7e2eddb9-f81f-4336-a649-56df771bb86a "Reply with the single word pong and nothing else."
 item 7e2eddb9-f81f-4336-a649-56df771bb86a prompt final input=0x7e2eddb9f81f4336a64956df771bb86a at=1793423349441 text="Reply with the single word pong and nothing else." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1793423349441 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793423349441 opened_by=[7e2eddb9-f81f-4336-a649-56df771bb86a]
 ## 38 recorded 37: fact Stream type=control_response
@@ -53,6 +55,8 @@ item msg_011CgZjj5qjni56eUeUGDzu8:0 message open at=1793423350866 text="" turn=2
 append msg_011CgZjj5qjni56eUeUGDzu8:0 "pong"
 ## 53 recorded 52: fact Stream type=assistant uuid=0071e918-be54-42bc-9b0c-50b275a17552
 item msg_011CgZjj5qjni56eUeUGDzu8:0 message final at=1793423350866 text="pong" turn=2
+snapshot said "pong"
+snapshot WORKING queue=[] working_on=- at=1793423350867 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19555/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 59 recorded 58: fact Stream type=result subtype=success uuid=1186087b-df91-4647-ace7-b31295a307de
 snapshot IDLE queue=[] working_on=- at=1793423350878 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19555/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1793423350878 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-sonnet-5-5 in=4 read=15175 write=4376 out=4 thought=0 cost=19070u$ worked=1419ms

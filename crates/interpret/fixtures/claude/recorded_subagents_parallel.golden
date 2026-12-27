@@ -115,8 +115,9 @@ append msg_011Ch5dUrhz4Z49tuK3yNtZk:0 "RED G"
 append msg_011Ch5dUrhz4Z49tuK3yNtZk:0 "REEN BLUE"
 ## 196 recorded 195: fact Stream type=assistant uuid=9f2f5824-8c7d-4f34-adb8-bdfb013bce9a
 item msg_011Ch5dUrhz4Z49tuK3yNtZk:0 message final at=1794787505995 text="RED GREEN BLUE" turn=1
-## 203 recorded 202: fact Stream type=result subtype=success uuid=f5c5403f-18e8-48c7-98ab-d831838125b4
 snapshot said "RED GREEN BLUE"
+snapshot WORKING queue=[] working_on=- at=1794787506005 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 203 recorded 202: fact Stream type=result subtype=success uuid=f5c5403f-18e8-48c7-98ab-d831838125b4
 snapshot IDLE queue=[] working_on=- at=1794787506013 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1794787506013 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=16 read=75851 write=39801 out=1041 thought=173 cost=6948u$ worked=12836ms
 turn 1 ended completed at=1794787506013 started=1794787493162 opened_by=[a513d113-b62e-414a-8eb4-0dd417b39e26] steers=[] answer=[msg_011Ch5dUrhz4Z49tuK3yNtZk:0] measured=12836

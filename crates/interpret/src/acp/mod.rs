@@ -1666,7 +1666,6 @@ impl State {
         );
         if kind == Streamed::Message {
             self.shared.note_message(&key);
-            self.shared.reply_said(emit, &key);
         }
     }
 

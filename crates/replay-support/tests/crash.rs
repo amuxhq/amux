@@ -21,7 +21,7 @@ fn crash(program: &str, os: &str) -> Crash {
 #[test]
 fn each_program_names_its_own_releases_symbols() {
     let mac = symbols(&crash("mac", "macOS 27.2")).unwrap();
-    assert_eq!(mac.tags, ["v0.10.14", "nightly-v0.10.14"]);
+    assert_eq!(mac.tags, ["nightly-v0.10.14", "v0.10.14"]);
     assert_eq!(mac.files, ["Amux-0.10.14.dSYM.zip"]);
     let ios = symbols(&crash("ios", "iOS 27.2")).unwrap();
     assert_eq!(ios.tags, ["ios-v0.10.14-b57"]);

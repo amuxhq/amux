@@ -646,7 +646,6 @@ message Snapshot {
   int64 at_ms = 5;
   AgentStatus status = 6;                // copied onto the agent row
   optional bytes catalogue = 7;          // the hash of the Catalogue blob
-  optional Notice notice = 8;            // what it wants of the person now
   AgentCapabilities capabilities = 9;
   optional string model_name = 10;       // the running model as a person reads it
   SignIn sign_in = 11;
@@ -664,8 +663,17 @@ message AgentStatus {
   optional Git git = 4;
   uint32 background_jobs = 5;            // how many `jobs` holds; zero while unknown
   optional string title = 6;
-  optional string last_said = 7;
+  oneof line {                           // what its row says it last did or said
+    string said = 7;                     // the first line of its words
+    StepLine step = 9;                   // a step it took
+  }
   AgentSettings settings = 8;            // what the agent runs with now
+  optional Notice notice = 10;           // what it wants of the person now
+}
+
+message StepLine {
+  string words = 1;                      // what a command is for, else the command, file or query
+  bool code = 2;                         // drawn as code
 }
 ```
 
@@ -673,7 +681,11 @@ message AgentStatus {
 row, so a fleet list says how every agent stands without a stream or a
 body. `Phase` is `PHASE_STARTING`, `PHASE_IDLE`, `PHASE_WORKING` or
 `PHASE_NEEDS_YOU`. `settings` are the model, effort, permission and mode the
-agent runs with, by its catalogue's values. `conversation` is the provider's
+agent runs with, by its catalogue's values. `line` is the newest thing the
+agent did or said in the running turn, absent until there is one, and at rest
+its newest words; an absent `line` or `notice` says there is none, so a client
+draws the row from `status` alone. A provider subagent has no line.
+`conversation` is the provider's
 own id for the conversation (Claude's session, Codex's thread, an ACP
 agent's session), absent until the provider names it: a fork copies it and
 a later process reopens it. `jobs` lists what the provider runs in the
@@ -1326,7 +1338,7 @@ clock; the row's creation time until its first snapshot), `working_on`,
 `title` (what a person reads it as when present: its provider's title for a
 conversation nobody named, or one a person gave in the provider's own
 interface; a rename clears it on the row, and a provider subagent's is the
-description its parent's provider gave it), `last_said` and `settings`. Two
+description its parent's provider gave it), its `line`, `settings` and `notice`. Two
 counts say what a stop or delete would cut: `status.background_jobs` and
 `descendants`, the live agents below it. The agent's own host counts `descendants` over the rows
 it holds, walking into its own agents and taking each paired host's agent's

@@ -63,8 +63,12 @@ append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 " failed"
 append msg_087900320987af99016ae5d71f303481919fd0782c8432d185 "."
 ## 55 recorded 54: fact Rpc method=item/completed
 item msg_087900320987af99016ae5d71f303481919fd0782c8432d185 working_note final at=1793447711194 text="I’ll run that command once and report whether it failed." turn=1
+snapshot said "I’ll run that command once and report whether it failed."
+snapshot WORKING queue=[] working_on=- at=1793447711448 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 57 recorded 56: fact Rpc method=item/started
 item exec-e0f1d947-875e-4a55-998a-f05283aa7a94 work open at=1793447711752 text="" command "ls does-not-exist" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list turn=1
+snapshot step `ls does-not-exist`
+snapshot WORKING queue=[] working_on=- at=1793447711754 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 58 recorded 57: fact Rpc method=item/completed
 item exec-e0f1d947-875e-4a55-998a-f05283aa7a94 work final at=1793447711752 text="ls: does-not-exist: No such file or directory\n" command "ls does-not-exist" cwd=<MACHINE_PATH> exit=1 TOOL_STATE_FAILED list started=1793447711752 ended=1793447711752 turn=1
 ## 60 recorded 59: fact Rpc method=thread/tokenUsage/updated
@@ -122,8 +126,9 @@ append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 " directory"
 append msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 "`."
 ## 95 recorded 94: fact Rpc method=item/completed
 item msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78 message final at=1793447713750 text="Yes, it failed with exit code 1: `ls: does-not-exist: No such file or directory`." turn=1
-## 101 recorded 100: fact Rpc method=turn/completed
 snapshot said "Yes, it failed with exit code 1: ls: does-not-exist: No such file or directory."
+snapshot WORKING queue=[] working_on=- at=1793447713930 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15363/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+## 101 recorded 100: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1793447713939 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15459/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447713939 account=? worked=5724ms
 turn 1 ended completed at=1793447713939 started=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5] steers=[] answer=[msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78] measured=5724

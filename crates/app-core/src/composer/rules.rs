@@ -347,6 +347,13 @@ impl Composer {
         true
     }
 
+    /// Whether an exited agent is being started again with a message, whose
+    /// words stay in the box until it answers.
+    pub(crate) fn restarts_with_words(&self) -> bool {
+        let restarting = self.restarting.as_ref();
+        restarting.is_some_and(|restarting| restarting.with.is_some())
+    }
+
     /// Starts the exited agent again. The words stay in the field until
     /// that has worked; `with` is the message it starts with.
     fn restart(&mut self, chat: &ChatId, with: Option<First>, cx: &mut Cx<'_>) -> Option<Vec<u8>> {

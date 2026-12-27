@@ -233,7 +233,8 @@ left running, such as a dev server, may need starting again.
 
 A message you send while it sleeps goes once it's awake. Keep amux open until
 then. If you close it sooner, the message isn't sent, and its words are in the
-box when you open the chat again.
+box when you open the chat again. You can lock your phone or switch apps: amux
+goes on for up to 25 seconds, which is long enough for most sandboxes to wake.
 
 `amux sandbox list` shows how many each repository has, awake and asleep.
 

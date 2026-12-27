@@ -315,7 +315,9 @@ words come back. The rule is `holds` in `app-core/src/sandboxes/chat.rs`.
 An app that is ending tells the core (`HostNews::Quitting`). Every draft is then saved at once, and a message still
 waiting its turn becomes part of its draft again, since it was never sent. The app ends when the core says all of it
 is with the daemon (`App::saved`), or after two seconds. A phone may be ended at any time after it is put away, so
-its drafts are saved as that happens.
+its drafts are saved as that happens. It is not suspended while anything sent is unanswered or waits
+(`Core::sends`), for 25 seconds at most; then the core is told (`HostNews::Suspending`), and what still waits
+goes back into the box as it does when an app ends. So nothing is sent once its person has left.
 
 ### The fleet state
 

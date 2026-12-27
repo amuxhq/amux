@@ -191,16 +191,20 @@ where
     /// no longer than the person would. The core thread goes on meanwhile.
     pub fn quit(&self) -> Changes<ChangeOf<A>> {
         let mut changes = self.host(HostNews::Quitting);
-        let by = Instant::now() + SAVES_WITHIN;
-        while !self.with(A::saved) && Instant::now() < by {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        self.until_saved();
         // What the platform is to keep, too.
         let core = &mut *self.first();
         changes
             .effects
             .extend(core.effects.drain(..).map(|(_, effect)| effect));
         changes
+    }
+
+    fn until_saved(&self) {
+        let by = Instant::now() + SAVES_WITHIN;
+        while !self.next().app.saved() && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn act(&self, input: Input<A::Intent>) -> Changes<ChangeOf<A>> {
@@ -300,6 +304,17 @@ where
     }
 
     // --- any thread --------------------------------------------------------
+
+    /// The phone is about to suspend the app: waits for what has not gone to
+    /// be kept as something still being written, and for no longer than
+    /// [`Runner::quit`] does. Not for the main thread, which takes what this
+    /// changed as it takes everything else.
+    pub fn suspend(&self) {
+        self.next()
+            .step(&self.driver, Input::Host(HostNews::Suspending));
+        self.driver.wake().ring();
+        self.until_saved();
+    }
 
     /// What became of a file the app had the platform read. It waits for the
     /// next [`Runner::pump`], as what the daemon says does, so whoever read

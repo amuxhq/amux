@@ -69,6 +69,7 @@ const CASES: &[(&str, &str)] = &[
          took 20 more chats opened;
          open short; wait 20000; took 20 s after them",
     ),
+    ("first", "rest; FIRSTS"),
     (
         "rows",
         "rest;
@@ -90,6 +91,11 @@ const CASES: &[(&str, &str)] = &[
         "stream",
         "rest; open stream; rest;
          time; SEND stream; wait 30000; took 30 s of streaming",
+    ),
+    (
+        "elsewhere",
+        "rest; open short; rest;
+         time; SEND stream; wait 30000; took 30 s of streaming in a chat not open",
     ),
     (
         "scroll",
@@ -132,6 +138,15 @@ fn steps(of: &str) -> (String, Option<&str>) {
     let chats = (0..CHATS).map(|at| format!("open {}; rest;", chat(at)));
     let mut steps = of.replace("THROUGH", THROUGH);
     steps = steps.replace("CHATS", &chats.collect::<String>());
+    // Each from a chat that ends otherwise, so its own end is what is seen.
+    let firsts = (0..CHATS).map(|at| {
+        format!(
+            "open file; rest; time; open {}; until Answer {CHAT_TURNS} ends here.; \
+             took open a chat for the first time; rest;",
+            chat(at)
+        )
+    });
+    steps = steps.replace("FIRSTS", &firsts.collect::<String>());
     if let Some(agent) = sent {
         let send = serde_json::json!({"Send": {"agent": agent, "text": "Go on with it."}});
         steps = steps.replace(&format!("SEND {agent}"), &format!("net {send}"));
@@ -155,7 +170,8 @@ fn measure(asked: &Asked) -> Result<(), String> {
         .filter(|(name, _)| asked.cases.is_empty() || asked.cases.iter().any(|it| it == name))
         .collect();
     let output = Output::new("desk")?;
-    let topology = world(&output.work, asked.runs)?;
+    // More than one case may send the same agent its next prompt.
+    let topology = world(&output.work, asked.runs * cases.len())?;
     let mut served = Served::start(&topology, &output.client)?;
     let ready = served.ready.clone();
     let host = ready.hosts.first().ok_or("the served net has no host")?;

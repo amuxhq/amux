@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use wire::{ByteKey, Kind, Lifecycle};
+use wire::ByteKey;
 
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
@@ -533,18 +533,13 @@ impl Body {
                 interest.keep = true;
             }
         }
-        // Every live agent's chat is held a few entries deep, so opening one
-        // draws at once.
-        if let Some(current) = self.accounts.current()
-            && let Some(fleet) = told.fleet_so_far(current)
-        {
-            let live = fleet.agents().filter(|agent| {
-                agent.lifecycle() == Lifecycle::Live && agent.kind() != Kind::Unspecified
-            });
-            for agent in live {
+        // A settle waiting for its agent's device is called off by a message
+        // the person writes to the agent meanwhile, from anywhere.
+        for (profile, held) in &self.profiles {
+            for agent in held.fleet.settles_waiting() {
                 let chat = ChatId {
-                    profile: current.clone(),
-                    agent: ui_state::agent_key(agent),
+                    profile: profile.clone(),
+                    agent: agent.clone(),
                 };
                 let depth = &mut wanted.entry(chat).or_default().session.depth;
                 *depth = (*depth).max(Depth::Narrow);
@@ -1107,7 +1102,7 @@ impl<S: Shape> Core<S> {
                 devices,
             } = S::wanted(nav, body, kit.facts());
             let interest = body.interest(chats, kit.told(), now);
-            kit.begin_round(interest);
+            kit.begin_round(now, interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &devices, &mut cx);
             let half_written = body.half_written(&pages);

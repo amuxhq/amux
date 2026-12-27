@@ -162,9 +162,9 @@ fn loading_and_not_opened(screens: &Screens) {
     p.app = p.w.relaunch_with(p.app, PhoneConfig::android());
     let opening = p.w.hold_request(&p.app, Kind::Session, &agent);
     p.w.cut(phone, studio);
-    p.w.lose(opening);
     p.w.advance(MINUTE);
     p.go(PhoneIntent::Open(PhonePage::Chat(chat.clone())));
+    p.w.lose(opening);
     p.w.advance(500);
     assert!(matches!(
         p.app.screen().chats[&chat].feed.problem,

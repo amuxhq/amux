@@ -379,6 +379,11 @@ impl Fleet {
         news
     }
 
+    /// The agents whose settles wait for their devices.
+    pub fn settles_waiting(&self) -> impl Iterator<Item = &AgentKey> {
+        self.later.keys()
+    }
+
     /// Sends the settles whose devices are back.
     fn settle_later(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
         let Have::Have(fleet) = cx.told().fleet(profile) else {
@@ -392,6 +397,11 @@ impl Fleet {
             if row.filing() == Filing::Closed {
                 return false;
             }
+            let at = chat(profile, agent);
+            // Its chat is followed from when the settle began to wait.
+            if later.stood.written.is_none() {
+                later.stood.written = Stood::now(cx.told(), &at, row).written;
+            }
             let host = fleet.host(&agent.host);
             // Its agents as the device lists them now, not as they were
             // remembered: what the person chose elsewhere comes first.
@@ -399,7 +409,6 @@ impl Fleet {
             if !newer || !host.is_some_and(wire::HostEntry::current) {
                 return true;
             }
-            let at = chat(profile, agent);
             let session = cx.told().session(&at);
             if session.is_some_and(|session| {
                 session.refused().is_none()

@@ -259,7 +259,11 @@ impl Kit {
 
     /// Starts a round of settling. What the last one declared is forgotten:
     /// a feature says each time what it still needs.
-    pub fn begin_round(&mut self, interest: BTreeMap<ChatId, Interest>) {
+    pub fn begin_round(&mut self, now: Ms, interest: BTreeMap<ChatId, Interest>) {
+        let wanted = interest.iter();
+        let wanted = wanted.filter(|(_, interest)| interest.session.depth > Depth::Off);
+        let chats = wanted.map(|(chat, _)| chat);
+        self.told.hold(now, &mut self.flight, chats);
         self.wants = Wants {
             interest,
             ..Wants::default()

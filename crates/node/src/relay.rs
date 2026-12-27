@@ -170,6 +170,9 @@ pub trait Relays: Host {
 
     /// The agent refused an input because it is leaving.
     fn mark_exiting(&self, id: AgentId);
+
+    /// Whether this host is a sandbox.
+    fn is_sandbox(&self) -> bool;
 }
 
 /// An own agent's id from request bytes: not found, or on another host.
@@ -207,6 +210,10 @@ pub async fn send_input(
 /// input comes here, from this host's clients or carried from another's, so
 /// this is where input to an agent with no process, or to one leaving of its
 /// own accord, wakes it if it is or ends up suspended (see [`wake_with`]).
+///
+/// In a sandbox a message also starts an agent that ended with its amux. The
+/// person wrote to a chat that was idle when their device last heard of it,
+/// and the machine may have died since with nobody watching.
 async fn relay_input(
     host: &impl Relays,
     request: &SendInputRequest,
@@ -219,7 +226,11 @@ async fn relay_input(
         .await?
         .ok_or(RelayError::NoAgent)?;
     if row.lifecycle == Lifecycle::Exited as i32 {
-        return Ok(rejected(Refusal::Exited));
+        let refused = rejected(Refusal::Exited);
+        if host.is_sandbox() && is_prompt(&input) && ended_with_amux(&row) {
+            return wake_with(host, id, input, refused, false).await;
+        }
+        return Ok(refused);
     }
     if row.native.is_some() {
         return send_subagent_input(host, &row, input).await;
@@ -234,13 +245,13 @@ async fn relay_input(
         host.relay(id, input.input_id.clone(), of).await?
     };
     match rejection(&verdict).map(Rejected::refusal) {
-        Some(Refusal::Exited) => wake_with(host, id, input, verdict).await,
+        Some(Refusal::Exited) => wake_with(host, id, input, verdict, true).await,
         // On its way out: as it suspends the input waits for the exit and
         // wakes it. One the daemon is stopping is answered at once, not
         // after the stop's deadline.
         Some(Refusal::Exiting) => {
             host.mark_exiting(id);
-            wake_with(host, id, input, verdict).await
+            wake_with(host, id, input, verdict, true).await
         }
         _ => Ok(verdict),
     }
@@ -254,12 +265,14 @@ async fn relay_input(
 /// its journal's last step put there, so a row read as suspended is never one
 /// whose process is handed the input) and then wakes it only if the exit left
 /// it suspended, else the input is refused as exited; an agent the daemon is
-/// stopping is answered at once with the refusal the input had.
+/// stopping is answered at once with the refusal the input had. Without
+/// `if_suspended` one that exited is started too.
 async fn wake_with(
     host: &impl Relays,
     id: AgentId,
     input: wire::Input,
     mut refused: SendInputResponse,
+    if_suspended: bool,
 ) -> Result<SendInputResponse, RelayError> {
     use crate::runtime::RegistryError;
     // Twice at most: a process found running is handed the input, and one
@@ -268,7 +281,7 @@ async fn wake_with(
         let wake = daemon_core::Resume {
             agent: core_agent(id),
             bootstrap: None,
-            if_suspended: true,
+            if_suspended,
         };
         let woken = host.ask(ClientRequest::ResumeAgent(Box::new(wake))).await;
         match woken.map_err(|error| registry_error(id, error)) {
@@ -296,6 +309,26 @@ async fn wake_with(
         }
     }
     Ok(refused)
+}
+
+/// Whether the agent ended because its amux was gone, and nobody ended it. Not
+/// where the person has settled the chat since.
+fn ended_with_amux(row: &store::AgentRow) -> bool {
+    use wire::ExitCause::{DaemonLost, EndedWhileAway, Orphaned};
+    let causes = [EndedWhileAway, DaemonLost, Orphaned];
+    !row.is_closed() && causes.iter().any(|cause| row.exit_cause == *cause as i32)
+}
+
+/// Whether an input is a message, and not a key, a setting or an answer to
+/// something an agent that ended no longer asks.
+fn is_prompt(input: &wire::Input) -> bool {
+    use wire::{KindInput, acp_input, claude_input, codex_input};
+    match input.decode_body() {
+        Some(KindInput::Claude(input)) => matches!(input.of, Some(claude_input::Of::Prompt(_))),
+        Some(KindInput::Codex(input)) => matches!(input.of, Some(codex_input::Of::Prompt(_))),
+        Some(KindInput::Acp(input)) => matches!(input.of, Some(acp_input::Of::Prompt(_))),
+        None => false,
+    }
 }
 
 /// A person's input to a provider subagent, which has no process: it goes to
@@ -334,6 +367,10 @@ impl Relays for ProfileRuntime {
 
     fn mark_exiting(&self, id: AgentId) {
         self.mark_exiting(id);
+    }
+
+    fn is_sandbox(&self) -> bool {
+        self.sandboxed().is_some()
     }
 }
 

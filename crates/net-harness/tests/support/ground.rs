@@ -198,6 +198,20 @@ impl Ground {
         }
     }
 
+    /// Kills amux and its agents on a machine at once, as a machine out of
+    /// memory may.
+    pub async fn kill_amux(&self, id: &MachineRef) {
+        match self {
+            // Its programs are this computer's, so never by their names.
+            Ground::Pretend(folders) => folders.kill_programs(id),
+            Ground::Real(real) => {
+                let kills = "for try in 1 2 3; do pkill -9 -x amux; sleep 1; done; true";
+                let killed = real.at.run(id, kills, b"").await;
+                killed.expect("amux is killed");
+            }
+        }
+    }
+
     /// Ends every machine of the story.
     pub fn end(&self) {
         match self {

@@ -837,6 +837,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`vm-core`](../crates/vm-core/README.md) | A server's virtual machines for sandboxes: the next step for one, whatever went wrong before, and whether another fits. |
 | [`vmd`](../crates/vmd/README.md) | The root service that holds those machines, `amux vmd`, and turning it on and off. See [sandboxes on a server](SANDBOX_SERVERS.md). |
 | [`shared-values`](../crates/shared-values/README.md) | The named values a person's devices share, merging them, and the file they are kept in. |
+| [`secret-lock`](../crates/secret-lock/README.md) | The lock on the keys a person saves for their agents, and handing what opens them to another of their devices. |
 | [`sign-ins`](../crates/sign-ins/README.md) | What a sandbox may have of a program's sign-in: reading it, when it is renewed, and where it goes in the sandbox. |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, for tests. |
 
@@ -965,6 +966,7 @@ The allowed sets encode the layering above:
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
 | `vmd` | `os`, `release`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
+| `secret-lock` | nothing in the workspace | the apps open secrets with it, and no daemon ever does |
 | `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `sign-ins`, `terminal`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |

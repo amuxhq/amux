@@ -209,7 +209,8 @@ starts, and amux saves a new disk for those after it.
 
 To have the same setup everywhere, commit your own script as `.agents/setup`.
 amux then uses that one and asks you nothing. It runs as a shell script in a
-fresh clone, on Ubuntu, and may run more than once. Put what has to be started
+fresh clone, on Ubuntu, and may run more than once, so have it skip large data
+that is already loaded, such as a database dump. Put what has to be started
 each time, such as a database, in `.agents/resume`. If the project needs
 settings that your shared `.env` file hasn't got, add those there too: every
 sandbox gets `.env` as you shared it.

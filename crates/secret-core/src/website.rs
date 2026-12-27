@@ -42,7 +42,14 @@ fn unusable<T>(why: impl Into<String>) -> Result<T, Unusable> {
 
 /// `asked` as a person is shown it and as it will be made, with its host and
 /// what it does worked out.
-pub fn website(asked: UseWebsite, secrets: &[WantedSecret]) -> Result<UseWebsite, Unusable> {
+pub fn website(
+    asked: UseWebsite,
+    secrets: &[WantedSecret],
+    why: &str,
+) -> Result<UseWebsite, Unusable> {
+    if why.trim().is_empty() {
+        return unusable("Say why, for the person who has to allow it.");
+    }
     let mut asked = asked;
     asked.method = asked.method.to_ascii_uppercase();
     if !METHODS.contains(&asked.method.as_str()) {
@@ -82,12 +89,21 @@ pub fn website(asked: UseWebsite, secrets: &[WantedSecret]) -> Result<UseWebsite
             return unusable("Use basic or an Authorization header, not both.");
         }
     }
-    let texts = [&asked.url, &asked.body].map(String::len);
+    let texts = [asked.url.len(), asked.body.len(), why.len()];
+    let secrets = secrets
+        .iter()
+        .map(|one| one.placeholder.len() + one.name.len() + one.get_it_at.len() + one.advice.len());
     let headers = asked
         .headers
         .iter()
         .map(|one| one.name.len() + one.value.len());
-    if texts.into_iter().chain(headers).sum::<usize>() > LONGEST {
+    if texts
+        .into_iter()
+        .chain(headers)
+        .chain(secrets)
+        .sum::<usize>()
+        > LONGEST
+    {
         return unusable("That's too long to ask a person about: the most is 32 KB.");
     }
     asked.effect = effect(&need(&asked)).into();

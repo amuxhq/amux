@@ -126,8 +126,15 @@ impl Awaited {
 
     /// A turn or exit report taken from incarnation `incarnation` of
     /// the child `from`; `last` when it is that incarnation's last. A
-    /// mid-way report alone leaves the incarnation awaited.
+    /// mid-way report alone leaves the incarnation awaited. The last report of
+    /// an incarnation is that of the ones before it too: one that ended while
+    /// the child waited for its person leaves it to the next.
     pub(crate) fn report(&mut self, from: &[u8], incarnation: u32, last: bool) {
+        if last {
+            for ((child, earlier), done) in &mut self.children {
+                *done |= child == from && *earlier < incarnation;
+            }
+        }
         *self
             .children
             .entry((from.to_vec(), incarnation))
@@ -224,6 +231,21 @@ mod tests {
         awaited.children(&frame(&[(b"c", 1)]), DAEMON);
         assert!(!awaited.none());
         awaited.report(b"c", 1, true);
+        assert!(awaited.none());
+    }
+
+    /// A child that waits for its person ends its process, and the one that
+    /// goes on after the answer reports for both.
+    #[test]
+    fn a_child_that_waited_for_its_person_reports_once_for_every_process_it_took() {
+        let mut awaited = Awaited::default();
+        awaited.children(&frame(&[(b"a", 1), (b"b", 1)]), DAEMON);
+        awaited.report(b"a", 1, false);
+        awaited.children(&frame(&[(b"b", 1)]), DAEMON);
+        awaited.children(&frame(&[(b"a", 2), (b"b", 1)]), DAEMON);
+        awaited.report(b"a", 2, true);
+        assert!(!awaited.none(), "b has yet to report");
+        awaited.report(b"b", 1, true);
         assert!(awaited.none());
     }
 

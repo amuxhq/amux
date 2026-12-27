@@ -3,6 +3,11 @@
 //!
 //! The two sides never meet: nothing an agent can call allows anything.
 
+mod using;
+mod websites;
+
+pub(crate) use using::Approvals;
+pub use websites::{Websites, client};
 use wire::ErrorCode;
 
 use crate::HostId;

@@ -1172,7 +1172,7 @@ impl CoreThread {
             Output::EndCall { call, status } => self.calls.end(call, status),
             Output::Shell(work) => self.shell_work(runtime, work),
             Output::Ingested { agent, report } => {
-                runtime.ingested(&report);
+                runtime.ingested(uuid::Uuid::from_bytes(agent.0), &report);
                 self.ingested(agent, report);
             }
             Output::Retained(retained) => {

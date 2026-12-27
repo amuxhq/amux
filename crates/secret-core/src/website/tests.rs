@@ -23,7 +23,7 @@ fn get(url: &str) -> UseWebsite {
 }
 
 fn takes(asked: UseWebsite) -> Result<UseWebsite, Unusable> {
-    website(asked, &[secret("key")])
+    website(asked, &[secret("key")], "To look")
 }
 
 #[test]
@@ -124,9 +124,13 @@ fn a_request_that_would_let_a_key_out_or_makes_no_sense_is_refused() {
             "{why}: {said}"
         );
     }
-    let unused = website(get("https://a.example"), &[secret("key"), secret("b")]);
+    let unused = website(
+        get("https://a.example"),
+        &[secret("key"), secret("b")],
+        "To look",
+    );
     assert!(unused.unwrap_err().to_string().contains("Nothing uses b"));
-    let none = website(get("https://a.example"), &[]);
+    let none = website(get("https://a.example"), &[], "To look");
     assert!(none.unwrap_err().to_string().contains("secrets is empty"));
 }
 
@@ -141,7 +145,7 @@ fn keys_go_where_their_placeholders_are_and_are_hidden_from_what_comes_back() {
         username: "me".to_owned(),
         password: "{{key}}".to_owned(),
     });
-    let asked = website(asked, &[secret("key"), secret("app")]).unwrap();
+    let asked = website(asked, &[secret("key"), secret("app")], "To look").unwrap();
     let key = |text: &str| Key::new(text.as_bytes()).unwrap();
     let keys = BTreeMap::from([
         ("key".to_owned(), key("{{app}}")),

@@ -480,6 +480,32 @@ impl ProfileRuntime {
         self.send_envelope(envelope).await
     }
 
+    /// Tells one of this host's agents something as amux itself, which starts
+    /// a turn. Answers once the agent has it; the same `id` twice is one
+    /// message.
+    pub(crate) async fn tell_agent(
+        &self,
+        agent: AgentId,
+        id: Vec<u8>,
+        body: envelope::Body,
+    ) -> Result<(), RelayError> {
+        let envelope = Envelope {
+            id,
+            from: Some(wire::Sender {
+                value: Some(sender::Value::Agent(wire::AgentSender {
+                    agent: None,
+                    name: "amux".into(),
+                })),
+            }),
+            to: Some(AgentRef {
+                host_id: self.host().as_bytes().to_vec(),
+                agent_id: agent.as_bytes().to_vec(),
+            }),
+            body: Some(body),
+        };
+        self.send_envelope(envelope).await.map(drop)
+    }
+
     /// Sends a message, its sender set by whoever took the call, to one of
     /// this host's agents.
     pub(crate) async fn send_envelope(

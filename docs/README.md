@@ -22,6 +22,7 @@ people will notice updates the page that describes it.
   [Reviewing changes](guide/use/reviews.md),
   [Previewing your app](guide/use/previews.md),
   [Sandboxes](guide/use/sandboxes.md),
+  [Keys agents never see](guide/use/secrets.md),
   [Agents working together](guide/use/agents-working-together.md),
   [Usage](guide/use/usage.md),
   [Other agents](guide/use/other-agents.md),

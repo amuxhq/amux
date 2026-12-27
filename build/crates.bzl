@@ -1135,6 +1135,7 @@ CRATES = {
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-guest:sandbox-guest",
             "//crates/sandbox-providers:sandbox-providers",
+            "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/shared-values:shared-values",
             "//crates/sign-ins:sign-ins",
@@ -1169,6 +1170,7 @@ CRATES = {
             "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:uuid",
+            "//third-party/rust:zeroize",
             "//third-party/rust:zstd"
         ],
         "when": {

@@ -834,6 +834,7 @@ async fn the_server_lists_its_tools() {
             "message_agent",
             "list_agents",
             "attach_file",
+            "request_with_secret",
             "start_agent",
             "stop_subagent",
             "list_hosts",
@@ -871,7 +872,7 @@ async fn the_server_says_at_initialize_what_each_tool_is_for() {
     for tool in listed["result"]["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         assert!(
-            instructions.contains(&format!("({name})")),
+            instructions.contains(name),
             "{name} is not said: {instructions}"
         );
     }

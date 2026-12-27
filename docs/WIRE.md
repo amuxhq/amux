@@ -890,6 +890,7 @@ message Envelope {
   oneof body {
     MessageBody message = 4;    // text, attachments
     ChildReport report = 5;
+    ApprovalOutcome outcome = 6; // text, request, end, opened
   }
 }
 
@@ -897,7 +898,7 @@ message ChildReport {
   uint32 to_incarnation = 1;    // the parent incarnation the child last heard from
   uint32 from_incarnation = 2;  // the child's own
   oneof end {
-    TurnEnded turn_ended = 3;   // text, outcome, last
+    TurnEnded turn_ended = 3;   // text, outcome, last, waits
     Exited exited = 4;          // ended
   }
 }
@@ -923,14 +924,26 @@ the child incarnation it is from (`from_incarnation`). Its end is one of two:
   message, its `outcome` how the turn ended (a `TurnOutcome`: completed,
   interrupted, stopped or failed), taken from the turn's record, and its
   `last` says the turn was the incarnation's last (the step's `TurnReport`
-  was marked `last`: the child exits after that turn).
+  was marked `last`: the child exits after that turn). `waits` says that the
+  child waits for its person to allow what it asked for: it goes on by itself
+  once that is answered, so the report is not its last, although its process
+  ends.
 - `Exited`: the child's incarnation ended without a turn end marked last
   (its turn open, or ended idle, as a stopped subagent waiting on its own
   child is). It carries how as `ended` (an `IncarnationEnd`: the `ExitCause`
   and its own words), which the parent's interpreter words for its provider,
   and it is always the incarnation's last report.
 
-Each child incarnation ends with exactly one last report. A subagent waiting
+An `ApprovalOutcome` is the daemon's own as well: what came of a request that
+takes a key, in words for the agent, with the request as its person was asked,
+how it ended (`ALLOWED`, `REFUSED`, `STOPPED`, or `CUT_OFF` where the daemon
+stopped while it was making it), and what allowing it opened for reading. That
+stays open until the turn in which the outcome reaches the agent has ended,
+unless the person stops it before.
+
+Each child incarnation ends with exactly one last report, but for one that
+waits for its person, whose last report is that of the incarnation that goes
+on. A subagent waiting
 on its children waits for each incarnation's last report, matching reports to
 incarnations by `from_incarnation`, so it does not matter whether a report or
 its daemon's word that the incarnation is live comes first. The recipient's
@@ -941,7 +954,9 @@ person or agent there that the caller header names.
 
 A received envelope becomes an `AgentMessage` item in the recipient's
 transcript, whose `EnvelopeKind` says what its body was: `MESSAGE`, `FINISHED`
-for a turn report and `FAILED` for an exit report.
+for a turn report, `WAITS` for that of a child that waits for its person,
+`FAILED` for an exit report and `OUTCOME` for what came of a request, whose
+item holds the outcome without its text, which is the item's.
 
 ## Inputs
 

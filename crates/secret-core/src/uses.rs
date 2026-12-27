@@ -87,43 +87,52 @@ impl<K> Open<K> {
     }
 }
 
+/// The calls of an agent that are not over, each oldest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calls<C> {
+    /// For an answer.
+    pub waiting: Vec<(RequestId, C)>,
+    /// Allowed after they waited, and not done.
+    pub doing: Vec<(RequestId, C)>,
+    /// Refused, and the agent hasn't been told.
+    pub refused: Vec<(RequestId, C)>,
+}
+
+impl<C> Default for Calls<C> {
+    fn default() -> Self {
+        Self {
+            waiting: Vec::new(),
+            doing: Vec::new(),
+            refused: Vec::new(),
+        }
+    }
+}
+
 /// What one agent asked for, and may do.
 #[derive(Clone)]
 pub struct Uses<C, K> {
-    waiting: Vec<(RequestId, C)>,
-    doing: Vec<(RequestId, C)>,
+    calls: Calls<C>,
     open: Vec<Open<K>>,
 }
 
 impl<C, K> Default for Uses<C, K> {
     fn default() -> Self {
         Self {
-            waiting: Vec::new(),
-            doing: Vec::new(),
+            calls: Calls::default(),
             open: Vec::new(),
         }
     }
 }
 
 impl<C: Call, K: Clone> Uses<C, K> {
-    /// An agent's, as it was kept while nothing ran here: what waits, and what
-    /// was being done as it was cut off.
-    pub fn kept(waiting: Vec<(RequestId, C)>, doing: Vec<(RequestId, C)>) -> Self {
-        Self {
-            waiting,
-            doing,
-            ..Self::default()
-        }
+    /// Takes the calls as they were written down, which is where they are
+    /// kept.
+    pub fn restore(&mut self, calls: Calls<C>) {
+        self.calls = calls;
     }
 
-    /// Those that wait for an answer, oldest first.
-    pub fn waiting(&self) -> impl Iterator<Item = (&RequestId, &C)> {
-        self.waiting.iter().map(|(id, call)| (id, call))
-    }
-
-    /// Those that were allowed after they waited, and are not done.
-    pub fn doing(&self) -> impl Iterator<Item = (&RequestId, &C)> {
-        self.doing.iter().map(|(id, call)| (id, call))
+    pub fn calls(&self) -> &Calls<C> {
+        &self.calls
     }
 
     /// The websites it can read from, each with the keys it reads with.
@@ -138,13 +147,18 @@ impl<C: Call, K: Clone> Uses<C, K> {
         if let Some(keys) = self.covered(&call) {
             return Asked::Covered(keys);
         }
-        if let Some((waits, _)) = self.waiting.iter().find(|(_, waits)| waits.same(&call)) {
+        if let Some((waits, _)) = self
+            .calls
+            .waiting
+            .iter()
+            .find(|(_, waits)| waits.same(&call))
+        {
             return Asked::WaitsAlready(*waits);
         }
-        if self.waiting.len() >= MOST_WAITING {
+        if self.calls.waiting.len() >= MOST_WAITING {
             return Asked::TooMany;
         }
-        self.waiting.push((id, call));
+        self.calls.waiting.push((id, call));
         Asked::Waits
     }
 
@@ -171,7 +185,7 @@ impl<C: Call, K: Clone> Uses<C, K> {
         given: BTreeMap<String, K>,
     ) -> Result<Vec<Do<C, K>>, NotAllowed> {
         let at = self.at(id)?;
-        let call = &self.waiting[at].1;
+        let call = &self.calls.waiting[at].1;
         let mut keys = BTreeMap::new();
         let mut by_name = BTreeMap::new();
         for (placeholder, name) in call.secrets() {
@@ -181,17 +195,17 @@ impl<C: Call, K: Clone> Uses<C, K> {
             by_name.insert(name.to_lowercase(), key.clone());
         }
         // Used up here, before anything is done with it.
-        let (_, call) = self.waiting.remove(at);
-        self.doing.push((id, call.clone()));
+        let (_, call) = self.calls.waiting.remove(at);
+        self.calls.doing.push((id, call.clone()));
         self.open_for(&call.need(), &by_name, id);
         let mut all = vec![Do { id, call, keys }];
-        let mut waiting = std::mem::take(&mut self.waiting);
+        let mut waiting = std::mem::take(&mut self.calls.waiting);
         waiting.retain(|(id, call)| {
             let Some(keys) = self.covered(call) else {
                 return true;
             };
             let (id, call) = (*id, call.clone());
-            self.doing.push((id, call.clone()));
+            self.calls.doing.push((id, call.clone()));
             for open in &mut self.open {
                 if open.covers(&call.need()) {
                     open.before.insert(id);
@@ -200,7 +214,7 @@ impl<C: Call, K: Clone> Uses<C, K> {
             all.push(Do { id, call, keys });
             false
         });
-        self.waiting = waiting;
+        self.calls.waiting = waiting;
         Ok(all)
     }
 
@@ -229,17 +243,24 @@ impl<C: Call, K: Clone> Uses<C, K> {
     /// The person says no to `id`.
     pub fn refuse(&mut self, id: RequestId) -> Result<C, NotAllowed> {
         let at = self.at(id)?;
-        Ok(self.waiting.remove(at).1)
+        let (_, call) = self.calls.waiting.remove(at);
+        self.calls.refused.push((id, call.clone()));
+        Ok(call)
     }
 
     fn at(&self, id: RequestId) -> Result<usize, NotAllowed> {
-        let at = self.waiting.iter().position(|(waits, _)| *waits == id);
+        let at = self
+            .calls
+            .waiting
+            .iter()
+            .position(|(waits, _)| *waits == id);
         at.ok_or(NotAllowed::NotWaiting)
     }
 
     /// The agent was told what came of `id`.
     pub fn done(&mut self, id: RequestId) {
-        self.doing.retain(|(doing, _)| *doing != id);
+        self.calls.doing.retain(|(doing, _)| *doing != id);
+        self.calls.refused.retain(|(refused, _)| *refused != id);
     }
 
     /// The answered calls that what is open waits for the agent to be done
@@ -258,16 +279,14 @@ impl<C: Call, K: Clone> Uses<C, K> {
         self.open.retain(|open| !open.before.is_empty());
     }
 
-    /// The person stops it: nothing is open and nothing waits. What is being
-    /// done goes on.
-    pub fn stop(&mut self) {
+    /// The person stops it: nothing is open and nothing waits, each refused
+    /// where the agent is `told`. What is being done goes on.
+    pub fn stop(&mut self, told: bool) {
         self.open.clear();
-        self.waiting.clear();
-    }
-
-    /// Forgets every key, as before the machine sleeps.
-    pub fn forget_keys(&mut self) {
-        self.open.clear();
+        let waited = std::mem::take(&mut self.calls.waiting);
+        if told {
+            self.calls.refused.extend(waited);
+        }
     }
 }
 

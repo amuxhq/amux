@@ -41,6 +41,7 @@ use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Status};
 use uuid::Uuid;
 use wire::agent_service_client::AgentServiceClient;
+use wire::approval_service_client::ApprovalServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::inventory_service_client::InventoryServiceClient;
 use wire::sandbox_service_client::SandboxServiceClient;
@@ -85,19 +86,22 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// sees the call before the file is read, as for any read.
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
-/// knows a deferred tool by its name alone until it searches. Four are
+/// knows a deferred tool by its name alone until it searches. Five are
 /// always loaded: an agent that never loads attach_file names a picture
-/// or a document where it should show it, and starting, messaging and finding
-/// agents is what the server is for. stop_subagent is wanted only after a
+/// or a document where it should show it, one that never loads
+/// request_with_secret asks for a key in the chat or looks for one in files,
+/// and starting, messaging and finding agents is what the server is for. stop_subagent is wanted only after a
 /// start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
 /// start_subagent's description, and so is start_agent, which is wanted only
 /// when the person asks for an agent of their own.
-pub(crate) const TOOLS: [Tool; 8] = [
+pub(crate) const TOOLS: [Tool; 9] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),
     Tool::new(wire::AGENTS_TOOL, true, true),
     Tool::new(wire::ATTACH_TOOL, false, true),
+    // The person is asked by amux itself.
+    Tool::new(wire::REQUEST_WITH_SECRET_TOOL, true, true),
     Tool::new(wire::START_TOP_LEVEL_TOOL, true, false),
     Tool::new(wire::STOP_TOOL, true, false),
     Tool::new(wire::HOSTS_TOOL, true, false),
@@ -186,6 +190,11 @@ const ATTACH: &str = "Attach a file from this host to your reply, to show it the
 a document, or a file that may be gone or changed later. To point at a file in the code, write \
 its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
+const REQUEST_WITH_SECRET: &str = "Makes a web request that needs a key you don't have. The \
+person is asked to allow it, amux puts their key in, and you get the answer without ever seeing the \
+key. Once they allow reading from a site, more GET requests there answer straight away until you \
+finish. Anything that changes something is asked about each time.";
+
 const PROPOSE_SETUP: &str = "Propose the `.agents/setup` and `.agents/resume` in your checkout to \
 your person, as what new sandboxes of this repository are set up with. They see both files whole, \
 or what changed, and answer when they like. It answers at once: carry on without waiting. With no \
@@ -202,7 +211,9 @@ model, effort, permission and workspace the task needs (start_subagent); start a
 the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
-(attach_file).";
+(attach_file).\n\nWhen a web request needs a key or token you don't have, use request_with_secret. \
+The person allows it and amux fills the key in, so you never see it. Don't ask for keys in the \
+chat, and don't look for them in files.";
 
 /// How a person gets to open the files the agent names: their client reads a
 /// relative path from the folder the agent started in, whatever folder its
@@ -364,6 +375,7 @@ impl Server {
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
+            wire::REQUEST_WITH_SECRET_TOOL => self.request_with_secret(arguments).await,
             wire::PROPOSE_SETUP_TOOL if self.in_sandbox => self.propose_setup(arguments).await,
             _ => return None,
         })
@@ -589,6 +601,20 @@ impl Server {
         .await
         .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
         Ok(answered.said)
+    }
+
+    /// The daemon asks the person, or makes the request where they allowed it
+    /// already.
+    async fn request_with_secret(&self, arguments: &Value) -> Answer {
+        let asked = with_secret(arguments)?;
+        let what = "the request".to_owned();
+        let answered = once(&self.dir, To::Here, what, |mut stubs| {
+            let asked = asked.clone();
+            async move { stubs.approvals.ask_approval(asked).await }
+        })
+        .await
+        .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
+        Ok(answered.text)
     }
 
     /// A child's create is asked of the agent process, which asks the
@@ -1136,6 +1162,7 @@ struct Stubs {
     agents: AgentServiceClient<Channel>,
     hosts: HostServiceClient<Channel>,
     sandboxes: SandboxServiceClient<Channel>,
+    approvals: ApprovalServiceClient<Channel>,
 }
 
 /// Runs a call that acts (a send, spawn or stop) at most once. Only
@@ -1173,7 +1200,8 @@ where
                     inventory: wire::inventory_service_client(channel.clone()),
                     agents: wire::agent_service_client(channel.clone()),
                     hosts: wire::host_service_client(channel.clone()),
-                    sandboxes: wire::sandbox_service_client(channel),
+                    sandboxes: wire::sandbox_service_client(channel.clone()),
+                    approvals: wire::approval_service_client(channel),
                 };
                 match call(stubs).await {
                     Ok(response) => return Ok(response.into_inner()),
@@ -1447,6 +1475,50 @@ fn place(arguments: &Value) -> Result<Place, Refusal> {
     }
 }
 
+/// The web request a request_with_secret asks for.
+fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
+    let object = |name: &str| match &arguments[name] {
+        Value::Null => Ok(serde_json::Map::new()),
+        Value::Object(object) => Ok(object.clone()),
+        _ => Err(Refusal(format!("{name} is an object"))),
+    };
+    let secrets = object("secrets")?.into_iter().map(|(placeholder, secret)| {
+        Ok(wire::WantedSecret {
+            placeholder,
+            name: required(&secret, "name")?,
+            get_it_at: optional(&secret, "get_it_at").unwrap_or_default(),
+            advice: optional(&secret, "advice").unwrap_or_default(),
+        })
+    });
+    let headers = object("headers")?.into_iter().map(|(name, value)| {
+        let value = value.as_str().map(str::to_owned);
+        let value = value.ok_or_else(|| Refusal(format!("the header {name} is text")))?;
+        Ok(wire::HttpHeader { name, value })
+    });
+    let basic = (!arguments["basic"].is_null()).then(|| wire::BasicAuth {
+        username: optional(&arguments["basic"], "username").unwrap_or_default(),
+        password: optional(&arguments["basic"], "password").unwrap_or_default(),
+    });
+    let website = wire::UseWebsite {
+        method: required(arguments, "method")?,
+        url: required(arguments, "url")?,
+        headers: headers.collect::<Result<_, Refusal>>()?,
+        basic,
+        body: match &arguments["body"] {
+            Value::Null => String::new(),
+            Value::String(body) => body.clone(),
+            // Models give JSON as it is, whatever the schema says.
+            json => json.to_string(),
+        },
+        ..wire::UseWebsite::default()
+    };
+    Ok(wire::AskApprovalRequest {
+        wants: Some(wire::ask_approval_request::Wants::Website(website)),
+        secrets: secrets.collect::<Result<_, Refusal>>()?,
+        why: required(arguments, "why")?,
+    })
+}
+
 fn required(arguments: &Value, name: &str) -> Result<String, Refusal> {
     optional(arguments, name).ok_or_else(|| Refusal(format!("{name} is required")))
 }
@@ -1529,6 +1601,27 @@ fn definitions() -> Value {
     child["task"]["description"] =
         json!("What it is to do: its first message, or with fork its next one.");
     child["fork"] = json!({ "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." });
+    let with_secret = json!({
+        "secrets": {
+            "type": "object",
+            "description": "The keys it needs. You choose the short name you write as {{name}} below. You can't look up which ones the person has: say what you need, and they pick or paste it.",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "What the person would call it: \"Hetzner\", \"Stripe test key\"." },
+                    "get_it_at": { "type": "string", "description": "Where they can make one, if they have none: a link." },
+                    "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
+                },
+                "required": ["name"],
+            },
+        },
+        "method": { "type": "string" },
+        "url": { "type": "string", "description": "https only" },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Write {{key}} where the secret called `key` goes: {\"Authorization\": \"Bearer {{key}}\"}." },
+        "basic": { "type": "object", "properties": { "username": { "type": "string" }, "password": { "type": "string" } }, "description": "For services that take a user name and password. Either may be a placeholder." },
+        "body": { "type": "string" },
+        "why": { "type": "string", "description": "For the person, in one short sentence: what you want to find out or do." },
+    });
     let mut tools = json!([
         { "name": wire::START_TOOL, "description": SPAWN,
           "inputSchema": object(child, &["agent", "task"]) },
@@ -1542,6 +1635,8 @@ fn definitions() -> Value {
             "path": { "type": "string" },
             "name": { "type": "string", "description": "The name viewers see; the file's own name when omitted." },
           }), &["path"]) },
+        { "name": wire::REQUEST_WITH_SECRET_TOOL, "description": REQUEST_WITH_SECRET,
+          "inputSchema": object(with_secret, &["secrets", "method", "url", "why"]) },
         { "name": wire::START_TOP_LEVEL_TOOL, "description": START_TOP_LEVEL,
           "inputSchema": object(start, &["agent", "task"]) },
         { "name": wire::STOP_TOOL, "description": STOP, "inputSchema": object(json!({
@@ -1608,7 +1703,8 @@ mod tests {
                 wire::START_TOOL,
                 wire::MESSAGE_TOOL,
                 wire::AGENTS_TOOL,
-                wire::ATTACH_TOOL
+                wire::ATTACH_TOOL,
+                wire::REQUEST_WITH_SECRET_TOOL
             ]
         );
     }

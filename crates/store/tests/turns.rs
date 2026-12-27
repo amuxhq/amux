@@ -455,6 +455,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
             text: text.into(),
             outcome: outcome as i32,
             last,
+            waits: false,
         }),
     };
     assert_eq!(

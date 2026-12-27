@@ -101,6 +101,7 @@ fn told(envelope: &wire::Envelope) -> (Is, String) {
     use wire::envelope::Body;
     match envelope.body.as_ref().expect("an envelope has a body") {
         Body::Message(message) => (Is::Message, message.text.clone()),
+        Body::Outcome(outcome) => (Is::Message, outcome.text.clone()),
         Body::Report(report) => match report.end.as_ref().expect("a report has an end") {
             End::TurnEnded(turn) => (Is::TurnEnded, turn.text.clone()),
             End::Exited(_) => (Is::Exited, String::new()),

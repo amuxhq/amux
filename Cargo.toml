@@ -124,6 +124,7 @@ socket-core = { path = "crates/socket-core" }
 supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
 vm-core = { path = "crates/vm-core" }
+secret-core = { path = "crates/secret-core" }
 vmd = { path = "crates/vmd" }
 sandbox-core = { path = "crates/sandbox-core" }
 sandbox-fakes = { path = "crates/sandbox-fakes" }

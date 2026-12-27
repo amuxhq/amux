@@ -3290,6 +3290,7 @@ dependencies = [
  "sandbox-core",
  "sandbox-guest",
  "sandbox-providers",
+ "secret-core",
  "semver",
  "serde",
  "serde_json",
@@ -3318,6 +3319,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "wire",
  "wt",
+ "zeroize",
  "zstd",
 ]
 

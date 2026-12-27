@@ -14,6 +14,8 @@ testing = ["link-layer/testing", "os/testing"]
 
 [dependencies]
 vm-core = { workspace = true }
+secret-core = { workspace = true }
+zeroize = { workspace = true }
 tls = { workspace = true }
 aws-lc-rs = { workspace = true }
 log-file = { workspace = true }

@@ -41,8 +41,7 @@ enum Event {
     Refuse(usize),
     Done(usize),
     Finished(usize),
-    Stop,
-    Sleeps,
+    Stop(bool),
     Restarts,
 }
 
@@ -89,8 +88,7 @@ fn event() -> impl Strategy<Value = Event> {
         1 => at.clone().prop_map(Event::Refuse),
         4 => at.clone().prop_map(Event::Done),
         5 => at.prop_map(Event::Finished),
-        1 => Just(Event::Stop),
-        1 => Just(Event::Sleeps),
+        1 => any::<bool>().prop_map(Event::Stop),
         1 => Just(Event::Restarts),
     ]
 }
@@ -163,7 +161,7 @@ impl World {
     }
 
     fn waits(&self, at: usize) -> Option<(RequestId, Made)> {
-        let mut waiting = self.uses.waiting();
+        let mut waiting = self.uses.calls().waiting.iter();
         waiting.nth(at).map(|(id, call)| (*id, call.clone()))
     }
 
@@ -180,16 +178,18 @@ impl World {
                     Asked::WaitsAlready(id) => {
                         assert!(
                             self.uses
-                                .waiting()
+                                .calls()
+                                .waiting
+                                .iter()
                                 .any(|(at, one)| *at == id && *one == call)
                         );
                     }
                     Asked::Waits => assert_eq!(
-                        self.uses.waiting().last(),
-                        Some((&[self.ids; 16], &call)),
+                        self.uses.calls().waiting.last(),
+                        Some(&([self.ids; 16], call)),
                         "the newest is last"
                     ),
-                    Asked::TooMany => assert_eq!(self.uses.waiting().count(), MOST_WAITING),
+                    Asked::TooMany => assert_eq!(self.uses.calls().waiting.len(), MOST_WAITING),
                 }
             }
             Event::Allow(at) => {
@@ -223,8 +223,21 @@ impl World {
                 assert_eq!(all[0].id, id);
                 for one in all {
                     self.goes_out(&one.call, &one.keys, Some(one.id));
-                    assert!(self.uses.doing().any(|(doing, _)| *doing == one.id));
-                    assert!(!self.uses.waiting().any(|(waits, _)| *waits == one.id));
+                    assert!(
+                        self.uses
+                            .calls()
+                            .doing
+                            .iter()
+                            .any(|(doing, _)| *doing == one.id)
+                    );
+                    assert!(
+                        !self
+                            .uses
+                            .calls()
+                            .waiting
+                            .iter()
+                            .any(|(waits, _)| *waits == one.id)
+                    );
                 }
             }
             Event::AllowAgain(at) => {
@@ -236,15 +249,27 @@ impl World {
             }
             Event::Refuse(at) => {
                 if let Some((id, call)) = self.waits(at) {
-                    assert_eq!(self.uses.refuse(id), Ok(call));
-                    assert!(!self.uses.waiting().any(|(waits, _)| *waits == id));
+                    assert_eq!(self.uses.refuse(id), Ok(call.clone()));
+                    assert_eq!(self.uses.calls().refused.last(), Some(&(id, call)));
+                    assert!(
+                        !self
+                            .uses
+                            .calls()
+                            .waiting
+                            .iter()
+                            .any(|(waits, _)| *waits == id)
+                    );
                 }
             }
             Event::Done(at) => {
-                let id = self.uses.doing().nth(at).map(|(id, _)| *id);
-                if let Some(id) = id {
-                    self.uses.done(id);
-                    self.told.push(id);
+                let calls = self.uses.calls().clone();
+                if let Some((id, _)) = calls.doing.get(at) {
+                    self.uses.done(*id);
+                    self.told.push(*id);
+                } else if let Some((id, _)) = calls.refused.get(at) {
+                    self.uses.done(*id);
+                    let left = &self.uses.calls().refused;
+                    assert!(!left.iter().any(|(refused, _)| refused == id));
                 }
             }
             Event::Finished(at) => {
@@ -257,23 +282,19 @@ impl World {
                     }
                 }
             }
-            Event::Stop => {
-                self.uses.stop();
-                assert_eq!(self.uses.waiting().count(), 0);
-                self.end_all();
-            }
-            Event::Sleeps => {
-                let waiting: Vec<_> = self.uses.waiting().map(|(id, _)| *id).collect();
-                self.uses.forget_keys();
-                assert!(self.uses.waiting().map(|(id, _)| *id).eq(waiting));
+            Event::Stop(told) => {
+                let before = self.uses.calls().clone();
+                self.uses.stop(told);
+                let after = self.uses.calls();
+                assert_eq!((after.waiting.len(), &after.doing), (0, &before.doing));
+                let waited = if told { before.waiting } else { Vec::new() };
+                assert_eq!(after.refused, [before.refused, waited].concat());
                 self.end_all();
             }
             Event::Restarts => {
-                let waiting = self.uses.waiting();
-                let waiting = waiting.map(|(id, call)| (*id, call.clone())).collect();
-                let doing = self.uses.doing();
-                let doing = doing.map(|(id, call)| (*id, call.clone())).collect();
-                self.uses = Uses::kept(waiting, doing);
+                let calls = self.uses.calls().clone();
+                self.uses = Uses::default();
+                self.uses.restore(calls);
                 self.end_all();
             }
         }

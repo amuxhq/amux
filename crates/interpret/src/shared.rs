@@ -3042,6 +3042,7 @@ pub fn words(envelope: &Envelope) -> String {
             Some(child_report::End::Exited(exited)) => ended_words(exited.ended.as_ref()),
             None => String::new(),
         },
+        Some(envelope::Body::Outcome(outcome)) => outcome.text.clone(),
         None => String::new(),
     }
 }
@@ -3077,6 +3078,10 @@ pub(crate) fn carried(envelope: &Envelope) -> String {
         _ => None,
     };
     match end {
+        Some(child_report::End::TurnEnded(turn)) if turn.waits => format!(
+            "[{from} waits for its person to allow what it asked for. It goes on by itself then, \
+             and reports again]\n{text}"
+        ),
         Some(child_report::End::TurnEnded(turn)) => {
             let ended = match wire::TurnOutcome::try_from(turn.outcome) {
                 Ok(wire::TurnOutcome::Stopped) => "was stopped before it finished",
@@ -3148,16 +3153,27 @@ fn ended_words(end: Option<&wire::IncarnationEnd>) -> String {
 pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     let kind = match &envelope.body {
         Some(envelope::Body::Message(_)) => wire::EnvelopeKind::Message,
-        Some(envelope::Body::Report(report)) => match report.end {
+        Some(envelope::Body::Report(report)) => match &report.end {
+            Some(child_report::End::TurnEnded(turn)) if turn.waits => wire::EnvelopeKind::Waits,
             Some(child_report::End::TurnEnded(_)) => wire::EnvelopeKind::Finished,
             Some(child_report::End::Exited(_)) => wire::EnvelopeKind::Failed,
             None => wire::EnvelopeKind::Unspecified,
         },
+        Some(envelope::Body::Outcome(_)) => wire::EnvelopeKind::Outcome,
         None => wire::EnvelopeKind::Unspecified,
+    };
+    let outcome = match &envelope.body {
+        // The item has its words.
+        Some(envelope::Body::Outcome(outcome)) => Some(Box::new(wire::ApprovalOutcome {
+            text: String::new(),
+            ..(**outcome).clone()
+        })),
+        _ => None,
     };
     AgentMessage {
         kind: kind as i32,
         from: envelope.from.clone(),
+        outcome,
         ..Default::default()
     }
 }

@@ -257,6 +257,15 @@ impl AgentRow {
         self.set_exit(&wire::IncarnationEnd::default());
     }
 
+    /// Whether something it asked its person to allow is not done: it ends its
+    /// turn meanwhile, and goes on once it hears what came of that.
+    pub fn waits_for_its_person(&self) -> bool {
+        let asked = self.approvals.as_ref();
+        asked.is_some_and(|asked| {
+            !(asked.waiting.is_empty() && asked.doing.is_empty() && asked.refused.is_empty())
+        })
+    }
+
     /// Whether the person closed the agent: done with, and the only kind
     /// retention removes.
     pub fn is_closed(&self) -> bool {

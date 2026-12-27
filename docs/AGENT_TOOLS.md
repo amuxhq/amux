@@ -75,7 +75,8 @@ addressed to another host there as from this agent. Every rule about an
 agent caller is applied by the host that answers, against its own row;
 [the protocol](PROTOCOL.md#the-tools-socket) describes them.
 
-Six tools are fleet tools; two never reach the daemon. Five of the six
+Six tools are fleet tools; two never reach the daemon, and
+`request_with_secret` asks it for the use of a key. Five of the six
 (`list_agents`, `list_hosts`, `message_agent`, `start_agent`,
 `stop_subagent`) dial the daemon themselves. The sixth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
 process listens on `<dir>/private/agent.sock` for its tool server alone,
@@ -109,8 +110,8 @@ A fleet call that cannot connect redials with backoff (50 ms doubling to
 update. With no daemon after that, the call answers `amux daemon isn't
 running`. Reads (`list_agents`, `list_hosts`, the catalogues they read, and
 resolving a name) also redial when the connection drops under them. A call
-the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_subagent`) is
-made at most once: if the daemon goes away after the call went
+the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_subagent`,
+`request_with_secret`) is made at most once: if the daemon goes away after the call went
 out, the tool answers that the daemon went away before confirming, that it
 may have taken the call, and that the call was not made again. The agent
 process makes a spawn's call under the same rule.
@@ -125,6 +126,7 @@ process makes a spawn's call under the same rule.
 | `start_agent` | as `start_subagent`, but no `fork` | the agent's name, id and settings | `ResolveHost` for a named host, then `CreateAgent` with `top_level` addressed to it |
 | `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
+| `request_with_secret` | `secrets`, `method`, `url`, `headers?`, `basic?`, `body?`, `why` | the website's answer, or that the person has to allow it | `ApprovalService.AskApproval` on its own host |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
 | `attach_file` | `path`, `name?` | the attachment element | nothing |
 | `propose_setup` | `summary` | a line that says to carry on | `SandboxService.ProposeSetUp` on its own host |
@@ -500,6 +502,54 @@ interpreter makes the element an attachment on the reply's item, which both
 clients draw as the image or file. [Attachments](ATTACHMENTS.md) describes
 blobs and the element syntax.
 
+### request_with_secret
+
+A web request that takes a key the agent never sees. The agent names each key
+as a person would ("Hetzner") and writes `{{name}}` where it goes, in a header's
+value or in `basic`; its person's device finds the key, and nothing tells the
+agent which there are. It always answers at once: with the website's answer
+where the person has allowed it already, and otherwise that a person has to,
+which may take hours. Told only that a message would come, a model slept in its
+turn waiting for it, so the words say to end the turn.
+
+The rules are [`secret-core`](../crates/secret-core/README.md)'s:
+
+| The request | It is | Allowing it covers |
+| --- | --- | --- |
+| `GET` or `HEAD` | reading | every read at the same host and port |
+| `POST` of a GraphQL document with no mutation or subscription | a query | every query at that same address |
+| anything else, GraphQL that can't be read whole included | a change | that request, once, and then reading there |
+
+What an answer opens stays open until the turn in which the agent took up the
+result has ended. It ends at once when the person stops it, when the agent's
+process ends, before a sandbox sleeps and with the daemon. A provider's own
+subagents share their parent's tools, and so what it may do.
+
+The daemon (`node/src/approvals`) keeps the request on the agent's row until it
+is answered, makes it once when it is allowed, and sends the agent what came of
+it as an [outcome](WIRE.md#messages) from amux. A request the person
+refused stays on the row until the agent has heard. The answer is used up before the request goes out. A
+connection that ends without an answer, or a daemon that stopped meanwhile, is
+told as "may have gone through", and the request is never made again. It goes
+over HTTPS to exactly the host it names, and a redirect is handed back.
+
+Whatever amux filled in is replaced by `••••` wherever it comes back: each key,
+and the encoded `basic` sign-in. Text over 20 KB, and anything that isn't text,
+is in a file among the agent's own, hidden the same way before it is written. A
+body that comes compressed although nobody asked for that is left out, because a
+key in it couldn't be seen.
+
+A subagent finishes when its turn ends, unless it still waits for its person.
+Then its process ends and it stays open, and its parent hears that it waits, not
+that it is done. The answer starts it again, a refusal and a Stop as well as a
+yes, and it reports when it has finished. A subagent that is settled while it
+waits, or whose parent ends, is asked about no longer.
+
+A key is in memory only, in the daemon on the agent's host. A provider that
+pauses a sandbox by itself in the middle of a turn, as E2B does after an hour or
+a day, saves that memory in the person's own account with it, with any key that
+is held for reading then.
+
 ### propose_setup
 
 Offered to every agent in a sandbox, unless its repository has its own
@@ -807,6 +857,11 @@ A parent hears one thing per event, from the daemon, through an outbox: the
   daemon's stop cut short (a stop, the stop tool, or a delete, which stops
   first) ends stopped, never completed, so a deleted or stopped child never
   reports that it finished.
+- **Waits.** The same report from a child that waits for its person to allow
+  something says so (`waits`) and is never marked last, although its process
+  ends. The incarnation that the answer starts reports for it: a last report
+  is also that of every earlier incarnation of the same child. A child that is
+  settled before it was answered sends an exit report.
 - **Exited.** When a child's process ends while a turn is open (a crash, a
   stop, a child that never came up) the daemon writes an exit report's row
   carrying how the incarnation ended as data, the cause and its own words

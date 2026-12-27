@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/approval.proto";
 import "amux/v1/review.proto";
 import "amux/v1/terminal.proto";
 import "amux/v1/usage.proto";
@@ -34,7 +35,8 @@ message AgentRef {
 }
 
 // What travels to an agent from another agent, a person or a child: a
-// message, or a child's report to its parent. `from` is set by the daemon
+// message, a child's report to its parent, or what came of something it asked
+// its person to allow. `from` is set by the daemon
 // from the caller's identity; the recipient's daemon dedupes by id against
 // the recipient's items.
 message Envelope {
@@ -44,6 +46,7 @@ message Envelope {
   oneof body {
     MessageBody message = 4;
     ChildReport report = 5;
+    ApprovalOutcome outcome = 6;
   }
 }
 
@@ -83,6 +86,10 @@ message TurnEnded {
   // waiting on its children waits for each incarnation's last report, not
   // merely for one.
   bool last = 3;
+  // The child waits for its person to allow what it asked for. It goes on by
+  // itself once that is answered and reports again, so this is never its last
+  // report.
+  bool waits = 4;
 }
 
 // A child's incarnation ended without a turn end. Always the

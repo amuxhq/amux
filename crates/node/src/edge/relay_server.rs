@@ -562,6 +562,11 @@ mod tests {
 
     /// A relay busy enough to ask every sender to prove its address: the
     /// one handshake it runs at once leaves none free.
+    ///
+    /// It refuses a host that dials again before the last handshake is over
+    /// for it too. A host that waits for its token is after that only on a
+    /// runtime of one thread: the relay sends the token and wakes the task
+    /// that ends the handshake at once, and tasks run in the order woken.
     async fn busy_relay() -> Running {
         relay_limited(QUIC_HANDSHAKE_RATE_LIMIT, 1).await
     }
@@ -809,7 +814,7 @@ mod tests {
 
     /// A host the relay validated with a Retry comes back with the token
     /// it was given and is answered at once.
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test]
     async fn a_host_returning_to_the_relay_skips_its_retry() {
         let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();
@@ -847,7 +852,7 @@ mod tests {
 
     /// A relaunched host presents the token the relay gave its previous
     /// process, kept in its profile, and is answered at once.
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test]
     async fn a_relaunched_host_presents_the_relays_validation_token_from_disk() {
         let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();
@@ -902,7 +907,7 @@ mod tests {
     /// the token it was given at the old one and is answered at once: the
     /// relay's QUIC sees senders from one IP at one stand-in IP, which is
     /// all a token names.
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test]
     async fn a_host_returning_from_a_new_port_skips_its_retry() {
         let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();

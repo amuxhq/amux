@@ -548,6 +548,36 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     story.world.end().await;
 }
 
+/// A setup that has Git take what a person shared, staged or committed, does
+/// not hide it so: its disk is refused as one that copied it anywhere is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_that_adds_a_shared_file_to_git_has_its_disk_refused() {
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+    let ignored = "node_modules*\nmaster.key\n";
+    let mut story = Story::new(&[(".gitignore", ignored)]).await;
+    share_file(&story.world, SHOP, "master.key", KEY);
+    let stages = format!("{WORKS}; cp master.key node_modules.key; git add --force master.key");
+    let commits = format!(
+        "{stages}; git -c user.name=Ada -c user.email=ada@example.com commit --quiet -m Key"
+    );
+    let steps = [
+        [proposes(&stages), says_and_ends(OPENED)],
+        [proposes(&commits), says_and_ends("Once more.")],
+        [proposes(WORKS), says_and_ends("Mended.")],
+    ];
+    story.start(steps.concat().concat()).await;
+    // It proposes another only once it was told that the last didn't work.
+    for number in 1..=3 {
+        story.until_asked(0, number).await;
+        story.answer(0, number, SetUpAnswer::Use).await;
+    }
+    let copy = MachineRef(story.until_copied("").await);
+    let disk = story.folders().folder(&copy);
+    assert!(disk.join("work/shop/node_modules").exists());
+    assert_eq!(having(&disk, KEY), Vec::<PathBuf>::new());
+    story.world.end().await;
+}
+
 /// Files that are not settings reach every sandbox. A setup that leaves a copy
 /// of a key from one has its disk refused; what an ordinary one says, which is
 /// on any disk, refuses none.

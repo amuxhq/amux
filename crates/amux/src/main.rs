@@ -26,6 +26,7 @@ mod relay;
 mod sandbox;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod sandboxes;
+mod secrets;
 mod server;
 mod setup;
 mod ssh_add;
@@ -183,6 +184,13 @@ enum Command {
     Sandbox {
         #[command(subcommand)]
         command: SandboxCommand,
+    },
+    /// The keys and passwords your agents can ask to use.
+    ///
+    /// An agent asks you each time, and never sees the key.
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommand,
     },
     /// Save a report of this device into one directory: the records of
     /// amux's core, its agents and the chats on screen, and our own logs,
@@ -357,6 +365,35 @@ enum SandboxCommand {
     /// How many sandboxes each repository has, and what they run on.
     #[command(visible_alias = "ls")]
     List,
+}
+
+#[derive(Debug, Subcommand)]
+enum SecretCommand {
+    /// Save a key or a password, which this asks for without showing it.
+    ///
+    /// A key in a file is read from it with `amux secret add NAME < FILE`,
+    /// which one of a thousand characters or more needs: a terminal takes no
+    /// longer line.
+    Add {
+        name: String,
+        /// What it is for. An agent sees this once you let it use the key.
+        #[arg(long, default_value = "", hide_default_value = true)]
+        note: String,
+        /// A website it may be sent to, such as api.example.com. Give it
+        /// again for another. With none, only commands can use the key.
+        #[arg(long)]
+        website: Vec<String>,
+    },
+    /// What is saved, and which of your devices can open each.
+    #[command(visible_alias = "ls")]
+    List,
+    /// Delete a secret, by name or id.
+    Rm {
+        secret: String,
+        /// Delete it without asking.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -933,6 +970,17 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         SandboxCommand::Connect { to } => in_sandboxes::connect(&client, &to).await,
                         SandboxCommand::List => in_sandboxes::list(&client).await,
                     },
+                    Command::Secret { command } => match command {
+                        SecretCommand::Add {
+                            name,
+                            note,
+                            website,
+                        } => secrets::add(&client, &name, note, &website).await,
+                        SecretCommand::List => secrets::list(&client).await,
+                        SecretCommand::Rm { secret, force } => {
+                            secrets::rm(&client, &secret, force).await
+                        }
+                    },
                     Command::Send { agent, text } => {
                         verbs::send(&client, &agent, &text.join(" ")).await
                     }
@@ -1214,6 +1262,7 @@ mod tests {
                 "rename",
                 "rm",
                 "sandbox",
+                "secret",
                 "dump",
                 "pair",
                 "devices",

@@ -15,6 +15,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`inventory_service.proto`](../proto/amux/v1/inventory_service.proto) | `InventoryService`: the hosts and agent rows the node holds, and names resolved against them |
 | [`session_service.proto`](../proto/amux/v1/session_service.proto) | `SessionService`: the conversations the node holds, their older pages and items, and the files they reference |
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
+| [`secret_service.proto`](../proto/amux/v1/secret_service.proto) | `SecretService`: the keys a person saved for their agents, already locked, and what an app that opens them says and is handed |
 | [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base, and a person's review of them |
@@ -46,7 +47,7 @@ The services are sorted by who answers them, and a client learns one rule:
 to show something, ask your node; to do something, address the owner.
 
 - **Local services** (`InventoryService`, `SessionService`, `DraftService`,
-  beside the profile's `ProfileAdminService`) are answered by the node a
+  `SecretService`, beside the profile's `ProfileAdminService`) are answered by the node a
   client is attached to, a desktop daemon or the phone's runtime, from what it
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where

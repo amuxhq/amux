@@ -582,7 +582,7 @@ impl SandboxProvider for Folders {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use super::*;
 

@@ -261,7 +261,9 @@ amux looks for these in your checkout:
 
 It doesn't offer templates such as `.env.example`. For any other file, choose
 **Add a File…**, or type its path in the terminal. It has to be in the
-checkout, at most 64 KB, and not in Git.
+checkout, at most 64 KB, and not in Git. amux refuses one in a submodule, which
+sandboxes don't fetch. It also refuses one your `.gitignore` tells Git to take
+(`!keys.json`), as an agent's next commit would publish it.
 
 If a branch does have one of the files in Git, a sandbox on that branch works
 with the branch's file and not yours. The **Sandboxes** page says so beside it.

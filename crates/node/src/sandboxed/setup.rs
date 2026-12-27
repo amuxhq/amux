@@ -15,6 +15,7 @@ use daemon_core::payload::{Push, SetUpProposed};
 use daemon_core::workspaces::StartFrom;
 use prost::Message as _;
 use sandbox_guest::disk::{self, Secret};
+use sandbox_guest::files;
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
@@ -62,17 +63,28 @@ fn cannot(said: impl Into<String>) -> wire::Error {
     wire::Error::new(ErrorCode::FailedPrecondition, said)
 }
 
-/// Every secret this sandbox was given, but for what its repository has in it
-/// for anybody to read. A file the branch has in Git was never put here.
-pub(super) fn secrets(config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
+/// Whether the file at `path` was left as the branch has it, so that nothing
+/// of the person's was put there. One that was put is another matter whatever
+/// Git says of it now: what sets the repository up may have added it.
+pub(super) fn was_left(root: &Path, folder: &Path, path: &str) -> bool {
+    files::was_put(&super::places(root), path).is_ok_and(|was_put| !was_put)
+        && scripts::is_the_branchs(folder, path).unwrap_or(false)
+}
+
+/// Every secret this sandbox was given, but for the files `was_left` says
+/// were never put here, and for what its repository has in it at `revision`
+/// for anybody to read.
+pub(super) fn secrets(
+    config: &SandboxConfig,
+    folder: &Path,
+    revision: &str,
+    was_left: impl Fn(&str) -> bool,
+) -> Vec<Secret> {
     let repository = config.repository.as_ref();
     let address = repository.map_or("", |repository| &repository.address);
-    let mut secrets = disk::secrets(
-        &config.values,
-        address,
-        |path| scripts::is_tracked(folder, path),
-        |value| scripts::has(folder, value),
-    );
+    let mut secrets = disk::secrets(&config.values, address, was_left, |value| {
+        scripts::has(folder, revision, value)
+    });
     if let Some(cloud) = &config.cloud {
         secrets.push(Secret {
             name: "the sandbox's own sign-in".into(),
@@ -83,6 +95,13 @@ pub(super) fn secrets(config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
 }
 
 impl Sandboxed {
+    /// What of its person's may not leave this machine.
+    fn secrets(&self, config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
+        secrets(config, folder, "HEAD", |path| {
+            was_left(&self.root, folder, path)
+        })
+    }
+
     fn keep_part(&self, change: impl FnOnce(&mut SetUpKept)) -> Result<(), String> {
         let mut part = self.part.lock().unwrap();
         let mut changed = part.clone();
@@ -105,7 +124,7 @@ impl Sandboxed {
     /// `said` as it may leave this machine.
     fn told(&self, folder: &Path, said: &str) -> String {
         let config = self.config.lock().unwrap().clone();
-        let mut told = disk::without(said, &secrets(&config, folder));
+        let mut told = disk::without(said, &self.secrets(&config, folder));
         if memory::ran_out() {
             told.push_str("\n\nThis machine ran out of memory, and what used most was ended.");
         }
@@ -154,7 +173,7 @@ impl Sandboxed {
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.prepare(repository)?;
         let folder = work::check_out_alone(&work_folder(), repository)
-            .map_err(|said| disk::without(&said, &secrets(&config, &self.root)))?;
+            .map_err(|said| disk::without(&said, &self.secrets(&config, &self.root)))?;
         self.put_files(&config)?;
         Ok(folder)
     }
@@ -304,6 +323,7 @@ impl Sandboxed {
         let row = row.map_err(super::failed("reading the agent"))?;
         let row = row.ok_or_else(|| cannot("there is no such agent here"))?;
         let started_in = PathBuf::from(row.folder);
+        let sandboxed = self.clone();
         let wrote = super::blocking(move || {
             let folder = crate::workspaces::toplevel(&started_in).unwrap_or(started_in);
             let read = |path: &str| match std::fs::read_to_string(folder.join(path)) {
@@ -314,7 +334,8 @@ impl Sandboxed {
                 setup: read(SET_UP)?,
                 resume: read(RESUME)?,
             };
-            Ok((own_in_git(&folder), secrets(&config, &folder), script))
+            let secrets = sandboxed.secrets(&config, &folder);
+            Ok((own_in_git(&folder), secrets, script))
         });
         let (has_own, secrets, wrote) = wrote
             .await
@@ -429,9 +450,12 @@ impl Sandboxed {
     }
 }
 
+/// The repository's default branch as it was fetched.
+pub(super) const DEFAULT_BRANCH: &str = "refs/remotes/origin/HEAD";
+
 /// Whether the repository in `folder` has a script on its default branch, and
 /// so changes it through Git. Not what is checked out: an agent whose person
 /// asked for a pull request has its own there.
 fn own_in_git(folder: &Path) -> bool {
-    scripts::own(folder, "refs/remotes/origin/HEAD").is_ok_and(|own| own.is_some())
+    scripts::own(folder, DEFAULT_BRANCH).is_ok_and(|own| own.is_some())
 }

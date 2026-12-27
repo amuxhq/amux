@@ -353,8 +353,8 @@ fn check_out(
 
 impl Sandboxed {
     /// Puts the files shared for the repository in its checkout, once there is
-    /// one, and has Git not offer them: a repository may have forgotten to say
-    /// so. Those its branch has in Git stay, and are said.
+    /// one, where Git does not offer them: a repository may have forgotten to
+    /// say so. Those its branch has in Git stay, and are said.
     pub(super) fn put_files(&self, config: &SandboxConfig) -> Result<(), String> {
         let Some(repository) = &config.repository else {
             return Ok(());
@@ -363,17 +363,9 @@ impl Sandboxed {
         if !folder.join(".git").exists() {
             return Ok(());
         }
-        let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
         let (places, address) = (places(&self.root), &repository.address);
-        files::apply(&places, &config.values, address, &folder, is_tracked)
+        let in_git = files::apply(&places, &config.values, address, &folder)
             .map_err(|error| format!("putting its files in place: {error}"))?;
-        let (in_git, put): (Vec<&str>, Vec<&str>) =
-            files::file_paths(&config.values, address).partition(|path| is_tracked(path));
-        for path in put {
-            scripts::leave_out(&folder, path)
-                .map_err(|error| format!("keeping its files out of Git: {error}"))?;
-        }
-        let in_git: Vec<String> = in_git.into_iter().map(str::to_owned).collect();
         self.state.send_if_modified(|state| {
             let changed = state.files_in_git != in_git;
             state.files_in_git = in_git;

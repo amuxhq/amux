@@ -9,10 +9,10 @@ use std::path::Path;
 
 use prost::Message as _;
 use sandbox_guest::disk::{Secret, search};
-use sandbox_guest::{files, scripts, sign_ins};
+use sandbox_guest::{files, sign_ins};
 use wire::SandboxConfig;
 
-use super::setup::{IS_SET_UP, secrets};
+use super::setup::{DEFAULT_BRANCH, IS_SET_UP, secrets, was_left};
 use super::work::{checkout, work_folder};
 use super::{SANDBOX, blank_machine_id, disk, forget_but, places};
 use crate::HostId;
@@ -38,6 +38,16 @@ pub fn begin(root: &Path) -> std::io::Result<()> {
         let key = link_layer::identity::device_key_path(&crate::profiles::profile_dir(root, id));
         config.identity = std::fs::read(key)?;
     }
+    // From here on Git is asked for none of it, and what was put where is not
+    // known any more: every file still among these is looked for.
+    if let Some(repository) = &config.repository {
+        let folder = checkout(&work_folder(), repository).map_err(std::io::Error::other)?;
+        let of_its_own = files::file_name(&repository.address, "");
+        config.values.retain(|value| {
+            let path = value.name.strip_prefix(&of_its_own);
+            !path.is_some_and(|path| was_left(root, &folder, path))
+        });
+    }
     os::fs::write_durably(&root.join(CLEANING), &config.encode_to_vec())?;
     std::fs::remove_file(root.join(SANDBOX))
 }
@@ -59,15 +69,15 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     let config = SandboxConfig::decode(&*std::fs::read(&kept)?).map_err(std::io::Error::other)?;
     let repository = config.repository.clone().unwrap_or_default();
     let folder = checkout(&work_folder(), &repository).map_err(std::io::Error::other)?;
-    let mut secrets = secrets(&config, &folder);
+    // Setting up may have committed one, which is nobody's to read for that.
+    let mut secrets = secrets(&config, &folder, DEFAULT_BRANCH, |_| false);
     secrets.push(Secret {
         name: "the sandbox's own key".into(),
         value: config.identity.clone(),
     });
 
     let places = places(root);
-    let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
-    files::apply(&places, &[], &repository.address, &folder, is_tracked)?;
+    files::apply(&places, &[], &repository.address, &folder)?;
     sign_ins::apply(&places, &[])?;
     forget_but(root, &["bin", IS_SET_UP, CLEANING])?;
     blank_machine_id()?;

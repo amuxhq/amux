@@ -166,6 +166,18 @@ impl Host {
         wire::file_service_client(served_as(&self.runtime, served, calling))
     }
 
+    /// SecretService as `who` reaches it.
+    pub fn secrets(&self, who: Who) -> wire::secret_service_client::SecretServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::secret_service_client(served_as(&self.runtime, served, calling))
+    }
+
+    /// HostService as `who` reaches it.
+    pub fn offers(&self, who: Who) -> wire::host_service_client::HostServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::host_service_client(served_as(&self.runtime, served, calling))
+    }
+
     /// Where `who` reaches this host, and as whom.
     fn reached_by(&self, who: Who) -> (Served, Calling) {
         let here = self.runtime.host();

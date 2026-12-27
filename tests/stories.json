@@ -624,6 +624,11 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.list",
+      "shows": "Agents in the list whose sandboxes can’t start, each with its reason.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.delete",
       "shows": "Deleting the last agent of a sandbox that holds work not pushed.",
       "clients": ["phone", "terminal", "desktop"]

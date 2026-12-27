@@ -9,6 +9,7 @@ use ui_format::text::{within, without_direction_controls};
 pub use ui_state::ExitCause;
 use ui_state::{
     Activity, ActivityKind, AgentKey, Attention, FleetState, ItemBody, ItemClass, SessionState,
+    Stopped, StoppedBy,
 };
 use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, trusted};
 
@@ -102,6 +103,9 @@ pub enum RowState {
     NeedsYou,
     Working,
     Starting,
+    /// It cannot start yet, for something that passes by itself: its sandbox
+    /// waits for its provider, for another to sleep, or for a server.
+    Waiting,
     Idle,
     /// Its host is seen only by the relay, which the account's free plan
     /// does not carry to: the row is what this machine last held.
@@ -125,11 +129,23 @@ pub enum RowState {
 /// host is doing now. A host out of reach comes next, above needing the
 /// person: what an agent last asked on a host nobody can reach cannot be
 /// answered. Then what the agent is doing.
+///
+/// One whose sandbox cannot start is as that has it, however it last stood:
+/// what it did there before is no news to who waits for it to go on.
 fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
     if agent.kind() == Kind::Unspecified {
         return RowState::Unsupported;
     }
-    let live = match ui_state::attention(agent) {
+    let attention = ui_state::attention(agent);
+    match stopped(fleet, agent).map(|it| (it.by, &it.words)) {
+        Some((StoppedBy::ThePerson, _)) => return RowState::NeedsYou,
+        Some((StoppedBy::Gone, words)) => {
+            return RowState::Exited(ExitCause::Failed(words.clone()));
+        }
+        Some((StoppedBy::Waiting, _)) if !asks(fleet, agent) => return RowState::Waiting,
+        Some((StoppedBy::Waiting, _)) | None => {}
+    }
+    let live = match attention {
         Attention::Exited => {
             return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
                 _ if asks_to_set_up(fleet, agent) => RowState::NeedsYou,
@@ -151,6 +167,17 @@ fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
         Reach::Away => RowState::HostAway,
         Reach::Offline(_) => RowState::HostOffline,
     }
+}
+
+/// What stops the agent, where its sandbox cannot start. One that is settled
+/// is put away, and wants nothing.
+fn stopped<'a>(fleet: &'a FleetState, agent: &Agent) -> Option<&'a Stopped> {
+    (fleet.stopped(&agent.host_id)).filter(|_| agent.filing() != Filing::Closed)
+}
+
+/// Whether the agent itself waits for an answer.
+fn asks(fleet: &FleetState, agent: &Agent) -> bool {
+    asks_to_set_up(fleet, agent) || ui_state::attention(agent) == Attention::NeedsYou
 }
 
 /// Whether the agent proposes a setup nobody has answered. It is answered
@@ -242,9 +269,12 @@ pub enum SecondLine {
     /// back on its own, only by pairing again. The agent is only as it last
     /// said.
     HostRevoked,
-    /// It has not started, and what it waits for: "Starts when atlas is
-    /// ready".
-    Waits(String),
+    /// Why its sandbox cannot start: "Starts when atlas is ready".
+    /// [`stopped_words`] puts the time after the words where there is one.
+    Stopped {
+        words: String,
+        starts_from_ms: Option<i64>,
+    },
     /// Starting, or nothing said yet: the line is left out.
     Blank,
 }
@@ -256,6 +286,19 @@ pub enum SecondLine {
 pub struct LastStep {
     pub words: String,
     pub code: bool,
+}
+
+/// Why a sandbox cannot start, as its row says it. `clock` writes a time as
+/// the person does.
+pub fn stopped_words(
+    words: &str,
+    starts_from_ms: Option<i64>,
+    clock: impl FnOnce(i64) -> String,
+) -> String {
+    match starts_from_ms {
+        Some(at) => format!("{words} {}", clock(at)),
+        None => words.to_owned(),
+    }
 }
 
 /// What one agent's session knows for its row. Read from the session alone,
@@ -406,7 +449,16 @@ fn second_line(
     line: Option<&SessionLine>,
 ) -> SecondLine {
     let attention = ui_state::attention(agent);
-    // What stops it is said first.
+    // What stops it is said first, and what keeps its sandbox from starting
+    // before that: no answer reaches it until the person has seen to it.
+    if let Some(it) = stopped(fleet, agent)
+        && (it.by != StoppedBy::Waiting || !asks(fleet, agent))
+    {
+        return SecondLine::Stopped {
+            words: it.words.clone(),
+            starts_from_ms: it.starts_from_ms,
+        };
+    }
     let stopped = agent.lifecycle() == Lifecycle::Live && agent.phase() == wire::Phase::NeedsYou;
     if !stopped && let Some(request) = ui_state::key_wanted(agent) {
         return SecondLine::Said(Said::key_wanted(request));
@@ -419,12 +471,6 @@ fn second_line(
             repository: proposed.repository.clone(),
             changes: proposed.changes,
         });
-    }
-    if let Some(waits) = fleet
-        .waits_for(&agent.host_id)
-        .filter(|_| agent.filing() != Filing::Closed)
-    {
-        return SecondLine::Waits(waits.to_owned());
     }
     // A stopped agent keeps no stream, so its row says what its record
     // last said: a failure first, then its last words, and how it ended
@@ -475,9 +521,16 @@ fn second_line(
 
 /// An agent's attention as home places and counts it: one whose host is
 /// out of reach is only as it last said, as its row says, so it neither
-/// works nor waits on the person from here. The header's counts and the
-/// sections both read this, so they agree.
+/// works nor waits on the person from here. One whose sandbox cannot start
+/// is not at work either, so its row has the room to say why. The header's
+/// counts and the sections both read this, so they agree.
 fn placed(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> Attention {
+    match stopped(fleet, agent).map(|it| it.by) {
+        Some(StoppedBy::ThePerson) => return Attention::NeedsYou,
+        Some(StoppedBy::Gone) => return Attention::Idle,
+        Some(StoppedBy::Waiting) if !asks(fleet, agent) => return Attention::Idle,
+        Some(StoppedBy::Waiting) | None => {}
+    }
     if asks_to_set_up(fleet, agent) {
         return Attention::NeedsYou;
     }
@@ -1037,6 +1090,7 @@ impl ChildStanding {
             Attention::Idle | Attention::Exited => Self::Over,
         };
         match &card.state {
+            RowState::NeedsYou => Self::Waiting,
             RowState::Exited(ExitCause::Failed(_)) if going != Self::Waiting => Self::Failed,
             RowState::Unsupported => Self::Over,
             RowState::HostAway | RowState::HostOffline if going != Self::Over => Self::Away,

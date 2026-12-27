@@ -22,8 +22,8 @@ mod transcript;
 pub use body::{AgentState, Fold, ItemBody, ItemClass, OpenAsk, ToolFacts, decode_snapshot, opens};
 pub use fleet::{
     AgentKey, Attention, DeleteWarning, ExitCause, Families, FleetMsg, FleetState, HostId,
-    SetUpProposed, WorkspaceGoes, agent_key, attention, exit_cause, exit_words, key_wanted,
-    offered_capabilities, parent_key, provider_name, shown_name,
+    SetUpProposed, Stopped, StoppedBy, WorkspaceGoes, agent_key, attention, exit_cause, exit_words,
+    key_wanted, offered_capabilities, parent_key, provider_name, shown_name,
 };
 pub use inputs::{
     InputId, InputOutcome, InputState, InputWhat, Inputs, Refusal, RefusalReason, SentInput,

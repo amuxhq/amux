@@ -61,7 +61,7 @@ pub fn when(at_ms: i64, now: &Now) -> String {
 }
 
 /// When something may be, within a day or two: "15:04", "15:04 tomorrow".
-fn from_when(at_ms: i64, now: &Now) -> String {
+pub fn from_when(at_ms: i64, now: &Now) -> String {
     let at = now.there(at_ms);
     let today = now.at.date();
     match at.date() > today {

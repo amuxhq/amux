@@ -79,7 +79,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let window = around.width as f32 / around.scale;
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
-        Rail::Agents => agents(desk, tall, app.opens, now.ms()),
+        Rail::Agents => agents(desk, tall, app.opens, now),
         Rail::Devices => devices(desk, around.command, app.nearby, now),
         Rail::Usage => accounts(desk),
         Rail::Sandboxes => nothing(),

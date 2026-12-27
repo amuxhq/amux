@@ -103,7 +103,7 @@ pub use fleet::projection::{
     ChildStanding, ExitCause, FamilyChild, FamilyHeader, FleetCard, FleetFilter, FleetOnly,
     FleetRow, FleetSection, FleetView, LastStep, Offline, Reach, RowState, SecondLine, SectionKind,
     SessionLine, SettleTurn, SettleWarning, family_header, fleet_card, fleet_view, matches,
-    need_you, reach, session_line, settle_warning,
+    need_you, reach, session_line, settle_warning, stopped_words,
 };
 pub use fleet::repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
 pub use fleet::status::{

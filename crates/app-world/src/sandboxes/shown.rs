@@ -290,6 +290,89 @@ pub const STARTS: [(&str, i64, Says); 7] = [
     }),
 ];
 
+/// Agents of `of` in sandboxes that cannot start, each for a reason of its
+/// own, and one in a sandbox on its way up, at `now`: what is said of them in
+/// a list.
+pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
+    use wire::SandboxProviderKind::{E2b, Sprites};
+    let account = |id: &[u8], kind: wire::SandboxProviderKind| wire::SandboxProviderStatus {
+        provider_id: id.to_vec(),
+        kind: kind as i32,
+        ..Default::default()
+    };
+    let nova = runs_on(b"nova".to_vec(), "nova");
+    let others = [account(b"fly sprites", Sprites), account(b"e2b", E2b), nova];
+    let starts_from = now + 40 * 60_000;
+    // Each is called what its provider is. No two machines here have one
+    // name, but one that ends as a Mac's does is shown without that.
+    let agents: [(&str, &str, &str, SandboxTrouble); 6] = [
+        ("E2B.local", SITE, "Update the footer", SandboxTrouble::Gone),
+        (
+            "nova",
+            SHOP,
+            "Try the new parser",
+            SandboxTrouble::ServerOffline,
+        ),
+        (
+            "E2B",
+            SHOP,
+            "Speed up checkout",
+            SandboxTrouble::TooManyAwake,
+        ),
+        (
+            "boat.local",
+            SHOP,
+            "Fix the cart totals",
+            SandboxTrouble::StartsUsed,
+        ),
+        (
+            "Fly Sprites",
+            SITE,
+            "Shorten the sign-up form",
+            SandboxTrouble::SignIn,
+        ),
+        (
+            "Fly Sprites.local",
+            SITE,
+            "Translate the footer",
+            SandboxTrouble::Unspecified,
+        ),
+    ];
+    let mut sandboxes = Vec::new();
+    for (name, address, title, trouble) in agents {
+        let sandbox = w.machine(name);
+        let provider = name.trim_end_matches(".local").to_lowercase();
+        w.pair(of, sandbox);
+        let folder = format!("work/{}", address.rsplit('/').next().unwrap_or(address));
+        sandbox.write(&format!("{folder}/README.md"), "# Read me\n");
+        sandbox.repo(&folder);
+        let url = format!("https://{address}.git");
+        sandbox.git(&folder, &["remote", "add", "origin", &url]);
+        of.has_as_a_sandbox(sandbox, false);
+        let agent = sandbox.start_agent(wire::CreateAgentRequest {
+            folder: format!("~/{folder}"),
+            provider: "claude".to_owned(),
+            ..Default::default()
+        });
+        sandbox.agent_titles(&agent, title);
+        sandbox.say(&agent, title);
+        let from = (trouble == SandboxTrouble::StartsUsed).then_some(starts_from);
+        sandboxes.push(SandboxStatus {
+            provider_id: provider.into_bytes(),
+            repository: address.to_owned(),
+            power: SandboxPower::Starting as i32,
+            trouble: trouble as i32,
+            starts_from_ms: from,
+            ..one(sandbox.host_id())
+        });
+    }
+    of.sandboxes(|at| {
+        at.said.providers.extend(others);
+        at.said.sandboxes = sandboxes;
+    });
+    w.settle();
+}
+
 /// The message such a start is for.
 pub const ASKS: &str = "Add a test for carts with a gift card.";
 

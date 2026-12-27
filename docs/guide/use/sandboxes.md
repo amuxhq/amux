@@ -325,6 +325,10 @@ asleep and use it. Then work through the rest of the list.
 The chat says what happened, with a button that puts it right. Where this says
 boat, yours names the provider you use.
 
+The list of agents gives the same reason in a few words when it stops the
+agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
+"Reconnect boat" does, and the agent counts among those that need you.
+
 | It says | What to do |
 |---|---|
 | Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |

@@ -347,3 +347,10 @@ async fn spritess_adapter_does_what_a_provider_must() {
     .await;
     stand_in::holds(&Sprites::at(&at, KEY), &Sprites::at(&at, "fm2_other")).await;
 }
+
+/// As its docs have it.
+#[tokio::test]
+async fn a_sprites_token_that_ended_is_connected_again() {
+    let at = serve(|_| async { Answered::json(401, &json!({"error": "token expired"})) }).await;
+    stand_in::takes_an_ended_key_for_one(&Sprites::at(&at, KEY)).await;
+}

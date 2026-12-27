@@ -61,9 +61,7 @@ use wire::{
 use crate::FixtureInput;
 use crate::describe::{clip, describe_cause, or_dash};
 use crate::serde_pb::{self, to_hex};
-use crate::shared::{
-    AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key, provider_text,
-};
+use crate::shared::{AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key};
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
     ask_item, unknown,
@@ -360,10 +358,11 @@ fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
 }
 
 /// Every tool of amux's own server.
-const AMUX_TOOLS: [&str; 10] = [
+const AMUX_TOOLS: [&str; 11] = [
     wire::AGENTS_TOOL,
     wire::ATTACH_TOOL,
     wire::HOSTS_TOOL,
+    wire::LIST_SECRETS_TOOL,
     wire::MESSAGE_TOOL,
     wire::PROPOSE_SETUP_TOOL,
     wire::REQUEST_WITH_SECRET_TOOL,
@@ -377,9 +376,10 @@ const AMUX_TOOLS: [&str; 10] = [
 /// Claude: it copies any file the agent names into the agent's blob folder,
 /// which the agent then reads unasked, so a read the agent's own settings
 /// would ask about goes through them first.
-const AMUX_TOOLS_UNASKED: [&str; 9] = [
+const AMUX_TOOLS_UNASKED: [&str; 10] = [
     wire::AGENTS_TOOL,
     wire::HOSTS_TOOL,
+    wire::LIST_SECRETS_TOOL,
     wire::MESSAGE_TOOL,
     wire::PROPOSE_SETUP_TOOL,
     wire::REQUEST_WITH_SECRET_TOOL,
@@ -1064,12 +1064,6 @@ pub struct State {
     /// The agent's request id behind each open ask, by ask key, for the
     /// answer and for the agent withdrawing it.
     ask_requests: BTreeMap<String, String>,
-    /// The row of each agent message waiting to be given to the agent,
-    /// drawn when its prompt goes: a message the agent takes while idle
-    /// opens the turn it starts, so its row is that turn's first item, and
-    /// one that waits behind a running turn opens the next.
-    #[serde(default, with = "serde_pb::msgs")]
-    messages: Vec<wire::Item>,
     /// What the session offers changed in this step, so the catalogue is
     /// published again.
     #[serde(skip)]
@@ -1237,7 +1231,6 @@ impl State {
             commands: Vec::new(),
             asks_seen: 0,
             ask_requests: BTreeMap::new(),
-            messages: Vec::new(),
             offers_changed: false,
         }
     }
@@ -1944,12 +1937,16 @@ impl State {
     /// a person's, or an agent message's held since it arrived. A steer's
     /// row is drawn once the agent takes it into its turn.
     fn submit(&mut self, emit: &mut Emit, entry: QueuedInput, steer: bool) {
-        let message = self.shared.pending_messages().contains(&entry.input_id);
+        let message = self.shared.take_message(&entry.input_id);
+        let text = match &message {
+            Some(envelope) => crate::shared::carried(envelope),
+            None => entry.text.clone(),
+        };
         self.shared.reflect_prompt_id(&entry.input_id);
         let id = prompt_request(&entry.input_id);
         let request = ClientRequest::SessionPrompt(PromptRequest {
             session_id: self.session(),
-            prompt: vec![ContentBlock::text(provider_text(&entry))],
+            prompt: vec![ContentBlock::text(text)],
             meta: None,
             extra: Extra::new(),
         });
@@ -1957,7 +1954,7 @@ impl State {
             id.clone(),
             Request::Prompt {
                 input_id: entry.input_id.clone(),
-                message,
+                message: message.is_some(),
                 steer,
             },
         );
@@ -1978,8 +1975,8 @@ impl State {
         // The turn the prompt starts has begun: its row is the turn's first
         // item. A first prompt drawn while the agent started is already in
         // the chat: its row began this turn and is named its opener.
-        let key = if message {
-            self.message_row(emit, &entry.input_id)
+        let key = if let Some(envelope) = &message {
+            Some(self.message_row(emit, envelope))
         } else if self.shared.drawn_early(&entry.input_id) {
             None
         } else {
@@ -1990,29 +1987,25 @@ impl State {
         }
     }
 
-    /// Draws the row of the agent message `input_id` held for its prompt,
-    /// returning its key; None when none is held.
-    fn message_row(&mut self, emit: &mut Emit, input_id: &[u8]) -> Option<String> {
-        let at = self
-            .messages
-            .iter()
-            .position(|held| held.input_id == input_id)?;
-        let held = self.messages.remove(at);
-        let key = held.key.clone();
+    /// Draws an agent message given to the agent: one it takes while idle
+    /// opens the turn it starts, so its row is that turn's first item, and
+    /// one that waited behind a running turn opens the next.
+    fn message_row(&mut self, emit: &mut Emit, envelope: &Envelope) -> String {
+        let key = agent_message_key(&envelope.id);
         self.emit_item(
             emit,
             ItemDraft {
-                key: held.key,
-                text: held.text,
-                attachments: held.attachments,
-                input_id: held.input_id,
-                from_person: held.from_person,
-                body: held.body,
+                key: key.clone(),
+                text: crate::shared::words(envelope),
+                attachments: crate::shared::attachments(envelope).to_vec(),
+                input_id: envelope.id.clone(),
+                from_person: crate::shared::is_person(envelope.from.as_ref()),
+                body: item_body(acp_item::Kind::AgentMessage(agent_message_body(envelope))),
                 complete: true,
                 ..Default::default()
             },
         );
-        Some(key)
+        key
     }
 
     /// An agent message arrives as a prompt: it waits in the queue like a
@@ -2023,25 +2016,10 @@ impl State {
         if self.shared.message_repeated(emit, &id) {
             return;
         }
-        self.shared.message_accepted(&id);
-        self.messages.push(wire::Item {
-            key: agent_message_key(&envelope.id),
-            text: crate::shared::words(&envelope),
-            attachments: crate::shared::attachments(&envelope).to_vec(),
-            input_id: envelope.id.clone(),
-            from_person: crate::shared::is_person(envelope.from.as_ref()),
-            body: item_body(acp_item::Kind::AgentMessage(agent_message_body(&envelope))),
-            ..Default::default()
-        });
-        let prompt = wire::PromptInput {
-            text: crate::shared::words(&envelope),
-            attachments: crate::shared::attachments(&envelope).to_vec(),
-            experimental: Default::default(),
-        };
-        let from = envelope.from.clone().unwrap_or_default();
-        if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt, from) {
-            self.submit(emit, entry, false);
-        }
+        let next = self.shared.ready() && self.shared.queue().is_empty();
+        self.shared.message_accepted(envelope);
+        self.shared.queue_messages();
+        self.shared.accept(emit, &id, !next);
         self.reopen_after_sign_in(emit);
     }
 
@@ -2098,10 +2076,7 @@ impl State {
                 {
                     return;
                 }
-                if let Some(entry) =
-                    self.shared
-                        .admit_prompt(emit, &id, prompt, crate::shared::person())
-                {
+                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt) {
                     self.submit(emit, entry, false);
                 }
                 self.reopen_after_sign_in(emit);
@@ -2382,10 +2357,7 @@ impl State {
                     attachments: Vec::new(),
                     experimental: Default::default(),
                 };
-                if let Some(entry) =
-                    self.shared
-                        .admit_prompt(emit, id, prompt, crate::shared::person())
-                {
+                if let Some(entry) = self.shared.admit_prompt(emit, id, prompt) {
                     self.submit(emit, entry, false);
                 }
             }
@@ -2404,23 +2376,6 @@ impl State {
             self.dismiss(emit, &ask);
         }
         self.settle_tools(emit);
-        // A message whose prompt the agent was given went with the process
-        // that had it: delivered, never sent again.
-        let in_flight: Vec<Vec<u8>> = self
-            .requests
-            .values()
-            .filter_map(|request| match request {
-                Request::Prompt {
-                    input_id,
-                    message: true,
-                    ..
-                } => Some(input_id.clone()),
-                _ => None,
-            })
-            .collect();
-        for envelope in in_flight {
-            self.shared.message_consumed(&envelope);
-        }
         self.forget_process();
         self.boundary(emit, wire::BoundaryKind::Exited, exit);
     }
@@ -2571,12 +2526,14 @@ impl Interpreter for Acp {
 
     fn initial(spec: &AgentSpec) -> (State, Step) {
         let mut state = State::new(spec);
+        state.shared.queue_messages();
         let step = state.shared.initial_step(Self::unknown_snapshot());
         (state, step)
     }
 
     fn reincarnate(mut state: State, spec: &AgentSpec) -> (State, Step) {
         state.shared.reincarnate(spec);
+        state.shared.queue_messages();
         state.incarnation = spec.incarnation;
         state.launched_yolo = launched_yolo(spec);
         state.forget_process();

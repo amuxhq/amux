@@ -96,6 +96,7 @@ fn is_step(row: &Row) -> bool {
             | RowKind::FileChange { .. }
             | RowKind::Command { .. }
             | RowKind::Explore { .. }
+            | RowKind::Asked { .. }
             | RowKind::Subagent { .. }
             | RowKind::Task { .. }
             | RowKind::Background { .. }

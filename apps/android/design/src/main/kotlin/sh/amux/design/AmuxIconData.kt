@@ -20,7 +20,6 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     ArrowUpToLine("arrow-up-to-line", false),
     Ban("ban", false),
     Bell("bell", false),
-    Box("box", false),
     Brain("brain", false),
     Bug("bug", false),
     Check("check", false),
@@ -113,6 +112,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Reply("reply", false),
     Review("review", true),
     RotateCcw("rotate-ccw", false),
+    Sandbox("sandbox", true),
     Search("search", false),
     Send("send", true),
     Server("server", true),
@@ -157,7 +157,6 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             ArrowUpToLine -> listOf(IconOp.Stroke("M5 3h14"), IconOp.Stroke("m18 13-6-6-6 6"), IconOp.Stroke("M12 7v14"))
             Ban -> listOf(IconOp.Stroke("M2.0 12.0A10.0 10.0 0 1 0 22.0 12.0A10.0 10.0 0 1 0 2.0 12.0Z"), IconOp.Stroke("M4.929 4.929 19.07 19.071"))
             Bell -> listOf(IconOp.Stroke("M10.268 21a2 2 0 0 0 3.464 0"), IconOp.Stroke("M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"))
-            Box -> listOf(IconOp.Stroke("M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"), IconOp.Stroke("m3.3 7 8.7 5 8.7-5"), IconOp.Stroke("M12 22V12"))
             Brain -> listOf(IconOp.Stroke("M12 18V5"), IconOp.Stroke("M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"), IconOp.Stroke("M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"), IconOp.Stroke("M17.996 5.125a4 4 0 0 1 2.526 5.77"), IconOp.Stroke("M18 18a4 4 0 0 0 2-7.465"), IconOp.Stroke("M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"), IconOp.Stroke("M6 18a4 4 0 0 1-2-7.465"), IconOp.Stroke("M6.004 5.125a4 4 0 0 0-2.526 5.77"))
             Bug -> listOf(IconOp.Stroke("M12 20v-9"), IconOp.Stroke("M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"), IconOp.Stroke("M14.12 3.88 16 2"), IconOp.Stroke("M21 21a4 4 0 0 0-3.81-4"), IconOp.Stroke("M21 5a4 4 0 0 1-3.55 3.97"), IconOp.Stroke("M22 13h-4"), IconOp.Stroke("M3 21a4 4 0 0 1 3.81-4"), IconOp.Stroke("M3 5a4 4 0 0 0 3.55 3.97"), IconOp.Stroke("M6 13H2"), IconOp.Stroke("m8 2 1.88 1.88"), IconOp.Stroke("M9 7.13V6a3 3 0 1 1 6 0v1.13"))
             Check -> listOf(IconOp.Stroke("M20 6 9 17l-5-5"))
@@ -250,6 +249,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Reply -> listOf(IconOp.Stroke("M20 18v-2a4 4 0 0 0-4-4H4"), IconOp.Stroke("m9 17-5-5 5-5"))
             Review -> listOf(IconOp.Stroke("M8.5 3H15.5A3.5 3.5 0 0 1 19 6.5V17.5A3.5 3.5 0 0 1 15.5 21H8.5A3.5 3.5 0 0 1 5 17.5V6.5A3.5 3.5 0 0 1 8.5 3Z"), IconOp.Stroke("M12 6.75V11.75M9.5 9.25H14.5"), IconOp.Stroke("M9.5 15.75H14.5"))
             RotateCcw -> listOf(IconOp.Stroke("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"), IconOp.Stroke("M3 3v5h5"))
+            Sandbox -> listOf(IconOp.Stroke("M10.052 3.786A4 4 0 0 1 13.948 3.786L18.198 6.156A4 4 0 0 1 20.250 9.649L20.250 14.351A4 4 0 0 1 18.198 17.844L13.948 20.214A4 4 0 0 1 10.052 20.214L5.802 17.844A4 4 0 0 1 3.750 14.351L3.750 9.649A4 4 0 0 1 5.802 6.156Z"), IconOp.Stroke("M19.712 7.606L12.000 12.100L4.288 7.606M12.000 12.100L12.000 20.681"))
             Search -> listOf(IconOp.Stroke("m21 21-4.34-4.34"), IconOp.Stroke("M3.0 11.0A8.0 8.0 0 1 0 19.0 11.0A8.0 8.0 0 1 0 3.0 11.0Z"))
             Send -> listOf(IconOp.Stroke("M12 19V5.75"), IconOp.Stroke("M6.5 11.25L12 5.75L17.5 11.25"))
             Server -> listOf(IconOp.Stroke("M6.5 3.5H17.5A3 3 0 0 1 20.5 6.5V8.0A3 3 0 0 1 17.5 11.0H6.5A3 3 0 0 1 3.5 8.0V6.5A3 3 0 0 1 6.5 3.5Z"), IconOp.Stroke("M6.5 13H17.5A3 3 0 0 1 20.5 16V17.5A3 3 0 0 1 17.5 20.5H6.5A3 3 0 0 1 3.5 17.5V16A3 3 0 0 1 6.5 13Z"), IconOp.Fill("M6.6 7.25A1.15 1.15 0 1 0 8.9 7.25A1.15 1.15 0 1 0 6.6 7.25Z"), IconOp.Fill("M6.6 16.75A1.15 1.15 0 1 0 8.9 16.75A1.15 1.15 0 1 0 6.6 16.75Z"))
@@ -289,6 +289,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Laptop -> listOf(IconOp.Solid("M7 5H17A3 3 0 0 1 20 8V13A3 3 0 0 1 17 16H7A3 3 0 0 1 4 13V8A3 3 0 0 1 7 5Z"), IconOp.Stroke("M2.5 19.25H21.5"))
             NeedsYou -> listOf(IconOp.Solid("M7.055 4.547L14.995 3.572A5 5 0 0 1 20.567 7.926L20.933 10.903A5 5 0 0 1 16.580 16.475L12.113 17.024L8.291 20.767L7.883 17.442A5 5 0 0 1 3.067 13.097L2.701 10.119A5 5 0 0 1 7.055 4.547Z"), IconOp.Erase("M11.482 7.782L11.817 10.511", 1.75f), IconOp.EraseFill("M10.980 13.536A1.2 1.2 0 1 0 13.362 13.243A1.2 1.2 0 1 0 10.980 13.536Z"))
             Phone -> listOf(IconOp.Solid("M10.0 2.75H14.0A3.5 3.5 0 0 1 17.5 6.25V17.75A3.5 3.5 0 0 1 14.0 21.25H10.0A3.5 3.5 0 0 1 6.5 17.75V6.25A3.5 3.5 0 0 1 10.0 2.75Z"), IconOp.Erase("M11 17.5H13", 1.75f))
+            Sandbox -> listOf(IconOp.Solid("M10.052 3.786A4 4 0 0 1 13.948 3.786L18.198 6.156A4 4 0 0 1 20.250 9.649L20.250 14.351A4 4 0 0 1 18.198 17.844L13.948 20.214A4 4 0 0 1 10.052 20.214L5.802 17.844A4 4 0 0 1 3.750 14.351L3.750 9.649A4 4 0 0 1 5.802 6.156Z"), IconOp.Erase("M19.712 7.606L12.000 12.100L4.288 7.606M12.000 12.100L12.000 20.681", 1.75f))
             Settings -> listOf(IconOp.Stroke("M4 8H5.5M13.5 8H20"), IconOp.Solid("M6.75 8A2.75 2.75 0 1 0 12.25 8A2.75 2.75 0 1 0 6.75 8Z"), IconOp.Stroke("M4 16H10.5M18.5 16H20"), IconOp.Solid("M11.75 16A2.75 2.75 0 1 0 17.25 16A2.75 2.75 0 1 0 11.75 16Z"))
             Usage -> listOf(IconOp.Solid("M5.25 12.25H5.25A1.75 1.75 0 0 1 7.0 14.0V18.25A1.75 1.75 0 0 1 5.25 20.0H5.25A1.75 1.75 0 0 1 3.5 18.25V14.0A1.75 1.75 0 0 1 5.25 12.25ZM12.0 4H12.0A1.75 1.75 0 0 1 13.75 5.75V18.25A1.75 1.75 0 0 1 12.0 20H12.0A1.75 1.75 0 0 1 10.25 18.25V5.75A1.75 1.75 0 0 1 12.0 4ZM18.75 8.75H18.75A1.75 1.75 0 0 1 20.5 10.5V18.25A1.75 1.75 0 0 1 18.75 20.0H18.75A1.75 1.75 0 0 1 17 18.25V10.5A1.75 1.75 0 0 1 18.75 8.75Z"))
             else -> null

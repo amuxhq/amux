@@ -1,4 +1,4 @@
-//! What a chat's agent waits to be allowed, and which saved secrets fit it.
+//! What a chat's agent waits to be allowed, and which saved secrets there are.
 
 use wire::approval_request::Wants;
 use wire::shared_secret::About;
@@ -21,6 +21,8 @@ pub(crate) struct Asked<'a> {
     pub loading: bool,
     /// Whether a key pasted here can be saved.
     pub saves: bool,
+    /// What each saved secret is called, by its id.
+    names: Vec<(&'a [u8], String)>,
 }
 
 /// Where keys go.
@@ -35,18 +37,19 @@ pub(crate) struct Site {
 /// One key it takes.
 pub(crate) struct Slot<'a> {
     pub wanted: &'a WantedSecret,
-    /// The saved ones that fit and that this device opens.
-    pub fits: Vec<Fit<'a>>,
-    /// Those that fit where it opens none of them: another device does.
-    pub elsewhere: Vec<Fit<'a>>,
-    /// They fit by their name alone: none is saved for this site.
-    pub new_site: bool,
-    /// One of this name that nothing opens any more, which a new one takes
+    /// Every saved one that this device opens.
+    pub here: Vec<Saved<'a>>,
+    /// How many of those, which come first, are of exactly the name that is
+    /// asked for. None where a new one is.
+    pub named: usize,
+    /// Those of the name that only another device opens.
+    pub elsewhere: Vec<Saved<'a>>,
+    /// The one of the name that nothing opens any more, which a new one takes
     /// the place of.
     pub lost: Option<&'a [u8]>,
 }
 
-pub(crate) struct Fit<'a> {
+pub(crate) struct Saved<'a> {
     pub held: &'a SavedSecret,
     pub about: About,
 }
@@ -105,14 +108,19 @@ pub(crate) fn waiting<'a>(chat: &ChatId, told: &'a Told) -> &'a [ApprovalRequest
     asked.map_or(&[], |asked| &asked.waiting)
 }
 
-/// What the secrets it takes are called, whatever order it has them in.
-fn names(request: &ApprovalRequest) -> Vec<String> {
-    let mut names: Vec<_> = (request.secrets.iter())
-        .map(|one| one.name.to_lowercase())
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
+/// Whether they ask for one secret: the saved one of a name, or a new one that
+/// is called the same.
+pub(crate) fn alike(one: &WantedSecret, other: &WantedSecret) -> bool {
+    one.name == other.name && one.new.is_some() == other.new.is_some()
+}
+
+/// Which secrets it takes, whatever order it has them in.
+fn which(request: &ApprovalRequest) -> Vec<(&str, bool)> {
+    let each = request.secrets.iter();
+    let mut which: Vec<_> = each.map(|one| (&*one.name, one.new.is_some())).collect();
+    which.sort_unstable();
+    which.dedup();
+    which
 }
 
 /// The requests each card is about. Those for one site are on the card of the
@@ -124,7 +132,7 @@ fn cards(waiting: &[ApprovalRequest]) -> Vec<Vec<&ApprovalRequest>> {
             let (Some(this), Some(that)) = (website(one), website(card[0])) else {
                 return false;
             };
-            Site::of(this) == Site::of(that) && names(one) == names(card[0])
+            Site::of(this) == Site::of(that) && which(one) == which(card[0])
         };
         match cards.iter_mut().find(with) {
             Some(card) => card.push(one),
@@ -132,21 +140,6 @@ fn cards(waiting: &[ApprovalRequest]) -> Vec<Vec<&ApprovalRequest>> {
         }
     }
     cards
-}
-
-/// Whether one name is the other with something more said: "Hetzner" and
-/// "Hetzner, full access".
-fn alike(one: &str, other: &str) -> bool {
-    let parts = |name: &str| -> Vec<String> {
-        let parts = name.split(|letter: char| !letter.is_alphanumeric());
-        let parts = parts.filter(|part| !part.is_empty());
-        parts.map(str::to_lowercase).collect()
-    };
-    let (one, other) = (parts(one), parts(other));
-    let within = |some: &[String], all: &[String]| {
-        !some.is_empty() && some.iter().all(|part| all.contains(part))
-    };
-    within(&one, &other) || within(&other, &one)
 }
 
 impl<'a> Asked<'a> {
@@ -165,49 +158,35 @@ impl<'a> Asked<'a> {
         let said = secrets.newest();
         let mut wanted: Vec<&WantedSecret> = Vec::new();
         for one in requests.iter().flat_map(|request| &request.secrets) {
-            if !wanted.iter().any(|had| same(&had.name, &one.name)) {
+            if !wanted.iter().any(|had| alike(had, one)) {
                 wanted.push(one);
             }
         }
-        let several = wanted.len() > 1;
         let slot = |wanted: &'a WantedSecret| {
             let all = said.iter().flat_map(|said| &said.secrets);
-            let (opened, lost): (Vec<_>, Vec<_>) = all
-                .map(|held| Fit {
+            let mut all: Vec<_> = all
+                .map(|held| Saved {
                     held,
                     about: about(held),
                 })
-                .partition(|fit| {
-                    said.is_some_and(|said| opened_by(said, fit.held).next().is_some())
-                });
-            let lost = lost.iter().find(|fit| same(&fit.about.name, &wanted.name));
-            let lost = lost.map(|fit| &*fit.held.id);
-            let site = at.as_ref().map_or("", |at| &at.host);
-            let is_for = |fit: &Fit<'_>| fit.about.websites.iter().any(|one| one == site);
-            let named = |fit: &Fit<'_>| alike(&fit.about.name, &wanted.name);
-            let (here, others): (Vec<_>, Vec<_>) = opened.into_iter().partition(is_for);
-            // Two keys for one site are told apart by their names alone.
-            let here: Vec<_> = (here.into_iter())
-                .filter(|fit| !several || named(fit))
+                .filter(|one| !one.about.name.is_empty())
                 .collect();
-            let new_site = here.is_empty();
-            let fits = match new_site {
-                true => others.into_iter().filter(named).collect(),
-                false => here,
+            all.sort_by_cached_key(|one| one.about.name.to_lowercase());
+            let named = |one: &Saved<'_>| wanted.new.is_none() && one.about.name == wanted.name;
+            let opens = |one: &Saved<'_>| guards && opens_here(&chat.profile, &one.held.id, told);
+            let (mut here, others): (Vec<_>, Vec<_>) = all.into_iter().partition(opens);
+            here.sort_by_key(|one| !named(one));
+            let is_opened = |one: &Saved<'_>| {
+                said.is_some_and(|said| opened_by(said, one.held).next().is_some())
             };
-            let new_site = new_site && !fits.is_empty();
-            let opens = |fit: &Fit<'_>| guards && opens_here(&chat.profile, &fit.held.id, told);
-            let (mut fits, elsewhere): (Vec<_>, Vec<_>) = fits.into_iter().partition(opens);
-            fits.sort_by_cached_key(|fit| fit.about.name.to_lowercase());
+            let (elsewhere, lost): (Vec<_>, Vec<_>) =
+                others.into_iter().filter(named).partition(is_opened);
             Slot {
                 wanted,
-                elsewhere: match fits.is_empty() {
-                    true => elsewhere,
-                    false => Vec::new(),
-                },
-                fits,
-                new_site,
-                lost,
+                named: here.iter().filter(|one| named(one)).count(),
+                here,
+                elsewhere,
+                lost: lost.first().map(|one| &*one.held.id),
             }
         };
         let slots = match at {
@@ -221,6 +200,9 @@ impl<'a> Asked<'a> {
             slots,
             loading,
             saves: said.is_some_and(|said| said.save_to.is_some() || guards),
+            names: (said.iter().flat_map(|said| &said.secrets))
+                .map(|held| (&*held.id, about(held).name))
+                .collect(),
         })
     }
 
@@ -239,8 +221,13 @@ impl<'a> Asked<'a> {
         each.filter_map(|request| Some((*request, website(request)?)))
     }
 
-    pub fn new_site(&self) -> bool {
-        self.slots.iter().any(|slot| slot.new_site)
+    /// Whether a saved secret is called this already, but for the one of
+    /// `slot` that a new one takes the place of.
+    pub fn is_taken(&self, name: &str, slot: &Slot<'_>) -> bool {
+        let others = self.names.iter().filter(|(id, _)| Some(*id) != slot.lost);
+        others
+            .into_iter()
+            .any(|(_, taken)| taken.eq_ignore_ascii_case(name))
     }
 }
 
@@ -251,27 +238,9 @@ pub(crate) fn is_one(ask: &str) -> bool {
     ask.starts_with(KEY)
 }
 
-pub(crate) fn same(one: &str, other: &str) -> bool {
-    one.to_lowercase() == other.to_lowercase()
-}
-
-impl Slot<'_> {
-    /// A key is pasted for it.
-    pub fn pastes(&self) -> bool {
-        self.fits.is_empty()
-    }
-
-    /// The one that is picked unless the person picks another: the only one
-    /// there is, or the only one of exactly this name.
-    pub fn likely(&self) -> Option<&Fit<'_>> {
-        if let [only] = &self.fits[..] {
-            return Some(only);
-        }
-        let mut named = self.fits.iter();
-        let mut named = named
-            .by_ref()
-            .filter(|fit| same(&fit.about.name, &self.wanted.name));
-        named.next().filter(|_| named.next().is_none())
+impl Saved<'_> {
+    pub fn is_for(&self, site: &Site) -> bool {
+        self.about.websites.contains(&site.host)
     }
 }
 
@@ -308,15 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_alike_where_one_only_says_more() {
-        assert!(alike("Hetzner", "hetzner, full access"));
-        assert!(alike("Stripe live key", "Stripe"));
-        assert!(!alike("Stripe test", "Stripe live"));
-        assert!(!alike("", "Stripe"));
-        assert!(!alike("Hetz", "Hetzner"));
-    }
-
-    #[test]
     fn what_waits_for_one_site_with_one_secret_is_one_card() {
         let request = |id: u8, url: &str, name: &str| ApprovalRequest {
             request_id: vec![id],
@@ -327,16 +287,19 @@ mod tests {
             }],
             ..ApprovalRequest::default()
         };
+        let mut as_new = request(5, "https://api.hetzner.cloud/b", "Hetzner");
+        as_new.secrets[0].new = Some(wire::NewSecret::default());
         let waiting = [
             request(1, "https://api.hetzner.cloud/a", "Hetzner"),
             request(2, "https://api.hetzner.cloud:8443/a", "Hetzner"),
-            request(3, "https://api.hetzner.cloud/b", "hetzner"),
-            request(4, "https://api.hetzner.cloud/b", "Hetzner DNS"),
+            request(3, "https://api.hetzner.cloud/b", "Hetzner"),
+            request(4, "https://api.hetzner.cloud/b", "hetzner"),
+            as_new,
         ];
         let ids = |card: Vec<&ApprovalRequest>| -> Vec<u8> {
             card.iter().map(|one| one.request_id[0]).collect()
         };
         let cards: Vec<_> = cards(&waiting).into_iter().map(ids).collect();
-        assert_eq!(cards, [vec![1, 3], vec![2], vec![4]]);
+        assert_eq!(cards, [vec![1, 3], vec![2], vec![4], vec![5]]);
     }
 }

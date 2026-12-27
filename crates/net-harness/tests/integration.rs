@@ -27,6 +27,8 @@ mod spec_sandbox_tokens;
 mod spec_sandboxes;
 mod spec_secrets;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
+mod spec_secrets_sandboxes;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_set_up;
 mod spec_shared;
 mod spec_sign_in_offers;

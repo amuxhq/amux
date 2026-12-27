@@ -4,6 +4,7 @@ use wire::{UseWebsite, key_called as key};
 
 use super::asked::{Site, path};
 use crate::devices::pairing::listed;
+use crate::feed::rows::KeyAnswered;
 
 pub(super) const NEEDS_UPDATE: &str = "Wants to use a key";
 pub(super) const CANNOT_SHOW: &str =
@@ -14,6 +15,10 @@ pub(super) const READS_AFTER: &str = "It can read there, until it’s done";
 pub(super) const SAVE: &str = "Save in Secrets";
 pub(super) const SAVE_SITE: &str = "Save this site too";
 pub(super) const PASTE: &str = "Paste the key here";
+pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
+pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
+pub(super) const ADD_NEW: &str = "Add a New One…";
+pub(super) const PASTE_IT: &str = "Paste the Key…";
 pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";
 
@@ -44,8 +49,8 @@ pub(super) fn uses_one_of(name: &str) -> String {
     format!("Use {}?", a_key(name))
 }
 
-pub(super) fn changes(names: &[String]) -> String {
-    format!("Change something at {}?", listed(names))
+pub(super) fn changes(site: &str) -> String {
+    format!("Change something at {site}?")
 }
 
 pub(super) fn sends(names: &[String]) -> String {
@@ -90,15 +95,6 @@ pub(super) fn whole_request(website: &UseWebsite) -> String {
     format!("{} {to}{}", website.method, path(&website.url))
 }
 
-/// The note of a secret saved from a card, which tells it from one saved for
-/// other work.
-pub(super) fn saved_for(project: &str) -> String {
-    match project {
-        "" => String::new(),
-        project => format!("Project {project}"),
-    }
-}
-
 /// What the person allows as this device asks who they are. Its system says
 /// it after the app's name, or by itself.
 pub(super) fn allows(names: &[String], site: &str) -> String {
@@ -107,6 +103,23 @@ pub(super) fn allows(names: &[String], site: &str) -> String {
 
 pub(super) fn can_read(sites: &[String]) -> String {
     format!("Can read {} until it’s done", listed(sites))
+}
+
+/// What a chat keeps of the person's answer about these keys.
+pub(crate) fn answered(answered: KeyAnswered, names: &[String]) -> String {
+    let keys = listed(names);
+    match answered {
+        KeyAnswered::Open => format!("You allowed {keys} until it’s done"),
+        KeyAnswered::WasOpen | KeyAnswered::Once => format!("You allowed {keys}"),
+        KeyAnswered::Refused => format!("You didn’t allow {keys}"),
+        KeyAnswered::Stopped => format!("You stopped it before it asked {keys}"),
+        KeyAnswered::CutOff => format!("Cut off while asking {keys}. It may have been done"),
+    }
+}
+
+pub(crate) fn locked_again(names: &[String]) -> String {
+    let are = if names.len() > 1 { "are" } else { "is" };
+    format!("{} {are} locked again", listed(names))
 }
 
 #[cfg(test)]

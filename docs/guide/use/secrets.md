@@ -21,13 +21,17 @@ shows a card, and your phone says that the agent needs you.
 The card says which key it wants, why, the only site the key is sent to, and
 the request itself.
 
-- **You haven't saved that key.** Paste it on the card. **Get one** opens the
-  page where you can make it. The agent chose that link, so look at where it
-  goes. **Save in Secrets** keeps the key for next time. Turn it off and it's
-  used only for this.
-- **You have one saved for that site.** The card names it, and shows your note
-  about it.
-- **You have several.** Choose one.
+- **It asks for one you saved.** The card names it, with your description. If you
+  have two with that name, choose one. **Choose Another…** shows the rest.
+- **It asks for a new one.** Paste it on the card. **Get one** opens the page
+  where you can make it. The agent chose that link, so look at where it goes.
+  The agent also suggests a name and a description: correct them, as your agents
+  choose by them next time. **Save in Secrets** keeps the key. Turn it off and
+  it's used only for this. If you have one that will do, press **Choose a Saved
+  One…**.
+
+amux never picks a key for you because it has a similar name or is for the same
+site.
 
 Then allow it, or press **Not Now**. **Reply Instead** refuses it too, and tells
 the agent what to do in its place.
@@ -49,6 +53,10 @@ An agent is done when the turn in which it gets the answer has ended. After that
 it has to ask again. While it can read a site, its chat says so above the
 message, with **Stop** beside it. Stop also takes back whatever still waits for
 you.
+
+The chat keeps what came of it: "You allowed Hetzner", each request the agent
+made with your key, and "Hetzner is locked again" once it's done. Open a request
+to see what was sent and what came back. Your key is in neither.
 
 When several requests for one site wait, they're one card. **Allow Only Reading**
 does those that read, and goes on asking about the rest.
@@ -74,8 +82,12 @@ on a phone. In the terminal, `amux secret add <name>` does the same.
 |---|---|
 | **Name** | What you call it, such as `Hetzner` |
 | **Key** | The key or the password. Nothing shows it again, so keep your own copy if you need one |
-| **Note** | Anything that helps you or an agent use it: `Read-only`, or an account number. Agents see it once you allow the key |
+| **Description** | What the key is and can do: `Read-only key for the shop's servers`, with an account number that goes with it. Agents choose a secret by this |
 | **Websites** | Where it may be sent, such as `api.hetzner.cloud` |
+
+Your agents, in sandboxes too, can see the name, the description and the
+websites of every secret, so that they can ask for the right one. They never see
+a key. Only you can change what a secret says.
 
 Don't save a key an agent may have without asking. Put that in the project's
 `.env`.

@@ -259,7 +259,7 @@ pub fn switcher(accounts: &AccountsView, screen: &PhoneScreen, app: &FromApp) ->
         _ => Offer::Hidden,
     };
     let elsewhere = [
-        goes(icons::BOX, "Sandboxes", INK, to_sandboxes(screen)),
+        goes(icons::SANDBOX, "Sandboxes", INK, to_sandboxes(screen)),
         goes(icons::LOCK, "Secrets", INK, to_secrets(screen)),
         goes(icons::USAGE, "Usage", INK, usage),
         goes(icons::SETTINGS, "Settings", INK, settings),

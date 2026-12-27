@@ -3,6 +3,7 @@
 //! must read alike on a phone, a computer and in a terminal: they are
 //! written once, here, and every client draws them as given.
 
+use ui_state::StoppedBy;
 use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
@@ -212,6 +213,38 @@ pub(super) fn server_unready(server: &str, downloaded: Option<u32>) -> String {
         Some(done) => format!("Starts when {server} is ready. {done}% downloaded."),
         None => format!("Starts when {server} is ready."),
     }
+}
+
+/// A chat's reason as a list has room for it, and who can do something about
+/// it; none for what does not stop its agent. `from` is whether it is known
+/// from when it can start: that time comes after the words.
+pub(super) fn stopped(
+    trouble: SandboxTrouble,
+    provider: &str,
+    from: bool,
+) -> Option<(StoppedBy, String)> {
+    let by = match () {
+        () if trouble == SandboxTrouble::Gone => StoppedBy::Gone,
+        () if needs_them(trouble) => StoppedBy::ThePerson,
+        () => StoppedBy::Waiting,
+    };
+    let words = match trouble {
+        SandboxTrouble::StartsUsed if from => "Can start from".to_owned(),
+        SandboxTrouble::StartsUsed | SandboxTrouble::Busy => format!("Waiting for {provider}"),
+        SandboxTrouble::TooManyAwake => "Waiting for another sandbox".to_owned(),
+        SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
+        SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
+        SandboxTrouble::SignIn => format!("Reconnect {provider}"),
+        SandboxTrouble::Plan => format!("{provider} won’t start this"),
+        SandboxTrouble::NeedsPro => format!("{provider} needs amux Pro"),
+        SandboxTrouble::NeverAnswered => "Its sandbox didn’t start".to_owned(),
+        SandboxTrouble::Gone => gone(provider).trim_end_matches('.').to_owned(),
+        SandboxTrouble::Unspecified
+        | SandboxTrouble::SetUpFailed
+        | SandboxTrouble::OutOfMemory
+        | SandboxTrouble::DiskNearlyFull => return None,
+    };
+    Some((by, words))
 }
 
 pub(super) const NEVER_ANSWERED: &str =

@@ -198,8 +198,27 @@ pub enum FleetMsg {
     DropStandIn(AgentKey),
     /// Every setup agents in sandboxes propose that nobody has answered.
     SetUps(BTreeMap<AgentKey, SetUpProposed>),
-    /// What the agents of a host wait for before they can start, by host.
-    Waits(BTreeMap<Vec<u8>, String>),
+    /// Why the agents in a sandbox cannot start, by sandbox.
+    Stopped(BTreeMap<Vec<u8>, Stopped>),
+}
+
+/// Why the agents in a sandbox cannot start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    pub by: StoppedBy,
+    /// In a few words. Where there is a time, it goes after them.
+    pub words: String,
+    pub starts_from_ms: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoppedBy {
+    /// Something that passes by itself.
+    Waiting,
+    /// Something only the person can put right.
+    ThePerson,
+    /// The sandbox is no more.
+    Gone,
 }
 
 /// How an agent in a sandbox proposes its repository is set up, while its
@@ -283,7 +302,7 @@ pub struct FleetState {
     /// Of those, the ones for the driver to tell the agent's host.
     untold_seen: BTreeSet<AgentKey>,
     set_ups: BTreeMap<AgentKey, SetUpProposed>,
-    waits: BTreeMap<Vec<u8>, String>,
+    stopped: BTreeMap<Vec<u8>, Stopped>,
 }
 
 impl FleetState {
@@ -295,12 +314,13 @@ impl FleetState {
         self.caught_up
     }
 
-    /// The setup the agent proposes, while its person has not answered.
-    /// What the agents of this host wait for before they can start.
-    pub fn waits_for(&self, host: &[u8]) -> Option<&str> {
-        self.waits.get(host).map(String::as_str)
+    /// Why the agents of this host cannot start, if they are in a sandbox
+    /// and it is wanted.
+    pub fn stopped(&self, host: &[u8]) -> Option<&Stopped> {
+        self.stopped.get(host)
     }
 
+    /// The setup the agent proposes, while its person has not answered.
     pub fn set_up_proposed(&self, agent: &AgentKey) -> Option<&SetUpProposed> {
         self.set_ups.get(agent)
     }
@@ -326,10 +346,15 @@ impl FleetState {
     /// What `host` is called, told apart from any other of its name: see
     /// [`wire::told_apart`]. A paired device is told apart from the other
     /// paired ones only, so a stranger's on the same network does not
-    /// change what the person's own is called.
+    /// change what the person's own is called. A sandbox is called what its
+    /// provider is, as every other there: its agents' titles tell them apart.
     pub fn device_name(&self, host: &HostEntry) -> String {
+        if host.is_sandbox() {
+            return host.name().to_owned();
+        }
         let others = self.hosts().filter(|other| {
             other.host_id() != host.host_id()
+                && !other.is_sandbox()
                 && (host.trusted().is_none() || other.trusted().is_some())
         });
         wire::told_apart(
@@ -534,11 +559,11 @@ impl FleetState {
                 changed.extend(self.set_ups.keys().chain(set_ups.keys()).cloned());
                 self.set_ups = set_ups;
             }
-            FleetMsg::Waits(waits) => {
-                let differs = |host: &[u8]| self.waits.get(host) != waits.get(host);
+            FleetMsg::Stopped(stopped) => {
+                let differs = |host: &[u8]| self.stopped.get(host) != stopped.get(host);
                 let agents = self.agents.keys();
                 changed.extend(agents.filter(|at| differs(at.host.as_ref())).cloned());
-                self.waits = waits;
+                self.stopped = stopped;
             }
             FleetMsg::DropClose(agent) => {
                 if self.held_closes.remove(&agent) {

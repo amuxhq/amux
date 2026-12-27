@@ -394,12 +394,11 @@ impl Told {
         for (follow, whole) in &mut self.whole {
             while let Some(said) = whole.line.next(flight) {
                 if let (Follow::Sandboxes(profile), Response::Sandboxes(said)) = (follow, &said) {
-                    let (proposed, waits) = (
-                        crate::sandboxes::proposed(said),
-                        crate::sandboxes::waits(said),
-                    );
+                    let proposed = crate::sandboxes::proposed(said);
+                    let fleet = self.fleets.get(profile).map(|fleet| &fleet.state);
+                    let stopped = crate::sandboxes::Known { said, fleet }.stopped();
                     of_sandboxes.push((profile.clone(), FleetMsg::SetUps(proposed)));
-                    of_sandboxes.push((profile.clone(), FleetMsg::Waits(waits)));
+                    of_sandboxes.push((profile.clone(), FleetMsg::Stopped(stopped)));
                 }
                 whole.newest = Some(said);
                 whole.line.steady();

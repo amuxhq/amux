@@ -38,10 +38,21 @@ asked. The two keep different folders, as neither opens what the other locked.
 ## When an agent asks
 
 An agent's request waits on its row, so every device that follows the list has
-it. The app finds what fits
-([`asked`](../crates/app-core/src/approvals/asked.rs)): a saved secret by the
-site the request goes to, and a pasted one by nothing but the name the agent
-used. The agent's device is never told what there is.
+it. Agents see the list of secrets: the name of each, its description and its
+websites. For each secret a request takes, the agent says whether it is a saved
+one, by exactly its name, or a new one
+([`asked`](../crates/app-core/src/approvals/asked.rs)).
+
+- A saved one is chosen on the card, and the person may choose another. Of two
+  with one name they say which. One that is deleted while the card waits is
+  asked for as a new one, with what the agent's host wrote down of it as it was
+  asked for.
+- A new one is pasted, with the agent's name and description filled in for the
+  person to correct, and they may turn to the saved ones instead.
+
+amux never picks one by a name that is only like the one asked for, or by the
+site. "Stripe webhook secret" would find a live API key for the same site, and
+one press would send it.
 
 What waits for one site, by host and port, with the same secrets is one card.
 The card is named by the requests on it, so another one that arrives makes it

@@ -15,14 +15,16 @@ use uuid::Uuid;
 use wire::approval_request::{From as Asker, Wants};
 use wire::{
     AgentApprovals, AnswerApprovalRequest, ApprovalEnd, ApprovalOutcome, ApprovalRequest,
-    AskApprovalRequest, ErrorCode, FromAgent, OpenWebsite, answer_approval_request,
-    ask_approval_request, envelope,
+    AskApprovalRequest, ErrorCode, FromAgent, ListedSecret, OpenWebsite, WantedSecret,
+    answer_approval_request, ask_approval_request, envelope,
 };
 
 use super::push;
 use crate::grpc::wire_error;
 use crate::own_agents;
 use crate::runtime::{AgentId, ProfileRuntime, core_agent};
+use crate::shared::devices::SECRET;
+use crate::shared::sandboxes::listed;
 
 /// How long a website has to answer a request its agent waits for, whose
 /// provider gives a tool about a minute.
@@ -35,7 +37,13 @@ const WITHIN: Duration = Duration::from_secs(5 * 60);
 struct Given {
     key: Key,
     name: String,
-    note: String,
+    description: String,
+}
+
+impl secret_core::Given for Given {
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 type Uses = secret_core::Uses<ApprovalRequest, Given>;
@@ -48,6 +56,19 @@ type Do = secret_core::Do<ApprovalRequest, Given>;
 pub(crate) struct Approvals(Arc<tokio::sync::Mutex<HashMap<AgentId, Uses>>>);
 
 impl ProfileRuntime {
+    /// What an agent here may know of its person's secrets, by name.
+    pub(crate) fn listed_secrets(&self) -> Vec<ListedSecret> {
+        let mut all: Vec<_> = match self.sandboxed() {
+            Some(sandboxed) => sandboxed.listed_secrets(),
+            None => self.shared().read(|list| {
+                let secrets = list.under(SECRET);
+                secrets.filter_map(|(.., value)| listed(value)).collect()
+            }),
+        };
+        all.sort_by_cached_key(|one| one.name.to_lowercase());
+        all
+    }
+
     /// An agent asks. What it may do already is done, and answered with what
     /// came of it; anything else waits for its person.
     pub(crate) async fn ask_approval(
@@ -64,19 +85,26 @@ impl ProfileRuntime {
             }
             None => return Err(invalid("it asks for nothing".into())),
         };
-        let website = secret_core::website(website, &asked.secrets, &asked.why);
+        let mut secrets = asked.secrets;
+        let unknown = self.fills_in(&mut secrets);
+        let website = secret_core::website(website, &secrets, &asked.why);
         let website = website.map_err(|why| invalid(why.to_string()))?;
         let id: RequestId = Uuid::new_v4().into_bytes();
         let mut request = ApprovalRequest {
             request_id: id.to_vec(),
             from: None,
             wants: Some(Wants::Website(website.clone())),
-            secrets: asked.secrets,
+            secrets,
             why: asked.why,
             asked_at_ms: self.clock_now(),
         };
         let wanted = request.clone();
         let asked = self.change_approvals(agent, |uses| {
+            // One the person gave a moment ago may not be on this host's list
+            // yet.
+            if unknown.is_some() && uses.covered(&request).is_none() {
+                return None;
+            }
             let there = uses.calls();
             let there = [&there.waiting, &there.doing, &there.refused];
             let last = there
@@ -91,9 +119,16 @@ impl ProfileRuntime {
                 _ => None,
             };
             let number = waits.map_or(number, |(_, request)| self::number(request));
-            (asked, number)
+            Some((asked, number))
         });
-        match asked.await? {
+        let Some(asked) = asked.await? else {
+            let name = unknown.unwrap_or_default();
+            return Err(invalid(format!(
+                "No secret is saved as \"{name}\". Use its exact name from list_secrets, or `new` \
+                 for one that isn't there."
+            )));
+        };
+        match asked {
             (Asked::Covered(given), _) => {
                 let keys = keys(&given);
                 let blobs = self.agent_dir(agent).join(agent_dir::BLOBS);
@@ -118,6 +153,23 @@ impl ProfileRuntime {
         }
     }
 
+    /// Puts what is said of each saved secret beside its name, for a person who
+    /// answers once it is deleted. Answers the first that isn't saved.
+    fn fills_in(&self, wanted: &mut [WantedSecret]) -> Option<String> {
+        let listed = self.listed_secrets();
+        let mut unknown = None;
+        for one in wanted.iter_mut().filter(|one| one.new.is_none()) {
+            match listed.iter().find(|listed| listed.name == one.name) {
+                Some(listed) => one.description.clone_from(&listed.description),
+                None => {
+                    one.description.clear();
+                    unknown.get_or_insert_with(|| one.name.clone());
+                }
+            }
+        }
+        unknown
+    }
+
     /// A person's answer. What it allows is under way once this returns.
     pub(crate) async fn answer_approval(
         self: &Arc<Self>,
@@ -134,8 +186,15 @@ impl ProfileRuntime {
                         let words = format!("the key for {} is empty, or no text", one.placeholder);
                         wire_error(ErrorCode::InvalidArgument, words)
                     })?;
-                    let (name, note) = (one.name, one.note);
-                    given.insert(one.placeholder, Given { key, name, note });
+                    let (name, description) = (one.name, one.description);
+                    given.insert(
+                        one.placeholder,
+                        Given {
+                            key,
+                            name,
+                            description,
+                        },
+                    );
                 }
                 let allowed = self.change_approvals(agent, |uses| uses.allow(id, given));
                 // The first is what they answered, and the rest it covers.
@@ -539,9 +598,9 @@ fn in_words(request: &ApprovalRequest) -> String {
 
 /// The keys as their person knows them: "Hetzner (Read-only)".
 fn named(given: &BTreeMap<String, Given>) -> String {
-    let each = given.values().map(|given| match given.note.trim() {
+    let each = given.values().map(|given| match given.description.trim() {
         "" => given.name.clone(),
-        note => format!("{} ({note})", given.name),
+        said => format!("{} ({said})", given.name),
     });
     each.collect::<Vec<_>>().join(" and ")
 }

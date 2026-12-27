@@ -8,7 +8,7 @@ use tonic::{Request, Response, Status};
 use wire::approval_service_server::ApprovalService;
 use wire::{
     AnswerApprovalRequest, AnswerApprovalResponse, AskApprovalRequest, AskApprovalResponse,
-    StopApprovalsRequest, StopApprovalsResponse,
+    ListSecretsRequest, ListSecretsResponse, StopApprovalsRequest, StopApprovalsResponse,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -34,6 +34,16 @@ fn ended(error: tokio::task::JoinError) -> Status {
 
 #[tonic::async_trait]
 impl ApprovalService for Approvals {
+    async fn list_secrets(
+        &self,
+        request: Request<ListSecretsRequest>,
+    ) -> Result<Response<ListSecretsResponse>, Status> {
+        let runtime = upgrade(&self.runtime)?;
+        approvals::asking(runtime.host(), &Caller::of(&request)?).map_err(status)?;
+        let secrets = runtime.listed_secrets();
+        Ok(Response::new(ListSecretsResponse { secrets }))
+    }
+
     async fn ask_approval(
         &self,
         request: Request<AskApprovalRequest>,

@@ -94,16 +94,13 @@ impl Secrets {
         .into();
     }
 
-    /// Those in [`Secrets::in_use`], and another that goes to one of their
-    /// websites.
-    pub fn two_for_one_site(&mut self, opens: &[SecretDevice]) {
+    /// Those in [`Secrets::in_use`], and another that is called as one of them.
+    pub fn two_of_one_name(&mut self, opens: &[SecretDevice]) {
         self.in_use(opens);
-        self.said.secrets.push(secret(
-            "Hetzner, full access",
-            "Can change things",
-            &["api.hetzner.cloud"],
-            VAULT,
-        ));
+        let site = "api.hetzner.cloud";
+        let mut other = secret("Hetzner", "Can change things", &[site], VAULT);
+        other.id = id_of("Hetzner, another");
+        self.said.secrets.push(other);
     }
 
     /// Two that go to a website and one that only commands use.
@@ -113,16 +110,17 @@ impl Secrets {
             ("Sentry", "The shop’s errors", &["sentry.io"]),
             ("Release key", "Signs the Android app", &[]),
         ];
-        let secrets = secrets.map(|(name, note, websites)| secret(name, note, websites, VAULT));
+        let secrets =
+            secrets.map(|(name, description, websites)| secret(name, description, websites, VAULT));
         self.of(secrets.into(), opens);
     }
 }
 
 /// A secret of the made-up kind, locked to `vault`.
-pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
+pub fn secret(name: &str, description: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
     let about = About {
         name: name.to_owned(),
-        note: note.to_owned(),
+        description: description.to_owned(),
         websites: websites.iter().map(|&at| at.to_owned()).collect(),
         key_saved_at_ms: 1,
     };
@@ -194,15 +192,17 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
                 }
                 VAULT.to_vec()
             });
-            let mut held = secret(&save.name, &save.note, &websites, &vault);
+            let mut held = secret(&save.name, &save.description, &websites, &vault);
             // Another one, even where it has the name of the one it replaces.
             held.id[15] = kept.version as u8;
             let replaced = save.replaces.clone();
             let secrets = &mut kept.said.secrets;
             secrets.retain(|one| Some(&one.id) != replaced.as_ref());
+            let secret_id = held.id.clone();
             secrets.push(held);
             kept.keys.extend(save.key);
-            one(async move { Ok(Response::SaveSecret(Box::default())) })
+            let saved = wire::SaveSecretResponse { secret_id };
+            one(async move { Ok(Response::SaveSecret(Box::new(saved))) })
         }
         Request::DeleteSecret(delete) => {
             let mut kept = kept.borrow_mut();

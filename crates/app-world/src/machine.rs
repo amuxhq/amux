@@ -38,7 +38,7 @@ impl Machine {
         Self { place, at }
     }
 
-    fn here(&self) -> Here {
+    pub(crate) fn here(&self) -> Here {
         Here::new(self.place, self.at)
     }
 
@@ -290,6 +290,12 @@ impl Machine {
         here.shell.approvals.borrow_mut().in_terminals = asked;
         here.shell.moved.set(true);
         self.said_again();
+    }
+
+    /// The next answer to what waits on the device doesn't arrive.
+    pub fn loses_an_answer(&self) {
+        let words = "The disk is full.".to_owned();
+        self.here().shell.approvals.borrow_mut().refuses = Some(words);
     }
 
     /// Every answer to what waited on the device, oldest first.

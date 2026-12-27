@@ -206,7 +206,7 @@ fn runs_in(page: &NewAgentView) -> Option<El<Do>> {
     let icon = match now.place {
         RunsIn::Folder => icons::FOLDER,
         RunsIn::NewWorktree => icons::GIT_BRANCH,
-        RunsIn::NewSandbox => icons::BOX,
+        RunsIn::NewSandbox => icons::SANDBOX,
     };
     let runs_on = page.sandbox.as_ref().and_then(|it| it.runs_on.as_ref());
     let name = match runs_on {

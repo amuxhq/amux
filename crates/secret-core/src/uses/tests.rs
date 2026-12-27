@@ -5,7 +5,7 @@ use super::*;
 #[derive(Clone, Debug, PartialEq)]
 struct Made {
     need: Need,
-    secrets: Vec<(String, String)>,
+    secrets: Vec<(String, Which)>,
     /// Two calls that need the same are still two.
     nonce: u8,
 }
@@ -19,9 +19,9 @@ impl Call for Made {
         self == other
     }
 
-    fn secrets(&self) -> impl Iterator<Item = (&str, &str)> {
+    fn secrets(&self) -> impl Iterator<Item = (&str, Which)> {
         let secrets = self.secrets.iter();
-        secrets.map(|(placeholder, name)| (placeholder.as_str(), name.as_str()))
+        secrets.map(|(placeholder, which)| (placeholder.as_str(), which.clone()))
     }
 }
 
@@ -30,6 +30,15 @@ impl Call for Made {
 struct Key {
     answer: RequestId,
     placeholder: String,
+}
+
+/// What the person gives, whatever was asked for.
+const GIVEN: &str = "Hetzner, shop";
+
+impl Given for Key {
+    fn name(&self) -> &str {
+        GIVEN
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -64,16 +73,23 @@ fn need() -> impl Strategy<Value = Need> {
 }
 
 fn made() -> impl Strategy<Value = Made> {
-    let name = prop_oneof![Just("Hetzner"), Just("hetzner"), Just("Sentry")];
+    let saved = |name: &str| Which::Saved(name.to_owned());
+    let new = |name: &str| Which::New(name.to_owned());
+    let which = prop_oneof![
+        Just(saved("Hetzner")),
+        Just(saved("hetzner")),
+        Just(new("Hetzner")),
+        Just(saved(GIVEN)),
+    ];
     let secrets = prop_oneof![
-        4 => name.prop_map(|name| vec![("key", name)]),
-        1 => Just(vec![("api", "Hetzner"), ("app", "Sentry")]),
+        4 => which.prop_map(|which| vec![("key", which)]),
+        1 => Just(vec![("api", saved("Hetzner")), ("app", new("Sentry"))]),
     ];
     (need(), secrets, 0..3_u8).prop_map(|(need, secrets, nonce)| Made {
         need,
         secrets: secrets
             .into_iter()
-            .map(|(placeholder, name)| (placeholder.to_owned(), name.to_owned()))
+            .map(|(placeholder, which)| (placeholder.to_owned(), which))
             .collect(),
         nonce,
     })
@@ -97,8 +113,6 @@ fn event() -> impl Strategy<Value = Event> {
 struct Answer {
     call: Made,
     ended: bool,
-    /// The calls the agent has to be done with before this ends.
-    unfinished: BTreeSet<RequestId>,
 }
 
 /// Whether allowing `allowed` lets `call` be made too, from what the design
@@ -135,28 +149,22 @@ impl World {
     /// A call goes out with `keys`; `own` is its own answer, when it waited.
     fn goes_out(&mut self, call: &Made, keys: &BTreeMap<String, Key>, own: Option<RequestId>) {
         assert_eq!(keys.len(), call.secrets.len(), "a key for each secret");
-        for (placeholder, name) in &call.secrets {
+        for (placeholder, which) in &call.secrets {
             let key = &keys[placeholder];
             let answer = self.answers.get(&key.answer).expect("an answer");
             let given = answer.call.secrets.iter();
             let mut given = given.filter(|(at, _)| *at == key.placeholder);
             let (_, given) = given.next().expect("the answer had this key");
-            assert_eq!(given.to_lowercase(), name.to_lowercase(), "the same secret");
+            let by_its_name = *which == Which::Saved(GIVEN.to_owned());
+            assert!(given == which || by_its_name, "the same secret");
             if own == Some(key.answer) {
                 continue;
             }
             assert!(!answer.ended, "{call:?} under an answer that ended");
             assert!(lets(&answer.call, call), "{call:?} is not covered");
         }
-        let Some(own) = own else { return };
-        assert!(self.made.insert(own), "a call is made once");
-        // Its own answer waits for it anyway.
-        if !self.answers.contains_key(&own) {
-            for answer in self.answers.values_mut() {
-                if !answer.ended && lets(&answer.call, call) {
-                    answer.unfinished.insert(own);
-                }
-            }
+        if let Some(own) = own {
+            assert!(self.made.insert(own), "a call is made once");
         }
     }
 
@@ -196,7 +204,7 @@ impl World {
                 let Some((id, call)) = self.waits(at) else {
                     return;
                 };
-                let key = |(placeholder, _): &(String, String)| {
+                let key = |(placeholder, _): &(String, Which)| {
                     let (answer, placeholder) = (id, placeholder.clone());
                     (
                         placeholder.clone(),
@@ -216,7 +224,6 @@ impl World {
                 let answer = Answer {
                     call,
                     ended: false,
-                    unfinished: BTreeSet::from([id]),
                 };
                 self.answers.insert(id, answer);
                 let all = self.uses.allow(id, whole).expect("it waits");
@@ -276,9 +283,8 @@ impl World {
                 if at < self.told.len() {
                     let id = self.told.remove(at);
                     self.uses.finished(id);
-                    for answer in self.answers.values_mut() {
-                        answer.unfinished.remove(&id);
-                        answer.ended |= answer.unfinished.is_empty();
+                    if let Some(answer) = self.answers.get_mut(&id) {
+                        answer.ended = true;
                     }
                 }
             }
@@ -330,7 +336,7 @@ fn reads(site: &str, nonce: u8) -> Made {
         need: Need::Reads {
             site: site.to_owned(),
         },
-        secrets: vec![("key".to_owned(), "Hetzner".to_owned())],
+        secrets: vec![("key".to_owned(), Which::New("Hetzner".to_owned()))],
         nonce,
     }
 }
@@ -358,12 +364,12 @@ fn an_allowed_read_opens_its_website_until_the_agent_is_done() {
     assert_eq!(uses.ask(TWO, reads("a.example", 2)), Asked::Waits);
     let all = uses.allow(ONE, given(ONE)).unwrap();
     assert_eq!(all.iter().map(|one| one.id).collect::<Vec<_>>(), [ONE, TWO]);
-    assert_eq!(uses.awaited(), BTreeSet::from([ONE, TWO]));
-    uses.finished(ONE);
+    assert_eq!(uses.awaited(), BTreeSet::from([ONE]));
+    uses.finished(TWO);
     let covered = Asked::Covered(given(ONE));
     assert_eq!(uses.ask([3; 16], reads("a.example", 3)), covered);
     assert_eq!(uses.ask([4; 16], reads("b.example", 3)), Asked::Waits);
-    uses.finished(TWO);
+    uses.finished(ONE);
     assert_eq!(uses.ask([5; 16], reads("a.example", 3)), Asked::Waits);
 }
 
@@ -382,4 +388,46 @@ fn an_agent_that_asks_for_the_same_again_has_one_request() {
         );
     }
     assert_eq!(uses.ask([99; 16], reads("a.example", 99)), Asked::TooMany);
+}
+
+/// The person may give another secret than was asked for. Reading goes on with
+/// what they gave, by the words it was asked for with and by its own name.
+#[test]
+fn a_secret_that_was_given_is_known_by_its_own_name_too() {
+    let mut uses = Uses::default();
+    uses.ask(ONE, reads("a.example", 1));
+    uses.allow(ONE, given(ONE)).unwrap();
+    let by = |which: Which| Made {
+        secrets: vec![("other".to_owned(), which)],
+        ..reads("a.example", 2)
+    };
+    for (which, covered) in [
+        (Which::New("Hetzner".to_owned()), true),
+        (Which::Saved(GIVEN.to_owned()), true),
+        (Which::Saved("Hetzner".to_owned()), false),
+        (Which::New(GIVEN.to_owned()), false),
+    ] {
+        let keys = uses.covered(&by(which.clone()));
+        assert_eq!(keys.is_some(), covered, "{which:?}");
+    }
+}
+
+/// A key is for what its own answer opened: what another answer covers at the
+/// same website doesn't keep it.
+#[test]
+fn one_key_is_not_kept_open_by_what_another_was_used_for() {
+    let by = |name: &str, nonce| Made {
+        secrets: vec![("key".to_owned(), Which::New(name.to_owned()))],
+        ..reads("a.example", nonce)
+    };
+    let mut uses = Uses::default();
+    uses.ask(ONE, by("Hetzner", 1));
+    uses.ask(TWO, by("Sentry", 1));
+    uses.ask([3; 16], by("Sentry", 2));
+    uses.allow(ONE, given(ONE)).unwrap();
+    let now = uses.allow(TWO, given(TWO)).unwrap();
+    assert_eq!(now.len(), 2, "the third is covered by the second");
+    uses.finished(ONE);
+    assert_eq!(uses.covered(&by("Hetzner", 3)), None);
+    assert!(uses.covered(&by("Sentry", 3)).is_some());
 }

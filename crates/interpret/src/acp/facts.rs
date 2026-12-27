@@ -1756,27 +1756,20 @@ impl State {
             return;
         };
         self.close_stream(emit);
-        // An agent message sent into the turn draws as the message it is.
-        let key = match self.message_row(emit, &entry.input_id) {
-            Some(key) => key,
-            None => {
-                let key = super::prompt_key(&entry.input_id);
-                self.emit_item(
-                    emit,
-                    ItemDraft {
-                        key: key.clone(),
-                        from_person: self.shared.from_person(&entry),
-                        text: entry.text,
-                        attachments: entry.attachments,
-                        input_id: entry.input_id,
-                        body: item_body(acp_item::Kind::Steer(wire::Steer {})),
-                        complete: true,
-                        ..Default::default()
-                    },
-                );
-                key
-            }
-        };
+        let key = super::prompt_key(&entry.input_id);
+        self.emit_item(
+            emit,
+            ItemDraft {
+                key: key.clone(),
+                from_person: self.shared.from_person(&entry),
+                text: entry.text,
+                attachments: entry.attachments,
+                input_id: entry.input_id,
+                body: item_body(acp_item::Kind::Steer(wire::Steer {})),
+                complete: true,
+                ..Default::default()
+            },
+        );
         self.shared.steered(&key);
     }
 

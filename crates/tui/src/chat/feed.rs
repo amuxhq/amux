@@ -271,6 +271,16 @@ pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
             (app_core::RunClauseKind::Subagents, c) => {
                 format_part(c, "started", "subagent", "subagents")
             }
+            (app_core::RunClauseKind::Asked, c) => {
+                let of = clause.of.as_deref().unwrap_or_default();
+                match c {
+                    app_core::RunCount::Uncounted | app_core::RunCount::Exact(0 | 1) => {
+                        format!("asked {of}")
+                    }
+                    app_core::RunCount::Exact(2) => format!("asked {of} twice"),
+                    c => format_part(c, &format!("asked {of}"), "time", "times"),
+                }
+            }
             (app_core::RunClauseKind::Denied, c) => format_part(c, "denied", "step", "steps"),
             (app_core::RunClauseKind::Steps, c) => format_part(c, "took", "step", "steps"),
         })
@@ -621,6 +631,7 @@ pub fn is_step(row: &Row) -> bool {
         RowKind::Explore { .. }
             | RowKind::Command { .. }
             | RowKind::ToolCall { .. }
+            | RowKind::Asked { .. }
             | RowKind::Child { .. }
             | RowKind::FileChange { .. }
             | RowKind::Background { .. }
@@ -1626,6 +1637,21 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             let meta = decided(meta, row, *state == CallPhase::Denied);
             (verb.to_owned(), subject, meta)
         }
+        RowKind::Asked {
+            keys,
+            request,
+            state,
+            ..
+        } => {
+            let verb = call_verb(*state, ["Wants to ask", "Asking", "Asked"]);
+            let failed = (*state == CallPhase::Failed).then(|| "failed".to_owned());
+            let meta = decided(
+                failed.into_iter().collect(),
+                row,
+                *state == CallPhase::Denied,
+            );
+            (format!("{verb} {keys}"), request.clone(), meta)
+        }
         RowKind::Child {
             action,
             name,
@@ -2191,6 +2217,7 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
         RowKind::ToolCall { result, .. } if !result.is_empty() => {
             detail(result, width, theme.muted(), DETAIL_LINES, theme)
         }
+        RowKind::Asked { sent, result, .. } => rows::sent_and_answered(sent, result, width, theme),
         RowKind::Child { result, .. } if !result.is_empty() => {
             detail(result, width, theme.error(), DETAIL_LINES, theme)
         }

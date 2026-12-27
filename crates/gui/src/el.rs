@@ -259,6 +259,8 @@ pub(crate) struct Style {
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
+    /// What scrolls sideways in it does from anywhere on it.
+    pub slides_whole: bool,
     pub leads_to_field: bool,
     pub leads_across: bool,
     pub fades: Option<Shade>,
@@ -309,6 +311,7 @@ impl Default for Style {
             on_drag: false,
             moves_window: false,
             unfelt: false,
+            slides_whole: false,
             leads_to_field: false,
             leads_across: false,
             fades: None,
@@ -969,6 +972,13 @@ impl<A> El<A> {
     /// what is behind it.
     pub fn fades(mut self, into: Shade) -> Self {
         self.style.fades = Some(into);
+        self
+    }
+
+    /// What scrolls sideways in it does so from anywhere on it: a card's head
+    /// and the room around its words read as part of what is moved.
+    pub fn slides_whole(mut self) -> Self {
+        self.style.slides_whole = true;
         self
     }
 

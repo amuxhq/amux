@@ -260,6 +260,7 @@ pub fn all() -> Vec<Story> {
         story(shown::STARTS[4].0, sandboxes::chat_starts::<4>),
         story(shown::STARTS[5].0, sandboxes::chat_starts::<5>),
         story(shown::STARTS[6].0, sandboxes::chat_starts::<6>),
+        story("sandboxes.list", sandboxes::list),
         story("sandboxes.delete", sandboxes::delete),
         story("sandboxes.lost", sandboxes::lost),
         story("sandboxes.replace", sandboxes::replace),
@@ -295,6 +296,8 @@ pub fn all() -> Vec<Story> {
         story("keys.elsewhere", keys::elsewhere),
         story("keys.reading", keys::reading),
         story("keys.doing", keys::doing),
+        story("keys.asked", keys::asked_with_it),
+        story("keys.locked", keys::locked),
         story("keys.fleet", keys::fleet),
         // Pairing.
         story("pair.compare", homes::pair_compare),

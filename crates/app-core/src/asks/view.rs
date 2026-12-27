@@ -178,7 +178,9 @@ impl AsksView {
             }
         }
         for slot in self.key.iter().flat_map(|key| &key.slots) {
-            on(AskField::Key(slot.at), slot.field.as_ref());
+            for it in &slot.lines {
+                on(AskField::Key(slot.at, it.line), Some(&it.given));
+            }
         }
         fields
     }

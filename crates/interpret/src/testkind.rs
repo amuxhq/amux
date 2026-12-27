@@ -55,7 +55,7 @@ use wire::{
 use crate::{
     Channel, Checkpoint, Effect, Emit, Event, Fact, FixtureInput, Interpreter, ItemDraft, ItemView,
     Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key, claude_input,
-    is_status_tool, person, status_working_on, unknown,
+    is_status_tool, status_working_on, unknown,
 };
 
 /// With `FORGET` set, a resume loses the model: the checkpoint property
@@ -542,29 +542,40 @@ impl<const FORGET: bool> TestKind<FORGET> {
     }
 
     fn agent_message(state: &mut State<FORGET>, emit: &mut Emit, envelope: Envelope) {
-        let shared = &mut state.shared;
-        if shared.message_repeated(emit, &envelope.id) {
+        let id = envelope.id.clone();
+        if state.shared.message_repeated(emit, &id) {
             return;
         }
-        shared.message_accepted(&envelope.id);
+        state.shared.message_accepted(envelope);
+        Self::hand_messages(state, emit);
+        state.shared.accept(emit, &id, true);
+    }
+
+    fn hand_messages(state: &mut State<FORGET>, emit: &mut Emit) {
+        for envelope in state.shared.messages_to_hand() {
+            Self::hand_message(&mut state.shared, emit, &envelope);
+        }
+    }
+
+    fn hand_message(shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, envelope: &Envelope) {
         // Taken idle, the message opens the turn it begins; taken while a
         // turn runs, it joins that turn.
         let opens = !shared.is_busy();
         shared.message_handed();
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
-            text: crate::shared::words(&envelope),
-            attachments: crate::shared::attachments(&envelope).to_vec(),
+            text: crate::shared::words(envelope),
+            attachments: crate::shared::attachments(envelope).to_vec(),
         });
         shared.item(
             emit,
             ItemDraft {
                 key: agent_message_key(&envelope.id),
-                text: crate::shared::words(&envelope),
+                text: crate::shared::words(envelope),
                 input_id: envelope.id.clone(),
                 from_person: crate::shared::is_person(envelope.from.as_ref()),
                 body: body(claude_item::Kind::AgentMessage(agent_message_body(
-                    &envelope,
+                    envelope,
                 ))),
                 complete: true,
                 ..Default::default()
@@ -576,7 +587,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
         } else {
             shared.steered(&key);
         }
-        shared.accept(emit, &envelope.id, true);
     }
 
     fn input(state: &mut State<FORGET>, emit: &mut Emit, input: Input) {
@@ -601,7 +611,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
         };
         match arm {
             claude_input::Of::Prompt(prompt) => {
-                if let Some(entry) = shared.admit_prompt(emit, &id, prompt, person()) {
+                if let Some(entry) = shared.admit_prompt(emit, &id, prompt) {
                     emit.effect(hand(&mut state.attached, &entry));
                 }
             }
@@ -837,6 +847,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
         if let Some(entry) = state.shared.next_queued() {
             emit.effect(hand(&mut state.attached, &entry));
         }
+        Self::hand_messages(state, &mut emit);
         state.report();
         let body = state.body();
         let notice = state.shared.notice(crate::notice::claude_ask);

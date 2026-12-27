@@ -1,7 +1,7 @@
 use wire::{ByteKey, Platform, SavedSecret, SecretDevice};
 
 use super::letting::{self, Standing};
-use super::once::{about, opened_by};
+use super::once::{about, beside_its_name, opened_by};
 use super::{SecretLine, Secrets, SecretsAct, Sheet, Writing, said, words};
 use crate::kit::{Given, ProfileId, Told};
 use crate::sandboxes::{SandboxButton, SandboxNotice};
@@ -68,7 +68,7 @@ pub struct SecretSheet {
     pub put_away: SandboxButton,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SheetLine {
     pub line: SecretLine,
     pub label: String,
@@ -117,10 +117,6 @@ impl Secrets {
         for held in &said.secrets {
             let opens = opened_by(said, held).next().is_some();
             let about = about(held);
-            let websites = match about.websites.is_empty() {
-                true => words::COMMANDS.to_owned(),
-                false => about.websites.join(", "),
-            };
             let id = || ByteKey(held.id.clone());
             let going = self.going.iter().any(|(going, _)| *going == held.id);
             let mut does = vec![button(profile, "Delete…", SecretsAct::Delete(id()))];
@@ -134,16 +130,12 @@ impl Secrets {
                     one.act = Offer::Disabled(Why::Working);
                 }
             }
-            let line = match about.note.is_empty() {
-                true => websites,
-                false => format!("{websites} · {}", about.note),
-            };
             let row = SecretRow {
                 secret: id(),
                 line: if about.name.is_empty() {
                     String::new()
                 } else {
-                    line
+                    beside_its_name(&about)
                 },
                 name: match about.name.is_empty() {
                     true => words::UNREADABLE.to_owned(),
@@ -313,7 +305,7 @@ impl Writing {
             given: field.given(),
             hidden: line == SecretLine::Key,
             note: match line {
-                SecretLine::Note => Some(words::NOTE.to_owned()),
+                SecretLine::Description => Some(words::DESCRIPTION.to_owned()),
                 SecretLine::Websites => Some(words::WEBSITES.to_owned()),
                 SecretLine::Name | SecretLine::Key => None,
             },
@@ -336,7 +328,12 @@ impl Writing {
                 },
                 &self.key,
             ),
-            line(SecretLine::Note, "Note", "Read-only", &self.note),
+            line(
+                SecretLine::Description,
+                "Description",
+                "Read-only",
+                &self.description,
+            ),
             line(
                 SecretLine::Websites,
                 "Website",

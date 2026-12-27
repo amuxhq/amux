@@ -141,21 +141,23 @@ async fn answers(
 /// An answer as its host takes it, with the keys in it.
 fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalRequest, RpcError> {
     let given = |given: &Given| {
-        let (name, note, key) = match &given.key {
-            GivenKey::Typed { name, key } => {
-                (name.clone(), String::new(), key.clone().into_bytes())
-            }
+        let (name, description, key) = match &given.key {
+            GivenKey::Typed {
+                name,
+                description,
+                key,
+            } => (name.clone(), description.clone(), key.clone().into_bytes()),
             GivenKey::Saved(id) => {
                 let one = opened.iter().find(|one| one.id == *id);
                 let one = one.ok_or_else(|| cannot_open(NotDone::CannotOpen))?;
                 let about = one.about.clone();
-                (about.name, about.note, one.key.as_bytes().to_vec())
+                (about.name, about.description, one.key.as_bytes().to_vec())
             }
         };
         Ok(wire::GivenSecret {
             placeholder: given.placeholder.clone(),
             name,
-            note,
+            description,
             key,
         })
     };
@@ -190,7 +192,7 @@ async fn listen<T>(
 pub(crate) fn said(typed: &Typed) -> secrets::Said {
     secrets::Said {
         name: typed.name.clone(),
-        note: typed.note.clone(),
+        description: typed.description.clone(),
         websites: typed.websites.clone(),
     }
 }
@@ -268,10 +270,14 @@ mod tests {
     fn a_pasted_key_is_given_by_the_name_it_was_asked_for_by() {
         let typed = GivenKey::Typed {
             name: "Hetzner".to_owned(),
+            description: "Read-only".to_owned(),
             key: "planted".to_owned(),
         };
         let given = given(allows(typed), &[]).expect("it needs no vault");
-        assert_eq!((&*given.name, &*given.note), ("Hetzner", ""));
+        assert_eq!(
+            (&*given.name, &*given.description),
+            ("Hetzner", "Read-only")
+        );
         assert_eq!(given.key, b"planted");
     }
 
@@ -298,6 +304,13 @@ mod tests {
 
     #[tonic::async_trait]
     impl ApprovalService for There {
+        async fn list_secrets(
+            &self,
+            _: tonic::Request<wire::ListSecretsRequest>,
+        ) -> Result<tonic::Response<wire::ListSecretsResponse>, Status> {
+            unreachable!("nobody asks")
+        }
+
         async fn ask_approval(
             &self,
             _: tonic::Request<wire::AskApprovalRequest>,

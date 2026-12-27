@@ -346,8 +346,9 @@ impl Vaults {
         };
         let held = self.of(profile);
         if typed.key.is_none() {
-            let answer = Response::SaveSecret(Box::default());
-            return Self::say(client, &held, typed).await.map(|()| Some(answer));
+            let secret_id = Self::say(client, &held, typed).await?;
+            let answer = wire::SaveSecretResponse { secret_id };
+            return Ok(Some(Response::SaveSecret(Box::new(answer))));
         }
         if typed.vault.is_none() {
             let vault = held.vault_to_save_to().await?;
@@ -389,7 +390,7 @@ impl Vaults {
         {
             let mut said = Said {
                 name: one.about.name.clone(),
-                note: one.about.note.clone(),
+                description: one.about.description.clone(),
                 websites: one.about.websites.clone(),
             };
             said.websites.push(saves.website.clone());
@@ -399,7 +400,7 @@ impl Vaults {
     }
 
     /// Says something else of a secret, which keeps its key.
-    async fn say(client: &Client, held: &Held, typed: &Typed) -> Result<(), NotDone> {
+    async fn say(client: &Client, held: &Held, typed: &Typed) -> Result<Vec<u8>, NotDone> {
         let secrets = client.secrets();
         let now = secrets.now().await?.secrets;
         let mut now = now.into_iter();
@@ -407,7 +408,7 @@ impl Vaults {
         let old = old.ok_or(NotDone::CannotOpen)?;
         let said = crate::carry::said(typed);
         let changed = secrets.change(&*held.kept, &old, said, None, &typed.why);
-        changed.await.map(drop)
+        changed.await.map(|id| id.as_bytes().to_vec())
     }
 }
 

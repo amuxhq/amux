@@ -148,6 +148,7 @@ pub const SCENES: &[Scene] = &[
     sharing_files,
     in_its_chat,
     starting_slowly,
+    cannot_start,
     setting_up,
     deleting,
     a_lost_device,
@@ -306,6 +307,15 @@ fn starting_slowly(screens: &Screens) {
         at.show(screens, name);
     }
     at.window.w.release(held);
+}
+
+/// The list says why, of the agents whose sandboxes cannot start.
+fn cannot_start(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let now = at.window.app.now();
+    shown::cannot_start(&mut at.window.w, at.mac, now);
+    at.window.go(DeskIntent::OpenPage(Page::NewAgent));
+    at.show(screens, "sandboxes.list");
 }
 
 /// With work in it that is nowhere else.

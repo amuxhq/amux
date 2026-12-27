@@ -441,6 +441,7 @@ fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
         .border(look.hair, look.line)
         .round(look.round)
         .clip()
+        .slides_whole()
 }
 
 /// Copies it, and says for a moment that it did.

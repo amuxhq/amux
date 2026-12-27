@@ -10,6 +10,7 @@ use app_core::asks::{
     AskField, AsksAct, AsksView, FormEntry, FormFieldView, LinkView, PickOffer, QuestionOffers,
 };
 use app_core::kit::{ChatId, Given, KeysTarget, KeysWanted};
+use app_core::secrets::SheetLine;
 use app_core::{
     Act, AskBody, AskMode, CardState, ChoiceOutcome, FieldId, FormField, FormFieldKind,
     Offer as Offered, OptionView, QuestionView, Why,
@@ -388,10 +389,28 @@ impl Ask<'_> {
         let picks = maybe((!picks.is_empty()).then_some(picks), |picks| {
             column(picks).gap(6.0)
         });
-        let field = maybe(slot.field.as_ref(), |given| {
-            self.written(AskField::Key(slot.at), given, &slot.empty, true, None)
+        let labelled = slot.lines.len() > 1;
+        let lines = slot
+            .lines
+            .iter()
+            .map(|it| self.key_field(slot.at, it, labelled));
+        let other = maybe(slot.other.as_ref(), |other| {
+            small(&other.label, &other.turn)
         });
-        column([named, picks, field]).gap(6.0)
+        column([named, picks].into_iter().chain(lines).chain([other])).gap(8.0)
+    }
+
+    /// A line of a key that is pasted, `labelled` where it isn't the only one.
+    fn key_field(&self, slot: u32, it: &SheetLine, labelled: bool) -> El<Do> {
+        let label = maybe(labelled.then_some(&it.label), |label| {
+            words(span(label.clone(), SMALL.weight(MEDIUM), TEXT)).unsaid()
+        });
+        let which = AskField::Key(slot, it.line);
+        let field = self.written_as(which, &it.given, [&it.empty, &it.label], it.hidden, None);
+        let note = maybe(it.note.as_ref(), |note| {
+            words(span(note.clone(), SMALL, SECONDARY))
+        });
+        column([label, field, note]).gap(5.0)
     }
 
     fn question(
@@ -459,6 +478,18 @@ impl Ask<'_> {
         secret: bool,
         enter: Option<&Offered>,
     ) -> El<Do> {
+        self.written_as(which, given, [hint, hint], secret, enter)
+    }
+
+    /// The same where what it is called is more than its `hint` says.
+    fn written_as(
+        &self,
+        which: AskField,
+        given: &Given,
+        [hint, name]: [&str; 2],
+        secret: bool,
+        enter: Option<&Offered>,
+    ) -> El<Do> {
         // Words written now would be in no answer: one is on its way without
         // them, or is sent again as it was.
         let shut = match &self.view.card.state {
@@ -489,7 +520,7 @@ impl Ask<'_> {
         if let Some(enter) = enter {
             field = field.on(Key::Enter, offer(enter).ready().cloned());
         }
-        let field = typed_in(field.el([]).name(hint), KeysTarget::Field(at), self.keys);
+        let field = typed_in(field.el([]).name(name), KeysTarget::Field(at), self.keys);
         let field = layers([field.level(Align::Middle)]);
         field_frame(field.pad_xy(7.0, 0.0).height(28.0))
     }
@@ -888,9 +919,7 @@ fn key_pick(it: &KeyPick) -> El<Do> {
             .stiff(),
         column([
             words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)),
-            maybe((!it.note.is_empty()).then_some(&it.note), |note| {
-                words(span(note.clone(), SMALL, SECONDARY))
-            }),
+            words(span(it.about.clone(), SMALL, SECONDARY)),
         ])
         .gap(2.0)
         .grow(),
@@ -903,7 +932,7 @@ fn key_pick(it: &KeyPick) -> El<Do> {
     .fade(faded(&does))
     .role(Role::RadioButton)
     .on(it.picked)
-    .name(format!("{}, {}", it.name, it.note))
+    .name(format!("{}, {}", it.name, it.about))
     .press(does)
 }
 

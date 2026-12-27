@@ -1,7 +1,9 @@
 //! A key an agent asks for, in its chat.
 
 use app_core::asks::{AskField, AsksView};
-use app_core::{ChoiceOutcome, FieldId, Offer};
+use app_core::feed::FeedAct;
+use app_core::secrets::SecretLine;
+use app_core::{Act, ChoiceOutcome, FieldId, Offer, Row, RowKind};
 use app_desk::{DeskConfig, DeskIntent};
 use app_world::{Machine, Secrets, World, asked};
 use ui_state::AgentKey;
@@ -10,7 +12,15 @@ use wire::{ApprovalRequest, SecretDevice};
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
 
-pub const SCENES: &[Scene] = &[pasting, using, changing, at_a_new_site, opened_elsewhere];
+pub const SCENES: &[Scene] = &[
+    pasting,
+    using,
+    choosing_a_saved_one,
+    asked_with_it,
+    changing,
+    at_a_new_site,
+    opened_elsewhere,
+];
 
 struct Asking {
     window: Window,
@@ -69,6 +79,15 @@ impl Asking {
         self.window.show(screens, name);
     }
 
+    /// Opens the newest row that `opens`.
+    fn unfolds(&mut self, opens: impl Fn(&Row) -> Option<FeedAct>) {
+        let chat = self.mac.chat(&self.agent);
+        let rows = self.window.app.screen().chats[&chat].rows.iter();
+        let act = rows.rev().find_map(|row| opens(row));
+        self.window
+            .go(Act::Feed(chat, act.expect("there is one to open")));
+    }
+
     fn card(&self) -> &AsksView {
         let chat = self.window.app.screen().chats.values().next();
         let asks = chat.and_then(|chat| chat.asks.as_ref());
@@ -82,7 +101,11 @@ impl Asking {
 
     fn pastes(&mut self) {
         let ask = self.card().card.key.clone();
-        let field = FieldId::Ask(self.mac.chat(&self.agent), ask, AskField::Key(0));
+        let field = FieldId::Ask(
+            self.mac.chat(&self.agent),
+            ask,
+            AskField::Key(0, SecretLine::Key),
+        );
         self.window
             .app
             .type_into(&field, "not-a-key-only-a-picture");
@@ -99,7 +122,7 @@ impl Asking {
 
 fn pasting(screens: &Screens) {
     let mut at = asking(|at, opens| at.of(Vec::new(), opens));
-    at.waits(vec![asked::servers(1)]);
+    at.waits(vec![asked::with_a_new_key(asked::servers(1))]);
     at.show(screens, "keys.paste");
     at.pastes();
     at.show(screens, "keys.pasted");
@@ -112,7 +135,7 @@ fn pasting(screens: &Screens) {
 }
 
 fn using(screens: &Screens) {
-    let mut at = asking(Secrets::two_for_one_site);
+    let mut at = asking(Secrets::two_of_one_name);
     at.waits(vec![asked::servers(1)]);
     at.show(screens, "keys.choose");
     at.mac.secrets(|at| {
@@ -126,6 +149,36 @@ fn using(screens: &Screens) {
     at.mac.approvals(&at.agent, |asked| asked.doing = doing);
     at.window.w.settle();
     at.show(screens, "keys.doing");
+}
+
+/// The agent asks for a new key, and the person has one that will do.
+fn choosing_a_saved_one(screens: &Screens) {
+    let mut at = asking(Secrets::in_use);
+    let mut request = asked::with_a_new_key(asked::servers(1));
+    request.secrets[0].name = "Hetzner servers".to_owned();
+    at.waits(vec![request]);
+    let slots = at.card().key.iter().flat_map(|key| &key.slots);
+    let other = slots.into_iter().find_map(|slot| slot.other.as_ref());
+    let turn = other.expect("there are saved ones").turn.clone();
+    at.press(&turn);
+    at.show(screens, "keys.choose-saved");
+}
+
+/// What the chat keeps of a key that was allowed, while the agent reads with
+/// it and once it is done.
+fn asked_with_it(screens: &Screens) {
+    let mut at = asking(Secrets::in_use);
+    asked::reads_there(at.mac, &at.agent);
+    at.window.w.settle();
+    at.unfolds(|row| row.run.as_ref().map(|run| FeedAct::Run(run.last.clone())));
+    at.show(screens, "keys.asked");
+    asked::is_done(at.mac, &at.agent);
+    at.window.w.settle();
+    at.unfolds(|row| match &row.kind {
+        RowKind::TurnLine(line) => Some(FeedAct::Turn(line.turn)),
+        _ => None,
+    });
+    at.show(screens, "keys.locked");
 }
 
 fn changing(screens: &Screens) {

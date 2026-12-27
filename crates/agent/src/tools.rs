@@ -86,20 +86,21 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// sees the call before the file is read, as for any read.
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
-/// knows a deferred tool by its name alone until it searches. Five are
+/// knows a deferred tool by its name alone until it searches. Six are
 /// always loaded: an agent that never loads attach_file names a picture
-/// or a document where it should show it, one that never loads
-/// request_with_secret asks for a key in the chat or looks for one in files,
-/// and starting, messaging and finding agents is what the server is for. stop_subagent is wanted only after a
-/// start, when the agent already has the tools; set_working_on has the
+/// or a document where it should show it, one that never loads list_secrets
+/// and request_with_secret asks for a key in the chat or looks for one in
+/// files, and starting, messaging and finding agents is what the server is
+/// for. stop_subagent is wanted only after a start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
 /// start_subagent's description, and so is start_agent, which is wanted only
 /// when the person asks for an agent of their own.
-pub(crate) const TOOLS: [Tool; 9] = [
+pub(crate) const TOOLS: [Tool; 10] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),
     Tool::new(wire::AGENTS_TOOL, true, true),
     Tool::new(wire::ATTACH_TOOL, false, true),
+    Tool::new(wire::LIST_SECRETS_TOOL, true, true),
     // The person is asked by amux itself.
     Tool::new(wire::REQUEST_WITH_SECRET_TOOL, true, true),
     Tool::new(wire::START_TOP_LEVEL_TOOL, true, false),
@@ -190,6 +191,10 @@ const ATTACH: &str = "Attach a file from this host to your reply, to show it the
 a document, or a file that may be gone or changed later. To point at a file in the code, write \
 its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
+const LIST_SECRETS: &str = "The secrets the person has saved: names, descriptions and websites, \
+never the keys. Look here before you ask for one. If what you need isn't here, or what's here can't \
+do it, ask for a new one.";
+
 const REQUEST_WITH_SECRET: &str = "Makes a web request that needs a key you don't have. The \
 person is asked to allow it, amux puts their key in, and you get the answer without ever seeing the \
 key. Once they allow reading from a site, more GET requests there answer straight away until you \
@@ -211,9 +216,11 @@ model, effort, permission and workspace the task needs (start_subagent); start a
 the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
-(attach_file).\n\nWhen a web request needs a key or token you don't have, use request_with_secret. \
-The person allows it and amux fills the key in, so you never see it. Don't ask for keys in the \
-chat, and don't look for them in files.";
+(attach_file).\n\nWhen a site answers 401 or 403, or a key's variable is empty, look in \
+list_secrets, then use request_with_secret. amux does the request with the person's key once they \
+allow it, so you never see the key. Ask even if the key isn't in the list: they can add it as they \
+answer. Don't ask for keys in the chat, and don't look for them in files. A detail that isn't \
+secret, such as an account ID, you can ask for in the chat.";
 
 /// How a person gets to open the files the agent names: their client reads a
 /// relative path from the folder the agent started in, whatever folder its
@@ -375,6 +382,7 @@ impl Server {
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
+            wire::LIST_SECRETS_TOOL => self.list_secrets().await,
             wire::REQUEST_WITH_SECRET_TOOL => self.request_with_secret(arguments).await,
             wire::PROPOSE_SETUP_TOOL if self.in_sandbox => self.propose_setup(arguments).await,
             _ => return None,
@@ -601,6 +609,18 @@ impl Server {
         .await
         .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
         Ok(answered.said)
+    }
+
+    async fn list_secrets(&self) -> Answer {
+        let listed = self.daemon(|mut stubs| async move {
+            let asked = wire::ListSecretsRequest {};
+            stubs.approvals.list_secrets(asked).await
+        });
+        let listed = listed.await.map_err(|status| Refusal(plain(&status)))?;
+        let each = listed.secrets.into_iter().map(|one| {
+            json!({ "name": one.name, "description": one.description, "websites": one.websites })
+        });
+        Ok(Value::Array(each.collect()).to_string())
     }
 
     /// The daemon asks the person, or makes the request where they allowed it
@@ -1483,12 +1503,26 @@ fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
         _ => Err(Refusal(format!("{name} is an object"))),
     };
     let secrets = object("secrets")?.into_iter().map(|(placeholder, secret)| {
-        Ok(wire::WantedSecret {
-            placeholder,
-            name: required(&secret, "name")?,
-            get_it_at: optional(&secret, "get_it_at").unwrap_or_default(),
-            advice: optional(&secret, "advice").unwrap_or_default(),
-        })
+        let new = &secret["new"];
+        match (optional(&secret, "saved"), new.is_object()) {
+            (Some(name), false) => Ok(wire::WantedSecret {
+                placeholder,
+                name,
+                ..wire::WantedSecret::default()
+            }),
+            (None, true) => Ok(wire::WantedSecret {
+                placeholder,
+                name: required(new, "name")?,
+                description: required(new, "description")?,
+                new: Some(wire::NewSecret {
+                    get_it_at: optional(new, "get_it_at").unwrap_or_default(),
+                    advice: optional(new, "advice").unwrap_or_default(),
+                }),
+            }),
+            _ => Err(Refusal(format!(
+                "`{placeholder}` has to be either `saved` or `new`, and not both."
+            ))),
+        }
     });
     let headers = object("headers")?.into_iter().map(|(name, value)| {
         let value = value.as_str().map(str::to_owned);
@@ -1604,15 +1638,25 @@ fn definitions() -> Value {
     let with_secret = json!({
         "secrets": {
             "type": "object",
-            "description": "The keys it needs. You choose the short name you write as {{name}} below. You can't look up which ones the person has: say what you need, and they pick or paste it.",
+            "description": "The keys it needs, under short names you choose and write as {{name}} below. Each is either `saved` or `new`.",
             "additionalProperties": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "description": "What the person would call it: \"Hetzner\", \"Stripe test key\"." },
-                    "get_it_at": { "type": "string", "description": "Where they can make one, if they have none: a link." },
-                    "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
+                    "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
+                    "new": {
+                        "type": "object",
+                        "description": "For one that isn't in list_secrets. The person adds it as they answer.",
+                        "properties": {
+                            "name": { "type": "string", "description": "A short name to save it under: \"Hetzner\", \"Crash reports bucket\"." },
+                            "description": { "type": "string", "description": "What the key is and can do, for whoever needs one next: \"Read-only key for the crash reports bucket\". Not what you want it for now: that goes in `why`." },
+                            "get_it_at": { "type": "string", "description": "A link to where they can make one." },
+                            "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
+                        },
+                        "required": ["name", "description"],
+                        "additionalProperties": false,
+                    },
                 },
-                "required": ["name"],
+                "additionalProperties": false,
             },
         },
         "method": { "type": "string" },
@@ -1635,6 +1679,8 @@ fn definitions() -> Value {
             "path": { "type": "string" },
             "name": { "type": "string", "description": "The name viewers see; the file's own name when omitted." },
           }), &["path"]) },
+        { "name": wire::LIST_SECRETS_TOOL, "description": LIST_SECRETS,
+          "inputSchema": object(json!({}), &[]), "annotations": read_only },
         { "name": wire::REQUEST_WITH_SECRET_TOOL, "description": REQUEST_WITH_SECRET,
           "inputSchema": object(with_secret, &["secrets", "method", "url", "why"]) },
         { "name": wire::START_TOP_LEVEL_TOOL, "description": START_TOP_LEVEL,
@@ -1704,6 +1750,7 @@ mod tests {
                 wire::MESSAGE_TOOL,
                 wire::AGENTS_TOOL,
                 wire::ATTACH_TOOL,
+                wire::LIST_SECRETS_TOOL,
                 wire::REQUEST_WITH_SECRET_TOOL
             ]
         );

@@ -1,19 +1,28 @@
-//! A key an agent asks for: which saved one fits, one that is pasted, what
-//! an answer covers, and what the agent may go on reading.
+//! A key an agent asks for: a saved one or one that is pasted, what an answer
+//! covers, and what the agent may go on reading.
 
-use app_core::approvals::{Answer, GivenKey, KeyView};
+use app_core::approvals::{Answer, GivenKey, KeySlot, KeyView};
 use app_core::asks::{AskField, AsksAct, AsksView};
 use app_core::kit::Effect;
+use app_core::secrets::SecretLine;
 use app_core::{
-    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, Offer, RowState, SecondLine, Why,
+    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, RowKind,
+    RowState, SecondLine, Why,
 };
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
 use ui_state::AgentKey;
-use wire::{ApprovalRequest, Said, SecretDevice};
+use wire::{ApprovalEnd, ApprovalRequest, Said, SecretDevice};
 
 const KEY: &str = "planted-key-7f3a";
+/// What the agent says that a new key can do.
+const DESCRIPTION: &str = "Read-only key for the shop’s servers";
+
+/// A request to read with a key that nobody saved.
+fn new_key(number: u8) -> ApprovalRequest {
+    asked::with_a_new_key(asked::servers(number))
+}
 
 struct Desk {
     w: World,
@@ -124,9 +133,42 @@ impl Desk {
     }
 
     fn pastes(&mut self, slot: u32, text: &str) {
+        self.types(slot, SecretLine::Key, text);
+    }
+
+    fn types(&mut self, slot: u32, line: SecretLine, text: &str) {
         let ask = self.card().card.key.clone();
-        let field = FieldId::Ask(self.mac.chat(&self.agent), ask, AskField::Key(slot));
+        let field = FieldId::Ask(self.mac.chat(&self.agent), ask, AskField::Key(slot, line));
         self.app.type_into(&field, text);
+    }
+
+    fn slot(&self, at: u32) -> &KeySlot {
+        let mut slots = self.key().slots.iter();
+        slots.find(|it| it.at == at).expect("it is on the card")
+    }
+
+    /// The saved ones to choose from, and which is chosen.
+    fn picks(&self, at: u32) -> Vec<(&str, bool)> {
+        let picks = self.slot(at).picks.iter();
+        picks.map(|it| (&*it.name, it.picked)).collect()
+    }
+
+    fn picks_one(&mut self, slot: u32, at: usize) {
+        let pick = self.slot(slot).picks[at].pick.clone();
+        self.press(&pick);
+    }
+
+    /// Turns to the saved ones, or back, by what that is called.
+    fn turns_to(&mut self, slot: u32, label: &str) {
+        let other = self.slot(slot).other.clone().expect("there are others");
+        assert_eq!(other.label, label);
+        self.press(&other.turn);
+    }
+
+    /// Where one is pasted: each line, and what is in it.
+    fn written(&self, at: u32) -> Vec<(SecretLine, &str)> {
+        let lines = self.slot(at).lines.iter();
+        lines.map(|it| (it.line, &*it.given.words.text)).collect()
     }
 
     fn turns(&mut self) {
@@ -169,6 +211,7 @@ fn key(answer: &Answer) -> &GivenKey {
 fn typed() -> GivenKey {
     GivenKey::Typed {
         name: "Hetzner".to_owned(),
+        description: DESCRIPTION.to_owned(),
         key: KEY.to_owned(),
     }
 }
@@ -176,7 +219,7 @@ fn typed() -> GivenKey {
 #[test]
 fn a_key_nobody_saved_is_pasted_saved_and_used() {
     let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     let screen = desk.app.screen();
     let row = &screen.agents.iter().next().expect("it is listed").row;
     assert_eq!(row.card.state, RowState::NeedsYou);
@@ -230,7 +273,7 @@ fn a_key_nobody_saved_is_pasted_saved_and_used() {
 #[test]
 fn a_pasted_key_is_only_used_where_the_person_does_not_keep_it() {
     let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.turns();
     desk.answers(&ChoiceOutcome::AllowKey);
@@ -241,7 +284,7 @@ fn a_pasted_key_is_only_used_where_the_person_does_not_keep_it() {
 #[test]
 fn nothing_is_answered_with_a_key_that_could_not_be_saved() {
     let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.mac
         .secrets(|at| at.refuses = Some("The disk is full.".into()));
@@ -257,12 +300,13 @@ fn nothing_is_answered_with_a_key_that_could_not_be_saved() {
 }
 
 #[test]
-fn the_saved_one_for_the_site_is_offered_and_named() {
+fn the_saved_one_that_is_asked_for_is_chosen_and_named() {
     let mut desk = desk(Secrets::in_use);
     desk.waits(&[asked::servers(1)]);
     assert_eq!(desk.title(), "Use your Hetzner key?");
-    assert_eq!(desk.lines().last().unwrap(), "Note: Read-only");
-    assert!(desk.key().slots.is_empty());
+    assert_eq!(desk.lines().last().unwrap(), "Description: Read-only");
+    let slot = desk.slot(0);
+    assert!(slot.picks.is_empty() && slot.lines.is_empty());
     assert_eq!(desk.key().tick, None);
     desk.answers(&ChoiceOutcome::AllowKey);
     let answered = desk.answered();
@@ -272,30 +316,219 @@ fn the_saved_one_for_the_site_is_offered_and_named() {
 }
 
 #[test]
-fn of_two_that_fit_the_person_chooses() {
-    let mut desk = desk(Secrets::two_for_one_site);
+fn of_two_of_one_name_the_person_says_which() {
+    let mut desk = desk(Secrets::two_of_one_name);
     desk.waits(&[asked::servers(1)]);
     assert_eq!(desk.title(), "Use a Hetzner key?");
-    let picks = |desk: &Desk| -> Vec<(String, bool)> {
-        let picks = desk.key().slots[0].picks.iter();
-        picks.map(|it| (it.name.clone(), it.picked)).collect()
-    };
-    let (one, all) = ("Hetzner".to_owned(), "Hetzner, full access".to_owned());
-    assert_eq!(picks(&desk), [(one.clone(), true), (all.clone(), false)]);
-    let pick = desk.key().slots[0].picks[1].pick.clone();
-    desk.press(&pick);
-    assert_eq!(picks(&desk), [(one, false), (all, true)]);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.picks(0), [("Hetzner", false), ("Hetzner", false)]);
+    let abouts = desk.slot(0).picks.iter().map(|it| &*it.about);
+    let mut abouts: Vec<_> = abouts.collect();
+    abouts.sort_unstable();
+    let (reads, changes) = ("Read-only", "Can change things");
+    let site = "api.hetzner.cloud";
     assert_eq!(
-        desk.answered()[0].why,
-        "use Hetzner, full access at api.hetzner.cloud"
+        abouts,
+        [format!("{site} · {changes}"), format!("{site} · {reads}")]
     );
-
-    // By another name neither is the likely one.
-    let mut other = asked::servers(2);
-    other.secrets[0].name = "Hetzner Cloud".into();
-    desk.waits(&[other]);
     assert_eq!(desk.main(), Offer::Disabled(Why::NoKeyChosen));
+    desk.picks_one(0, 1);
+    assert_eq!(desk.picks(0), [("Hetzner", false), ("Hetzner", true)]);
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
+}
+
+#[test]
+fn another_saved_one_is_given_for_the_one_that_is_asked_for() {
+    let mut desk = desk(Secrets::in_use);
+    desk.waits(&[asked::servers(1)]);
+    desk.turns_to(0, "Choose Another…");
+    let all = [("Hetzner", true), ("Release key", false), ("Sentry", false)];
+    assert_eq!(desk.picks(0), all, "and the one asked for stays chosen");
+    // It isn't for this site.
+    desk.picks_one(0, 2);
+    assert_eq!(desk.title(), "Send your Sentry key to a new site?");
+    assert_eq!(desk.card().main, None);
+    desk.picks_one(0, 0);
+    assert_eq!(desk.title(), "Use your Hetzner key?");
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.answered()[0].why, "use Hetzner at api.hetzner.cloud");
+}
+
+/// Nothing is offered by its name or its site: a key saved for the same place
+/// may do much more than the one that is asked for.
+#[test]
+fn a_new_one_is_pasted_whatever_is_saved_until_the_person_turns_to_that() {
+    let mut desk = desk(Secrets::in_use);
+    desk.waits(&[new_key(1)]);
+    assert_eq!(desk.title(), "Needs a Hetzner key");
+    assert_eq!(
+        desk.written(0),
+        [
+            (SecretLine::Key, ""),
+            (SecretLine::Name, "Hetzner"),
+            (SecretLine::Description, DESCRIPTION),
+        ]
+    );
+    // It would be saved beside the one that is called so already.
+    desk.pastes(0, KEY);
+    let taken = "You already have a secret called Hetzner.";
+    assert_eq!(desk.slot(0).lines[1].note.as_deref(), Some(taken));
+    assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
+
+    desk.turns_to(0, "Choose a Saved One…");
+    let all = [
+        ("Hetzner", false),
+        ("Release key", false),
+        ("Sentry", false),
+    ];
+    assert_eq!(desk.picks(0), all);
+    assert_eq!(desk.main(), Offer::Disabled(Why::NoKeyChosen));
+    assert_eq!(desk.key().tick, None);
+    assert!(!desk.lines().iter().any(|line| line.contains("Get one")));
+    desk.turns_to(0, "Add a New One…");
+    assert_eq!(desk.written(0)[0], (SecretLine::Key, KEY));
+
+    desk.turns_to(0, "Choose a Saved One…");
+    desk.picks_one(0, 0);
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert!(desk.saved().is_empty());
+    assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
+}
+
+#[test]
+fn what_the_agent_says_of_a_new_one_is_corrected_before_it_is_saved() {
+    let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
+    desk.waits(&[new_key(1)]);
+    desk.pastes(0, KEY);
+    desk.types(0, SecretLine::Name, ", shop");
+    desk.types(0, SecretLine::Description, ", and its disks");
+    desk.answers(&ChoiceOutcome::AllowKey);
+    let (name, description) = ("Hetzner, shop", format!("{DESCRIPTION}, and its disks"));
+    let corrected = GivenKey::Typed {
+        name: name.to_owned(),
+        description: description.clone(),
+        key: KEY.to_owned(),
+    };
+    assert_eq!(key(&desk.answered()[0]), &corrected);
+    let mut saved = Vec::new();
+    desk.mac.secrets(|at| {
+        let secrets = at.said.secrets.iter();
+        saved = secrets.map(app_core::secrets::once::about).collect();
+    });
+    assert_eq!((saved.len(), &*saved[0].name), (1, name));
+    assert_eq!(saved[0].description, description);
+    assert_eq!(saved[0].websites, ["api.hetzner.cloud"]);
+}
+
+/// All that is left of it is what was said of it as it was asked for.
+#[test]
+fn a_saved_one_that_is_deleted_while_the_card_waits_is_asked_for_as_new() {
+    let mut desk = desk(Secrets::in_use);
+    desk.waits(&[asked::servers(1)]);
+    assert_eq!(desk.title(), "Use your Hetzner key?");
+    desk.mac.secrets(|at| {
+        at.said.secrets.remove(0);
+    });
+    desk.w.settle();
+    assert_eq!(desk.title(), "Needs a Hetzner key");
+    assert_eq!(
+        desk.written(0),
+        [
+            (SecretLine::Key, ""),
+            (SecretLine::Name, "Hetzner"),
+            (SecretLine::Description, DESCRIPTION),
+        ]
+    );
+    desk.pastes(0, KEY);
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.saved(), [KEY]);
+    assert_eq!(key(&desk.answered()[0]), &typed());
+}
+
+#[test]
+fn a_new_key_and_a_saved_one_are_on_one_card() {
+    let mut desk = desk(Secrets::in_use);
+    let mut both = asked::takes_two(1);
+    let saved = &mut both.secrets[0];
+    (saved.name, saved.new) = ("Sentry".to_owned(), None);
+    desk.waits(&[both]);
+    let taken = desk.lines();
+    assert!(taken.contains(&"New site: api.datadoghq.eu".to_owned()));
+    assert_eq!(desk.written(1)[1].1, "Datadog application key");
+    assert!(desk.slot(0).lines.is_empty());
+    desk.pastes(1, KEY);
+    desk.answers(&ChoiceOutcome::SendWithKey);
+    assert_eq!(desk.saved(), [KEY]);
+    let answered = desk.answered();
+    let given = answered[0].requests[0].allowed.as_ref().unwrap();
+    assert!(matches!(given[0].key, GivenKey::Saved(_)));
+    assert!(matches!(given[1].key, GivenKey::Typed { .. }));
+}
+
+/// The key is saved by then, and is not to be saved again.
+#[test]
+fn an_answer_that_was_not_taken_is_given_again_with_what_was_saved() {
+    let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
+    desk.waits(&[new_key(1)]);
+    desk.pastes(0, KEY);
+    desk.mac.loses_an_answer();
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert!(matches!(desk.card().card.state, CardState::Rejected(_)));
+    assert_eq!(desk.picks(0), [("Hetzner", true)]);
+    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.saved(), [KEY], "once");
+    assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
+}
+
+/// Some sites do another thing for what stands beside the key in a header.
+#[test]
+fn what_is_sent_beside_a_key_in_a_header_is_shown() {
+    let with = |mut request: ApprovalRequest, headers: &[(&str, &str)]| {
+        let Some(wire::approval_request::Wants::Website(website)) = &mut request.wants else {
+            panic!("a web request");
+        };
+        let headers = headers.iter().map(|&(name, value)| wire::HttpHeader {
+            name: name.to_owned(),
+            value: value.to_owned(),
+        });
+        website.headers = headers.collect();
+        request
+    };
+    let mut desk = desk(Secrets::in_use);
+    let shown = |desk: &Desk| -> Vec<String> {
+        let lines = desk.key().lines.iter();
+        let lines = lines.skip_while(|it| it.label != "With");
+        let lines = lines.take_while(|it| it.label == "With" || it.label.is_empty());
+        lines.map(|it| it.said.clone()).collect()
+    };
+    let headers = [
+        ("Authorization", "Bearer {{key}}"),
+        ("Cookie", "session={{key}}; account=production"),
+        ("X-Key", "{{key}}"),
+        ("Content-Type", "application/merge-patch+json"),
+    ];
+    let cookie = "Cookie: session=(Hetzner key); account=production";
+    desk.waits(&[with(asked::servers(1), &headers)]);
+    assert_eq!(
+        shown(&desk),
+        [cookie],
+        "a read says what is out of the usual"
+    );
+    let whole = [
+        cookie,
+        "X-Key: (Hetzner key)",
+        "Content-Type: application/merge-patch+json",
+    ];
+    desk.waits(&[with(asked::resizes(2), &headers)]);
+    assert_eq!(shown(&desk), whole);
+    desk.waits(&[with(asked::elsewhere(3), &headers)]);
+    assert_eq!(shown(&desk), whole);
+    let odd = [("Authorization", "Bearer {{key}} as=root")];
+    desk.waits(&[with(asked::servers(4), &odd)]);
+    assert_eq!(
+        shown(&desk),
+        ["Authorization: Bearer (Hetzner key) as=root"]
+    );
 }
 
 #[test]
@@ -310,7 +543,7 @@ fn what_waits_for_one_site_is_one_card_and_may_be_allowed_to_read_only() {
     ];
     desk.waits(&all);
     assert_eq!(desk.card().card.count, 2, "another port is another site");
-    assert_eq!(desk.title(), "Change something at Hetzner?");
+    assert_eq!(desk.title(), "Change something at api.hetzner.cloud?");
     assert_eq!(
         desk.lines(),
         [
@@ -320,12 +553,12 @@ fn what_waits_for_one_site_is_one_card_and_may_be_allowed_to_read_only() {
             "Sends: POST api.hetzner.cloud/v1/servers/4711/actions/reboot",
             "Reads: GET api.hetzner.cloud/v1/servers/4711/metrics?type=cpu",
             "After that: It can read there, until it’s done",
-            "Note: Read-only",
+            "Description: Read-only",
         ]
     );
     desk.answers(&ChoiceOutcome::AllowKeyToRead);
     assert_eq!(to(&desk.answered()[0]), [(1, true), (3, true)]);
-    assert_eq!(desk.title(), "Change something at Hetzner?");
+    assert_eq!(desk.title(), "Change something at api.hetzner.cloud?");
     assert!(desk.card().others.is_empty(), "nothing only reads any more");
     desk.answers(&ChoiceOutcome::SendWithKey);
     assert_eq!(to(&desk.answered()[1]), [(2, true)]);
@@ -375,10 +608,10 @@ fn a_device_that_opens_none_says_which_does_and_takes_one_for_once() {
 #[test]
 fn one_more_request_makes_another_card_that_keeps_what_was_pasted() {
     let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     let before = desk.main();
-    desk.waits(&[asked::servers(1), asked::restarts(2)]);
+    desk.waits(&[new_key(1), asked::with_a_new_key(asked::restarts(2))]);
     let Offer::Ready(before) = before else {
         panic!("{before:?}")
     };
@@ -444,11 +677,11 @@ fn what_is_being_done_is_under_way_and_is_not_stopped() {
 #[test]
 fn a_pasted_key_is_let_go_of_with_its_card() {
     let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     let ask = desk.card().card.key.clone();
     desk.waits(&[]);
-    desk.waits(&[asked::servers(1)]);
+    desk.waits(&[new_key(1)]);
     assert_eq!(desk.card().card.key, ask);
     assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
     let shown = format!("{:?}", desk.app.screen().chats);
@@ -458,4 +691,94 @@ fn a_pasted_key_is_let_go_of_with_its_card() {
         AsksAct::TickKey { ask },
     ));
     assert!(desk.key().tick.as_ref().is_some_and(|tick| !tick.on));
+}
+
+/// What the chat keeps of a key: that it was allowed, each request made with
+/// it, and that it is locked again once the agent is done.
+#[test]
+fn the_chat_keeps_what_was_asked_with_a_key_and_that_it_is_locked_again() {
+    let mut desk = desk(Secrets::in_use);
+    let (mac, agent) = (desk.mac, desk.agent.clone());
+    asked::reads_there(mac, &agent);
+    desk.w.settle();
+    let kinds = |desk: &Desk| -> Vec<RowKind> {
+        let rows = desk.chat().rows.iter();
+        rows.map(|row| row.kind.clone()).collect()
+    };
+    let allowed = |desk: &Desk| {
+        let kinds = kinds(desk).into_iter();
+        let mut answers = kinds.filter_map(|kind| match kind {
+            RowKind::KeyAnswer {
+                answered,
+                said,
+                request,
+                answer,
+                ..
+            } => Some((answered, said, request, answer)),
+            _ => None,
+        });
+        answers.next().expect("it was allowed")
+    };
+    let (answered, said, request, answer) = allowed(&desk);
+    assert_eq!(answered, KeyAnswered::Open);
+    assert_eq!(said, "You allowed Hetzner until it’s done");
+    assert_eq!(request, "", "all reading there was allowed");
+    assert_eq!(answer, asked::ANSWER, "and nothing amux told the agent");
+
+    let asked = |kind: &RowKind| matches!(kind, RowKind::Asked { .. });
+    let newest = kinds(&desk).into_iter().rev().find(asked);
+    let Some(RowKind::Asked {
+        keys,
+        request,
+        sent,
+        result,
+        ..
+    }) = newest
+    else {
+        panic!("{newest:?}");
+    };
+    assert_eq!(keys, "Hetzner");
+    assert_eq!(request, "GET /v1/servers/4711/metrics?type=disk");
+    let whole = "GET https://api.hetzner.cloud/v1/servers/4711/metrics?type=disk\n\
+                 Authorization: Bearer {{key}}";
+    assert_eq!(sent, whole);
+    assert_eq!(result, asked::ANSWER);
+
+    // Its person can stop it before it is done.
+    mac.approvals(&agent, |asked| asked.reading.clear());
+    desk.w.settle();
+    assert_eq!(allowed(&desk).1, "You allowed Hetzner");
+    let locked = |desk: &Desk| {
+        let last = kinds(desk).pop();
+        match last {
+            Some(RowKind::KeyLocked { said }) => Some(said),
+            _ => None,
+        }
+    };
+    assert_eq!(locked(&desk), None, "its turn is still under way");
+
+    asked::is_done(mac, &agent);
+    desk.w.settle();
+    assert_eq!(allowed(&desk).0, KeyAnswered::WasOpen);
+    assert_eq!(locked(&desk).as_deref(), Some("Hetzner is locked again"));
+
+    // A request that was not allowed opened nothing.
+    let changes = asked::restarts(9);
+    let no = "Your person said no to request 9.";
+    mac.tells_what_came(&agent, &changes, ApprovalEnd::Refused, false, no);
+    mac.agent_says(&agent, "Then I’ll leave it running.");
+    desk.w.settle();
+    let kinds = kinds(&desk);
+    let refused = kinds.iter().rev().find_map(|kind| match kind {
+        RowKind::KeyAnswer {
+            said,
+            request,
+            answer,
+            ..
+        } => Some((said.as_str(), request.as_str(), answer.as_str())),
+        _ => None,
+    });
+    let path = "POST /v1/servers/4711/actions/reboot";
+    assert_eq!(refused, Some(("You didn’t allow Hetzner", path, "")));
+    assert!(matches!(kinds.last(), Some(RowKind::Prose { .. })));
 }

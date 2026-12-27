@@ -14,7 +14,7 @@ use wire::{
     envelope, sender,
 };
 
-fn frame(channel: Channel, line: Value) -> Event {
+pub(crate) fn frame(channel: Channel, line: Value) -> Event {
     Event::Fact(Fact {
         channel,
         payload: line.to_string().into_bytes(),
@@ -22,7 +22,7 @@ fn frame(channel: Channel, line: Value) -> Event {
 }
 
 /// What has each provider up and taking input.
-fn up(kind: wire::Kind) -> Vec<Event> {
+pub(crate) fn up(kind: wire::Kind) -> Vec<Event> {
     match kind {
         wire::Kind::Claude => vec![frame(
             Channel::Stream,
@@ -106,7 +106,7 @@ fn person() -> Sender {
     }
 }
 
-fn agent() -> Sender {
+pub(crate) fn agent() -> Sender {
     Sender {
         value: Some(sender::Value::Agent(wire::AgentSender {
             name: "lead".into(),
@@ -115,7 +115,7 @@ fn agent() -> Sender {
     }
 }
 
-fn message(from: Sender) -> Envelope {
+pub(crate) fn message(from: Sender) -> Envelope {
     Envelope {
         id: b"m1".to_vec(),
         from: Some(from),

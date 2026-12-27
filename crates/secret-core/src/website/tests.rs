@@ -97,13 +97,16 @@ fn a_request_that_would_let_a_key_out_or_makes_no_sense_is_refused() {
     let url = |url: &'static str| move |asked: &mut UseWebsite| asked.url = url.to_owned();
     type Change<'a> = &'a dyn Fn(&mut UseWebsite);
     let all: [(&str, Change); 14] = [
-        ("over https", &url("http://a.example/b")),
+        ("Only https", &url("http://a.example/b")),
         ("whole address", &url("/b")),
         ("sign-in in it", &url("https://me:pass@a.example/b")),
-        ("can't go in url", &url("https://a.example/{{key}}")),
-        ("can't go in url", &url("https://a.example/?token={{key}}")),
-        ("can't go in url", &url("https://{{key}}.example/")),
-        ("can't go in body", &|asked| {
+        ("not in the address", &url("https://a.example/{{key}}")),
+        (
+            "not in the address",
+            &url("https://a.example/?token={{key}}"),
+        ),
+        ("not in the address", &url("https://{{key}}.example/")),
+        ("not in the address or the body", &|asked| {
             asked.body = "{{key}}".to_owned()
         }),
         ("amux sets it", &header("Host", "b.example")),
@@ -129,9 +132,9 @@ fn a_request_that_would_let_a_key_out_or_makes_no_sense_is_refused() {
         &[secret("key"), secret("b")],
         "To look",
     );
-    assert!(unused.unwrap_err().to_string().contains("Nothing uses b"));
+    assert!(unused.unwrap_err().to_string().ends_with("Not placed: b"));
     let none = website(get("https://a.example"), &[], "To look");
-    assert!(none.unwrap_err().to_string().contains("secrets is empty"));
+    assert!(none.unwrap_err().to_string().contains("at least one"));
 }
 
 #[test]

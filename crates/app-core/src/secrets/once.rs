@@ -12,6 +12,19 @@ pub fn about(saved: &SavedSecret) -> About {
     About::decode(about.unwrap_or_default()).unwrap_or_default()
 }
 
+/// What tells one from another beside its name: the websites it is for, and
+/// what its key can do.
+pub fn beside_its_name(about: &About) -> String {
+    let websites = match about.websites.is_empty() {
+        true => super::words::COMMANDS.to_owned(),
+        false => about.websites.join(", "),
+    };
+    match about.description.is_empty() {
+        true => websites,
+        false => format!("{websites} · {}", about.description),
+    }
+}
+
 /// The devices that can open it.
 pub fn opened_by<'a>(
     said: &'a Said,

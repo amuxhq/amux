@@ -871,6 +871,8 @@ pub const WORKING_ON_TOOL: &str = "set_working_on";
 pub const MESSAGE_TOOL: &str = "message_agent";
 /// amux's tool that proposes how a repository is set up to its person.
 pub const PROPOSE_SETUP_TOOL: &str = "propose_setup";
+/// amux's tool that says which keys the person saved, and never a key.
+pub const LIST_SECRETS_TOOL: &str = "list_secrets";
 /// amux's tool that makes a web request with a key the caller never sees.
 pub const REQUEST_WITH_SECRET_TOOL: &str = "request_with_secret";
 /// amux's tool that attaches a file to the caller's reply.

@@ -588,7 +588,7 @@ pub trait Content {
     }
     /// Whether something here can be moved sideways by a finger, to show more
     /// of what is on its left and on its right: a swipe that way is not the
-    /// system's to go back with.
+    /// system's to go back with. One from the very edge of the screen is.
     fn sideways(&self, _at: Point) -> [bool; 2] {
         [false; 2]
     }

@@ -41,7 +41,7 @@ pub(super) fn kind_of(
         // An ACP agent says its compaction as an item of its own.
         Acp::Compaction(c) => plain(compaction(c)),
         Acp::Notice(notice) => notice_row(held, notice),
-        Acp::AgentMessage(m) => plain(agent_message(held, m)),
+        Acp::AgentMessage(m) => plain(agent_message(state, held, m)),
         Acp::Error(e) => error(e),
         Acp::Ask(ask) => {
             let mut row = ask_row(ask);

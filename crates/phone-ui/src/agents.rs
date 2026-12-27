@@ -2,7 +2,6 @@
 
 mod row;
 
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use app_core::accounts::Standing;
@@ -20,16 +19,17 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 pub use row::agent_menu;
 use row::{agent, at_work, heads, note, rule};
+use ui_parts::fleet::line;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::{device, offer};
 use ui_parts::{icons, middle, notices};
 
-use crate::FromApp;
 use crate::controls::{Tone, button, cross, search_field};
 use crate::does::Do;
 use crate::fields::Written;
 use crate::look::*;
 use crate::sandboxes::notice_panel;
+use crate::{FromApp, Now};
 
 /// Room under the last row for the button that starts an agent, which the
 /// system's frame has over the list's end.
@@ -50,8 +50,10 @@ enum Entry {
     Working(u32, Offer<Do>),
     /// Stands over the settled ones a search found.
     Found(&'static str),
-    Agent(Shared<AgentRow>, bool),
-    AtWork(Shared<AgentRow>),
+    /// With its own words, whether they are a caution, and whether a line
+    /// comes under it.
+    Agent(Shared<AgentRow>, Option<(String, bool)>, bool),
+    AtWork(Shared<AgentRow>, Option<(String, bool)>),
 }
 
 impl Entry {
@@ -66,7 +68,7 @@ impl Entry {
             Entry::Settled(_) => RowId::of("settled"),
             Entry::Working(..) => RowId::of("working"),
             Entry::Found(_) => RowId::of("found"),
-            Entry::Agent(row, _) | Entry::AtWork(row) => of(row),
+            Entry::Agent(row, ..) | Entry::AtWork(row, _) => of(row),
         }
     }
 }
@@ -80,7 +82,7 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let search = maybe(searches(view, app).then_some(()), |()| {
         search(look, view, app.searching)
     });
-    let entries = entries(screen, view, app.unfolded);
+    let entries = entries(screen, view, app);
     let clear = |above| [above, right, bottom + UNDER, left];
     // What is found has a place of its own to be scrolled to, so that the
     // list is where it was once the search is over.
@@ -131,8 +133,8 @@ pub fn settled(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     };
     let rows = screen.agents.iter();
     let rows = rows.filter(|row| row.section == SectionKind::Closed);
-    let mut entries: Vec<_> = rows.map(|row| Entry::Agent(row.clone(), true)).collect();
-    if let Some(Entry::Agent(_, ruled)) = entries.last_mut() {
+    let mut entries: Vec<_> = rows.map(|row| one(row, app.now)).collect();
+    if let Some(Entry::Agent(_, _, ruled)) = entries.last_mut() {
         *ruled = false;
     }
     let [top, right, bottom, left] = app.around.clear();
@@ -158,7 +160,12 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
     .el()
 }
 
-fn entries(screen: &PhoneScreen, view: &AgentListView, put_away: &BTreeSet<String>) -> Vec<Entry> {
+fn one(row: &Shared<AgentRow>, now: &Now) -> Entry {
+    Entry::Agent(row.clone(), line(&row.row, now), true)
+}
+
+fn entries(screen: &PhoneScreen, view: &AgentListView, app: &FromApp) -> Vec<Entry> {
+    let put_away = app.unfolded;
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let write = || from_frame(&screen.frame.offers.new_agent);
     let mut all = Vec::new();
@@ -194,20 +201,23 @@ fn entries(screen: &PhoneScreen, view: &AgentListView, put_away: &BTreeSet<Strin
             SectionKind::Closed if !narrowed => {}
             SectionKind::Working => {
                 all.push(Entry::Working(section.count, offer(&section.fold)));
-                all.extend(rows.map(Entry::AtWork));
+                all.extend(rows.map(|row| {
+                    let line = line(&row.row, app.now);
+                    Entry::AtWork(row, line)
+                }));
             }
             kind => {
                 if kind == SectionKind::Closed {
                     all.push(Entry::Found("Settled"));
                 }
-                all.extend(rows.map(|row| Entry::Agent(row, true)));
+                all.extend(rows.map(|row| one(&row, app.now)));
             }
         }
     }
     // No line where nothing follows, or another part does.
     let mut under: Option<Shared<AgentRow>> = None;
     for entry in all.iter_mut().rev() {
-        let Entry::Agent(row, ruled) = entry else {
+        let Entry::Agent(row, _, ruled) = entry else {
             under = None;
             continue;
         };
@@ -275,7 +285,7 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
                 let said = [it.title.clone(), it.detail.clone().unwrap_or_default()];
                 let act = (&*only.label, offer(&only.act));
                 let away = cross(look, "Dismiss", away);
-                note(look, icons::BOX, MUTED, said, act, away)
+                note(look, icons::SANDBOX, MUTED, said, act, away)
             }
             _ => column([notice_panel(look, it)]).pad_xy(FLOATS_IN, 4.0),
         },
@@ -322,8 +332,8 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
             let said = span((*said).to_owned(), look.detail.weight(SEMIBOLD), MUTED);
             column([words(said)]).pads([16.0, MARGIN, 4.0, MARGIN])
         }
-        Entry::Agent(row, ruled) => agent(look, row, *ruled),
-        Entry::AtWork(row) => at_work(look, row),
+        Entry::Agent(row, line, ruled) => agent(look, row, line.as_ref(), *ruled),
+        Entry::AtWork(row, line) => at_work(look, row, line.as_ref()),
     }
 }
 

@@ -33,11 +33,13 @@ use store::AgentKey;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use wire::{
-    ErrorCode, ErrorReason, SandboxConfig, SandboxState, SandboxStep, SetUpKept, sandbox_config,
+    ErrorCode, ErrorReason, ListedSecret, SandboxConfig, SandboxState, SandboxStep, SetUpKept,
+    sandbox_config,
 };
 
 use crate::runtime::ProfileRuntime;
 use crate::shared::devices::devices;
+use crate::shared::sandboxes::LISTED;
 use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
@@ -510,6 +512,14 @@ impl Sandboxed {
             self.at_step(SandboxStep::Failed, why.clone());
             failed("starting its agent")(why)
         })
+    }
+
+    /// The secrets its agent may ask to use, of which it is told no more.
+    pub(crate) fn listed_secrets(&self) -> Vec<ListedSecret> {
+        let list = list(&self.config.lock().unwrap());
+        let told = list.under(LISTED);
+        told.filter_map(|(.., value)| ListedSecret::decode(value).ok())
+            .collect()
     }
 
     /// Trusts whom `config` names, and puts what an agent here may use where

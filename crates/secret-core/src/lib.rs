@@ -23,8 +23,10 @@ mod hidden;
 mod uses;
 mod website;
 
-pub use hidden::{Hidden, Key};
-pub use uses::{Asked, Call, Calls, Do, MOST_WAITING, Need, NotAllowed, RequestId, Uses};
+pub use hidden::{Hidden, Hiding, Key};
+pub use uses::{
+    Asked, Call, Calls, Do, Given, MOST_WAITING, Need, NotAllowed, RequestId, Uses, Which,
+};
 pub use website::{Filled, Unusable, fill, need, website};
 use wire::approval_request::Wants;
 
@@ -37,11 +39,17 @@ impl Call for wire::ApprovalRequest {
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.wants == other.wants && self.secrets == other.secrets
+        self.wants == other.wants && self.secrets().eq(other.secrets())
     }
 
-    fn secrets(&self) -> impl Iterator<Item = (&str, &str)> {
-        let secrets = self.secrets.iter();
-        secrets.map(|one| (one.placeholder.as_str(), one.name.as_str()))
+    fn secrets(&self) -> impl Iterator<Item = (&str, Which)> {
+        self.secrets.iter().map(|one| {
+            let name = one.name.clone();
+            let which = match one.new {
+                Some(_) => Which::New(name),
+                None => Which::Saved(name),
+            };
+            (one.placeholder.as_str(), which)
+        })
     }
 }

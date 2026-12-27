@@ -22,7 +22,8 @@ use gui::window::accesskit::Role;
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, coded, frame, message_field, round, with_code};
 use crate::controls::{Controls, dismiss, help, line_across, popover, typed_in};
-use crate::fields::line_field;
+use crate::does::Shares;
+use crate::fields::{line_field, refused};
 use crate::forms::{card, tick};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
@@ -332,18 +333,23 @@ fn sandbox_first(page: &NewAgentView) -> El<Do> {
     maybe(sandbox.first.as_ref(), |first| {
         let title = span(format!("{} ", first.title), SMALL.weight(SEMIBOLD), TEXT);
         let said = rich([title].into_iter().chain(coded(&first.words)));
-        let ticks = first.env.iter().map(|file| {
+        let ticks = first.files.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             tick(&file.path, more, file.on, offer(&file.turn))
         });
-        let files = maybe(first.env_words.as_ref(), |over| {
+        let to = || Shares::NewAgent(page.profile.clone());
+        let files = maybe(first.files_words.as_ref(), |over| {
+            let title = maybe(first.files_title.as_ref(), |title| {
+                words(span(title.clone(), SMALL.weight(SEMIBOLD), TEXT))
+            });
             column([
-                words(span(over.clone(), SMALL, SECONDARY)),
+                column([title, words(span(over.clone(), SMALL, SECONDARY))]).gap(2.0),
                 column(ticks.collect::<Vec<_>>()).gap(8.0),
+                crate::sandboxes::adds_file(first.adds.as_ref(), to()),
             ])
             .gap(8.0)
         });
-        column([said, files])
+        column([said, files, refused(first.problem.clone())])
             .gap(12.0)
             .pad_xy(14.0, 12.0)
             .fill(CARD)

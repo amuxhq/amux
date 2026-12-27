@@ -325,8 +325,13 @@ pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
     panel.setCanChooseDirectories(folders);
     panel.setCanChooseFiles(!folders);
     panel.setAllowsMultipleSelection(true);
-    if folders {
+    if what != Pick::Files {
         panel.setPrompt(Some(ns_string!("Add")));
+    }
+    if let Pick::HiddenToo(folder) = &what {
+        let folder = NSString::from_str(&folder.to_string_lossy());
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&folder)));
+        panel.setShowsHiddenFiles(true);
     }
     let asked = panel.clone();
     over_window(&panel, mtm, move |said| {

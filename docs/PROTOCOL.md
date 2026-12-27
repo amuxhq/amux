@@ -336,7 +336,7 @@ paired with it since keeps it.
 
 A phone can start a sandbox with every computer off only if it holds what the
 sandbox needs, so a person's devices share a small list of names and values:
-sign-ins, sandbox provider keys, `.env` files, and what is known of each
+sign-ins, sandbox provider keys, files Git does not have, and what is known of each
 sandbox and repository
 ([`shared_values.proto`](../proto/amux/v1/shared_values.proto)). The rule for
 merging it is [`shared-values`](../crates/shared-values/README.md)'s: the
@@ -373,20 +373,21 @@ step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
 key pasted from the provider's own page and asks the provider whose it is
-before keeping it. `FindEnvFiles` names the `.env` files a checkout has that
-Git does not, one for production not picked, and `ShareEnvFiles` reads those
-the person picked.
+before keeping it. `FindFiles` names the files a checkout has that Git does
+not and a sandbox is likely to need, each with why it starts unpicked if it
+does, so that no app keeps a list of names. `FindFile` looks at any other the
+person names, and `ShareFiles` reads those they picked.
 
 **What a sandbox is given of it** is decided in one place,
 `node::shared::sandboxes::sandbox_values`: the devices that control it, the
-sign-ins, and its own repository's `.env` files. Never a provider key: an
+sign-ins, and the files shared for its own repository. Never a provider key: an
 agent can read all its sandbox holds.
 
 **How a repository is set up** is on it too: what agents proposed
 (`set-up-proposal/<sandbox>`) and what came of that
 (`set-up-answered/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
-(`set-up-no/<address>/<hash>`), and the copies made with it at each provider,
+(`set-up-no/<address>//<hash>`), and the copies made with it at each provider,
 with how far the next one is (`set-up/<address>`). Each is a value of its own,
 so an answer on one device and progress on another never write over each other.
 An agent proposes with `ProposeSetUp`, which its sandbox says of itself

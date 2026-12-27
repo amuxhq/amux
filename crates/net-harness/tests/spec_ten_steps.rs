@@ -1445,7 +1445,7 @@ async fn removes_the_phone(day: &mut Day) -> Step {
     }
     let left = day.world.net.runtime(PHONE).map_err(words)?;
     let left = left.shared().read(|list| {
-        let kinds = ["sandbox-provider/", "sign-in/", "sandbox/", "env/"];
+        let kinds = ["sandbox-provider/", "sign-in/", "sandbox/", "file/"];
         kinds.map(|kind| format!("{} {kind}", list.under(kind).count()))
     });
     day.record.sees(format!(

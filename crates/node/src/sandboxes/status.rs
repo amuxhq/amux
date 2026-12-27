@@ -1,6 +1,6 @@
 //! Everything a client is told about sandboxes, whole on every change.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
 use sandbox_core::provider::Size;
@@ -19,7 +19,7 @@ use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
-use crate::shared::env_files::env_paths;
+use crate::shared::files::file_paths;
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
     answered, proposal, repositories, said_no, sandboxes, script, set_up,
@@ -76,7 +76,8 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             copies: set_up.copies,
             copy_standing: run.standing,
             set_up: script(list, address),
-            env_paths: env_paths(list, address),
+            file_paths: file_paths(list, address),
+            files_in_git: Vec::new(),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
@@ -223,7 +224,7 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, repositories, sign_ins, held) = self.shared().read(|list| {
+        let (accounts, mut repositories, sign_ins, held) = self.shared().read(|list| {
             (
                 connected(list).collect::<Vec<_>>(),
                 repositories_now(list),
@@ -238,6 +239,19 @@ impl ProfileRuntime {
             .filter(|(_, one)| one.for_copy || one.for_sign_in)
             .map(|(id, _)| id.as_bytes().to_vec())
             .collect();
+        for repository in &mut repositories {
+            let of = held
+                .iter()
+                .filter(|(_, one)| one.repository == repository.address);
+            let said = of.filter_map(|(id, _)| {
+                let unit = self.sandboxes.get(*id)?;
+                let said = unit.said.lock().unwrap();
+                Some(said.as_ref()?.files_in_git.clone())
+            });
+            let in_git: BTreeSet<String> = said.flatten().collect();
+            let shared = repository.file_paths.iter();
+            repository.files_in_git = shared.filter(|it| in_git.contains(*it)).cloned().collect();
+        }
         let all: Vec<SandboxStatus> = held
             .into_iter()
             .map(|(id, sandbox)| self.status_of(id, sandbox))

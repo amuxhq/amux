@@ -12,14 +12,14 @@
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
 //! it, `connect` and `signing` the two that take several steps, `server` the
-//! person's own servers, `env` the
+//! person's own servers, `files` the
 //! files a repository keeps to itself, `proposal` the setup an agent
 //! proposes for one, `chat` what is said in one sandbox's
 //! chat, `view` what is shown, and `once` what a command says.
 
 pub(crate) mod chat;
 mod connect;
-pub(crate) mod env;
+pub(crate) mod files;
 pub mod once;
 pub(crate) mod proposal;
 mod rules;
@@ -31,15 +31,15 @@ pub(crate) mod words;
 use std::collections::{BTreeSet, VecDeque};
 
 use connect::Connecting;
-use env::EnvFiles;
+use files::RepositoryFiles;
 pub(crate) use proposal::proposed;
 use server::Choosing;
 pub(crate) use server::{may_yet_say, set_up_on, stay_on, waits};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
-    Amount, EnvTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
-    SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
+    AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
+    SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
@@ -103,14 +103,18 @@ pub enum SandboxesAct {
     },
     /// Shows what its new sandboxes are set up with.
     ViewScript(String),
-    /// Looks for the .env files this device's checkout has.
-    FindEnv(String),
-    TurnEnv {
+    /// Looks for the files this device's checkout has and Git does not.
+    FindFiles(String),
+    TurnFile {
         path: String,
         on: bool,
     },
-    ShareEnv,
-    ForgetEnv {
+    /// Files of that checkout picked by hand, wherever each is on this device.
+    AddFiles(Vec<String>),
+    FileTyped(Edit),
+    AddTyped,
+    ShareFiles,
+    ForgetFile {
         repository: String,
         path: String,
     },
@@ -192,7 +196,7 @@ pub struct Sandboxes {
 enum Sheet {
     Connect(Box<Connecting>),
     SignIn(Box<Signing>),
-    Env(EnvFiles),
+    Files(RepositoryFiles),
     Disconnect(Vec<u8>),
     DeleteMachine {
         provider: Vec<u8>,
@@ -237,8 +241,8 @@ macro_rules! sent {
 sent!(
     Disconnect(wire::DisconnectSandboxProviderResponse),
     Size(wire::SetRepositorySizeResponse),
-    ShareEnv(wire::ShareEnvFilesResponse),
-    SetEnv(wire::SetEnvFileResponse),
+    ShareFiles(wire::ShareFilesResponse),
+    SetFile(wire::SetFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
     Recover(wire::RecoverMachineResponse),

@@ -1,8 +1,8 @@
 # shared-values
 
 The list of names and values one person's devices share: sign-ins, provider
-keys, `.env` files and what is known of each sandbox and repository. A name
-is a path (`env/github.com/acme/shop/.env`), a value is bytes, and this crate
+keys, files Git does not have and what is known of each sandbox and repository. A name
+is a path (`file/github.com/acme/shop//.env`), a value is bytes, and this crate
 knows what neither means.
 
 - **The newest change wins.** Every change carries a stamp: when it was made
@@ -14,7 +14,7 @@ knows what neither means.
   its clock is behind the one that wrote it.
 
 `List` is all of that, in memory and with the time given to it.
-`SharedFile` keeps one in an SQLite file of its own. The file is not the
+`ListFile` keeps one in an SQLite file of its own. The file is not the
 profile's store on purpose: reports carry a copy of the store, and nothing
 that makes a report may open this one.
 

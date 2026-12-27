@@ -25,10 +25,10 @@ macro_rules! named_only {
 named_only!(
     SharedSignIn,
     SharedSandboxProvider,
-    SharedEnvFile,
+    SharedFile,
     CloudToken,
     ConnectSandboxProviderRequest,
-    SetEnvFileRequest,
+    SetFileRequest,
     SetUpSandboxServerRequest,
     SignInForSandboxesRequest,
     SignInProgramRequest,

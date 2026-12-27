@@ -216,6 +216,13 @@ impl Outside {
             Do::DroppedFolders(to, paths) => {
                 add_folders(&self.runtime, self.core.clone(), to, paths);
             }
+            Do::PickShared(to, root) => {
+                let core = self.core.clone();
+                self.pick(Pick::HiddenToo(root.into()), move |paths| {
+                    let paths = paths.iter().map(|path| path.to_string_lossy().into_owned());
+                    core.post(Input::Intent(to.add(paths.collect())));
+                });
+            }
             Do::PickFolders(to) => {
                 let (runtime, core) = (self.runtime.clone(), self.core.clone());
                 self.pick(Pick::Folders, move |paths| {

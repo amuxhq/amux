@@ -86,8 +86,16 @@ pub struct RepositoryRow {
     pub buttons: Vec<SandboxButton>,
     /// The sizes its new sandboxes can have.
     pub sizes: Vec<SizeChoice>,
-    /// The .env files its sandboxes get, each with what takes it away.
-    pub env: Vec<(String, SandboxButton)>,
+    /// The files its sandboxes get.
+    pub files: Vec<SharedFileRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedFileRow {
+    pub path: String,
+    /// Where it is not what a sandbox works with.
+    pub said: Option<String>,
+    pub remove: SandboxButton,
 }
 
 /// A setup that is another than it was not long ago: the words, and then the
@@ -137,13 +145,24 @@ pub struct YoursRow {
     pub no: SandboxButton,
 }
 
-/// A .env file there is to share.
+/// A file there is to share.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EnvTick {
+pub struct FileTick {
     pub path: String,
     pub on: bool,
+    /// Why it was not ticked.
     pub said: Option<String>,
     pub turn: Offer,
+}
+
+/// Any other file of this device's checkout can be added to those there are to
+/// tick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddsFile {
+    /// Where the checkout is.
+    pub root: String,
+    /// Its path, where it is typed.
+    pub given: Given,
 }
 
 /// Something asked over whatever is on screen, drawn from top to bottom as
@@ -161,7 +180,10 @@ pub struct SandboxSheet {
     pub command_words: Option<String>,
     /// Files shown whole: each one's path, and what is in it.
     pub files: Vec<(String, String)>,
-    pub ticks: Vec<EnvTick>,
+    /// Said over the ticks.
+    pub ticks_title: Option<String>,
+    pub ticks: Vec<FileTick>,
+    pub adds: Option<AddsFile>,
     pub field: Option<SheetField>,
     /// What is on its way.
     pub working: Option<String>,
@@ -378,8 +400,8 @@ impl Sandboxes {
         let its = by.and_then(|chat| open("Open Its Chat", chat));
         let why = at.not_set_up_chat.as_ref();
         let why = why.and_then(|chat| open("Open Chat", chat));
-        let find = SandboxesAct::FindEnv(address());
-        let share = self.button(profile, "Share .env Files", find);
+        let find = SandboxesAct::FindFiles(address());
+        let share = self.button(profile, "Share Files", find);
         // They are read from the checkout of the device in hand, and a phone
         // has none.
         let here = known.fleet.and_then(|fleet| fleet.here());
@@ -422,13 +444,17 @@ impl Sandboxes {
                     }
                 })
                 .collect(),
-            env: (at.env_paths.iter())
+            files: (at.file_paths.iter())
                 .map(|path| {
-                    let forget = SandboxesAct::ForgetEnv {
+                    let forget = SandboxesAct::ForgetFile {
                         repository: address(),
                         path: path.clone(),
                     };
-                    (path.clone(), self.button(profile, "Remove", forget))
+                    SharedFileRow {
+                        path: path.clone(),
+                        said: (at.files_in_git.contains(path)).then(|| words::GIT_HAS.to_owned()),
+                        remove: self.button(profile, "Remove", forget),
+                    }
                 })
                 .collect(),
             address: address(),
@@ -478,7 +504,7 @@ impl Sandboxes {
                 };
                 YoursRow {
                     title: format!("Is {} yours?", fleet.device_name(host)),
-                    detail: "Your own devices hold your sandboxes’ sign-ins, keys and .env \
+                    detail: "Your own devices hold your sandboxes’ sign-ins, keys and shared \
                              files, so each can start and wake them."
                         .to_owned(),
                     yes: self.button(profile, "It’s Mine", answer(true)),
@@ -548,7 +574,9 @@ impl Sandboxes {
             command: None,
             command_words: None,
             files: Vec::new(),
+            ticks_title: None,
             ticks: Vec::new(),
+            adds: None,
             field: None,
             working: None,
             problem: None,
@@ -654,28 +682,31 @@ impl Sandboxes {
                     }
                 }
             }
-            Sheet::Env(files) => {
+            Sheet::Files(files) => {
                 let name = words::repository(&files.repository);
-                sheet.title = format!("Share .env Files of {name}");
+                sheet.title = format!("Share Files of {name}");
                 sheet.ticks =
-                    files.ticks(|path, on| ready(profile, SandboxesAct::TurnEnv { path, on }));
+                    files.ticks(|path, on| ready(profile, SandboxesAct::TurnFile { path, on }));
                 sheet.problem = files.failed();
                 if files.looking() {
                     sheet.working = Some("Looking for them…".to_owned());
-                } else if sheet.ticks.is_empty() {
-                    sheet
-                        .words
-                        .push(format!("This device has no .env files of {name} to share."));
-                } else {
-                    let gets = format!("Every sandbox of {name} gets these from this device.");
+                    return Some(sheet);
+                }
+                sheet.adds = files.adds();
+                if files.failed().is_none() && sheet.ticks.is_empty() {
+                    sheet.words.push(files.nothing_found());
+                }
+                if sheet.adds.is_some() {
+                    let gets = format!("Every sandbox of {name} gets those you tick.");
                     sheet.words.push(gets);
                     sheet.words.push(words::READS_EVERYTHING.to_owned());
+                    sheet.ticks_title = Some(words::GIT_HAS_NOT.to_owned());
                     sheet.buttons.push(match files.picked().is_empty() {
                         true => SandboxButton {
                             label: "Share".to_owned(),
                             act: Offer::Disabled(Why::NotFilledIn),
                         },
-                        false => button("Share", SandboxesAct::ShareEnv),
+                        false => button("Share", SandboxesAct::ShareFiles),
                     });
                 }
             }
@@ -748,6 +779,10 @@ impl Sandboxes {
         profile: &ByteKey,
         sheet: &SandboxSheet,
     ) -> Option<(crate::FieldId, Given)> {
+        if let Some(adds) = &sheet.adds {
+            let id = crate::FieldId::SandboxFile(profile.clone());
+            return Some((id, adds.given.clone()));
+        }
         let field = sheet.field.as_ref()?;
         let id = match field.secret {
             true => crate::FieldId::SandboxKey(profile.clone()),

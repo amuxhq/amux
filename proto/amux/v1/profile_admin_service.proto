@@ -292,7 +292,7 @@ message UnpairResponse {
   Peer peer = 1;
   // Removed from the devices that share the person's secrets: every one it
   // had, by its name on the shared list (`sign-in/claude`,
-  // `sandbox-provider/<id>`, `env/<repository>/<path>`), which only
+  // `sandbox-provider/<id>`, `file/<repository>//<path>`), which only
   // replacing it where it came from takes back.
   repeated string to_replace = 2;
 }

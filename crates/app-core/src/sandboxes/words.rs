@@ -120,7 +120,7 @@ impl ProviderKind {
 
 pub(super) const KEY_IS_SHARED: &str = "Your devices share the key. Sandboxes never get it.";
 pub(super) const READS_EVERYTHING: &str =
-    "An agent can read everything in its sandbox, your sign-ins and .env files included.";
+    "An agent can read everything in its sandbox, your sign-ins and shared files included.";
 pub(super) const CARRY_ON: &str = "Agents that are working carry on. New ones can’t start.";
 pub(crate) const WHERE: &str = "Where should sandboxes run?";
 pub(super) const NONE_IDLE: &str = "All of them are working.";
@@ -301,7 +301,8 @@ pub(crate) fn sets_up_first(repository: &str, says: bool) -> String {
     format!("{first} It takes a few minutes, once: later sandboxes start ready.")
 }
 
-pub(super) const LOOKS_LIKE_PRODUCTION: &str = "Looks like production. Best left out";
+pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
+pub(super) const GIT_HAS: &str = "A branch has this file in Git. Its sandbox uses that one.";
 
 /// Asked of a pull request before its code runs. It is `known` when the
 /// repository was seen to have it.
@@ -438,7 +439,7 @@ pub(crate) fn held_key(kind: ProviderKind) -> Held {
     }
 }
 
-pub(crate) fn held_env(repository_address: &str, path: &str) -> Held {
+pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.",

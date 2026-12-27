@@ -51,7 +51,7 @@ impl Needs {
     pub fn presses(&self) -> Vec<&Act> {
         let offers = self.offers.iter().filter_map(|one| one.connect.as_ref());
         let offers = offers.map(|connect| &connect.act);
-        let files = self.first.iter().flat_map(|first| &first.env);
+        let files = self.first.iter().flat_map(|first| &first.files);
         let buttons = self.notice.iter().flat_map(|notice| &notice.buttons);
         let all = offers
             .chain(files.map(|file| &file.turn))

@@ -19,11 +19,11 @@ import "amux/v1/records.proto";
 //   standing/<host id>           SharedStanding
 //   sandbox-provider/<id>        SharedSandboxProvider
 //   sign-in/<program>            SharedSignIn
-//   env/<repository>/<path>      SharedEnvFile
+//   file/<repository>//<path>    SharedFile
 //   repository/<address>         SharedRepository
 //   set-up/<address>             SharedSetUp
 //   set-up-script/<address>      SharedSetUpScript
-//   set-up-no/<address>/<hash>   SharedSetUpNo
+//   set-up-no/<address>//<hash>  SharedSetUpNo
 //   set-up-proposal/<sandbox>    SharedSetUpProposal
 //   set-up-answered/<sandbox>    SharedSetUpAnswered
 //   sandbox/<id>                 SharedSandbox
@@ -118,7 +118,7 @@ message SharedSignIn {
   bytes renewed_by_host_id = 3;
 }
 
-message SharedEnvFile {
+message SharedFile {
   bytes contents = 1;
 }
 

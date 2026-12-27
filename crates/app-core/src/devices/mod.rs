@@ -1019,10 +1019,9 @@ fn held(name: &str, keys: &[(Vec<u8>, ProviderKind)]) -> Option<Held> {
             // A server has no key: it is a device of its own.
             (*kind != ProviderKind::Server).then(|| words::held_key(*kind))
         }
-        "env" => {
-            // The address is a host, an owner and a name.
-            let at = rest.match_indices('/').nth(2)?.0;
-            Some(words::held_env(&rest[..at], &rest[at + 1..]))
+        "file" => {
+            let (repository, path) = rest.split_once("//")?;
+            Some(words::held_file(repository, path))
         }
         _ => None,
     }
@@ -1098,7 +1097,7 @@ mod tests {
         // A server has none: it is a device, and unpaired like one.
         assert_eq!(named(&id("5e")), None);
         assert_eq!(
-            named("env/github.com/acme/shop/web/.env"),
+            named("file/github.com/acme/shop//web/.env"),
             some("web/.env of shop", false)
         );
         assert_eq!(named("repository/github.com/acme/shop"), None);

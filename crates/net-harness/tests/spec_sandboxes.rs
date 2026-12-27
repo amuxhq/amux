@@ -1457,8 +1457,8 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
         .unwrap();
     desk.shared()
         .set(
-            &format!("env/{SHOP}/.env"),
-            wire::SharedEnvFile::default().encode_to_vec(),
+            &format!("file/{SHOP}//.env"),
+            wire::SharedFile::default().encode_to_vec(),
         )
         .unwrap();
     drop(desk);
@@ -1497,7 +1497,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     .await;
     let [shop] = &*known else { panic!("{known:?}") };
     assert_eq!(
-        (&*shop.address, &*shop.env_paths),
+        (&*shop.address, &*shop.file_paths),
         (SHOP, &[".env".to_owned()][..])
     );
 

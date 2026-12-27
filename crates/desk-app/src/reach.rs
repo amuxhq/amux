@@ -13,9 +13,11 @@ use crate::pane::Pane;
 use crate::system::{self, Notices, Window};
 
 /// What the person is asked to pick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Files,
+    /// Files in this folder, those a name with a dot hides among them.
+    HiddenToo(PathBuf),
     Folders,
 }
 

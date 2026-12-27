@@ -510,8 +510,13 @@
     },
     {
       "name": "sandboxes.new-first",
-      "shows": "The first sandbox of a repository: what happens first, and its files of secrets to share.",
+      "shows": "The first sandbox of a repository: what happens first, and the files Git does not have to share.",
       "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.share-files",
+      "shows": "Which files Git does not have a repository's sandboxes get: one ticked, one that says why it is not, and one added by hand.",
+      "clients": ["terminal", "desktop"]
     },
     {
       "name": "sandboxes.connect",

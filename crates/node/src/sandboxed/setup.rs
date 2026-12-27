@@ -63,11 +63,16 @@ fn cannot(said: impl Into<String>) -> wire::Error {
 }
 
 /// Every secret this sandbox was given, but for what its repository has in it
-/// for anybody to read.
+/// for anybody to read. A file the branch has in Git was never put here.
 pub(super) fn secrets(config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
     let repository = config.repository.as_ref();
     let address = repository.map_or("", |repository| &repository.address);
-    let mut secrets = disk::secrets(&config.values, address, |value| scripts::has(folder, value));
+    let mut secrets = disk::secrets(
+        &config.values,
+        address,
+        |path| scripts::is_tracked(folder, path),
+        |value| scripts::has(folder, value),
+    );
     if let Some(cloud) = &config.cloud {
         secrets.push(Secret {
             name: "the sandbox's own sign-in".into(),
@@ -142,7 +147,7 @@ impl Sandboxed {
         });
     }
 
-    /// The default branch, checked out with its `.env` files in it.
+    /// The default branch, checked out with the files shared for it.
     fn has_repository(&self) -> Result<PathBuf, String> {
         self.at_step(SandboxStep::Cloning, String::new());
         let config = self.config.lock().unwrap().clone();
@@ -150,7 +155,7 @@ impl Sandboxed {
         self.prepare(repository)?;
         let folder = work::check_out_alone(&work_folder(), repository)
             .map_err(|said| disk::without(&said, &secrets(&config, &self.root)))?;
-        work::put_env_files(&self.root, &config)?;
+        self.put_files(&config)?;
         Ok(folder)
     }
 

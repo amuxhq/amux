@@ -4,8 +4,8 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
-    SandboxesAct, SignInRow, UnknownRow,
+    AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice,
+    SandboxSheet, SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, FieldId, Why};
 use app_desk::DeskScreen;
@@ -20,8 +20,9 @@ use gui::window::Key;
 use crate::controls::{
     Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
 };
+use crate::does::Shares;
 use crate::fields::{boxed, line_field, refused};
-use crate::forms::{card, group, noted, tick, two_lines, wide_page};
+use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::offer;
@@ -205,12 +206,16 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         // What its new sandboxes get is of no use before it can be set up.
         [maybe(it.why.as_ref(), quiet), size.stiff(), more_does],
     );
-    let files = it.env.iter().map(|(path, remove)| {
+    let files = it.files.iter().map(|file| {
+        let path = words(span(file.path.clone(), SMALL_CODE, SECONDARY)).cut_middle();
+        let said = maybe(file.said.as_ref(), |said| {
+            words(span(said.clone(), SMALL, TERTIARY))
+        });
         row([
             mark(icons::FILE, 12.0, TERTIARY).stiff(),
-            words(span(path.clone(), SMALL_CODE, SECONDARY)).cut_middle(),
+            column([path, said]),
             space(),
-            quiet(remove).name(format!("Remove {path}")),
+            quiet(&file.remove).name(format!("Remove {}", file.path)),
         ])
         .gap(6.0)
     });
@@ -225,6 +230,14 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         ]),
     }
     .id(&it.address)
+}
+
+/// Asks which other file of the checkout they are to get.
+pub fn adds_file(it: Option<&AddsFile>, to: Shares) -> El<Do> {
+    maybe(it, |adds| {
+        let pick = Do::PickShared(to, adds.root.clone());
+        row([link("Add a File…", SMALL, gui::el::Offer::Ready(pick))])
+    })
 }
 
 fn signed_in(it: &SignInRow) -> El<Do> {
@@ -362,10 +375,17 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         tick(&it.path, said, it.on, offer(&it.turn))
     });
     let ticks: Vec<_> = ticks.collect();
+    let title = maybe(it.ticks_title.as_ref(), |title| {
+        words(span(title.clone(), SMALL.weight(SEMIBOLD), TEXT))
+    });
     let ticks = match ticks.is_empty() {
         true => nothing(),
         false => column(ticks).gap(10.0),
     };
+    let adds = adds_file(it.adds.as_ref(), Shares::Sheet(profile.clone()));
+    let ticks = maybe(it.ticks_title.as_ref(), |_| {
+        column([title, ticks, adds]).gap(10.0)
+    });
     let first = it.buttons.first();
     let field = maybe(it.field.as_ref(), |field| {
         let id = match field.secret {

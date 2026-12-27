@@ -113,12 +113,14 @@ impl Sandboxes {
         self.start_points.insert(SHOP.to_owned(), from);
     }
 
-    /// One repository has a file of secrets and the other cannot be set up,
+    /// One repository has two shared files, one of them in Git on a branch, and the other cannot be set up,
     /// sandboxes are awake and asleep, and Codex is signed out there.
     pub fn in_use(&mut self) {
         self.all_well();
         self.said.sign_ins[1].works = false;
-        self.said.repositories[0].env_paths = vec![".env".to_owned()];
+        let settings = "config/settings.json".to_owned();
+        self.said.repositories[0].file_paths = vec![".env".to_owned(), settings.clone()];
+        self.said.repositories[0].files_in_git = vec![settings];
         let site = &mut self.said.repositories[1];
         (site.copies, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();
@@ -181,15 +183,31 @@ impl Sandboxes {
     pub fn first(&mut self) {
         self.all_well();
         self.said.repositories.clear();
-        let file = |path: &str, picked| wire::FoundEnvFile {
-            path: path.to_owned(),
-            picked,
-        };
-        let found = wire::FindEnvFilesResponse {
-            files: vec![file(".env", true), file(".env.production", false)],
+        self.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
+    }
+
+    /// There is a file to tick, and one that says why it is not ticked.
+    pub fn to_share(&mut self) {
+        self.all_well();
+        self.checkout(&[
+            (".dev.vars", ""),
+            ("config/master.key", "Can open production credentials"),
+        ]);
+    }
+
+    /// This device's checkout of the shop has these files Git does not, each
+    /// with why it starts unticked.
+    pub fn checkout(&mut self, files: &[(&str, &str)]) {
+        let files = files.iter().map(|(path, because)| wire::FoundFile {
+            path: (*path).to_owned(),
+            unpicked_because: (*because).to_owned(),
+        });
+        let found = wire::FindFilesResponse {
+            files: files.collect(),
             has_script: false,
+            root: "/Users/ada/src/shop".to_owned(),
         };
-        self.env.insert(SHOP.to_owned(), found);
+        self.files.insert(SHOP.to_owned(), found);
     }
 
     /// This sandbox has work that is nowhere else.
@@ -219,7 +237,7 @@ impl Sandboxes {
             "sign-in/claude".to_owned(),
             "sign-in/github".to_owned(),
             format!("sandbox-provider/{boat}"),
-            format!("env/{SHOP}/.env"),
+            format!("file/{SHOP}//.env"),
         ];
     }
 }

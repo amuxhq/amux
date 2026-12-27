@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
-use sandbox_guest::{env_files, programs, scripts, sign_ins};
+use sandbox_guest::{files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
@@ -115,7 +115,7 @@ impl Sandboxed {
         self.at_step(SandboxStep::Cloning, String::new());
         self.prepare(repository)?;
         let folder = check_out(&work_folder(), repository, named, from)?;
-        put_env_files(&self.root, &config)?;
+        self.put_files(&config)?;
         // Written by a setup, and in nobody's changes until its person wants it
         // in Git.
         for path in [scripts::SET_UP, scripts::RESUME] {
@@ -358,25 +358,36 @@ fn check_out(
     Ok(folder)
 }
 
-/// Puts the repository's `.env` files in its checkout, once there is one,
-/// and has Git not offer them: a repository may have forgotten to say so.
-pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), String> {
-    let Some(repository) = &config.repository else {
-        return Ok(());
-    };
-    let folder = checkout(&work_folder(), repository)?;
-    if !folder.join(".git").exists() {
-        return Ok(());
+impl Sandboxed {
+    /// Puts the files shared for the repository in its checkout, once there is
+    /// one, and has Git not offer them: a repository may have forgotten to say
+    /// so. Those its branch has in Git stay, and are said.
+    pub(super) fn put_files(&self, config: &SandboxConfig) -> Result<(), String> {
+        let Some(repository) = &config.repository else {
+            return Ok(());
+        };
+        let folder = checkout(&work_folder(), repository)?;
+        if !folder.join(".git").exists() {
+            return Ok(());
+        }
+        let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
+        let (places, address) = (places(&self.root), &repository.address);
+        files::apply(&places, &config.values, address, &folder, is_tracked)
+            .map_err(|error| format!("putting its files in place: {error}"))?;
+        let (in_git, put): (Vec<&str>, Vec<&str>) =
+            files::file_paths(&config.values, address).partition(|path| is_tracked(path));
+        for path in put {
+            scripts::leave_out(&folder, path)
+                .map_err(|error| format!("keeping its files out of Git: {error}"))?;
+        }
+        let in_git: Vec<String> = in_git.into_iter().map(str::to_owned).collect();
+        self.state.send_if_modified(|state| {
+            let changed = state.files_in_git != in_git;
+            state.files_in_git = in_git;
+            changed
+        });
+        Ok(())
     }
-    let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
-    let (places, address) = (places(root), &repository.address);
-    env_files::apply(&places, &config.values, address, &folder, is_tracked)
-        .map_err(|error| format!("putting its .env files in place: {error}"))?;
-    for path in env_files::env_paths(&config.values, &repository.address) {
-        scripts::leave_out(&folder, path)
-            .map_err(|error| format!("keeping its .env files out of Git: {error}"))?;
-    }
-    Ok(())
 }
 
 /// The working tree `folder` is in, or was in where it is gone.

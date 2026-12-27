@@ -38,9 +38,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
-    FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SEE_MASK_FLAG_NO_UI,
-    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN_FILESYSPATH, ShellExecuteExW,
+    AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_FORCESHOWHIDDEN,
+    FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW,
+    SIGDN_FILESYSPATH, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
@@ -333,7 +334,15 @@ pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
         let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT;
         if what == Pick::Folders {
             options |= FOS_PICKFOLDERS;
+        }
+        if what != Pick::Files {
             dialog.SetOkButtonLabel(w!("Add"))?;
+        }
+        if let Pick::HiddenToo(folder) = &what {
+            options |= FOS_FORCESHOWHIDDEN;
+            let folder = HSTRING::from(folder.as_os_str());
+            let folder: IShellItem = SHCreateItemFromParsingName(&folder, None)?;
+            dialog.SetFolder(&folder)?;
         }
         dialog.SetOptions(options)?;
         dialog.Show(Some(over))?;

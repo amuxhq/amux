@@ -569,7 +569,10 @@ impl Place {
                 let act = presses[on].clone();
                 // A file ticked leaves the keys where they are, for the next.
                 if needs.first.as_ref().is_none_or(|first| {
-                    !first.env.iter().any(|file| file.turn.ready() == Some(&act))
+                    !first
+                        .files
+                        .iter()
+                        .any(|file| file.turn.ready() == Some(&act))
                 }) {
                     self.needs = None;
                 }

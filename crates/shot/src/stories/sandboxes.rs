@@ -263,6 +263,18 @@ pub fn new_first(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// Which files its sandboxes are to get, one of them added by its path.
+pub fn share_files(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::to_share);
+    does(&mut seen, SandboxesAct::FindFiles(SHOP.to_owned()));
+    // Past the two that are offered.
+    seen.code(KeyCode::Down);
+    seen.code(KeyCode::Down);
+    seen.typed("config/payments.json");
+    seen.code(KeyCode::Enter);
+    seen.into()
+}
+
 // --- what is asked ---------------------------------------------------------------
 
 /// Boat, from the New Agent page.

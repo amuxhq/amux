@@ -69,7 +69,12 @@ impl NewAgent {
                 }
             }
             NewAgentAct::RunOn(provider) => self.page.provider = Some(provider.0),
-            NewAgentAct::TurnEnv { path, on } => self.turn_env(path, on),
+            NewAgentAct::TurnFile { path, on } => self.turn_file(path, on),
+            NewAgentAct::AddFiles(paths) => {
+                if let Some(files) = &mut self.files {
+                    files.add(profile, paths, cx);
+                }
+            }
             NewAgentAct::Picking(on) => self.page.picking = on,
             NewAgentAct::Like(agent) => self.like(profile, agent, cx.told()),
             NewAgentAct::Start(target) => {
@@ -319,11 +324,11 @@ impl NewAgent {
         let place = self.place(profile, told);
         let kind = self.kind(profile, told);
         if let RunsIn::NewSandbox = place
-            && let Some(env) = &self.env
+            && let Some(files) = &self.files
         {
-            let (repository, picked) = (env.repository.clone(), env.picked());
+            let (repository, picked) = (files.repository.clone(), files.picked());
             if !picked.is_empty() {
-                sandboxes.share_env(profile, repository, picked, cx);
+                sandboxes.share_files(profile, repository, picked, cx);
             }
         }
         let asked = self
@@ -391,7 +396,7 @@ impl NewAgent {
     fn left(&mut self) {
         self.choosing = None;
         self.close_start_from();
-        self.env = None;
+        self.files = None;
         self.not_changed = None;
         if self.page.message.is_blank() {
             self.page = match &self.last {

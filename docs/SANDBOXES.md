@@ -148,7 +148,7 @@ before their task. It is told to in its standing instructions
 `.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
 of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
 on without waiting. What it adds to a `.env` file belongs in `.agents/resume`:
-a kept disk has none of the person's `.env` files, and each new sandbox gets
+a kept disk has none of the person's shared files, and each new sandbox gets
 them as the person shared them, before that script runs and its agent starts. Only the first is told so: once anybody has proposed, said
 yes or said no, later agents are not, and a subagent is told to skip it. An
 agent that finds it cannot be set up calls the tool with no script written, and
@@ -187,13 +187,19 @@ copy, next.
 
 **No secret stays in a copy.** `amux internal sandbox clean` runs on the
 clean machine once the script worked: it stops the daemon for good, takes away
-everything amux put there (keys, sign-ins, `.env` files, the profile), then
+everything amux put there (keys, sign-ins, shared files, the profile), then
 reads the whole disk for the value of every secret the sandbox was given, as
 it is and in base64. If one is found the script has failed, and its agent is
 told which secret and where. A script that has one written in it is not even
 proposed. It does not see inside compressed files or freed
 blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
-taken for a secret.
+taken for a secret. A file of another form is looked for whole, and by the
+parts of it that a machine made: by its every line, `adapter: postgresql` would
+have every disk refused.
+
+**A shared file never goes over one in Git.** The sandbox leaves a file its
+branch has as the branch has it, since an ordinary commit would publish the
+person's own values, and says so (`SandboxState.files_in_git`).
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if

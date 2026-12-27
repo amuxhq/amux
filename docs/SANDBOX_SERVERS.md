@@ -72,10 +72,14 @@ doing. A wrong password is known by the words both programs called `sudo` have
 for it. Any other refusal means this account isn't let in, and every device
 then offers the administrator's command.
 
-Setting up refuses while an account other than root can write to the folder
-root's program goes in, or to one above it, as after `sudo chown -R $USER
-/usr/local`: an agent there could swap the program. It isn't done before the
-service answers. One that fails takes away all it made but `state.json`.
+Before root runs or writes anything in the folder its programs are in, it looks
+at that folder, at those above it as they are named, and at what is in it. It
+refuses while an account other than root can write to one of them, as after
+`sudo chown -R $USER /usr/local`, or where one is a link: an agent there could
+swap the program. It looks each time: setting up, updating and turning off.
+
+Setting up isn't done before the service answers. One that fails takes away all
+it made but `state.json`.
 
 The rest takes minutes and goes on by itself, in a systemd scope of its own:
 the amux that asked may be updated meanwhile. It isn't a service, because

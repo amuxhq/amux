@@ -1,6 +1,8 @@
 //! Turning this on for a server, and off again.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -118,12 +120,28 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     // What an administrator set up stays theirs, whoever of them runs this.
     let by_administrator =
         choices.by_administrator || before.as_ref().is_some_and(|at| at.by_administrator);
+    let state = |stage| State {
+        owner: choices.owner,
+        account: choices.account.clone(),
+        by_administrator,
+        amounts: choices.amounts,
+        stage,
+    };
+    let installed = match installed(Path::new(PROGRAMS), &choices.account) {
+        Ok(installed) => installed,
+        Err(error) => {
+            if before.is_none() {
+                say(&state(Stage::Failed(format!("{error:#}"))))?;
+            }
+            return Err(error);
+        }
+    };
     let mut choices = Choices {
         by_administrator,
         ..choices.clone()
     };
     if let Some(config) = &before
-        && version_of(&running()).is_some_and(|running| running > choices.version)
+        && installed.is_some_and(|installed| installed > choices.version)
     {
         // A newer amux took over since, and this one was only asked for the
         // rest.
@@ -136,21 +154,11 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     {
         return Ok(false);
     }
-    let state = |stage| State {
-        owner: choices.owner,
-        account: choices.account.clone(),
-        by_administrator,
-        amounts: choices.amounts,
-        stage,
-    };
     // What is on stays on, whatever comes of changing it.
     if before.is_none() {
         say(&state(Stage::SettingUp))?;
     }
-    let mut done = match programs_are_roots(Path::new(PROGRAMS), &choices.account) {
-        Ok(()) => install(choices, said).await,
-        Err(error) => Err(error),
-    };
+    let mut done = install(choices, said).await;
     if before.is_none() {
         if done.is_ok() && !answers(&choices.version).await {
             done = Err(anyhow::anyhow!(
@@ -170,33 +178,76 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     done.map(|()| true)
 }
 
-/// Refuses to put a program root runs at `at` while anybody else could put
-/// another in its place, as an agent of `account`'s could once somebody made
-/// `/usr/local` that account's own.
-fn programs_are_roots(at: &Path, account: &str) -> Result<()> {
-    use std::os::unix::fs::MetadataExt as _;
-
-    let there = at.ancestors().find(|dir| dir.exists()).context("a path")?;
+/// Refuses to go near the programs root runs from the folder `programs` while
+/// anybody else can put others in their place, or could have: as an agent of
+/// `account`'s can once somebody made `/usr/local` that account's own. It
+/// comes before any of them is run or written over, which for a link planted
+/// there would write to whatever that names.
+fn programs_are_roots(programs: &Path, account: &str) -> Result<()> {
+    let found = |at: &Path| match fs::symlink_metadata(at) {
+        Ok(about) => Ok(Some(about)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
     let mut others = Vec::new();
-    for dir in fs::canonicalize(there)?.ancestors() {
-        let (dir, about) = (dir.display(), fs::metadata(dir)?);
-        let (group, writes) = (about.gid(), |bit| about.mode() & bit != 0);
-        if about.uid() != 0
-            || writes(0o002)
-            || (writes(0o020) && group != 0 && has_members(group, account)?)
-        {
-            others.push(dir.to_string());
+    // As they are named: resolved, a link would hide who can change it.
+    for dir in programs.ancestors() {
+        let Some(about) = found(dir)? else { continue };
+        if about.is_symlink() {
+            bail!(
+                "{} is a link, and the program root runs goes in there. Put a folder of root’s \
+                 own in its place first.",
+                dir.display()
+            );
+        }
+        if others_change(&about, account)? {
+            others.push(dir.display().to_string());
         }
     }
-    if others.is_empty() {
+    if !others.is_empty() {
+        let dirs = others.join(" ");
+        bail!(
+            "accounts other than root can change {}, where the program root runs goes. Make it \
+             root’s own first: sudo chown root: {dirs} && sudo chmod go-w {dirs}",
+            others.join(" and ")
+        )
+    }
+    if found(programs)?.is_none() {
         return Ok(());
     }
-    let dirs = others.join(" ");
-    bail!(
-        "accounts other than root can change {}, where the program root runs goes. Make it root’s own \
-         first: sudo chown root: {dirs} && sudo chmod go-w {dirs}",
-        others.join(" and ")
-    )
+    for entry in fs::read_dir(programs)? {
+        let about = entry?.metadata()?;
+        // Put there while others could.
+        if about.is_symlink() || others_change(&about, account)? {
+            let programs = programs.display();
+            bail!(
+                "not all that is in {programs} was put there by root. Delete it, and setting up \
+                 again puts back what belongs there: sudo rm -r {programs}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether anybody but root can write to it.
+fn others_change(about: &Metadata, account: &str) -> Result<bool> {
+    let writes = |bit| about.mode() & bit != 0;
+    let group = about.gid();
+    Ok(about.uid() != 0
+        || writes(0o002)
+        || (writes(0o020) && group != 0 && has_members(group, account)?))
+}
+
+/// The same for this server's.
+pub fn check_programs(account: &str) -> Result<()> {
+    programs_are_roots(Path::new(PROGRAMS), account)
+}
+
+/// The version of the amux in `programs`, if there is one. That takes running
+/// it.
+fn installed(programs: &Path, account: &str) -> Result<Option<Version>> {
+    programs_are_roots(programs, account)?;
+    Ok(version_of(&programs.join("amux")))
 }
 
 /// Whether anybody is in the group, this account by its own included. Some
@@ -224,7 +275,8 @@ pub fn rejected() -> PathBuf {
     Path::new(PROGRAMS).join("rejected")
 }
 
-/// Has the amux at [`newer`], which was checked, take over. The service
+/// Has the amux at [`newer`], which was checked, take over, in a folder that
+/// was ([`check_programs`]) before anything was put there. The service
 /// couldn't do so itself: it ends on the way.
 pub fn begin_updating() -> Result<()> {
     begin("amux-sandboxes-update", &newer(), "--update")
@@ -237,6 +289,7 @@ pub async fn update(version: Version) -> Result<()> {
     let root = Path::new(ROOT);
     let _at_work = alone(root)?;
     let config = Config::read(root)?;
+    check_programs(&config.account)?;
     // What a later version writes for itself, the one before may not read.
     let before = Before::keep(
         &Path::new(PROGRAMS).join("before"),
@@ -453,7 +506,8 @@ fn alone(root: &Path) -> Result<File> {
 
 /// Has the service that asks for it turned off. It couldn't do so itself: it
 /// ends with its unit.
-pub fn begin_turning_off() -> Result<()> {
+pub fn begin_turning_off(account: &str) -> Result<()> {
+    check_programs(account)?;
     begin("amux-sandboxes-off", &running(), "--off")
 }
 
@@ -756,21 +810,52 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A folder whoever runs this can write to, by a name with no link in it.
+    fn a_folder_of_ours(name: &str) -> PathBuf {
+        let temporary = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = temporary.join(format!("vmd-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        set_mode(&dir, 0o777).unwrap();
+        dir
+    }
+
     #[test]
     fn a_folder_others_can_write_to_takes_no_program_of_roots() {
         programs_are_roots(Path::new("/usr/not-there/amux"), "ada").unwrap();
-        // Whoever runs this can write there.
-        let dir = std::env::temp_dir().join(format!("vmd-roots-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        set_mode(&dir, 0o777).unwrap();
+        let dir = a_folder_of_ours("roots");
         let refused = programs_are_roots(&dir.join("libexec/amux"), "ada");
-        let named = fs::canonicalize(&dir).unwrap();
         clear(&dir).unwrap();
         let refused = refused.unwrap_err().to_string();
         assert!(
-            refused.contains(&format!("chown root: {}", named.display())),
+            refused.contains(&format!("chown root: {}", dir.display())),
             "{refused}"
         );
+    }
+
+    /// Where it leads may be root's own, and whoever can change the link can
+    /// have it lead elsewhere.
+    #[test]
+    fn a_link_on_the_way_to_the_programs_is_not_followed() {
+        let dir = a_folder_of_ours("link");
+        std::os::unix::fs::symlink("/usr", dir.join("local")).unwrap();
+        let refused = programs_are_roots(&dir.join("local/not-there"), "ada");
+        clear(&dir).unwrap();
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("local is a link"), "{refused}");
+    }
+
+    #[test]
+    fn an_amux_others_could_have_put_there_is_never_run() {
+        let dir = a_folder_of_ours("planted");
+        let ran = dir.join("ran");
+        let planted = format!("#!/bin/sh\ntouch {}\necho amux 99.0.0\n", ran.display());
+        fs::write(dir.join("amux"), planted).unwrap();
+        set_mode(&dir.join("amux"), 0o755).unwrap();
+        let found = installed(&dir, "ada");
+        let ran = ran.exists();
+        clear(&dir).unwrap();
+        found.unwrap_err();
+        assert!(!ran, "it was run before it was looked at");
     }
 
     #[test]

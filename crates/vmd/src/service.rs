@@ -337,7 +337,7 @@ impl Service {
 
     pub fn turn_off(&self) -> Done<()> {
         self.changeable()?;
-        Ok(setup::begin_turning_off()?)
+        Ok(setup::begin_turning_off(&self.config().account)?)
     }
 
     fn held(&self, name: &str) -> Done<Arc<Held>> {

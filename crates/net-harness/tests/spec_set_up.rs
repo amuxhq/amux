@@ -14,6 +14,7 @@ use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::{CopyRef, MachineRef, Power};
 use sandbox_fakes::folders::Folders;
+use sandbox_fakes::rules::{Fault, Verb};
 use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
@@ -545,6 +546,33 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     }
     // The task's own has what the person gave it.
     assert!(story.in_task(0, "cat .env").await.contains(SECRET));
+    story.world.end().await;
+}
+
+/// Its provider refuses to keep the disk of a setup that works. That costs one
+/// clean machine, which is deleted, and each sandbox sets itself up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_its_provider_refuses_to_keep_is_not_tried_again() {
+    let mut story = Story::new(&[]).await;
+    story
+        .folders()
+        .rules()
+        .go_wrong(Verb::SaveCopy, Fault::Refused);
+    story
+        .start([proposes(WORKS), says_and_ends(OPENED)].concat())
+        .await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let ended = story.world.until("the run to end", || async {
+        let run = story.known().run.ok_or("it has not begun")?;
+        match run.standing() {
+            wire::SetUpStanding::Lost => Ok(run.said),
+            _ => Err(format!("{run:?}")),
+        }
+    });
+    assert_eq!(ended.await.unwrap(), "its label is too long");
+    story.until_no_clean_machine().await;
+    assert_eq!(story.folders().rules().created.len(), 2);
     story.world.end().await;
 }
 

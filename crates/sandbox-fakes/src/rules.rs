@@ -139,6 +139,8 @@ pub enum Fault {
     Late(Duration),
     /// A list from just before: what sleeps is said to run.
     Behind,
+    /// It will not do this, however often it is asked.
+    Refused,
 }
 
 /// Which call a [`Fault`] is meant for.
@@ -302,6 +304,10 @@ impl Rules {
             Some((_, Fault::AnswerLost)) => {
                 let _ = self.do_it(now, call, &mut effects);
                 (Err(lost()), effects)
+            }
+            Some((_, Fault::Refused)) => {
+                let said = "its label is too long".to_owned();
+                (Err(ProviderError::Refused { said }), effects)
             }
             Some((_, Fault::Late(by))) => {
                 self.late.push((now + by, call.clone()));

@@ -177,6 +177,9 @@ pub enum ProviderError {
         /// The words are the provider's, and not amux's for what it met.
         quoted: bool,
     },
+    /// It will not have this, however often it is asked: a size it doesn't
+    /// have, say. That says nothing of anything else it is asked for.
+    Refused { said: String },
     /// It answered properly, and there is no such machine.
     Gone,
 }
@@ -199,6 +202,7 @@ impl ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
+            | ProviderError::Refused { said }
             | ProviderError::Busy { said, .. } => said,
         };
         Some(said.as_str()).filter(|said| !said.is_empty())
@@ -212,6 +216,7 @@ impl fmt::Display for ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
+            | ProviderError::Refused { said }
             | ProviderError::Busy { said, .. } => f.write_str(said),
             ProviderError::Gone => f.write_str("the provider no longer has it"),
         }

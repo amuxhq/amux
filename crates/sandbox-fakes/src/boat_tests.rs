@@ -50,6 +50,7 @@ fn refused(error: ProviderError) -> (u16, &'static str) {
         ProviderError::TooManyAwake { .. } => (429, "limit_reached"),
         ProviderError::StartsUsed { .. } => (429, "rate_limited"),
         ProviderError::Plan { .. } => (403, "plan_required"),
+        ProviderError::Refused { .. } => (400, "invalid_request"),
         ProviderError::SignIn { .. } => (401, "unauthorized"),
         ProviderError::Busy { .. } => (409, "sandbox_starting"),
     }

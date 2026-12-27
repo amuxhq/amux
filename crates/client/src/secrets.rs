@@ -70,6 +70,9 @@ pub enum NotDone {
     /// The other device left before it was let in.
     #[error("the other device didn't take them")]
     NotTaken,
+    /// What opened them here stopped working, or never came.
+    #[error("this device can’t open your secrets any more")]
+    OpensNone,
     /// Nothing here can open the vault this secret is locked to.
     #[error("no key to open that secret is on this device")]
     CannotOpen,
@@ -113,6 +116,19 @@ pub fn lock(
     replaces: Option<Vec<u8>>,
 ) -> Result<wire::SaveSecretRequest, NotDone> {
     locked(Uuid::new_v4(), vault, said, &key, now_ms(), replaces)
+}
+
+/// The vault a device that guards some saves a new key to: the first whose
+/// copy works now, as one can stop at any time, or one made now where none
+/// does. Its node is told of it after.
+pub async fn vault_to_save_to(guard: &impl Guard) -> Result<VaultName, GuardFailed> {
+    if let Some(first) = guard.vaults()?.first() {
+        return Ok(*first);
+    }
+    let made = Vault::new();
+    let name = made.name();
+    guard.keep(vec![made]).await?;
+    Ok(name)
 }
 
 /// A saved secret, with its key.
@@ -222,36 +238,9 @@ impl Secrets {
         now.ok_or_else(|| RpcError::Transport("the answer held nothing".to_owned()))
     }
 
-    /// Locks `key` to `vault` and keeps it. Answers its id.
-    pub async fn save(&self, vault: VaultName, said: Said, key: Key) -> Result<Uuid, NotDone> {
-        self.keep(vault, said, key, None).await
-    }
-
-    /// Puts another in place of `old`: with another key, or, given none, with
-    /// the same one, which its vault is opened for, asking with `why`.
-    pub async fn change(
-        &self,
-        guard: &impl Guard,
-        old: &SavedSecret,
-        said: Said,
-        key: Option<Key>,
-        why: &str,
-    ) -> Result<Uuid, NotDone> {
-        let Some(key) = key else {
-            let opened = open(guard, &[old], why).await?.pop();
-            return self.say(&opened.ok_or(NotDone::CannotOpen)?, said).await;
-        };
-        let held = old.secret.as_ref().ok_or(NotDone::CannotOpen)?;
-        let vault = VaultName::read(&held.vault)?;
-        self.keep(vault, said, key, Some(old.id.clone())).await
-    }
-
-    /// Says something else of a secret that was opened, which keeps its key.
-    pub async fn say(&self, opened: &Opened, said: Said) -> Result<Uuid, NotDone> {
-        self.put(opened.say(said)?).await
-    }
-
-    async fn keep(
+    /// Locks `key` to `vault` and keeps it, in place of the secret of the id
+    /// `replaces` where one is given. Answers its id.
+    pub async fn save(
         &self,
         vault: VaultName,
         said: Said,
@@ -259,6 +248,24 @@ impl Secrets {
         replaces: Option<Vec<u8>>,
     ) -> Result<Uuid, NotDone> {
         self.put(lock(vault, said, key, replaces)?).await
+    }
+
+    /// Says something else of `old`, which keeps its key: its vault is opened
+    /// for that, asking with `why`.
+    pub async fn change(
+        &self,
+        guard: &impl Guard,
+        old: &SavedSecret,
+        said: Said,
+        why: &str,
+    ) -> Result<Uuid, NotDone> {
+        let opened = open(guard, &[old], why).await?.pop();
+        self.say(&opened.ok_or(NotDone::CannotOpen)?, said).await
+    }
+
+    /// Says something else of a secret that was opened, which keeps its key.
+    pub async fn say(&self, opened: &Opened, said: Said) -> Result<Uuid, NotDone> {
+        self.put(opened.say(said)?).await
     }
 
     async fn put(&self, request: wire::SaveSecretRequest) -> Result<Uuid, NotDone> {
@@ -280,7 +287,6 @@ impl Secrets {
     pub async fn guard<G: Guard>(&self, own: Id, guard: Arc<G>) -> Result<Guarding<G>, NotDone> {
         let (says, said) = mpsc::unbounded_channel();
         let guarding = Guarding {
-            secrets: self.clone(),
             guard: guard.clone(),
             says,
             ended: CancellationToken::new(),
@@ -306,7 +312,6 @@ impl Secrets {
 
 /// This device can be let in to vaults, for as long as this is held.
 pub struct Guarding<G> {
-    secrets: Secrets,
     guard: Arc<G>,
     says: mpsc::UnboundedSender<Step>,
     ended: CancellationToken,
@@ -337,43 +342,6 @@ impl<G: Guard> Guarding<G> {
     /// Until the node ends it, as when it restarts: it is begun again then.
     pub async fn ended(&self) {
         self.ended.cancelled().await;
-    }
-
-    pub fn has_ended(&self) -> bool {
-        self.ended.is_cancelled()
-    }
-
-    /// The vault to save a new secret to, made and guarded first where this
-    /// device opens none.
-    pub async fn vault_to_save_to(&self) -> Result<VaultName, NotDone> {
-        if self.guard.vaults()?.is_empty() {
-            let made = vec![Vault::new()];
-            self.guard.keep(made).await?;
-            self.say_what_it_guards()?;
-        }
-        let guarded = self.guard.vaults()?;
-        // Once this has ended the node hears of none, though it goes on
-        // saying the rest.
-        let told = self
-            .ended
-            .run_until_cancelled(self.saves_to_one_of(&guarded));
-        let gone = || RpcError::Transport("the node went away".to_owned()).into();
-        told.await.unwrap_or(Ok(None))?.ok_or_else(gone)
-    }
-
-    /// The vault the node says to save to, once it is one of these: it may
-    /// not have heard of them yet. None when it stops saying.
-    async fn saves_to_one_of(&self, guarded: &[VaultName]) -> Result<Option<VaultName>, NotDone> {
-        let mut following = self.secrets.follow().await?;
-        while let Some(now) = following.message().await? {
-            if let Some(vault) = now.save_to {
-                let vault = VaultName::read(&vault)?;
-                if guarded.contains(&vault) {
-                    return Ok(Some(vault));
-                }
-            }
-        }
-        Ok(None)
     }
 }
 
@@ -434,6 +402,10 @@ impl Client {
         guard: &impl Guard,
         why: &str,
     ) -> Result<(), NotDone> {
+        let vaults = guard.vaults()?;
+        if vaults.is_empty() {
+            return Err(NotDone::OpensNone);
+        }
         let (says, said) = mpsc::unbounded_channel();
         // It answers this with what to seal them for.
         let _ = says.send(TakeVaultsRequest::default());
@@ -445,8 +417,10 @@ impl Client {
         let Some(Taking::Opener(opener)) = next().await? else {
             return Err(NotDone::NotTaken);
         };
-        let vaults = guard.vaults()?;
         let opened = guard.open(&vaults, why).await?;
+        if opened.len() < vaults.len() {
+            return Err(NotDone::OpensNone);
+        }
         let seal = |vault: &Vault| {
             Ok(SealedVault {
                 vault: vault.name().as_bytes().to_vec(),

@@ -4,7 +4,7 @@
 use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 
-use client::secrets::{Guard, GuardFailed, Vault, VaultName};
+use client::secrets::{Guard, GuardFailed, Vault, VaultName, vault_to_save_to};
 use support::desk::{Desk, LONG_GRACE_SECS};
 #[cfg(unix)] // out of scope on Windows: tui, a real terminal driven through a pty
 use support::term::Term;
@@ -73,9 +73,8 @@ async fn a_key_is_saved_listed_and_deleted_and_never_printed() {
     let own = client.admin().get_device_identity().await.unwrap();
     let guard = Arc::new(Pretend::default());
     let own = own.host_id[..].try_into().unwrap();
-    let guarding = client.secrets().guard(own, guard.clone()).await.unwrap();
-    let vault = guarding.vault_to_save_to().await.unwrap();
-    drop(guarding);
+    let vault = vault_to_save_to(&*guard).await.unwrap();
+    drop(client.secrets().guard(own, guard.clone()).await.unwrap());
 
     let wrong = ["secret", "add", "Hetzner", "--website", "hetzner"];
     let said = refused(&desk, &wrong).await;
@@ -137,9 +136,8 @@ async fn a_key_that_is_typed_is_not_shown() {
     let own = client.admin().get_device_identity().await.unwrap();
     let own = own.host_id[..].try_into().unwrap();
     let guard = Arc::new(Pretend::default());
-    let guarding = client.secrets().guard(own, guard).await.unwrap();
-    guarding.vault_to_save_to().await.unwrap();
-    drop(guarding);
+    vault_to_save_to(&*guard).await.unwrap();
+    drop(client.secrets().guard(own, guard).await.unwrap());
 
     let args = ["secret", "add", "Fly"];
     let no_programs = [("PATH", "/nowhere")];

@@ -7,18 +7,17 @@
 //! clients locked, and carries a vault between two apps, sealed for the one
 //! that takes it.
 //!
-//! Which vault a device saves to is decided by what it can open itself, or
-//! else by what its person's devices told it on a link. The shared list says
-//! who opens what as well, but any device can write there, so a name found
-//! only in the list is never saved to.
+//! Which device opens which vault is in the shared list, as each says it of
+//! itself, and is believed: the list goes to nobody but the person's own
+//! devices, and those trust each other with every sign-in already.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use futures_util::StreamExt as _;
 use prost::Message as _;
-use serde::{Deserialize, Serialize};
+use shared_values::List;
 use tokio::sync::{mpsc, oneshot, watch};
 use tonic::Status;
 use uuid::Uuid;
@@ -26,10 +25,10 @@ use wire::guard_vaults_request::Step;
 use wire::guard_vaults_response::{Asked, Event, HandedOver};
 use wire::take_vaults_response::{Event as Taking, Taken};
 use wire::{
-    DeviceStanding as Standing, ErrorCode, FollowVaultsRequest, FollowVaultsResponse,
-    GuardVaultsRequest, GuardVaultsResponse, LostSecrets, SavedSecret, SealedVault, SecretDevice,
-    SharedDevice, SharedSecret, SubscribeSecretsResponse, TakeVaultsRequest, TakeVaultsResponse,
-    shared_secret,
+    DeviceStanding as Standing, ErrorCode, FollowCanBeLetInRequest, FollowCanBeLetInResponse,
+    GuardVaultsRequest, GuardVaultsResponse, GuardedVaults, LostSecrets, SavedSecret, SealedVault,
+    SecretDevice, SharedDevice, SharedSecret, SubscribeSecretsResponse, TakeVaultsRequest,
+    TakeVaultsResponse, shared_secret,
 };
 
 use super::devices::{DEVICE, SECRET, Sharing, devices, standing, still_to_replace};
@@ -38,24 +37,8 @@ use crate::grpc::{EventStream, status, wire_error};
 use crate::reach::ANSWER_PATIENCE;
 use crate::runtime::ProfileRuntime;
 
-/// The file, in the profile's directory.
-const VAULTS: &str = "vaults.json";
-
 /// A vault's public half, which is its name.
 type Vault = [u8; 32];
-
-/// What this device knows of vaults by itself, and no other can change.
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct Known {
-    /// An app that can guard a vault has been open here. It saves only to one
-    /// it can open.
-    guards: bool,
-    /// Those it guards, the one it had first first.
-    opens: Vec<Vault>,
-    /// Those the person's other devices said on a link that they open, in the
-    /// order this one heard of them.
-    told_of: Vec<Vault>,
-}
 
 /// The app that guards vaults here, while it is open.
 struct App {
@@ -71,75 +54,22 @@ struct Ask {
     handed: Option<(Vec<Vault>, oneshot::Sender<()>)>,
 }
 
+#[derive(Default)]
 pub(crate) struct Vaults {
-    path: PathBuf,
-    known: Mutex<Known>,
     app: Mutex<Option<App>>,
     asks: Mutex<HashMap<Uuid, Ask>>,
-    /// What the devices linked now say.
-    linked: Mutex<HashMap<HostId, FollowVaultsResponse>>,
+    /// The linked devices that can be let in now.
+    can_be_let_in: Mutex<HashSet<HostId>>,
     changes: watch::Sender<u64>,
 }
 
 impl Vaults {
-    pub(crate) fn open(profile: &Path) -> Self {
-        let path = profile.join(VAULTS);
-        let known = match std::fs::read(&path) {
-            Ok(held) => serde_json::from_slice(&held).unwrap_or_else(|error| {
-                tracing::warn!(%error, "what is known of vaults doesn't read");
-                Known::default()
-            }),
-            Err(_) => Known::default(),
-        };
-        Self {
-            path,
-            known: Mutex::new(known),
-            app: Mutex::default(),
-            asks: Mutex::default(),
-            linked: Mutex::default(),
-            changes: watch::Sender::new(0),
-        }
-    }
-
-    fn learn(&self, change: impl FnOnce(&mut Known)) -> std::io::Result<()> {
-        let mut known = self.known.lock().unwrap();
-        let mut now = known.clone();
-        change(&mut now);
-        os::fs::write_durably(&self.path, &serde_json::to_vec(&now)?)?;
-        *known = now;
-        drop(known);
-        self.changed();
-        Ok(())
-    }
-
     fn changed(&self) {
         self.changes.send_modify(|changes| *changes += 1);
     }
 
-    /// The vaults this device opens.
-    pub(super) fn opens(&self) -> Vec<Vec<u8>> {
-        let known = self.known.lock().unwrap();
-        known.opens.iter().map(|vault| vault.to_vec()).collect()
-    }
-
-    fn says(&self) -> FollowVaultsResponse {
-        FollowVaultsResponse {
-            opens: self.opens(),
-            can_be_let_in: self.app.lock().unwrap().is_some(),
-        }
-    }
-
-    /// Takes word of what this device's app guards now.
-    fn guards(&self, vaults: &[Vault]) -> std::io::Result<()> {
-        self.learn(|known| {
-            known.guards = true;
-            known.opens.retain(|held| vaults.contains(held));
-            for vault in vaults {
-                if !known.opens.contains(vault) {
-                    known.opens.push(*vault);
-                }
-            }
-        })
+    fn is_open_here(&self) -> bool {
+        self.app.lock().unwrap().is_some()
     }
 
     /// The app of `id` is gone, and with it whatever it was in the middle of.
@@ -148,6 +78,27 @@ impl Vaults {
         self.asks.lock().unwrap().retain(|_, ask| ask.app != id);
         self.changed();
     }
+}
+
+/// The vault the device `own` saves a new secret to. One that can guard a
+/// vault saves to its first, and to none where it has none. Any other saves
+/// where most of the devices can open it, and all of them to the same one:
+/// between equals it is the smaller name.
+fn save_to(list: &List, own: HostId) -> Option<Vec<u8>> {
+    let devices = devices(list);
+    let guards = |device: &SharedDevice| device.guards.clone();
+    let here = devices.iter().find(|(host, _)| *host == own);
+    if let Some(here) = here.and_then(|(_, device)| guards(device)) {
+        return here.vaults.into_iter().next();
+    }
+    let mut opened_by = BTreeMap::<Vec<u8>, usize>::new();
+    for vault in devices.iter().filter_map(|(_, device)| guards(device)) {
+        for vault in vault.vaults {
+            *opened_by.entry(vault).or_default() += 1;
+        }
+    }
+    let most = opened_by.into_iter().min_by_key(|(_, by)| Reverse(*by));
+    most.map(|(vault, _)| vault)
 }
 
 /// Ends an ask that nobody waits for any more.
@@ -174,32 +125,11 @@ fn secret_name(id: &[u8]) -> Result<String, wire::Error> {
     Ok(format!("{SECRET}{id}"))
 }
 
-fn internal(error: impl std::fmt::Display) -> wire::Error {
-    wire_error(ErrorCode::Internal, error.to_string())
-}
-
 impl ProfileRuntime {
-    /// The vault this device saves a new secret to: the first it could open;
-    /// where nothing here can guard one, the first it was told of that a
-    /// device still says it opens.
-    fn save_to(&self) -> Option<Vault> {
-        let known = self.vaults.known.lock().unwrap().clone();
-        if known.guards {
-            return known.opens.first().copied();
-        }
-        let said = self.shared().read(devices);
-        let still = |vault: &&Vault| {
-            let opens = |device: &SharedDevice| device.opens_vaults.iter().any(|one| one == *vault);
-            said.iter().any(|(_, device)| opens(device))
-        };
-        known.told_of.iter().find(still).copied()
-    }
-
     /// Everything about the person's secrets, as it is now.
     fn secrets(&self) -> SubscribeSecretsResponse {
-        let own = self.vaults.says();
-        let linked = self.vaults.linked.lock().unwrap().clone();
-        let save_to = self.save_to().map(|vault| vault.to_vec());
+        let is_open_here = self.vaults.is_open_here();
+        let open_on = self.vaults.can_be_let_in.lock().unwrap().clone();
         self.shared().read(|list| {
             let secrets = list.under(SECRET).filter_map(|(id, _, value)| {
                 Some(SavedSecret {
@@ -207,20 +137,18 @@ impl ProfileRuntime {
                     secret: Some(SharedSecret::decode(value).ok()?),
                 })
             });
-            let theirs = devices(list).into_iter().map(|(host, device)| {
-                // What it says on a link is newer than what the list has.
-                let said = match host == self.host() {
-                    true => Some(&own),
-                    false => linked.get(&host),
-                };
-                SecretDevice {
+            let theirs = devices(list)
+                .into_iter()
+                .map(|(host, device)| SecretDevice {
                     host_id: host.as_bytes().to_vec(),
                     name: device.name,
                     platform: device.platform,
-                    can_be_let_in: said.is_some_and(|said| said.can_be_let_in),
-                    opens_vaults: said.map_or(device.opens_vaults, |said| said.opens.clone()),
-                }
-            });
+                    can_be_let_in: match host == self.host() {
+                        true => is_open_here,
+                        false => open_on.contains(&host),
+                    },
+                    opens_vaults: device.guards.unwrap_or_default().vaults,
+                });
             let lost = list.under(DEVICE).filter_map(|(id, _, value)| {
                 let host: HostId = id.parse().ok()?;
                 if standing(list, host) != Some(Standing::Removed) {
@@ -240,7 +168,7 @@ impl ProfileRuntime {
             SubscribeSecretsResponse {
                 secrets: secrets.collect(),
                 devices: theirs.collect(),
-                save_to,
+                save_to: save_to(list, self.host()),
                 lost: lost.collect(),
             }
         })
@@ -278,14 +206,7 @@ impl ProfileRuntime {
         if about.name.trim().is_empty() || secret.locked.is_empty() {
             return Err(invalid("a secret has a name and a key"));
         }
-        let vault = read_names(std::slice::from_ref(&secret.vault))?[0];
-        let opens = self.vaults.known.lock().unwrap().opens.contains(&vault);
-        if !opens && self.save_to() != Some(vault) {
-            return Err(wire_error(
-                ErrorCode::FailedPrecondition,
-                "this device doesn't save to that vault",
-            ));
-        }
+        read_names(std::slice::from_ref(&secret.vault))?;
         let secret = secret.encode_to_vec();
         let (used, same) = self.shared().read(|list| {
             let same = list.get(&name) == Some(&secret[..]);
@@ -350,8 +271,11 @@ impl ProfileRuntime {
 
     fn app_guards(&self, vaults: &[Vec<u8>]) -> Result<Vec<Vault>, wire::Error> {
         let vaults = read_names(vaults)?;
-        self.vaults.guards(&vaults).map_err(internal)?;
-        self.describe_own_device();
+        let guards = vaults.iter().map(|vault| vault.to_vec()).collect();
+        let written = self.describe(|device| {
+            device.guards = Some(GuardedVaults { vaults: guards });
+        });
+        written.map_err(|error| error.to_wire())?;
         Ok(vaults)
     }
 
@@ -449,15 +373,12 @@ impl ProfileRuntime {
         let opener = opener.ok().and_then(Result::ok).ok_or_else(not_taken)?;
         let _ = tells.send(Ok(Taking::Opener(opener))).await;
 
-        let handed = loop {
-            let said = said.message().await?;
-            let handed = said
-                .ok_or_else(|| closed("nothing was handed over"))?
-                .vaults;
-            if !handed.is_empty() {
-                break handed;
-            }
-        };
+        // The first only opened the call.
+        said.message().await?;
+        let handed = said.message().await?.map(|handed| handed.vaults);
+        let handed = handed
+            .filter(|handed| !handed.is_empty())
+            .ok_or_else(|| closed("nothing was handed over"))?;
         let of = |sealed: &SealedVault| sealed.vault.clone();
         let named = read_names(&handed.iter().map(of).collect::<Vec<_>>()).map_err(status)?;
         let (taken, guarded) = oneshot::channel();
@@ -474,9 +395,12 @@ impl ProfileRuntime {
         Ok(())
     }
 
-    /// What the paired `from` hears of the vaults here, while it is one of
-    /// the person's own devices.
-    pub(crate) fn vaults_for(self: &Arc<Self>, from: HostId) -> EventStream<FollowVaultsResponse> {
+    /// Tells the paired `from` whether this device can be let in, while it is
+    /// one of the person's own devices.
+    pub(crate) fn tell_can_be_let_in(
+        self: &Arc<Self>,
+        from: HostId,
+    ) -> EventStream<FollowCanBeLetInResponse> {
         let changes = (
             self.subscribe_hosts(),
             self.shared().changes(),
@@ -492,9 +416,10 @@ impl ProfileRuntime {
                     changes.2.borrow_and_update();
                     let me = runtime.upgrade()?;
                     if me.sharing_with(from) == Sharing::Shared {
-                        let now = me.vaults.says();
-                        if last.as_ref() != Some(&now) {
-                            last = Some(now.clone());
+                        let can_be_let_in = me.vaults.is_open_here();
+                        if last != Some(can_be_let_in) {
+                            last = Some(can_be_let_in);
+                            let now = FollowCanBeLetInResponse { can_be_let_in };
                             return Some((Ok(now), (runtime, changes, last)));
                         }
                     }
@@ -511,7 +436,7 @@ impl ProfileRuntime {
     }
 }
 
-/// Follows which vaults `host` opens to the end of one stream; whether it
+/// Follows whether `host` can be let in to the end of one stream; whether it
 /// said anything.
 pub(super) async fn follow_once(
     runtime: &Weak<ProfileRuntime>,
@@ -524,24 +449,21 @@ pub(super) async fn follow_once(
     };
     let mut client = edge.peer(host).await.map_err(|_| gone())?;
     drop(edge);
-    let said = client.peer.follow_vaults(FollowVaultsRequest {}).await?;
+    let request = FollowCanBeLetInRequest {};
+    let said = client.peer.follow_can_be_let_in(request).await?;
     let mut said = said.into_inner();
     // What it said is so for as long as it can still say otherwise.
     let _linked = Linked(&vaults, host);
     let mut heard = false;
     while let Some(now) = said.message().await? {
         heard = true;
-        let opens = read_names(&now.opens).map_err(status)?;
-        vaults.linked.lock().unwrap().insert(host, now);
-        let known = vaults.known.lock().unwrap().told_of.clone();
-        let new = opens.into_iter().filter(|vault| !known.contains(vault));
-        let new: Vec<_> = new.collect();
-        match new.is_empty() {
-            true => vaults.changed(),
-            false => vaults
-                .learn(|known| known.told_of.extend(new))
-                .map_err(|error| Status::internal(error.to_string()))?,
-        }
+        let mut can = vaults.can_be_let_in.lock().unwrap();
+        match now.can_be_let_in {
+            true => can.insert(host),
+            false => can.remove(&host),
+        };
+        drop(can);
+        vaults.changed();
     }
     Ok(heard)
 }
@@ -550,7 +472,7 @@ struct Linked<'a>(&'a Vaults, HostId);
 
 impl Drop for Linked<'_> {
     fn drop(&mut self) {
-        self.0.linked.lock().unwrap().remove(&self.1);
+        self.0.can_be_let_in.lock().unwrap().remove(&self.1);
         self.0.changed();
     }
 }

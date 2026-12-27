@@ -955,9 +955,18 @@ impl View {
         // It counts how far it went from here on, so what it knows by now is
         // how fast it goes.
         let by = pan.velocityInView(Some(self));
-        let Some(from) = self.ivars().finger.get() else {
-            return true;
-        };
+        // The swipe from the edge may still hold the touch back, so that the
+        // page has not heard of the finger. The gesture knows where it is.
+        let from = self.ivars().finger.get();
+        let mut from = from.unwrap_or_else(|| pan.locationInView(Some(self)));
+        // It has come some way from the edge by now.
+        if goes_back_from_edge(pan) {
+            from.x = 0.0;
+        } else if let Some(edge) = pan.downcast_ref::<UIScreenEdgePanGestureRecognizer>()
+            && edge.edges() == UIRectEdge::Right
+        {
+            from.x = self.bounds().size.width;
+        }
         let [left, right] = self.content().sideways(self.pixels(from));
         // What scrolls down goes on scrolling when the finger strays, and
         // what scrolls sideways goes before going back.
@@ -985,6 +994,15 @@ impl View {
         let at = self.pixels(at);
         self.tell(Input::Touch(Touch { at, when, how }));
     }
+}
+
+/// Whether it is the system's swipe from the edge of the screen, rather than
+/// its other one, from anywhere on the page.
+fn goes_back_from_edge(pan: &UIPanGestureRecognizer) -> bool {
+    let around = pan.view().and_then(|view| view.nextResponder());
+    let around = around.and_then(|it| it.downcast::<UINavigationController>().ok());
+    let swipe = around.and_then(|it| it.interactivePopGestureRecognizer());
+    swipe.is_some_and(|swipe| std::ptr::eq::<UIGestureRecognizer>(&*swipe, &**pan))
 }
 
 fn within(bounds: CGRect, at: CGPoint) -> bool {

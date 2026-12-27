@@ -200,9 +200,15 @@ impl Registry {
         self.installation.upgrade().ok_or(ProfileRefusal::Stopping)
     }
 
-    /// Every hosted profile, oldest first.
+    /// Every hosted profile, oldest first. There is always one, so one that
+    /// hosts none has let go of them to stop, and an empty list would tell a
+    /// client that its profile was deleted.
     pub fn list(&self) -> Result<Vec<ProfileState>, ProfileRefusal> {
-        Ok(Self::listed(&*self.installation()?))
+        let listed = Self::listed(&*self.installation()?);
+        if listed.is_empty() {
+            return Err(ProfileRefusal::Stopping);
+        }
+        Ok(listed)
     }
 
     fn listed(installation: &Installation) -> Vec<ProfileState> {
@@ -351,5 +357,60 @@ impl Registry {
         edge.analytics().record(analytics::Event::SignedOut);
         installation.publish();
         one(&installation, id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::StreamExt as _;
+    use tonic::Request;
+    use wire::installation_service_server::InstallationService as _;
+
+    /// The links still close, and say so, after a stopping daemon has let go
+    /// of its profiles. A client told then that there are none would leave
+    /// the chat it has open. Its stream ends with no refusal, which would
+    /// keep it from asking the daemon that starts next.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_daemon_that_stops_never_says_it_has_no_profiles() {
+        let root = tempfile::tempdir().unwrap();
+        let daemon = crate::start(
+            crate::StartOptions {
+                settings: Default::default(),
+                data_dir: root.path().join("data"),
+                boot_id: Some("boot-1".to_owned()),
+                launch: crate::Launch {
+                    install_path: "/nonexistent/amux".into(),
+                    step_budget: daemon_core::StepBudget::UNLIMITED,
+                    ..crate::Launch::default()
+                },
+                clock: std::sync::Arc::new(agent_dir::SystemClock),
+                push: std::sync::Arc::new(crate::NoopSender),
+                daemon_log: None,
+                supervisor_log: None,
+                front_door: None,
+                edge: crate::EdgeOptions::default(),
+                analytics: crate::Telemetry::Off,
+                reporting: crate::Reporting::off(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        let door = daemon.front_door();
+        // Held past the stop, as whatever is still at work then holds it.
+        let installation = daemon.registry().installation().unwrap();
+        let subscribe = || door.subscribe_profiles(Request::new(Default::default()));
+        let mut open = subscribe().await.unwrap().into_inner();
+        let first = open.next().await.unwrap().unwrap();
+        assert_eq!(first.profiles.len(), 1);
+
+        daemon.shutdown().await.unwrap();
+        installation.publish();
+        while let Some(said) = open.next().await {
+            let listed = said.expect("the stream ends without a refusal");
+            assert_eq!(listed.profiles.len(), 1);
+        }
+        let mut late = subscribe().await.unwrap().into_inner();
+        assert!(late.next().await.is_none());
     }
 }

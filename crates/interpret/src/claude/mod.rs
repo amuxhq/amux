@@ -52,7 +52,7 @@ use wire::{
 
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
-    Stepped, ask_item, person, serde_pb, unknown,
+    Stepped, ask_item, serde_pb, unknown,
 };
 #[cfg(any(test, feature = "golden"))]
 use crate::{FixtureInput, claude_input};
@@ -670,14 +670,28 @@ impl State {
 
     // --- inputs ----------------------------------------------------------
 
-    /// An immediate hand-off to Claude's own queue: a message sent while a
-    /// turn runs folds into it.
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
-        if self.shared.message_repeated(emit, &envelope.id) {
+        let id = envelope.id.clone();
+        if self.shared.message_repeated(emit, &id) {
             return;
         }
-        self.shared.message_accepted(&envelope.id);
-        let item = agent_message_item(&envelope);
+        self.shared.message_accepted(envelope);
+        self.hand_messages(emit);
+        self.shared.accept(emit, &id, true);
+    }
+
+    /// Hands Claude the messages waiting for it, once it takes input.
+    fn hand_messages(&mut self, emit: &mut Emit) {
+        for envelope in self.shared.messages_to_hand() {
+            self.hand_message(emit, &envelope);
+        }
+    }
+
+    /// An immediate hand-off to Claude's own queue: a message sent while a
+    /// turn runs folds into it.
+    fn hand_message(&mut self, emit: &mut Emit, envelope: &Envelope) {
+        self.boundary_above_prompt(emit);
+        let item = agent_message_item(envelope);
         self.clients.insert(
             client_uuid(&envelope.id),
             Client {
@@ -689,13 +703,12 @@ impl State {
         self.shared.message_handed();
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
-            text: crate::shared::carried(&envelope),
+            text: crate::shared::carried(envelope),
             attachments: item.attachments.clone(),
         });
         let key = item.key.clone();
         self.shared.item(emit, item);
         items::input_written(&mut self.shared, &key);
-        self.shared.accept(emit, &envelope.id, true);
     }
 
     fn input(&mut self, emit: &mut Emit, input: Input) {
@@ -712,7 +725,7 @@ impl State {
                     return;
                 }
                 self.dismiss_plan(emit);
-                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt, person()) {
+                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt) {
                     self.submit(emit, entry);
                 }
             }
@@ -727,7 +740,7 @@ impl State {
                     .send_now(emit, &id, &send.queued_input_id, running)
                 {
                     let uuid = client_uuid(&entry.input_id);
-                    let text = crate::shared::provider_text(&entry);
+                    let text = entry.text.clone();
                     self.clients.insert(
                         uuid.clone(),
                         Client {
@@ -759,7 +772,7 @@ impl State {
                     text: entry.text,
                     ..Default::default()
                 };
-                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt, person()) {
+                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt) {
                     self.submit(emit, entry);
                 }
             }
@@ -958,7 +971,7 @@ impl State {
         self.unanswered.insert(uuid.clone());
         emit.effect(Effect::UserMessage {
             uuid: uuid.clone(),
-            text: crate::shared::provider_text(&entry),
+            text: entry.text.clone(),
             attachments: entry.attachments.clone(),
         });
         self.ask_title(emit, &entry.text);
@@ -1440,6 +1453,7 @@ impl Interpreter for Claude {
         if let Some(entry) = state.shared.next_queued() {
             state.submit(&mut emit, entry);
         }
+        state.hand_messages(&mut emit);
         state.forget_ended_subagents();
         state.subagent_snapshots(&mut emit);
         state.report();

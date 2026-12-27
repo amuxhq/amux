@@ -94,6 +94,7 @@ fn nothing_restarts_without_a_newer_amux_to_restart_into() {
     let mut desk = with_an_update();
     let offered = desk.app.screen().pages.update.clone();
     desk.app.host(HostNews::Update(None));
+    assert_eq!(desk.app.screen().pages.update, None);
     desk.goes_behind();
     desk.w.advance(60 * MINUTE);
     desk.app.press(&offered.expect("it was offered").restart);
@@ -202,6 +203,16 @@ fn a_name_being_typed_for_the_device_holds_a_restart_back() {
     desk.goes_behind();
     desk.w.advance(11 * MINUTE);
     assert!(desk.restarts().is_empty());
+}
+
+#[test]
+fn amux_restarting_into_an_update_leaves_the_chat_open() {
+    let mut desk = at_the_desk();
+    let here = desk.here;
+    desk.w.restart_daemon(here);
+    assert_eq!(desk.app.screen().frame.chat, Some(desk.chat.clone()));
+    desk.w.advance(MINUTE);
+    assert_eq!(desk.app.screen().frame.chat, Some(desk.chat.clone()));
 }
 
 #[test]

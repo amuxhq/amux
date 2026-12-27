@@ -104,6 +104,7 @@ pub async fn main() -> Result<()> {
             sleeps::cycles(machines.parse()?, rounds.parse()?, memory_mib.parse()?).await
         }
         ["cuts", rounds, memory_mib] => sleeps::cuts(rounds.parse()?, memory_mib.parse()?).await,
+        ["gives-back", memory_mib] => sleeps::gives_back(memory_mib.parse()?).await,
         ["fills", memory_mib] => sleeps::fills(memory_mib.parse()?).await,
         ["many", count, memory_mib] => sleeps::many(count.parse()?, memory_mib.parse()?).await,
         _ => bail!("see docs/SANDBOX_SERVERS.md"),

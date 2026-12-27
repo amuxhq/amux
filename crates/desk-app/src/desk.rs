@@ -136,16 +136,17 @@ impl Desk {
         });
     }
 
-    /// There is a newer app, and starting again starts that.
-    pub fn newer(&self, version: String) {
-        self.newer.replace(Some(version.clone()));
-        let says = |it: &mut Starting| {
-            it.newer = true;
+    /// The newer app that starting again starts, or that there is none.
+    pub fn newer(&self, version: Option<String>) {
+        self.newer.replace(version.clone());
+        let newer = version.is_some();
+        let says = move |it: &mut Starting| {
+            it.newer = newer;
             Vec::new()
         };
         self.launch.raise(says, system::now());
         if let Some(running) = self.running.get() {
-            running.tell(|core| core.host(HostNews::Update(Some(version))));
+            running.tell(|core| core.host(HostNews::Update(version)));
         }
         system::wake();
     }
@@ -219,7 +220,7 @@ impl Desk {
 
     /// Everything there is to do after anything happened.
     fn round(&self) {
-        if let Some(version) = self.updates.found() {
+        if let Some(version) = self.updates.changed() {
             self.newer(version);
         }
         match self.asked.take() {
@@ -357,7 +358,7 @@ impl Life for Desk {
 
     fn reopened(&self) {
         if let Some(version) = system::newer_in_place() {
-            self.newer(version);
+            self.newer(Some(version));
         }
         match self.running.get() {
             Some(running) => {

@@ -37,6 +37,17 @@ if [ -e /run/amux-thaw ]; then kill $(cat /run/amux-thaw) || true; fsfreeze -u /
 sync
 fsfreeze -f /";
 
+/// Drops what the machine keeps of its files in memory but for the 500 MB it
+/// used last, which would be most of what a sleep saves. Only what is on the
+/// disk can go, so everything is written out first. The kernel says no when
+/// it finds a little less than it was asked for. Says so if it dropped any.
+const TRIM: &str = r#"sync
+over=$(awk '/^(Active|Inactive)\(file\)/ { kb += $2 } END { if (kb > 512000) print kb - 512000 }' /proc/meminfo)
+[ -n "$over" ] || exit 0
+[ -e /sys/fs/cgroup/memory.reclaim ] || { echo "its kernel can't trim" >&2; exit 1; }
+echo "${over}K" > /sys/fs/cgroup/memory.reclaim
+echo trimmed"#;
+
 /// Whether the machine answers, which also undoes a freeze it was saved
 /// with and sets its clock.
 fn wake_script(now: Duration) -> String {
@@ -116,6 +127,15 @@ pub fn answers(socket: &Path) -> bool {
     connect(socket, Some(Duration::from_secs(2)))
         .and_then(|stream| ask(stream, &wake_script(now), b""))
         .is_ok_and(|output| output.code == 0)
+}
+
+/// Whether there was anything to drop.
+pub fn trim(socket: &Path) -> Result<bool> {
+    let output = ask(connect(socket, Some(FREEZES_WITHIN))?, TRIM, b"")?;
+    if output.code != 0 {
+        bail!("{}", String::from_utf8_lossy(&output.stderr));
+    }
+    Ok(!output.stdout.is_empty())
 }
 
 pub fn freeze(socket: &Path) -> Result<()> {

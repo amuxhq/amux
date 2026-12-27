@@ -161,7 +161,8 @@ async fn with_input(net: &Net, agent: &str, input_id: &[u8]) -> usize {
 /// the agent is idle with nothing queued, and a turn has ended since the
 /// newest accepted agent message carrying `text`. A prompt is queued until
 /// it is delivered, but an agent message is not: the host hands it to the
-/// provider as it accepts it, and the row reads idle with nothing queued
+/// provider as it accepts it (or as the provider starts, the row reading
+/// starting until then), and the row reads idle with nothing queued
 /// until the provider takes it and runs the turn it starts. Every kind
 /// writes a `turn:` item when a turn ends, and a delivered message is read
 /// before the turn it starts or folds into can end, so a duplicate
@@ -666,12 +667,14 @@ async fn concurrent_duplicate_sends_across_hosts_yield_one_item() {
     );
     first.expect("the first send");
     second.expect("the duplicate is answered as sent");
-    assert_eq!(with_input(&net, "reviewer", &message_id("twice")).await, 1);
+    // Accepted is not yet drawn: a reviewer still starting draws the
+    // message once its provider is up to take it.
     assert_eq!(
         taken(&net, "reviewer", "Please review the survey.").await,
         1,
         "reviewer's provider was sent the message once"
     );
+    assert_eq!(with_input(&net, "reviewer", &message_id("twice")).await, 1);
     println!("two concurrent sends of one envelope to reviewer on server: one item, one turn");
     net.shutdown().await.unwrap();
 }

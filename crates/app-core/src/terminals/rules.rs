@@ -18,13 +18,10 @@ use super::{
 };
 use crate::Tool;
 use crate::kit::calls::{Change, Host};
-use crate::kit::{ChatId, Cx, Effect, Failure, Field, Follow, Ms, NotSent, Told, Words};
+use crate::kit::{
+    AGAIN_MS, ChatId, Cx, Effect, Failure, Field, Follow, Ms, NotSent, RECONNECT_MS, Told, Words,
+};
 
-/// How long what a person asked of a device out of reach waits for it:
-/// long enough for a phone back from another app to connect again.
-const RECONNECT_MS: Ms = 10_000;
-/// How often it is asked again meanwhile.
-const AGAIN_MS: Ms = 250;
 /// How long a view coming back has to be answered before its screen is
 /// called lost and what was typed at it is dropped: as long as the screen
 /// it was left with shows undimmed.

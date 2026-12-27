@@ -395,6 +395,23 @@ async fn a_hand_over_that_cannot_be_written_down_ends() {
     net.shutdown().await.unwrap();
 }
 
+/// The same as a phone makes its first vault: whoever saves the key hears that
+/// it failed, though amux goes on saying everything else about the secrets.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_vault_that_cannot_be_written_down_is_not_waited_for() {
+    let net = start(&["phone"]).await;
+    let phone = App::open(&net, "phone", &Pretend::new()).await;
+    let known = net.host("phone").unwrap();
+    let known = node::profile_dir(&known.data_dir, known.profile).join("vaults.json");
+    std::fs::remove_file(&known).unwrap();
+    std::fs::create_dir(&known).unwrap();
+    let guarding = phone.guarding.as_ref().unwrap();
+    let vault = tokio::time::timeout(Duration::from_secs(20), guarding.vault_to_save_to());
+    vault.await.expect("the app to hear of it").unwrap_err();
+    assert!(guarding.has_ended());
+    net.shutdown().await.unwrap();
+}
+
 /// A phone that saved one before it met the Mac has a vault of its own. Each
 /// opens the other's once let in, and goes on saving to its own; a third
 /// device let in by one of them opens both.

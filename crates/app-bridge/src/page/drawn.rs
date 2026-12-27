@@ -24,8 +24,8 @@ use phone_ui::{Do, Drawn, FromApp, Hosts, Kept, Look, Made, Now, WebNow, Written
 use super::newest::Newest;
 use super::workers::Workers;
 use super::{
-    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnHosts,
-    DrawnSheet, PageHost, WebStands, system,
+    BarAct, BarButton, BarChanged, BarChoice, BarParent, BarPull, BarShows, DrawnBar, DrawnField,
+    DrawnHosts, DrawnSheet, PageHost, WebStands, system,
 };
 use crate::PhoneApp;
 
@@ -96,12 +96,16 @@ impl From {
         Some(page)
     }
 
-    /// Takes in a newer screen, and says whether it did. The core drops a page
-    /// or a sheet before the phone has slid it away: until then it shows what
-    /// it last did.
+    /// Takes in a newer screen, and says whether it is another to look at:
+    /// much of what the core is told changes nothing on it, such as each row
+    /// a reader scrolls past. The core drops a page or a sheet before the
+    /// phone has slid it away: until then it shows what it last did.
     fn takes(&self, screen: &Arc<PhoneScreen>) -> bool {
-        phone_ui::has(screen, &self.place)
-            && !Arc::ptr_eq(&self.screen.replace(screen.clone()), screen)
+        if !phone_ui::has(screen, &self.place) {
+            return false;
+        }
+        let was = self.screen.replace(screen.clone());
+        !Arc::ptr_eq(&was, screen) && *was != **screen
     }
 
     /// Tells the app what is its to draw, if that is not what it was.
@@ -470,6 +474,11 @@ impl DrawnBar {
             leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),
             end: bar.end.into_iter().map(button).collect(),
+            parent: bar.parent.map(|it| BarParent {
+                said: it.said,
+                waits: it.waits,
+                act: offered(it.does),
+            }),
         }
     }
 }

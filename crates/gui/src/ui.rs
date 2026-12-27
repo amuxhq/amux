@@ -26,7 +26,7 @@ use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::swipe::Swipe;
 use crate::text::Paragraph;
-use crate::touch::{Finger, Lit, SlotCoast};
+use crate::touch::{Finger, Lit, SlotCoast, aside_of};
 use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Drag, Edit, FieldNow, Input, Key, KeyPress, Keyboard,
@@ -2713,6 +2713,7 @@ impl<A: Clone + 'static> Ui<A> {
         // What clips, whose border is drawn once everything in it is, since
         // that reaches to the very edge. So is the bar of what goes sideways.
         let mut borders: Vec<(usize, Round, Faded)> = Vec::new();
+        let mut picks = self.pick_washes().into_iter().peekable();
         let edge = |(at, clip, faded): (usize, Round, Faded), brush: &mut Brush| {
             let place = &geometry.places[at];
             brush.clip = clip;
@@ -2734,7 +2735,6 @@ impl<A: Clone + 'static> Ui<A> {
             let border = Some((RING, self.theme.ring));
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
-        let mut picks = self.picks().into_iter().peekable();
         let wash = self.wash(true);
         let touched = self.lit_up.filter(|lit| lit.shows(self.now));
         let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
@@ -2743,7 +2743,7 @@ impl<A: Clone + 'static> Ui<A> {
             if let Some(ends) = ends.take_if(|ends| ends.before == me) {
                 self.paint_handles(&ends, &mut brush);
             }
-            let picked = picks.next_if(|(at, _)| *at == me).map(|(_, words)| words);
+            let picked = picks.next_if(|(at, _)| *at == me).map(|(_, boxes)| boxes);
             while let Some(last) = borders.pop_if(|(at, ..)| place.parent.is_none_or(|it| it < *at))
             {
                 edge(last, &mut brush);
@@ -2846,16 +2846,13 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             let ink = style.hover_ink.filter(|_| lit(control));
-            if let Some(picked) = picked.filter(|words| !words.is_empty()) {
-                let boxes = place.washes(&mut self.shop.fonts, picked);
-                for it in boxes {
-                    let it = if self.is_slot(node.id) {
-                        it.both(place.at)
-                    } else {
-                        it
-                    };
-                    brush.fill(it, [0.0; 4], wash);
-                }
+            for it in picked.into_iter().flatten() {
+                let it = if self.is_slot(node.id) {
+                    it.both(place.at)
+                } else {
+                    it
+                };
+                brush.fill(it, [0.0; 4], wash);
             }
             match &node.is {
                 Is::Words(said) => {
@@ -3315,12 +3312,18 @@ impl<A: 'static> Geometry<A> {
                 let mut covers = covers.iter();
                 covers.any(|&cover| !self.within(cover).any(|up| up == index))
             };
-            if takes && !covered() {
-                match &place.node.is {
+            let what = match takes {
+                true => Some(index),
+                false => self.slides_in(index, by),
+            };
+            if let Some(what) = what
+                && !covered()
+            {
+                match &self.places[what].node.is {
                     Is::List(roll) if !roll.borrow().moves() => {
-                        still.get_or_insert(index);
+                        still.get_or_insert(what);
                     }
-                    _ => return Some(place),
+                    _ => return Some(&self.places[what]),
                 }
             }
             if place.node.style.fill.is_some() && !place.node.style.unfelt {
@@ -3328,5 +3331,16 @@ impl<A: 'static> Geometry<A> {
             }
         }
         still.map(|index| &self.places[index])
+    }
+
+    /// What in a card that slides whole goes sideways by this.
+    fn slides_in(&self, card: usize, by: Point) -> Option<usize> {
+        if !self.places[card].node.style.slides_whole || by.x.abs() <= by.y.abs() {
+            return None;
+        }
+        (card + 1..self.places.len()).find(|&it| {
+            let goes = || aside_of(&self.places[it].node).is_some_and(|it| it.borrow().takes(by));
+            self.live[it] && self.within(it).any(|up| up == card) && goes()
+        })
     }
 }

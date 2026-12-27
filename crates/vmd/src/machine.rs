@@ -32,6 +32,12 @@ use crate::{firecracker, guest};
 const WAKES_WITHIN: Duration = Duration::from_secs(30);
 /// A disk to check, or a server busy with others, makes a start slow.
 const STARTS_WITHIN: Duration = Duration::from_secs(120);
+/// A machine's kernel gives back memory it no longer uses every two seconds,
+/// about 500 MB at a time. It is done when none came back for a while.
+const GIVES_BACK_EVERY: Duration = Duration::from_millis(2600);
+const GIVES_BACK_WITHIN: Duration = Duration::from_secs(30);
+/// Less than this comes and goes by itself.
+const FALL_MIB: u64 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
@@ -292,6 +298,28 @@ impl Machine {
             .spawn(&shared.firecracker, &shared.machines, &self.dir, &args)
     }
 
+    /// Has the machine give back the memory its files take, so that a sleep
+    /// has less to save, and waits until it has or there `is_time` no longer.
+    /// It sleeps without this, too.
+    fn trim(&self, is_time: impl Fn() -> bool) {
+        match guest::trim(&self.file("vsock")) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(error) => {
+                tracing::warn!(machine = self.name, "not trimmed: {error:#}");
+                return;
+            }
+        }
+        let trimmed = Instant::now();
+        let mut falls = Falls::default();
+        while is_time()
+            && let Some(held) = self.place.holds_mib()
+            && falls.go_on(held, trimmed.elapsed())
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Writes the memory beside the last one and swaps the two. The new one
     /// starts as a clone of the last, because a machine that was loaded only
     /// has the pages it touched since.
@@ -305,6 +333,10 @@ impl Machine {
         if had {
             clone_file(&memory.join("memory"), &new.join("memory"))?;
             shared.hand_over(&new.join("memory"))?;
+            // It is only larger with them.
+            if let Err(error) = self.place.drop_given_back(&new.join("memory")) {
+                tracing::warn!(machine = self.name, "its memory file: {error:#}");
+            }
         }
         let saved = firecracker::save(&self.file("api"), &new.join("state"), &new.join("memory"));
         if let Err(error) = saved {
@@ -362,6 +394,13 @@ impl Machine {
                 "guest_mac": self.place.mac(),
                 "host_dev_name": self.place.tap(),
             }],
+            // What it stops using goes back to the server while it runs.
+            // Nothing is ever taken from it.
+            "balloon": {
+                "amount_mib": 0,
+                "deflate_on_oom": false,
+                "free_page_reporting": true,
+            },
             "vsock": { "guest_cid": 3, "uds_path": self.file("vsock") },
         })
     }
@@ -400,6 +439,25 @@ impl Machine {
     }
 }
 
+/// What a machine holds, as it gives memory back.
+#[derive(Default)]
+struct Falls {
+    /// The least it held, and when it first did.
+    least: Option<(u64, Duration)>,
+}
+
+impl Falls {
+    /// Whether to look again, `at` this long after it was trimmed.
+    fn go_on(&mut self, held_mib: u64, at: Duration) -> bool {
+        let (least, since) = *self.least.get_or_insert((held_mib, at));
+        if held_mib + FALL_MIB <= least {
+            self.least = Some((held_mib, at));
+            return at < GIVES_BACK_WITHIN;
+        }
+        at < GIVES_BACK_WITHIN && at < since + GIVES_BACK_EVERY
+    }
+}
+
 impl Shared {
     /// Gives a file to Firecracker's user, and to nobody else.
     pub fn hand_over(&self, path: &Path) -> io::Result<()> {
@@ -429,19 +487,21 @@ pub fn clear(path: &Path) -> io::Result<()> {
 }
 
 /// Carries a machine to what `want` says until it is there, or says why it
-/// can't be.
+/// can't be. `is_short` while others wait for the room it would give up.
 pub fn drive(
     machine: &Machine,
     shared: &Shared,
     made: &Made,
     tools: Option<&Path>,
     want: impl Fn() -> Want,
+    is_short: impl Fn() -> bool,
     may_start: impl Fn() -> Result<()>,
 ) -> Result<()> {
     let mut asked = None;
     let mut failed = None;
     let mut booted = false;
     let mut allowed = false;
+    let mut trimmed = false;
     loop {
         let seen = machine.look(shared, &mut asked, failed)?;
         let Some(step) = vm_core::next(want(), &seen) else {
@@ -453,6 +513,11 @@ pub fn drive(
         }
         if step == Step::Boot && std::mem::replace(&mut booted, true) {
             bail!("the machine does not start");
+        }
+        if step == Step::Pause && !std::mem::replace(&mut trimmed, true) {
+            machine.trim(|| want() == Want::Asleep && !is_short());
+            // It may be wanted by now.
+            continue;
         }
         if step != Step::Wait {
             tracing::debug!(machine = machine.name, ?step, "step");
@@ -471,6 +536,27 @@ pub fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// When it stops waiting for a machine that holds this many MB after each
+    /// second.
+    fn waits(held: impl Fn(u64) -> u64) -> Duration {
+        let mut falls = Falls::default();
+        let looks = (0..2_000).map(|look| Duration::from_millis(look * 20));
+        let mut looks = looks.filter(|at| !falls.go_on(held(at.as_secs()), *at));
+        looks.next().expect("it ends")
+    }
+
+    #[test]
+    fn a_machine_is_waited_for_while_it_gives_memory_back() {
+        // One of 8 GB, as it was measured: nothing for a moment, and then
+        // some every two seconds.
+        let steps = |second: u64| 4567 - 500 * (second / 2).min(7);
+        let took = waits(steps);
+        assert!((16..17).contains(&took.as_secs()), "{took:?}");
+        // Nothing comes back, but for what comes and goes by itself.
+        assert_eq!(waits(|second| 700 - second % 2 * 8).as_secs(), 2);
+        assert_eq!(waits(|second| 90_000 - 500 * second), GIVES_BACK_WITHIN);
+    }
 
     /// Whatever stops a change of size, the memory of the old one is never
     /// there with the new one written down: it would wake with more than is

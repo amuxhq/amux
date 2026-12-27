@@ -187,9 +187,26 @@ the same loop: look at the folder and the process, ask `vm-core` for the next
 step, take it. There is no journal of steps, so a service killed anywhere goes
 on from what it finds.
 
-**Sleeping:** stop writes to the disk, pause, write memory to a new folder,
-swap it with the old one, end the process. Firecracker writes only the pages
-in use, over a clone of the last memory file.
+**Sleeping:** drop what the machine keeps of its files in memory, stop writes
+to the disk, pause, write memory to a new folder, swap it with the old one, end
+the process. Firecracker writes only the pages in use, over a clone of the last
+memory file.
+
+- Linux fills all the memory it has with files it read, which would be most of
+  what is saved. About 500 MB of them stay. The machine gives back some 500 MB
+  every two seconds, so an 8 GB one full of files takes 15 to 20 seconds longer
+  to fall asleep. The wait ends when nothing came back for a while, after 30
+  seconds at most, at once when the machine is wanted, and at once when another
+  was refused for want of room: until this one is asleep it counts for all its
+  memory. If the dropping fails, it sleeps all the same.
+- An awake machine gives back memory it stops using, through a balloon device
+  that only ever reports (`free_page_reporting`). It is given one as it boots,
+  so one that has slept since before it had one gives nothing back until it
+  next starts from its disk.
+- What a woken machine gave back is still in the clone of its last memory file,
+  and Firecracker doesn't write there. Those parts are emptied before it saves.
+  `/proc/<pid>/maps` says which they are: they are mapped from the file no
+  longer.
 
 **Waking:** clone the disk, start an empty Firecracker, mark the memory used,
 load it, wait for an answer, drop the clone, connect the network. The network
@@ -257,7 +274,10 @@ Without, none is asked for, and it is told one as soon as the account pays.
 `vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a server with sandboxes
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
-asleep; `fills` has one machine fill the disk beside a busy one. In
+asleep; `gives-back` says what a machine full of files takes of the memory and
+the disk over three sleeps, and how long one waits that needs its room, where
+it gets more than half of what machines may have; `fills` has one machine fill
+the disk beside a busy one. In
 `crates/node`, `sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
 
@@ -282,6 +302,20 @@ need. Allow sandboxes at least 5 GB of memory. Run
 `amux setup sandboxes` again with the amux being tried first: `vmd` is part of
 what is tested, and the pack only changes what runs inside the machines.
 
-A build that isn't a release has no image in `sandbox/image.txt`. Build one
-with `sandbox/build.sh`, push it to a registry the server reaches, and name it
-with `amux setup sandboxes --image`.
+While `sandbox/image.txt` is empty, a build of amux has no image and turns no
+sandboxes on. To try an image that isn't published, name it there for that one
+build, by digest. Either push it to a registry the server reaches, or make it on
+the server, under a name no registry answers:
+
+1. Build with `ghcr.io/amuxhq/sandbox@sha256:` and 64 zeros in
+   `sandbox/image.txt`, and don't commit that. Use this build on the server
+   alone: Sprites and E2B would look for the image too.
+2. On the server, build the image from `sandbox/` with Docker, unpack it as root
+   into a folder's `root`, and run `vmd-proof image <folder>`, which makes `disk`
+   and `kernel` in the folder.
+3. Turn sandboxes on, and copy the folder to
+   `/var/lib/amuxvm/store/images/<64 zeros>` as soon as `images` is there: under
+   another name first, then renamed, so that `vmd` never sees half of it.
+
+`vmd` tries to download the image first and says that it failed. It looks again
+after a minute, finds the folder and goes on.

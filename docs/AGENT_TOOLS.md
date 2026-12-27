@@ -537,7 +537,8 @@ fields, never from the words the agent is told. It goes
 over HTTPS to exactly the host it names, and a redirect is handed back.
 
 Whatever amux filled in is replaced by `••••` wherever it comes back: each key,
-and the encoded `basic` sign-in. Text over 20 KB, and anything that isn't text,
+and the encoded `basic` sign-in, also where JSON or an address writes some of
+its characters another way (`\/`, `\u002f`, `%2F`). Text over 20 KB, and anything that isn't text,
 is in a file among the agent's own, hidden the same way before it is written. A
 body that comes compressed although nobody asked for that is left out, because a
 key in it couldn't be seen.

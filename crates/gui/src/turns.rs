@@ -380,9 +380,10 @@ impl<M: App> Content for Turns<M> {
     }
 
     fn sideways(&self, at: Point) -> [bool; 2] {
-        let inside = self.inside.try_borrow();
-        inside.map_or([false; 2], |inside| {
-            inside.ui.goes_sideways(inside.ui.in_points(at))
+        let inside = self.inside.try_borrow_mut();
+        inside.map_or([false; 2], |mut inside| {
+            let ui = &mut inside.ui;
+            ui.goes_sideways(ui.in_points(at))
         })
     }
 

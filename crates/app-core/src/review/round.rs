@@ -142,6 +142,10 @@ impl Round {
         if !std::mem::take(&mut self.cut) {
             return;
         }
+        self.ask_again(chat, cx);
+    }
+
+    pub fn ask_again(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
         self.stale = true;
         if let At::Text(_) = self.at {
             self.at = At::Finding(look(chat, false, true, cx));

@@ -5,9 +5,10 @@ use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
+use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{ProviderKind, SandboxButton, SandboxesAct};
 use app_core::{Act, FieldId, Page};
-use app_desk::DeskIntent;
+use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
 use ui_state::AgentKey;
@@ -148,6 +149,7 @@ pub const SCENES: &[Scene] = &[
     sharing_files,
     in_its_chat,
     starting_slowly,
+    tools_beside_it,
     cannot_start,
     setting_up,
     deleting,
@@ -307,6 +309,35 @@ fn starting_slowly(screens: &Screens) {
         at.show(screens, name);
     }
     at.window.w.release(held);
+}
+
+/// Its files, a terminal, its changes and a page it serves, opened while it
+/// sleeps.
+fn tools_beside_it(screens: &Screens) {
+    let open = |tool| Err(ToolsAct::Open(tool));
+    let page = "http://localhost:3000/".to_owned();
+    let tools = [
+        open(Shows::Files),
+        Err(ToolsAct::Terminal),
+        open(Shows::Review),
+        Ok(PreviewsAct::Link { url: page }),
+    ];
+    for ((name, after, change), opens) in shown::TOOLS.into_iter().zip(tools) {
+        let mut at = boxed(Sandboxes::all_well);
+        let agent = at.in_chat();
+        let (chat, sandbox) = (at.mac.chat(&agent), at.sandbox.host_id());
+        let asked = at.window.app.now();
+        at.sandbox_is(|at| *at = shown::starts(sandbox, change, asked));
+        let window = &mut at.window;
+        let _held = [Kind::ListFolder, Kind::CreateTerminal, Kind::OpenReview]
+            .map(|kind| window.w.hold_request(&window.app, kind, at.sandbox));
+        window.go(match opens {
+            Ok(link) => Act::Previews(chat, link).into(),
+            Err(tool) => DeskIntent::Tools(chat, tool),
+        });
+        window.w.advance(after);
+        at.show(screens, name);
+    }
 }
 
 /// The list says why, of the agents whose sandboxes cannot start.

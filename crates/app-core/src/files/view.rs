@@ -9,7 +9,8 @@ use super::{
 };
 use crate::kit::{Given, Shared, Told, memos_off};
 use crate::{
-    FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines, Offer, Tool, Why,
+    FileCrumb, FilesFound, FilesProblem, FolderRow, FolderRowOf, LinesChanged, MarkedLines, Offer,
+    Tool, Why,
 };
 
 /// The rows of a folder, in order.
@@ -28,6 +29,24 @@ impl std::ops::Deref for FilesPane {
 
     fn deref(&self) -> &FilesParts {
         &self.parts
+    }
+}
+
+impl FilesPane {
+    /// Whether there is nothing in that list but that it is being read, or
+    /// why it can't be.
+    pub(crate) fn lists_nothing(&self, at: &Listing) -> bool {
+        let rows = self.rows.get(at);
+        rows.is_none_or(|rows| match &rows[..] {
+            [] => true,
+            [only] => matches!(only.of, FolderRowOf::Loading | FolderRowOf::Problem { .. }),
+            _ => false,
+        })
+    }
+
+    pub(crate) fn reads_nothing(&self, id: u64) -> bool {
+        let file = self.open.iter().find(|file| file.id == id);
+        file.is_none_or(|file| matches!(file.shows, FileShows::Reading | FileShows::Not(_)))
     }
 }
 

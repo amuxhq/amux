@@ -44,7 +44,7 @@ pub use view::{
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
 use crate::kit::{Edit, Failure, Listening, Outcome, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{ActivityNotice, Offer, Why};
 
 /// A label, and what pressing it does.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -77,6 +77,15 @@ impl SandboxNotice {
             ..self.clone()
         }
     }
+}
+
+/// What stands where a terminal, files, changes or a page would be, while the
+/// sandbox they are in is not up. One of the two is there, or both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxWait {
+    /// That it is on its way, as the chat says it of a message that waits.
+    pub starting: Option<ActivityNotice>,
+    pub notice: Option<SandboxNotice>,
 }
 
 /// Where sandboxes run.

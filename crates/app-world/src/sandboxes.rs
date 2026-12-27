@@ -47,6 +47,9 @@ pub struct Sandboxes {
     pub to_replace: Vec<String>,
     /// Why the next change is not made, once.
     pub refuses: Option<String>,
+    /// Why this one, a sandbox itself, can't be woken: a shell, folder or
+    /// review asked of it is refused with it.
+    pub cannot_wake: Option<String>,
     /// Every change asked for, oldest first.
     pub asked: Vec<Request>,
     /// The sandboxes wanted awake just now.
@@ -144,7 +147,15 @@ pub(crate) fn answer(
             | Request::TurnOffSandboxServer(_)
     );
     if !is_theirs {
-        return Err(request);
+        let of_a_tool = matches!(
+            request,
+            Request::CreateTerminal(_) | Request::ListFolder(_) | Request::OpenReview(_)
+        );
+        let cannot_wake = kept.borrow().cannot_wake.clone().filter(|_| of_a_tool);
+        return match cannot_wake {
+            Some(why) => Ok(one(async { Err(refused(why)) })),
+            None => Err(request),
+        };
     }
     let of_a_server = matches!(
         request,

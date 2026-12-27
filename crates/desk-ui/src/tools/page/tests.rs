@@ -59,6 +59,7 @@ fn orders() -> PageView {
         }),
         mistyped: None,
         failure: None,
+        loads_first: false,
         notice: None,
         reloaded: false,
         served: Vec::new(),

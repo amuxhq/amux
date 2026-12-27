@@ -44,7 +44,9 @@ They all do the job. These are the differences you may notice:
 
 - **On E2B,** a sandbox can't put itself to sleep. One of your devices does it.
   With all of them off, it runs on after its agent finishes, and you pay for
-  it, until an hour has passed.
+  it, until an hour has passed. Without a paid E2B plan it also stops after an
+  hour in the middle of work. One of your devices starts it again, and the
+  agent goes on where it was. If they're all off, that waits until one is on.
 - **On boat,** the variables and sign-ins in your default environment there
   reach your sandboxes too, where agents can read them.
 
@@ -235,6 +237,10 @@ A message you send while it sleeps goes once it's awake. Keep amux open until
 then. If you close it sooner, the message isn't sent, and its words are in the
 box when you open the chat again. You can lock your phone or switch apps: amux
 goes on for up to 25 seconds, which is long enough for most sandboxes to wake.
+
+Opening a terminal, the files, the changes or a page the sandbox serves wakes it
+too. Until it's awake you see there what the chat says, with the same buttons,
+unless amux still has what you last saw.
 
 `amux sandbox list` shows how many each repository has, awake and asleep.
 

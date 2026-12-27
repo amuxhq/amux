@@ -431,6 +431,23 @@ pub fn chat_starts<const N: usize>(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// Its files or its changes, opened while it sleeps: the state `N` of
+/// [`shown::TOOLS`].
+pub fn tool<const N: usize>(theme: Theme) -> Shown {
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let (_, after, change) = shown::TOOLS[N];
+    let said = shown::starts(sandbox.host_id(), change, seen.now());
+    seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
+    seen.w.settle();
+    let _held = [Kind::ListFolder, Kind::OpenReview]
+        .map(|kind| seen.w.hold_request(&seen.app, kind, sandbox));
+    seen.chord(if N == 0 { 'f' } else { 'r' });
+    seen.w.advance(after);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
+}
+
 /// The list says why, of the agents whose sandboxes cannot start.
 pub fn list(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);

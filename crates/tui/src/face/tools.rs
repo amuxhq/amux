@@ -1,15 +1,18 @@
 //! What opens beside a chat, over its overview: the review of the agent's
 //! changes, and its files.
 
-use app_core::Tool;
+use app_core::files::FilesOf;
 use app_core::kit::ChatId;
+use app_core::{GroupState, Tool};
 use app_term::Go;
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::doc::{Doc, MARGIN};
 use super::{Face, Out, Spot};
+use crate::chat::words::quiet_activity;
 use crate::text;
 
 pub(super) fn draw(
@@ -18,9 +21,12 @@ pub(super) fn draw(
     tool: &Tool,
     paint: &mut Paint<'_>,
     area: Rect,
-    _now_ms: i64,
+    now_ms: i64,
 ) -> (Vec<Spot>, Vec<Out>) {
-    let (mut spots, outs) = drawn(face, chat, tool, paint, area);
+    let (mut spots, outs) = match waits(face, chat, tool, area, now_ms) {
+        Some(doc) => (doc.paint(paint, area, 0), Vec::new()),
+        None => drawn(face, chat, tool, paint, area),
+    };
     spots.extend(controls(face, paint, area));
     (spots, outs)
 }
@@ -60,6 +66,33 @@ fn controls(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
     }
     paint.render_widget(Paragraph::new(line), Rect::new(at, area.y, wide as u16, 1));
     spots
+}
+
+/// What stands in place of a tool that has nothing to show before its sandbox
+/// is up.
+fn waits(face: &Face, chat: &ChatId, tool: &Tool, area: Rect, now_ms: i64) -> Option<Doc> {
+    let files = face.screen.files.get(&FilesOf::Agent(chat.clone()));
+    let wait = face.screen.chats.get(chat)?.instead_of(tool, files)?;
+    let mut doc = Doc::new(usize::from(area.width), face.theme());
+    let named = match tool {
+        Tool::Review => "Review",
+        _ => "Files",
+    };
+    doc.blank().para(named, MARGIN, face.theme().text());
+    if let Some(starting) = &wait.starting {
+        let line = quiet_activity(
+            starting,
+            &GroupState::default(),
+            now_ms,
+            doc.width,
+            doc.theme,
+        );
+        doc.blank().lines.push(line);
+    }
+    if let Some(notice) = &wait.notice {
+        super::sandboxes::notice(doc.blank(), notice, MARGIN);
+    }
+    Some(doc)
 }
 
 fn drawn(

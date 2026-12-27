@@ -43,7 +43,7 @@ pub trait App: Sized {
     fn check(&self) -> Result<(), Broken>;
 
     /// Whether everything a person wrote is where it outlives the app. It is
-    /// waited for after [`HostNews::Quitting`].
+    /// waited for after [`HostNews::Quitting`] and [`HostNews::Suspending`].
     fn saved(&self) -> bool {
         true
     }
@@ -412,6 +412,11 @@ pub enum HostNews {
     /// that still waits its turn is written again rather than sent. The app
     /// ends once it is all [`App::saved`], or after a short wait.
     Quitting,
+    /// A phone is about to suspend the app, and may end it without another
+    /// word. What has not gone is written again, as when it is [`Quitting`].
+    ///
+    /// [`Quitting`]: Self::Quitting
+    Suspending,
     /// The person pressed, clicked or scrolled somewhere in the app, said now
     /// and then while they go on.
     Touched,

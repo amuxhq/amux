@@ -1525,7 +1525,8 @@ mod sent {
             matches!(
                 queued.of,
                 Some(wire::send_input_response::Of::Accepted(wire::Accepted {
-                    queued: true
+                    queued: true,
+                    repeated: false
                 }))
             ),
             "{queued:?}"

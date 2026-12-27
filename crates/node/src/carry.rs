@@ -32,8 +32,13 @@
 //! Anything the owner answered passes through untouched.
 //!
 //! A sandbox may be asleep. A call that uses one is held here until it is
-//! up, however long that takes, and one that found it falling asleep is held
-//! and sent again: nothing it was refused with then had begun.
+//! up, however long that takes.
+//!
+//! A call is sent again from here for two reasons: it never began, which a
+//! sandbox falling asleep says as it refuses it, or its answer was lost and
+//! its caller marked it ([`wire::REPEATABLE_HEADER`]) as one that does no more
+//! when it arrives twice than once. Any other whose answer is lost is left to
+//! its caller, who is told that it may have arrived.
 //!
 //! It deals only in plain HTTP requests and responses with streaming
 //! bodies: a link failure is told by the response body ending in an error,
@@ -129,6 +134,9 @@ const SEND_MESSAGE: &str = "/amux.v1.AgentService/SendMessage";
 const ASKS_AGAIN: u32 = 120;
 const APART: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// How often a marked call is sent again whose answer was lost.
+const REPEATS: u32 = 3;
+
 /// A tower service from an HTTP request addressed to another host to that
 /// host's response. It is always ready: it waits for its channel inside
 /// each call, so a slow host never holds up the local calls that share an
@@ -186,10 +194,14 @@ impl Carrier {
         let by_agent = matches!(caller, Caller::Agent { .. }) && line.method == SEND_MESSAGE;
         let (parts, body) = request.into_parts();
         let mut body = Some(body);
-        let mut again: Option<Again> = None;
+        let repeatable = parts.headers.contains_key(wire::REPEATABLE_HEADER);
+        let mut kept: Option<Again> = None;
         let mut asked = 0;
+        // How often its answer was lost, and it could not be sent again.
+        let mut lost = 0;
         let (answer, aborted) = loop {
             asked += 1;
+            let aborted = status(uncertain(&name()));
             // Held until its answer begins: from then on it is the sandbox
             // that knows it is in use.
             let want = match used {
@@ -198,19 +210,27 @@ impl Carrier {
             };
             let want = match want {
                 Ok(want) => want,
+                Err(_) if lost > 0 => break (None, aborted),
                 Err(error) => {
                     let refusal = status(error);
                     line.end(CarriedOutcome::Unreachable, refusal.code());
                     return refusal.into_http();
                 }
             };
-            let may_ask_again = want.is_some() && asked < ASKS_AGAIN;
+            let again_if_not_begun = want.is_some() && asked < ASKS_AGAIN;
+            let again_if_lost = repeatable && lost < REPEATS;
             let channel = match self.reach.channel(host, class).await {
                 Ok(channel) => channel,
-                Err(Unreached::Unreachable) if may_ask_again => {
+                Err(Unreached::Unreachable) if again_if_not_begun => {
                     tokio::time::sleep(APART).await;
                     continue;
                 }
+                Err(Unreached::Unreachable) if lost > 0 && again_if_lost => {
+                    lost += 1;
+                    tokio::time::sleep(APART).await;
+                    continue;
+                }
+                Err(_) if lost > 0 => break (None, aborted),
                 Err(unreached) => {
                     let outcome = match unreached {
                         Unreached::Unreachable => CarriedOutcome::Unreachable,
@@ -222,34 +242,33 @@ impl Carrier {
                     return refusal.into_http();
                 }
             };
-            let aborted = status(uncertain(&name()));
-            if want.is_some()
+            if (want.is_some() || repeatable)
                 && let Some(body) = body.take()
             {
-                again = Some(Again::new(body));
+                kept = Some(Again::new(body));
             }
-            let body = match &again {
-                Some(again) => again.body(),
+            let body = match &kept {
+                Some(kept) => kept.body(),
                 None => body.take().unwrap_or_default(),
             };
             let request = http::Request::from_parts(parts.clone(), body);
             let (request, sent) = sending(request);
             let answer = answer_begun(channel.oneshot(request), &sent).await;
-            let not_begun = match &answer {
-                Some(Ok(response)) => fell_asleep(response.headers()),
-                // Its link goes only once it takes no more calls, so what
-                // was on its way then was not begun.
-                Some(Err(_)) => true,
-                None => false,
+            let again = match &answer {
+                Some(Ok(response)) => again_if_not_begun && fell_asleep(response.headers()),
+                Some(Err(_)) | None => {
+                    lost += 1;
+                    again_if_lost
+                }
             };
-            if !(may_ask_again && not_begun) {
+            if !again {
                 break (answer, aborted);
             }
             drop(want);
             tokio::time::sleep(APART).await;
         };
-        if let Some(again) = &again {
-            again.answered();
+        if let Some(kept) = &kept {
+            kept.answered();
         }
         match answer {
             Some(Ok(response)) => {

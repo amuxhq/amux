@@ -250,7 +250,9 @@ device-to-device transfer.
 
 `PhoneHost` wires `ProcessLifecycleOwner` into `PhoneApp.lifecycle` inputs
 (`Foreground`, `Background`, and `Suspending`, which closes links and
-checkpoints every profile's SQLite WAL before returning). `AndroidNetworkWatch`
+checkpoints every profile's SQLite WAL before returning). `Suspending` waits up
+to 25 seconds while a preview is open or anything sent has yet to leave the
+phone, as on [the iPhone](IOS.md). `AndroidNetworkWatch`
 registers a `ConnectivityManager.NetworkCallback` and feeds `NetworkChanged`
 whenever connectivity or link properties move, suppressing initial registration
 bursts and signal-strength noise.

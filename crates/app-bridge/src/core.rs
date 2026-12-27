@@ -300,13 +300,20 @@ mod phone {
                 let _entered = phone.handle().enter();
                 phone.embedded().set_source_policy(SourcePolicy::Listed);
             }
+            if input == Lifecycle::Suspending {
+                self.runner.suspend();
+            }
             crate::feed(&phone, input)
         }
 
-        /// Whether a sandbox started on this phone has yet to be handed its
-        /// work, which a phone put away waits for as it does for a preview
-        /// ([`crate::previews_live`]).
-        pub fn starts_a_sandbox(&self) -> bool {
+        /// Whether something the person sent has yet to leave this phone: a
+        /// message is not answered or waits for its sandbox to wake, or a
+        /// sandbox started here is not handed its work. A phone put away waits
+        /// for it as it does for a preview ([`crate::previews_live`]).
+        pub fn still_sends(&self) -> bool {
+            if self.runner.with(PhoneCore::sends) {
+                return true;
+            }
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             phone.is_some_and(|phone| phone.embedded().starts_a_sandbox())
         }

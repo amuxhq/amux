@@ -89,7 +89,7 @@
     choices AllowOnce*, AllowSimilar { prefix: ["touch"] }, Deny, DenyAndStop
     body Command { command: "touch notes.txt", cwd: "/work", reason: "Create notes.txt.", description: "" }
   composer Send activity=None queue=[] underway=[] refused=[]
-## 30 input {"answer":{"answer":{"decision":"deny"},"ask":"34"},"id":"a9"}
+## 30 input {"answer":{"answer":{"decision":"deny"},"ask":"34"},"id":"a10"}
   ask none
   composer Send activity=Some(Running { key: "cmd-4" }) queue=[] underway=[] refused=[]
 ## 31 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"aggregatedOutput":null,"command":"/bin/zsh -lc 'touch notes.txt'","commandActions":[],"cwd":"/work","durationMs":null,"exitCode":null,"id":"cmd-4","status":"declined","type":"commandExecution"},"threadId":"t1","turnId":"turn-1"}}}

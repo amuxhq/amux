@@ -325,7 +325,8 @@ environment's and a person's: a lane's next delivery (or a later one, within
 a bound on reorderings), a call's message lost, a link severed and restored
 once both ends have heard it go, a daemon killed and started again or
 rebooted uncleanly under its next generation, the clock moved on to the
-next timer, a prompt sent to the agent and a stop asked of its host.
+next timer, a prompt sent to the agent, the same prompt sent again under its
+id, and a stop asked of its host.
 
 Its properties are the promises of the machines above that a net of two
 hosts and one agent can break, each judged by the same predicate its own
@@ -343,7 +344,8 @@ model judges it by, over the same stores and cores:
 - presence from links: a host reads online exactly while a link of its
   own is up, and hosts on a working link read each other online once the
   world rests;
-- an accepted prompt keeping its row on its host;
+- an accepted prompt keeping its row on its host, and running at most once
+  however often it is sent;
 - provider subagents: a subagent's row exists before its first item, none is
   live after its host's process ends, none gets a delivery or owes a report,
   and (as the daemon core's own checks, so as dumps) a subagent's end comes

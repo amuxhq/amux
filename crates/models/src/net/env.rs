@@ -1027,6 +1027,11 @@ impl<C: Cores> Net<C> {
             .map(|(id, verdict)| (id.as_slice(), verdict.as_ref().map(|verdict| &verdict.0)))
     }
 
+    /// How many prompts the process has handed its provider.
+    pub fn prompts_handed(&self, p: usize) -> usize {
+        self.w.processes[p].provider.handed()
+    }
+
     /// Forgets a relayed input once its verdict has been read.
     pub fn forget_relayed(&mut self, p: usize, input_id: &[u8]) {
         self.w.processes[p].relayed.remove(input_id);

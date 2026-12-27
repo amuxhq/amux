@@ -218,9 +218,10 @@ class PhoneHost(
             feeding.execute {
                 // A preview's connections stay a while, so a trip to the
                 // password manager in the middle of a form keeps its page. A
-                // sandbox just started gets its work, which only this phone has.
+                // message still on its way goes, and a sandbox just started
+                // gets its work: only this phone has them.
                 val until = System.currentTimeMillis() + GRACE_MS
-                val waits = { previewsLive() || app?.startsASandbox() == true }
+                val waits = { previewsLive() || app?.stillSends() == true }
                 while (waits() && !foreground && System.currentTimeMillis() < until) Thread.sleep(250)
                 if (!foreground) runCatching { app?.lifecycle(Lifecycle.SUSPENDING) }
             }

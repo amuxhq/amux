@@ -123,7 +123,7 @@ class PhoneCoreTest {
         override fun fileRead(source: ULong, read: FileRead) = Unit
         override fun kept(name: String, bytes: ByteArray?) = Unit
         override fun lifecycle(input: Lifecycle) = Unit
-        override fun startsASandbox() = false
+        override fun stillSends() = false
         override fun discovered(found: List<Found>) = Unit
         override fun warm(host: ByteKey, agent: ByteKey, inBackground: Boolean, timeoutMs: UInt): Boolean = false
     }

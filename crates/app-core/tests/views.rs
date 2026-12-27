@@ -1008,6 +1008,7 @@ fn authored(kind: Kind) -> String {
         ui_state::InputOutcome::Reply(wire::SendInputResponse {
             of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
                 queued: true,
+                repeated: false,
             })),
         }),
     ));

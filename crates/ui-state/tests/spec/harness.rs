@@ -588,6 +588,7 @@ pub fn accepted(queued: bool) -> InputOutcome {
     InputOutcome::Reply(SendInputResponse {
         of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
             queued,
+            repeated: false,
         })),
     })
 }

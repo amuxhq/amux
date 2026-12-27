@@ -621,7 +621,8 @@ async fn origin_rewind() {
         matches!(
             accepted.of,
             Some(wire::send_input_response::Of::Accepted(wire::Accepted {
-                queued: true
+                queued: true,
+                repeated: false
             }))
         ),
         "{accepted:?}"

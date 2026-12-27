@@ -310,7 +310,7 @@ final class PhoneHost {
 
     func suspending() async {
         let until = ContinuousClock.now + Self.grace
-        while previewsLive() || phone?.startsASandbox() == true, ContinuousClock.now < until {
+        while previewsLive() || phone?.stillSends() == true, ContinuousClock.now < until {
             try? await Task.sleep(for: .milliseconds(250))
             if foreground { return }
         }

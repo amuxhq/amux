@@ -46,6 +46,8 @@ pub(crate) struct Provider {
     asked: Vec<String>,
     /// Prompts handed while a turn ran, reflected once it ends.
     prompts: VecDeque<String>,
+    /// How many prompts it was handed.
+    handed: usize,
     turn: bool,
     /// Whether a turn is running as the agent has heard it so far: set when a
     /// prompt is handed to the provider or when `say()` delivers a turn-opening
@@ -79,6 +81,7 @@ impl Provider {
             holding: None,
             asked: Vec::new(),
             prompts: VecDeque::new(),
+            handed: 0,
             turn: false,
             heard_turn: false,
             alive: true,
@@ -89,6 +92,11 @@ impl Provider {
     /// How many steps of its script it has played.
     pub(crate) fn played(&self) -> usize {
         self.at
+    }
+
+    /// How many prompts it was handed.
+    pub(crate) fn handed(&self) -> usize {
+        self.handed
     }
 
     /// The last id it named.
@@ -166,6 +174,7 @@ impl Provider {
                 match written["type"].as_str() {
                     Some("user") => {
                         self.heard_turn = true;
+                        self.handed += 1;
                         let text = written["text"].as_str().unwrap_or_default().to_owned();
                         if self.turn {
                             self.prompts.push_back(text);

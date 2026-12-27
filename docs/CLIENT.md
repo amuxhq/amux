@@ -284,11 +284,13 @@ Each input this client sends becomes a `SentInput` with an `InputState`:
 An uncertain input is resolved from the next CaughtUp on: found in the snapshot's queue it is queued; found among
 the items it is settled; this holds at CaughtUp and for each snapshot or item that arrives live after it, since
 CaughtUp does not wait for the host to read all the agent wrote. Until one is found it stays uncertain and the
-person decides to resend or discard it.
-Nothing uncertain is resent automatically: it may have reached the agent (handed to the provider and not yet
-reflected looks the same as never arrived), and agents do not drop a person's input sent twice.
+person decides to resend or discard it. In the chat of a sandbox that sleeps they are asked at once, since the
+chat is current only when something wakes it.
+By then the device's own node has sent it again three times (every input is marked as harmless to repeat,
+[wire](WIRE.md)). Resend sends the same input under the same id: an agent that has it does nothing more.
 
-Nothing is ever sent later on the client's own initiative. While the chat is not current a client sends
+Nothing is sent later on the client's own initiative, with the one exception below: a message to a sandbox
+that is not up. While the chat is not current a client sends
 nothing: the words stay in the composer, whose top edge says why, and the daemon-kept draft keeps them as it
 keeps anything typed. A send whose host could not be reached never left either: the shared client runtime
 reports it as not sent (`InputOutcome::NotSent`, with the lapse's words when a lapsed plan was why), which the
@@ -301,10 +303,21 @@ it. When a setting is refused, or nobody knows whether it was taken, nothing beh
 the composer ahead of what was written since, the settings behind it are dropped, and the composer says what did not
 change.
 
+**A sandbox that is not up.** A message or a setting for an agent there waits in the app, behind the same turn as
+any other, and is handed to the daemon once the sandbox is awake. Handed over before, it would be a call the
+daemon holds for as long as the wake takes, and an app closed meanwhile would lose it without a word. While one
+waits the app wants the sandbox awake, whatever chat is in front. The chat shows it as on its way, and it is
+part of the chat's draft on disk from the moment Send is pressed: an app killed at any moment opens with the
+words in the box, and one that is not killed takes them out as they go. A sandbox no waiting would wake (it is
+gone, or its provider refuses the key or the plan) does not hold a message: it goes, is refused at once, and its
+words come back. The rule is `holds` in `app-core/src/sandboxes/chat.rs`.
+
 An app that is ending tells the core (`HostNews::Quitting`). Every draft is then saved at once, and a message still
 waiting its turn becomes part of its draft again, since it was never sent. The app ends when the core says all of it
 is with the daemon (`App::saved`), or after two seconds. A phone may be ended at any time after it is put away, so
-its drafts are saved as that happens.
+its drafts are saved as that happens. It is not suspended while anything sent is unanswered or waits
+(`Core::sends`), for 25 seconds at most; then the core is told (`HostNews::Suspending`), and what still waits
+goes back into the box as it does when an app ends. So nothing is sent once its person has left.
 
 ### The fleet state
 

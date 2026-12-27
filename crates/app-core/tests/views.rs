@@ -3556,7 +3556,10 @@ fn a_read_opens_the_file_its_provider_names() {
 #[test]
 fn a_request_with_a_key_reads_the_same_from_every_provider() {
     let input = serde_json::json!({
-        "secrets": { "a": { "name": "Datadog" }, "b": { "name": "Hetzner" } },
+        "secrets": {
+            "a": { "new": { "name": "Datadog", "description": "Reads metrics" } },
+            "b": { "saved": "Hetzner" },
+        },
         "method": "POST",
         "url": "https://api.example.com:8443/v1/query?x=1",
         "headers": { "Api-Key": "{{a}}" },

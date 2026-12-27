@@ -171,7 +171,8 @@ impl Answering {
                 }
                 AsksAct::GetKey { slot, .. } => {
                     let slot = asked.slots.get(*slot as usize);
-                    let url = slot.map(|slot| slot.wanted.get_it_at.clone());
+                    let new = slot.and_then(|slot| slot.wanted.new.as_ref());
+                    let url = new.map(|new| new.get_it_at.clone());
                     url.filter(|url| page(url).is_some())
                 }
                 _ => None,

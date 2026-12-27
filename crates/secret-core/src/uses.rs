@@ -25,15 +25,31 @@ pub enum Need {
     Runs,
 }
 
+/// Which secret a call asks for. The person may give another than it names, so
+/// what is asked for by the same words later is the one they gave.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Which {
+    /// The saved one of exactly this name.
+    Saved(String),
+    /// One that isn't saved, by what the agent calls it.
+    New(String),
+}
+
+/// A key as its person gave it.
+pub trait Given: Clone {
+    /// The name of the secret it is of, by which the agent may ask for it from
+    /// then on.
+    fn name(&self) -> &str;
+}
+
 /// Something that takes keys.
 pub trait Call: Clone {
     fn need(&self) -> Need;
     /// Whether `other` asks for exactly this, whenever it was asked and
     /// whatever reason it gives.
     fn same(&self, other: &Self) -> bool;
-    /// The secrets it takes: what stands for each in the call, and what the
-    /// agent calls it.
-    fn secrets(&self) -> impl Iterator<Item = (&str, &str)>;
+    /// The secrets it takes, each with what stands for it in the call.
+    fn secrets(&self) -> impl Iterator<Item = (&str, Which)>;
 }
 
 /// A call to make now, with a key for each of its placeholders.
@@ -70,8 +86,7 @@ struct Open<K> {
     site: String,
     /// GraphQL queries to this address; any read of the website where None.
     queries: Option<String>,
-    /// By what the agent called each, in lower case.
-    keys: BTreeMap<String, K>,
+    keys: BTreeMap<Which, K>,
     /// Answered calls whose outcome the agent is not done with. It stays open
     /// for as long as there is one.
     before: BTreeSet<RequestId>,
@@ -124,7 +139,7 @@ impl<C, K> Default for Uses<C, K> {
     }
 }
 
-impl<C: Call, K: Clone> Uses<C, K> {
+impl<C: Call, K: Given> Uses<C, K> {
     /// Takes the calls as they were written down, which is where they are
     /// kept.
     pub fn restore(&mut self, calls: Calls<C>) {
@@ -163,14 +178,14 @@ impl<C: Call, K: Clone> Uses<C, K> {
     }
 
     /// The keys for `call`, where an answer already covers it.
-    fn covered(&self, call: &C) -> Option<BTreeMap<String, K>> {
+    pub fn covered(&self, call: &C) -> Option<BTreeMap<String, K>> {
         let need = call.need();
         // The newest first: a person who answered again may have given
         // another key.
         let mut open = self.open.iter().rev().filter(|open| open.covers(&need));
         open.find_map(|open| {
-            let key = |(placeholder, name): (&str, &str)| {
-                let key = open.keys.get(&name.to_lowercase())?;
+            let key = |(placeholder, which): (&str, Which)| {
+                let key = open.keys.get(&which)?;
                 Some((placeholder.to_owned(), key.clone()))
             };
             call.secrets().map(key).collect()
@@ -187,17 +202,21 @@ impl<C: Call, K: Clone> Uses<C, K> {
         let at = self.at(id)?;
         let call = &self.calls.waiting[at].1;
         let mut keys = BTreeMap::new();
-        let mut by_name = BTreeMap::new();
-        for (placeholder, name) in call.secrets() {
+        let mut asked_for = BTreeMap::new();
+        for (placeholder, which) in call.secrets() {
             let key = given.get(placeholder);
             let key = key.ok_or_else(|| NotAllowed::NoKey(placeholder.to_owned()))?;
             keys.insert(placeholder.to_owned(), key.clone());
-            by_name.insert(name.to_lowercase(), key.clone());
+            asked_for.insert(which, key.clone());
+        }
+        for key in keys.values() {
+            let named = Which::Saved(key.name().to_owned());
+            asked_for.entry(named).or_insert_with(|| key.clone());
         }
         // Used up here, before anything is done with it.
         let (_, call) = self.calls.waiting.remove(at);
         self.calls.doing.push((id, call.clone()));
-        self.open_for(&call.need(), &by_name, id);
+        self.open_for(&call.need(), &asked_for, id);
         let mut all = vec![Do { id, call, keys }];
         let mut waiting = std::mem::take(&mut self.calls.waiting);
         waiting.retain(|(id, call)| {
@@ -218,7 +237,7 @@ impl<C: Call, K: Clone> Uses<C, K> {
         Ok(all)
     }
 
-    fn open_for(&mut self, need: &Need, keys: &BTreeMap<String, K>, id: RequestId) {
+    fn open_for(&mut self, need: &Need, keys: &BTreeMap<Which, K>, id: RequestId) {
         let mut opens = |site: &String, queries: Option<String>| {
             self.open.push(Open {
                 site: site.clone(),

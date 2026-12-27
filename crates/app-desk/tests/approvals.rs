@@ -262,7 +262,7 @@ fn the_saved_one_for_the_site_is_offered_and_named() {
     let mut desk = desk(Secrets::in_use);
     desk.waits(&[asked::servers(1)]);
     assert_eq!(desk.title(), "Use your Hetzner key?");
-    assert_eq!(desk.lines().last().unwrap(), "Note: Read-only");
+    assert_eq!(desk.lines().last().unwrap(), "Description: Read-only");
     assert!(desk.key().slots.is_empty());
     assert_eq!(desk.key().tick, None);
     desk.answers(&ChoiceOutcome::AllowKey);
@@ -321,7 +321,7 @@ fn what_waits_for_one_site_is_one_card_and_may_be_allowed_to_read_only() {
             "Sends: POST api.hetzner.cloud/v1/servers/4711/actions/reboot",
             "Reads: GET api.hetzner.cloud/v1/servers/4711/metrics?type=cpu",
             "After that: It can read there, until it’s done",
-            "Note: Read-only",
+            "Description: Read-only",
         ]
     );
     desk.answers(&ChoiceOutcome::AllowKeyToRead);

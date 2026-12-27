@@ -513,9 +513,12 @@ with those three things and nothing else.
 
 ### request_with_secret
 
-A web request that takes a key the agent never sees. The agent names each key
-as a person would ("Hetzner") and writes `{{name}}` where it goes, in a header's
-value or in `basic`; its person's device finds the key. It always answers at once: with the website's answer
+A web request that takes a key the agent never sees. The agent
+writes `{{name}}` where each key goes, in a header's value or in `basic`, and says
+which secret that is: `saved`, by exactly its name on the list, or `new`, with
+the name and the description it suggests and where to make one. Nothing is ever
+matched by a name that is only like it, or by the website: a near miss would put
+a key where it does not belong at one press. It always answers at once: with the website's answer
 where the person has allowed it already, and otherwise that a person has to,
 which may take hours. Told only that a message would come, a model slept in its
 turn waiting for it, so the words say to end the turn.

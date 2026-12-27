@@ -15,8 +15,8 @@ use uuid::Uuid;
 use wire::approval_request::{From as Asker, Wants};
 use wire::{
     AgentApprovals, AnswerApprovalRequest, ApprovalEnd, ApprovalOutcome, ApprovalRequest,
-    AskApprovalRequest, ErrorCode, FromAgent, ListedSecret, OpenWebsite, answer_approval_request,
-    ask_approval_request, envelope,
+    AskApprovalRequest, ErrorCode, FromAgent, ListedSecret, OpenWebsite, WantedSecret,
+    answer_approval_request, ask_approval_request, envelope,
 };
 
 use super::push;
@@ -38,6 +38,12 @@ struct Given {
     key: Key,
     name: String,
     description: String,
+}
+
+impl secret_core::Given for Given {
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 type Uses = secret_core::Uses<ApprovalRequest, Given>;
@@ -79,19 +85,26 @@ impl ProfileRuntime {
             }
             None => return Err(invalid("it asks for nothing".into())),
         };
-        let website = secret_core::website(website, &asked.secrets, &asked.why);
+        let mut secrets = asked.secrets;
+        let unknown = self.fills_in(&mut secrets);
+        let website = secret_core::website(website, &secrets, &asked.why);
         let website = website.map_err(|why| invalid(why.to_string()))?;
         let id: RequestId = Uuid::new_v4().into_bytes();
         let mut request = ApprovalRequest {
             request_id: id.to_vec(),
             from: None,
             wants: Some(Wants::Website(website.clone())),
-            secrets: asked.secrets,
+            secrets,
             why: asked.why,
             asked_at_ms: self.clock_now(),
         };
         let wanted = request.clone();
         let asked = self.change_approvals(agent, |uses| {
+            // One the person gave a moment ago may not be on this host's list
+            // yet.
+            if unknown.is_some() && uses.covered(&request).is_none() {
+                return None;
+            }
             let there = uses.calls();
             let there = [&there.waiting, &there.doing, &there.refused];
             let last = there
@@ -106,9 +119,16 @@ impl ProfileRuntime {
                 _ => None,
             };
             let number = waits.map_or(number, |(_, request)| self::number(request));
-            (asked, number)
+            Some((asked, number))
         });
-        match asked.await? {
+        let Some(asked) = asked.await? else {
+            let name = unknown.unwrap_or_default();
+            return Err(invalid(format!(
+                "No secret is saved as \"{name}\". Use its exact name from list_secrets, or `new` \
+                 for one that isn't there."
+            )));
+        };
+        match asked {
             (Asked::Covered(given), _) => {
                 let keys = keys(&given);
                 let blobs = self.agent_dir(agent).join(agent_dir::BLOBS);
@@ -131,6 +151,23 @@ impl ProfileRuntime {
                 ),
             )),
         }
+    }
+
+    /// Puts what is said of each saved secret beside its name, for a person who
+    /// answers once it is deleted. Answers the first that isn't saved.
+    fn fills_in(&self, wanted: &mut [WantedSecret]) -> Option<String> {
+        let listed = self.listed_secrets();
+        let mut unknown = None;
+        for one in wanted.iter_mut().filter(|one| one.new.is_none()) {
+            match listed.iter().find(|listed| listed.name == one.name) {
+                Some(listed) => one.description.clone_from(&listed.description),
+                None => {
+                    one.description.clear();
+                    unknown.get_or_insert_with(|| one.name.clone());
+                }
+            }
+        }
+        unknown
     }
 
     /// A person's answer. What it allows is under way once this returns.

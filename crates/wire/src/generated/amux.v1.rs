@@ -1212,17 +1212,19 @@ pub struct WantedSecret {
     /// {{name}} in it, for a command the variable the program reads.
     #[prost(string, tag = "1")]
     pub placeholder: ::prost::alloc::string::String,
-    /// What whoever asks calls it: "Hetzner". Nobody but the person knows which
-    /// secrets there are.
+    /// Of a saved secret, its exact name, as the list had it that the agent was
+    /// given. Of a new one, what the agent would call it: "Hetzner".
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
-    /// A page where a key can be made, which the agent chose: what a client shows
-    /// of it is the host name. Empty when it said none.
+    /// What the key is and can do. Of a saved secret, as the list had it when it
+    /// was asked for: all that is left of one that is deleted before its person
+    /// answers. Of a new one, in the agent's words, for the person to correct.
     #[prost(string, tag = "3")]
-    pub get_it_at: ::prost::alloc::string::String,
-    /// What to do there, in the agent's words: "Read is enough".
-    #[prost(string, tag = "4")]
-    pub advice: ::prost::alloc::string::String,
+    pub description: ::prost::alloc::string::String,
+    /// Set where it asks for one that isn't saved yet, which the person adds as
+    /// they answer.
+    #[prost(message, optional, tag = "4")]
+    pub new: ::core::option::Option<NewSecret>,
 }
 impl ::prost::Name for WantedSecret {
     const NAME: &'static str = "WantedSecret";
@@ -1232,6 +1234,27 @@ impl ::prost::Name for WantedSecret {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.WantedSecret".into()
+    }
+}
+/// Where the key of a new secret comes from.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NewSecret {
+    /// A page where one can be made, which the agent chose: what a client shows
+    /// of it is the host name. Empty when it said none.
+    #[prost(string, tag = "1")]
+    pub get_it_at: ::prost::alloc::string::String,
+    /// What to do there, in the agent's words: "Read is enough".
+    #[prost(string, tag = "2")]
+    pub advice: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NewSecret {
+    const NAME: &'static str = "NewSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NewSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NewSecret".into()
     }
 }
 /// One HTTPS request. Keys go in header values and in `basic` alone.

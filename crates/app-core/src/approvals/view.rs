@@ -347,14 +347,14 @@ impl Answering {
             }
         }
         for (at, slot) in (0..).zip(&asked.slots) {
-            let wanted = slot.wanted;
+            let Some(new) = &slot.wanted.new else {
+                continue;
+            };
             let mut before = asked.slots[..at as usize].iter().filter(|it| it.missing());
-            let said = before.any(|it| {
-                (&it.wanted.get_it_at, &it.wanted.advice) == (&wanted.get_it_at, &wanted.advice)
-            });
-            let host = page(&wanted.get_it_at).filter(|_| slot.missing() && !said);
+            let said = before.any(|it| it.wanted.new.as_ref() == Some(new));
+            let host = page(&new.get_it_at).filter(|_| slot.missing() && !said);
             lines.extend(host.map(|host| KeyLine {
-                aside: wanted.advice.clone(),
+                aside: new.advice.clone(),
                 open: does(AsksAct::GetKey {
                     ask: asked.key(),
                     slot: at,

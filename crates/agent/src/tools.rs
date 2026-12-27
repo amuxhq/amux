@@ -216,9 +216,11 @@ model, effort, permission and workspace the task needs (start_subagent); start a
 the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
-(attach_file).\n\nWhen a web request needs a key or token you don't have, use request_with_secret. \
-The person allows it and amux fills the key in, so you never see it. Don't ask for keys in the \
-chat, and don't look for them in files.";
+(attach_file).\n\nWhen a site answers 401 or 403, or a key's variable is empty, look in \
+list_secrets, then use request_with_secret. amux does the request with the person's key once they \
+allow it, so you never see the key. Ask even if the key isn't in the list: they can add it as they \
+answer. Don't ask for keys in the chat, and don't look for them in files. A detail that isn't \
+secret, such as an account ID, you can ask for in the chat.";
 
 /// How a person gets to open the files the agent names: their client reads a
 /// relative path from the folder the agent started in, whatever folder its
@@ -1501,12 +1503,26 @@ fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
         _ => Err(Refusal(format!("{name} is an object"))),
     };
     let secrets = object("secrets")?.into_iter().map(|(placeholder, secret)| {
-        Ok(wire::WantedSecret {
-            placeholder,
-            name: required(&secret, "name")?,
-            get_it_at: optional(&secret, "get_it_at").unwrap_or_default(),
-            advice: optional(&secret, "advice").unwrap_or_default(),
-        })
+        let new = &secret["new"];
+        match (optional(&secret, "saved"), new.is_object()) {
+            (Some(name), false) => Ok(wire::WantedSecret {
+                placeholder,
+                name,
+                ..wire::WantedSecret::default()
+            }),
+            (None, true) => Ok(wire::WantedSecret {
+                placeholder,
+                name: required(new, "name")?,
+                description: required(new, "description")?,
+                new: Some(wire::NewSecret {
+                    get_it_at: optional(new, "get_it_at").unwrap_or_default(),
+                    advice: optional(new, "advice").unwrap_or_default(),
+                }),
+            }),
+            _ => Err(Refusal(format!(
+                "`{placeholder}` has to be either `saved` or `new`, and not both."
+            ))),
+        }
     });
     let headers = object("headers")?.into_iter().map(|(name, value)| {
         let value = value.as_str().map(str::to_owned);
@@ -1622,15 +1638,25 @@ fn definitions() -> Value {
     let with_secret = json!({
         "secrets": {
             "type": "object",
-            "description": "The keys it needs. You choose the short name you write as {{name}} below.",
+            "description": "The keys it needs, under short names you choose and write as {{name}} below. Each is either `saved` or `new`.",
             "additionalProperties": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "description": "What the person would call it: \"Hetzner\", \"Stripe test key\"." },
-                    "get_it_at": { "type": "string", "description": "Where they can make one, if they have none: a link." },
-                    "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
+                    "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
+                    "new": {
+                        "type": "object",
+                        "description": "For one that isn't in list_secrets. The person adds it as they answer.",
+                        "properties": {
+                            "name": { "type": "string", "description": "A short name to save it under: \"Hetzner\", \"Crash reports bucket\"." },
+                            "description": { "type": "string", "description": "What the key is and can do, for whoever needs one next: \"Read-only key for the crash reports bucket\". Not what you want it for now: that goes in `why`." },
+                            "get_it_at": { "type": "string", "description": "A link to where they can make one." },
+                            "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
+                        },
+                        "required": ["name", "description"],
+                        "additionalProperties": false,
+                    },
                 },
-                "required": ["name"],
+                "additionalProperties": false,
             },
         },
         "method": { "type": "string" },

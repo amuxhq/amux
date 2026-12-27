@@ -85,6 +85,12 @@ pub trait Shape {
         String::new()
     }
 
+    /// Whether this app can keep what opens the person's secrets on its
+    /// device, behind their face, finger or passcode.
+    fn guards_secrets(_config: &Self::Config) -> bool {
+        false
+    }
+
     /// How long the app is left untouched before an update restarts it.
     fn idle_before_restart(_config: &Self::Config) -> Ms {
         crate::updates::IDLE_MS
@@ -199,6 +205,7 @@ pub struct Body {
     cards: Cards,
     manner: Manner,
     holder: Holder,
+    guards_secrets: bool,
     news: Vec<News>,
 }
 
@@ -688,7 +695,8 @@ impl Body {
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
             self.news.extend(profile.sandboxes.settle(id, in_front, cx));
-            (profile.secrets).settle(id, in_front, shown(Page::Secrets), cx);
+            let guards = self.guards_secrets;
+            (profile.secrets).settle(id, guards, in_front, shown(Page::Secrets), cx);
         }
     }
 
@@ -901,7 +909,11 @@ impl Body {
             secrets: of(Page::Secrets).map(|(id, at)| at.secrets.page(id, told)),
             secrets_offered: current.is_some_and(|(id, _)| crate::secrets::offered(id, told)),
             sandboxes_around: current
-                .map(|(id, at)| at.sandboxes.around(id, told))
+                .map(|(id, at)| {
+                    let mut around = at.sandboxes.around(id, told);
+                    around.notices.extend(at.secrets.asks(id, told));
+                    around
+                })
                 .unwrap_or_default(),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
@@ -1206,6 +1218,7 @@ impl<S: Shape> App for Core<S> {
             let body = Body {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
+                guards_secrets: S::guards_secrets(&config),
                 accounts: Accounts::at(S::service(&config)),
                 questions: S::QUESTIONS,
                 pages: S::PAGES,

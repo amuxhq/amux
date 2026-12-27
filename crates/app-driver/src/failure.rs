@@ -2,6 +2,7 @@
 
 use app_core::kit::{Address, Failure, NotSent};
 use client::RpcError;
+use client::secrets::{GuardFailed, NotDone};
 
 /// How a call to `to` that failed with `error` is to be read.
 pub fn of_call(error: RpcError, to: &Address) -> Failure {
@@ -28,6 +29,16 @@ pub fn of_call(error: RpcError, to: &Address) -> Failure {
         }),
         None => refused(error),
     }
+}
+
+/// How a secret that was not saved is to be read.
+pub(crate) fn of_secret(why: NotDone, to: &Address) -> Failure {
+    let code = match why {
+        NotDone::Rpc(error) => return of_call(error, to),
+        NotDone::Guard(GuardFailed::SaidNo) => wire::ErrorCode::Cancelled,
+        _ => wire::ErrorCode::Internal,
+    };
+    Failure::Refused(wire::Error::new(code, why.to_string()))
 }
 
 /// How a call is to be read whose profile could not be opened to make it.

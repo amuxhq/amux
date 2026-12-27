@@ -1,6 +1,6 @@
 //! Every sentence about secrets.
 
-use wire::Platform;
+use wire::{Platform, SecretDevice};
 
 pub(super) const ABOUT: &str = "Save a key or a password here, and an agent can ask to use it. You allow it each time, and \
      the agent never sees it.";
@@ -14,6 +14,7 @@ pub(super) const NOTE: &str = "Agents see this once you allow the key.";
 pub(super) const WEBSITES: &str = "Leave it empty for a key that only commands use.";
 pub(super) const DELETES: &str = "No agent can use it any more. The key itself still works until you delete it where you made it.";
 pub(super) const COMMANDS: &str = "Only for commands";
+pub(super) const LETTING_IN: &str = "Letting it in…";
 /// One written by a version of amux newer than this.
 pub(super) const UNREADABLE: &str = "A secret from a newer amux";
 
@@ -44,6 +45,45 @@ pub(super) fn if_lost(devices: usize) -> String {
         "The keys are still locked there. If somebody else may have {device} and know its \
          passcode, make new keys where these came from, and replace them here."
     )
+}
+
+/// Of a device that could open the person's secrets. `some` is whether it
+/// opens any, and `away` whether amux isn't open there.
+pub(super) fn opens_not(some: bool, away: bool) -> String {
+    let all = if some { "all of them" } else { "them" };
+    let first = if away { ". Open amux there to let it in." } else { "" };
+    format!("Can’t open {all} yet{first}")
+}
+
+pub(super) fn may_it(device: &str) -> String {
+    format!("Let {device} use your secrets?")
+}
+
+pub(super) fn all_of_them(device: &SecretDevice) -> String {
+    let asks = match device.platform() {
+        Platform::Ios => "Face ID, Touch ID or your passcode",
+        Platform::Macos => "Touch ID or your password",
+        Platform::Android => "your fingerprint, face or screen lock",
+        _ => "who you are",
+    };
+    format!("All of them, and any you save later. {} asks for {asks} each time.", device.name)
+}
+
+/// What the person allows as this device asks who they are. Its system says
+/// it after the app's name, or by itself.
+pub(super) fn lets_in(device: &str) -> String {
+    format!("let {device} use your secrets")
+}
+
+pub(super) fn changes(secret: &str) -> String {
+    format!("change {secret}")
+}
+
+pub(super) fn not_let_in(device: &str) -> String {
+    match device {
+        "" => "The device wasn’t let in.".to_owned(),
+        name => format!("{name} wasn’t let in."),
+    }
 }
 
 pub(super) fn not_deleted(name: &str) -> String {

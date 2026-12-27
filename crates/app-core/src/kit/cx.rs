@@ -8,8 +8,8 @@ use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::{ByteKey, Input as AgentInput};
 
 use super::app::{
-    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, ProxySaid, Seed,
-    Zone,
+    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, LetInWent, Ms, Output, ProxySaid,
+    Seed, Zone,
 };
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::device::{
@@ -109,6 +109,7 @@ pub struct Kit {
     notification_keys: Vec<(Vec<u8>, NotificationKey)>,
     store: Vec<StoreNews>,
     cloud: Vec<(CloudCall, CloudWent)>,
+    let_in: Vec<(ProfileId, Vec<u8>, LetInWent)>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
     keys: Keyboard,
@@ -152,6 +153,7 @@ impl Kit {
             notification_keys: Vec::new(),
             store: Vec::new(),
             cloud: Vec::new(),
+            let_in: Vec::new(),
             crashed: Vec::new(),
             armed: None,
             keys: Keyboard::default(),
@@ -229,6 +231,9 @@ impl Kit {
             }
             Input::Host(HostNews::Store(news)) => self.store.push(news),
             Input::Host(HostNews::Cloud { call, went }) => self.cloud.push((call, went)),
+            Input::Host(HostNews::LetIn { profile, to, went }) => {
+                self.let_in.push((profile, to, went));
+            }
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
             }
@@ -584,6 +589,13 @@ impl Cx<'_> {
             .partition(|(call, _)| of(call));
         self.kit.cloud = left;
         taken
+    }
+
+    /// How letting devices open this profile's secrets went, since this was
+    /// last asked.
+    pub fn let_in(&mut self, profile: &ProfileId) -> Vec<(Vec<u8>, LetInWent)> {
+        let went = self.kit.let_in.extract_if(.., |(of, ..)| of == profile);
+        went.map(|(_, to, went)| (to, went)).collect()
     }
 
     /// The crashes of this app's the platform has just told of.

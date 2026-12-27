@@ -50,6 +50,26 @@ impl Secrets {
         self.said.save_to = (!self.said.devices.is_empty()).then(|| vault.to_vec());
     }
 
+    /// What there is in [`Secrets::in_use`], which the first of these devices
+    /// opens. amux is open on the others, which open none.
+    pub fn one_opens(&mut self, devices: &[SecretDevice]) {
+        let (first, others) = devices.split_at(1);
+        self.in_use(first);
+        self.said.devices.extend(others.iter().map(|it| SecretDevice {
+            can_be_let_in: true,
+            ..it.clone()
+        }));
+    }
+
+    /// Nothing is saved, and nothing opens any: amux is open on all of these.
+    pub fn none_opens(&mut self, devices: &[SecretDevice]) {
+        self.of(Vec::new(), &[]);
+        self.said.devices = devices.to_vec();
+        for device in &mut self.said.devices {
+            device.can_be_let_in = true;
+        }
+    }
+
     /// One that was locked to a vault nothing opens any more, by devices that
     /// have another now.
     pub fn stranded(&mut self, opens: &[SecretDevice]) {
@@ -148,16 +168,26 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
         }
         Request::SaveSecret(save) => {
             let websites: Vec<_> = save.websites.iter().map(String::as_str).collect();
-            let mut held = secret(&save.name, &save.note, &websites, &save.vault);
             let mut kept = kept.borrow_mut();
             kept.version += 1;
+            // The app made one, and guards it.
+            let vault = save.vault.unwrap_or_else(|| {
+                kept.said.save_to = Some(VAULT.to_vec());
+                let own = here.id().as_bytes().to_vec();
+                let mut devices = kept.said.devices.iter_mut();
+                if let Some(own) = devices.find(|it| it.host_id == own) {
+                    own.opens_vaults.push(VAULT.to_vec());
+                }
+                VAULT.to_vec()
+            });
+            let mut held = secret(&save.name, &save.note, &websites, &vault);
             // Another one, even where it has the name of the one it replaces.
             held.id[15] = kept.version as u8;
             let replaced = save.replaces.clone();
             let secrets = &mut kept.said.secrets;
             secrets.retain(|one| Some(&one.id) != replaced.as_ref());
             secrets.push(held);
-            kept.keys.push(save.key);
+            kept.keys.extend(save.key);
             one(async move { Ok(Response::SaveSecret(Box::default())) })
         }
         Request::DeleteSecret(delete) => {

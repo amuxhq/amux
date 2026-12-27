@@ -42,6 +42,7 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
         doc.heading("Can open secrets");
         for one in &page.opens {
             let name = (one.name.as_str(), theme.text());
+            // A terminal guards none, so it lets no other device in.
             named(doc, name, column, (&one.line, theme.muted()), |_| {});
         }
     }

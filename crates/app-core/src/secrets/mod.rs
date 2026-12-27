@@ -9,6 +9,8 @@
 //!   typed in.
 //! - Two secrets of one name are both shown. Devices that changed one while
 //!   apart each made another, and the person says which goes.
+//! - A device opens secrets only once the person let it in, from one that
+//!   does (`letting`).
 //! - What a device the person removed could open is said for as long as they
 //!   have not put a new key in place of each, or deleted it.
 //! - Where the daemon keeps none, nothing of any of this shows.
@@ -16,16 +18,18 @@
 //! `view` is what is shown, in `words`; `once` is what a command says of them
 //! too.
 
+mod letting;
 pub mod once;
 mod view;
 mod words;
 
+use letting::Letting;
 use once::{about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
 use wire::shared_secret::About;
 use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};
 
-use crate::kit::{Cx, Edit, Field, Follow, Outcome, ProfileId, Told, Words};
+use crate::kit::{Cx, Edit, Failure, Field, Follow, Outcome, ProfileId, Told, Words};
 
 /// One line of the form a secret is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
@@ -43,11 +47,15 @@ pub struct Typed {
     pub name: String,
     pub note: String,
     pub websites: Vec<String>,
-    pub key: String,
-    /// The vault to lock it to.
-    pub vault: Vec<u8>,
+    /// None for the one that the secret this replaces has.
+    pub key: Option<String>,
+    /// The vault to lock it to. Where there is none yet, an app that guards
+    /// vaults makes one.
+    pub vault: Option<Vec<u8>>,
     /// The secret this takes the place of.
     pub replaces: Option<Vec<u8>>,
+    /// What the person is asked to allow, where this takes opening a vault.
+    pub why: String,
 }
 
 /// Without the key, nor what is said of it.
@@ -68,6 +76,11 @@ pub enum SecretsAct {
         edit: Edit,
     },
     Save,
+    /// Asks whether this device may open every secret there is.
+    AskToLetIn(ByteKey),
+    LetIn(ByteKey),
+    /// Not to be asked about by itself again.
+    NotNow(ByteKey),
     /// Asks first.
     Delete(ByteKey),
     Confirm,
@@ -80,7 +93,12 @@ pub struct Secrets {
     sheet: Option<Sheet>,
     /// Those being deleted.
     going: Vec<(Vec<u8>, Outcome<wire::DeleteSecretResponse>)>,
-    /// What was not deleted, and why.
+    letting: Letting,
+    /// This app can keep vaults on its device.
+    guards: bool,
+    /// Its page is on screen.
+    shown: bool,
+    /// What was not done, and why.
     trouble: Option<(String, String)>,
 }
 
@@ -89,11 +107,14 @@ pub struct Secrets {
 enum Sheet {
     Write(Box<Writing>),
     Delete(Vec<u8>),
+    LetIn(Vec<u8>),
 }
 
 struct Writing {
     /// The one this takes the place of.
     replaces: Option<Vec<u8>>,
+    /// What that says of itself, where this device can go on with its key.
+    keeps_key: Option<About>,
     /// What that is called.
     was: String,
     name: Field,
@@ -113,7 +134,7 @@ impl std::fmt::Debug for Writing {
 
 impl Writing {
     /// An empty form, or one with everything of `one` but its key.
-    fn of(one: Option<(&SavedSecret, About)>) -> Self {
+    fn of(one: Option<(&SavedSecret, About)>, keeps_key: bool) -> Self {
         let given = |text: &str| {
             let mut field = Field::default();
             field.give(Words::plain(text));
@@ -125,6 +146,7 @@ impl Writing {
         };
         Self {
             replaces,
+            keeps_key: keeps_key.then(|| about.clone()),
             was: about.name.clone(),
             name: given(&about.name),
             key: Field::default(),
@@ -144,11 +166,20 @@ impl Writing {
         }
     }
 
+    /// It has a name and a key, or something else to say of the key there is.
     fn filled_in(&self) -> bool {
-        !self.name.words().is_blank() && !self.key.words().is_blank()
+        let says = |field: &Field, was: &str| field.words().text.trim() != was;
+        let another = |was: &About| {
+            says(&self.name, &was.name)
+                || says(&self.note, &was.note)
+                || says(&self.websites, &was.websites.join(" "))
+        };
+        !self.name.words().is_blank()
+            && (!self.key.words().is_blank() || self.keeps_key.as_ref().is_some_and(another))
     }
 
-    fn save(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+    /// `guards` is whether this app makes a vault where there is none.
+    fn save(&mut self, profile: &ProfileId, guards: bool, cx: &mut Cx<'_>) {
         if self.sent.is_some() || !self.filled_in() {
             return;
         }
@@ -158,10 +189,13 @@ impl Writing {
             let mut others = others.filter(|one| Some(&one.id) != replaced);
             let name = self.name.words().text.trim();
             let taken = others.any(|one| about(one).name.eq_ignore_ascii_case(name));
-            Some((said.save_to.clone()?, taken))
+            Some((said.save_to.clone(), taken))
         }) else {
             return;
         };
+        if vault.is_none() && !guards {
+            return;
+        }
         let name = self.name.words().text.trim().to_owned();
         if taken {
             self.problem = Some(words::taken(&name));
@@ -175,11 +209,13 @@ impl Writing {
             }
         };
         self.problem = None;
+        let key = self.key.words().text.trim().to_owned();
         let save = Typed {
+            why: words::changes(&self.was),
             name,
             note: self.note.words().text.trim().to_owned(),
             websites,
-            key: self.key.words().text.trim().to_owned(),
+            key: (!key.is_empty()).then_some(key),
             vault,
             replaces: self.replaces.clone(),
         };
@@ -214,12 +250,16 @@ pub fn offered(profile: &ProfileId, told: &Told) -> bool {
 impl Secrets {
     pub fn act(&mut self, profile: &ProfileId, act: SecretsAct, cx: &mut Cx<'_>) {
         match act {
-            SecretsAct::Add => self.sheet = Some(Sheet::Write(Box::new(Writing::of(None)))),
+            SecretsAct::Add => {
+                let writing = Writing::of(None, false);
+                self.sheet = Some(Sheet::Write(Box::new(writing)));
+            }
             SecretsAct::Replace(id) => {
                 let secrets = said(profile, cx.told()).map(|said| &said.secrets[..]);
                 let mut secrets = secrets.unwrap_or_default().iter();
                 if let Some(one) = secrets.find(|one| one.id == id.0) {
-                    let writing = Writing::of(Some((one, about(one))));
+                    let keeps_key = self.guards && letting::opens_here(profile, &id.0, cx.told());
+                    let writing = Writing::of(Some((one, about(one))), keeps_key);
                     self.sheet = Some(Sheet::Write(Box::new(writing)));
                 }
             }
@@ -233,8 +273,17 @@ impl Secrets {
             }
             SecretsAct::Save => {
                 if let Some(Sheet::Write(it)) = &mut self.sheet {
-                    it.save(profile, cx);
+                    it.save(profile, self.guards, cx);
                 }
+            }
+            SecretsAct::AskToLetIn(host) => self.sheet = Some(Sheet::LetIn(host.0)),
+            SecretsAct::LetIn(host) => {
+                self.sheet = None;
+                self.letting.let_in(profile, &host.0, cx);
+            }
+            SecretsAct::NotNow(host) => {
+                self.sheet = None;
+                self.letting.not_now(profile, host.0, cx);
             }
             SecretsAct::Delete(id) => self.sheet = Some(Sheet::Delete(id.0)),
             SecretsAct::Confirm => {
@@ -252,12 +301,24 @@ impl Secrets {
         }
     }
 
-    /// `current` is whether this is the profile in front, and `shown` whether
-    /// its page is on screen. A form left is a key let go of.
-    pub fn settle(&mut self, profile: &ProfileId, current: bool, shown: bool, cx: &mut Cx<'_>) {
+    /// `guards` is whether this app can keep vaults on its device, `current`
+    /// whether this is the profile in front, and `shown` whether its page is on
+    /// screen. A form left is a key let go of.
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        guards: bool,
+        current: bool,
+        shown: bool,
+        cx: &mut Cx<'_>,
+    ) {
         if current {
             cx.follow(Follow::Secrets(profile.clone()));
         }
+        if guards && let Some(trouble) = self.letting.settle(profile, cx) {
+            self.trouble = Some(trouble);
+        }
+        (self.guards, self.shown) = (guards, shown);
         if !shown {
             self.sheet = None;
         }
@@ -266,6 +327,8 @@ impl Secrets {
         {
             match landed {
                 Ok(_) => self.sheet = None,
+                // They were asked to allow it, and said no.
+                Err(Failure::Refused(why)) if why.code() == wire::ErrorCode::Cancelled => {}
                 Err(why) => it.problem = Some(why.to_string()),
             }
         }

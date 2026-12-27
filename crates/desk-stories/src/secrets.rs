@@ -2,7 +2,7 @@
 
 use app_core::secrets::{SecretLine, SecretsAct, SecretsPage};
 use app_core::{Act, FieldId, Page};
-use app_desk::DeskIntent;
+use app_desk::{DeskConfig, DeskIntent};
 use app_world::{Secrets, World};
 use wire::SecretDevice;
 
@@ -14,18 +14,31 @@ pub const SCENES: &[Scene] = &[
     none_yet,
     no_device_opens,
     after_removing_two,
+    another_may_be_let_in,
     none_can_be_added,
 ];
 
 /// The settings of a Mac whose person has an iPhone too, down at the secrets.
 fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
+    kept_where(true, change)
+}
+
+/// The same, where the app keeps what opens them only if it `guards`.
+fn kept_where(
+    guards_secrets: bool,
+    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
+) -> Window {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
     let phone = w.phone("iPhone");
     w.pair(mac, phone);
     mac.sign_in("ada@example.com");
     mac.secrets(|at| change(at, &[mac.as_opener(), phone.as_opener()]));
-    let mut window = Window::at(w, mac);
+    let config = DeskConfig {
+        guards_secrets,
+        ..DeskConfig::default()
+    };
+    let mut window = Window::at_with(w, mac, config);
     window.go(DeskIntent::OpenPage(Page::Settings));
     window
 }
@@ -76,7 +89,17 @@ fn after_removing_two(screens: &Screens) {
     kept(Secrets::after_removing).show(screens, "secrets.removed");
 }
 
+fn another_may_be_let_in(screens: &Screens) {
+    let mut window = kept(Secrets::one_opens);
+    window.show(screens, "secrets.let-in");
+    let phone = page(&window).opens.last().expect("the iPhone");
+    let phone = phone.device.clone();
+    does(&mut window, SecretsAct::AskToLetIn(phone));
+    window.show(screens, "secrets.let-in-asks");
+}
+
 /// A PC whose person has no other device yet.
 fn none_can_be_added(screens: &Screens) {
-    kept(|at, _| at.of(Vec::new(), &[])).show(screens, "secrets.no-vault");
+    let window = kept_where(false, |at, _| at.of(Vec::new(), &[]));
+    window.show(screens, "secrets.no-vault");
 }

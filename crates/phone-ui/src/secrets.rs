@@ -3,7 +3,7 @@
 
 use app_core::secrets::{OpensRow, SecretRow, SecretSheet, SecretsPage};
 use app_core::{FieldId, Offer};
-use gui::el::{El, Item, column, hosted, mark, nothing, words};
+use gui::el::{El, Item, column, hosted, mark, maybe, words};
 use gui::text::span;
 use ui_parts::icons;
 use ui_parts::said::offer;
@@ -92,14 +92,25 @@ fn secret(look: &Look, it: &SecretRow) -> El<Do> {
     .id(&it.secret.0)
 }
 
+/// The whole row asks whether it may be let in, where it may.
 fn opener(look: &Look, it: &OpensRow) -> El<Do> {
-    line(
+    let does = maybe(it.let_in.as_ref(), |does| {
+        words(span(does.label.clone(), look.detail, ACCENT)).unsaid()
+    });
+    let row = line(
         look,
         lead(look, glyph(it.platform)),
         column(two(look, &it.name, &it.line, MUTED)).gap(2.0),
-        nothing(),
+        does,
     )
-    .id(&it.device.0)
+    .id(&it.device.0);
+    match &it.let_in {
+        Some(does) => {
+            let said = format!("{}, {}. {}", it.name, it.line, does.label);
+            row.held(HELD).name(said).press(offer(&does.act))
+        }
+        None => row,
+    }
 }
 
 /// The lines of the form that is up.

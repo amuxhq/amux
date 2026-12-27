@@ -664,6 +664,18 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "secrets.let-in",
+      "shows": "A device that opens no secrets yet, which may be let in.",
+      "clients": ["phone", "desktop"],
+      "why": "A terminal keeps nothing that opens secrets, so it lets no device in."
+    },
+    {
+      "name": "secrets.let-in-asks",
+      "shows": "Asking whether another device may use the person's secrets.",
+      "clients": ["phone", "desktop"],
+      "why": "A terminal keeps nothing that opens secrets, so it lets no device in."
+    },
+    {
       "name": "secrets.no-vault",
       "shows": "No secrets on a device that can't lock one: where the first is added.",
       "clients": ["terminal", "desktop"],

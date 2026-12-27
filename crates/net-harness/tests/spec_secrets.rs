@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use client::Client;
-use client::secrets::{Guard, Guarding, Key, NotDone, Said, Vault, VaultName};
+use client::secrets::{Guard, GuardFailed, Guarding, Key, NotDone, Said, Vault, VaultName};
 use net_harness::{ClockMode, Net, NetOptions, Topology, until};
 use prost::Message as _;
 use wire::host_service_client::HostServiceClient;
@@ -24,6 +24,8 @@ use crate::spec_shared::files_under;
 use crate::support::*;
 
 const PLANTED: &str = "sk_PLANTED_secret";
+/// What the person is asked to allow.
+const WHY: &str = "use your secrets";
 
 /// What the person, or the device, does when a guard is used.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,20 +68,21 @@ impl Guard for Pretend {
             .collect()
     }
 
-    async fn open(&self, vaults: &[VaultName]) -> Result<Vec<Vault>, String> {
+    async fn open(&self, vaults: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         if *self.goes.lock().unwrap() == Goes::Refused {
-            return Err("the person said no".to_owned());
+            return Err(GuardFailed::SaidNo);
         }
         let held = self.held.lock().unwrap();
         let held = held.iter().filter(|(name, _)| vaults.contains(name));
         let opened = held.map(|(name, half)| Vault::from_private(*name, (*half).into()));
-        opened.collect::<Result<_, _>>().map_err(|e| e.to_string())
+        let opened: Result<_, _> = opened.collect();
+        opened.map_err(|e| GuardFailed::Failed(e.to_string()))
     }
 
-    async fn keep(&self, vaults: Vec<Vault>) -> Result<(), String> {
+    async fn keep(&self, vaults: Vec<Vault>) -> Result<(), GuardFailed> {
         if *self.goes.lock().unwrap() == Goes::CannotKeep {
-            return Err("there is no passcode".to_owned());
+            return Err(GuardFailed::Failed("there is no passcode".to_owned()));
         }
         let mut held = self.held.lock().unwrap();
         for vault in vaults {
@@ -130,7 +133,7 @@ impl App {
 
     async fn lets_in(&self, other: &App) -> Result<(), NotDone> {
         let (own, to) = (self.host, other.host);
-        self.client.let_in(own, to, &*self.guard).await
+        self.client.let_in(own, to, &*self.guard, WHY).await
     }
 
     /// Asks `other` what to seal for. What to say next is for whoever asked.
@@ -480,7 +483,7 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
         ..said("Stripe, noted")
     };
     secrets
-        .change(&*mac.guard, &old, noted, None)
+        .change(&*mac.guard, &old, noted, None, WHY)
         .await
         .unwrap();
     net.stop_daemon("mac").await.unwrap();
@@ -488,7 +491,7 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
     let phone = App::open(&net, "phone", &guard).await;
     let key = Some(Key::new("new".to_owned()));
     let secrets = phone.client.secrets();
-    let changed = secrets.change(&*phone.guard, &old, said("Stripe, new"), key);
+    let changed = secrets.change(&*phone.guard, &old, said("Stripe, new"), key, WHY);
     changed.await.unwrap();
     net.restart_daemon("mac").await.unwrap();
 
@@ -554,13 +557,13 @@ async fn a_lost_device_leaves_its_keys_to_be_replaced() {
 
     let secrets = phone.client.secrets();
     let resend = named(&now, "Resend").unwrap();
-    let noted = secrets.change(&*phone.guard, &resend, said("Resend, noted"), None);
+    let noted = secrets.change(&*phone.guard, &resend, said("Resend, noted"), None, WHY);
     noted.await.unwrap();
     let still = names(&["Linear", "Resend, noted", "Stripe"]);
     assert_eq!(lost(&phone.now().await), still);
     let linear = named(&now, "Linear").unwrap();
     let key = Some(Key::new("lin_2".to_owned()));
-    let replaced = secrets.change(&*phone.guard, &linear, said("Linear"), key);
+    let replaced = secrets.change(&*phone.guard, &linear, said("Linear"), key, WHY);
     replaced.await.unwrap();
     let stripe = named(&now, "Stripe").unwrap();
     secrets.delete(&stripe.id).await.unwrap();

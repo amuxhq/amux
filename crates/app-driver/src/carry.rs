@@ -79,16 +79,22 @@ async fn listen<T>(
     Ok(None)
 }
 
+/// What the person says of a secret, beside its key.
+pub(crate) fn said(typed: &Typed) -> Said {
+    Said {
+        name: typed.name.clone(),
+        note: typed.note.clone(),
+        websites: typed.websites.clone(),
+    }
+}
+
 /// The one call that is not made as the core has it: the daemon never sees a
 /// key that is not locked.
 fn lock(typed: Typed) -> Result<wire::SaveSecretRequest, RpcError> {
-    let key = Key::new(typed.key);
-    let said = Said {
-        name: typed.name,
-        note: typed.note,
-        websites: typed.websites,
-    };
-    let vault = VaultName::read(&typed.vault).map_err(secrets::NotDone::from);
+    let said = said(&typed);
+    let key = Key::new(typed.key.unwrap_or_default());
+    let vault = typed.vault.unwrap_or_default();
+    let vault = VaultName::read(&vault).map_err(secrets::NotDone::from);
     let locked = vault.and_then(|vault| secrets::lock(vault, said, key, typed.replaces));
     locked.map_err(|why| {
         let code = wire::ErrorCode::InvalidArgument;

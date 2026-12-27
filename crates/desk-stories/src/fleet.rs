@@ -10,7 +10,7 @@ use app_core::message::{MessageAct, Picked};
 use app_core::new_agent::NewAgentAct;
 use app_core::settings::SettingsAct;
 use app_core::{Act, FieldId, Offer, Page, RowState, SectionKind};
-use app_desk::{DeskCore, DeskIntent, SidebarAct};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, SidebarAct};
 use app_test::TestApp;
 use app_world::{Ask, Machine, Step, Tool, ToolClass, World};
 use serde_json::json;
@@ -35,8 +35,12 @@ pub(crate) struct Window {
 
 impl Window {
     /// With the list of agents in front.
-    pub fn at(mut w: World, here: Machine) -> Self {
-        let mut app = w.attach::<DeskCore>(here);
+    pub fn at(w: World, here: Machine) -> Self {
+        Self::at_with(w, here, DeskConfig::default())
+    }
+
+    pub fn at_with(mut w: World, here: Machine, config: DeskConfig) -> Self {
+        let mut app = w.attach_with::<DeskCore>(here, config);
         let profile = ByteKey(here.profile());
         app.press_stale(Act::Accounts(AccountsAct::Switch(profile)));
         app.press_stale(DeskIntent::OpenPage(Page::Fleet));

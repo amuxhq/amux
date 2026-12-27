@@ -69,7 +69,9 @@ fn opener(it: &OpensRow) -> El<Do> {
     listed(
         device_tile(said::icon(it.platform), TILE),
         two_lines(it.name.clone(), it.line.clone()),
-        [],
+        [maybe(it.let_in.as_ref(), |it| {
+            small_button(&it.label, Tone::Quiet, offer(&it.act))
+        })],
     )
     .id(&it.device.0)
 }

@@ -235,6 +235,22 @@ pub enum Effect {
     CloseProxy {
         proxy: u64,
     },
+    /// Guard what opens this profile's secrets on this device, `own`, from now
+    /// on: say so to its daemon, and take what the person's other devices hand
+    /// it. The driver does this, for an app that can.
+    GuardSecrets {
+        profile: ProfileId,
+        own: Vec<u8>,
+    },
+    /// Let the device `to` open every secret this one, `own`, can, once the
+    /// person allows `why`. The driver does this, and says how it went with
+    /// [`HostNews::LetIn`].
+    LetIn {
+        profile: ProfileId,
+        own: Vec<u8>,
+        to: Vec<u8>,
+        why: String,
+    },
     /// Answer a page's request for a file of the agent's device, from an
     /// `.html` file opened as a page.
     PageFile {
@@ -439,12 +455,28 @@ pub enum HostNews {
         call: CloudCall,
         went: CloudWent,
     },
+    /// How letting a device open secrets went, after [`Effect::LetIn`].
+    LetIn {
+        profile: ProfileId,
+        to: Vec<u8>,
+        went: LetInWent,
+    },
     /// What has the keyboard now: taken for the request numbered `asked`,
     /// or put there by the person (`None`). Nothing having it is said too.
     Keys {
         at: Option<super::KeysTarget>,
         asked: Option<u64>,
     },
+}
+
+/// What came of letting a device open the person's secrets.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum LetInWent {
+    /// It guards them now.
+    Done,
+    /// The person did not allow it, here where they were asked.
+    SaidNo,
+    Failed(String),
 }
 
 /// A time zone. It crosses from the platform by its IANA name.

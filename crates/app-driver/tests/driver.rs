@@ -37,7 +37,7 @@ struct Row {
 fn lockable(request: Request) -> Request {
     match request {
         Request::SaveSecret(mut typed) => {
-            typed.vault = Vault::new().name().as_bytes().to_vec();
+            typed.vault = Some(Vault::new().name().as_bytes().to_vec());
             Request::SaveSecret(typed)
         }
         other => other,
@@ -111,8 +111,8 @@ fn a_secret_s_key_is_locked_before_it_is_sent() {
         to: profile(),
         request: Request::SaveSecret(Box::new(Typed {
             name: "Stripe".to_owned(),
-            key: "sk_PLANTED".to_owned(),
-            vault: vault.name().as_bytes().to_vec(),
+            key: Some("sk_PLANTED".to_owned()),
+            vault: Some(vault.name().as_bytes().to_vec()),
             replaces: Some(vec![1; 16]),
             ..Typed::default()
         })),

@@ -4,7 +4,9 @@
 use app_core::devices::DevicesAct;
 use app_core::secrets::{SecretLine, SecretSheet, SecretsAct, SecretsPage};
 use app_core::{Act, FieldId, Offer, Page, Why};
-use app_desk::{DeskCore, DeskIntent, WindowAct};
+use app_core::kit::{Effect, HostNews, LetInWent};
+use app_core::sandboxes::SandboxNotice;
+use app_desk::{DeskConfig, DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, VAULT, World, secret};
 use wire::{ByteKey, SecretDevice};
@@ -17,13 +19,33 @@ struct Desk {
     app: TestApp<DeskCore>,
 }
 
-/// The settings of a Mac whose person has an iPhone too.
+/// The settings of a Mac whose person has an iPhone too, in an app that keeps
+/// no vault.
 fn desk(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Desk {
+    desk_with(DeskConfig::default(), change)
+}
+
+/// The same, in one that does.
+fn guarding(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Desk {
+    desk_with(guards(), change)
+}
+
+fn guards() -> DeskConfig {
+    DeskConfig {
+        guards_secrets: true,
+        ..DeskConfig::default()
+    }
+}
+
+fn desk_with(
+    config: DeskConfig,
+    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
+) -> Desk {
     let mut w = World::new(1);
     let (mac, phone) = (w.machine("mac"), w.phone("iPhone"));
     w.pair(mac, phone);
     mac.secrets(|at| change(at, &[mac.as_opener(), phone.as_opener()]));
-    let app = w.attach::<DeskCore>(mac);
+    let app = w.attach_with::<DeskCore>(mac, config);
     let mut desk = Desk { w, mac, app };
     desk.w.settle();
     desk.go(DeskIntent::OpenPage(Page::Settings));
@@ -79,6 +101,36 @@ impl Desk {
     fn save(&mut self) {
         let save = self.sheet().does.act.clone();
         self.press(&save);
+    }
+
+    /// What is asked wherever the person is.
+    fn asks(&self) -> Option<SandboxNotice> {
+        let around = &self.app.screen().pages.sandboxes_around;
+        around.notices.first().cloned()
+    }
+
+    /// Presses one of the buttons of what is asked.
+    fn answers(&mut self, label: &str) {
+        let asks = self.asks().expect("something is asked");
+        let button = asks.buttons.iter().find(|it| it.label == label);
+        let act = button.expect("it can be answered so").act.clone();
+        self.press(&act);
+    }
+
+    /// The device being let in, and what the person is asked to allow.
+    fn lets_in(&mut self) -> Option<(Vec<u8>, String)> {
+        let effects = self.app.effects().into_iter();
+        let mut lets_in = effects.filter_map(|effect| match effect {
+            Effect::LetIn { to, why, .. } => Some((to, why)),
+            _ => None,
+        });
+        lets_in.next()
+    }
+
+    fn went(&mut self, to: Vec<u8>, went: LetInWent) {
+        let profile = self.mac.profile();
+        self.app.host(HostNews::LetIn { profile, to, went });
+        self.w.settle();
     }
 
     /// Whether the key is anywhere on screen.
@@ -274,6 +326,103 @@ fn unpairing_the_only_device_that_opens_them_says_so() {
         said.as_deref(),
         Some("Only iPhone can open your 3 secrets.")
     );
+}
+
+#[test]
+fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
+    let mut desk = guarding(Secrets::none_opens);
+    assert_eq!(desk.asks(), None, "there is nothing for it to open");
+    let guarded = |effect: &Effect| matches!(effect, Effect::GuardSecrets { .. });
+    let effects = desk.app.effects();
+    assert_eq!(effects.iter().filter(|it| guarded(it)).count(), 1);
+    desk.does(SecretsAct::Add);
+    desk.types(SecretLine::Name, "Stripe");
+    desk.types(SecretLine::Key, KEY);
+    desk.save();
+    assert_eq!(desk.names(), ["Stripe"]);
+    let asks = desk.asks().expect("it is asked about");
+    assert_eq!(asks.title, "Let iPhone use your secrets?");
+    desk.answers("Allow");
+    let (to, why) = desk.lets_in().expect("the driver is to let it in");
+    assert_eq!(why, "let iPhone use your secrets");
+    let asks = desk.asks().expect("until it is in");
+    let working = |it: &app_core::sandboxes::SandboxButton| {
+        it.act == Offer::Disabled(Why::Working)
+    };
+    assert!(asks.buttons.iter().all(working));
+
+    // Saying no to the device's own question leaves this one as it was.
+    desk.went(to.clone(), LetInWent::SaidNo);
+    desk.answers("Allow");
+    assert!(desk.lets_in().is_some());
+    desk.mac.secrets(|at| {
+        for device in &mut at.said.devices {
+            device.opens_vaults = vec![VAULT.to_vec()];
+        }
+    });
+    desk.went(to, LetInWent::Done);
+    assert_eq!(desk.asks(), None);
+    let opens = desk.page().opens.iter();
+    assert!(opens.clone().all(|it| it.let_in.is_none()));
+    assert_eq!(opens.count(), 2);
+}
+
+#[test]
+fn not_now_is_kept_and_the_page_still_lets_it_in() {
+    let mut desk = guarding(Secrets::one_opens);
+    desk.answers("Not Now");
+    assert_eq!(desk.asks(), None);
+    desk.app = desk.w.relaunch_with(desk.app, guards());
+    desk.w.settle();
+    assert_eq!(desk.asks(), None, "it is not asked again");
+    desk.go(DeskIntent::OpenPage(Page::Settings));
+    let opens = |desk: &Desk| desk.page().opens.last().cloned().expect("the iPhone");
+    let row = opens(&desk);
+    assert_eq!(row.line, "Can’t open them yet");
+    let lets_in = row.let_in.expect("it may be let in");
+    desk.app.effects();
+    desk.press(&lets_in.act);
+    assert_eq!(desk.sheet().title, "Let iPhone use your secrets?");
+    assert_eq!(desk.lets_in(), None, "not before the person says so");
+    desk.save();
+    let (to, _) = desk.lets_in().expect("the driver is to let it in");
+    assert_eq!(opens(&desk).line, "Letting it in…");
+
+    // On the page it is said there, and nowhere else.
+    desk.went(to, LetInWent::Failed("it left".to_owned()));
+    let trouble = desk.page().trouble.clone().expect("it says why not");
+    assert_eq!(trouble.title, "iPhone wasn’t let in.");
+    assert_eq!(desk.asks(), None);
+    desk.press(&trouble.buttons[0].act);
+    assert_eq!(desk.page().trouble, None);
+
+    desk.mac.secrets(|at| at.said.devices[1].can_be_let_in = false);
+    desk.w.settle();
+    let away = opens(&desk);
+    assert!(away.let_in.is_none() && away.line.contains("Open amux there"));
+}
+
+#[test]
+fn a_device_that_opens_none_or_guards_none_lets_nobody_in() {
+    let desk = desk(Secrets::one_opens);
+    assert_eq!(desk.asks(), None, "this app keeps no vault");
+    assert_eq!(desk.page().opens.len(), 1);
+    let desk = guarding(|at, all| at.one_opens(&[all[1].clone(), all[0].clone()]));
+    assert_eq!(desk.asks(), None, "the iPhone is to be asked, not the Mac");
+}
+
+#[test]
+fn a_note_is_changed_without_the_key_where_this_device_opens_it() {
+    let mut desk = guarding(Secrets::in_use);
+    desk.choose("Hetzner", "Change…");
+    assert_eq!(desk.sheet().title, "Change Hetzner");
+    assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
+    desk.types(SecretLine::Note, ", for the shop");
+    desk.save();
+    assert_eq!(desk.page().sheet, None);
+    let line = &desk.page().secrets[0].line;
+    assert_eq!(line, "api.hetzner.cloud · Read-only, for the shop");
+    assert_eq!(desk.mac.of_secrets(|at| at.keys.len()), 0, "it kept its key");
 }
 
 #[test]

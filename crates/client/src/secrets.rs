@@ -29,17 +29,31 @@ use wire::{
 
 use crate::{Client, Conn, RpcError, stub};
 
+/// Why a guard did not do what it was asked.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum GuardFailed {
+    /// Nothing went wrong, so nothing is said of it.
+    #[error("the person said no")]
+    SaidNo,
+    #[error("{0}")]
+    Failed(String),
+}
+
 /// How this device keeps the vaults it can open.
 pub trait Guard: Send + Sync + 'static {
     /// Those it has a copy of that still works.
     fn vaults(&self) -> Vec<VaultName>;
     /// Opens its copies of `vaults`, having asked the person, once for all of
-    /// them.
-    fn open(&self, vaults: &[VaultName])
-    -> impl Future<Output = Result<Vec<Vault>, String>> + Send;
+    /// them where the device can. `why` is what they are asked to allow, as
+    /// in "let iPhone use your secrets".
+    fn open(
+        &self,
+        vaults: &[VaultName],
+        why: &str,
+    ) -> impl Future<Output = Result<Vec<Vault>, GuardFailed>> + Send;
     /// Keeps copies of `vaults`. One it had already goes on working until the
     /// new one is kept.
-    fn keep(&self, vaults: Vec<Vault>) -> impl Future<Output = Result<(), String>> + Send;
+    fn keep(&self, vaults: Vec<Vault>) -> impl Future<Output = Result<(), GuardFailed>> + Send;
 }
 
 /// Why something about a secret was not done.
@@ -47,9 +61,8 @@ pub trait Guard: Send + Sync + 'static {
 pub enum NotDone {
     #[error(transparent)]
     Rpc(#[from] RpcError),
-    /// The person said no, or the device could not open or keep its copy.
-    #[error("{0}")]
-    Guard(String),
+    #[error(transparent)]
+    Guard(#[from] GuardFailed),
     #[error(transparent)]
     Lock(#[from] secret_lock::Refused),
     /// The other device left before it was let in.
@@ -156,13 +169,14 @@ impl Secrets {
     }
 
     /// Puts another in place of `old`: with another key, or, given none, with
-    /// the same one, which its vault is opened for.
+    /// the same one, which its vault is opened for, asking with `why`.
     pub async fn change(
         &self,
         guard: &impl Guard,
         old: &SavedSecret,
         said: Said,
         key: Option<Key>,
+        why: &str,
     ) -> Result<Uuid, NotDone> {
         let held = old.secret.as_ref().ok_or(NotDone::CannotOpen)?;
         let vault = VaultName::read(&held.vault)?;
@@ -170,7 +184,7 @@ impl Secrets {
             Some(key) => (key, now_ms()),
             None => {
                 let about = About::decode(&*held.about).map_err(|_| NotDone::CannotOpen)?;
-                let opened = guard.open(&[vault]).await.map_err(NotDone::Guard)?;
+                let opened = guard.open(&[vault], why).await?;
                 let opened = opened.first().ok_or(NotDone::CannotOpen)?;
                 let key = opened.open(&id_of(&old.id)?, &held.about, &held.locked)?;
                 (key, about.key_saved_at_ms)
@@ -269,7 +283,7 @@ impl<G: Guard> Guarding<G> {
     pub async fn vault_to_save_to(&self) -> Result<VaultName, NotDone> {
         if self.guard.vaults().is_empty() {
             let made = vec![Vault::new()];
-            self.guard.keep(made).await.map_err(NotDone::Guard)?;
+            self.guard.keep(made).await?;
             self.say_what_it_guards();
         }
         let guarded = self.guard.vaults();
@@ -330,14 +344,21 @@ impl<G: Guard> Takes<G> {
             let name = VaultName::read(&handed.vault)?;
             vaults.push(opener.open(name, &from, &self.own, &handed.sealed)?);
         }
-        self.guard.keep(vaults).await.map_err(NotDone::Guard)
+        Ok(self.guard.keep(vaults).await?)
     }
 }
 
 impl Client {
     /// Lets the person's device `to` open every vault this one, `own`, can,
-    /// once the person said yes to `guard`. Done when that device guards them.
-    pub async fn let_in(&self, own: Id, to: Id, guard: &impl Guard) -> Result<(), NotDone> {
+    /// once the person said yes to `guard`, which asks with `why`. Done when
+    /// that device guards them.
+    pub async fn let_in(
+        &self,
+        own: Id,
+        to: Id,
+        guard: &impl Guard,
+        why: &str,
+    ) -> Result<(), NotDone> {
         let (says, said) = mpsc::unbounded_channel();
         // It answers this with what to seal them for.
         let _ = says.send(TakeVaultsRequest::default());
@@ -350,7 +371,7 @@ impl Client {
             return Err(NotDone::NotTaken);
         };
         let vaults = guard.vaults();
-        let opened = guard.open(&vaults).await.map_err(NotDone::Guard)?;
+        let opened = guard.open(&vaults, why).await?;
         let seal = |vault: &Vault| {
             Ok(SealedVault {
                 vault: vault.name().as_bytes().to_vec(),

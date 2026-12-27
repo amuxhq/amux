@@ -214,7 +214,7 @@ final class PhonePlatformImpl: PhonePlatform {
             PhonePageWebs.shared.answer(request, answer)
         case .keepPreviewData(let profile, let workspaces):
             PhonePageWebs.shared.keepData(profile, workspaces)
-        case .openProxy, .closeProxy, .endSession, .deleteAccount, .sharing, .wantNotifications,
+        case .openProxy, .closeProxy, .guardSecrets, .letIn, .endSession, .deleteAccount, .sharing, .wantNotifications,
             .registerDevice, .removeDevice, .recordPurchase, .refreshEntitlement:
             // Carried by the embedded driver itself.
             break

@@ -8,7 +8,7 @@ use wire::SecretDevice;
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens};
 
-pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens, after_removing_two];
+pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens, after_removing_two, another_may_be_let_in];
 
 /// Their page, on a phone whose person has a Mac too.
 fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Pocket {
@@ -18,7 +18,11 @@ fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Pocket {
     phone.sign_in(ADA);
     w.pair(phone, mac);
     phone.secrets(|at| change(at, &[phone.as_opener(), mac.as_opener()]));
-    let mut p = Pocket::at(w, phone, PhoneConfig::android());
+    let config = PhoneConfig {
+        guards_secrets: true,
+        ..PhoneConfig::android()
+    };
+    let mut p = Pocket::at(w, phone, config);
     p.go(PhoneIntent::Open(PhonePage::Secrets));
     p
 }
@@ -62,4 +66,14 @@ fn no_device_opens(screens: &Screens) {
 
 fn after_removing_two(screens: &Screens) {
     kept(Secrets::after_removing).write(screens, "secrets.removed");
+}
+
+fn another_may_be_let_in(screens: &Screens) {
+    let mut p = kept(Secrets::one_opens);
+    p.write(screens, "secrets.let-in");
+    let page = p.app.screen().pages.secrets.as_ref();
+    let mac = page.expect("the page is open").opens.last();
+    let mac = mac.expect("the Mac is there").device.clone();
+    does(&mut p, SecretsAct::AskToLetIn(mac));
+    p.write(screens, "secrets.let-in-asks");
 }

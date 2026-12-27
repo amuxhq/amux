@@ -34,7 +34,7 @@ const GIB: u64 = 1 << 30;
 #[derive(Clone)]
 pub struct PretendServer {
     pub account: Account,
-    pub server: Server,
+    server: Arc<Mutex<Server>>,
     /// Who says what is written there next.
     pub by_administrator: bool,
     dir: PathBuf,
@@ -76,7 +76,7 @@ impl PretendServer {
                 name: "ada".to_owned(),
                 groups: vec!["sudo".to_owned()],
             },
-            server: Server {
+            server: Arc::new(Mutex::new(Server {
                 is_x86_64: true,
                 is_container: false,
                 has_systemd: true,
@@ -87,7 +87,7 @@ impl PretendServer {
                 all_memory_mib: 62 << 10,
                 free_disk: 310 * GIB,
                 has_image: true,
-            },
+            })),
             by_administrator: false,
             dir,
             held: Arc::default(),
@@ -169,6 +169,11 @@ impl PretendServer {
         fs::rename(new, to).unwrap();
     }
 
+    /// How much of its disk is free from now on.
+    pub fn has_free(&self, disk_gb: u64) {
+        self.server.lock().unwrap().free_disk = disk_gb * GIB;
+    }
+
     /// Everything its `sudo` was run with, a line for each time.
     pub fn asked(&self) -> String {
         fs::read_to_string(self.dir.join("asked")).unwrap_or_default()
@@ -210,6 +215,13 @@ impl PretendServer {
     /// How often a machine was asked for while it got its image.
     pub fn asked_too_soon(&self) -> usize {
         self.held.lock().unwrap().asked_too_soon
+    }
+
+    /// Has somebody be at work on its sandboxes until what this answers goes.
+    pub fn at_work(&self) -> fs::File {
+        let lock = fs::File::create(self.dir.join("root").join(vm_core::AT_WORK)).unwrap();
+        lock.lock().unwrap();
+        lock
     }
 
     /// Everything root had there is gone, as after turning it off.

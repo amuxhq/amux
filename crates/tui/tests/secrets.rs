@@ -21,7 +21,9 @@ fn one_is_added_from_the_settings_and_its_key_never_shows() {
     seen.click_on("Add a Secret");
     seen.typed("Stripe");
     seen.code(KeyCode::Down);
-    seen.paste("planted-key");
+    // Its first letter makes Save ready, and the rest still goes there.
+    seen.typed("pl");
+    seen.paste("anted-key");
     let text = seen.text();
     assert!(text.contains(&"•".repeat(11)), "{text}");
     assert!(!text.contains("planted"), "{text}");
@@ -47,6 +49,7 @@ fn deleting_one_begins_on_the_way_out() {
     assert!(seen.shows("Delete Hetzner?"), "{}", seen.text());
     seen.code(KeyCode::Enter);
     assert!(seen.shows("Hetzner"), "Enter left it as it was");
+    seen.code(KeyCode::Down);
     seen.press('d');
     seen.code(KeyCode::Up);
     seen.code(KeyCode::Enter);

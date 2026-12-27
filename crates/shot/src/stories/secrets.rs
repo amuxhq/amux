@@ -62,7 +62,7 @@ pub fn add_refused(theme: Theme) -> Shown {
 pub fn replace(theme: Theme) -> Shown {
     let mut seen = kept(theme, Secrets::in_use);
     seen.code(KeyCode::Down);
-    seen.press('r');
+    seen.code(KeyCode::Enter);
     seen.into()
 }
 

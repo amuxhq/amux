@@ -153,7 +153,7 @@ impl Secrets {
         for rows in [&mut page.secrets, &mut page.lost] {
             rows.sort_by_cached_key(|row| (row.name.to_lowercase(), row.secret.clone()));
         }
-        page.about = said.secrets.is_empty().then(|| words::ABOUT.to_owned());
+        page.about = page.secrets.is_empty().then(|| words::ABOUT.to_owned());
         page.kept = (!page.secrets.is_empty()).then(|| words::KEPT.to_owned());
         let fleet = told.fleet_so_far(profile);
         let opens = said.devices.iter().filter(|it| !it.opens_vaults.is_empty());

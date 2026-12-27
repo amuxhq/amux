@@ -46,11 +46,11 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
         }
     }
     if !page.lost.is_empty() {
-        doc.heading(&page.lost_title);
-        doc.para(&page.lost_about, MARGIN, theme.muted());
+        doc.heading("Can’t be opened");
         for one in &page.lost {
             secret(doc, one, column);
         }
+        doc.para(&page.lost_about, MARGIN, theme.faint());
     }
 }
 

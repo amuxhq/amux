@@ -58,7 +58,7 @@ pub struct Places {
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
-    #[cfg(all(unix, feature = "testing"))]
+    #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
     pub pretend: Option<(Server, Account)>,
 }
 
@@ -71,7 +71,7 @@ impl Places {
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
-            #[cfg(all(unix, feature = "testing"))]
+            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
             pretend: None,
         })
     }
@@ -92,7 +92,7 @@ pub(crate) struct OwnServer {
 
 impl Places {
     fn look(&self) -> Server {
-        #[cfg(all(unix, feature = "testing"))]
+        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
         if let Some((server, _)) = &self.pretend {
             return server.clone();
         }
@@ -100,7 +100,7 @@ impl Places {
     }
 
     async fn account(&self) -> std::io::Result<Account> {
-        #[cfg(all(unix, feature = "testing"))]
+        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
         if let Some((_, account)) = &self.pretend {
             return Ok(account.clone());
         }

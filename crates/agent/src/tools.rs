@@ -612,12 +612,8 @@ impl Server {
     }
 
     async fn list_secrets(&self) -> Answer {
-        let listed = self.daemon(|mut stubs| async move {
-            let asked = wire::ListSecretsRequest {};
-            stubs.approvals.list_secrets(asked).await
-        });
-        let listed = listed.await.map_err(|status| Refusal(plain(&status)))?;
-        let each = listed.secrets.into_iter().map(|one| {
+        let listed = listed_secrets(&self.dir).await?;
+        let each = listed.into_iter().map(|one| {
             json!({ "name": one.name, "description": one.description, "websites": one.websites })
         });
         Ok(Value::Array(each.collect()).to_string())
@@ -1149,6 +1145,18 @@ pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Sp
     }
 }
 
+/// What the agent in `dir` may know of its person's secrets, as its daemon
+/// has them now, or why not, in the words the model reads.
+pub(crate) async fn listed_secrets(dir: &Path) -> Result<Vec<wire::ListedSecret>, String> {
+    let listed = |mut stubs: Stubs| async move {
+        let asked = wire::ListSecretsRequest {};
+        stubs.approvals.list_secrets(asked).await
+    };
+    let listed = dial(dir, To::Here, listed, true).await;
+    let listed = listed.map_err(|(status, _)| plain(&status))?;
+    Ok(listed.secrets)
+}
+
 /// The host an id names, as a call to it is addressed.
 fn host_of(host_id: &[u8]) -> Result<Uuid, Refusal> {
     Uuid::from_slice(host_id).map_err(|_| NO_HOST.into())
@@ -1518,6 +1526,7 @@ fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
                     get_it_at: optional(new, "get_it_at").unwrap_or_default(),
                     advice: optional(new, "advice").unwrap_or_default(),
                 }),
+                ..wire::WantedSecret::default()
             }),
             _ => Err(Refusal(format!(
                 "`{placeholder}` has to be either `saved` or `new`, and not both."

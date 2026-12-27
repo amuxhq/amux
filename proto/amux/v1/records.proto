@@ -317,6 +317,9 @@ message Snapshot {
   // The provider's tool servers and how each stands, where it reports
   // them; empty where it does not.
   repeated ToolServer tool_servers = 15;
+  // What the agent asked its person to allow, and what it may do with a key
+  // now. The daemon copies it onto the row. Absent when there is nothing.
+  optional AgentApprovals approvals = 16;
   // What experiments say about the agent's session, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and

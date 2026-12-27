@@ -50,12 +50,13 @@ impl AgentCapabilities {
     /// An ACP agent: `resumable` when its `initialize` answer offered to
     /// resume or load a session (unknown counts as no), `images` when its
     /// prompt capabilities take them, and `sends_now` only for an agent
-    /// known to fold a prompt into its running turn. ACP has no input that stops one job, and a prompt's slash
-    /// command is the agent's to read. It forks only where its `initialize` answer offered
+    /// known to fold a prompt into its running turn. ACP names no jobs, so the
+    /// one job there is to stop is a command amux runs for the agent. A
+    /// prompt's slash command is the agent's to read. It forks only where its `initialize` answer offered
     /// `session/fork`, which the caller says by setting `forks`.
     pub fn acp(resumable: bool, images: bool, sends_now: bool) -> Self {
         Self {
-            stops_job: false,
+            stops_job: true,
             resumable,
             sends_now,
             images,

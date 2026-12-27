@@ -513,6 +513,8 @@ impl Daemon {
         spec.name = row.name.clone();
         spec.name_given = row.name_given;
         spec.title = row.title.clone();
+        let asked = row.approvals.iter().flat_map(|asked| &asked.waiting);
+        spec.open_requests = asked.map(|one| one.request_id.clone()).collect();
         spec.created_at_ms = self.timers.now_ms as i64;
         row.lifecycle = Lifecycle::Live as i32;
         row.clear_exit();

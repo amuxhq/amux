@@ -106,7 +106,7 @@ impl InputWhat {
                     | acp::Of::Model(_)
                     | acp::Of::Effort(_),
                 ) => InputWhat::Setting,
-                None => InputWhat::Other,
+                Some(acp::Of::StopJob(_)) | None => InputWhat::Other,
             },
             None => InputWhat::Other,
         }

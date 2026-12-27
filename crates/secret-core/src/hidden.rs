@@ -68,6 +68,36 @@ fn starts_with(text: &[u8], key: &str) -> Option<usize> {
     ends.last().copied()
 }
 
+/// Whether `text`, which was cut off, may be the start of `key`.
+fn begins(text: &[u8], key: &str) -> bool {
+    let mut ends = vec![0];
+    for letter in key.chars() {
+        let mut next = Vec::new();
+        for end in ends {
+            let rest = &text[end..];
+            if rest.is_empty() || begins_a_form(rest, letter) {
+                return true;
+            }
+            next.extend(forms(rest, letter).map(|len| end + len));
+        }
+        next.sort_unstable();
+        next.dedup();
+        ends = next;
+    }
+    false
+}
+
+/// Whether more could make `text` one of the [`forms`] of `letter`. Looks at
+/// no digits, so it may say so of what turns out to be another's.
+fn begins_a_form(text: &[u8], letter: char) -> bool {
+    let mut utf8 = [0; 4];
+    let utf8 = letter.encode_utf8(&mut utf8).as_bytes();
+    (text.len() < utf8.len() && utf8.starts_with(text))
+        || text == b"\\"
+        || (text.starts_with(b"\\u") && text.len() < letter.len_utf16() * 6)
+        || (text[0] == b'%' && text.len() < utf8.len() * 3)
+}
+
 /// A key as its person gave it: wiped with its last copy, and never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Key(Arc<Zeroizing<String>>);
@@ -157,8 +187,16 @@ impl Hiding {
     /// text was `cut` off.
     pub fn end(mut self, cut: bool) -> Vec<u8> {
         self.look();
-        let held = if cut { self.longest.saturating_sub(1) } else { 0 };
-        self.show(self.text.len().saturating_sub(held))
+        let mut end = self.text.len();
+        if cut {
+            let from = end.saturating_sub(self.longest.saturating_sub(1));
+            let begins = |at: &usize| {
+                let mut keys = self.keys.0.iter();
+                keys.any(|key| begins(&self.text[*at..], key.text()))
+            };
+            end = (from..end).find(begins).unwrap_or(end);
+        }
+        self.show(end)
     }
 
     /// Finds the keys in what is held. All of them before any is replaced, as
@@ -260,6 +298,26 @@ mod tests {
         for other in [r"p\u00e5ssword 1", r"p\ud83dssword 1", "p%C3ssword 1"] {
             assert_eq!(hidden.hide(other.as_bytes(), false), other.as_bytes());
         }
+    }
+
+    /// Only what could be the start of a key is left out where text ends early.
+    #[test]
+    fn text_that_was_cut_off_is_shown_but_for_the_start_of_a_key() {
+        let hidden = hidden(&["key/ä1"]);
+        for (text, shown) in [
+            ("started\n", "started\n"),
+            ("with key/ä1", "with ••••"),
+            ("with key/", "with "),
+            ("with key%", "with "),
+            ("with key\\u00", "with "),
+            ("with key%2F%C3%", "with "),
+            ("a kez", "a kez"),
+        ] {
+            let part = hidden.hide(text.as_bytes(), true);
+            assert_eq!(String::from_utf8(part).unwrap(), shown, "{text}");
+        }
+        let within = &"with key/ä".as_bytes()[..10];
+        assert_eq!(hidden.hide(within, true), b"with ");
     }
 
     #[test]

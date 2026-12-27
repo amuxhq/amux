@@ -19,6 +19,7 @@ use wire::{
 };
 
 use crate::checks::{self, Watch};
+use crate::requests::Requests;
 use crate::subagent::{Native, Subagent, subagent_id};
 use crate::usage::Usage;
 use crate::{Effect, Stepped, reply, serde_pb};
@@ -749,6 +750,15 @@ impl Emit {
         &self.effects
     }
 
+    /// Leaves out the verdicts since `from`, which are of a message that
+    /// nobody sent.
+    pub(crate) fn answers_nobody(&mut self, from: usize) {
+        let since = self.effects.split_off(from);
+        let since = since.into_iter();
+        self.effects
+            .extend(since.filter(|effect| !matches!(effect, Effect::Reply { .. })));
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.step.items
     }
@@ -1118,6 +1128,12 @@ pub struct Shared<A: OpenAsk> {
     /// row's `from_person` tells.
     #[serde(default, with = "serde_pb::opt_bytes")]
     agents_prompt: Option<Vec<u8>>,
+    /// It has a parent, which waits for it.
+    #[serde(default)]
+    pub(crate) has_parent: bool,
+    /// What it asked its person to allow, and what it may do with a key.
+    #[serde(default)]
+    pub(crate) requests: Requests,
     /// What the checks after every step watch.
     watch: Watch,
 }
@@ -1254,6 +1270,8 @@ impl<A: OpenAsk> Shared<A> {
             continued: None,
             last_used_ms: spec.fork.as_ref().and_then(|fork| fork.last_used_at_ms),
             agents_prompt: None,
+            has_parent: spec.parent.is_some(),
+            requests: Requests::default(),
             watch: Watch::default(),
         };
         shared.bootstrap(spec);
@@ -1303,6 +1321,9 @@ impl<A: OpenAsk> Shared<A> {
         }
         self.now_ms = self.now_ms.max(spec.created_at_ms);
         self.fresh = true;
+        for envelope in self.requests.process_starts(&spec.open_requests) {
+            self.message_accepted(envelope);
+        }
         self.bootstrap(spec);
     }
 
@@ -1567,7 +1588,7 @@ impl<A: OpenAsk> Shared<A> {
             // the parent's words, never something to show the fleet.
             working_on: self.working_on.clone(),
             git: self.git.clone(),
-            background_jobs: self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len() as u32),
+            background_jobs: self.job_count() as u32,
             title: self.title.clone(),
             // Taken only while the agent is not working, so the replies a
             // turn writes as it goes cost no snapshot beyond the turn's
@@ -1597,13 +1618,14 @@ impl<A: OpenAsk> Shared<A> {
                     .unwrap_or_else(crate::unknown::sign_in),
             ),
             conversation: self.reported.conversation.clone(),
-            jobs: Some(self.jobs()),
+            jobs: Some(self.all_jobs()),
             context: Some(
                 self.reported
                     .context
                     .unwrap_or_else(crate::unknown::context_meter),
             ),
             tool_servers: self.reported.tool_servers.clone(),
+            approvals: self.requests.said(),
             experimental: Default::default(),
         };
         // The context meter moves with nearly every reply the provider
@@ -1813,21 +1835,33 @@ impl<A: OpenAsk> Shared<A> {
         self.jobs = Some(wire::BackgroundJobs { known: true, jobs });
     }
 
-    /// The jobs for the snapshot body: the explicit unknown until the
-    /// interpreter has set them.
+    /// The provider's jobs: the explicit unknown until the interpreter has
+    /// set them.
     pub fn jobs(&self) -> wire::BackgroundJobs {
         self.jobs
             .clone()
             .unwrap_or_else(crate::unknown::background_jobs)
     }
 
+    /// Those and the commands amux runs for the agent, for the snapshot.
+    fn all_jobs(&self) -> wire::BackgroundJobs {
+        let mut all = self.jobs();
+        all.jobs.extend(self.requests.jobs());
+        all.known |= !all.jobs.is_empty();
+        all
+    }
+
+    fn job_count(&self) -> usize {
+        self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len()) + self.requests.jobs().count()
+    }
+
     // --- what the provider holds -------------------------------------------
 
-    /// What the provider process holds that ending it would lose or cut
+    /// What the agent's process holds that ending it would lose or cut
     /// short. Jobs not yet known count as none.
     pub fn holds(&self) -> crate::Holds {
         crate::Holds {
-            background_jobs: self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len()),
+            background_jobs: self.job_count(),
             subagents: 0,
             turn_owed: self.held.turn_owed,
             wakeups: self.held.wakeups.len(),
@@ -2522,6 +2556,8 @@ impl<A: OpenAsk> Shared<A> {
         if !turn.past {
             self.usage.worked(worked);
             opener_first(&mut self.watch, &turn);
+            let taken = &self.taken_messages;
+            self.requests.turn_ended(|told| taken.contains(told));
         }
         Some(record)
     }
@@ -2592,6 +2628,7 @@ impl<A: OpenAsk> Shared<A> {
         let own =
             end.cause == ExitCause::ProviderExited as i32 || end.cause == ExitCause::Quit as i32;
         let idle = self.started && !self.busy && self.running_subagents().next().is_none();
+        self.requests.process_ends(end.cause);
         let open = if end.cause == ExitCause::Stopped as i32 {
             self.exited(wire::TurnOutcome::Stopped, None)
         } else {

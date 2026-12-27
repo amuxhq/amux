@@ -18,7 +18,7 @@ pub enum Act {
     StopJob(StopJob),
 }
 
-/// The act in the kind's arm; None for a kind that has no input for it.
+/// The act in the kind's arm; None for an agent of no kind.
 /// Whether an act is offered at all is the agent's capabilities' to say,
 /// never the kind's.
 pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
@@ -47,7 +47,7 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
                 Act::Withdraw(withdraw) => wire::acp_input::Of::Withdraw(withdraw),
                 Act::SendNow(now) => wire::acp_input::Of::SendNow(now),
                 Act::Interrupt => wire::acp_input::Of::Interrupt(Interrupt {}),
-                Act::StopJob(_) => return None,
+                Act::StopJob(stop) => wire::acp_input::Of::StopJob(stop),
             }),
         }),
         Kind::Unspecified => return None,

@@ -2663,7 +2663,7 @@ impl<C: Cores> Transition<'_, C> {
             }
             match output {
                 // Nothing reads back the facts ring or the log.
-                Out::Record(_) | Out::Log { .. } => {}
+                Out::Record(_) | Out::Log { .. } | Out::Key(_) => {}
                 Out::WriteBlob { hash, bytes } => {
                     let process = &self.w.processes[p];
                     let dir = daemon_core::ingest::agent_dir(
@@ -3169,6 +3169,7 @@ fn agent_input(input: &agent_core::Input) -> &'static str {
             _ => "Control",
         },
         In::Spawn { .. } => "Spawn",
+        In::Request(_) => "Request",
         In::Timer(_) => "Timer",
         In::Tick { .. } => "Tick",
         In::WriteFailed { .. } => "WriteFailed",

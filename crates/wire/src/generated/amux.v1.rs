@@ -1208,8 +1208,9 @@ impl ::prost::Name for FromCommand {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WantedSecret {
-    /// What stands for the key: for a web request the name that is written
-    /// {{name}} in it, for a command the variable the program reads.
+    /// What stands for the key, no two of a request the same: for a web request
+    /// the name that is written {{name}} in it, for a command the variable the
+    /// program reads, or any name for a key it is typed.
     #[prost(string, tag = "1")]
     pub placeholder: ::prost::alloc::string::String,
     /// Of a saved secret, its exact name, as the list had it that the agent was
@@ -1225,6 +1226,9 @@ pub struct WantedSecret {
     /// they answer.
     #[prost(message, optional, tag = "4")]
     pub new: ::core::option::Option<NewSecret>,
+    /// How a command takes it. Nothing for a web request.
+    #[prost(enumeration = "GiveSecret", tag = "5")]
+    pub give: i32,
 }
 impl ::prost::Name for WantedSecret {
     const NAME: &'static str = "WantedSecret";
@@ -1425,6 +1429,43 @@ impl ::prost::Name for ApprovalOutcome {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ApprovalOutcome".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GiveSecret {
+    /// Read as VARIABLE.
+    Unspecified = 0,
+    /// In the variable `placeholder` names.
+    Variable = 1,
+    /// In a file that is there for as long as the command runs, whose path is in
+    /// that variable.
+    File = 2,
+    /// On its standard input, which one secret of a command can be.
+    Input = 3,
+}
+impl GiveSecret {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GIVE_SECRET_UNSPECIFIED",
+            Self::Variable => "GIVE_SECRET_VARIABLE",
+            Self::File => "GIVE_SECRET_FILE",
+            Self::Input => "GIVE_SECRET_INPUT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GIVE_SECRET_UNSPECIFIED" => Some(Self::Unspecified),
+            "GIVE_SECRET_VARIABLE" => Some(Self::Variable),
+            "GIVE_SECRET_FILE" => Some(Self::File),
+            "GIVE_SECRET_INPUT" => Some(Self::Input),
+            _ => None,
+        }
     }
 }
 /// What a request does by its kind, which its website may not keep to, and so
@@ -2187,6 +2228,10 @@ pub struct Snapshot {
     /// them; empty where it does not.
     #[prost(message, repeated, tag = "15")]
     pub tool_servers: ::prost::alloc::vec::Vec<ToolServer>,
+    /// What the agent asked its person to allow, and what it may do with a key
+    /// now. The daemon copies it onto the row. Absent when there is nothing.
+    #[prost(message, optional, tag = "16")]
+    pub approvals: ::core::option::Option<AgentApprovals>,
     /// What experiments say about the agent's session, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -33496,7 +33541,7 @@ impl ::prost::Name for AcpPermissionOption {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpInput {
-    #[prost(oneof = "acp_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "acp_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub of: ::core::option::Option<acp_input::Of>,
 }
 /// Nested message and enum types in `AcpInput`.
@@ -33524,6 +33569,9 @@ pub mod acp_input {
         /// One of the agent's modes that its catalogue lists as a permission.
         #[prost(message, tag = "9")]
         Permission(super::SetPermission),
+        /// Only a command amux runs for the agent: ACP names no jobs of its own.
+        #[prost(message, tag = "10")]
+        StopJob(super::StopJob),
     }
 }
 impl ::prost::Name for AcpInput {
@@ -33890,6 +33938,11 @@ pub struct AgentSpec {
     /// set up, its tools have `propose_setup`.
     #[prost(bool, tag = "20")]
     pub in_sandbox: bool,
+    /// The agent's requests for a key that still wait for its person, by id, as
+    /// its row says. One the agent remembers and this leaves out was taken back
+    /// while the agent had no process to tell.
+    #[prost(bytes = "vec", repeated, tag = "21")]
+    pub open_requests: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
     /// What experiments tell the agent process, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A process reads only the entries of the versions it implements and
@@ -34095,7 +34148,10 @@ impl ::prost::Name for EffectiveConfig {
 /// EOF in either direction means the peer is gone.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CtlFrame {
-    #[prost(oneof = "ctl_frame::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
+    #[prost(
+        oneof = "ctl_frame::Of",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+    )]
     pub of: ::core::option::Option<ctl_frame::Of>,
 }
 /// Nested message and enum types in `CtlFrame`.
@@ -34155,6 +34211,17 @@ pub mod ctl_frame {
         /// read its git facts, so read them again.
         #[prost(message, tag = "13")]
         ReadGit(super::ReadGit),
+        /// Daemon to agent: a person's answer to one of the agent's requests for a
+        /// key, with the keys where they allowed it. The process keeps those in
+        /// memory alone, and nothing it writes has them. Answered by `reply` keyed
+        /// by the request's id: from then on the request is the agent's to carry
+        /// out.
+        #[prost(message, tag = "14")]
+        AnswerApproval(super::AnswerApprovalRequest),
+        /// Daemon to agent: its person stops what the agent asked them for.
+        /// Answered by `reply` keyed by its id.
+        #[prost(message, tag = "15")]
+        StopRequests(super::StopRequests),
     }
 }
 impl ::prost::Name for CtlFrame {
@@ -34165,6 +34232,94 @@ impl ::prost::Name for CtlFrame {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.CtlFrame".into()
+    }
+}
+/// The agent can use no key any more, and nothing of its waits for its person.
+/// A command that runs goes on: it is stopped as any job of the agent is.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StopRequests {
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for StopRequests {
+    const NAME: &'static str = "StopRequests";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.StopRequests".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.StopRequests".into()
+    }
+}
+/// What an agent's interpreter hears of the requests for a key the agent
+/// makes, as the agent's process writes it down. No key is ever in one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RequestNews {
+    #[prost(oneof = "request_news::Of", tags = "1, 2, 3, 4")]
+    pub of: ::core::option::Option<request_news::Of>,
+}
+/// Nested message and enum types in `RequestNews`.
+pub mod request_news {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Made(super::RequestMade),
+        /// Each key left empty.
+        #[prost(message, tag = "2")]
+        Answered(super::AnswerApprovalRequest),
+        #[prost(message, tag = "3")]
+        Stopped(super::StopRequests),
+        #[prost(message, tag = "4")]
+        Done(super::RequestDone),
+    }
+}
+impl ::prost::Name for RequestNews {
+    const NAME: &'static str = "RequestNews";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RequestNews".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RequestNews".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RequestMade {
+    #[prost(message, optional, tag = "1")]
+    pub request: ::core::option::Option<ApprovalRequest>,
+    /// The first saved secret it names that isn't on the list, empty where all
+    /// are.
+    #[prost(string, tag = "2")]
+    pub unknown: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RequestMade {
+    const NAME: &'static str = "RequestMade";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RequestMade".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RequestMade".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RequestDone {
+    #[prost(bytes = "vec", tag = "1")]
+    pub request_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "ApprovalEnd", tag = "2")]
+    pub end: i32,
+    /// What came of it, for the agent to read.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RequestDone {
+    const NAME: &'static str = "RequestDone";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RequestDone".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RequestDone".into()
     }
 }
 /// A person's input addressed to a provider subagent, which has no process
@@ -34400,7 +34555,7 @@ impl ::prost::Name for Verdict {
 /// and its answer, each framed as on ctl.sock.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AgentAsk {
-    #[prost(oneof = "agent_ask::Of", tags = "1")]
+    #[prost(oneof = "agent_ask::Of", tags = "1, 2")]
     pub of: ::core::option::Option<agent_ask::Of>,
 }
 /// Nested message and enum types in `AgentAsk`.
@@ -34415,6 +34570,12 @@ pub mod agent_ask {
         /// before any daemon does.
         #[prost(message, tag = "1")]
         Spawn(super::SpawnAsk),
+        /// A web request or a command that takes a person's key. What the agent
+        /// may do already is done, and answered with what came of it. Anything else
+        /// waits for its person and is answered at once with that; what came of it
+        /// then reaches the agent as a message.
+        #[prost(message, tag = "2")]
+        Approval(super::AskApprovalRequest),
     }
 }
 impl ::prost::Name for AgentAsk {
@@ -34458,7 +34619,7 @@ impl ::prost::Name for SpawnAsk {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AgentAnswer {
-    #[prost(oneof = "agent_answer::Of", tags = "1, 2, 3")]
+    #[prost(oneof = "agent_answer::Of", tags = "1, 2, 3, 4")]
     pub of: ::core::option::Option<agent_answer::Of>,
 }
 /// Nested message and enum types in `AgentAnswer`.
@@ -34476,6 +34637,9 @@ pub mod agent_answer {
         /// The daemon started the child in a sandbox: its answer, as it gave it.
         #[prost(message, tag = "3")]
         Started(super::StartTaskResponse),
+        /// In words for the model.
+        #[prost(message, tag = "4")]
+        Approval(super::AskApprovalResponse),
     }
 }
 impl ::prost::Name for AgentAnswer {

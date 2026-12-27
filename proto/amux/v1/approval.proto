@@ -39,8 +39,9 @@ message FromAgent {
 message FromCommand {}
 
 message WantedSecret {
-  // What stands for the key: for a web request the name that is written
-  // {{name}} in it, for a command the variable the program reads.
+  // What stands for the key, no two of a request the same: for a web request
+  // the name that is written {{name}} in it, for a command the variable the
+  // program reads, or any name for a key it is typed.
   string placeholder = 1;
   // Of a saved secret, its exact name, as the list had it that the agent was
   // given. Of a new one, what the agent would call it: "Hetzner".
@@ -52,6 +53,20 @@ message WantedSecret {
   // Set where it asks for one that isn't saved yet, which the person adds as
   // they answer.
   optional NewSecret new = 4;
+  // How a command takes it. Nothing for a web request.
+  GiveSecret give = 5;
+}
+
+enum GiveSecret {
+  // Read as VARIABLE.
+  GIVE_SECRET_UNSPECIFIED = 0;
+  // In the variable `placeholder` names.
+  GIVE_SECRET_VARIABLE = 1;
+  // In a file that is there for as long as the command runs, whose path is in
+  // that variable.
+  GIVE_SECRET_FILE = 2;
+  // On its standard input, which one secret of a command can be.
+  GIVE_SECRET_INPUT = 3;
 }
 
 // Where the key of a new secret comes from.

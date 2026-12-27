@@ -325,6 +325,7 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
         // What a client draws, not what the model reads.
         context: None,
         tool_servers: Vec::new(),
+        approvals: None,
         experimental: Default::default(),
     }
 }
@@ -433,6 +434,7 @@ fn input(input: Input) -> Input {
                 acp::Of::Permission(_) => acp::Of::Permission(Default::default()),
                 acp::Of::Model(_) => acp::Of::Model(Default::default()),
                 acp::Of::Effort(_) => acp::Of::Effort(Default::default()),
+                acp::Of::StopJob(_) => acp::Of::StopJob(Default::default()),
             }),
         }),
         None => {

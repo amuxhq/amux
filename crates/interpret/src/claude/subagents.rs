@@ -100,6 +100,9 @@ impl State {
     /// until Claude says it ended. `who` is the subagent whose chat the
     /// stop came from; None for the agent's own.
     pub(super) fn stop_job(&mut self, emit: &mut Emit, id: &[u8], key: &str, who: Option<&str>) {
+        if who.is_none() && self.shared.stop_command(emit, id, key) {
+            return;
+        }
         let subagent = self
             .subagents
             .get_mut(key)

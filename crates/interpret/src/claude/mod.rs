@@ -1427,6 +1427,13 @@ impl Interpreter for Claude {
                 of,
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
+            Event::Request(news) => {
+                for envelope in state.shared.request_news(&mut emit, news) {
+                    let from = emit.effects().len();
+                    state.agent_message(&mut emit, envelope);
+                    emit.answers_nobody(from);
+                }
+            }
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => state.exited(
                 &mut emit,
@@ -1485,6 +1492,14 @@ impl Interpreter for Claude {
                     crate::Housekeeping::Due { at_ms }
                 })
         }
+    }
+
+    fn keys_in_use(state: &Self::State) -> Vec<crate::RequestId> {
+        state.shared.keys_in_use()
+    }
+
+    fn open_requests(state: &Self::State) -> crate::OpenRequests {
+        state.shared.open_requests()
     }
 
     fn holds(state: &Self::State) -> crate::Holds {

@@ -495,9 +495,15 @@ impl tower::Service<http::Request<tonic::body::Body>> for Tasks {
 
 /// A connection the stand-in daemon accepted, which fails its reads and
 /// writes once the daemon severs its connections.
-struct Conn(LocalStream, Pin<Box<tokio::sync::futures::OwnedNotified>>);
+pub(crate) struct Conn(LocalStream, Pin<Box<tokio::sync::futures::OwnedNotified>>);
 
 impl Conn {
+    /// One that is never severed.
+    pub(crate) fn whole(stream: LocalStream) -> Self {
+        let never = Arc::new(tokio::sync::Notify::new());
+        Self(stream, Box::pin(never.notified_owned()))
+    }
+
     fn severed(&mut self, cx: &mut std::task::Context<'_>) -> bool {
         self.1.as_mut().poll(cx).is_ready()
     }
@@ -726,10 +732,15 @@ impl Mcp {
         if agent_listens {
             let listener = LocalListener::bind(&agent_dir::agent_sock::path(&dir)).unwrap();
             let (heard, mut told) = tokio::sync::mpsc::unbounded_channel();
-            tokio::spawn(agent::spawns::serve(listener, dir.clone(), heard));
+            tokio::spawn(agent::asks::serve(
+                listener,
+                dir.clone(),
+                AgentSpec::default(),
+                heard,
+            ));
             let spawns = spawns.clone();
             tokio::spawn(async move {
-                while let Some(agent::spawns::Heard { heard, taken, .. }) = told.recv().await {
+                while let Some(agent::asks::Heard::Spawn { heard, taken, .. }) = told.recv().await {
                     spawns.lock().unwrap().push(heard);
                     let _ = taken.send(());
                 }

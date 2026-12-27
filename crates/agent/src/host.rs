@@ -20,12 +20,13 @@ use core_ring::{DumpLimit, Ring};
 use interpret::Interpreter;
 use interpret::ring::Entry;
 use tokio::sync::mpsc;
-use wire::{AgentSpec, CtlFrame, ctl_frame};
+use wire::{AgentSpec, CtlFrame, RequestDone, ctl_frame, request_news};
 
 use crate::clock::Clock;
 use crate::local_socket::{LocalListener, LocalStream};
 use crate::provider::{Provider, ProviderEvent};
-use crate::{AgentError, ExitCause, ctl, dir, spawns};
+use crate::requests::{Requests, Websites};
+use crate::{AgentError, ExitCause, asks, ctl, dir};
 
 /// The facts ring's size across its two segments, when the spec leaves it
 /// unset.
@@ -69,6 +70,8 @@ pub(crate) struct Driver<I: Interpreter> {
     records: mpsc::UnboundedSender<Built>,
     /// Records still being built.
     building: usize,
+    /// The person's keys, and what is done with them.
+    requests: Requests,
     /// What the last step asked that was answered as it was carried out, to
     /// be fed next.
     answers: VecDeque<Input>,
@@ -144,8 +147,10 @@ struct Channels {
     jobs: mpsc::UnboundedReceiver<(JobId, JobResult)>,
     /// Records built for dumps' asks.
     records: mpsc::UnboundedReceiver<Built>,
-    /// What the tool server's socket heard of the children it asks for.
-    spawns: mpsc::UnboundedReceiver<spawns::Heard>,
+    /// What the tool server's socket heard.
+    asks: mpsc::UnboundedReceiver<asks::Heard>,
+    /// The requests for a key that are done.
+    over: mpsc::UnboundedReceiver<RequestDone>,
 }
 
 /// A write the core asked for failed.
@@ -157,12 +162,13 @@ pub(crate) async fn run<I: Interpreter>(
     clock: Arc<dyn Clock>,
     segment_bytes: u64,
     family: crate::Family,
+    websites: Websites,
 ) -> Result<ExitCause, AgentError> {
     let config = spec.config.clone().unwrap_or_default();
 
     // Listen first, so a daemon can dial in as soon as the process exists.
     let ctl = LocalListener::bind(&dir.join(dir::CTL_SOCK)).map_err(AgentError::Socket)?;
-    let asks =
+    let asked =
         LocalListener::bind(&agent_dir::agent_sock::path(&dir)).map_err(AgentError::Socket)?;
 
     let (provider_tx, provider_rx) = mpsc::channel(256);
@@ -170,10 +176,11 @@ pub(crate) async fn run<I: Interpreter>(
     let (frames_tx, frames_rx) = mpsc::unbounded_channel();
     let (jobs_tx, jobs_rx) = mpsc::unbounded_channel();
     let (records_tx, records_rx) = mpsc::unbounded_channel();
-    let (spawns_tx, spawns_rx) = mpsc::unbounded_channel();
+    let (asks_tx, asks_rx) = mpsc::unbounded_channel();
+    let (over_tx, over_rx) = mpsc::unbounded_channel();
     let tasks = vec![
         tokio::spawn(accept(ctl, connections_tx)),
-        tokio::spawn(spawns::serve(asks, dir.clone(), spawns_tx)),
+        tokio::spawn(asks::serve(asked, dir.clone(), spec.clone(), asks_tx)),
     ];
     let journal = journal::Writer::open(dir.join(dir::JOURNAL), segment_bytes)
         .map_err(AgentError::Journal)?;
@@ -195,6 +202,7 @@ pub(crate) async fn run<I: Interpreter>(
         os::fs::write_durably,
     )
     .map_err(AgentError::Journal)?;
+    let requests = Requests::new(&dir, &spec, websites, over_tx);
     let mut driver = Driver::<I> {
         dir,
         spec,
@@ -213,6 +221,7 @@ pub(crate) async fn run<I: Interpreter>(
         asks: Asks::default(),
         records: records_tx,
         building: 0,
+        requests,
         answers: VecDeque::new(),
     };
     // An incarnation that cannot write its first steps does not start.
@@ -229,9 +238,11 @@ pub(crate) async fn run<I: Interpreter>(
         frames_tx,
         jobs: jobs_rx,
         records: records_rx,
-        spawns: spawns_rx,
+        asks: asks_rx,
+        over: over_rx,
     };
     let cause = driver.run(&mut channels).await;
+    driver.requests.end().await;
     // The listeners live in these tasks; waiting for each to be dropped
     // removes the sockets before the lock is released, so a next
     // incarnation never has its socket removed by this one.
@@ -317,7 +328,10 @@ impl<I: Interpreter> Driver<I> {
                 }
                 Some((connection, frame)) = channels.frames.recv() => {
                     match frame {
-                        Some(frame) => self.feed(Input::Control { connection, frame }).await,
+                        Some(mut frame) => {
+                            self.requests.takes_keys(&mut frame);
+                            self.feed(Input::Control { connection, frame }).await;
+                        }
                         None => {
                             if self.daemon.as_ref().is_some_and(|daemon| daemon.id == connection) {
                                 self.daemon = None;
@@ -330,12 +344,11 @@ impl<I: Interpreter> Driver<I> {
                     self.feed(Input::JobDone { job, result }).await;
                 }
                 Some(built) = channels.records.recv() => self.built(built),
-                Some(spawns::Heard { child, heard, taken }) = channels.spawns.recv() => {
-                    self.feed(Input::Spawn { child, heard }).await;
-                    // The spawn goes on only now that the core has it: the
-                    // request to the daemon, or the answer to the tool
-                    // server and with it the rest of the provider's turn.
-                    let _ = taken.send(());
+                Some(asked) = channels.asks.recv() => self.on_asked(asked).await,
+                Some(done) = channels.over.recv() => {
+                    if let Some(done) = self.requests.is_over(done) {
+                        self.feed(Input::Request(request_news::Of::Done(done))).await;
+                    }
                 }
                 () = sleep => self.on_timers().await,
             }
@@ -391,6 +404,30 @@ impl<I: Interpreter> Driver<I> {
                 Err(WriteFailed(why)) => Some(write_failed(why)),
                 Ok(()) => self.answers.pop_front(),
             };
+        }
+        self.requests.keeps_only(|| self.agent.keys_in_use());
+    }
+
+    async fn on_asked(&mut self, asked: asks::Heard) {
+        match asked {
+            asks::Heard::Spawn {
+                child,
+                heard,
+                taken,
+            } => {
+                self.feed(Input::Spawn { child, heard }).await;
+                // The spawn goes on only now that the core has it: the
+                // request to the daemon, or the answer to the tool server and
+                // with it the rest of the provider's turn.
+                let _ = taken.send(());
+            }
+            asks::Heard::Request { mut made, answer } => {
+                let request = made.request.get_or_insert_default();
+                request.asked_at_ms = self.clock.now_ms();
+                self.requests.asks(request.request_id.clone(), answer);
+                self.feed(Input::Request(request_news::Of::Made(*made)))
+                    .await;
+            }
         }
     }
 
@@ -496,6 +533,7 @@ impl<I: Interpreter> Driver<I> {
                 output,
                 Output::AppendJournal(_)
                     | Output::WriteProvider(_)
+                    | Output::Key(_)
                     | Output::WriteControl { .. }
                     | Output::Dump { .. }
                     | Output::Exit(_)
@@ -538,6 +576,10 @@ impl<I: Interpreter> Driver<I> {
                         // its exit, which is what ends the agent.
                         eprintln!("amux agent: writing to the provider: {error}");
                     }
+                    Ok(())
+                }
+                Output::Key(does) => {
+                    self.requests.does(does);
                     Ok(())
                 }
                 Output::WriteControl { connection, frame } => {
@@ -930,6 +972,12 @@ mod tests {
             asks: Asks::default(),
             records,
             building: 0,
+            requests: Requests::new(
+                dir.path(),
+                &AgentSpec::default(),
+                Websites::default(),
+                mpsc::unbounded_channel().0,
+            ),
             answers: VecDeque::new(),
         };
         Fixture {

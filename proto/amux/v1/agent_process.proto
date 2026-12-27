@@ -4,6 +4,8 @@ package amux.v1;
 
 import "amux/v1/acp.proto";
 import "amux/v1/agent_service.proto";
+import "amux/v1/approval.proto";
+import "amux/v1/approval_service.proto";
 import "amux/v1/chat.proto";
 import "amux/v1/records.proto";
 import "amux/v1/dump.proto";
@@ -82,6 +84,10 @@ message AgentSpec {
   // It works in a sandbox: where its repository does not say itself how it is
   // set up, its tools have `propose_setup`.
   bool in_sandbox = 20;
+  // The agent's requests for a key that still wait for its person, by id, as
+  // its row says. One the agent remembers and this leaves out was taken back
+  // while the agent had no process to tell.
+  repeated bytes open_requests = 21;
   // What experiments tell the agent process, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A process reads only the entries of the versions it implements and
@@ -222,7 +228,48 @@ message CtlFrame {
     // Daemon to agent: the folder may have changed since the agent last
     // read its git facts, so read them again.
     ReadGit read_git = 13;
+    // Daemon to agent: a person's answer to one of the agent's requests for a
+    // key, with the keys where they allowed it. The process keeps those in
+    // memory alone, and nothing it writes has them. Answered by `reply` keyed
+    // by the request's id: from then on the request is the agent's to carry
+    // out.
+    AnswerApprovalRequest answer_approval = 14;
+    // Daemon to agent: its person stops what the agent asked them for.
+    // Answered by `reply` keyed by its id.
+    StopRequests stop_requests = 15;
   }
+}
+
+// The agent can use no key any more, and nothing of its waits for its person.
+// A command that runs goes on: it is stopped as any job of the agent is.
+message StopRequests {
+  bytes id = 1;
+}
+
+// What an agent's interpreter hears of the requests for a key the agent
+// makes, as the agent's process writes it down. No key is ever in one.
+message RequestNews {
+  oneof of {
+    RequestMade made = 1;
+    // Each key left empty.
+    AnswerApprovalRequest answered = 2;
+    StopRequests stopped = 3;
+    RequestDone done = 4;
+  }
+}
+
+message RequestMade {
+  ApprovalRequest request = 1;
+  // The first saved secret it names that isn't on the list, empty where all
+  // are.
+  string unknown = 2;
+}
+
+message RequestDone {
+  bytes request_id = 1;
+  ApprovalEnd end = 2;
+  // What came of it, for the agent to read.
+  string text = 3;
 }
 
 // A person's input addressed to a provider subagent, which has no process
@@ -330,6 +377,11 @@ message AgentAsk {
     // hands the answer back, so it knows of every child it asked for from
     // before any daemon does.
     SpawnAsk spawn = 1;
+    // A web request or a command that takes a person's key. What the agent
+    // may do already is done, and answered with what came of it. Anything else
+    // waits for its person and is answered at once with that; what came of it
+    // then reaches the agent as a message.
+    AskApprovalRequest approval = 2;
   }
 }
 
@@ -353,6 +405,8 @@ message AgentAnswer {
     AgentRefused refused = 2;
     // The daemon started the child in a sandbox: its answer, as it gave it.
     StartTaskResponse started = 3;
+    // In words for the model.
+    AskApprovalResponse approval = 4;
   }
 }
 

@@ -89,6 +89,7 @@ pub mod shown {
                     get_it_at: "https://console.hetzner.cloud/projects".to_owned(),
                     advice: "Security, API tokens. Read is enough".to_owned(),
                 }),
+                ..WantedSecret::default()
             }],
             why: "To see why the server has been slow since 9:00".to_owned(),
             asked_at_ms: 1,
@@ -159,6 +160,7 @@ pub mod shown {
                 get_it_at: "https://app.datadoghq.eu/organization-settings".to_owned(),
                 ..NewSecret::default()
             }),
+            ..WantedSecret::default()
         };
         ApprovalRequest {
             secrets: vec![

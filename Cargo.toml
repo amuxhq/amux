@@ -33,6 +33,7 @@ members = [
     "crates/phone-ui",
     "crates/exe-resource",
     "crates/fake-amux",
+    "crates/fake-website",
     "crates/ghostty-vt",
     "crates/git-facts",
     "crates/gui",
@@ -181,6 +182,7 @@ ui-parts = { path = "crates/ui-parts" }
 tui = { path = "crates/tui" }
 shot = { path = "crates/shot" }
 provider-fakes = { path = "crates/provider-fakes" }
+fake-website = { path = "crates/fake-website" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
 terminal = { path = "crates/terminal" }

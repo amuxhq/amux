@@ -2172,6 +2172,11 @@ impl State {
                     self.setting(emit, &id, Category::Mode, Some(value), false);
                 }
             }
+            acp_input::Of::StopJob(stop) => {
+                if !self.shared.stop_command(emit, &id, &stop.key) {
+                    self.shared.reject(emit, &id, Refusal::Unsupported);
+                }
+            }
             acp_input::Of::Answer(answer) => self.answer(emit, &id, answer),
         }
     }
@@ -2559,6 +2564,13 @@ impl Interpreter for Acp {
                     .reject(&mut emit, &input_id, Refusal::Unsupported)
             }
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
+            Event::Request(news) => {
+                for envelope in state.shared.request_news(&mut emit, news) {
+                    let from = emit.effects().len();
+                    state.agent_message(&mut emit, envelope);
+                    emit.answers_nobody(from);
+                }
+            }
             // ACP has no way to name a session, so the name stays amux's.
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => state.exited(
@@ -2609,6 +2621,14 @@ impl Interpreter for Acp {
 
     /// The shared holds, and one of ACP's own: a session the agent cannot
     /// reopen in a new process ends with this one.
+    fn keys_in_use(state: &State) -> Vec<crate::RequestId> {
+        state.shared.keys_in_use()
+    }
+
+    fn open_requests(state: &State) -> crate::OpenRequests {
+        state.shared.open_requests()
+    }
+
     fn holds(state: &State) -> crate::Holds {
         let mut holds = state.shared.holds();
         holds.unresumable = state.session_id.is_some()

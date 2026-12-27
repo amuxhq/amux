@@ -1,0 +1,17 @@
+[package]
+name = "fake-website"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A website on this machine that speaks HTTPS and answers as its test says"
+publish = false
+
+[dependencies]
+rcgen = { workspace = true }
+reqwest = { workspace = true }
+rustls = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+
+[lints]
+workspace = true

@@ -1375,7 +1375,7 @@ fn provider_log(dir: &Path) -> io::Result<std::fs::File> {
 /// The child's environment: ours without the variables a parent Claude
 /// session sets, plus what this machine is given and the spec's additions, and the `PATH` its program was
 /// found on where that isn't ours ([`crate::program::refreshed_path`]).
-fn environment(command: &mut tokio::process::Command, spec: &AgentSpec) {
+pub(crate) fn environment(command: &mut tokio::process::Command, spec: &AgentSpec) {
     for key in crate::claude::launch::CHILD_SESSION_ENV_SCRUB {
         command.env_remove(key);
     }

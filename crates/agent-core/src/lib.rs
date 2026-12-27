@@ -57,8 +57,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use interpret::ring::Entry;
-use interpret::{Effect, Event, Housekeeping, Interpreter, Stepped, reply};
-use wire::{AgentHello, AgentSpec, CtlFrame, Nudge, Phase, Step, Verdict, ctl_frame};
+use interpret::{Effect, Event, Housekeeping, Interpreter, KeyUse, RequestId, Stepped, reply};
+use wire::{AgentHello, AgentSpec, CtlFrame, Nudge, Phase, Step, Verdict, ctl_frame, request_news};
 
 use crate::awaited::Awaited;
 pub use crate::awaited::Spawn;
@@ -144,6 +144,9 @@ pub enum Input {
         child: Vec<u8>,
         heard: Spawn,
     },
+    /// A request the agent's tool server made, or the end of one that was
+    /// being carried out.
+    Request(request_news::Of),
     Timer(TimerId),
     /// The clock, as an input.
     Tick {
@@ -187,6 +190,9 @@ pub enum Output {
     /// message, an injected message. Never a reply, a blob, a
     /// log line or an exit, which are outputs of their own.
     WriteProvider(Effect),
+    /// What to do with a key of the person's. The driver keeps those: the
+    /// core is never given one.
+    Key(KeyUse),
     WriteControl {
         connection: ConnId,
         frame: CtlFrame,
@@ -487,6 +493,8 @@ struct Decided {
     deadline_passed: bool,
     /// The suspension timer fired with the agent still idle.
     suspension_due: bool,
+    /// Its daemon is lost while it waits for its person's answer.
+    waits_without_daemon: bool,
     /// The interpreter's idle housekeeping was settled: none due, none
     /// running.
     housekeeping_settled: bool,
@@ -648,6 +656,8 @@ impl<I: Interpreter> Agent<I> {
             "children_owe_reports": !life.awaited.none(),
             "spawns_unsettled": life.awaited.unsettled(),
             "subagents_live": life.subagents.len(),
+            "requests_waiting": I::open_requests(&self.interpreter).waiting,
+            "requests_doing": I::open_requests(&self.interpreter).doing,
             "asked_to_exit": life.asked_to_exit.as_ref().map(cause),
             "suspends_after_ms": life.params.suspend_after_ms,
             "idle_stretch": life.stretch.is_some(),
@@ -707,10 +717,12 @@ impl<I: Interpreter> Agent<I> {
     ///
     /// - the lifecycle ends an incarnation only at a turn end, with no turn
     ///   running, or at a drain deadline; and suspends it only at its
-    ///   suspension deadline, with no turn running;
+    ///   suspension deadline, or when its daemon is lost while it waits for
+    ///   its person, with no turn running;
     /// - the suspension timer runs only while the agent is idle;
-    /// - the agent never suspends, and its suspension timer never runs,
-    ///   while the interpreter's idle housekeeping is due or running;
+    /// - the agent never suspends at that deadline, and its suspension timer
+    ///   never runs, while the interpreter's idle housekeeping is due or
+    ///   running;
     /// - the pending set never holds an input the journal recorded as taken;
     /// - the drain timer waits on one open ask at most, and only while the
     ///   agent drains for a lost daemon with an ask open;
@@ -721,7 +733,10 @@ impl<I: Interpreter> Agent<I> {
             && decided.cause.decided_by_the_lifecycle()
         {
             let in_its_time = match decided.cause {
-                ExitCause::Suspended => decided.suspension_due && !decided.turn_running,
+                ExitCause::Suspended => {
+                    (decided.suspension_due || decided.waits_without_daemon)
+                        && !decided.turn_running
+                }
                 _ => !decided.turn_running || decided.turn_ended || decided.deadline_passed,
             };
             if !in_its_time {
@@ -735,7 +750,9 @@ impl<I: Interpreter> Agent<I> {
             }
         }
         let housekeeping_settled = self.touched.decided.as_ref().is_none_or(|decided| {
-            decided.cause != ExitCause::Suspended || decided.housekeeping_settled
+            decided.cause != ExitCause::Suspended
+                || decided.waits_without_daemon
+                || decided.housekeeping_settled
         });
         let housekeeping = I::housekeeping(&self.interpreter);
         if !housekeeping_settled
@@ -872,6 +889,18 @@ impl<I: Interpreter> Agent<I> {
                     self.settled();
                 }
             }
+            Input::Request(news) => match (&self.life.mode, news) {
+                (Mode::Running, news) => self.feed(Event::Request(news), out),
+                (_, request_news::Of::Made(made)) => {
+                    out.push(Output::Key(KeyUse::Tell {
+                        request_id: made.request.unwrap_or_default().request_id,
+                        said: Err("this agent is stopping".to_owned()),
+                    }));
+                }
+                (Mode::Draining(_), news) => self.feed(Event::Request(news), out),
+                // The final boundary says it was cut off.
+                (Mode::Exiting { .. }, _) => {}
+            },
             Input::Timer(id) => self.timer(id, out),
             Input::WriteFailed { why } => self.write_failed(why, out),
             Input::JobDone { job, result } => self.job_done(job, result, out),
@@ -947,6 +976,16 @@ impl<I: Interpreter> Agent<I> {
                 }
                 self.take(id, Event::AgentMessage(envelope), out);
             }
+            Some(ctl_frame::Of::AnswerApproval(answer)) => {
+                let id = answer.request_id.clone();
+                let news = request_news::Of::Answered(answer);
+                self.take(id, Event::Request(news), out);
+            }
+            Some(ctl_frame::Of::StopRequests(stop)) => {
+                let id = stop.id.clone();
+                let news = request_news::Of::Stopped(stop);
+                self.take(id, Event::Request(news), out);
+            }
             // A rename that arrives once the agent is leaving has no thread
             // left to name.
             Some(ctl_frame::Of::Rename(rename)) => {
@@ -982,8 +1021,10 @@ impl<I: Interpreter> Agent<I> {
     /// to exist, no report is coming to start another turn: a one-shot
     /// agent this leaves idle with nothing to wait for has finished.
     fn settled(&mut self) {
-        self.life.turn.finishing =
-            self.life.mode == Mode::Running && self.life.params.one_shot && self.quiescent();
+        self.life.turn.finishing = self.life.mode == Mode::Running
+            && self.life.params.one_shot
+            && self.quiescent()
+            && !self.requests_open();
     }
 
     /// An input or agent message reaches the interpreter while the agent
@@ -1052,6 +1093,7 @@ impl<I: Interpreter> Agent<I> {
                         turn_running: self.life.turn.running(),
                         deadline_passed: false,
                         suspension_due: true,
+                        waits_without_daemon: false,
                         housekeeping_settled: I::housekeeping(&self.interpreter)
                             == Housekeeping::Settled,
                     });
@@ -1161,8 +1203,17 @@ impl<I: Interpreter> Agent<I> {
             // A one-shot agent whose work ends while it drains for a lost
             // daemon has finished it: its parent hears it finished, and so
             // does its row.
-            Mode::Draining(Drain::DaemonLost) if turn_ended && one_shot && quiescent => {
+            Mode::Draining(Drain::DaemonLost)
+                if turn_ended && one_shot && quiescent && !self.requests_open() =>
+            {
                 Some(ExitCause::Finished)
+            }
+            // The answer finds it by its row, which stays live, and starts it
+            // again; its parent goes on waiting for it.
+            Mode::Draining(Drain::DaemonLost)
+                if (turn_ended || !turn_running) && self.waits_for_its_person() =>
+            {
+                Some(ExitCause::Suspended)
             }
             Mode::Draining(why) => {
                 if turn_ended || !turn_running {
@@ -1193,6 +1244,7 @@ impl<I: Interpreter> Agent<I> {
                 turn_running,
                 deadline_passed: false,
                 suspension_due: false,
+                waits_without_daemon: cause == ExitCause::Suspended,
                 housekeeping_settled: false,
             });
             self.exit(cause, out);
@@ -1283,6 +1335,7 @@ impl<I: Interpreter> Agent<I> {
             turn_running: self.life.turn.running(),
             deadline_passed: true,
             suspension_due: false,
+            waits_without_daemon: false,
             housekeeping_settled: false,
         });
         self.exit(ExitCause::Orphaned, out);
@@ -1310,6 +1363,25 @@ impl<I: Interpreter> Agent<I> {
             && I::pending_messages(&self.interpreter).is_empty()
     }
 
+    /// Whether the agent asked its person for something that isn't over. One
+    /// with a parent stays for it: what comes of it starts a turn. It holds up
+    /// no suspension, since the answer wakes a suspended agent.
+    fn requests_open(&self) -> bool {
+        let open = I::open_requests(&self.interpreter);
+        open.waiting + open.doing > 0
+    }
+
+    /// Whether the agent can leave its person's answer to its next process.
+    fn waits_for_its_person(&self) -> bool {
+        I::open_requests(&self.interpreter).waiting > 0 && !I::holds(&self.interpreter).unresumable
+    }
+
+    /// The answers whose keys the agent may still use. The driver keeps no
+    /// other.
+    pub fn keys_in_use(&self) -> Vec<RequestId> {
+        I::keys_in_use(&self.interpreter)
+    }
+
     /// Whether the incarnation exits after a turn end in `step`: a
     /// one-shot agent left quiescent by it, an agent the interpreter asks
     /// to exit, and one already on its way out. Its parent hears the turn's
@@ -1325,8 +1397,10 @@ impl<I: Interpreter> Agent<I> {
                     || (self.life.params.one_shot
                         && phase == Phase::Idle
                         && queue_empty
-                        && self.nothing_pending())
+                        && self.nothing_pending()
+                        && !self.requests_open())
             }
+            Mode::Draining(Drain::DaemonLost) if self.waits_for_its_person() => false,
             Mode::Draining(_) | Mode::Exiting { .. } => true,
         }
     }
@@ -1490,6 +1564,7 @@ impl<I: Interpreter> Agent<I> {
                         .asked_to_exit
                         .get_or_insert(ExitCause::Unstarted(why));
                 }
+                Effect::Key(does) => out.push(Output::Key(does)),
                 Effect::Log { line } => out.push(Output::Log { line }),
                 effect => out.push(Output::WriteProvider(effect)),
             }

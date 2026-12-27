@@ -593,7 +593,7 @@ fn main() -> ExitCode {
             command: Internal::Agent { dir },
         } => {
             panics::directory(&dir);
-            ExitCode::from(agent::main(dir).clamp(0, 255) as u8)
+            ExitCode::from(agent::main(dir, agent::Websites::default()).clamp(0, 255) as u8)
         }
         Command::Internal {
             command: Internal::Terminal { dir },

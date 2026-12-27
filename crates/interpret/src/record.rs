@@ -25,7 +25,7 @@ use wire::AgentSpec;
 use crate::ring::Entry;
 use crate::shape::{Name, Structure};
 use crate::skeleton::{Chosen, Skeleton, chosen, input_message, schema_name};
-use crate::{Effect, Event, Interpreter, Stepped};
+use crate::{Effect, Event, Interpreter, KeyUse, Stepped};
 
 /// The compressed size cap for a whole report; see [`redaction::REPORT_LIMIT`].
 pub const LIMIT: usize = redaction::REPORT_LIMIT;
@@ -337,6 +337,7 @@ impl Run {
                 value
             }
             Event::AgentMessage(envelope) => message(alias, envelope),
+            Event::Request(news) => request(alias, news),
             Event::Rename { name } => json!({
                 "event": "rename",
                 "bytes": name.len(),
@@ -673,6 +674,33 @@ fn git(git: &wire::Git) -> Value {
     })
 }
 
+/// News of a request for a key by its ids and what it says, with no words.
+fn request(alias: &Alias, news: &wire::request_news::Of) -> Value {
+    use wire::request_news::Of;
+    let (what, id) = match news {
+        Of::Made(made) => {
+            let id = made.request.as_ref().map(|request| &request.request_id[..]);
+            ("request_made", id.unwrap_or_default())
+        }
+        Of::Answered(answered) => match &answered.answer {
+            Some(wire::answer_approval_request::Answer::Allowed(_)) => {
+                ("request_allowed", &answered.request_id[..])
+            }
+            _ => ("request_refused", &answered.request_id[..]),
+        },
+        Of::Stopped(stopped) => ("requests_stopped", &stopped.id[..]),
+        Of::Done(done) => ("request_done", &done.request_id[..]),
+    };
+    let encoded = prost::Message::encode_to_vec(&wire::RequestNews {
+        of: Some(news.clone()),
+    });
+    json!({
+        "event": what,
+        "id": alias.id(id),
+        "shape": alias.skeleton().proto("amux.v1.RequestNews", &encoded),
+    })
+}
+
 /// An agent message by its ids, its size and a report's ends.
 fn message(alias: &Alias, envelope: &wire::Envelope) -> Value {
     let (report, attachments) = match &envelope.body {
@@ -747,6 +775,20 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
             "bytes": text.len(),
             "attachments": attachments.len(),
         }),
+        Effect::Key(KeyUse::Do { request, keys, .. }) => json!({
+            "effect": "key_do",
+            "id": alias.id(&request.request_id),
+            "keys": keys.len(),
+        }),
+        Effect::Key(KeyUse::Tell { request_id, said }) => json!({
+            "effect": "key_tell",
+            "id": alias.id(request_id),
+            "failed": said.is_err(),
+        }),
+        Effect::Key(KeyUse::End { request_id }) => {
+            json!({ "effect": "key_end", "id": alias.id(request_id) })
+        }
+        Effect::Key(KeyUse::EndForTools) => json!({ "effect": "key_end_for_tools" }),
         Effect::Exit { .. } => json!({ "effect": "exit" }),
         Effect::Unstarted { .. } => json!({ "effect": "unstarted" }),
         Effect::Log { line } => json!({ "effect": "log", "bytes": line.len() }),

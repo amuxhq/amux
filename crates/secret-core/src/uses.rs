@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 /// How many calls of one agent wait for its person at once. More than anybody
 /// would read, and they are all on the agent's row.
 pub const MOST_WAITING: usize = 16;
@@ -27,7 +29,7 @@ pub enum Need {
 
 /// Which secret a call asks for. The person may give another than it names, so
 /// what is asked for by the same words later is the one they gave.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Which {
     /// The saved one of exactly this name.
     Saved(String),
@@ -81,12 +83,12 @@ pub enum NotAllowed {
 }
 
 /// What reading is open, and with which keys.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Open<K> {
     site: String,
     /// GraphQL queries to this address; any read of the website where None.
     queries: Option<String>,
-    keys: BTreeMap<Which, K>,
+    keys: Vec<(Which, K)>,
     /// The answered call that opened it. It is open until the agent is done
     /// with what came of that one, whatever else it was used for.
     by: RequestId,
@@ -103,7 +105,7 @@ impl<K> Open<K> {
 }
 
 /// The calls of an agent that are not over, each oldest first.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Calls<C> {
     /// For an answer.
     pub waiting: Vec<(RequestId, C)>,
@@ -124,7 +126,7 @@ impl<C> Default for Calls<C> {
 }
 
 /// What one agent asked for, and may do.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Uses<C, K> {
     calls: Calls<C>,
     open: Vec<Open<K>>,
@@ -154,7 +156,7 @@ impl<C: Call, K: Given> Uses<C, K> {
     pub fn reading(&self) -> impl Iterator<Item = (&str, impl Iterator<Item = &K>)> {
         self.open
             .iter()
-            .map(|open| (open.site.as_str(), open.keys.values()))
+            .map(|open| (open.site.as_str(), open.keys.iter().map(|(_, key)| key)))
     }
 
     /// The agent asks for `call`, which is `id` if it has to wait.
@@ -185,11 +187,18 @@ impl<C: Call, K: Given> Uses<C, K> {
         let mut open = self.open.iter().rev().filter(|open| open.covers(&need));
         open.find_map(|open| {
             let key = |(placeholder, which): (&str, Which)| {
-                let key = open.keys.get(&which)?;
+                let (_, key) = open.keys.iter().find(|(given, _)| *given == which)?;
                 Some((placeholder.to_owned(), key.clone()))
             };
             call.secrets().map(key).collect()
         })
+    }
+
+    /// Whether what is open was given as the secret of this name, which the
+    /// list may not have yet.
+    pub fn knows(&self, name: &str) -> bool {
+        let mut given = self.open.iter().flat_map(|open| &open.keys);
+        given.any(|(_, key)| key.name() == name)
     }
 
     /// The person allows `id` with `given`, a key for each placeholder. What
@@ -237,7 +246,7 @@ impl<C: Call, K: Given> Uses<C, K> {
             self.open.push(Open {
                 site: site.clone(),
                 queries,
-                keys: keys.clone(),
+                keys: keys.clone().into_iter().collect(),
                 by: id,
             });
         };
@@ -272,9 +281,37 @@ impl<C: Call, K: Given> Uses<C, K> {
     }
 
     /// The agent was told what came of `id`.
-    pub fn done(&mut self, id: RequestId) {
-        self.calls.doing.retain(|(doing, _)| *doing != id);
-        self.calls.refused.retain(|(refused, _)| *refused != id);
+    pub fn done(&mut self, id: RequestId) -> Option<C> {
+        let Calls { doing, refused, .. } = &mut self.calls;
+        [doing, refused].into_iter().find_map(|calls| {
+            let at = calls.iter().position(|(over, _)| *over == id)?;
+            Some(calls.remove(at).1)
+        })
+    }
+
+    /// The website that `id` opened, with the keys it is read with.
+    pub fn opened_by(&self, id: RequestId) -> Option<(&str, impl Iterator<Item = &K>)> {
+        let open = self.open.iter().find(|open| open.by == id)?;
+        Some((open.site.as_str(), open.keys.iter().map(|(_, key)| key)))
+    }
+
+    /// The person takes everything back: nothing is open and nothing waits.
+    /// Answers what waited. What is being done goes on.
+    pub fn take_back(&mut self) -> Vec<(RequestId, C)> {
+        self.open.clear();
+        std::mem::take(&mut self.calls.waiting)
+    }
+
+    /// The keys are gone, and what was being done with them is cut off, which
+    /// is the answer.
+    pub fn lose_keys(&mut self) -> Vec<(RequestId, C)> {
+        self.open.clear();
+        std::mem::take(&mut self.calls.doing)
+    }
+
+    /// Takes back what waits and isn't in `open`.
+    pub fn keep_waiting(&mut self, open: impl Fn(&RequestId) -> bool) {
+        self.calls.waiting.retain(|(id, _)| open(id));
     }
 
     /// The answered calls that what is open waits for the agent to be done

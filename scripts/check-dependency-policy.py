@@ -96,6 +96,7 @@ TEST_SUPPORT = {
     "provider-script",
     "sandbox-fakes",
     "fake-amux",
+    "fake-website",
     "shot",
     "look",
     "models",

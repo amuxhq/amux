@@ -8,4 +8,5 @@ mod codex_thread_name;
 mod dump;
 mod lifecycle;
 mod providers;
+mod requests;
 mod tools;

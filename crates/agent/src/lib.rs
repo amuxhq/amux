@@ -6,7 +6,8 @@
 //! `ctl.sock`, gets a Hello and then a Nudge whenever the journal grows,
 //! and sends inputs and stops, each input answered with the interpreter's
 //! verdict. The agent dials the daemon for one thing, on `tools.sock`: a
-//! child its own tool server asked it for on `private/agent.sock`.
+//! child its own tool server asked it for on `private/agent.sock`, and the
+//! list of the secrets it may ask for.
 //!
 //! The lifecycle rules (grace, drain, stop modes, the one-shot exit) are the
 //! agent core's (the `agent-core` crate); the host module drives it. The
@@ -18,6 +19,7 @@
 extern crate os;
 
 mod acp;
+pub mod asks;
 pub mod catalogue;
 pub mod chats;
 pub mod claude;
@@ -30,8 +32,8 @@ mod host;
 mod notebook;
 mod program;
 mod provider;
+mod requests;
 pub mod sign_in;
-pub mod spawns;
 mod tools;
 
 use std::path::PathBuf;
@@ -48,6 +50,7 @@ use interpret::codex::Codex;
 
 pub use crate::dir::{BLOBS, CTL_SOCK, JOURNAL, LOCK, PRIVATE};
 pub use crate::dump::RECORD;
+pub use crate::requests::{Websites, client};
 pub use crate::tools::{
     NOT_RUNNING, NOT_TAKING_SPAWNS, RETRY_WINDOW, TOOLS_SOCK, ToolsError, serve_tools,
     serve_tools_on,
@@ -76,18 +79,15 @@ pub enum AgentError {
 pub const JOURNAL_SEGMENT_BYTES: u64 = 1024 * 1024;
 
 /// Runs the agent in `dir` until it exits, starting what it starts into
-/// `family`: this process's, which [`main`] makes first.
-pub async fn run(dir: PathBuf, clock: impl Clock, family: Family) -> Result<ExitCause, AgentError> {
-    run_cutting_segments_at(dir, clock, JOURNAL_SEGMENT_BYTES, family).await
-}
-
-/// [`run`], with the journal cut into segments of `segment_bytes`: how a
-/// caller makes every append open a new file.
-pub async fn run_cutting_segments_at(
+/// `family`: this process's, which [`main`] makes first. Its journal is cut
+/// into segments of `segment_bytes`, and what it asks of `websites` with a
+/// person's key goes there.
+pub async fn run(
     dir: PathBuf,
     clock: impl Clock,
     segment_bytes: u64,
     family: Family,
+    websites: Websites,
 ) -> Result<ExitCause, AgentError> {
     let dir = std::path::absolute(&dir).map_err(AgentError::Dir)?;
     let _lock = dir::lock(&dir)
@@ -101,10 +101,14 @@ pub async fn run_cutting_segments_at(
     let trimming = tokio::spawn(trim_logs(dir.clone()));
     let ended = match wire::Kind::try_from(spec.kind) {
         Ok(wire::Kind::Claude) => {
-            host::run::<Claude>(dir, spec, clock, segment_bytes, family).await
+            host::run::<Claude>(dir, spec, clock, segment_bytes, family, websites).await
         }
-        Ok(wire::Kind::Codex) => host::run::<Codex>(dir, spec, clock, segment_bytes, family).await,
-        Ok(wire::Kind::Acp) => host::run::<Acp>(dir, spec, clock, segment_bytes, family).await,
+        Ok(wire::Kind::Codex) => {
+            host::run::<Codex>(dir, spec, clock, segment_bytes, family, websites).await
+        }
+        Ok(wire::Kind::Acp) => {
+            host::run::<Acp>(dir, spec, clock, segment_bytes, family, websites).await
+        }
         Ok(wire::Kind::Unspecified) | Err(_) => Err(AgentError::UnknownKind(spec.kind)),
     };
     trimming.abort();
@@ -138,7 +142,7 @@ async fn trim_logs(dir: PathBuf) {
 /// runtime is shut down without waiting for its blocking threads, since a
 /// reader of the provider's output can stay blocked for as long as a
 /// straggler the provider left behind holds the pipe.
-pub fn main(dir: PathBuf) -> i32 {
+pub fn main(dir: PathBuf, websites: Websites) -> i32 {
     let family = Family::contain_self();
     claim_stderr(&dir);
     // One agent hosts one provider on a single event loop (blocking work
@@ -154,7 +158,13 @@ pub fn main(dir: PathBuf) -> i32 {
             return 1;
         }
     };
-    let code = match runtime.block_on(run(dir, SystemClock, family)) {
+    let code = match runtime.block_on(run(
+        dir,
+        SystemClock,
+        JOURNAL_SEGMENT_BYTES,
+        family,
+        websites,
+    )) {
         Ok(_) => 0,
         Err(error) => {
             eprintln!("amux agent: {error}");

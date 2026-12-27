@@ -29,8 +29,8 @@ use wire::sign_in_for_sandboxes_request::Step as SignInStep;
 use crate::support;
 
 pub(crate) const SHOP: &str = "example.com/acme/shop";
-/// A machine of its own has its work at the root, a folder in its home.
-pub(crate) const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
+/// At the root of the machine's disk, which a pretend one's is a folder.
+pub(crate) const IN_SHOP: &str = "cd \"${PRETEND_MACHINE:-}/work/shop\"";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";

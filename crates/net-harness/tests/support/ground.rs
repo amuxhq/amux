@@ -275,7 +275,7 @@ fi
 cat > /usr/local/bin/amux <<'AMUX'
 #!/bin/sh
 export AMUX_CONFIG=/opt/amux-test/config.toml AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem
-export AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES=
+export AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES= AMUX_TEST_DISK=/
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///opt/amux-test/origins/.insteadOf
 export GIT_CONFIG_VALUE_0=https://example.com/ PATH=/opt/amux-test/bin:$PATH
 exec /opt/amux-test/amux "$@"
@@ -294,7 +294,7 @@ ln -sf \"$HOME/.local/bin/claude\" /usr/local/bin/claude";
 /// What that amux is run with, for this story's relay.
 const AMUX_ALONE_WITH: &str = "export AMUX_CONFIG=/opt/amux-test/config.toml \
     AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem \
-    AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES=";
+    AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES= AMUX_TEST_DISK=/";
 
 impl OnReal {
     pub fn new(real: &Real, script: Script, idle: Duration, forgets: bool) -> Self {

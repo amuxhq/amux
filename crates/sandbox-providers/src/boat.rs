@@ -310,6 +310,7 @@ impl SandboxProvider for Boat {
             idle: IDLE,
             memory: Some(MEMORY),
             touch_every: Some(TOUCH_EVERY),
+            counts_refused: true,
             default_size: SIZES[1].1,
             sizes: SIZES.map(|(_, size)| size).into(),
             resizes: true,

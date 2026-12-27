@@ -44,6 +44,15 @@ tells it: another would make a second machine with nothing to put on it. So a
 phone locked straight after goes on until the sandbox has it, for as long as
 the system lets an app do so.
 
+**Waiting for a place costs no starts.** boat counts a start it refuses, since
+as many are awake as the plan allows, against those of the hour and the day. So
+the sandboxes a device wants there wait in a line (`sandbox-core`'s `places`).
+The first looks at the listing every five seconds and asks again once fewer are
+up, or after five minutes, which grows to an hour: a listing has amux's machines
+only. That comes to 27 starts a day. One its person asks for is tried at once.
+The other providers count no refused start, and there each sandbox asks again
+within seconds.
+
 **Once `seen`, a machine is never made again.** If it is not in the listing
 after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
 name on the screen and none of the work.
@@ -463,7 +472,9 @@ Then:
 
 A story takes from 20 seconds to over two minutes, and one or more starts. A
 plan may allow only so many starts an hour and machines awake at once, and the
-machine with the relay may be one of them. When a story fails, the end
+machine with the relay may be one of them. boat counts a new machine it refuses
+because as many are awake as the plan allows against those starts; eight
+refused wakes, seen once, were not counted. When a story fails, the end
 of each machine's logs is printed before the machines are deleted. One stopped
 by force deletes nothing: look for machines named `amux-test-` in the
 provider's console.

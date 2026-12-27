@@ -115,6 +115,7 @@ where
             idle: IDLE,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: sizes[2],
             sizes,
             resizes: true,

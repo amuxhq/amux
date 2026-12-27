@@ -10502,7 +10502,7 @@ pub mod shared_secret {
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(string, tag = "2")]
-        pub note: ::prost::alloc::string::String,
+        pub description: ::prost::alloc::string::String,
         /// The websites it is for.
         #[prost(string, repeated, tag = "3")]
         pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
@@ -24575,7 +24575,7 @@ pub struct GivenSecret {
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
-    pub note: ::prost::alloc::string::String,
+    pub description: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "4")]
     pub key: ::prost::alloc::vec::Vec<u8>,
 }

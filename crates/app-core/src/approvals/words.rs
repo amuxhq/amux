@@ -90,7 +90,7 @@ pub(super) fn whole_request(website: &UseWebsite) -> String {
     format!("{} {to}{}", website.method, path(&website.url))
 }
 
-/// The note of a secret saved from a card, which tells it from one saved for
+/// The description of a secret saved from a card, which tells it from one saved for
 /// other work.
 pub(super) fn saved_for(project: &str) -> String {
     match project {

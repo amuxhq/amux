@@ -2,7 +2,7 @@
 //! there is, which of their devices can open them, and saving, replacing and
 //! deleting one.
 //!
-//! - Names, notes and websites are shown without asking the person who they
+//! - Names, descriptions and websites are shown without asking the person who they
 //!   are. A key never is, not even to them.
 //! - A key is typed or pasted here, goes once to the client library, which
 //!   locks it before the daemon has it, and is let go of with the form it was
@@ -39,7 +39,7 @@ pub enum SecretLine {
     Name,
     /// It is not shown as it is typed.
     Key,
-    Note,
+    Description,
     Websites,
 }
 
@@ -47,7 +47,7 @@ pub enum SecretLine {
 #[derive(Clone, Default, PartialEq)]
 pub struct Typed {
     pub name: String,
-    pub note: String,
+    pub description: String,
     pub websites: Vec<String>,
     /// None for the one that the secret this replaces has.
     pub key: Option<String>,
@@ -71,7 +71,7 @@ impl std::fmt::Debug for Typed {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SecretsAct {
     Add,
-    /// Another key, note or website in place of what this one has.
+    /// Another key, description or website in place of what this one has.
     Replace(ByteKey),
     Typed {
         line: SecretLine,
@@ -121,7 +121,7 @@ struct Writing {
     was: String,
     name: Field,
     key: Field,
-    note: Field,
+    description: Field,
     websites: Field,
     sent: Option<Outcome<wire::SaveSecretResponse>>,
     problem: Option<String>,
@@ -152,7 +152,7 @@ impl Writing {
             was: about.name.clone(),
             name: given(&about.name),
             key: Field::default(),
-            note: given(&about.note),
+            description: given(&about.description),
             websites: given(&about.websites.join(" ")),
             sent: None,
             problem: None,
@@ -163,7 +163,7 @@ impl Writing {
         match line {
             SecretLine::Name => &mut self.name,
             SecretLine::Key => &mut self.key,
-            SecretLine::Note => &mut self.note,
+            SecretLine::Description => &mut self.description,
             SecretLine::Websites => &mut self.websites,
         }
     }
@@ -173,7 +173,7 @@ impl Writing {
         let says = |field: &Field, was: &str| field.words().text.trim() != was;
         let another = |was: &About| {
             says(&self.name, &was.name)
-                || says(&self.note, &was.note)
+                || says(&self.description, &was.description)
                 || says(&self.websites, &was.websites.join(" "))
         };
         !self.name.words().is_blank()
@@ -215,7 +215,7 @@ impl Writing {
         let save = Typed {
             why: words::changes(&self.was),
             name,
-            note: self.note.words().text.trim().to_owned(),
+            description: self.description.words().text.trim().to_owned(),
             websites,
             key: (!key.is_empty()).then_some(key),
             vault,

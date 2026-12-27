@@ -668,12 +668,13 @@ impl Ask<'_> {
             words(span(name.clone(), look.detail.weight(MEDIUM), INK))
         });
         let picks = slot.picks.iter().map(|it| {
-            let note = maybe((!it.note.is_empty()).then_some(&it.note), |note| {
-                words(span(note.clone(), look.detail, MUTED))
-            });
+            let description = maybe(
+                (!it.description.is_empty()).then_some(&it.description),
+                |it| words(span(it.clone(), look.detail, MUTED)),
+            );
             let said = words(span(it.name.clone(), look.body.weight(SEMIBOLD), INK));
-            self.picks(false, it.picked, column([said, note]).gap(2.0))
-                .name(format!("{}, {}", it.name, it.note))
+            self.picks(false, it.picked, column([said, description]).gap(2.0))
+                .name(format!("{}, {}", it.name, it.description))
                 .press(offer(&it.pick))
         });
         let field = slot.field.as_ref();

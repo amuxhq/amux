@@ -35,7 +35,7 @@ const WITHIN: Duration = Duration::from_secs(5 * 60);
 struct Given {
     key: Key,
     name: String,
-    note: String,
+    description: String,
 }
 
 type Uses = secret_core::Uses<ApprovalRequest, Given>;
@@ -134,8 +134,15 @@ impl ProfileRuntime {
                         let words = format!("the key for {} is empty, or no text", one.placeholder);
                         wire_error(ErrorCode::InvalidArgument, words)
                     })?;
-                    let (name, note) = (one.name, one.note);
-                    given.insert(one.placeholder, Given { key, name, note });
+                    let (name, description) = (one.name, one.description);
+                    given.insert(
+                        one.placeholder,
+                        Given {
+                            key,
+                            name,
+                            description,
+                        },
+                    );
                 }
                 let allowed = self.change_approvals(agent, |uses| uses.allow(id, given));
                 // The first is what they answered, and the rest it covers.
@@ -539,9 +546,9 @@ fn in_words(request: &ApprovalRequest) -> String {
 
 /// The keys as their person knows them: "Hetzner (Read-only)".
 fn named(given: &BTreeMap<String, Given>) -> String {
-    let each = given.values().map(|given| match given.note.trim() {
+    let each = given.values().map(|given| match given.description.trim() {
         "" => given.name.clone(),
-        note => format!("{} ({note})", given.name),
+        said => format!("{} ({said})", given.name),
     });
     each.collect::<Vec<_>>().join(" and ")
 }

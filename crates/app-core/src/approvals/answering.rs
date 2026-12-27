@@ -283,7 +283,7 @@ impl Answering {
                             true => site.host.clone(),
                             false => name.clone(),
                         },
-                        note: words::saved_for(&project(chat, told)),
+                        description: words::saved_for(&project(chat, told)),
                         websites: vec![site.host.clone()],
                         key: Some(key.clone()),
                         vault: save_to.clone(),

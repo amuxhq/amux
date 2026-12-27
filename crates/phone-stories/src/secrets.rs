@@ -48,7 +48,7 @@ fn there(screens: &Screens) {
     does(&mut p, SecretsAct::Add);
     types(&mut p, SecretLine::Name, "Stripe");
     types(&mut p, SecretLine::Key, "sk_test_not_a_key");
-    types(&mut p, SecretLine::Note, "Test mode");
+    types(&mut p, SecretLine::Description, "Test mode");
     types(&mut p, SecretLine::Websites, "stripe");
     p.write(screens, "secrets.add");
     does(&mut p, SecretsAct::Save);

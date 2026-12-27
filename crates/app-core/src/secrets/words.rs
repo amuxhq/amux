@@ -10,7 +10,7 @@ pub(super) const NO_VAULT: &str = "This device can’t lock a secret by itself. 
 pub(super) const LOST_TITLE: &str = "Can’t Be Opened";
 pub(super) const LOST: &str = "No device of yours can open these any more. Delete them, and make new keys where each came \
      from.";
-pub(super) const NOTE: &str = "Agents see this once you allow the key.";
+pub(super) const DESCRIPTION: &str = "Agents see this once you allow the key.";
 pub(super) const WEBSITES: &str = "Leave it empty for a key that only commands use.";
 pub(super) const DELETES: &str = "No agent can use it any more. The key itself still works until you delete it where you made it.";
 pub(crate) const COMMANDS: &str = "Only for commands";

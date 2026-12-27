@@ -102,7 +102,7 @@ async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApproval
     let given = wire::GivenSecret {
         placeholder: "key".to_owned(),
         name: "Example".to_owned(),
-        note: "Read-only".to_owned(),
+        description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
     };
     let answer = wire::AnswerApprovalRequest {

@@ -83,7 +83,7 @@ async fn a_key_is_saved_listed_and_deleted_and_never_printed() {
         "secret",
         "add",
         "Hetzner",
-        "--note",
+        "--description",
         "Read-only",
         "--website",
         page,

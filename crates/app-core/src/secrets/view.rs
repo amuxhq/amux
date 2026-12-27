@@ -134,9 +134,9 @@ impl Secrets {
                     one.act = Offer::Disabled(Why::Working);
                 }
             }
-            let line = match about.note.is_empty() {
+            let line = match about.description.is_empty() {
                 true => websites,
-                false => format!("{websites} · {}", about.note),
+                false => format!("{websites} · {}", about.description),
             };
             let row = SecretRow {
                 secret: id(),
@@ -311,7 +311,7 @@ impl Writing {
             given: field.given(),
             hidden: line == SecretLine::Key,
             note: match line {
-                SecretLine::Note => Some(words::NOTE.to_owned()),
+                SecretLine::Description => Some(words::DESCRIPTION.to_owned()),
                 SecretLine::Websites => Some(words::WEBSITES.to_owned()),
                 SecretLine::Name | SecretLine::Key => None,
             },
@@ -334,7 +334,12 @@ impl Writing {
                 },
                 &self.key,
             ),
-            line(SecretLine::Note, "Note", "Read-only", &self.note),
+            line(
+                SecretLine::Description,
+                "Description",
+                "Read-only",
+                &self.description,
+            ),
             line(
                 SecretLine::Websites,
                 "Website",

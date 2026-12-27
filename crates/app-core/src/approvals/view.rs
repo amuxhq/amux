@@ -60,7 +60,7 @@ pub struct KeySlot {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeyPick {
     pub name: String,
-    pub note: String,
+    pub description: String,
     pub picked: bool,
     pub pick: Offer,
 }
@@ -250,7 +250,7 @@ impl Answering {
             let picked = self.picked(at, slot).map(|fit| &fit.held.id);
             let picks = slot.fits.iter().map(|fit| KeyPick {
                 name: fit.about.name.clone(),
-                note: fit.about.note.clone(),
+                description: fit.about.description.clone(),
                 picked: Some(&fit.held.id) == picked,
                 pick: does(AsksAct::PickKey {
                     ask: ask.clone(),
@@ -363,10 +363,11 @@ impl Answering {
             }));
         }
         let slots = asked.slots.iter().enumerate();
-        let notes = slots.filter(|(_, slot)| slot.fits.len() < 2);
-        let notes = notes.filter_map(|(at, slot)| Some(&of(at, slot)?.about.note));
-        let notes = notes.filter(|note| !note.is_empty());
-        lines.extend(notes.map(|note| line("Note", &**note, Words)));
+        let descriptions = slots.filter(|(_, slot)| slot.fits.len() < 2);
+        let descriptions =
+            descriptions.filter_map(|(at, slot)| Some(&of(at, slot)?.about.description));
+        let descriptions = descriptions.filter(|said| !said.is_empty());
+        lines.extend(descriptions.map(|said| line("Description", &**said, Words)));
         // A label is said once for the lines it goes on over.
         let mut last = String::new();
         for one in &mut lines {

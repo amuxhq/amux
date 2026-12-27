@@ -62,7 +62,7 @@ message GivenSecret {
   string placeholder = 1;
   // What its person calls it and says of it, for the agent to read.
   string name = 2;
-  string note = 3;
+  string description = 3;
   bytes key = 4;
 }
 

@@ -14,7 +14,7 @@ use wire::{SavedSecret, SubscribeSecretsResponse};
 use crate::pairing::Typed;
 
 /// `amux secret add`.
-pub async fn add(client: &Client, name: &str, note: String, sites: &[String]) -> Result<()> {
+pub async fn add(client: &Client, name: &str, description: String, sites: &[String]) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
         bail!("a secret needs a name");
@@ -37,7 +37,7 @@ pub async fn add(client: &Client, name: &str, note: String, sites: &[String]) ->
     let key = key(name).await?;
     let said = Said {
         name: name.to_owned(),
-        note: note.trim().to_owned(),
+        description: description.trim().to_owned(),
         websites,
     };
     secrets.save(vault, said, key).await.map_err(not_done)?;
@@ -106,15 +106,15 @@ fn table(now: &SubscribeSecretsResponse) -> String {
                     true => "no device can open it".to_owned(),
                     false => format!("opens on {}", opens.join(", ")),
                 },
-                about.note,
+                about.description,
             ]
         })
         .collect();
     rows.sort_by_cached_key(|[name, ..]| name.to_lowercase());
     let width = |column: usize| rows.iter().map(|row| row[column].chars().count()).max();
     let [first, second, third] = [0, 1, 2].map(|column| width(column).unwrap_or(0));
-    let line = |[name, sites, opens, note]: &[String; 4]| {
-        let line = format!("{name:first$}   {sites:second$}   {opens:third$}   {note}");
+    let line = |[name, sites, opens, description]: &[String; 4]| {
+        let line = format!("{name:first$}   {sites:second$}   {opens:third$}   {description}");
         format!("{}\n", line.trim_end())
     };
     rows.iter().map(line).collect()
@@ -183,10 +183,10 @@ mod tests {
 
     use super::*;
 
-    fn saved(id: u8, vault: u8, name: &str, websites: &[&str], note: &str) -> SavedSecret {
+    fn saved(id: u8, vault: u8, name: &str, websites: &[&str], description: &str) -> SavedSecret {
         let about = About {
             name: name.to_owned(),
-            note: note.to_owned(),
+            description: description.to_owned(),
             websites: websites.iter().map(|&at| at.to_owned()).collect(),
             key_saved_at_ms: 1,
         };

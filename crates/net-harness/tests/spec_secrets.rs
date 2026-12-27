@@ -197,7 +197,7 @@ impl App {
 fn said(name: &str) -> Said {
     Said {
         name: name.to_owned(),
-        note: "restricted".to_owned(),
+        description: "restricted".to_owned(),
         websites: vec!["api.stripe.com".to_owned()],
     }
 }
@@ -546,7 +546,7 @@ async fn an_app_that_cannot_read_its_vaults_yet_is_not_taken_to_have_none() {
 }
 
 /// Two devices change a secret while apart: both changes are there when they
-/// meet, and what they were in place of is gone. A new note keeps when its
+/// meet, and what they were in place of is gone. A new description keeps when its
 /// key was typed in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
@@ -565,7 +565,7 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
     net.stop_daemon("phone").await.unwrap();
     let secrets = mac.client.secrets();
     let noted = Said {
-        note: "live".to_owned(),
+        description: "live".to_owned(),
         ..said("Stripe, noted")
     };
     secrets
@@ -638,7 +638,7 @@ async fn several_secrets_open_with_one_yes_and_one_is_given_a_website_with_it() 
 }
 
 /// The Mac alone opened its secrets, and is lost. The phone reads that nothing
-/// opens them, and which keys the Mac may give away; another note takes none
+/// opens them, and which keys the Mac may give away; another description takes none
 /// off that list, and a new key or deleting one does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_device_leaves_its_keys_to_be_replaced() {

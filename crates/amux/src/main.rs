@@ -378,7 +378,7 @@ enum SecretCommand {
         name: String,
         /// What it is for. An agent sees this once you let it use the key.
         #[arg(long, default_value = "", hide_default_value = true)]
-        note: String,
+        description: String,
         /// A website it may be sent to, such as api.example.com. Give it
         /// again for another. With none, only commands can use the key.
         #[arg(long)]
@@ -973,9 +973,9 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     Command::Secret { command } => match command {
                         SecretCommand::Add {
                             name,
-                            note,
+                            description,
                             website,
-                        } => secrets::add(&client, &name, note, &website).await,
+                        } => secrets::add(&client, &name, description, &website).await,
                         SecretCommand::List => secrets::list(&client).await,
                         SecretCommand::Rm { secret, force } => {
                             secrets::rm(&client, &secret, force).await

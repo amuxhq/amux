@@ -134,7 +134,7 @@ message SharedFile {
 message SharedSecret {
   message About {
     string name = 1;
-    string note = 2;
+    string description = 2;
     // The websites it is for.
     repeated string websites = 3;
     // When the key itself was typed in. A change that keeps the key keeps

@@ -230,7 +230,7 @@ fn allowed() -> answers::Answer {
         given: vec![wire::GivenSecret {
             placeholder: "key".to_owned(),
             name: "Example, shop".to_owned(),
-            note: "Read-only".to_owned(),
+            description: "Read-only".to_owned(),
             key: KEY.as_bytes().to_vec(),
         }],
     })

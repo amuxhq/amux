@@ -113,16 +113,17 @@ impl Secrets {
             ("Sentry", "The shop’s errors", &["sentry.io"]),
             ("Release key", "Signs the Android app", &[]),
         ];
-        let secrets = secrets.map(|(name, note, websites)| secret(name, note, websites, VAULT));
+        let secrets =
+            secrets.map(|(name, description, websites)| secret(name, description, websites, VAULT));
         self.of(secrets.into(), opens);
     }
 }
 
 /// A secret of the made-up kind, locked to `vault`.
-pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
+pub fn secret(name: &str, description: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
     let about = About {
         name: name.to_owned(),
-        note: note.to_owned(),
+        description: description.to_owned(),
         websites: websites.iter().map(|&at| at.to_owned()).collect(),
         key_saved_at_ms: 1,
     };
@@ -194,7 +195,7 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
                 }
                 VAULT.to_vec()
             });
-            let mut held = secret(&save.name, &save.note, &websites, &vault);
+            let mut held = secret(&save.name, &save.description, &websites, &vault);
             // Another one, even where it has the name of the one it replaces.
             held.id[15] = kept.version as u8;
             let replaced = save.replaces.clone();

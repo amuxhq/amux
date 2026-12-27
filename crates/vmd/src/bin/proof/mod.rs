@@ -47,6 +47,7 @@ pub async fn main() -> Result<()> {
             println!("changed: {changed}");
             Ok(())
         }
+        ["image", folder] => vmd::make_disk(folder.as_ref()),
         ["off"] => vmd::turn_off(),
         ["describe"] => {
             println!(

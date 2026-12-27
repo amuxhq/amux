@@ -1718,8 +1718,10 @@ async fn deletes_everything(day: &mut Day) -> Step {
 /// Waits for the next day, and for whoever runs this to say that it has come.
 async fn the_night(day: &mut Day) {
     let Some(real) = &day.real else { return };
-    let Some(since) = &day.asleep_since else {
-        return;
+    let since = match day.asleep_since {
+        Some(since) => since,
+        None if real.by_hand => Instant::now(),
+        None => return,
     };
     let most = Duration::from_secs(24 * 3600);
     let least = Duration::from_secs(real.next_day_secs);

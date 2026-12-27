@@ -47,7 +47,7 @@ impl ProviderKind {
     /// What it costs, where one is chosen.
     pub(super) fn about(self) -> &'static str {
         match self {
-            Self::Boat => "$20 a month covers about 1,100 hours",
+            Self::Boat => "$20 a month covers about 550 hours",
             Self::Sprites => "Pay for what you use",
             Self::E2b => "$100 of credit to start",
             Self::Server => "Yours, nothing more to pay",

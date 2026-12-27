@@ -773,7 +773,7 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     assert_eq!(asks.as_deref(), Some("Where should sandboxes run?"));
     let offers = desk.its_sandbox().offers.clone();
     let named: Vec<(&str, &str)> = offers.iter().map(|at| (&*at.name, &*at.about)).collect();
-    assert_eq!(named[0], ("boat", "$20 a month covers about 1,100 hours"));
+    assert_eq!(named[0], ("boat", "$20 a month covers about 550 hours"));
     desk.press(&offers[0].connect.as_ref().unwrap().act);
     assert_eq!(desk.opened(), [KEY_PAGE]);
     let sheet = desk.sheet().clone();

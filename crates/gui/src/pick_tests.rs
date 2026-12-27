@@ -269,6 +269,28 @@ fn a_drag_goes_through_paragraphs_lists_and_tables_and_copies_what_is_written() 
 }
 
 #[test]
+fn a_selection_has_no_gaps_between_lines_of_a_paragraph_or_of_a_file() {
+    let hands = shown(|_| {
+        let line = |said: &'static str| say(said).pads([3.0, 0.0, 3.0, 0.0]);
+        column([
+            rich([span("one\ntwo", SET, INK)]).leading(6.0),
+            say("apart").pads([20.0, 0.0, 0.0, 0.0]),
+            column([line("three"), line("four")]),
+        ])
+        .cross(Align::Start)
+        .selects()
+    });
+    let four = hands.place("four");
+    hands.drag(point(0.0, 5.0), point(four.right() + 9.0, four.centre().y));
+    let washed = hands.washed();
+    let [one, two, .., three, four] = &washed[..] else {
+        panic!("{washed:?}")
+    };
+    assert_eq!(one.bottom(), two.y);
+    assert_eq!(three.bottom(), four.y);
+}
+
+#[test]
 fn two_presses_take_a_word_three_a_paragraph_and_shift_goes_on_from_there() {
     let hands = shown(message);
     let at = hands.start("one item");

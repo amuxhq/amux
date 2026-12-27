@@ -538,10 +538,11 @@ copy that was never told, and a reader then shows nothing rather than a part.
 sent the input, and never changes. It is true of a person's prompt or slash
 command, of one sent into a running turn, of a message a person sent
 with `SendMessage`, and of the prompt Codex is sent when they choose to
-implement its plan, which draws as theirs. It is false of everything the agent's kind also files as
-a prompt but nobody typed: another agent's messages and reports, the first
+implement its plan, which draws as theirs. It is false of another agent's
+messages and reports, and of everything the agent's kind also files as
+a prompt but nobody typed: the first
 prompt of an agent another agent started (`Bootstrap.prompt_from` tells the
-agent's process who wrote it), a parent's message that resumes its child, the prompt
+agent's process who wrote it), the prompt
 that carries on a suspended agent, the note that tells Codex a subagent was
 stopped, a provider subagent's task, and a background task finishing. Clients
 draw what they are given and filter nothing.

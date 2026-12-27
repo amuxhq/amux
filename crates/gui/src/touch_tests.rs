@@ -365,6 +365,44 @@ fn a_swipe_is_told_which_ways_there_is_something_to_see() {
 }
 
 #[test]
+fn a_card_slides_what_is_in_it_and_keeps_every_swipe_but_the_edges() {
+    let screen = |_: &Around, _: &Made| {
+        let wide = layers([]).size(1000.0, 50.0).name("inner");
+        let head = row([say("rust")]).height(30.0);
+        let card = column([head, sideways("wide", wide)])
+            .pads([0.0, 0.0, 12.0, 12.0])
+            .fill(Shade::hex(0xEEEEEE, 0x222222))
+            .slides_whole();
+        let fits = column([say("short")])
+            .fill(Shade::hex(0xEEEEEE, 0x222222))
+            .slides_whole();
+        column([card, fits.name("fits")]).pad_xy(10.0, 0.0)
+    };
+    let mut hand = hand(screen);
+    hand.uses(Fingers::Apple);
+    let (head, foot) = (15.0, 86.0);
+    let goes = |hand: &Hand, x: f32, y: f32| hand.turns.sideways(point(x, y));
+    for y in [head, 50.0, foot] {
+        assert_eq!(goes(&hand, 200.0, y), [true; 2], "at its start, {y} down");
+        assert_eq!(goes(&hand, 15.0, y), [false, true], "from the left edge");
+        assert_eq!(goes(&hand, 385.0, y), [true, false], "from the right edge");
+    }
+    let fits = hand.at("fits").y + 5.0;
+    assert_eq!(goes(&hand, 200.0, fits), [false; 2], "it has nowhere to go");
+
+    for y in [head, foot] {
+        let was = hand.at("inner").x;
+        hand.down(200.0, y);
+        hand.to(180.0, y);
+        hand.to(120.0, y);
+        hand.passes(100);
+        hand.up(120.0, y);
+        hand.passes(2000);
+        assert_eq!(hand.at("inner").x, was - 60.0, "from {y} down");
+    }
+}
+
+#[test]
 fn a_view_of_the_systems_has_the_height_it_says_and_the_keyboard() {
     let screen = |around: &Around, _: &Made| {
         let [_, _, bottom, _] = around.clear();
@@ -934,11 +972,33 @@ fn a_finger_that_selects_is_not_the_systems_to_go_back_with() {
     hand.to(200.0, y);
     assert_eq!(sideways(&hand, 75.0), [true; 2]);
     hand.up(200.0, y);
-    assert_eq!(sideways(&hand, 75.0), [false; 2], "it has let go");
+    assert_eq!(sideways(&hand, 75.0), [true; 2], "it is beside the words");
+    let elsewhere = hand.turns.sideways(point(75.0, y + 100.0));
+    assert_eq!(elsewhere, [false; 2], "it has let go");
 
     let (_, of) = hand.menu().unwrap();
-    hand.down(of.right(), of.bottom() + 6.0);
+    let handle = point(of.right(), of.bottom() + 6.0);
+    assert_eq!(hand.turns.sideways(handle), [true; 2], "it would have one");
+    hand.down(handle.x, handle.y);
     assert_eq!(sideways(&hand, of.right()), [true; 2], "it has a handle");
+}
+
+#[test]
+fn a_finger_that_hesitates_on_words_selects_them_as_it_goes_sideways() {
+    let after = |ms: u64, way: [f32; 2]| {
+        let mut hand = hand(prose);
+        hand.uses(Fingers::Apple);
+        let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+        hand.down(50.0, y);
+        hand.passes(ms);
+        let goes = hand.turns.sideways(point(50.0, y));
+        hand.to(50.0 + way[0], y + way[1]);
+        hand.to(50.0 + 2.0 * way[0], y + 2.0 * way[1]);
+        (goes, hand.picked().is_some())
+    };
+    assert_eq!(after(100, [15.0, 0.0]), ([false; 2], false), "it swipes");
+    assert_eq!(after(300, [15.0, 0.0]), ([true; 2], true));
+    assert_eq!(after(300, [0.0, 15.0]), ([true; 2], false), "it scrolls");
 }
 
 #[test]

@@ -212,6 +212,9 @@ pub struct Facts {
     pub memory: Option<Duration>,
     /// A disk left longer than this may be cleared.
     pub touch_every: Option<Duration>,
+    /// A start it refuses for want of a place is one of those the plan has in
+    /// an hour or a day.
+    pub counts_refused: bool,
     /// The size a machine gets when nobody chose.
     pub default_size: Size,
     /// Every size a new machine can have, smallest first.
@@ -264,6 +267,7 @@ mod tests {
             idle: Duration::ZERO,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: size(2, 4),
             sizes: vec![size(2, 4), size(4, 8), size(8, 16)],
             resizes: true,

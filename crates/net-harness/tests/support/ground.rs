@@ -83,6 +83,16 @@ pub struct Real {
     /// tasks are more; none for as many as they need.
     #[serde(default)]
     pub places: u32,
+    /// How many more tasks its third step starts, where a plan's starts in a
+    /// day are too few for ten; none for ten. One after the other then, and
+    /// its agent starts no seven.
+    #[serde(default)]
+    pub more: Option<usize>,
+    /// How often its eleventh step, which is done only where `only` names it,
+    /// puts a sandbox to sleep and writes to it: first after the night, and
+    /// then after two minutes each.
+    #[serde(default)]
+    pub wakes: u32,
     /// How long that story waits for the next day to come, and a file it
     /// waits for as well.
     #[serde(default)]

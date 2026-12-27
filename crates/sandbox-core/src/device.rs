@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::places::Turn;
 use crate::provider::{
     Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, RunOutput, Size,
 };
@@ -108,6 +109,9 @@ pub struct Seen {
     pub resting: bool,
     /// It says it is at work.
     pub busy: bool,
+    /// Whether it may ask to be started, where its account had no place for
+    /// one more.
+    pub turn: Turn,
 }
 
 /// How far a device has heard a sandbox's chats: the generation of what it
@@ -267,6 +271,21 @@ impl Device {
         self.unsure
     }
 
+    /// Whether all it needs next is its provider's yes to one more machine;
+    /// none while it has yet to look.
+    pub fn is_to_start(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Option<bool> {
+        match self.decide(entry, seen, facts, now) {
+            Next::Do(Do::Create(_) | Do::Start(..)) => Some(true),
+            Next::Do(Do::List | Do::Name | Do::KeepSeen) => None,
+            _ => Some(false),
+        }
+    }
+
+    /// It waits for its turn, and this is why there is a line.
+    pub fn waits_behind(&mut self, why: ProviderError) {
+        self.trouble = Some(why);
+    }
+
     /// What a machine is told has changed: it is told again, if it is up.
     pub fn has_news(&mut self) {
         self.owes = true;
@@ -326,7 +345,20 @@ impl Device {
             self.view = View::Unknown;
         }
         self.rests = rests.then(|| self.rests.unwrap_or(now));
-        let next = self.decide(entry, seen, facts, now);
+        let mut next = self.decide(entry, seen, facts, now);
+        match self.is_to_start(entry, seen, facts, now) {
+            Some(true) => match seen.turn {
+                Turn::Ask => {}
+                Turn::Look(from) if now < from => return Next::Wait(from),
+                Turn::Look(_) => next = Next::Do(Do::List),
+                Turn::Wait => return Next::Rest,
+            },
+            Some(false) => {
+                self.trouble
+                    .take_if(|trouble| matches!(trouble, ProviderError::TooManyAwake { .. }));
+            }
+            None => {}
+        }
         if let Next::Do(what) = next {
             if now < self.not_before {
                 return Next::Wait(self.not_before);
@@ -472,8 +504,10 @@ impl Device {
         };
         self.wait = 0;
         self.not_before = 0;
-        // That it is there does not mean that it takes what it is told.
-        let untold = what == Do::List && self.untold_since.is_some();
+        // That it is there does not mean that it takes what it is told, nor
+        // the list that there is a place for it.
+        let full = matches!(self.trouble, Some(ProviderError::TooManyAwake { .. }));
+        let untold = what == Do::List && (self.untold_since.is_some() || full);
         if !untold && !self.given_up {
             self.trouble = None;
         }
@@ -650,6 +684,7 @@ mod tests {
             idle: Duration::from_secs(10),
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: SIZE,
             sizes: vec![SIZE],
             resizes: false,

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, told};
+use sandbox_core::places::{Places, Turn};
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
@@ -53,15 +54,22 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut values = None;
     let mut asked = 0;
     let mut unready = false;
+    let mut account_id: Option<Vec<u8>> = None;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let is_deleted = me.is_deleted(unit.id);
         let Some(sandbox) = me.shared_sandbox(unit.id) else {
             // Deleted, and its machine too.
             me.sandboxes.units.lock().unwrap().remove(&unit.id);
+            if let Some(account) = &account_id {
+                me.sandboxes.in_line(account, |line| line.leaves(unit.id));
+            }
             unit.is_over();
             return;
         };
+        let line = &me.sandboxes;
+        let line = |does: &dyn Fn(&mut Places<_>)| line.in_line(&sandbox.provider_id, does);
+        account_id.get_or_insert_with(|| sandbox.provider_id.clone());
         let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.
@@ -72,13 +80,14 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let before = std::mem::replace(&mut asked, unit.asked.load(Ordering::Relaxed));
         if asked > before {
             device.try_now();
+            line(&|line| line.pressed(unit.id));
         }
         let pays = me.edge().is_some_and(|edge| edge.pays());
         if refused && pays && !paid {
             device.try_now();
         }
         paid = pays;
-        let seen = unit.seen(&me, &sandbox, &device).await;
+        let mut seen = unit.seen(&me, &sandbox, &device).await;
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
         if said.copy_is_old && !is_deleted {
             me.refresh_copy(&sandbox);
@@ -124,9 +133,25 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             Some(_) if unready => Next::Rest,
             Some(_) if !is_deleted && me.is_being_kept(unit.id, &sandbox) => Next::Rest,
             Some((provider, _)) => {
-                device.next(&entry(&sandbox, is_deleted), seen, &provider.facts(), now)
+                let turn = |line: &mut Places<_>| line.turn(unit.id, now);
+                seen.turn = me.sandboxes.in_line(&sandbox.provider_id, turn);
+                let (entry, facts) = (entry(&sandbox, is_deleted), provider.facts());
+                let next = device.next(&entry, seen, &facts, now);
+                match device.is_to_start(&entry, seen, &facts, now) {
+                    Some(true) if seen.turn != Turn::Ask => {
+                        line(&|line| line.joins(unit.id));
+                        let why = |line: &mut Places<_>| line.why();
+                        device.waits_behind(me.sandboxes.in_line(&sandbox.provider_id, why));
+                    }
+                    Some(false) => line(&|line| line.leaves(unit.id)),
+                    _ => {}
+                }
+                next
             }
-            None => Next::Rest,
+            None => {
+                line(&|line| line.leaves(unit.id));
+                Next::Rest
+            }
         };
         let standing = match is_deleted {
             true => Standing::deleted(),
@@ -181,7 +206,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             (Next::Do(what), Some((provider, mark))) => {
                 tracing::debug!(sandbox = %unit.id, ?what, "doing");
                 let telling = matches!(what, Do::Tell { .. });
-                let has_token = telling || matches!(what, Do::Create(_) | Do::Start(..));
+                let starts = matches!(what, Do::Create(_) | Do::Start(..));
+                let has_token = telling || starts;
                 let does = me.does(&unit, &*provider, &mark, &sandbox, what, refused);
                 let done = match tokio::time::timeout(ANSWERS_WITHIN, does).await {
                     Ok(done) => done,
@@ -191,6 +217,20 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                     })),
                 };
                 let now = me.clock_now().max(0) as u64;
+                line(&|line| match &done {
+                    Ok(Done::Listed(listing)) => line.listed(listing, now),
+                    Ok(Done::Done) if starts => line.started(unit.id, now),
+                    Err(Failed::Provider(ProviderError::TooManyAwake { said })) if starts => {
+                        line.refused(unit.id, said.clone(), &provider.facts(), now);
+                    }
+                    // Told when to ask again, it is still the first to.
+                    Err(Failed::Provider(ProviderError::Busy {
+                        retry_after: Some(_),
+                        ..
+                    })) => {}
+                    Err(_) if starts => line.steps_back(unit.id),
+                    _ => {}
+                });
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
                     Ok(done) => {
@@ -261,6 +301,7 @@ fn no_facts() -> sandbox_core::provider::Facts {
         idle: Duration::ZERO,
         memory: None,
         touch_every: None,
+        counts_refused: false,
         default_size: size,
         sizes: Vec::new(),
         resizes: false,
@@ -308,6 +349,7 @@ impl Unit {
             linked,
             resting: linked && said.resting,
             busy: linked && said.busy,
+            turn: Turn::Ask,
         }
     }
 

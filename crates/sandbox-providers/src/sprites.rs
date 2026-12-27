@@ -290,6 +290,7 @@ impl SandboxProvider for Sprites {
             idle: IDLE,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: SIZES[2],
             sizes: SIZES.into(),
             resizes: true,

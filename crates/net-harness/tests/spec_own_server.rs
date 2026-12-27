@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use node::own_server::pretend::{PretendServer, Sudo};
+use prost::Message as _;
 use provider_fakes::script::Step;
 use sandbox_core::provider::Power;
 use support::*;
@@ -70,10 +71,13 @@ async fn is_theirs(world: &World) {
     phone.say_yours(server, true).unwrap();
     let listed = world.until("the server to be a place for sandboxes", || async {
         let name = format!("sandbox-provider/{server}");
-        let listed = phone.shared().read(|list| list.get(&name).is_some());
-        listed.then_some(()).ok_or("not yet")
+        let listed = phone.shared().read(|list| {
+            let held = list.get(&name)?;
+            wire::SharedSandboxProvider::decode(held).ok()
+        });
+        listed.map(|held| held.label).ok_or("not yet")
     });
-    listed.await.unwrap();
+    assert_eq!(listed.await.unwrap(), SERVER);
 }
 
 /// Starts the task, and waits until the phone says that it waits for the

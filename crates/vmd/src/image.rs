@@ -58,12 +58,7 @@ impl<'a> Name<'a> {
     }
 
     fn url(&self, kind: &str, version: &str) -> String {
-        let scheme = if self.host.starts_with("localhost:") {
-            "http"
-        } else {
-            "https"
-        };
-        format!("{scheme}://{}/v2/{}/{kind}/{version}", self.host, self.path)
+        format!("https://{}/v2/{}/{kind}/{version}", self.host, self.path)
     }
 }
 
@@ -396,10 +391,10 @@ mod tests {
             name.url("manifests", name.version),
             "https://ghcr.io/v2/amuxhq/sandbox/manifests/sha256:ab"
         );
-        let name = Name::parse("localhost:5000/sandbox:1").unwrap();
+        let name = Name::parse("ghcr.io/amuxhq/sandbox:1").unwrap();
         assert_eq!(
             name.url("manifests", name.version),
-            "http://localhost:5000/v2/sandbox/manifests/1"
+            "https://ghcr.io/v2/amuxhq/sandbox/manifests/1"
         );
     }
 

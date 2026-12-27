@@ -110,6 +110,18 @@ device that sees it rest for half a minute stops it. From settling until it is
 next told, it refuses calls as asleep, and whoever called wakes it and asks
 again.
 
+The last of settling is to close what the machine's programs have open to
+anywhere outside it (`node/src/sandboxed/connections.rs`). The other end drops a
+connection after some minutes of silence, and a machine that stands still hears
+nothing of that. The first message after a wake then went into Claude's dead
+connection, and Linux sends such bytes again for up to a quarter of an hour
+before it tells the program: at Sprites the answer took over three minutes. A
+program whose connection was closed makes a new one at once. A machine that
+finds it stood still without having settled, because its provider paused it in
+the middle of a turn, closes them as it notices. Connections inside the machine
+and to its containers are left, since both ends slept; those of programs in a
+container aren't reached.
+
 An unanswered question keeps a sandbox up for an hour where sleep loses
 memory, because the turn that asked would be lost with it. Where memory is
 kept as long as the machine sleeps, a question doesn't hold it. A question whose

@@ -388,22 +388,20 @@ async fn write_profile_to(out: &Path) {
         .await
         .expect("the agent spawns");
     let keeper = store::AgentKey::new(runtime.host().as_bytes().to_vec(), agent.agent_id);
-    until("the agent's reply to reach the store", || {
-        let key = keeper.clone();
-        let runtime = runtime.clone();
-        async move {
-            let items = runtime
-                .read_store(move |store| store.last_n(&key, 1_000).unwrap())
-                .await
-                .unwrap();
-            match items.iter().any(|item| item.text == REPLY) {
-                true => Ok(()),
-                false => Err(format!("{} items", items.len())),
-            }
-        }
+    // Its reply reads whole in the store while it still streams, before the
+    // journal has the finished message.
+    let replied = keeper.clone();
+    until_store(&runtime, "the agent's turn to end", move |store| {
+        let agents = store.agents().unwrap();
+        let row = agents.iter().find(|row| row.agent == replied).unwrap();
+        row.status.phase() == Phase::Idle
+            && store
+                .last_n(&replied, 1_000)
+                .unwrap()
+                .iter()
+                .any(|item| item.text == REPLY)
     })
-    .await
-    .unwrap();
+    .await;
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();

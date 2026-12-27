@@ -143,8 +143,12 @@ own: it installs what it needs, takes the service's place and starts it again,
 as setting up does. Awake machines go on, as when the service is killed. If the
 service doesn't answer as that version within a minute, the one before is put
 back with its settings and its unit, which a later version may have written its
-own way. That version isn't taken again: a service that is down could be handed
-no better one.
+own way. Copies of those are made beside them before anything is changed, and
+an update that has no room for them isn't begun. Going back is then renames,
+which a full disk doesn't stop, and a restart. Only after that is the version
+that failed written down, not to be taken again: a service that is down could
+be handed no better one.
+
 Where it was refused, the server's amux tries again after an hour. A build that
 isn't a release has no keys, so it takes no updates.
 

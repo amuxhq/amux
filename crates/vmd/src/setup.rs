@@ -322,15 +322,19 @@ pub async fn update(version: Version) -> Result<()> {
     let config = Config::read(root)?;
     check_programs(&config.account)?;
     // What a later version writes for itself, the one before may not read.
-    let before = Before::keep(
-        &Path::new(PROGRAMS).join("before"),
-        [
-            running(),
-            UNIT.into(),
-            root.join("config.json"),
-            root.join(vm_core::STATE),
-        ],
-    )?;
+    let before = Before::keep([
+        running(),
+        UNIT.into(),
+        root.join("config.json"),
+        root.join(vm_core::STATE),
+    ]);
+    let before = match before {
+        Ok(before) => before,
+        Err(error) => {
+            clear(&newer())?;
+            return Err(error);
+        }
+    };
     let choices = Choices {
         amounts: config.amounts(),
         image: vm_core::image().map_or_else(|| config.image.clone(), str::to_owned),
@@ -342,48 +346,84 @@ pub async fn update(version: Version) -> Result<()> {
         channel: None,
     };
     let mut updated = install(root, Some(config), &choices, |_| {}).await;
+    let mut rejects = None;
     if updated.is_ok() && !answers(&version).await {
-        fs::write(rejected(), version.to_string())?;
         updated = Err(anyhow::anyhow!("amux {version} didn’t start"));
+        rejects = Some(version);
     }
-    if updated.is_err() {
-        before.put_back()?;
-        command("systemctl", &["daemon-reload"])?;
-        command("systemctl", &["restart", SERVICE])?;
+    if updated.is_ok() {
+        before.let_go()?;
+        clear(&newer())?;
+    } else {
+        go_back(before, &newer(), rejects, &rejected(), || {
+            logged(command("systemctl", &["daemon-reload"]).map(drop));
+            logged(command("systemctl", &["restart", SERVICE]).map(drop));
+        });
     }
-    clear(&before.dir)?;
-    clear(&newer())?;
     updated
 }
 
-/// Copies of files, to have them all as they were.
-struct Before {
-    dir: PathBuf,
-    files: Vec<PathBuf>,
+/// Has the version before back and running, and only then writes down which
+/// one isn't to be tried again. Each step is taken whatever became of those
+/// ahead of it: a full disk is no reason to stay on a version that doesn't
+/// start.
+fn go_back(
+    before: Before,
+    newer: &Path,
+    rejects: Option<Version>,
+    rejected: &Path,
+    restart: impl FnOnce(),
+) {
+    logged(before.put_back());
+    restart();
+    // Ahead of the word on it, which this makes room for.
+    logged(clear(newer).map_err(Into::into));
+    if let Some(version) = rejects {
+        logged(fs::write(rejected, version.to_string()).map_err(Into::into));
+    }
 }
 
+fn logged(done: Result<()>) {
+    if let Err(error) = done {
+        tracing::error!("going back to the amux before: {error:#}");
+    }
+}
+
+/// Copies of files, each beside its own, to have them all as they were: a copy
+/// takes the place of the file by its name alone, which a full disk doesn't
+/// stop.
+struct Before(Vec<PathBuf>);
+
 impl Before {
-    fn keep(dir: &Path, files: impl Into<Vec<PathBuf>>) -> Result<Self> {
-        clear(dir)?;
-        fs::create_dir(dir)?;
-        set_mode(dir, 0o700)?;
-        let before = Before {
-            dir: dir.to_owned(),
-            files: files.into(),
-        };
-        for (at, file) in before.files.iter().enumerate() {
-            fs::copy(file, dir.join(at.to_string()))?;
+    fn keep(files: impl Into<Vec<PathBuf>>) -> Result<Self> {
+        let before = Before(files.into());
+        let kept = before.0.iter().try_for_each(|file| {
+            let copy = Self::of(file);
+            // With the mode it has.
+            fs::copy(file, &copy)?;
+            File::open(copy)?.sync_all()
+        });
+        if let Err(error) = kept {
+            before.let_go()?;
+            return Err(error).context("there is no going back from an update here");
         }
         Ok(before)
     }
 
-    /// Each with the mode it had.
-    fn put_back(&self) -> Result<()> {
-        for (at, file) in self.files.iter().enumerate() {
-            let new = file.with_extension("new");
-            fs::copy(self.dir.join(at.to_string()), &new)?;
-            File::open(&new)?.sync_all()?;
-            fs::rename(new, file)?;
+    fn of(file: &Path) -> PathBuf {
+        file.with_extension("before")
+    }
+
+    /// All that can be, whatever becomes of one.
+    fn put_back(self) -> Result<()> {
+        let put = self.0.iter().map(|file| fs::rename(Self::of(file), file));
+        let failed = put.filter_map(std::io::Result::err).last();
+        Ok(failed.map_or(Ok(()), Err)?)
+    }
+
+    fn let_go(&self) -> Result<()> {
+        for file in &self.0 {
+            clear(&Self::of(file))?;
         }
         Ok(())
     }
@@ -593,6 +633,8 @@ fn take_away(root: &Path) -> Result<()> {
     }
     clear(Path::new(PROGRAMS))?;
     clear(Path::new(UNIT))?;
+    // Of an update that was cut off.
+    clear(&Before::of(Path::new(UNIT)))?;
     clear(Path::new(vm_core::SOCKET))?;
     command("systemctl", &["daemon-reload"])?;
     if command("id", &["-u", VM_USER]).is_ok() {
@@ -874,23 +916,37 @@ mod tests {
     }
 
     #[test]
-    fn what_was_there_before_is_all_put_back() {
+    fn what_was_there_before_is_all_back_with_no_room_left_on_the_disk() {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = std::env::temp_dir().join(format!("vmd-before-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
+        let inode = |path: &Path| fs::metadata(path).unwrap().ino();
         let files = [("amux", 0o755), ("config.json", 0o600)];
         let paths = files.map(|(name, _)| dir.join(name));
         for (path, (name, mode)) in paths.iter().zip(files) {
             fs::write(path, format!("the old {name}")).unwrap();
             set_mode(path, mode).unwrap();
         }
-        let before = Before::keep(&dir.join("before"), paths.clone()).unwrap();
+        let before = Before::keep(paths.clone()).unwrap();
         for path in &paths {
             fs::remove_file(path).unwrap();
             fs::write(path, "new").unwrap();
         }
-        before.put_back().unwrap();
+        let copies = paths.each_ref().map(|path| inode(&Before::of(path)));
+        // Nothing can be written there, as on a full disk.
+        let rejected = dir.join("full/rejected");
+        let newer = dir.join("newer");
+        fs::write(&newer, "new").unwrap();
+        let mut ran = String::new();
+        let rejects = Some(Version::new(0, 12, 0));
+        go_back(before, &newer, rejects, &rejected, || {
+            ran = fs::read_to_string(&paths[0]).unwrap();
+        });
+        assert_eq!(ran, "the old amux", "it is back before it is started");
+        assert!(!newer.exists() && !rejected.exists());
+        let now = paths.each_ref().map(|path| inode(path));
+        assert_eq!(now, copies, "putting them back needs no room");
         for (path, (name, mode)) in paths.iter().zip(files) {
             assert_eq!(fs::read_to_string(path).unwrap(), format!("the old {name}"));
             assert_eq!(

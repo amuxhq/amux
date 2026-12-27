@@ -20,7 +20,7 @@ use crate::inside::{Device, Inside};
 use crate::sandboxes::Sandboxes;
 use crate::secrets::Secrets;
 use crate::shell::Shell;
-use crate::{Place, gits, install};
+use crate::{Place, approvals, gits, install};
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -269,6 +269,31 @@ impl Machine {
         self.sandboxes(|at| {
             at.hosts.insert(host, asleep);
         });
+    }
+
+    /// Changes what the agent, which runs on this device, asked its person to
+    /// allow and what came of it, as its row says to every device.
+    pub fn approvals(&self, agent: &AgentKey, change: impl FnOnce(&mut wire::AgentApprovals)) {
+        let mut approvals = self.row_of(agent).approvals.unwrap_or_default();
+        change(&mut approvals);
+        let here = self.here();
+        let written = approvals::write(&here, &agent.agent, approvals);
+        let written = self.place.finish(written);
+        written.unwrap_or_else(|error| panic!("the row is written: {}", error.message));
+        self.place.settle();
+    }
+
+    /// Has commands in the device's terminals wait to be allowed these.
+    pub fn waits_in_terminals(&self, asked: Vec<wire::ApprovalRequest>) {
+        let here = self.here();
+        here.shell.approvals.borrow_mut().in_terminals = asked;
+        here.shell.moved.set(true);
+        self.said_again();
+    }
+
+    /// Every answer to what waited on the device, oldest first.
+    pub fn answered(&self) -> Vec<app_core::approvals::Answer> {
+        self.here().shell.approvals.borrow().answered.clone()
     }
 
     /// What the device says of one of its providers.

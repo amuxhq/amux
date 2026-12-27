@@ -14,6 +14,8 @@ application channels on separate native streams.
 | `session_service.proto` | `SessionService`, a local service: the conversations the node holds and the files they reference |
 | `draft_service.proto` | `DraftService`, a local service: what this machine's person has typed and not sent |
 | `agent_service.proto` | `AgentService`, a host service: one host's own agents, their lifecycle, input, messages and files |
+| `approval_service.proto` | `ApprovalService`, a host service: an agent asking for the use of a key it does not see, and a person allowing it |
+| `approval.proto` | What an agent's row and a host's entry say waits to be allowed |
 | `host_service.proto` | `HostService`, a host service: what a host offers before any agent exists, and pinning its folders |
 | `review_service.proto` | `ReviewService`, a host service: what changed in one of a host's agents' working trees, and a person's review of it |
 | `review.proto` | What an agent's row and a sent message say of its review |

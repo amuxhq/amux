@@ -462,6 +462,7 @@ The runtime's interface is `store::Sqlite`, in
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
 | `mark_seen` | Clears an own row's unseen turn, unless a later one than the turn named ended since |
+| `set_approvals` | Writes what an own agent asked its person to allow |
 | `put_agent`, `put_agents`, `set_descendants`, `delete_agent`, `set_marker` | A row whole, or the columns its role owns (several rows in one write, each own row written exited with its unfinished turn ended); an own row's count of live descendants; an agent removed whole, with its items, turns, deliveries and notifications; the in-memory CaughtUp and Detached markers |
 | `rewind_cursor`, `record_host_generation`, `host_generation` | Power-loss recovery on this host; the generation a peer last reported |
 | `trusted_hosts`, `put_trusted_host`, `set_last_seen`, `remove_trusted_host` | Paired hosts, and when each last had a link; a removal forgets the host's generation too |
@@ -531,6 +532,7 @@ The schema is the text in
 | `parent_incarnation` | For an agent with a parent, the newest incarnation of the parent that has spoken to it, as the caller header of the parent's own calls states it: the create, a message, input or a resume. An own row keeps the larger of the stored and the written value, so no write lowers it; a replica takes its origin's. A child's reports are stamped with it, and its parent's exit is weighed against it. 0 for an agent with no parent |
 | `native` | An encoded `amux.v1.NativeChild` on a provider subagent, the provider's id for it; NULL on an agent amux started. Owned by the registry; a replica copies its origin's |
 | `review` | An encoded `amux.v1.AgentReview` summarizing the person's review of this agent's working tree; NULL without one |
+| `approvals` | An encoded `amux.v1.AgentApprovals`: what the agent asked its person to allow that takes a key, without the key; NULL for nothing. An own row's is written by `set_approvals` and a registry write leaves it; a replica copies its origin's |
 | `creating` | Own rows: 1 while a new workspace is still being created for the agent |
 | `run_incarnation` | Own rows: the incarnation the current run began at; NULL when not running |
 | `experimental` | What the row says to everyone under each experiment: the wire's `Agent.experimental` map, version to encoded message, which the store never decodes. Held as a message whose one field is that map, so the column holds the entries as the wire encodes them; NULL holds none. A replica's is its origin's, replaced whole by each inventory row whatever this host runs, so a host with an experiment off still stores and serves a peer's entries, and those of versions it has never heard of. An own row's is written by the experiments this host runs (`Sqlite::set_experimental`); a registry write leaves it. See [experiment tables](#experiment-tables) |

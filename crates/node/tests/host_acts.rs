@@ -172,6 +172,15 @@ impl Host {
         wire::secret_service_client(served_as(&self.runtime, served, calling))
     }
 
+    /// ApprovalService as `who` reaches it.
+    pub fn approvals(
+        &self,
+        who: Who,
+    ) -> wire::approval_service_client::ApprovalServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::approval_service_client(served_as(&self.runtime, served, calling))
+    }
+
     /// HostService as `who` reaches it.
     pub fn offers(&self, who: Who) -> wire::host_service_client::HostServiceClient<InMemory> {
         let (served, calling) = self.reached_by(who);

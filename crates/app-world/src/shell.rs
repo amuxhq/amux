@@ -66,6 +66,8 @@ pub(crate) struct Shell {
     pub(crate) sandboxes: crate::sandboxes::Kept,
     /// And its secrets.
     pub(crate) secrets: std::rc::Rc<std::cell::RefCell<crate::secrets::Secrets>>,
+    /// What waits to be allowed in its terminals, and every answer.
+    pub(crate) approvals: RefCell<crate::approvals::Approvals>,
 }
 
 impl Shell {
@@ -109,6 +111,7 @@ impl Shell {
             no_review_counter: Cell::new(false),
             sandboxes: Default::default(),
             secrets: Default::default(),
+            approvals: RefCell::default(),
         }
     }
 
@@ -217,6 +220,7 @@ impl Shell {
             folders: self.folders(&launch.repositories, recent),
             experimental: wire::experimental::Map::new(),
             sandbox_server: self.sandboxes.borrow().server.clone(),
+            approvals: self.approvals.borrow().in_terminals.clone(),
             ..entry
         }
     }

@@ -109,6 +109,9 @@ macro_rules! with_calls {
             Change Host AgentService delete_agent DeleteAgent(wire::DeleteAgentRequest) -> wire::DeleteAgentResponse;
             Change Host AgentService put_blob PutBlob(wire::PutBlobRequest) -> wire::PutBlobResponse;
 
+            Change Host ApprovalService answer_approval AnswerApproval($crate::approvals::Answer) -> wire::AnswerApprovalResponse;
+            Change Host ApprovalService stop_approvals StopApprovals(wire::StopApprovalsRequest) -> wire::StopApprovalsResponse;
+
             Ask Host FileService list_folder ListFolder(wire::ListFolderRequest) -> wire::ListFolderResponse;
             Ask Host FileService list_repository_files ListRepositoryFiles(wire::ListRepositoryFilesRequest) -> wire::ListRepositoryFilesResponse;
             Listen Host FileService search_text SearchText(wire::SearchTextRequest) -> wire::SearchTextResponse;
@@ -234,6 +237,7 @@ of_agent!(
     wire::ResumeAgentRequest,
     wire::DeleteAgentRequest,
     wire::PutBlobRequest,
+    wire::StopApprovalsRequest,
     wire::OpenReviewRequest,
     wire::EditReviewRequest,
     wire::GetReviewFilesRequest,

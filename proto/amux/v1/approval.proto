@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// What a person is asked to allow because it takes a key that whoever asks
+// must not see. An agent asks for a web request or a command that amux then
+// makes for it; a person's own command in a terminal asks for the keys it is
+// started with. All of it is as it was asked, with a name where each key goes:
+// no key is ever in here.
+
+message ApprovalRequest {
+  // Random, and all it takes to answer the request on its host.
+  bytes request_id = 1;
+  // An agent's request is on its row, and a command's on its host's entry.
+  oneof from {
+    FromAgent agent = 2;
+    FromCommand command = 3;
+  }
+  // What it is for. A client that knows neither says that it needs a newer
+  // amux, and can still refuse.
+  oneof wants {
+    UseWebsite website = 4;
+    RunCommand run = 5;
+  }
+  // Every key it takes, at least one.
+  repeated WantedSecret secrets = 6;
+  // Why, in the agent's words. Empty from a terminal.
+  string why = 7;
+  int64 asked_at_ms = 8;
+}
+
+message FromAgent {
+  // What the agent was told to know it by: its first request is 1.
+  uint32 number = 1;
+}
+
+// `amux secret run`, typed in some terminal of the host. Nothing proves who
+// typed it.
+message FromCommand {}
+
+message WantedSecret {
+  // What stands for the key: for a web request the name that is written
+  // {{name}} in it, for a command the variable the program reads.
+  string placeholder = 1;
+  // What whoever asks calls it: "Hetzner". Nobody but the person knows which
+  // secrets there are.
+  string name = 2;
+  // A page where a key can be made, which the agent chose: what a client shows
+  // of it is the host name. Empty when it said none.
+  string get_it_at = 3;
+  // What to do there, in the agent's words: "Read is enough".
+  string advice = 4;
+}
+
+// One HTTPS request. Keys go in header values and in `basic` alone.
+message UseWebsite {
+  // The host name of `url`, in lower case: what is compared, whole, with the
+  // websites a secret is for.
+  string host = 1;
+  string method = 2;
+  string url = 3;
+  repeated HttpHeader headers = 4;
+  // HTTP Basic, either half of which may be a placeholder.
+  optional BasicAuth basic = 5;
+  string body = 6;
+  RequestEffect effect = 7;
+}
+
+message HttpHeader {
+  string name = 1;
+  string value = 2;
+}
+
+message BasicAuth {
+  string username = 1;
+  string password = 2;
+}
+
+// What a request does by its kind, which its website may not keep to, and so
+// what allowing it covers.
+enum RequestEffect {
+  // Read as CHANGES.
+  REQUEST_EFFECT_UNSPECIFIED = 0;
+  // It reads: allowed, so is all reading from the website until the agent is
+  // done.
+  REQUEST_EFFECT_READS = 1;
+  // A GraphQL query, which reads: allowed, so is every query at that same
+  // address until the agent is done.
+  REQUEST_EFFECT_QUERIES = 2;
+  // It may change something. Allowed, it is made once, and then the agent may
+  // read there as after READS or QUERIES.
+  REQUEST_EFFECT_CHANGES = 3;
+}
+
+message RunCommand {
+  // The program and its arguments, never a line for a shell.
+  repeated string command = 1;
+  string folder = 2;
+  // What else is set for it, none of it secret.
+  map<string, string> env = 3;
+  // The program's full path, where it isn't the one that name would start in
+  // a person's own terminal. Empty where it is.
+  string program = 4;
+  // It is a script of the project, or runs the project's scripts, which an
+  // agent may have changed.
+  bool runs_project_code = 5;
+}
+
+// What an agent asked its person to allow, and what came of it so far.
+message AgentApprovals {
+  // Oldest first.
+  repeated ApprovalRequest waiting = 1;
+  // Allowed, and being done now. The agent is told what came of each.
+  repeated ApprovalRequest doing = 2;
+  // What it can read with a key until it is done.
+  repeated OpenWebsite reading = 3;
+}
+
+message OpenWebsite {
+  string host = 1;
+  // The names of the secrets it is read with.
+  repeated string secrets = 2;
+}

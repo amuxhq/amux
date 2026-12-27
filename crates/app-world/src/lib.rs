@@ -17,6 +17,7 @@
 //! still held and the seed.
 
 mod answer;
+mod approvals;
 mod carry;
 mod cloud;
 mod gits;
@@ -46,6 +47,7 @@ use std::task::{Context, Poll, Waker};
 use app_core::accounts::SignedIn;
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::{Disk, TestApp};
+pub use approvals::Approvals;
 use cloud::Cloud;
 pub use cloud::CloudAccount;
 use daemon_core::payload::Status;

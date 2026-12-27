@@ -247,6 +247,10 @@ impl Daemon {
                 self.mark_seen(call, agent, turn, out);
                 Ok(())
             }
+            ClientRequest::SetApprovals { agent, approvals } => {
+                self.set_approvals(call, agent, approvals, out);
+                Ok(())
+            }
             ClientRequest::KillAgent { agent } => {
                 self.kill(call, agent, out);
                 Ok(())
@@ -912,6 +916,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         // wrote it, a replica's as its origin sent it.
         experimental: row.experimental.clone(),
         review: row.review.clone(),
+        approvals: row.approvals.clone(),
         parent_incarnation: row.parent_incarnation,
         started_by: row.started_by.as_ref().map(|agent| AgentRef {
             host_id: agent.host.clone(),

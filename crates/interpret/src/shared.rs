@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 /// step carries as the attachment, never as text.
 pub use wire::AMUX_TOOL_SERVER;
 use wire::{
-    ATTACH_TOOL, AgentMessage, AgentSpec, Append, Attachment, Bootstrap, Envelope, Item,
-    MESSAGE_TOOL, Notice, Phase, PromptInput, QueuedInput, Refusal, Rejected, Sender, Snapshot,
-    Step, TurnReport, WORKING_ON_TOOL, bootstrap, child_report, envelope, sender,
+    ATTACH_TOOL, AgentMessage, AgentSpec, Append, Attachment, Envelope, Item, MESSAGE_TOOL, Notice,
+    Phase, PromptInput, QueuedInput, Refusal, Rejected, Sender, Snapshot, Step, TurnReport,
+    WORKING_ON_TOOL, bootstrap, child_report, envelope, sender,
 };
 
 use crate::checks::{self, Watch};
@@ -997,6 +997,12 @@ pub struct Shared<A: OpenAsk> {
     /// hand-off of one is answered without a second inject or item.
     #[serde(with = "serde_pb::bytes_set")]
     taken_messages: BTreeSet<Vec<u8>>,
+    /// Agent messages accepted and not yet given to the provider, oldest
+    /// first: one that came before the provider took input, the one the
+    /// incarnation begins with among them. Their rows are still to be drawn,
+    /// and they outlast the incarnation if its provider never takes them.
+    #[serde(default, with = "serde_pb::msgs")]
+    waiting_messages: Vec<Envelope>,
     /// The agent messages accepted since the last step was written, by
     /// envelope id, for that step's `accepted`: what the daemon answers
     /// their senders by, as a message's row waits for the turn that takes
@@ -1211,6 +1217,7 @@ impl<A: OpenAsk> Shared<A> {
             asks: Asks::default(),
             pending_messages: BTreeSet::new(),
             taken_messages: BTreeSet::new(),
+            waiting_messages: Vec::new(),
             accepted: Vec::new(),
             usage: Usage::default(),
             working_on: None,
@@ -1299,40 +1306,44 @@ impl<A: OpenAsk> Shared<A> {
         self.bootstrap(spec);
     }
 
-    /// The incarnation's first input, from its spec: a person's prompt with
-    /// nothing ahead of it opens the incarnation, as one typed while it
-    /// starts would; anything else joins the queue. One already held, as a
-    /// spec built again for the same input is, is not taken twice.
+    /// The incarnation's first input, from its spec, taken as the same input
+    /// arriving while the provider starts is: an agent's message waits for
+    /// the provider, a prompt with nothing ahead of it opens the
+    /// incarnation, and any other prompt joins the queue. One already held,
+    /// as a spec built again for the same input is, is not taken twice.
     fn bootstrap(&mut self, spec: &AgentSpec) {
-        let Some(entry) = spec.bootstrap.as_ref().and_then(queued_from_bootstrap) else {
+        let Some(bootstrap) = &spec.bootstrap else {
             return;
         };
-        if let Some(wire::Bootstrap {
-            of: Some(bootstrap::Of::Prompt(submission)),
-            prompt_from,
-        }) = &spec.bootstrap
-        {
-            if submission.continuation {
-                self.continued = Some(submission.input_id.clone());
+        let submission = match &bootstrap.of {
+            Some(bootstrap::Of::AgentMessage(envelope)) => {
+                // Being the first input is its acceptance, which the first
+                // step says.
+                if self.message_known(&envelope.id) {
+                    self.accepted.push(envelope.id.clone());
+                } else {
+                    self.message_accepted(envelope.clone());
+                }
+                return;
             }
-            if prompt_from.is_some() && !is_person(prompt_from.as_ref()) {
-                self.agents_prompt = Some(submission.input_id.clone());
-            }
+            Some(bootstrap::Of::Prompt(submission)) => submission,
+            None => return,
+        };
+        let Some(entry) = queued_from_submission(submission) else {
+            return;
+        };
+        if submission.continuation {
+            self.continued = Some(submission.input_id.clone());
+        }
+        let from = bootstrap.prompt_from.as_ref();
+        if from.is_some() && !is_person(from) {
+            self.agents_prompt = Some(submission.input_id.clone());
         }
         let held = self.queue.contains(&entry.input_id)
             || self
                 .opening
                 .as_ref()
                 .is_some_and(|held| held.input_id == entry.input_id);
-        // A parent's message the incarnation begins with is accepted by
-        // being its first input, as a message handed over is by its reply.
-        if let Some(bootstrap::Of::AgentMessage(envelope)) = spec
-            .bootstrap
-            .as_ref()
-            .and_then(|bootstrap| bootstrap.of.as_ref())
-        {
-            self.accepted.push(envelope.id.clone());
-        }
         if held {
             return;
         }
@@ -1353,7 +1364,7 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// Whether a person sent `entry` to this agent, so its row is one of
-    /// theirs: not a parent's message, the first prompt of an agent another
+    /// theirs: not another agent's message, the first prompt of an agent another
     /// agent started, or amux's own continuation.
     pub fn from_person(&self, entry: &QueuedInput) -> bool {
         is_person(entry.sender.as_ref())
@@ -1973,7 +1984,7 @@ impl<A: OpenAsk> Shared<A> {
     /// no steered prompt still waiting to be reflected (the provider may
     /// run it as a turn of its own, which a new submission must not
     /// overtake).
-    fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.started
             && !self.leaving
             && !self.busy
@@ -2013,14 +2024,13 @@ impl<A: OpenAsk> Shared<A> {
         emit: &mut Emit,
         input_id: &[u8],
         prompt: PromptInput,
-        sender: Sender,
     ) -> Option<QueuedInput> {
         let entry = QueuedInput {
             input_id: input_id.to_vec(),
             text: prompt.text,
             attachments: prompt.attachments,
             steer: false,
-            sender: Some(sender),
+            sender: Some(person()),
             continuation: false,
             experimental: prompt.experimental,
         };
@@ -2042,11 +2052,9 @@ impl<A: OpenAsk> Shared<A> {
     /// Whether a prompt is the incarnation's first turn although its
     /// provider cannot take it yet: nothing is ahead of it, so it is not waiting
     /// behind anything a person would call a queue. A command is left to
-    /// queue, as the row it draws is the provider's to say, and so is an
-    /// agent's message, whose queue row says who sent it.
+    /// queue, as the row it draws is the provider's to say.
     fn opens(&self, entry: &QueuedInput) -> bool {
-        is_person(entry.sender.as_ref())
-            && self.fresh
+        self.fresh
             && !self.leaving
             && self.asks.is_empty()
             && self.opening.is_none()
@@ -2279,12 +2287,48 @@ impl<A: OpenAsk> Shared<A> {
 
     // --- agent messages --------------------------------------------------
 
-    /// The provider accepted an injected agent message: it waits in the
-    /// pending set until the carrier's consumption point, and the step says
-    /// it was accepted whenever its row is drawn.
-    pub fn message_accepted(&mut self, envelope_id: &[u8]) {
-        self.pending_messages.insert(envelope_id.to_vec());
-        self.accepted.push(envelope_id.to_vec());
+    /// An agent message is accepted: it waits for the kind to give it to the
+    /// provider ([`Self::messages_to_hand`]), and is in the pending set until
+    /// the carrier's consumption point. The step says it was accepted
+    /// whenever its row is drawn.
+    pub fn message_accepted(&mut self, envelope: Envelope) {
+        self.pending_messages.insert(envelope.id.clone());
+        self.accepted.push(envelope.id.clone());
+        self.waiting_messages.push(envelope);
+    }
+
+    /// The messages waiting for the provider, once it takes input, for the
+    /// kind to hand over and draw. None for a provider about to be closed:
+    /// they wait for the next one, as the queue does.
+    pub fn messages_to_hand(&mut self) -> Vec<Envelope> {
+        if !self.started || self.leaving {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.waiting_messages)
+    }
+
+    /// Puts the waiting messages in the queue among the person's prompts,
+    /// for a kind whose provider has no other way to be given one. Each
+    /// stays waiting until its entry is submitted.
+    pub fn queue_messages(&mut self) {
+        for envelope in &self.waiting_messages {
+            if !self.queue.contains(&envelope.id) {
+                self.queue.push(QueuedInput {
+                    input_id: envelope.id.clone(),
+                    text: words(envelope),
+                    attachments: attachments(envelope).to_vec(),
+                    sender: envelope.from.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    /// The waiting message a queue entry is of, no longer waiting.
+    pub fn take_message(&mut self, envelope_id: &[u8]) -> Option<Envelope> {
+        let mut waiting = self.waiting_messages.iter();
+        let at = waiting.position(|envelope| envelope.id == envelope_id)?;
+        Some(self.waiting_messages.remove(at))
     }
 
     /// The kind handed an agent message to the provider. An idle provider
@@ -2318,13 +2362,17 @@ impl<A: OpenAsk> Shared<A> {
     /// or it restarted and adopted this process), and the parent must see
     /// it once. True when the kind must do nothing more.
     pub fn message_repeated(&mut self, emit: &mut Emit, envelope_id: &[u8]) -> bool {
-        let pending = self.pending_messages.contains(envelope_id);
-        if !pending && !self.taken_messages.contains(envelope_id) {
+        if !self.message_known(envelope_id) {
             return false;
         }
         self.accepted.push(envelope_id.to_vec());
+        let pending = self.pending_messages.contains(envelope_id);
         self.accept(emit, envelope_id, pending);
         true
+    }
+
+    fn message_known(&self, envelope_id: &[u8]) -> bool {
+        self.pending_messages.contains(envelope_id) || self.taken_messages.contains(envelope_id)
     }
 
     pub fn pending_messages(&self) -> &BTreeSet<Vec<u8>> {
@@ -2612,6 +2660,12 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms = None;
         self.submitted.clear();
         self.queue.drop_steered();
+        // A message the provider was given went with it: delivered, never
+        // sent again. One still waiting is the next provider's.
+        let waiting = &self.waiting_messages;
+        let given = |id: &Vec<u8>| waiting.iter().all(|envelope| envelope.id != *id);
+        self.taken_messages
+            .extend(self.pending_messages.extract_if(.., given));
         self.close_turn(outcome, None, end)
     }
 
@@ -3097,24 +3151,6 @@ pub(crate) fn is_person(sender: Option<&Sender>) -> bool {
     matches!(value, Some(sender::Value::Person(_)))
 }
 
-/// What a provider reads for a queued input: its words, labelled as
-/// [`carried`] labels a message when another agent sent them. A queued
-/// input from an agent is a parent's message that resumed its recipient;
-/// every other agent message is handed over as it arrives.
-pub(crate) fn provider_text(entry: &QueuedInput) -> String {
-    match entry.sender.as_ref().and_then(|from| from.value.as_ref()) {
-        Some(sender::Value::Agent(_)) => carried(&Envelope {
-            from: entry.sender.clone(),
-            body: Some(envelope::Body::Message(wire::MessageBody {
-                text: entry.text.clone(),
-                attachments: Vec::new(),
-            })),
-            ..Default::default()
-        }),
-        _ => entry.text.clone(),
-    }
-}
-
 /// How a child's incarnation ended, as its parent's model reads it: the
 /// cause, then its own words when it has any ("the provider exited: exit
 /// code 1"). A cause this build does not know reads as a plain end.
@@ -3162,37 +3198,24 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     }
 }
 
-/// A prompt or agent message as a queue entry: the spawn's first input.
-fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
-    Some(match bootstrap.of.as_ref()? {
-        bootstrap::Of::AgentMessage(envelope) => QueuedInput {
-            input_id: envelope.id.clone(),
-            text: words(envelope),
-            attachments: attachments(envelope).to_vec(),
-            steer: false,
-            sender: envelope.from.clone(),
-            continuation: false,
-            experimental: Default::default(),
-        },
-        bootstrap::Of::Prompt(submission) => {
-            let prompt = submission.prompt.as_ref()?;
-            let mut experimental = prompt.experimental.clone();
-            experimental.extend(
-                submission
-                    .experimental
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone())),
-            );
-            QueuedInput {
-                input_id: submission.input_id.clone(),
-                text: prompt.text.clone(),
-                attachments: prompt.attachments.clone(),
-                steer: false,
-                sender: Some(person()),
-                continuation: submission.continuation,
-                experimental,
-            }
-        }
+/// The prompt an incarnation begins with, as a queue entry.
+fn queued_from_submission(submission: &wire::PromptSubmission) -> Option<QueuedInput> {
+    let prompt = submission.prompt.as_ref()?;
+    let mut experimental = prompt.experimental.clone();
+    experimental.extend(
+        submission
+            .experimental
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone())),
+    );
+    Some(QueuedInput {
+        input_id: submission.input_id.clone(),
+        text: prompt.text.clone(),
+        attachments: prompt.attachments.clone(),
+        steer: false,
+        sender: Some(person()),
+        continuation: submission.continuation,
+        experimental,
     })
 }
 
@@ -3474,7 +3497,10 @@ mod tests {
         shared.provider_started();
         assert!(shared.quiescent());
 
-        shared.message_accepted(b"e1");
+        shared.message_accepted(Envelope {
+            id: b"e1".to_vec(),
+            ..Default::default()
+        });
         assert!(!shared.quiescent(), "an accepted message is still pending");
         assert!(!shared.message_consumed(b"other"));
         assert!(shared.message_consumed(b"e1"));
@@ -3487,15 +3513,11 @@ mod tests {
         };
         assert!(
             shared
-                .admit_prompt(&mut emit, b"p1", prompt.clone(), person())
+                .admit_prompt(&mut emit, b"p1", prompt.clone())
                 .is_some()
         );
         assert!(!shared.quiescent(), "a turn is running");
-        assert!(
-            shared
-                .admit_prompt(&mut emit, b"p2", prompt, person())
-                .is_none()
-        );
+        assert!(shared.admit_prompt(&mut emit, b"p2", prompt).is_none());
         assert_eq!(
             shared
                 .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
@@ -3555,11 +3577,7 @@ mod tests {
             text: "go".into(),
             ..Default::default()
         };
-        assert!(
-            shared
-                .admit_prompt(&mut emit, b"p1", prompt, person())
-                .is_some()
-        );
+        assert!(shared.admit_prompt(&mut emit, b"p1", prompt).is_some());
         write(
             &mut shared,
             &mut emit,

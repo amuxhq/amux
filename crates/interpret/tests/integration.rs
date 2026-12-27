@@ -9,6 +9,7 @@ mod coverage;
 mod from_person;
 mod record;
 mod turns;
+mod waking_message;
 
 /// A step that draws a chat's history tells nobody of it: no turn report,
 /// which a parent, the analytics and the trial offer go by; no notice, which

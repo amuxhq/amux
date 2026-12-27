@@ -239,8 +239,7 @@ that first turn already, whether it creates the agent, resumes it or wakes it
 from suspension: it is answered accepted, drawn by the incarnation's first
 event under the boundary the provider's start will fill in (started for a new
 agent, resumed for a later incarnation), and held out of the queue until the
-provider is ready; a slash or shell command, or another agent's message, is
-queued instead. Anything else waits in
+provider is ready; a slash or shell command is queued instead. Anything else waits in
 the queue, answered accepted and queued, and goes when the provider next becomes
 ready. An agent message is accepted as it is handed over, and again each
 time it is handed over again, and the step says so (`Step.accepted`, by
@@ -248,6 +247,12 @@ envelope id), as does the first step of an incarnation whose spec begins
 with one: its row is drawn only when the provider takes it into a turn,
 which for a busy agent can be long after, so the daemon answers its sender
 from the step.
+An agent message takes one path whether it reaches a running agent or wakes
+one: one that comes before the provider takes input, the one an incarnation
+begins with included, waits in `Shared` as its whole envelope, and is handed
+over and drawn when the provider starts. A provider that ends without having
+been given it leaves it for the next incarnation; one that ends having been
+given it took it, and it is never given again.
 An item drawn from an input says whether a person sent it
 (`ItemDraft.from_person`, from `Shared::from_person`): a prompt, a command or
 a steer whose sender is not an agent, and an agent message whose sender is a
@@ -815,7 +820,8 @@ nothing is inferred.
   Claude's own labels name it (`seven_day_opus` Opus, `seven_day_sonnet`
   Sonnet, `seven_day_overage_included` Fable).
 - **Agent messages** go as a user message on stdin, an immediate hand-off to
-  Claude's own queue. The agent-message item is written at acceptance, and
+  Claude's own queue, or once Claude has started for one that came before.
+  The agent-message item is written as it is handed over, and
   the message is consumed when Claude reports taking that UUID.
 
 ## Codex
@@ -1060,7 +1066,7 @@ answer.
   (`optOutNotificationMethods`) and dropped should Codex send them anyway.
 - **Agent messages** go to Codex with `thread/inject_items`. Codex reports
   nothing about an injected item, so the interpreter writes the agent-message
-  item itself, at acceptance. A probe of codex-cli 0.157.0 settled when the
+  item itself, as it injects it. A probe of codex-cli 0.157.0 settled when the
   message counts as consumed: a running turn
   answers items injected into it before it ends, so a message injected
   mid-turn is consumed at the inject's acknowledgement; an inject into an idle

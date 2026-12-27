@@ -36,7 +36,6 @@ pub(super) struct Written {
     pub keeps: Option<bool>,
 }
 
-/// Without the keys.
 /// An answer to a card, and the pasted keys that are saved before it goes, by
 /// their place on the card.
 struct Answers {
@@ -46,6 +45,7 @@ struct Answers {
     place: String,
 }
 
+/// Without the keys.
 impl std::fmt::Debug for Written {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Written")

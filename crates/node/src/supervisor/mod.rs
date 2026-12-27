@@ -56,7 +56,7 @@ use child::{Child, Lineage};
 use control::Asked;
 pub use control::{Request, SUPERVISOR_SOCKET, ask};
 use core_ring::DumpLimit;
-pub use files::{FileId, Files, SUPERVISOR_LOCK, manifest};
+pub use files::{FileId, Files, SUPERVISOR_LOCK};
 pub use keep_awake::{KeepAwake, REASON as KEEP_AWAKE_REASON};
 use os::lock::FileLock;
 use semver::Version;
@@ -737,7 +737,7 @@ impl Driver {
             .and_then(|manifest| release::launcher(manifest, &self.target))
             .filter(|launcher| launcher.version == release.version)
             .map(|launcher| (launcher.clone(), self.files.launcher_staged.clone()));
-        let kept = manifest(&self.binary);
+        let kept = crate::release::manifest(&self.binary);
         tokio::spawn(async move {
             let mut fetched = fetch(&release, &staged).await;
             if let (Ok(()), Some((launcher, launcher_staged))) = (&fetched, &launcher) {

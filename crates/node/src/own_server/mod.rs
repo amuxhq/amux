@@ -58,6 +58,7 @@ pub struct Places {
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
     /// A test's own server, in place of the machine it runs on.
+    #[cfg(all(unix, feature = "testing"))]
     pub pretend: Option<(Server, Account)>,
 }
 
@@ -70,6 +71,7 @@ impl Places {
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
+            #[cfg(all(unix, feature = "testing"))]
             pretend: None,
         })
     }
@@ -90,10 +92,19 @@ pub(crate) struct OwnServer {
 
 impl Places {
     fn look(&self) -> Server {
-        match &self.pretend {
-            Some((server, _)) => server.clone(),
-            None => facts(),
+        #[cfg(all(unix, feature = "testing"))]
+        if let Some((server, _)) = &self.pretend {
+            return server.clone();
         }
+        facts()
+    }
+
+    async fn account(&self) -> std::io::Result<Account> {
+        #[cfg(all(unix, feature = "testing"))]
+        if let Some((_, account)) = &self.pretend {
+            return Ok(account.clone());
+        }
+        Account::this().await
     }
 }
 
@@ -315,15 +326,12 @@ impl ProfileRuntime {
         let places = self.launch().own_server?;
         let (runtime, own) = (self.me(), self.own_server.clone());
         Some(tokio::spawn(async move {
-            let account = match &places.pretend {
-                Some((_, account)) => account.clone(),
-                None => match Account::this().await {
-                    Ok(account) => account,
-                    Err(error) => {
-                        tracing::warn!(%error, "the account amux runs as is not known");
-                        return;
-                    }
-                },
+            let account = match places.account().await {
+                Ok(account) => account,
+                Err(error) => {
+                    tracing::warn!(%error, "the account amux runs as is not known");
+                    return;
+                }
             };
             let root = account.root(&places.sudo).await;
             *own.may.lock().unwrap() = Some((account.clone(), root));

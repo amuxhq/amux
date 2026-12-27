@@ -8,7 +8,14 @@ use wire::{ApprovalRequest, SecretDevice};
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens, finishes, repositories, titled};
 
-pub const SCENES: &[Scene] = &[pasting, using, changing, at_a_new_site, opened_elsewhere];
+pub const SCENES: &[Scene] = &[
+    pasting,
+    using,
+    asked_with_it,
+    changing,
+    at_a_new_site,
+    opened_elsewhere,
+];
 
 struct Asking {
     p: Pocket,
@@ -111,6 +118,18 @@ fn using(screens: &Screens) {
     at.mac.approvals(&at.agent, |asked| asked.doing = doing);
     at.p.w.settle();
     at.p.write(screens, "keys.doing");
+}
+
+/// What the chat keeps of a key that was allowed, while the agent reads with
+/// it and once it is done.
+fn asked_with_it(screens: &Screens) {
+    let mut at = asking(Secrets::in_use);
+    asked::reads_there(at.mac, &at.agent);
+    at.opens();
+    at.p.write(screens, "keys.asked");
+    asked::is_done(at.mac, &at.agent);
+    at.p.w.settle();
+    at.p.write(screens, "keys.locked");
 }
 
 fn changing(screens: &Screens) {

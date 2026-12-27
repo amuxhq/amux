@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, Weak};
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::Heard;
+use sandbox_core::places::Places;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use tokio::sync::{Notify, watch};
@@ -56,8 +57,14 @@ pub(crate) use chat::fetch;
 pub(crate) struct Standing {
     pub power: SandboxPower,
     pub trouble: SandboxTrouble,
-    /// The provider's or the sandbox's own words for the trouble.
+    /// What there is to say of the trouble.
     pub said: String,
+    /// Those are the provider's or the sandbox's own words, and not amux's.
+    pub quoted: bool,
+    /// When a start is to be had again, where the account's are used up.
+    pub starts_from: Option<i64>,
+    /// Since when it has been starting with nothing known to be in its way.
+    pub starting_since: Option<i64>,
     /// It takes calls.
     pub up: bool,
 }
@@ -68,7 +75,7 @@ impl Standing {
             power: SandboxPower::Gone,
             trouble: SandboxTrouble::Gone,
             said: "it was deleted".into(),
-            up: false,
+            ..Self::default()
         }
     }
 
@@ -122,6 +129,19 @@ pub(crate) struct Want {
     nth: u64,
 }
 
+impl Want {
+    /// Returns once how it stands takes this asking into account. Until then
+    /// it is what an earlier one came to.
+    pub(crate) async fn heard(&self) {
+        let mut standing = self.unit.standing();
+        let mut heard = self.unit.heard_asking.subscribe();
+        tokio::select! {
+            _ = standing.wait_for(|standing| standing.up) => {}
+            _ = heard.wait_for(|heard| *heard >= self.nth) => {}
+        }
+    }
+}
+
 impl Drop for Want {
     fn drop(&mut self) {
         self.unit.wants.send_modify(|wants| *wants -= 1);
@@ -166,6 +186,8 @@ impl Unit {
 /// Every sandbox this device knows.
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
+    /// Those that wait for a place, by the account that has none.
+    places: Mutex<BTreeMap<Vec<u8>, Places<HostId>>>,
     strangers: watch::Sender<chores::Strangers>,
     /// The repositories whose copy is being made from step to step here.
     carried: Mutex<BTreeSet<String>>,
@@ -182,6 +204,7 @@ impl Sandboxes {
     pub(crate) fn new() -> Self {
         Self {
             units: Mutex::default(),
+            places: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -192,6 +215,21 @@ impl Sandboxes {
 
     pub(crate) fn get(&self, id: HostId) -> Option<Arc<Unit>> {
         self.units.lock().unwrap().get(&id).cloned()
+    }
+
+    /// What `does` comes to with the line for the account `provider_id`. The
+    /// first in it looks again what it may do.
+    fn in_line<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Places<HostId>) -> T) -> T {
+        let mut all = self.places.lock().unwrap();
+        let places = all.entry(provider_id.to_vec()).or_default();
+        let before = places.clone();
+        let answer = does(places);
+        let first = places.first().filter(|_| *places != before);
+        drop(all);
+        if let Some(first) = first.and_then(|first| self.get(first)) {
+            first.ring.notify_one();
+        }
+        answer
     }
 
     fn all(&self) -> Vec<Arc<Unit>> {
@@ -427,12 +465,7 @@ pub(crate) async fn awake_for_an_agent(
 
 async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::Error> {
     let mut standing = unit.standing();
-    let mut heard = unit.heard_asking.subscribe();
-    // How it stands until then is what an earlier asking came to.
-    tokio::select! {
-        _ = standing.wait_for(|standing| standing.up) => {}
-        _ = heard.wait_for(|heard| *heard >= want.nth) => {}
-    }
+    want.heard().await;
     let stands = standing
         .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
         .await

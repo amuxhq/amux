@@ -556,10 +556,7 @@ impl SandboxProvider for Folders {
         tokio::time::sleep(answering).await;
         match answer {
             Ok(Ok(ran)) => Ok(ran),
-            Ok(Err(error)) => Err(ProviderError::Busy {
-                retry_after: None,
-                said: error.to_string(),
-            }),
+            Ok(Err(error)) => Err(ProviderError::busy(error.to_string())),
             Err(_) => Err(ProviderError::Gone),
         }
     }

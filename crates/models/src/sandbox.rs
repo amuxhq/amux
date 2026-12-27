@@ -43,6 +43,7 @@ use std::time::Duration;
 use daemon_core::generation::{LastRun, at_start};
 use sandbox_core::chores::{self, Known};
 use sandbox_core::device::{Asked, Device, Do, Done, Entry, Ms, Next, Seen};
+use sandbox_core::places::Turn;
 use sandbox_core::provider::{
     Facts, From, Listing, Machine as Listed, MachineName, MachineRef, Power, ProviderError, Size,
 };
@@ -500,10 +501,7 @@ pub enum Action {
 
 /// Not now: whatever the reason, the same is done about it.
 fn busy() -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: String::new(),
-    }
+    ProviderError::busy(String::new())
 }
 
 /// The sandbox's agent has something to answer.
@@ -576,8 +574,10 @@ impl Dev {
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
-            // What it is for, moving a time limit, is left out.
+            // What it is for, moving a time limit, is left out, and so is an
+            // account with no place for one more.
             busy: false,
+            turn: Turn::Ask,
         };
         (entry, seen)
     }
@@ -757,6 +757,7 @@ impl SandboxLife {
                 idle: Duration::from_millis(IDLE),
                 memory: (kind == Kind::Forgets).then_some(Duration::ZERO),
                 touch_every: None,
+                counts_refused: false,
                 default_size: size,
                 sizes: vec![size],
                 resizes: true,

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, told};
+use sandbox_core::places::{Places, Turn};
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
@@ -53,15 +54,23 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut values = None;
     let mut asked = 0;
     let mut unready = false;
+    let mut account_id: Option<Vec<u8>> = None;
+    let mut starting: Option<i64> = None;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let is_deleted = me.is_deleted(unit.id);
         let Some(sandbox) = me.shared_sandbox(unit.id) else {
             // Deleted, and its machine too.
             me.sandboxes.units.lock().unwrap().remove(&unit.id);
+            if let Some(account) = &account_id {
+                me.sandboxes.in_line(account, |line| line.leaves(unit.id));
+            }
             unit.is_over();
             return;
         };
+        let line = &me.sandboxes;
+        let line = |does: &dyn Fn(&mut Places<_>)| line.in_line(&sandbox.provider_id, does);
+        account_id.get_or_insert_with(|| sandbox.provider_id.clone());
         let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.
@@ -72,13 +81,14 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let before = std::mem::replace(&mut asked, unit.asked.load(Ordering::Relaxed));
         if asked > before {
             device.try_now();
+            line(&|line| line.pressed(unit.id));
         }
         let pays = me.edge().is_some_and(|edge| edge.pays());
         if refused && pays && !paid {
             device.try_now();
         }
         paid = pays;
-        let seen = unit.seen(&me, &sandbox, &device).await;
+        let mut seen = unit.seen(&me, &sandbox, &device).await;
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
         if said.copy_is_old && !is_deleted {
             me.refresh_copy(&sandbox);
@@ -124,28 +134,50 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             Some(_) if unready => Next::Rest,
             Some(_) if !is_deleted && me.is_being_kept(unit.id, &sandbox) => Next::Rest,
             Some((provider, _)) => {
-                device.next(&entry(&sandbox, is_deleted), seen, &provider.facts(), now)
+                let turn = |line: &mut Places<_>| line.turn(unit.id, now);
+                seen.turn = me.sandboxes.in_line(&sandbox.provider_id, turn);
+                let (entry, facts) = (entry(&sandbox, is_deleted), provider.facts());
+                let next = device.next(&entry, seen, &facts, now);
+                match device.is_to_start(&entry, seen, &facts, now) {
+                    Some(true) if seen.turn != Turn::Ask => {
+                        line(&|line| line.joins(unit.id));
+                        let why = |line: &mut Places<_>| line.why();
+                        device.waits_behind(me.sandboxes.in_line(&sandbox.provider_id, why));
+                    }
+                    Some(false) => line(&|line| line.leaves(unit.id)),
+                    _ => {}
+                }
+                next
             }
-            None => Next::Rest,
+            None => {
+                line(&|line| line.leaves(unit.id));
+                Next::Rest
+            }
         };
         let standing = match is_deleted {
             true => Standing::deleted(),
             false => {
-                let mut stands = unit.stands(&device, seen, needs_pro, account.is_some());
+                let mut stands = unit.stands(&device, seen, needs_pro, account.is_some(), now);
+                let is_busy = matches!(device.trouble(), Some(ProviderError::Busy { .. }));
                 match waited_for {
                     Some(offline @ SandboxTrouble::ServerOffline)
-                        if stands.trouble == SandboxTrouble::Busy =>
+                        if is_busy && !stands.up && !stands.never_answered() =>
                     {
-                        stands.trouble = offline;
+                        let why = "the server it is on is offline".to_owned();
+                        (stands.trouble, stands.said, stands.quoted) = (offline, why, false);
                     }
                     Some(waits @ SandboxTrouble::ServerGettingReady)
                         if stands.power == SandboxPower::Starting =>
                     {
                         let why = "the server it is on is still getting ready".to_owned();
-                        (stands.trouble, stands.said) = (waits, why);
+                        (stands.trouble, stands.said, stands.quoted) = (waits, why, false);
                     }
                     _ => {}
                 }
+                let is_starting = stands.power == SandboxPower::Starting
+                    && stands.trouble == SandboxTrouble::Unspecified;
+                starting = is_starting.then(|| starting.unwrap_or(now as i64));
+                stands.starting_since = starting;
                 stands
             }
         };
@@ -164,6 +196,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         }
         unit.heard_asking.send_replace(asked);
         let clock = me.clock().clone();
+        let tells_at = device.tells_at().filter(|at| *at > now);
+        let tells_at = tells_at.unwrap_or(u64::MAX).min(i64::MAX as u64) as i64;
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
                 me.has_its_task(unit.id);
@@ -181,16 +215,31 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             (Next::Do(what), Some((provider, mark))) => {
                 tracing::debug!(sandbox = %unit.id, ?what, "doing");
                 let telling = matches!(what, Do::Tell { .. });
-                let has_token = telling || matches!(what, Do::Create(_) | Do::Start(..));
+                let starts = matches!(what, Do::Create(_) | Do::Start(..));
+                let has_token = telling || starts;
                 let does = me.does(&unit, &*provider, &mark, &sandbox, what, refused);
                 let done = match tokio::time::timeout(ANSWERS_WITHIN, does).await {
                     Ok(done) => done,
-                    Err(_) => Err(Failed::Provider(ProviderError::Busy {
-                        retry_after: None,
-                        said: "it did not answer".into(),
-                    })),
+                    Err(_) => Err(Failed::Provider(ProviderError::busy("it did not answer"))),
                 };
                 let now = me.clock_now().max(0) as u64;
+                line(&|line| match &done {
+                    Ok(Done::Listed(listing)) => line.listed(listing, now),
+                    Ok(Done::Done) if starts => line.started(unit.id, now),
+                    Err(Failed::Provider(ProviderError::TooManyAwake { said })) if starts => {
+                        line.refused(unit.id, said.clone(), &provider.facts(), now);
+                    }
+                    // Told when to ask again, it is still the first to.
+                    Err(Failed::Provider(
+                        ProviderError::StartsUsed { .. }
+                        | ProviderError::Busy {
+                            retry_after: Some(_),
+                            ..
+                        },
+                    )) => {}
+                    Err(_) if starts => line.steps_back(unit.id),
+                    _ => {}
+                });
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
                     Ok(done) => {
@@ -217,8 +266,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                             }
                             SandboxTokenError::Unreachable(_) => {
                                 refused = false;
-                                let retry_after = None;
-                                device.failed(ProviderError::Busy { retry_after, said }, now);
+                                device.failed(ProviderError::busy(said), now);
                             }
                         }
                     }
@@ -229,7 +277,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 drop(me);
                 tokio::select! {
                     () = unit.ring.notified() => {}
-                    () = clock.sleep_until(until.min(i64::MAX as u64) as i64) => {}
+                    () = clock.sleep_until(tells_at.min(until.min(i64::MAX as u64) as i64)) => {}
                 }
             }
             (Next::Rest, _) => {
@@ -240,6 +288,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 drop(me);
                 tokio::select! {
                     () = unit.ring.notified() => {}
+                    () = clock.sleep_until(tells_at) => {}
                     () = clock.sleep_until(again), if unheard => device.look_again(),
                 }
             }
@@ -261,6 +310,7 @@ fn no_facts() -> sandbox_core::provider::Facts {
         idle: Duration::ZERO,
         memory: None,
         touch_every: None,
+        counts_refused: false,
         default_size: size,
         sizes: Vec::new(),
         resizes: false,
@@ -308,13 +358,21 @@ impl Unit {
             linked,
             resting: linked && said.resting,
             busy: linked && said.busy,
+            turn: Turn::Ask,
         }
     }
 
     /// How it stands, from what the provider and the sandbox last said.
-    fn stands(&self, device: &Device, seen: Seen, needs_pro: bool, connected: bool) -> Standing {
+    fn stands(
+        &self,
+        device: &Device,
+        seen: Seen,
+        needs_pro: bool,
+        connected: bool,
+        now: u64,
+    ) -> Standing {
         let up = seen.linked && !seen.resting;
-        let trouble = device.trouble();
+        let trouble = device.trouble_to_tell(now);
         let gone = matches!(trouble, Some(ProviderError::Gone));
         // With nothing to do when it was last heard of, it is on its way to
         // sleep, or nobody could say.
@@ -332,6 +390,19 @@ impl Unit {
             }
             () => SandboxPower::Asleep,
         };
+        // What only has to be waited out is nobody's trouble while nobody
+        // waits for it.
+        let waits = matches!(
+            trouble,
+            Some(
+                ProviderError::Busy { .. }
+                    | ProviderError::StartsUsed { .. }
+                    | ProviderError::TooManyAwake { .. }
+            )
+        );
+        let trouble =
+            trouble.filter(|_| !waits || device.given_up() || power == SandboxPower::Starting);
+        let quoted = trouble.is_some_and(|error| error.quote().is_some());
         let (trouble, said) = match trouble {
             _ if up => (SandboxTrouble::Unspecified, String::new()),
             _ if !connected => {
@@ -347,6 +418,7 @@ impl Unit {
                     ProviderError::Gone => SandboxTrouble::Gone,
                     _ if device.given_up() => SandboxTrouble::NeverAnswered,
                     ProviderError::TooManyAwake { .. } => SandboxTrouble::TooManyAwake,
+                    ProviderError::StartsUsed { .. } => SandboxTrouble::StartsUsed,
                     ProviderError::Busy { .. } => SandboxTrouble::Busy,
                 };
                 (trouble, error.to_string())
@@ -356,6 +428,12 @@ impl Unit {
             power,
             trouble,
             said,
+            quoted: quoted && connected && !up,
+            starts_from: match trouble {
+                SandboxTrouble::StartsUsed => device.starts_from().map(|at| at as i64),
+                _ => None,
+            },
+            starting_since: None,
             up,
         }
     }
@@ -421,10 +499,7 @@ impl ProfileRuntime {
                 match (made.await, &asked.from) {
                     // It starts from another then, or waits for one.
                     (Err(ProviderError::Gone), From::Copy(copy)) => {
-                        let busy = |said: String| ProviderError::Busy {
-                            retry_after: None,
-                            said,
-                        };
+                        let busy = |said: String| ProviderError::busy(said);
                         self.copy_is_gone(&sandbox.repository, copy)
                             .map_err(|error| busy(error.message))?;
                         self.change_sandbox(unit, |sandbox| sandbox.machine = None)?;
@@ -464,10 +539,7 @@ impl ProfileRuntime {
         }
         change(&mut sandbox);
         self.keep_sandbox(unit.id, &sandbox)
-            .map_err(|error| ProviderError::Busy {
-                retry_after: None,
-                said: error.message,
-            })
+            .map_err(|error| ProviderError::busy(error.message))
     }
 
     /// How the sandbox should be now.
@@ -490,9 +562,8 @@ impl ProfileRuntime {
         // over may have gone before it wrote so.
         let mut task = match sandbox.told || self.is_linked(unit.id) {
             true => SandboxConfig::default(),
-            false => self.task_for(unit.id).ok_or_else(|| ProviderError::Busy {
-                retry_after: None,
-                said: "the device that started it has not finished doing so".into(),
+            false => self.task_for(unit.id).ok_or_else(|| {
+                ProviderError::busy("the device that started it has not finished doing so")
             })?,
         };
         if let Some(repository) = &mut task.repository {
@@ -549,10 +620,9 @@ impl ProfileRuntime {
         if has_line && !self.edge().is_some_and(|edge| edge.pays()) {
             return Ok(held);
         }
-        let edge = self.edge().ok_or_else(|| ProviderError::Busy {
-            retry_after: None,
-            said: "amux is only just starting".into(),
-        })?;
+        let edge = self
+            .edge()
+            .ok_or_else(|| ProviderError::busy("amux is only just starting"))?;
         match edge.new_sandbox_token(unit.id).await {
             Ok(token) => {
                 self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
@@ -675,10 +745,60 @@ mod tests {
 
     use super::*;
 
-    /// It is up, and refuses what it is told: for a while that is the
-    /// provider being slow, and then the sandbox that never answered.
+    /// It takes what it is told each time, never links, and goes to sleep. It
+    /// is on its way all along, so whoever counts from its first start does
+    /// not begin again at each.
     #[test]
-    fn a_machine_that_was_let_go_is_said_never_to_have_answered() {
+    fn a_machine_that_falls_asleep_over_and_over_is_starting_all_along() {
+        let (unit, entry, mut machine) = one_of_ours();
+        machine.power = Power::Asleep;
+        let seen = Seen {
+            wanted: true,
+            ..Seen::default()
+        };
+        let facts = no_facts();
+        let mut device = Device::default();
+        let (mut now, mut up_at, mut starts) = (1_000, 0, 0);
+        for _ in 0..2_000 {
+            if machine.power == Power::Running && now >= up_at + 15_000 {
+                machine.power = Power::Asleep;
+            }
+            match device.next(&entry, seen, &facts, now) {
+                Next::Do(what) => {
+                    if let Do::Start(..) = what {
+                        (machine.power, up_at) = (Power::Running, now);
+                        starts += 1;
+                    }
+                    let done = match what {
+                        Do::List => Done::Listed(Listing {
+                            machines: vec![machine.clone()],
+                            ..Listing::default()
+                        }),
+                        _ => Done::Done,
+                    };
+                    device.did(&entry, &facts, done, now);
+                }
+                Next::Wait(until) => now = until,
+                Next::Rest => panic!("it is wanted"),
+            }
+            let stands = unit.stands(&device, seen, false, true, now);
+            assert_eq!(
+                (stands.power, stands.trouble),
+                (SandboxPower::Starting, SandboxTrouble::Unspecified),
+                "after {now} ms"
+            );
+            if now > 4 * 60_000 {
+                break;
+            }
+        }
+        assert!(
+            now > 4 * 60_000 && starts > 5,
+            "{starts} starts in {now} ms"
+        );
+    }
+
+    /// A sandbox that was there before, its entry in the list, and its machine.
+    fn one_of_ours() -> (Unit, Entry, Machine) {
         let unit = Unit {
             id: uuid::Uuid::from_u128(7),
             said: Mutex::default(),
@@ -700,17 +820,25 @@ mod tests {
             told: true,
             deleted: false,
         };
-        let seen = Seen {
-            wanted: true,
-            ..Seen::default()
-        };
-        let mut machine = Machine {
+        let machine = Machine {
             id: MachineRef("7".into()),
             name: entry.asked.as_ref().unwrap().name.clone(),
             power: Power::Running,
             said: String::new(),
             made_at: None,
             asleep_since: None,
+        };
+        (unit, entry, machine)
+    }
+
+    /// It is up, and refuses what it is told: for a while that is the
+    /// provider being slow, and then the sandbox that never answered.
+    #[test]
+    fn a_machine_that_was_let_go_is_said_never_to_have_answered() {
+        let (unit, entry, mut machine) = one_of_ours();
+        let seen = Seen {
+            wanted: true,
+            ..Seen::default()
         };
         let facts = no_facts();
         let mut device = Device::default();
@@ -719,10 +847,7 @@ mod tests {
         for _ in 0..2_000 {
             match device.next(&entry, seen, &facts, now) {
                 Next::Do(Do::Tell { .. }) => {
-                    let error = ProviderError::Busy {
-                        retry_after: None,
-                        said: "its disk is empty".into(),
-                    };
+                    let error = ProviderError::busy("its disk is empty");
                     device.failed(error, now);
                 }
                 Next::Do(what) => {
@@ -741,7 +866,7 @@ mod tests {
                 Next::Wait(until) => now = until,
                 Next::Rest => break,
             }
-            let stands = unit.stands(&device, seen, false, true);
+            let stands = unit.stands(&device, seen, false, true, now);
             if said.last() != Some(&stands.trouble) {
                 said.push(stands.trouble);
             }
@@ -752,7 +877,7 @@ mod tests {
             SandboxTrouble::NeverAnswered,
         ];
         assert_eq!(said, troubles);
-        let stands = unit.stands(&device, seen, false, true);
+        let stands = unit.stands(&device, seen, false, true, now);
         assert_eq!(stands.power, SandboxPower::Asleep);
         assert!(stands.said.contains("its disk is empty"), "{}", stands.said);
         assert!(!stands.hopeless(), "asked again, it is tried again");

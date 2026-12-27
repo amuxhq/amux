@@ -61,18 +61,21 @@ amux started on its root would take the person's real installation's place.
 
 **A newer app** is looked for as this one starts, before amux is reached, and
 every hour after (`desk-app/src/updates.rs`). The installer fetches, checks and
-unpacks it: the signed manifest of the installation's channel names the app beside
-amux ([RELEASE.md](RELEASE.md#the-manifest)), and on the Mac what was
+unpacks it: the signed manifest of the installation's channel names the app
+beside amux ([RELEASE.md](RELEASE.md#the-manifest)), and on the Mac what was
 unpacked waits in `Updates` in the app's own folder. It pays no heed to a staged
 rollout's share, which holds back only the daemons. It is looked for before amux
 so that an app that cannot reach the amux it finds can still fetch the version
-that can. The core is told its version. The core says when to start again:
-when the person presses the button, or once the app was left alone behind
-others for ten minutes with nothing half written, and it opens again on the
-chat it had. The newer app takes this one's place as this one quits, whoever
-made it quit. What differs by system is `replaceable` and `put_in_place`, and
-on Windows how the app came to be there at all. An app that cannot be replaced,
-run from its disk image or from where macOS moved a download, does not look.
+that can. It goes on looking while one waits, so that the app starts again as
+the newest: the one that waits stays until a newer one is whole, and goes if the
+channel no longer names anything newer. The core is told its version. The core
+says when to start again: when the person presses the button, or once the app
+was left alone behind others for ten minutes with nothing half written, and it
+opens again on the chat it had. The newer app takes this one's place as this one
+quits, whoever made it quit. What differs by system is `replaceable` and
+`put_in_place`, and on Windows how the app came to be there at all. An app that
+cannot be replaced, run from its disk image or from where macOS moved a
+download, does not look.
 
 **A device asking to pair while nobody looks** is told of by a notification,
 which says the number to check and offers no button to pair, because the number
@@ -260,6 +263,11 @@ keyboard's height at this moment and the person's text size in
   first, on both phones alike: how far is what UIKit's lists were measured to
   ask. One row is open at a time. A swipe that starts at the screen's edge is
   the system's way back.
+- **What scrolls sideways keeps the finger.** A swipe on it never goes back a
+  page, even at its ends, unless it is as wide as the screen; a card marked
+  `slides_whole` slides from anywhere on it. Words that are selected keep the
+  lines they are on. The outer 20 points of the screen are the system's all the
+  same.
 - **The field with the keyboard stays in sight.** The window says which has it
   with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
   keyboard comes up and as it grows.

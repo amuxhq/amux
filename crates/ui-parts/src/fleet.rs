@@ -2,13 +2,15 @@
 
 use app_core::fleet::{NotDone, SandboxGoes};
 use app_core::kit::Ms;
-use app_core::{ExitCause, FleetCard, FleetRow, RowState, SecondLine, SettleCuts, SettleWarning};
+use app_core::{
+    ExitCause, FleetCard, FleetRow, RowState, SecondLine, SettleCuts, SettleWarning, stopped_words,
+};
 use gui::brush::Drawing;
 use ui_state::{DeleteWarning, WorkspaceGoes};
 use wire::{Said, Wants};
 
 use crate::icons;
-use crate::said::{capital, count_of, device, first_line};
+use crate::said::{Now, capital, count_of, device, first_line, from_when};
 
 /// "4s", "3m", "2h", "5d": as long ago as a row has room for.
 pub fn age(ms: i64) -> String {
@@ -105,7 +107,7 @@ pub fn stands(card: &FleetCard) -> Option<Stands> {
 
 /// The agent's own words for where it stands, under its name, and whether
 /// they are a caution.
-pub fn line(row: &FleetRow) -> Option<(String, bool)> {
+pub fn line(row: &FleetRow, now: &Now) -> Option<(String, bool)> {
     let card = &row.card;
     if card.close_held {
         let back = format!("Settle held · sends when {} is back", device(&card.host));
@@ -114,7 +116,11 @@ pub fn line(row: &FleetRow) -> Option<(String, bool)> {
     let said = match &row.second_line {
         SecondLine::Said(said) => wants(said, &card.provider_name),
         SecondLine::Step(step) => first_line(&step.words).to_owned(),
-        SecondLine::LastSaid(said) | SecondLine::Waits(said) => said.clone(),
+        SecondLine::LastSaid(said) => said.clone(),
+        SecondLine::Stopped {
+            words,
+            starts_from_ms,
+        } => stopped_words(words, *starts_from_ms, |at| from_when(at, now)),
         SecondLine::Exited(ExitCause::Failed(why)) => capital(why),
         SecondLine::HostRevoked => "Unpaired by its device · pair again to reach it".to_owned(),
         SecondLine::Exited(_) | SecondLine::Blank => String::new(),
@@ -189,8 +195,8 @@ fn asked(wants: &Wants) -> String {
 }
 
 /// All there is to say of an agent in the list, for the pointer resting on
-/// it.
-pub fn about(row: &FleetRow, now_ms: Ms) -> String {
+/// it, with the `line` under its name.
+pub fn about(row: &FleetRow, line: Option<String>, now_ms: Ms) -> String {
     let card = &row.card;
     let since = age(now_ms - card.phase_since_ms);
     let place = format!("{} · {}", device(&card.host), folder(&card.folder));
@@ -198,11 +204,10 @@ pub fn about(row: &FleetRow, now_ms: Ms) -> String {
         RowState::Working => format!("Working for {since}"),
         _ => format!("{since} ago"),
     };
-    let words = line(row).map(|(words, _)| words);
     let draft = stands(card).filter(|stands| *stands == Stands::Draft);
     let said = [
         Some(name(card).to_owned()),
-        words,
+        line,
         draft.map(|draft| draft.word().to_owned()),
         Some(place),
         Some(since),

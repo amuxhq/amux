@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sandbox_core::provider::{Machine, MachineRef, Power, RunOutput};
+use sandbox_core::provider::{Machine, MachineRef, Power, ProviderError, RunOutput};
 use sandbox_providers::SandboxProvider;
 
 use crate::checks::{Bench, check, check_refused};
@@ -66,6 +66,18 @@ pub async fn with_input(
         .await;
     assert!(!file.exists(), "the script's input outlived its start");
     ran.unwrap()
+}
+
+/// What `provider` makes of a key that has ended, whichever call it is told
+/// that at: the person connects it again, and pays nothing.
+pub async fn takes_an_ended_key_for_one(provider: &dyn SandboxProvider) {
+    let checked = provider.check().await.map(drop);
+    let listed = provider.list().await.map(drop);
+    for refused in [checked, listed] {
+        let is_the_key =
+            matches!(&refused, Err(ProviderError::SignIn { said }) if !said.is_empty());
+        assert!(is_the_key, "{refused:?}");
+    }
 }
 
 /// Every check there is on an adapter that asks a stand-in: with a key it

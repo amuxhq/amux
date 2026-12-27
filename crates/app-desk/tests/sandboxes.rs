@@ -14,8 +14,8 @@ use app_core::sandboxes::{
     SandboxesPage,
 };
 use app_core::{
-    Act, ActivityNotice, AskBody, CardState, FieldId, NewAgentPick, Offer, Page, RowKind, RowState,
-    SecondLine, Why,
+    Act, ActivityNotice, AskBody, CardState, ExitCause, FieldId, NewAgentPick, Offer, Page,
+    RowKind, RowState, SecondLine, SectionKind, Why,
 };
 use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
@@ -982,12 +982,17 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
         (
             Of::Plan,
             "boat won’t start another sandbox.",
-            &["Open Billing"],
+            &["Open Billing", "Try Now"],
         ),
         (
             Of::Busy,
             "boat is slow to start sandboxes right now. amux keeps trying.",
-            &["Check Status"],
+            &["Check Status", "Try Now"],
+        ),
+        (
+            Of::StartsUsed,
+            "You’ve used all the starts your boat plan includes for now.",
+            &["Open Billing", "Try Now"],
         ),
         (
             Of::NeedsPro,
@@ -1338,13 +1343,250 @@ fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     assert_eq!(shop.why.map(|why| why.label), Some("Open Chat".into()));
 }
 
+/// The line at the end of a chat with a message that waits, and since when.
+fn starting(desk: &Desk) -> (String, i64) {
+    match desk.at_work() {
+        Some(ActivityNotice::StartingSandbox { since_ms, words }) => (words, since_ms),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A message is sent, which the sandbox has yet to take. Returns when.
+fn sends_one_that_waits(desk: &mut Desk, agent: &AgentKey) -> i64 {
+    let _ = desk.w.hold_request(&desk.app, Kind::SendInput, agent);
+    let field = FieldId::Message(desk.laptop.chat(agent));
+    desk.app.type_into(&field, "go on");
+    let mut chats = desk.app.screen().chats.values();
+    let send = chats.next().unwrap().composer.send.clone();
+    desk.press(&send);
+    match desk.at_work() {
+        Some(ActivityNotice::Working { since_ms }) => since_ms,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
-fn a_task_says_when_it_sets_up_what_has_changed() {
+fn a_first_start_names_its_step_and_the_clock_goes_on_from_the_message() {
+    use wire::SandboxStep::{Cloning, SettingUp, Updating};
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| at.power = SandboxPower::Starting as i32);
+    let sent = sends_one_that_waits(&mut desk, &agent);
+    desk.w.advance(10_500);
+    assert_eq!(starting(&desk), ("Starting the sandbox".into(), sent));
+    for (step, words) in [
+        (Cloning, "Getting shop"),
+        (SettingUp, "Setting up shop"),
+        (Updating, "Updating shop"),
+    ] {
+        desk.sandbox_is(|at| at.step = step as i32);
+        assert_eq!(starting(&desk), (words.into(), sent));
+        assert_eq!(desk.chat_says(), None, "the line says all of it");
+        desk.w.advance(80_000);
+        assert_eq!(desk.chat_says(), None, "something moves");
+    }
+}
+
+/// Another device sent the message, and this one looks on.
+#[test]
+fn a_chat_that_is_set_up_says_so_to_whoever_looks() {
     let mut desk = desk();
     desk.in_chat();
-    desk.sandbox_is(|at| at.step = wire::SandboxStep::Updating as i32);
-    let says = desk.chat_says().expect("it is updated");
-    assert_eq!((&*says.title, says.waits), ("Updating shop.", true));
+    desk.sandbox_is(|at| at.step = wire::SandboxStep::SettingUp as i32);
+    assert_eq!(starting(&desk), ("Setting up shop".into(), 0));
+}
+
+#[test]
+fn a_start_with_nothing_to_show_for_a_minute_is_said_to_take_long() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    let began = sends_one_that_waits(&mut desk, &agent);
+    desk.sandbox_is(|at| {
+        at.power = SandboxPower::Starting as i32;
+        at.starting_since_ms = Some(began);
+    });
+    desk.w.advance(58_000);
+    assert_eq!(desk.chat_says(), None);
+    desk.w.advance(3_000);
+    let says = desk.chat_says().expect("it takes long");
+    assert_eq!(
+        says.title,
+        "boat is taking longer than usual. amux keeps trying."
+    );
+    assert!(says.waits);
+    desk.choose(&says.buttons, "Check Status");
+    assert_eq!(desk.opened(), ["https://status.boat.dev"]);
+    assert_eq!(starting(&desk).0, "Starting the sandbox", "the line stays");
+
+    // Why it does not start is said in the place of both.
+    let says = desk.sandbox_in_trouble(SandboxTrouble::TooManyAwake);
+    assert_eq!(says.title, "Starts when another sandbox sleeps.");
+    assert_eq!(desk.at_work(), None);
+}
+
+#[test]
+fn a_provider_is_quoted_and_starts_used_up_say_from_when() {
+    let mut desk = desk();
+    desk.in_chat();
+    desk.sandbox_is(|at| {
+        at.trouble = SandboxTrouble::Busy as i32;
+        at.said = "No capacity right now.".into();
+    });
+    let says = desk.chat_says().unwrap();
+    assert_eq!(
+        says.detail.as_deref(),
+        Some("boat says: “No capacity right now.”")
+    );
+    let used = |at: &mut SandboxStatus| {
+        at.trouble = SandboxTrouble::StartsUsed as i32;
+        at.said = "You used all 60 starts.".into();
+        at.starts_from_ms = Some(53_000);
+    };
+    desk.sandbox_is(used);
+    let says = desk.chat_says().unwrap();
+    assert!(says.waits, "nobody has to do anything");
+    let drawn = says.dated(|at| {
+        assert_eq!(at, 53_000);
+        "14:53".into()
+    });
+    assert_eq!(drawn.detail.as_deref(), Some("This can start from 14:53."));
+}
+
+/// The list says why an agent cannot start, in fewer words than its chat, and
+/// never without its chat saying so. What passes by itself is not at work and
+/// asks nothing of anybody.
+#[test]
+fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
+    use SandboxTrouble::*;
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox.say(&agent, "Fix the cart totals");
+    desk.w.settle();
+    let row = |desk: &Desk| {
+        let mut rows = desk.app.screen().agents.iter();
+        let row = rows.find(|row| row.row.card.agent == agent);
+        let row = row.expect("it is listed");
+        let line = match row.row.second_line.clone() {
+            SecondLine::Stopped {
+                words,
+                starts_from_ms,
+            } => Some((words, starts_from_ms)),
+            _ => None,
+        };
+        (row.section, row.row.card.state.clone(), line)
+    };
+    let is = |desk: &mut Desk, power: SandboxPower, trouble: SandboxTrouble| {
+        desk.sandbox_is(|at| {
+            at.power = power as i32;
+            at.trouble = trouble as i32;
+            at.starts_from_ms = (trouble == StartsUsed).then_some(53_000);
+        });
+    };
+    let counts = |desk: &Desk| {
+        let list = desk.app.screen().pages.fleet.as_ref().unwrap();
+        (list.need_you, list.working)
+    };
+    is(&mut desk, SandboxPower::Starting, Unspecified);
+    assert_eq!(row(&desk), (SectionKind::Working, RowState::Working, None));
+    let at_work = counts(&desk);
+    let one_less = (at_work.0, at_work.1 - 1);
+
+    let waits = [
+        (StartsUsed, "Can start from", Some(53_000)),
+        (Busy, "Waiting for boat", None),
+        (TooManyAwake, "Waiting for another sandbox", None),
+        (ServerOffline, "Starts when boat is back", None),
+        (ServerGettingReady, "Starts when boat is ready", None),
+    ];
+    for (trouble, words, from) in waits {
+        is(&mut desk, SandboxPower::Starting, trouble);
+        let line = Some((words.to_owned(), from));
+        assert_eq!(row(&desk), (SectionKind::Live, RowState::Waiting, line));
+        assert_eq!(counts(&desk), one_less);
+        assert!(desk.chat_says().is_some_and(|says| says.waits));
+    }
+
+    let of_the_person = [
+        (SignIn, "Reconnect boat"),
+        (Plan, "boat won’t start this"),
+        (NeedsPro, "boat needs amux Pro"),
+        (NeverAnswered, "Its sandbox didn’t start"),
+    ];
+    for (trouble, words) in of_the_person {
+        is(&mut desk, SandboxPower::Starting, trouble);
+        let line = Some((words.to_owned(), None));
+        let asks = (SectionKind::NeedsYou, RowState::NeedsYou, line);
+        assert_eq!(row(&desk), asks);
+        assert_eq!(counts(&desk), (one_less.0 + 1, one_less.1));
+        assert!(desk.chat_says().is_some_and(|says| !says.waits));
+    }
+
+    is(&mut desk, SandboxPower::Gone, Unspecified);
+    let words = "boat no longer has this sandbox".to_owned();
+    let failed = RowState::Exited(ExitCause::Failed(words.clone()));
+    let line = Some((words, None));
+    assert_eq!(row(&desk), (SectionKind::Live, failed, line));
+    assert_eq!(counts(&desk), one_less);
+    assert!(desk.chat_says().is_some());
+
+    // The agent goes on for all of these.
+    for trouble in [OutOfMemory, DiskNearlyFull, SetUpFailed] {
+        is(&mut desk, SandboxPower::Awake, trouble);
+        assert_eq!(row(&desk), (SectionKind::Working, RowState::Working, None));
+        assert!(desk.chat_says().is_some());
+    }
+
+    // Nobody is held up by an account while the sandbox is not wanted.
+    is(&mut desk, SandboxPower::Asleep, SignIn);
+    assert_eq!(row(&desk).2, None);
+}
+
+/// A sandbox outlasts the account it runs on, and still says whose it was.
+#[test]
+fn a_sandbox_whose_account_is_disconnected_names_it_and_offers_it_again() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.says(|it| it.said.providers.clear());
+    desk.sandbox_is(|at| {
+        at.power = SandboxPower::Starting as i32;
+        at.trouble = SandboxTrouble::SignIn as i32;
+    });
+    let says = desk.chat_says().unwrap();
+    assert_eq!(says.title, "amux can’t use your boat account any more.");
+    assert_eq!(says.buttons[0].label, "Reconnect");
+    let mut rows = desk.app.screen().agents.iter();
+    let row = rows.find(|row| row.row.card.agent == agent).unwrap();
+    let words = "Reconnect boat".to_owned();
+    let line = SecondLine::Stopped {
+        words,
+        starts_from_ms: None,
+    };
+    assert_eq!(row.row.second_line, line);
+}
+
+/// One press is one try. It is held for as long as it has to wait, and can be
+/// pressed again.
+#[test]
+fn what_waits_can_be_tried_now_and_goes_on_waiting() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    let awake = |desk: &Desk| desk.laptop.of_sandboxes(|at| at.awake.clone());
+    let used = |at: &mut SandboxStatus| {
+        at.power = SandboxPower::Starting as i32;
+        at.trouble = SandboxTrouble::StartsUsed as i32;
+    };
+    desk.sandbox_is(used);
+    for _ in 0..2 {
+        let says = desk.chat_says().unwrap();
+        desk.choose(&says.buttons, "Try Now");
+        let says = desk.chat_says().unwrap();
+        assert_eq!(says.buttons[1].act, Offer::Disabled(Why::Working));
+        desk.sandbox_is(|at| at.power = SandboxPower::Starting as i32);
+        desk.sandbox_is(used);
+        let says = desk.chat_says().unwrap();
+        assert!(matches!(says.buttons[1].act, Offer::Ready(_)), "{says:?}");
+        assert_eq!(awake(&desk), std::slice::from_ref(&agent.host));
+    }
 }
 
 #[test]
@@ -2102,7 +2344,10 @@ fn a_task_waits_for_its_server_to_get_ready() {
         let row = rows.find(|row| row.row.card.agent == agent);
         row.expect("it is listed").row.second_line.clone()
     };
-    let waits = SecondLine::Waits("Starts when atlas is ready".to_owned());
+    let waits = SecondLine::Stopped {
+        words: "Starts when atlas is ready".to_owned(),
+        starts_from_ms: None,
+    };
     assert_eq!(line(&desk), waits);
     let row = desk.page().providers.last().cloned().unwrap();
     assert_eq!(row.account, "Getting ready · 40% downloaded");

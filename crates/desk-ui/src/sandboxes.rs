@@ -25,7 +25,7 @@ use crate::fields::{boxed, line_field, refused};
 use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
-use crate::words::offer;
+use crate::words::{Now, dated, offer};
 use crate::{Do, icons, middle};
 
 const TILE: f32 = 28.0;
@@ -34,7 +34,7 @@ const SCRIPT: f32 = 320.0;
 /// Past this a line of words and what is done about it stand too far apart.
 const WIDEST: f32 = 680.0;
 
-pub fn sandboxes_middle(desk: &DeskScreen) -> El<Do> {
+pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     let Some(page) = &desk.pages.sandboxes else {
         return nothing();
     };
@@ -50,12 +50,13 @@ pub fn sandboxes_middle(desk: &DeskScreen) -> El<Do> {
             title: row.title.clone(),
             detail: Some(row.detail.clone()),
             waits: false,
+            starts_from_ms: None,
             buttons: vec![row.yes.clone(), row.no.clone()],
         };
         notice_card(&notice)
     });
     parts.extend(yours);
-    let connected = page.providers.iter().map(provider);
+    let connected = page.providers.iter().map(|it| provider(it, now));
     let offers = page.offers.iter().map(provider_offer);
     parts.push(match page.providers.is_empty() {
         true => group("Where They Run", offers, ""),
@@ -85,7 +86,7 @@ pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = E
     row(kids).gap(12.0).pad_xy(14.0, 10.0)
 }
 
-fn provider(it: &ProviderRow) -> El<Do> {
+fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     let ink = if it.failed { CAUTION } else { SECONDARY };
     let stands = row([
         maybe(it.at_work.then_some("Getting ready"), |said| {
@@ -116,7 +117,7 @@ fn provider(it: &ProviderRow) -> El<Do> {
     match &it.notice {
         Some(notice) => column([
             line,
-            said(notice, SMALL).pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0]),
+            said(&dated(notice, now), SMALL).pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0]),
         ]),
         None => line,
     }

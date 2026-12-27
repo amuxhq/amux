@@ -136,15 +136,18 @@ impl Walk<'_> {
     ) -> Result<T, ProviderError> {
         let until = Instant::now() + self.bench.patience;
         loop {
-            let wait = match ask().await {
-                Err(ProviderError::Busy { retry_after, said }) if Instant::now() < until => {
-                    if self.bench.real {
-                        println!("{:>4}s   waits: {said}", self.from.elapsed().as_secs());
-                    }
-                    retry_after.unwrap_or(self.bench.look)
+            let (wait, said) = match ask().await {
+                Err(ProviderError::Busy {
+                    retry_after, said, ..
+                }) if Instant::now() < until => (retry_after.unwrap_or(self.bench.look), said),
+                Err(ProviderError::StartsUsed { retry_after, said }) if Instant::now() < until => {
+                    (retry_after, said)
                 }
                 other => return other,
             };
+            if self.bench.real {
+                println!("{:>4}s   waits: {said}", self.from.elapsed().as_secs());
+            }
             tokio::time::sleep(wait.min(Duration::from_secs(60))).await;
         }
     }

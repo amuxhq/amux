@@ -3,6 +3,7 @@
 //! called. What an app says of itself and of the device it is on is its own.
 
 use app_core::kit::Offer as Offered;
+use app_core::sandboxes::SandboxNotice;
 use app_core::{
     AgentStanding, AnswerView, CallPhase, CompactionKind, Decision, DecisionView, ExploreVerb,
     Gone, NoticeReason, PermissionGrant, Resolution, RunClause, RunClauseKind, RunCount, Scope,
@@ -57,6 +58,24 @@ pub fn when(at_ms: i64, now: &Now) -> String {
     } else {
         at.strftime("%-d %b %Y").to_string()
     }
+}
+
+/// When something may be, within a day or two: "15:04", "15:04 tomorrow".
+pub fn from_when(at_ms: i64, now: &Now) -> String {
+    let at = now.there(at_ms);
+    let today = now.at.date();
+    match at.date() > today {
+        true if today.tomorrow().is_ok_and(|next| next < at.date()) => {
+            format!("{} on {}", now.clock(&at), at.strftime("%A"))
+        }
+        true => format!("{} tomorrow", now.clock(&at)),
+        false => now.clock(&at),
+    }
+}
+
+/// A notice about sandboxes as it is drawn, with the time in it if it has one.
+pub fn dated(notice: &SandboxNotice, now: &Now) -> SandboxNotice {
+    notice.dated(|at| from_when(at, now))
 }
 
 /// What a control does, or why it cannot be used now.
@@ -268,6 +287,17 @@ pub fn run(clauses: &[RunClause]) -> String {
     capital(&said.join(", "))
 }
 
+/// How often: "twice", "3 times", and nothing for once or where that is not
+/// known.
+pub fn often(count: RunCount) -> String {
+    match count {
+        RunCount::Uncounted | RunCount::Exact(0 | 1) => String::new(),
+        RunCount::Exact(2) => " twice".to_owned(),
+        RunCount::Exact(count) => format!(" {count} times"),
+        RunCount::AtLeast(count) => format!(" {count}+ times"),
+    }
+}
+
 fn clause(clause: &RunClause) -> String {
     use RunClauseKind::*;
     // What was done, what it was done to, and that of just one.
@@ -280,6 +310,10 @@ fn clause(clause: &RunClause) -> String {
         Fetches => ("fetched", "pages", "page"),
         OtherTools => ("used", "tools", "tool"),
         Subagents => ("started", "subagents", "subagent"),
+        Asked => {
+            let of = clause.of.as_deref().unwrap_or_default();
+            return format!("asked {of}{}", often(clause.count));
+        }
         Denied => ("denied", "steps", "step"),
         Steps => ("took", "steps", "step"),
     };

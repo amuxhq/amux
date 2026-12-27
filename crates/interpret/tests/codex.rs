@@ -1236,59 +1236,6 @@ fn a_refused_initialize_ends_the_agent_with_codexs_words() {
     assert!(writes(&refused.effects).is_empty());
 }
 
-/// A child resumed by its parent's message takes it as its first prompt,
-/// labelled with its sender as a message handed over live is: without
-/// the label the model takes the parent's words for its person's.
-#[test]
-fn a_parents_message_that_resumes_its_child_reaches_codex_labelled() {
-    let spec = wire::AgentSpec {
-        agent_id: b"agent".to_vec(),
-        bootstrap: Some(wire::Bootstrap {
-            of: Some(wire::bootstrap::Of::AgentMessage(wire::Envelope {
-                id: b"m1".to_vec(),
-                from: Some(wire::Sender {
-                    value: Some(wire::sender::Value::Agent(wire::AgentSender {
-                        name: "lead".into(),
-                        ..Default::default()
-                    })),
-                }),
-                body: Some(wire::envelope::Body::Message(wire::MessageBody {
-                    text: "Pick it up again.".into(),
-                    ..Default::default()
-                })),
-                ..Default::default()
-            })),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let (mut state, _) = Codex::initial(&spec);
-    let stepped = Codex::step(
-        &mut state,
-        rpc(
-            json!({"id": 2, "result": {"thread": {"id": "t1", "cliVersion": "0.160.0", "turns": []}, "model": "m"}}),
-        ),
-    );
-    let turn = writes(&stepped.effects)
-        .into_iter()
-        .find(|write| write["method"] == "turn/start")
-        .expect("the message starts a turn");
-    assert_eq!(
-        turn["params"]["input"][0]["text"], "[message from agent lead]\nPick it up again.",
-        "{turn}"
-    );
-    let item = stepped
-        .step
-        .items
-        .iter()
-        .find(|item| item.input_id == b"m1")
-        .expect("the message's row");
-    assert_eq!(
-        item.text, "Pick it up again.",
-        "the row keeps the words alone"
-    );
-}
-
 /// Codex 0.162 sends a goal's progress (`thread/goal/updated`) several times
 /// a turn and a startup `configWarning` naming project config it ignored, as
 /// QA recorded. Neither is a row saying amux could not read it: the goal is

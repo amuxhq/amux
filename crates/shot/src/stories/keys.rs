@@ -111,6 +111,32 @@ pub fn reading(theme: Theme) -> Shown {
     allowed(theme).seen.into()
 }
 
+/// What the chat keeps of a key that was allowed, while the agent reads with
+/// it.
+fn reads_there(theme: Theme) -> Asking {
+    let mut at = in_chat(theme, Vec::new(), Secrets::in_use);
+    asked::reads_there(at.here, &at.agent);
+    at.seen.w.settle();
+    at.seen.draw();
+    at
+}
+
+pub fn asked_with_it(theme: Theme) -> Shown {
+    let mut at = reads_there(theme);
+    at.seen.click_on("Asked Hetzner 3 times");
+    at.seen.draw();
+    at.seen.into()
+}
+
+/// The same once it is done.
+pub fn locked(theme: Theme) -> Shown {
+    let mut at = reads_there(theme);
+    asked::is_done(at.here, &at.agent);
+    at.seen.w.settle();
+    at.seen.draw();
+    at.seen.into()
+}
+
 pub fn doing(theme: Theme) -> Shown {
     let mut at = allowed(theme);
     at.here

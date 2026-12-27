@@ -448,3 +448,16 @@ async fn e2bs_adapter_does_what_a_provider_must() {
     tokio::time::sleep(BUILDING * 2).await;
     stand_in::holds(&good, &E2b::at(&at, &at, "e2b_other")).await;
 }
+
+/// Its docs know one answer to a key it does not take, for whatever reason.
+#[tokio::test]
+async fn an_e2b_key_that_ended_is_connected_again() {
+    let at = serve(|_| async {
+        Answered::json(
+            401,
+            &json!({"code": 401, "message": "Authentication error"}),
+        )
+    })
+    .await;
+    stand_in::takes_an_ended_key_for_one(&E2b::at(&at, &at, KEY)).await;
+}

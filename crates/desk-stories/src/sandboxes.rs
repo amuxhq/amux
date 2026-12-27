@@ -3,6 +3,7 @@
 
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
+use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
 use app_core::sandboxes::{ProviderKind, SandboxButton, SandboxesAct};
 use app_core::{Act, FieldId, Page};
@@ -146,6 +147,8 @@ pub const SCENES: &[Scene] = &[
     the_first,
     sharing_files,
     in_its_chat,
+    starting_slowly,
+    cannot_start,
     setting_up,
     deleting,
     a_lost_device,
@@ -283,6 +286,36 @@ fn in_its_chat(screens: &Screens) {
     let said = shown::waits_for_a_server(&mut at.window.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
+}
+
+/// A message waits for a start that is slow, or refused.
+fn starting_slowly(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let agent = at.in_chat();
+    let sandbox = at.sandbox.host_id();
+    let window = &mut at.window;
+    let held = (window.w).hold_request(&window.app, Kind::SendInput, &agent);
+    let chat = at.mac.chat(&agent);
+    let field = FieldId::Message(chat.clone());
+    window.app.type_into(&field, shown::ASKS);
+    let send = window.app.screen().chats[&chat].composer.send.clone();
+    window.press(&send);
+    let asked = window.app.now();
+    for (name, after, change) in shown::STARTS {
+        at.sandbox_is(|at| *at = shown::starts(sandbox.clone(), change, asked));
+        at.window.w.advance(after);
+        at.show(screens, name);
+    }
+    at.window.w.release(held);
+}
+
+/// The list says why, of the agents whose sandboxes cannot start.
+fn cannot_start(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let now = at.window.app.now();
+    shown::cannot_start(&mut at.window.w, at.mac, now);
+    at.window.go(DeskIntent::OpenPage(Page::NewAgent));
+    at.show(screens, "sandboxes.list");
 }
 
 /// With work in it that is nowhere else.

@@ -28,12 +28,13 @@ use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
 /// first.
-const OF_ACCOUNT: [SandboxTrouble; 6] = [
+const OF_ACCOUNT: [SandboxTrouble; 7] = [
     SandboxTrouble::SignIn,
     SandboxTrouble::Plan,
     SandboxTrouble::NeedsPro,
     SandboxTrouble::ServerOffline,
     SandboxTrouble::ServerGettingReady,
+    SandboxTrouble::StartsUsed,
     SandboxTrouble::Busy,
 ];
 
@@ -54,7 +55,8 @@ fn trouble(
     let own = |trouble| (trouble, String::new());
     match () {
         () if standing.trouble != SandboxTrouble::Unspecified => {
-            (standing.trouble, standing.said.clone())
+            let said = standing.quoted.then(|| standing.said.clone());
+            (standing.trouble, said.unwrap_or_default())
         }
         // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
@@ -182,6 +184,8 @@ impl ProfileRuntime {
             proposal: open,
             outside_author: sandbox.outside_author,
             set_up_ready: ready,
+            starts_from_ms: standing.starts_from,
+            starting_since_ms: standing.starting_since,
         }
     }
 
@@ -201,10 +205,10 @@ impl ProfileRuntime {
         let worst = OF_ACCOUNT
             .iter()
             .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
-        let (trouble, said) = match (self.trouble_of_server(&account), worst) {
-            (Some(trouble), _) => (trouble, String::new()),
-            (None, Some(one)) => (one.trouble(), one.said.clone()),
-            (None, None) => (SandboxTrouble::Unspecified, String::new()),
+        let (trouble, said, starts_from_ms) = match (self.trouble_of_server(&account), worst) {
+            (Some(trouble), _) => (trouble, String::new(), None),
+            (None, Some(one)) => (one.trouble(), one.said.clone(), one.starts_from_ms),
+            (None, None) => Default::default(),
         };
         SandboxProviderStatus {
             provider_id: id.as_bytes().to_vec(),
@@ -218,6 +222,7 @@ impl ProfileRuntime {
                 .map(|facts| facts.sizes.into_iter().map(wire_size).collect())
                 .unwrap_or_default(),
             server_host_id: account.server_host_id,
+            starts_from_ms,
         }
     }
 

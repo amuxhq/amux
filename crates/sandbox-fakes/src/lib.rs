@@ -37,6 +37,7 @@ pub fn like_boat() -> rules::Traits {
             idle: Duration::from_secs(2 * 60),
             memory: Some(Duration::from_secs(10 * 60)),
             touch_every: Some(Duration::from_secs(10 * 24 * 60 * 60)),
+            counts_refused: true,
             default_size: Size {
                 cpus: 4,
                 memory_gb: 8,
@@ -62,6 +63,7 @@ pub fn like_boat() -> rules::Traits {
         runs_early: false,
         answering: Duration::ZERO,
         most_awake: 10,
+        starts_within: None,
     }
 }
 
@@ -77,6 +79,7 @@ pub fn like_e2b() -> rules::Traits {
             links_with: None,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             resizes: false,
             ..boat.facts
         },
@@ -85,5 +88,6 @@ pub fn like_e2b() -> rules::Traits {
         runs_early: false,
         answering: Duration::ZERO,
         most_awake: 20,
+        starts_within: None,
     }
 }

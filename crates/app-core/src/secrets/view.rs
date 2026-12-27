@@ -222,6 +222,7 @@ impl Secrets {
             title: title.clone(),
             detail: Some(why.clone()),
             waits: false,
+            starts_from_ms: None,
             buttons: vec![button(profile, "OK", SecretsAct::PutAwayTrouble)],
         })
     }
@@ -252,6 +253,7 @@ impl Secrets {
                 title: words::may_it(&device.name),
                 detail: Some(words::all_of_them(device)),
                 waits: false,
+                starts_from_ms: None,
                 buttons,
             })
         })

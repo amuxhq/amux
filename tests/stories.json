@@ -589,6 +589,46 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.chat-starting",
+      "shows": "A message waits for its sandbox to start, with a clock.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-getting",
+      "shows": "The same while the sandbox gets its repository.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-setting-up",
+      "shows": "The same while the sandbox is set up.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-long",
+      "shows": "A start that has nothing to show for a minute.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-starts-used",
+      "shows": "A chat whose sandbox can start from a time, as its plan’s starts are used up.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-full",
+      "shows": "A chat whose sandbox’s provider is full, in the provider’s own words.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-refused",
+      "shows": "A chat whose sandbox its provider’s plan won’t start.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.list",
+      "shows": "Agents in the list whose sandboxes can’t start, each with its reason.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.delete",
       "shows": "Deleting the last agent of a sandbox that holds work not pushed.",
       "clients": ["phone", "terminal", "desktop"]
@@ -762,6 +802,16 @@
     {
       "name": "keys.doing",
       "shows": "A change that was allowed, on its way.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.asked",
+      "shows": "A chat’s lines on a key that was allowed, and what was read with it.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.locked",
+      "shows": "The same once the agent is done, and the key is locked again.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

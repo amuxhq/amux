@@ -83,6 +83,16 @@ pub struct Real {
     /// tasks are more; none for as many as they need.
     #[serde(default)]
     pub places: u32,
+    /// How many more tasks its third step starts, where a plan's starts in a
+    /// day are too few for ten; none for ten. One after the other then, and
+    /// its agent starts no seven.
+    #[serde(default)]
+    pub more: Option<usize>,
+    /// How often its eleventh step, which is done only where `only` names it,
+    /// puts a sandbox to sleep and writes to it: first after the night, and
+    /// then after two minutes each.
+    #[serde(default)]
+    pub wakes: u32,
     /// How long that story waits for the next day to come, and a file it
     /// waits for as well.
     #[serde(default)]
@@ -266,9 +276,20 @@ pub struct OnReal {
 /// input are the pretend agent's plan and the repository's key.
 const STOCK: &str = r#"set -e
 cd /opt
-if ! test -e amux-test/amux; then
+if ! test -e amux-test/whole; then
+  # A break keeps what has come and asks for the rest, where the server can.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    ended=0
+    curl -fsS -C - -o amux-test.tgz "$PACK" || ended=$?
+    test $ended != 33 || rm -f amux-test.tgz
+    test $ended != 0 || break
+    sleep 1
+  done
+  test $ended = 0
   mkdir -p amux-test
-  curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
+  tar -xzf amux-test.tgz --no-same-owner -C amux-test
+  rm amux-test.tgz
+  touch amux-test/whole
 fi
 umask 077
 cat > amux-test/given.json
@@ -419,10 +440,7 @@ impl OnReal {
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");
-            return Err(ProviderError::Busy {
-                retry_after: None,
-                said,
-            });
+            return Err(ProviderError::busy(said));
         }
         self.ready.lock().unwrap().insert(id.clone());
         Ok(())
@@ -552,10 +570,7 @@ impl SandboxProvider for OnReal {
             pretending.insert(made.id.clone(), script);
         }
         if self.loses_create.swap(false, Relaxed) {
-            return Err(ProviderError::Busy {
-                retry_after: None,
-                said: "no answer".into(),
-            });
+            return Err(ProviderError::busy("no answer"));
         }
         *self.starts.lock().unwrap() += 1;
         Ok(made)

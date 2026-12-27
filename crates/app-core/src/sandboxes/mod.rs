@@ -34,7 +34,7 @@ use connect::Connecting;
 use files::RepositoryFiles;
 pub(crate) use proposal::proposed;
 use server::Choosing;
-pub(crate) use server::{may_yet_say, set_up_on, stay_on, waits};
+pub(crate) use server::{may_yet_say, set_up_on, stay_on};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
@@ -54,14 +54,29 @@ pub struct SandboxButton {
 }
 
 /// Something said, with what can be done about it: drawn as given.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SandboxNotice {
     pub title: String,
     pub detail: Option<String>,
+    /// When what waits may go on, which is said once a client has written the
+    /// time ([`Self::dated`]).
+    pub starts_from_ms: Option<i64>,
     /// It mends itself: nobody has to do anything.
     pub waits: bool,
     /// The first is the one to draw loudest.
     pub buttons: Vec<SandboxButton>,
+}
+
+impl SandboxNotice {
+    /// The same as it is drawn. `clock` writes a time as the person does.
+    pub fn dated(&self, clock: impl FnOnce(i64) -> String) -> Self {
+        let from = self.starts_from_ms.map(|at| words::starts_from(&clock(at)));
+        Self {
+            detail: from.or_else(|| self.detail.clone()),
+            starts_from_ms: None,
+            ..self.clone()
+        }
+    }
 }
 
 /// Where sandboxes run.
@@ -213,8 +228,9 @@ enum Sheet {
 struct Trying {
     sandbox: Vec<u8>,
     wanted: Listening<wire::WantAwakeResponse>,
-    /// It was let go once more after it had begun.
-    begun: bool,
+    /// The daemon said what came of it. It is wanted all the same where that
+    /// is to wait.
+    answered: bool,
 }
 
 /// A change on its way.
@@ -286,14 +302,35 @@ impl<'a> Known<'a> {
     }
 
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
-        ProviderKind::of(self.provider(id)?.kind())
+        use ProviderKind::{Boat, E2b, Sprites};
+        match self.provider(id) {
+            Some(at) => ProviderKind::of(at.kind()),
+            None => {
+                let called = self.was_called(id)?;
+                [Boat, Sprites, E2b]
+                    .into_iter()
+                    .find(|it| it.name() == called)
+            }
+        }
+    }
+
+    /// What a provider is called whose account is no longer connected: its
+    /// sandboxes go by its name still.
+    fn was_called(self, id: &[u8]) -> Option<&'a str> {
+        let mut there = self
+            .said
+            .sandboxes
+            .iter()
+            .filter(|one| one.provider_id == id);
+        let name = there.find_map(|one| Some(self.fleet?.host(&one.sandbox_id)?.name()));
+        name.filter(|name| !name.is_empty())
     }
 
     /// What a provider is called: the company, or the server's own name;
     /// with its account where two are with one company.
     pub(crate) fn provider_name(self, id: &[u8]) -> String {
         let Some(at) = self.provider(id) else {
-            return "The provider".to_owned();
+            return self.was_called(id).unwrap_or("The provider").to_owned();
         };
         let Some(kind) = ProviderKind::of(at.kind()) else {
             return at.label.clone();
@@ -363,7 +400,8 @@ impl Sandboxes {
     /// Whether the same was asked for and is on its way.
     fn busy(&self, act: &SandboxesAct) -> bool {
         if let SandboxesAct::TryAgain(sandbox) = act {
-            return self.trying.iter().any(|one| one.sandbox == sandbox.0);
+            let mut trying = self.trying.iter();
+            return trying.any(|one| one.sandbox == sandbox.0 && !one.answered);
         }
         self.doing.iter().any(|doing| doing.act == *act)
     }

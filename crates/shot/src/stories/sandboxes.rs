@@ -4,6 +4,7 @@
 
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
+use app_core::kit::Kind;
 use app_core::sandboxes::SandboxesAct;
 use app_core::{Act, ByteKey, FieldId};
 use app_world::shown::{self, SHOP, SITE};
@@ -410,6 +411,33 @@ pub fn chat_never_answered(theme: Theme) -> Shown {
 
 pub fn chat_pro(theme: Theme) -> Shown {
     trouble(theme, SandboxTrouble::NeedsPro)
+}
+
+/// A message waits for a start that is slow, or refused: as far as the state
+/// `N` of [`shown::STARTS`].
+pub fn chat_starts<const N: usize>(theme: Theme) -> Shown {
+    let (mut seen, sandbox, agent) = in_chat(theme);
+    let _held = seen.w.hold_request(&seen.app, Kind::SendInput, &agent);
+    seen.typed(shown::ASKS);
+    seen.code(KeyCode::Enter);
+    let asked = seen.now();
+    for (_, after, change) in &shown::STARTS[..=N] {
+        let said = shown::starts(sandbox.host_id(), *change, asked);
+        seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
+        seen.w.advance(*after);
+    }
+    seen.w.settle();
+    seen.draw();
+    seen.into()
+}
+
+/// The list says why, of the agents whose sandboxes cannot start.
+pub fn list(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let now = seen.now();
+    shown::cannot_start(&mut seen.w, seen.here, now);
+    seen.draw();
+    seen.into()
 }
 
 /// With work in it that is nowhere else.

@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::SandboxProvider;
 use crate::base::{self, INSTALL, WITH_INPUT};
-use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, busy, ms};
+use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
 const WHO: &str = "E2B";
 const API: &str = "https://api.e2b.app";
@@ -126,7 +126,7 @@ impl E2b {
                 return Ok(all);
             }
         }
-        Err(busy("its list does not end"))
+        Err(ProviderError::busy("its list does not end"))
     }
 
     async fn named(&self, name: &MachineName) -> Result<Option<Machine>, ProviderError> {
@@ -354,12 +354,14 @@ fn ran(mut told: &[u8]) -> Result<RunOutput, ProviderError> {
         told = rest;
         let message: Value = http::read(WHO, message).map_err(error)?;
         if let Some(why) = message["error"]["message"].as_str() {
-            return Err(busy(why));
+            return Err(ProviderError::busy(why));
         }
         let event = &message["event"];
         for (name, output) in [("stdout", &mut ran.stdout), ("stderr", &mut ran.stderr)] {
             let part = event["data"][name].as_str().unwrap_or_default();
-            let part = STANDARD.decode(part).map_err(|why| busy(why.to_string()))?;
+            let part = STANDARD
+                .decode(part)
+                .map_err(|why| ProviderError::busy(why.to_string()))?;
             output.extend(part);
         }
         if let Some(end) = event["end"].as_object() {
@@ -371,7 +373,7 @@ fn ran(mut told: &[u8]) -> Result<RunOutput, ProviderError> {
     }
     match ended {
         true => Ok(ran),
-        false => Err(busy("what the command did was not said")),
+        false => Err(ProviderError::busy("what the command did was not said")),
     }
 }
 
@@ -386,6 +388,7 @@ impl SandboxProvider for E2b {
             idle: IDLE,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: SIZES[1],
             sizes: SIZES.into(),
             resizes: false,
@@ -433,6 +436,7 @@ impl SandboxProvider for E2b {
                     said: "E2B is building what its sandboxes start from. That takes about two \
                            minutes, once."
                         .into(),
+                    quoted: false,
                 });
             }
             From::Copy(copy) => copy.0.clone(),
@@ -457,7 +461,7 @@ impl SandboxProvider for E2b {
             // Another device asked for it at another size, just now.
             Err(refused) if refused.text("error_code") == "idempotency_request_mismatch" => {
                 let there = self.named(name).await?;
-                return there.ok_or_else(|| busy("it is being made"));
+                return there.ok_or_else(|| ProviderError::busy("it is being made"));
             }
             Err(refused) => return Err(error(refused)),
         };
@@ -502,7 +506,7 @@ impl SandboxProvider for E2b {
             // It says so of one that sleeps too.
             Err(ProviderError::Gone) => {
                 self.info(&id.0).await?;
-                Err(busy("it is asleep"))
+                Err(ProviderError::busy("it is asleep"))
             }
             other => other,
         }
@@ -516,7 +520,7 @@ impl SandboxProvider for E2b {
     ) -> Result<RunOutput, ProviderError> {
         let sandbox = self.info(&id.0).await?;
         if sandbox.power() != Power::Running {
-            return Err(busy("it is asleep"));
+            return Err(ProviderError::busy("it is asleep"));
         }
         // Its input goes by a file: a command's own is written to in calls of
         // their own, once it runs.

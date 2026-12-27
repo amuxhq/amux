@@ -29,10 +29,9 @@ pub fn cleaned(ran: &RunOutput) -> Result<Option<String>, ProviderError> {
     match ran.exit_code {
         0 => Ok(None),
         UNCLEAN => Ok(Some(said)),
-        _ => Err(ProviderError::Busy {
-            retry_after: None,
-            said: said.lines().last().unwrap_or("it was not cleaned").into(),
-        }),
+        _ => Err(ProviderError::busy(
+            said.lines().last().unwrap_or("it was not cleaned"),
+        )),
     }
 }
 

@@ -5,7 +5,7 @@
 use app_core::feed::FeedAct;
 use app_core::{
     AgentStanding, AskRow, CallPhase, ChildAction, DecisionView, ExploreVerb, FileChangeView,
-    FileRow, NoticeSeverity, PlanVerdict, Resolution, RowKind,
+    FileRow, KeyAnswered, NoticeSeverity, PlanVerdict, Resolution, RowKind,
 };
 use gui::brush::Drawing;
 use gui::el::Offer;
@@ -153,6 +153,20 @@ impl<A: Does> Line<A> {
 
     fn tinted(self, tint: Ink) -> Self {
         Self { tint, ..self }
+    }
+
+    /// A press shows what was sent and what came back, one under the other.
+    fn opens_all(self, shown: &Shown<A>, printed: [&String; 2]) -> Self {
+        let mut printed = printed.into_iter().filter(|words| !words.is_empty());
+        let mut line = match printed.next() {
+            None => self,
+            Some(first) => self.opens(shown, true, || More::Printed(first.clone(), None)),
+        };
+        if shown.open {
+            line.more
+                .extend(printed.map(|words| More::Printed(words.clone(), None)));
+        }
+        line
     }
 
     /// A press shows more of it, and puts it away again.
@@ -304,6 +318,46 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
                     More::Printed(result.clone(), None)
                 })
         }
+        RowKind::Asked {
+            keys,
+            request,
+            sent,
+            state,
+            result,
+        } => {
+            let did = verb(*state, decision, ["Wants to ask", "Asking", "Asked"]);
+            let failed = if *state == CallPhase::Failed {
+                "failed"
+            } else {
+                ""
+            };
+            called(*state, icons::KEY, format!("{did} {keys}"))
+                .subject(request.clone())
+                .facts(meta(vec![failed.to_owned()], Some(*state)))
+                .opens_all(shown, [sent, result])
+        }
+        RowKind::KeyAnswer {
+            answered,
+            said,
+            request,
+            sent,
+            answer,
+            ..
+        } => {
+            let icon = match answered {
+                KeyAnswered::Open | KeyAnswered::WasOpen | KeyAnswered::Once => icons::LOCK_OPEN,
+                KeyAnswered::Refused | KeyAnswered::Stopped => icons::BAN,
+                KeyAnswered::CutOff => icons::TRIANGLE_ALERT,
+            };
+            Line::new(icon, said.clone())
+                .failed(*answered == KeyAnswered::CutOff)
+                .subject(request.clone())
+                .opens_all(shown, [sent, answer])
+        }
+        RowKind::KeyLocked { said } => Line {
+            quiet: true,
+            ..Line::new(icons::LOCK, said.clone())
+        },
         RowKind::Child {
             action,
             name,

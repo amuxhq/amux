@@ -1097,6 +1097,73 @@ async fn a_create_whose_answer_is_lost_makes_one_machine() {
     world.end().await;
 }
 
+/// A plan with two machines at once and five starts in a while, in which it
+/// counts those it refuses for want of a place. Ten tasks are started, and
+/// waiting for a place uses up hardly any.
+#[tokio::test(flavor = "multi_thread")]
+async fn ten_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
+    let traits = Traits {
+        most_awake: 2,
+        starts_within: Some((5, Duration::from_secs(3))),
+        ..quick()
+    };
+    let mut world = World::new(&["desk"], traits, two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        return;
+    };
+    let mut chats = Vec::new();
+    for at in 0..10_u8 {
+        (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+        let first = net_harness::submission(&[at; 16], "Open the shop.");
+        let asked = world.task(&format!("shop-{at}"), Some(first));
+        let mut service = world.service("desk").await;
+        service.start_task(asked).await.unwrap();
+        chats.push((world.sandbox, world.agent));
+    }
+    // Each says why it waits, whether it was refused or never asked.
+    let mut told = world.sandboxes("desk").await;
+    let waits = async {
+        loop {
+            let all = told.message().await.unwrap().unwrap().sandboxes;
+            let trouble =
+                |one: &&wire::SandboxStatus| one.trouble() == wire::SandboxTrouble::TooManyAwake;
+            if all.iter().filter(trouble).count() == 8 {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(world.ground.patience(), waits)
+        .await
+        .expect("eight wait for a place");
+    // Read from what the desk has: opening one that waits asks for it again.
+    let desk = world.net.runtime("desk").unwrap();
+    let answered = || async {
+        let has = |key: store::AgentKey| {
+            desk.read_store(move |store| {
+                let items = store.last_n(&key, 50).unwrap_or_default();
+                items.iter().any(|item| item.text == OPENED)
+            })
+        };
+        let mut all = 0;
+        for (sandbox, agent) in &chats {
+            let key = store::AgentKey {
+                host: sandbox.as_bytes().to_vec(),
+                agent: agent.as_bytes().to_vec(),
+            };
+            all += usize::from(has(key).await.unwrap());
+        }
+        if all == 10 { Ok(()) } else { Err(all) }
+    };
+    world
+        .until("all ten to be answered", answered)
+        .await
+        .unwrap();
+    drop(desk);
+    let starts = folders.rules().starts.len();
+    assert!((10..=13).contains(&starts), "{starts} starts for ten tasks");
+    world.end().await;
+}
+
 /// Somebody deletes the machine in the provider's console. The chat says so,
 /// no other machine is made in its place, and it can be deleted.
 #[tokio::test(flavor = "multi_thread")]
@@ -1523,6 +1590,46 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
         (&*shop.address, &*shop.file_paths),
         (SHOP, &[".env".to_owned()][..])
     );
+
+    // Its plan's starts are used up for half an hour.
+    folders.rules().refuse(Some(ProviderError::StartsUsed {
+        retry_after: Duration::from_secs(30 * 60),
+        said: "you used all 60 starts".into(),
+    }));
+    let from = world.net.now_ms();
+    let want = wire::WantAwakeRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+    };
+    let wanted = service.want_awake(want).await.unwrap();
+    let since = until_said(&mut said, "it to start again", |now| {
+        of(now, Starting)?.starting_since_ms
+    })
+    .await;
+    let (starts_from, words) = until_said(&mut said, "no start to be left", |now| {
+        let account = now.providers.first()?;
+        let sandbox = of(now, Starting)?;
+        let used = wire::SandboxTrouble::StartsUsed;
+        ((account.trouble(), sandbox.trouble()) == (used, used)).then(|| {
+            assert_eq!(account.starts_from_ms, sandbox.starts_from_ms);
+            assert_eq!(
+                sandbox.starting_since_ms, None,
+                "it is known what it waits for"
+            );
+            (sandbox.starts_from_ms.unwrap(), sandbox.said)
+        })
+    })
+    .await;
+    let now = world.net.now_ms();
+    assert!((from..=now).contains(&since));
+    let half_an_hour = 30 * 60_000;
+    assert!((from + half_an_hour..=now + half_an_hour).contains(&starts_from));
+    assert_eq!(words, "you used all 60 starts");
+    drop(wanted);
+    until_said(&mut said, "it to wait for nothing", |now| {
+        let sandbox = of(now, Asleep)?;
+        (sandbox.trouble() == wire::SandboxTrouble::Unspecified).then_some(())
+    })
+    .await;
 
     let refused = "that key was revoked";
     folders.rules().refuse(Some(ProviderError::SignIn {

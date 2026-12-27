@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::SandboxProvider;
 use crate::base::{self, INSTALL, WITH_INPUT};
-use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, busy, ms};
+use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
 const API: &str = "https://api.sprites.dev/v1";
 /// Without it the API is an older one, with other machines.
@@ -290,6 +290,7 @@ impl SandboxProvider for Sprites {
             idle: IDLE,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: SIZES[2],
             sizes: SIZES.into(),
             resizes: true,
@@ -321,7 +322,7 @@ impl SandboxProvider for Sprites {
                 break;
             }
         }
-        Err(busy("its list does not end"))
+        Err(ProviderError::busy("its list does not end"))
     }
 
     async fn create(
@@ -361,7 +362,7 @@ impl SandboxProvider for Sprites {
         }
         let made = self.info(&name.0).await;
         let made = made.map_err(|error| match error {
-            ProviderError::Gone => busy("it is being made"),
+            ProviderError::Gone => ProviderError::busy("it is being made"),
             error => error,
         })?;
         // One made from a copy sleeps, and has the size of what was copied.
@@ -450,7 +451,7 @@ impl SandboxProvider for Sprites {
                 stderr: STANDARD.decode(ran.stderr).ok()?,
             })
         });
-        ran.ok_or_else(|| busy("what the command did was not said"))
+        ran.ok_or_else(|| ProviderError::busy("what the command did was not said"))
     }
 
     /// The copy is the machine itself, asleep, with its disk as it was now:

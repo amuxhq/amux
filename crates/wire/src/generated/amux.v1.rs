@@ -21642,7 +21642,7 @@ pub struct SandboxProviderStatus {
     pub label: ::prost::alloc::string::String,
     #[prost(enumeration = "SandboxTrouble", tag = "4")]
     pub trouble: i32,
-    /// The provider's own words for the trouble.
+    /// The provider's own words for the trouble; empty where it had none.
     #[prost(string, tag = "5")]
     pub said: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "6")]
@@ -21656,6 +21656,9 @@ pub struct SandboxProviderStatus {
     /// The paired host it is, for a person's own server.
     #[prost(bytes = "vec", tag = "9")]
     pub server_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// When the next start is to be had, where they are used up.
+    #[prost(int64, optional, tag = "10")]
+    pub starts_from_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for SandboxProviderStatus {
     const NAME: &'static str = "SandboxProviderStatus";
@@ -21763,6 +21766,8 @@ pub struct SandboxStatus {
     pub step: i32,
     #[prost(enumeration = "SandboxTrouble", tag = "7")]
     pub trouble: i32,
+    /// The provider's or the sandbox's own words for the trouble; empty where
+    /// it had none.
     #[prost(string, tag = "8")]
     pub said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
@@ -21779,6 +21784,12 @@ pub struct SandboxStatus {
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, optional, tag = "13")]
     pub set_up_ready: ::core::option::Option<SetUpReady>,
+    /// When the next start is to be had, where they are used up.
+    #[prost(int64, optional, tag = "14")]
+    pub starts_from_ms: ::core::option::Option<i64>,
+    /// Since when it has been starting with nothing known to be in its way.
+    #[prost(int64, optional, tag = "15")]
+    pub starting_since_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -22487,7 +22498,7 @@ pub enum SandboxTrouble {
     Plan = 2,
     /// As many are awake as may be: it starts when another sleeps.
     TooManyAwake = 3,
-    /// The provider is full, slow or down.
+    /// The provider is full, slow or down, and has been for a minute.
     Busy = 4,
     /// The person's own server is offline.
     ServerOffline = 5,
@@ -22504,6 +22515,9 @@ pub enum SandboxTrouble {
     /// The person's own server was only just set up: it starts when that one is
     /// ready, whose entry says how far it is.
     ServerGettingReady = 12,
+    /// Every start the account's plan has for now is used up, and the provider
+    /// said when the next one is to be had.
+    StartsUsed = 13,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22525,6 +22539,7 @@ impl SandboxTrouble {
             Self::DiskNearlyFull => "SANDBOX_TROUBLE_DISK_NEARLY_FULL",
             Self::NeverAnswered => "SANDBOX_TROUBLE_NEVER_ANSWERED",
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
+            Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22543,6 +22558,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_DISK_NEARLY_FULL" => Some(Self::DiskNearlyFull),
             "SANDBOX_TROUBLE_NEVER_ANSWERED" => Some(Self::NeverAnswered),
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
+            "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             _ => None,
         }
     }

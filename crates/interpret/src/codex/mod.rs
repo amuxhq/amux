@@ -75,7 +75,7 @@ use wire::{
 use crate::describe::{clip, describe_tasks, or_dash};
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
-    Stepped, agent_message_body, agent_message_key, ask_item, person, serde_pb, unknown,
+    Stepped, agent_message_body, agent_message_key, ask_item, serde_pb, unknown,
 };
 #[cfg(any(test, feature = "golden"))]
 use crate::{FixtureInput, codex_input};
@@ -675,9 +675,6 @@ pub struct State {
     /// the thread's start fills it in rather than drawing a second.
     #[serde(default)]
     early_boundary: Option<crate::shared::EarlyBoundary>,
-    /// Agent messages accepted while no thread was running.
-    #[serde(with = "serde_pb::msgs")]
-    held: Vec<Envelope>,
     /// The thread being read's units of work, by item id. This and
     /// `streamed`, `sent` and `background` are one thread's item state:
     /// the agent's own, except while a child thread's notification is read,
@@ -826,7 +823,6 @@ impl State {
             next_request: 0,
             next_boundary: 0,
             early_boundary: None,
-            held: Vec::new(),
             works: BTreeMap::new(),
             pictures: BTreeMap::new(),
             sent: BTreeMap::new(),
@@ -1296,7 +1292,7 @@ impl State {
         let big = self
             .context_tokens
             .is_some_and(|tokens| tokens >= IDLE_COMPACT_MIN_TOKENS);
-        if !big || self.thread_id.is_none() || !self.held.is_empty() {
+        if !big || self.thread_id.is_none() {
             return None;
         }
         let last = self.last_request_ms?;
@@ -1333,7 +1329,7 @@ impl State {
     fn idle_compaction_over(&mut self, emit: &mut Emit) {
         self.idle_compaction = None;
         self.shared.housekeeping_ended();
-        self.release_held(emit);
+        self.hand_messages(emit);
     }
 
     // --- inputs ----------------------------------------------------------
@@ -1389,7 +1385,7 @@ impl State {
                     self.shared.close_ask(&key);
                     self.decide_plan(emit, wire::PlanVerdict::Dismissed, None);
                 }
-                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt, person()) {
+                if let Some(entry) = self.shared.admit_prompt(emit, &id, prompt) {
                     self.submit(emit, entry, Vec::new());
                 }
             }
@@ -1532,7 +1528,7 @@ impl State {
                         self.overrides.mode = Some("plan".to_owned());
                         words.clone()
                     }
-                    _ => crate::shared::provider_text(&entry),
+                    _ => entry.text.clone(),
                 };
                 let mut params = self.turn_params(&text);
                 params.client_user_message_id = Some(client_message_id(&entry.input_id));
@@ -1697,7 +1693,7 @@ impl State {
         let params = TurnSteerParams {
             thread_id: self.thread(),
             expected_turn_id: turn.to_owned(),
-            input: self.user_input(&crate::shared::provider_text(&entry)),
+            input: self.user_input(&entry.text),
             client_user_message_id: Some(client_message_id(&entry.input_id)),
             ..Default::default()
         };
@@ -1724,15 +1720,16 @@ impl State {
         if self.shared.message_repeated(emit, &id) {
             return;
         }
-        self.shared.message_accepted(&id);
+        self.shared.message_accepted(envelope);
         // An idle compaction runs as a turn of Codex's own, which nothing
         // should join: the message waits for it to end, and its item with
         // it, for the turn that takes the message to open with it.
         if !self.shared.is_started() || self.shared.is_housekeeping() {
-            self.held.push(envelope);
             return self.shared.accept(emit, &id, true);
         }
-        self.inject(emit, &envelope);
+        for envelope in self.shared.messages_to_hand() {
+            self.inject(emit, &envelope);
+        }
         self.shared.accept(emit, &id, false);
     }
 
@@ -1825,12 +1822,12 @@ impl State {
         );
     }
 
-    /// Inject what was held until a thread was running. A prompt queued
-    /// for the thread (a spawn's task) carries the held messages in its own
-    /// turn, so the model reads its task with them rather than answering
+    /// Inject what waited for a thread to be running. A prompt queued
+    /// for the thread (a spawn's task) carries the waiting messages in its
+    /// own turn, so the model reads its task with them rather than answering
     /// them first in an empty turn of their own.
-    fn release_held(&mut self, emit: &mut Emit) {
-        let held = std::mem::take(&mut self.held);
+    fn hand_messages(&mut self, emit: &mut Emit) {
+        let held = self.shared.messages_to_hand();
         if held.is_empty() {
             return;
         }
@@ -2089,7 +2086,7 @@ impl State {
             text: reply.text.clone(),
             ..Default::default()
         };
-        if let Some(entry) = self.shared.admit_prompt(emit, id, prompt, person()) {
+        if let Some(entry) = self.shared.admit_prompt(emit, id, prompt) {
             self.submit(emit, entry, Vec::new());
         }
     }
@@ -2124,7 +2121,7 @@ impl State {
             text,
             ..Default::default()
         };
-        if let Some(entry) = self.shared.admit_prompt(emit, id, prompt, person()) {
+        if let Some(entry) = self.shared.admit_prompt(emit, id, prompt) {
             self.submit(emit, entry, Vec::new());
         }
     }

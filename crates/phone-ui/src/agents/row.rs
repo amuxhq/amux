@@ -7,7 +7,7 @@ use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
-use ui_parts::fleet::{Stands, line, name, stands};
+use ui_parts::fleet::{Stands, name, stands};
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{first_line, offer};
@@ -23,8 +23,9 @@ use crate::rows::{Beside, swipes};
 pub const TILE: f32 = 16.0;
 pub const LEADS: f32 = 8.0;
 
-/// `ruled` has a line under it.
-pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
+/// `line` is its own words, and whether they are a caution. `ruled` has a
+/// line under it.
+pub fn agent(look: &Look, it: &AgentRow, line: Option<&(String, bool)>, ruled: bool) -> El<Do> {
     let fleet = &it.row;
     let card = &fleet.card;
     let stands = stands(card);
@@ -66,9 +67,9 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
             words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1)
         }),
     };
-    let said = maybe(line(fleet), |(said, caution)| {
-        let ink = if caution { ACCENT } else { MUTED };
-        own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })
+    let said = maybe(line, |(said, caution)| {
+        let ink = if *caution { ACCENT } else { MUTED };
+        own_words(look, &fleet.second_line, said, ink).lines(if needs || large { 2 } else { 1 })
     });
     let below = row([said, space(), provider.stiff()])
         .gap(4.0)
@@ -77,14 +78,14 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     let shown = column([place, called, below]).gap(3.0);
     let shown = shown.pad_xy(0.0, 12.0).least(0.0, 64.0);
     column([
-        pressed(it, shown),
+        pressed(it, line.map(|(said, _)| said.clone()), shown),
         maybe(ruled.then_some(()), |()| {
             column([rule(look)]).pad_xy(MARGIN, 0.0)
         }),
     ])
 }
 
-pub fn at_work(look: &Look, it: &AgentRow) -> El<Do> {
+pub fn at_work(look: &Look, it: &AgentRow, line: Option<&(String, bool)>) -> El<Do> {
     let card = &it.row.card;
     let shown = row([
         tile(&look.parts, card.repository.as_ref(), card.native, TILE).fade(0.5),
@@ -93,14 +94,14 @@ pub fn at_work(look: &Look, it: &AgentRow) -> El<Do> {
     .gap(LEADS)
     .least(0.0, look.grown(48.0))
     .pad_xy(MARGIN, 0.0);
-    pressed(it, shown)
+    pressed(it, line.map(|(said, _)| said.clone()), shown)
 }
 
 /// A row is pressed as a whole, and held or swiped for the rest.
-fn pressed(it: &AgentRow, shown: El<Do>) -> El<Do> {
+fn pressed(it: &AgentRow, line: Option<String>, shown: El<Do>) -> El<Do> {
     let row_of = shown
         .held(SUNKEN)
-        .name(spoken(it))
+        .name(spoken(it, line))
         .second_menu(agent_menu(&it.menu))
         .press(offer(&it.menu.open));
     let menu = &it.menu;
@@ -171,7 +172,7 @@ fn own_words(look: &Look, line: &SecondLine, said: &str, ink: Shade) -> El<Do> {
 }
 
 /// All a row says, for who has it read out.
-fn spoken(it: &AgentRow) -> String {
+fn spoken(it: &AgentRow, line: Option<String>) -> String {
     let card = &it.row.card;
     let stands = stands(card).map(Stands::word);
     let said = [
@@ -182,7 +183,7 @@ fn spoken(it: &AgentRow) -> String {
         it.row
             .member_asks
             .then(|| "a subagent needs you".to_owned()),
-        line(&it.row).map(|(said, _)| said),
+        line,
         Some(card.place_and_device.clone()),
     ];
     said.into_iter().flatten().collect::<Vec<_>>().join(", ")

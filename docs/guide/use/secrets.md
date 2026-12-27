@@ -50,6 +50,10 @@ it has to ask again. While it can read a site, its chat says so above the
 message, with **Stop** beside it. Stop also takes back whatever still waits for
 you.
 
+The chat keeps what came of it: "You allowed Hetzner", each request the agent
+made with your key, and "Hetzner is locked again" once it's done. Open a request
+to see what was sent and what came back. Your key is in neither.
+
 When several requests for one site wait, they're one card. **Allow Only Reading**
 does those that read, and goes on asking about the rest.
 

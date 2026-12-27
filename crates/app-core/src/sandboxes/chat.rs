@@ -2,6 +2,9 @@
 //! at work, and that it is starting when that takes long. Nothing is said of
 //! it sleeping or waking.
 
+use std::collections::BTreeMap;
+
+use ui_state::Stopped;
 use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
 };
@@ -16,6 +19,8 @@ use crate::{Act, ActivityNotice, Offer};
 const TYPING_MS: Ms = 2 * 60 * 1000;
 /// How long a message waits before its chat says why.
 const SLOW_MS: Ms = 10 * 1000;
+/// How long one is starting before that is said to take long.
+const LONG_MS: Ms = 60 * 1000;
 /// How long until a sandbox that would not stay awake is asked again.
 const AGAIN_MS: Ms = 30 * 1000;
 
@@ -27,9 +32,7 @@ pub(crate) struct Waking {
     wanted: Option<Listening<wire::WantAwakeResponse>>,
     /// When it last ended by itself.
     ended: Option<Ms>,
-    /// Since when a message has waited for it.
-    since: Option<Ms>,
-    slow: bool,
+    held: Held,
 }
 
 /// Whether the chat's agent is in a sandbox.
@@ -46,6 +49,10 @@ pub(crate) fn in_sandbox(chat: &ChatId, told: &Told) -> bool {
 }
 
 impl Waking {
+    pub(crate) fn held(&self) -> &Held {
+        &self.held
+    }
+
     pub(crate) fn typed(&mut self, now: Ms) {
         self.typed = Some(now);
     }
@@ -95,24 +102,76 @@ impl Waking {
             let state = session.state();
             !crate::prompts_underway(state).is_empty() && crate::composer(state).activity.is_none()
         });
-        if !waits {
-            (self.since, self.slow) = (None, false);
+        self.held.settle(waits, chat, cx);
+    }
+}
+
+/// Something that waits for a sandbox to be up: the line it says so with, its
+/// clock, and that it takes long.
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    /// Since when it has waited.
+    since: Option<Ms>,
+    slow: bool,
+    /// The sandbox has been starting for a while, with nothing to show for
+    /// it and nothing said against it.
+    long: bool,
+}
+
+impl Held {
+    pub(crate) fn settle(&mut self, waits: bool, chat: &ChatId, cx: &mut Cx<'_>) {
+        let known = Known::of(&chat.profile, cx.told());
+        let sandbox = known.and_then(|known| known.sandbox(&chat.agent.host));
+        let moves = sandbox.is_some_and(moves);
+        let starting = sandbox
+            .filter(|_| !moves)
+            .and_then(|it| it.starting_since_ms);
+        // What waited was taken by the sandbox, which has to be set up yet.
+        if !waits && !(moves && self.since.is_some()) {
+            *self = Self::default();
             return;
         }
         let slow_at = *self.since.get_or_insert(cx.now) + SLOW_MS;
+        let long_at = starting.map(|since| since + LONG_MS);
         self.slow = slow_at <= cx.now;
-        if !self.slow {
-            cx.wake(slow_at);
+        self.long = long_at.is_some_and(|at| at <= cx.now);
+        for at in [Some(slow_at), long_at].into_iter().flatten() {
+            if at > cx.now {
+                cx.wake(at);
+            }
         }
     }
 
-    /// What the chat shows at work while its message waits for the sandbox.
-    pub(crate) fn activity(&self) -> Option<ActivityNotice> {
-        let since_ms = self.since?;
-        Some(match self.slow {
-            true => ActivityNotice::StartingSandbox { since_ms },
-            false => ActivityNotice::Working { since_ms },
+    /// What is shown at work while something waits for `sandbox`, or it is
+    /// being set up.
+    pub(crate) fn line(&self, sandbox: Option<&SandboxStatus>) -> Option<ActivityNotice> {
+        let step = sandbox.filter(|it| moves(it));
+        let since_ms = match (self.since, step) {
+            (Some(since_ms), _) if !self.slow => return Some(ActivityNotice::Working { since_ms }),
+            (Some(since_ms), _) => since_ms,
+            // Its message was sent from elsewhere, and nobody here knows when.
+            (None, Some(_)) => 0,
+            (None, None) => return None,
+        };
+        let repository = sandbox.map_or("", |it| words::repository(&it.repository));
+        let step = step.map_or(SandboxStep::Unspecified, |it| it.step());
+        Some(ActivityNotice::StartingSandbox {
+            since_ms,
+            words: words::starting(step, repository),
         })
+    }
+}
+
+/// Whether it is up and being made ready for its agent.
+fn moves(sandbox: &SandboxStatus) -> bool {
+    use SandboxStep::{Cloning, SettingUp, Updating};
+    matches!(sandbox.step(), Cloning | SettingUp | Updating)
+}
+
+fn trouble(sandbox: &SandboxStatus) -> SandboxTrouble {
+    match sandbox.power() {
+        SandboxPower::Gone => SandboxTrouble::Gone,
+        _ => sandbox.trouble(),
     }
 }
 
@@ -126,33 +185,71 @@ impl Known<'_> {
         sandboxes: &Sandboxes,
     ) -> Option<SandboxNotice> {
         let at = self.provider(id)?;
-        let said = Some(at.said.clone()).filter(|said| !said.is_empty());
-        self.of_provider(profile, id, at.trouble(), said, sandboxes)
+        let waits = self.said.sandboxes.iter();
+        let mut waits = waits.filter(|one| one.provider_id == id && one.trouble == at.trouble);
+        let wrong = Wrong {
+            trouble: at.trouble(),
+            said: &at.said,
+            starts_from_ms: at.starts_from_ms,
+            sandbox: waits.next().map(|one| &*one.sandbox_id),
+        };
+        self.of_provider(profile, id, wrong, sandboxes)
+    }
+
+    /// What stops the agents of each sandbox, for a list of them: what their
+    /// chats say of it, in fewer words. A sandbox asleep that nobody wants
+    /// stops nobody, whatever is wrong with its account.
+    pub(crate) fn stopped(self) -> BTreeMap<Vec<u8>, Stopped> {
+        let of = |one: &SandboxStatus| {
+            let trouble = trouble(one);
+            let wanted = one.power() == SandboxPower::Starting;
+            if words::of_provider(trouble) && !wanted {
+                return None;
+            }
+            let provider = self.provider_name(&one.provider_id);
+            let from = one.starts_from_ms;
+            let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
+            let stopped = Stopped {
+                by,
+                words,
+                starts_from_ms: from,
+            };
+            Some((one.sandbox_id.clone(), stopped))
+        };
+        self.said.sandboxes.iter().filter_map(of).collect()
     }
 
     fn of_provider(
         self,
         profile: &ProfileId,
         id: &[u8],
-        trouble: SandboxTrouble,
-        said: Option<String>,
+        wrong: Wrong<'_>,
         sandboxes: &Sandboxes,
     ) -> Option<SandboxNotice> {
         let name = self.provider_name(id);
         let kind = self.kind(id);
         let pages = kind.and_then(ProviderKind::pages);
         let button = |label: &str, act| sandboxes.button(profile, label, act);
+        // The page it can be mended on, and once it is, one more try.
         let go = |label: &str, url: Option<&str>| {
             let url = url.map(|url| button(label, SandboxesAct::GoTo(url.to_owned())));
-            url.into_iter().collect()
+            let again = |id: &[u8]| SandboxesAct::TryAgain(ByteKey(id.to_vec()));
+            let again = wrong.sandbox.map(|id| button("Try Now", again(id)));
+            url.into_iter().chain(again).collect()
         };
         let notice = |title: String, detail, buttons| SandboxNotice {
             title,
             detail,
-            waits: false,
             buttons,
+            ..SandboxNotice::default()
         };
-        Some(match trouble {
+        // A server of the person's is amux too, which says it itself.
+        let said = Some(wrong.said).filter(|said| !said.is_empty());
+        let said = said.map(|said| match kind {
+            Some(ProviderKind::Server) | None => said.to_owned(),
+            Some(kind) => words::provider_says(kind.name(), said),
+        });
+        Some(match wrong.trouble {
             SandboxTrouble::SignIn => {
                 let again = kind.map(|kind| button("Reconnect", SandboxesAct::Connect(kind)));
                 let detail = Some(words::CARRY_ON.to_owned());
@@ -162,11 +259,20 @@ impl Known<'_> {
                 let billing = go("Open Billing", pages.map(|pages| pages.billing));
                 notice(words::plan_refuses(&name), said, billing)
             }
+            SandboxTrouble::StartsUsed => SandboxNotice {
+                waits: true,
+                starts_from_ms: wrong.starts_from_ms,
+                ..notice(
+                    words::starts_used(&name),
+                    None,
+                    go("Open Billing", pages.map(|pages| pages.billing)),
+                )
+            },
             SandboxTrouble::Busy => SandboxNotice {
                 waits: true,
                 ..notice(
                     words::slow(&name),
-                    None,
+                    said,
                     go("Check Status", pages.map(|pages| pages.status)),
                 )
             },
@@ -176,7 +282,10 @@ impl Known<'_> {
             },
             SandboxTrouble::ServerGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
-                says(words::server_unready(&name, downloaded), None)
+                SandboxNotice {
+                    waits: true,
+                    ..notice(words::server_unready(&name, downloaded), None, Vec::new())
+                }
             }
             SandboxTrouble::NeedsPro => {
                 let pro = AccountsAct::GetPro(ByteKey(profile.clone()));
@@ -216,6 +325,7 @@ impl Known<'_> {
             detail: (!idle).then(|| words::NONE_IDLE.to_owned()),
             waits: true,
             buttons: sleep.into_iter().chain(raise).collect(),
+            ..SandboxNotice::default()
         }
     }
 
@@ -228,10 +338,7 @@ impl Known<'_> {
     ) -> Option<SandboxNotice> {
         let id = || ByteKey(sandbox.sandbox_id.clone());
         let repository = words::repository(&sandbox.repository);
-        let trouble = match sandbox.power() {
-            SandboxPower::Gone => SandboxTrouble::Gone,
-            _ => sandbox.trouble(),
-        };
+        let trouble = trouble(sandbox);
         let put_aside = (sandbox.sandbox_id.clone(), sandbox.trouble);
         if sandboxes.not_now.contains(&put_aside) {
             return None;
@@ -240,25 +347,30 @@ impl Known<'_> {
         let button = |label: &str, act| sandboxes.button(profile, label, act);
         Some(match trouble {
             trouble if words::of_provider(trouble) => {
-                self.of_provider(profile, &sandbox.provider_id, trouble, said, sandboxes)?
+                let wrong = Wrong {
+                    trouble,
+                    said: &sandbox.said,
+                    starts_from_ms: sandbox.starts_from_ms,
+                    sandbox: Some(&sandbox.sandbox_id),
+                };
+                self.of_provider(profile, &sandbox.provider_id, wrong, sandboxes)?
             }
             SandboxTrouble::TooManyAwake => {
                 self.waits_for_a_place(profile, &sandbox.provider_id, said, sandboxes)
             }
             SandboxTrouble::Gone => SandboxNotice {
                 title: words::gone(&self.provider_name(&sandbox.provider_id)),
-                detail: None,
-                waits: false,
                 buttons: vec![button(
                     "Start a New Agent",
                     SandboxesAct::StartAnother(id()),
                 )],
+                ..SandboxNotice::default()
             },
             SandboxTrouble::SetUpFailed => SandboxNotice {
                 title: words::not_set_up(repository),
                 detail: said,
-                waits: false,
                 buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
+                ..SandboxNotice::default()
             },
             SandboxTrouble::OutOfMemory => {
                 let next = self.next_size(sandbox);
@@ -271,50 +383,69 @@ impl Known<'_> {
                 SandboxNotice {
                     title: words::out_of_memory(sandbox.size.as_ref()),
                     detail: next.map(|to| words::bigger(to, repository, resizes)),
-                    waits: false,
                     buttons: bigger.into_iter().chain([not_now]).collect(),
+                    ..SandboxNotice::default()
                 }
             }
             SandboxTrouble::NeverAnswered => SandboxNotice {
                 title: words::NEVER_ANSWERED.to_owned(),
-                detail: None,
-                waits: false,
                 buttons: vec![button("Try Again", SandboxesAct::TryAgain(id()))],
+                ..SandboxNotice::default()
             },
             SandboxTrouble::DiskNearlyFull => SandboxNotice {
                 title: words::NEARLY_FULL.to_owned(),
-                detail: None,
-                waits: false,
                 buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
+                ..SandboxNotice::default()
             },
-            _ if sandbox.step() == SandboxStep::Updating => says(
-                words::updating(repository),
-                Some(words::UPDATING.to_owned()),
-            ),
-            _ if sandbox.step() == SandboxStep::SettingUp => {
-                says(words::setting_up(repository), None)
-            }
             _ => return None,
         })
     }
 }
 
-/// Something that mends itself, with nothing to do about it.
-fn says(title: String, detail: Option<String>) -> SandboxNotice {
-    SandboxNotice {
-        title,
-        detail,
-        waits: true,
-        buttons: Vec::new(),
-    }
+/// What is wrong with an account, as the daemon said it.
+#[derive(Clone, Copy)]
+struct Wrong<'a> {
+    trouble: SandboxTrouble,
+    said: &'a str,
+    starts_from_ms: Option<i64>,
+    /// One that waits for it, to try once more.
+    sandbox: Option<&'a [u8]>,
+}
+
+/// What stands between a chat, or something else in a sandbox, and the
+/// sandbox.
+#[derive(Debug, Default)]
+pub(crate) struct Between {
+    pub(crate) line: Option<ActivityNotice>,
+    pub(crate) notice: Option<SandboxNotice>,
 }
 
 impl Sandboxes {
-    /// What a chat says of the sandbox its agent is in, if it is in one and
-    /// there is anything to say.
-    pub(crate) fn in_chat(&self, chat: &ChatId, told: &Told) -> Option<SandboxNotice> {
-        let known = Known::of(&chat.profile, told)?;
-        let sandbox = known.sandbox(&chat.agent.host)?;
-        known.chat_notice(&chat.profile, sandbox, self)
+    /// What is said of the sandbox `chat` is in, if it is in one and there is
+    /// anything to say: to whatever of it is `held` until that is up.
+    pub(crate) fn between(&self, chat: &ChatId, held: &Held, told: &Told) -> Between {
+        let known = Known::of(&chat.profile, told);
+        let at = known.and_then(|known| Some((known, known.sandbox(&chat.agent.host)?)));
+        let notice = at.and_then(|(known, it)| known.chat_notice(&chat.profile, it, self));
+        // What is wrong stands in place of it being on its way.
+        if notice.is_some() {
+            return Between { line: None, notice };
+        }
+        let long = at.filter(|_| held.long).map(|(known, sandbox)| {
+            let id = &sandbox.provider_id;
+            let status = known.kind(id).and_then(ProviderKind::pages);
+            let status = status.map(|pages| SandboxesAct::GoTo(pages.status.to_owned()));
+            let status = status.map(|go| self.button(&chat.profile, "Check Status", go));
+            SandboxNotice {
+                title: words::takes_long(&known.provider_name(id)),
+                waits: true,
+                buttons: status.into_iter().collect(),
+                ..SandboxNotice::default()
+            }
+        });
+        Between {
+            line: held.line(at.map(|(_, it)| it)),
+            notice: long,
+        }
     }
 }

@@ -2,7 +2,10 @@
 //! sandboxes of two repositories.
 
 use wire::sandbox_server::Standing;
-use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpProposal, SetUpScript};
+use wire::{
+    SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal,
+    SetUpScript,
+};
 
 use super::Sandboxes;
 use crate::secrets::{VAULT, in_the_list, secret};
@@ -256,6 +259,133 @@ pub fn one(sandbox_id: Vec<u8>) -> SandboxStatus {
     }
 }
 
+/// What a daemon says of a sandbox whose start was asked for at some time.
+pub type Says = fn(&mut SandboxStatus, i64);
+
+/// What a chat says of its sandbox after a message to it, in the order of a
+/// story: its name, how long that is after the one before, and what its daemon
+/// says then of a start asked for at some time.
+pub const STARTS: [(&str, i64, Says); 7] = [
+    ("sandboxes.chat-starting", 14_000, |_, _| {}),
+    ("sandboxes.chat-getting", 24_000, |at, _| {
+        at.step = SandboxStep::Cloning as i32;
+    }),
+    ("sandboxes.chat-setting-up", 42_000, |at, _| {
+        at.step = SandboxStep::SettingUp as i32;
+    }),
+    ("sandboxes.chat-long", 0, |at, asked| {
+        at.starting_since_ms = Some(asked);
+    }),
+    ("sandboxes.chat-starts-used", 0, |at, asked| {
+        at.trouble = SandboxTrouble::StartsUsed as i32;
+        at.starts_from_ms = Some(asked + 40 * 60_000);
+    }),
+    ("sandboxes.chat-full", 0, |at, _| {
+        at.trouble = SandboxTrouble::Busy as i32;
+        at.said = "No capacity right now. Try again shortly.".to_owned();
+    }),
+    ("sandboxes.chat-refused", 0, |at, _| {
+        at.trouble = SandboxTrouble::Plan as i32;
+        at.said = "Your account has run out of credit.".to_owned();
+    }),
+];
+
+/// Agents of `of` in sandboxes that cannot start, each for a reason of its
+/// own, and one in a sandbox on its way up, at `now`: what is said of them in
+/// a list.
+pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
+    use wire::SandboxProviderKind::{E2b, Sprites};
+    let account = |id: &[u8], kind: wire::SandboxProviderKind| wire::SandboxProviderStatus {
+        provider_id: id.to_vec(),
+        kind: kind as i32,
+        ..Default::default()
+    };
+    let nova = runs_on(b"nova".to_vec(), "nova");
+    let others = [account(b"fly sprites", Sprites), account(b"e2b", E2b), nova];
+    let starts_from = now + 40 * 60_000;
+    // Each is called what its provider is. No two machines here have one
+    // name, but one that ends as a Mac's does is shown without that.
+    let agents: [(&str, &str, &str, SandboxTrouble); 6] = [
+        ("E2B.local", SITE, "Update the footer", SandboxTrouble::Gone),
+        (
+            "nova",
+            SHOP,
+            "Try the new parser",
+            SandboxTrouble::ServerOffline,
+        ),
+        (
+            "E2B",
+            SHOP,
+            "Speed up checkout",
+            SandboxTrouble::TooManyAwake,
+        ),
+        (
+            "boat.local",
+            SHOP,
+            "Fix the cart totals",
+            SandboxTrouble::StartsUsed,
+        ),
+        (
+            "Fly Sprites",
+            SITE,
+            "Shorten the sign-up form",
+            SandboxTrouble::SignIn,
+        ),
+        (
+            "Fly Sprites.local",
+            SITE,
+            "Translate the footer",
+            SandboxTrouble::Unspecified,
+        ),
+    ];
+    let mut sandboxes = Vec::new();
+    for (name, address, title, trouble) in agents {
+        let sandbox = w.machine(name);
+        let provider = name.trim_end_matches(".local").to_lowercase();
+        w.pair(of, sandbox);
+        let folder = format!("work/{}", address.rsplit('/').next().unwrap_or(address));
+        sandbox.write(&format!("{folder}/README.md"), "# Read me\n");
+        sandbox.repo(&folder);
+        let url = format!("https://{address}.git");
+        sandbox.git(&folder, &["remote", "add", "origin", &url]);
+        of.has_as_a_sandbox(sandbox, false);
+        let agent = sandbox.start_agent(wire::CreateAgentRequest {
+            folder: format!("~/{folder}"),
+            provider: "claude".to_owned(),
+            ..Default::default()
+        });
+        sandbox.agent_titles(&agent, title);
+        sandbox.say(&agent, title);
+        let from = (trouble == SandboxTrouble::StartsUsed).then_some(starts_from);
+        sandboxes.push(SandboxStatus {
+            provider_id: provider.into_bytes(),
+            repository: address.to_owned(),
+            power: SandboxPower::Starting as i32,
+            trouble: trouble as i32,
+            starts_from_ms: from,
+            ..one(sandbox.host_id())
+        });
+    }
+    of.sandboxes(|at| {
+        at.said.providers.extend(others);
+        at.said.sandboxes = sandboxes;
+    });
+    w.settle();
+}
+
+/// The message such a start is for.
+pub const ASKS: &str = "Add a test for carts with a gift card.";
+
+/// A sandbox on its way up, since `asked`, as `change` has it.
+pub fn starts(sandbox_id: Vec<u8>, change: Says, asked: i64) -> SandboxStatus {
+    let mut at = SandboxStatus {
+        power: SandboxPower::Starting as i32,
+        ..one(sandbox_id)
+    };
+    change(&mut at, asked);
+    at
+}
+
 // --- the person's own servers -----------------------------------------------------
 
 /// A server that can run them, where the account gets root by `root`.
@@ -317,7 +447,7 @@ pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Sandb
         held.downloaded_percent = Some(40);
         held.awake = 0;
     })));
-    let trouble = wire::SandboxTrouble::ServerGettingReady as i32;
+    let trouble = SandboxTrouble::ServerGettingReady as i32;
     of.sandboxes(|at| {
         at.said.providers.push(wire::SandboxProviderStatus {
             trouble,

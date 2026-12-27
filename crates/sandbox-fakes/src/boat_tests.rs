@@ -48,6 +48,7 @@ fn refused(error: ProviderError) -> (u16, &'static str) {
     match error {
         ProviderError::Gone => (404, "not_found"),
         ProviderError::TooManyAwake { .. } => (429, "limit_reached"),
+        ProviderError::StartsUsed { .. } => (429, "rate_limited"),
         ProviderError::Plan { .. } => (403, "plan_required"),
         ProviderError::SignIn { .. } => (401, "unauthorized"),
         ProviderError::Busy { .. } => (409, "sandbox_starting"),
@@ -261,4 +262,53 @@ async fn boats_adapter_does_what_a_provider_must() {
     })
     .await;
     stand_in::holds(&Boat::at(&at, KEY), &Boat::at(&at, "boat_other")).await;
+}
+
+/// As its docs have it. Every other 403 is about the plan.
+#[tokio::test]
+async fn a_boat_key_that_ended_is_connected_again() {
+    let at = serve(|_| async {
+        let error = json!({"code": "api_key_expired", "message": "This API key has expired."});
+        let body = json!({
+            "ok": false, "status": 403, "code": error["code"], "message": error["message"],
+            "error": error,
+        });
+        Answered::json(403, &body)
+    })
+    .await;
+    stand_in::takes_an_ended_key_for_one(&Boat::at(&at, KEY)).await;
+}
+
+/// The two refusals of a start that are both a 429: one says which of its
+/// windows is full, and for how long.
+#[tokio::test]
+async fn boat_says_when_it_takes_the_next_start() {
+    let refusal = |body: Value| async move {
+        let at = serve(move |_| {
+            let body = body.clone();
+            async move { Answered::json(429, &body) }
+        })
+        .await;
+        let boat = Boat::at(&at, KEY);
+        let size = boat.facts().default_size;
+        boat.start(&MachineRef("one".into()), size).await
+    };
+    let said = "You used all 60 starts an hour.";
+    let used = json!({
+        "ok": false, "code": "rate_limited", "message": said, "window": "hour", "limit": 60,
+        "cause": "plan", "nextStartAt": "2026-12-27T14:53:00Z", "retryAfterSeconds": 1_800,
+    });
+    let retry_after = Duration::from_secs(1_800);
+    let said = said.to_owned();
+    assert_eq!(
+        refusal(used).await,
+        Err(ProviderError::StartsUsed { retry_after, said })
+    );
+    let asked_too_much = json!({
+        "ok": false, "code": "IP_RATE_LIMIT_EXCEEDED", "message": "Slow down.", "retryAfter": 5,
+    });
+    assert!(matches!(
+        refusal(asked_too_much).await,
+        Err(ProviderError::Busy { quoted: true, .. })
+    ));
 }

@@ -194,8 +194,9 @@ pub(crate) fn answer(
                 }
             }
             kept.borrow_mut().awake.push(want.sandbox_id.clone());
+            // How it stood before it was asked for is no answer.
+            let mut told = Some(kept.borrow().version);
             let wanted = Wanted(kept, want.sandbox_id.clone());
-            let mut told = None;
             Box::pin(poll_fn(move |_| {
                 let Wanted(kept, id) = &wanted;
                 let kept = kept.borrow();

@@ -170,6 +170,23 @@ impl Shaped {
     }
 }
 
+/// The boxes of a selection, each down to the next line that is selected too:
+/// room added between lines is part of what is selected.
+pub(crate) fn meeting(mut washes: Vec<Rect>) -> Vec<Rect> {
+    // A line has more than one box where directions meet.
+    let (mut below, mut line) = (None, f32::MAX);
+    for wash in washes.iter_mut().rev() {
+        if wash.centre().y < line {
+            below = (line < f32::MAX).then_some(line);
+            line = wash.y;
+        }
+        if let Some(below) = below {
+            wash.height = below - wash.y;
+        }
+    }
+    washes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +299,20 @@ mod tests {
         // left out.
         let washes = on.washes(4..10);
         assert_eq!(washes.len(), 2, "{washes:?}");
+    }
+
+    #[test]
+    fn a_selection_fills_the_room_between_its_lines_and_none_after_the_last() {
+        // The first line is two boxes, as directions meet in it.
+        let words = "שלום abc\nsecond\nthird";
+        let (on, _) = set(vec![span(words, SET, Shade::default())], 200.0, 6.0);
+        let plain = on.washes(4..words.len() - 2);
+        let met = meeting(plain.clone());
+        assert_eq!(met.len(), plain.len());
+        let second = met.iter().position(|it| it.y > met[0].y).unwrap();
+        assert!(second > 1, "{met:?}");
+        assert!(met[..second].iter().all(|it| it.bottom() == met[second].y));
+        assert_eq!(met.last(), plain.last());
     }
 
     #[test]

@@ -44,10 +44,7 @@ const KEPT_WITHIN: Duration = Duration::from_secs(15 * 60);
 const ANSWERS_WITHIN: Duration = Duration::from_secs(11 * 60);
 
 fn failed(said: impl Into<String>) -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: said.into(),
-    }
+    ProviderError::busy(said)
 }
 
 fn id_of(bytes: &[u8]) -> Option<Id> {

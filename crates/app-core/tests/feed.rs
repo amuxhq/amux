@@ -1653,6 +1653,28 @@ fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
 /// only the row that moved is another, the running turn's steps among the
 /// rest.
 #[test]
+fn a_reply_takes_no_row_until_it_has_words() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    let mut reply = item(0, &It::Say(""));
+    reply.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Message(wire::Text {
+            complete: false,
+        })),
+    }
+    .encode_to_vec();
+    let said = chat.put(reply);
+    for (text, rows) in [("", 1), ("\n", 1), ("\nIt", 2)] {
+        let mut item = chat.state.transcript().get(&said).unwrap().item.clone();
+        item.revision = chat.rev();
+        item.text = text.into();
+        chat.state.update(event(session_event::Of::Item(item)));
+        assert_eq!(chat.folded().len(), rows, "a reply reading {text:?}");
+    }
+}
+
+#[test]
 fn a_row_that_reads_as_it_did_is_the_same_row() {
     let mut chat = Chat::new();
     chat.open();

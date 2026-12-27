@@ -22,6 +22,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         _ = view.delegate?.scrollViewShouldScrollToTop?(view)
     }
     private var shown: DrawnBar?
+    private lazy var parentPill = makeParentPill()
     private lazy var search = AgentSearch(navigationItem, phone: phone) { [weak self] in self?.measureAgain() }
     private lazy var refresh = PagePull { [weak self] in self?.shown?.pulls }
     /// What the bar was last measured for.
@@ -97,6 +98,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         if talks {
             drawn.overviewPlace()?.addSubview(overviewStands)
             slide = OverviewSlide(over: self, phone: phone, design: design)
+            showParent()
         }
     }
 
@@ -226,6 +228,36 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         showSearch()
         hideEmptyBar()
         measureSoon()
+        showParent()
+    }
+
+    private func showParent() {
+        guard isViewLoaded, talks else { return }
+        guard let parent = shown?.parent else {
+            if parentPill.superview != nil { parentPill.isHidden = true }
+            return
+        }
+        parentPill.show(parent)
+        parentPill.isHidden = false
+        guard parentPill.superview == nil else { return }
+        view.insertSubview(parentPill, aboveSubview: drawn.view)
+        let room = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            parentPill.topAnchor.constraint(equalTo: room.topAnchor),
+            parentPill.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: 12),
+            parentPill.trailingAnchor.constraint(lessThanOrEqualTo: room.trailingAnchor, constant: -12),
+        ])
+        // The fade goes on under it.
+        let under = UIScrollEdgeElementContainerInteraction()
+        (under.scrollView, under.edge) = (drawn.view, .top)
+        parentPill.addInteraction(under)
+    }
+
+    private func makeParentPill() -> ParentPill {
+        ParentPill(design: design) { [weak self] in
+            self?.finishWriting()
+            self?.leaveField()
+        }
     }
 
     /// A question on a sheet of its own has nothing in its bar, which would

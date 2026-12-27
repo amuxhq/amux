@@ -60,6 +60,10 @@ message SharedDevice {
   Platform platform = 3;
   // The key its notifications are sealed to, when it wants them.
   optional bytes push_key = 4;
+  // The vaults it has a guarded copy of, so what secrets it can open. Only for
+  // showing: which vault a device saves to is told on a link, in
+  // PeerService.FollowVaults, as any device can write here.
+  repeated bytes opens_vaults = 5;
 }
 
 enum DeviceStanding {

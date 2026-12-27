@@ -219,7 +219,7 @@ impl ProfileRuntime {
 
     /// Writes what this device is, for the sandboxes the others start to
     /// know it by, whenever that moved.
-    fn describe_own_device(&self) {
+    pub(super) fn describe_own_device(&self) {
         let (
             Some(edge),
             Some(HostEntry {
@@ -233,6 +233,7 @@ impl ProfileRuntime {
             device.platform = own.platform;
             device.name = own.name;
             device.pubkey = edge.public_key().to_vec();
+            device.opens_vaults = self.vaults.opens();
         });
     }
 
@@ -359,15 +360,27 @@ impl Sending {
     }
 }
 
-/// Follows `host`'s list until aborted, again whenever its stream ends.
+/// Follows `host`'s list, and which vaults it opens, until aborted.
 async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
+    tokio::join!(
+        again(&runtime, host, follow_once),
+        again(&runtime, host, super::vaults::follow_once),
+    );
+}
+
+/// Follows one of them, again whenever its stream ends.
+async fn again(
+    runtime: &Weak<ProfileRuntime>,
+    host: HostId,
+    once: impl AsyncFn(&Weak<ProfileRuntime>, HostId) -> Result<bool, Status>,
+) {
     let mut wait = AGAIN_MS;
     loop {
-        match follow_once(&runtime, host).await {
+        match once(runtime, host).await {
             Ok(true) => wait = AGAIN_MS,
             Ok(false) => {}
             Err(status) => {
-                tracing::debug!(%host, %status, "a device's shared list is not followed")
+                tracing::debug!(%host, %status, "what a device shares is not followed")
             }
         }
         let Some(me) = runtime.upgrade() else { return };

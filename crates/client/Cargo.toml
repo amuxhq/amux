@@ -12,6 +12,7 @@ agent-dir = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
 prost = { workspace = true }
+secret-lock = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

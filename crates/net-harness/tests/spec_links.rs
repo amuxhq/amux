@@ -195,6 +195,51 @@ async fn is_reached_through_the_desk(desk: LiveRoute) {
     net.shutdown().await.unwrap();
 }
 
+/// A person has two servers, each added to their laptop over SSH, and the two
+/// know each other. One restarts, and gets to the laptop through the other
+/// before the laptop has dialled it. The laptop goes back to its own SSH: what
+/// only that server reaches, as a sandbox on it, is not reached through two.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_restarts_is_linked_over_ssh_again_and_not_through_another() {
+    let said = "said on what only the server reaches";
+    let topology = Topology::new()
+        .host_decl(lan_host("laptop", "home"))
+        .host_decl(lan_host("server", "rack"))
+        .host_decl(lan_host("other", "rack"))
+        .host_decl(HostDecl {
+            name: "box".to_owned(),
+            ..HostDecl::default()
+        })
+        .agent(AgentDecl::new("worker", "box").steps(vec![
+            Step::Text {
+                chunks: vec![said.to_owned()],
+            },
+            Step::TurnEnd,
+        ]));
+    let mut net = Net::start(topology).await.unwrap();
+    for server in ["server", "other"] {
+        net.trust(server, "laptop").await.unwrap();
+        trust_over_ssh(&net, "laptop", server).await;
+        until_via(&net, "laptop", server, LiveRoute::Ssh).await;
+    }
+    pair(&net, "other", "server").await;
+    net.trust("box", "server").await.unwrap();
+    trust_over_ssh(&net, "server", "box").await;
+    net.trust("box", "laptop").await.unwrap();
+    net.trust("laptop", "box").await.unwrap();
+    carried_by(&net, "laptop", "box", PathKind::ViaDaemon).await;
+
+    net.stop_daemon("server").await.unwrap();
+    net.restart_daemon("server").await.unwrap();
+    carried_by(&net, "laptop", "server", PathKind::ViaDaemon).await;
+    carried_by(&net, "laptop", "server", PathKind::Ssh).await;
+    until_via(&net, "laptop", "server", LiveRoute::Ssh).await;
+    carried_by(&net, "laptop", "box", PathKind::ViaDaemon).await;
+    streams_live(&net, &["laptop"], "worker", said).await;
+    net.shutdown().await.unwrap();
+}
+
 /// A device the desk has not paired reaches the desk's link socket and asks
 /// to pair, as one on the network may, while the desk shows a code. The desk
 /// closes the connection without hearing it.

@@ -73,6 +73,15 @@ impl Host {
         Ok(self.stub()?.list_start_points(request).await?.into_inner())
     }
 
+    /// Hands this host vaults, as [`Client::let_in`](crate::Client::let_in)
+    /// goes about it.
+    pub(crate) async fn take_vaults(
+        &self,
+        said: impl futures_util::Stream<Item = wire::TakeVaultsRequest> + Send + 'static,
+    ) -> Result<tonic::Streaming<wire::TakeVaultsResponse>, RpcError> {
+        Ok(self.stub()?.take_vaults(said).await?.into_inner())
+    }
+
     /// Pins `path` at the end of this host's repositories, or unpins it.
     /// The folders themselves are read from the host's entry in the
     /// inventory, which says the change once the host has made it.

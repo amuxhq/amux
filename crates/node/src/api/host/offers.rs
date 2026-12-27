@@ -10,15 +10,15 @@
 use std::sync::{Arc, Weak};
 
 use tonic::service::RoutesBuilder;
-use tonic::{Request, Response, Status};
+use tonic::{Request, Response, Status, Streaming};
 use wire::host_service_server::HostService;
 use wire::{
     ChangeSandboxServerRequest, ChangeSandboxServerResponse, ErrorCode, GetActivityRequest,
     GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, ListStartPointsRequest,
     ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
     RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
-    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse,
-    TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
+    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse, TakeVaultsRequest,
+    TakeVaultsResponse, TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
 };
 
 use crate::api::Entry;
@@ -182,6 +182,27 @@ impl HostService for Offers {
         let runtime = upgrade(&self.runtime)?;
         runtime.remove_folder(request.into_inner().path).await;
         Ok(Response::new(RemoveFolderResponse {}))
+    }
+
+    type TakeVaultsStream = EventStream<TakeVaultsResponse>;
+
+    async fn take_vaults(
+        &self,
+        request: Request<Streaming<TakeVaultsRequest>>,
+    ) -> Result<Response<Self::TakeVaultsStream>, Status> {
+        let Caller::Person {
+            at: At::Paired(from),
+            ..
+        } = Caller::of(&request)?
+        else {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person at another of their devices lets this one in",
+            )));
+        };
+        let runtime = upgrade(&self.runtime)?;
+        let said = runtime.take_vaults(from, request.into_inner());
+        said.map(Response::new).map_err(status)
     }
 
     type ListStartPointsStream = EventStream<ListStartPointsResponse>;

@@ -1093,7 +1093,7 @@ impl At<'_> {
                     self.doc.press_line(TermIntent::Act(act.clone()));
                 }
                 let room = self.width.saturating_sub(6).max(12);
-                for part in text::wrap(&pick.note, room) {
+                for part in text::wrap(&pick.description, room) {
                     if !part.is_empty() {
                         self.doc.bare().put("      ", ink).put(part, theme.faint());
                     }

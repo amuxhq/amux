@@ -389,7 +389,7 @@ impl Vaults {
         {
             let mut said = Said {
                 name: one.about.name.clone(),
-                note: one.about.note.clone(),
+                description: one.about.description.clone(),
                 websites: one.about.websites.clone(),
             };
             said.websites.push(saves.website.clone());

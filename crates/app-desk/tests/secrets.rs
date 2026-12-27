@@ -408,12 +408,12 @@ fn a_device_that_opens_none_or_guards_none_lets_nobody_in() {
 }
 
 #[test]
-fn a_note_is_changed_without_the_key_where_this_device_opens_it() {
+fn a_description_is_changed_without_the_key_where_this_device_opens_it() {
     let mut desk = guarding(Secrets::in_use);
     desk.choose("Hetzner", "Change…");
     assert_eq!(desk.sheet().title, "Change Hetzner");
     assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
-    desk.types(SecretLine::Note, ", for the shop");
+    desk.types(SecretLine::Description, ", for the shop");
     desk.save();
     assert_eq!(desk.page().sheet, None);
     let line = &desk.page().secrets[0].line;

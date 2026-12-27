@@ -834,6 +834,7 @@ async fn the_server_lists_its_tools() {
             "message_agent",
             "list_agents",
             "attach_file",
+            "list_secrets",
             "request_with_secret",
             "start_agent",
             "stop_subagent",

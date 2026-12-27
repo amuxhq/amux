@@ -42,14 +42,25 @@ message WantedSecret {
   // What stands for the key: for a web request the name that is written
   // {{name}} in it, for a command the variable the program reads.
   string placeholder = 1;
-  // What whoever asks calls it: "Hetzner". Nobody but the person knows which
-  // secrets there are.
+  // Of a saved secret, its exact name, as the list had it that the agent was
+  // given. Of a new one, what the agent would call it: "Hetzner".
   string name = 2;
-  // A page where a key can be made, which the agent chose: what a client shows
+  // What the key is and can do. Of a saved secret, as the list had it when it
+  // was asked for: all that is left of one that is deleted before its person
+  // answers. Of a new one, in the agent's words, for the person to correct.
+  string description = 3;
+  // Set where it asks for one that isn't saved yet, which the person adds as
+  // they answer.
+  optional NewSecret new = 4;
+}
+
+// Where the key of a new secret comes from.
+message NewSecret {
+  // A page where one can be made, which the agent chose: what a client shows
   // of it is the host name. Empty when it said none.
-  string get_it_at = 3;
+  string get_it_at = 1;
   // What to do there, in the agent's words: "Read is enough".
-  string advice = 4;
+  string advice = 2;
 }
 
 // One HTTPS request. Keys go in header values and in `basic` alone.

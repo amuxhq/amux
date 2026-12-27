@@ -29,7 +29,11 @@ pub(crate) fn asks_to(method: &str, url: &str) -> Step {
         name: Some("mcp__amux__request_with_secret".into()),
         class: ToolClass::Consequential,
         input: Some(serde_json::json!({
-            "secrets": { "key": { "name": "Example", "advice": "Read is enough" } },
+            "secrets": { "key": { "new": {
+                "name": "Example",
+                "description": "Read-only key for the graphs",
+                "advice": "Read is enough",
+            } } },
             "method": method,
             "url": url,
             "headers": { "Authorization": "Bearer {{key}}" },
@@ -102,7 +106,7 @@ async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApproval
     let given = wire::GivenSecret {
         placeholder: "key".to_owned(),
         name: "Example".to_owned(),
-        note: "Read-only".to_owned(),
+        description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
     };
     let answer = wire::AnswerApprovalRequest {

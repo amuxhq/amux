@@ -25,7 +25,7 @@ the request itself.
   page where you can make it. The agent chose that link, so look at where it
   goes. **Save in Secrets** keeps the key for next time. Turn it off and it's
   used only for this.
-- **You have one saved for that site.** The card names it, and shows your note
+- **You have one saved for that site.** The card names it, and shows your description
   about it.
 - **You have several.** Choose one.
 
@@ -78,8 +78,12 @@ on a phone. In the terminal, `amux secret add <name>` does the same.
 |---|---|
 | **Name** | What you call it, such as `Hetzner` |
 | **Key** | The key or the password. Nothing shows it again, so keep your own copy if you need one |
-| **Note** | Anything that helps you or an agent use it: `Read-only`, or an account number. Agents see it once you allow the key |
+| **Description** | What the key is and can do: `Read-only key for the shop's servers`, with an account number that goes with it. Agents choose a secret by this |
 | **Websites** | Where it may be sent, such as `api.hetzner.cloud` |
+
+Your agents, in sandboxes too, can see the name, the description and the
+websites of every secret, so that they can ask for the right one. They never see
+a key. Only you can change what a secret says.
 
 Don't save a key an agent may have without asking. Put that in the project's
 `.env`.

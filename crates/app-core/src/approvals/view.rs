@@ -60,7 +60,7 @@ pub struct KeySlot {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeyPick {
     pub name: String,
-    pub note: String,
+    pub description: String,
     pub picked: bool,
     pub pick: Offer,
 }
@@ -250,7 +250,7 @@ impl Answering {
             let picked = self.picked(at, slot).map(|fit| &fit.held.id);
             let picks = slot.fits.iter().map(|fit| KeyPick {
                 name: fit.about.name.clone(),
-                note: fit.about.note.clone(),
+                description: fit.about.description.clone(),
                 picked: Some(&fit.held.id) == picked,
                 pick: does(AsksAct::PickKey {
                     ask: ask.clone(),
@@ -347,14 +347,14 @@ impl Answering {
             }
         }
         for (at, slot) in (0..).zip(&asked.slots) {
-            let wanted = slot.wanted;
+            let Some(new) = &slot.wanted.new else {
+                continue;
+            };
             let mut before = asked.slots[..at as usize].iter().filter(|it| it.missing());
-            let said = before.any(|it| {
-                (&it.wanted.get_it_at, &it.wanted.advice) == (&wanted.get_it_at, &wanted.advice)
-            });
-            let host = page(&wanted.get_it_at).filter(|_| slot.missing() && !said);
+            let said = before.any(|it| it.wanted.new.as_ref() == Some(new));
+            let host = page(&new.get_it_at).filter(|_| slot.missing() && !said);
             lines.extend(host.map(|host| KeyLine {
-                aside: wanted.advice.clone(),
+                aside: new.advice.clone(),
                 open: does(AsksAct::GetKey {
                     ask: asked.key(),
                     slot: at,
@@ -363,10 +363,11 @@ impl Answering {
             }));
         }
         let slots = asked.slots.iter().enumerate();
-        let notes = slots.filter(|(_, slot)| slot.fits.len() < 2);
-        let notes = notes.filter_map(|(at, slot)| Some(&of(at, slot)?.about.note));
-        let notes = notes.filter(|note| !note.is_empty());
-        lines.extend(notes.map(|note| line("Note", &**note, Words)));
+        let descriptions = slots.filter(|(_, slot)| slot.fits.len() < 2);
+        let descriptions =
+            descriptions.filter_map(|(at, slot)| Some(&of(at, slot)?.about.description));
+        let descriptions = descriptions.filter(|said| !said.is_empty());
+        lines.extend(descriptions.map(|said| line("Description", &**said, Words)));
         // A label is said once for the lines it goes on over.
         let mut last = String::new();
         for one in &mut lines {

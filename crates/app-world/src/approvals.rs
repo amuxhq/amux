@@ -24,7 +24,7 @@ pub mod shown {
     use ui_state::AgentKey;
     use wire::approval_request::{From, Wants};
     use wire::{
-        ApprovalEnd, ApprovalRequest, FromAgent, HttpHeader, RequestEffect, UseWebsite,
+        ApprovalEnd, ApprovalRequest, FromAgent, HttpHeader, NewSecret, RequestEffect, UseWebsite,
         WantedSecret,
     };
 
@@ -84,8 +84,11 @@ pub mod shown {
             secrets: vec![WantedSecret {
                 placeholder: "key".to_owned(),
                 name: "Hetzner".to_owned(),
-                get_it_at: "https://console.hetzner.cloud/projects".to_owned(),
-                advice: "Security, API tokens. Read is enough".to_owned(),
+                description: "Read-only key for the shop’s servers".to_owned(),
+                new: Some(NewSecret {
+                    get_it_at: "https://console.hetzner.cloud/projects".to_owned(),
+                    advice: "Security, API tokens. Read is enough".to_owned(),
+                }),
             }],
             why: "To see why the server has been slow since 9:00".to_owned(),
             asked_at_ms: 1,
@@ -151,8 +154,11 @@ pub mod shown {
         let secret = |placeholder: &str, name: &str| WantedSecret {
             placeholder: placeholder.to_owned(),
             name: name.to_owned(),
-            get_it_at: "https://app.datadoghq.eu/organization-settings".to_owned(),
-            ..WantedSecret::default()
+            description: "For the shop’s metrics".to_owned(),
+            new: Some(NewSecret {
+                get_it_at: "https://app.datadoghq.eu/organization-settings".to_owned(),
+                ..NewSecret::default()
+            }),
         };
         ApprovalRequest {
             secrets: vec![
@@ -270,6 +276,14 @@ pub(crate) async fn stop(
     Ok(StopApprovalsResponse {})
 }
 
+/// A secret as the agent names it to its tool.
+fn named(one: &wire::WantedSecret) -> serde_json::Value {
+    match &one.new {
+        None => json!({ "saved": one.name }),
+        Some(_) => json!({ "new": { "name": one.name, "description": one.description } }),
+    }
+}
+
 impl Machine {
     /// The agent makes `request`, which takes a key, and its tool answers
     /// this.
@@ -278,7 +292,7 @@ impl Machine {
             panic!("a web request");
         };
         let secrets = request.secrets.iter();
-        let secrets = secrets.map(|one| (one.placeholder.clone(), json!({ "name": one.name })));
+        let secrets = secrets.map(|one| (one.placeholder.clone(), named(one)));
         let headers = website.headers.iter();
         let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
         let input = json!({

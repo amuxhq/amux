@@ -650,7 +650,7 @@ impl World {
         .unwrap();
     }
 
-    async fn until_turns(&self, device: &str, wanted: usize) {
+    pub(crate) async fn until_turns(&self, device: &str, wanted: usize) {
         let ended = |events: &[wire::SessionEvent]| {
             let turns = events.iter().filter_map(|event| match &event.of {
                 Some(wire::session_event::Of::Turn(entry)) => entry

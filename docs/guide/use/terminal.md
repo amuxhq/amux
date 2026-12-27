@@ -458,7 +458,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
 | `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on: `boat`, `sprites` or `e2b` |
 | `amux sandbox list` | How many sandboxes each repository has, and what they run on |
-| `amux secret add <name>` | Save a key or a password your agents can ask to use. amux asks for it without showing it, or reads it from a file, which a very long one needs: `amux secret add <name> < key.pem`. `--website` says where it may be sent, and `--note` what it's for |
+| `amux secret add <name>` | Save a key or a password your agents can ask to use. amux asks for it without showing it, or reads it from a file, which a very long one needs: `amux secret add <name> < key.pem`. `--website` says where it may be sent, and `--description` what it's for |
 | `amux secret list` | Your saved secrets, and which of your devices can open each |
 | `amux secret rm <name>` | Delete a secret |
 | `amux pair [target]` | Pair with another device; with no target, answer one that is asking and show a QR code for a phone ([Add another device](../get-started/add-another-computer.md)) |

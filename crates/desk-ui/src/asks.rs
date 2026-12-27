@@ -888,9 +888,10 @@ fn key_pick(it: &KeyPick) -> El<Do> {
             .stiff(),
         column([
             words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)),
-            maybe((!it.note.is_empty()).then_some(&it.note), |note| {
-                words(span(note.clone(), SMALL, SECONDARY))
-            }),
+            maybe(
+                (!it.description.is_empty()).then_some(&it.description),
+                |said| words(span(said.clone(), SMALL, SECONDARY)),
+            ),
         ])
         .gap(2.0)
         .grow(),
@@ -903,7 +904,7 @@ fn key_pick(it: &KeyPick) -> El<Do> {
     .fade(faded(&does))
     .role(Role::RadioButton)
     .on(it.picked)
-    .name(format!("{}, {}", it.name, it.note))
+    .name(format!("{}, {}", it.name, it.description))
     .press(does)
 }
 

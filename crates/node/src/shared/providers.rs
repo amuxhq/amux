@@ -145,24 +145,29 @@ impl ProfileRuntime {
         Ok(futures_util::stream::iter([page]).chain(answers))
     }
 
-    /// Puts this server on the list, or takes it off, as sandboxes are on
-    /// here or not.
+    /// Puts this server on the list by the name it goes by now, or takes it
+    /// off, as sandboxes are on here or not.
     pub(crate) fn is_provider(&self, on: bool) {
         let name = format!("{PROVIDER}{}", self.host());
-        let listed = self.shared().read(|list| list.get(&name).is_some());
-        let written = match (on, listed) {
-            (true, false) => {
+        let written = if on {
+            // One with no edge yet has no name either, and is asked again.
+            let Some(edge) = self.edge() else { return };
+            let label = edge.host_name();
+            self.shared().revise(&name, |held| {
+                let held = held.and_then(|held| SharedSandboxProvider::decode(held).ok());
                 let server = SharedSandboxProvider {
                     kind: Kind::Server as i32,
-                    label: self.host_name(self.host()),
+                    label,
                     server_host_id: self.host().as_bytes().to_vec(),
-                    mark: mark(),
+                    mark: held.map_or_else(mark, |held| held.mark),
                     ..Default::default()
                 };
-                self.shared().set(&name, server.encode_to_vec())
-            }
-            (false, true) => self.shared().delete(&name),
-            _ => return,
+                server.encode_to_vec()
+            })
+        } else if self.shared().read(|list| list.get(&name).is_some()) {
+            self.shared().delete(&name)
+        } else {
+            return;
         };
         if let Err(error) = written {
             tracing::warn!(%error, "the list doesn't say whether sandboxes run here");

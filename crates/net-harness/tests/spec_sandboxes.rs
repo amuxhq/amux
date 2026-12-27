@@ -20,6 +20,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
+use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
@@ -428,6 +429,17 @@ impl World {
         let node = self.net.person(device).await.unwrap().node();
         let origin = node.origin();
         SandboxServiceClient::with_origin(node, origin)
+    }
+
+    /// How `device` shows every sandbox, from now on.
+    async fn sandboxes(&self, device: &str) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
+        let asked = wire::SubscribeSandboxesRequest {};
+        let mut service = self.service(device).await;
+        service
+            .subscribe_sandboxes(asked)
+            .await
+            .unwrap()
+            .into_inner()
     }
 
     pub(crate) async fn start(&self, device: &str) {
@@ -1114,6 +1126,25 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     let said = String::from_utf8_lossy(&removed.stderr);
     assert!(removed.status.success(), "{said}");
     world.until_nowhere().await;
+    world.end().await;
+}
+
+/// Nobody writes to it, or opens it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_deleted_while_it_is_up_is_said_to_be_gone_unasked() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let mut said = world.sandboxes("desk").await;
+    let machine = world.machines().await.remove(0);
+    world.ground.vanish(&machine.id).await;
+    until_said(&mut said, "gone", |now| {
+        let [sandbox] = &*now.sandboxes else {
+            return None;
+        };
+        (sandbox.power() == SandboxPower::Gone).then_some(())
+    })
+    .await;
     world.end().await;
 }
 

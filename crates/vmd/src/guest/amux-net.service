@@ -1,0 +1,15 @@
+[Unit]
+Description=Connections, opened by the Mac this machine is on
+DefaultDependencies=no
+RequiresMountsFor=/opt/amux
+After=systemd-modules-load.service local-fs.target
+Before=network-online.target network.target docker.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=notify
+ExecStart=/opt/amux/bin/amux internal network
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-900

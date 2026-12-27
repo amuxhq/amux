@@ -26,6 +26,11 @@ pub const RUNNER: &str = include_str!("guest/amux-run");
 pub const RUNNER_SOCKET: &str = include_str!("guest/amux-run.socket");
 pub const RUNNER_SERVICE: &str = include_str!("guest/amux-run@.service");
 
+/// What a machine on a Mac has for its network, and whom it asks for names:
+/// the address the Mac answers for them at.
+pub const NET_SERVICE: &str = include_str!("guest/amux-net.service");
+pub const NET_NAMES: &str = "[Resolve]\nDNS=10.213.0.1\n";
+
 /// Writes everything out and holds the disk still. The machine undoes it
 /// itself if it is still running five seconds later, so that a server that
 /// fails here doesn't leave it stuck. A server that fails leaves this

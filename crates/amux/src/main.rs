@@ -18,6 +18,7 @@ mod config;
 mod connect;
 mod in_sandboxes;
 mod mac_app;
+mod machine;
 mod pairing;
 mod panics;
 mod profiles;
@@ -542,6 +543,20 @@ enum Internal {
         #[command(subcommand)]
         command: InSandbox,
     },
+    /// Host one virtual machine: the folder says what it is made of. With
+    /// `--asleep` it waits to be told what to load.
+    #[cfg(target_os = "macos")] // out of scope elsewhere: servers use Firecracker
+    Machine {
+        dir: PathBuf,
+        #[arg(long)]
+        asleep: bool,
+    },
+    /// In a virtual machine on a Mac: have the Mac open its connections.
+    #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+    Network,
+    /// Make the system in a folder one that starts as a machine on a Mac.
+    #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+    FitOut { root: PathBuf },
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
     /// The far end of adding this machine over SSH, over stdin and stdout.
@@ -594,6 +609,18 @@ fn main() -> ExitCode {
             panics::directory(&dir);
             ExitCode::from(agent::main(dir).clamp(0, 255) as u8)
         }
+        #[cfg(target_os = "macos")] // out of scope elsewhere: servers use Firecracker
+        Command::Internal {
+            command: Internal::Machine { dir, asleep },
+        } => report(machine::run(&dir, asleep)),
+        #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+        Command::Internal {
+            command: Internal::Network,
+        } => report(block_on(vm_net::serve(machine::say_ready))),
+        #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+        Command::Internal {
+            command: Internal::FitOut { root },
+        } => report(vmd::fit_out(&root, vmd::Network::Mac)),
         Command::Internal {
             command: Internal::Terminal { dir },
         } => {

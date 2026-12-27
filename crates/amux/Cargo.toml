@@ -54,6 +54,13 @@ vmd = { workspace = true }
 tui = { workspace = true }
 app-term = { workspace = true }
 
+# What a sandbox on a Mac is run by, and what runs in it.
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-vm = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vm-net = { workspace = true }
+
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
 # The terminal the TUI tests drive amux in (tests/support/term.rs).

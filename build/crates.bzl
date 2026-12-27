@@ -141,6 +141,12 @@ CRATES = {
             "//third-party/rust:uuid"
         ],
         "when": {
+            "cfg(target_os = \"linux\")": [
+                "//crates/vm-net:vm-net"
+            ],
+            "cfg(target_os = \"macos\")": [
+                "//crates/mac-vm:mac-vm"
+            ],
             "cfg(unix)": [
                 "//crates/app-term:app-term",
                 "//crates/tui:tui",
@@ -1056,6 +1062,23 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "mac-vm": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/vm-devices:vm-devices",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc",
+                "//third-party/rust:socket2"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
     "models": {
         "version": "0.1.0",
         "deps": [
@@ -1928,6 +1951,32 @@ CRATES = {
             "//third-party/rust:serde"
         ],
         "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "vm-devices": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:sha2"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "vm-net": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/vm-devices:vm-devices",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc",
+                "//third-party/rust:socket2"
+            ]
+        },
         "optional": {},
         "dev": []
     },

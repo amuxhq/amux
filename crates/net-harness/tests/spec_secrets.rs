@@ -35,6 +35,8 @@ enum Goes {
     Refused,
     /// It opens, and keeps nothing.
     CannotKeep,
+    /// What it keeps can't be read for now.
+    CannotTell,
 }
 
 /// An app's guard, which keeps its vaults in memory.
@@ -59,13 +61,12 @@ impl Pretend {
 }
 
 impl Guard for Pretend {
-    fn vaults(&self) -> Vec<VaultName> {
-        self.held
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(name, _)| *name)
-            .collect()
+    fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed> {
+        if *self.goes.lock().unwrap() == Goes::CannotTell {
+            return Err(GuardFailed::Failed("it can't be read".to_owned()));
+        }
+        let held = self.held.lock().unwrap();
+        Ok(held.iter().map(|(name, _)| *name).collect())
     }
 
     async fn open(&self, vaults: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {
@@ -157,7 +158,7 @@ impl App {
     async fn opened(&self, saved: &SavedSecret) -> Option<String> {
         let secret = saved.secret.as_ref()?;
         let vault = VaultName::read(&secret.vault).ok()?;
-        let vault = self.guard.open(&[vault]).await.ok()?.pop()?;
+        let vault = self.guard.open(&[vault], WHY).await.ok()?.pop()?;
         let id = saved.id[..].try_into().ok()?;
         let key = vault.open(&id, &secret.about, &secret.locked).ok()?;
         Some(String::from_utf8(key.as_bytes().to_vec()).unwrap())
@@ -455,7 +456,41 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
     };
     let denied = Some(wire::ErrorCode::PermissionDenied);
     assert_eq!(refused.code(), denied, "{refused:?}");
-    assert_eq!(mac.guard.vaults().len(), 1);
+    assert_eq!(mac.guard.vaults().unwrap().len(), 1);
+    net.shutdown().await.unwrap();
+}
+
+/// The app is started where what it keeps can't be read yet, as on an iPhone
+/// that was started again and is still locked. Its device goes on being known
+/// to open what it did, and it makes no other vault to save to.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_that_cannot_read_its_vaults_yet_is_not_taken_to_have_none() {
+    let net = start(&["mac", "phone"]).await;
+    yours(&net, "mac", "phone");
+    let mac = App::open(&net, "mac", &Pretend::new()).await;
+    let guard = Pretend::new();
+    let mut phone = App::open(&net, "phone", &guard).await;
+    let vault = phone.save("Stripe", PLANTED).await;
+    mac.until_reads(&phone, &[vault], true).await;
+
+    guard.goes(Goes::CannotTell);
+    let guarding = phone.guarding.take().unwrap();
+    guarding.vault_to_save_to().await.unwrap_err();
+    drop(guarding);
+    mac.until_reads(&phone, &[vault], false).await;
+    let secrets = phone.client.secrets();
+    let refused = secrets.guard(phone.host, guard.clone()).await;
+    assert!(matches!(refused, Err(NotDone::Guard(_))));
+    // What the phone says next comes after anything it said of its vaults.
+    let key = Key::new("typed".to_owned());
+    secrets.save(vault, said("Resend"), key).await.unwrap();
+    mac.until_has("Resend").await;
+    mac.until_reads(&phone, &[vault], false).await;
+
+    guard.goes(Goes::Well);
+    let phone = App::open(&net, "phone", &guard).await;
+    assert_eq!(phone.opens("Stripe").await.as_deref(), Some(PLANTED));
+    mac.until_reads(&phone, &[vault], true).await;
     net.shutdown().await.unwrap();
 }
 
@@ -522,7 +557,8 @@ async fn a_lost_device_leaves_its_keys_to_be_replaced() {
     let lost_with_it = mac.save("Stripe", "sk_1").await;
     let own = Vault::new();
     phone.guard.keep(vec![own]).await.unwrap();
-    phone.guarding.as_ref().unwrap().say_what_it_guards();
+    let guarding = phone.guarding.as_ref().unwrap();
+    guarding.say_what_it_guards().unwrap();
     phone.save("Resend", "re_1").await;
     phone.save("Linear", "lin_1").await;
     phone.until_has("Stripe").await;

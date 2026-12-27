@@ -6,6 +6,7 @@
 //! clear only while it is being used, and is wiped after.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -57,27 +58,71 @@ struct Together {
 pub(crate) struct Kept {
     chip: Arc<dyn Chip>,
     file: PathBuf,
-    kept: Mutex<Vec<Together>>,
+    /// What is in the file, once that was read. It can't be at every time: an
+    /// iPhone that was started again and not unlocked yet may start the app
+    /// for a push, and lets it read no file.
+    kept: Mutex<Option<InFile>>,
+}
+
+#[derive(Clone, Default)]
+struct InFile {
+    all: Vec<Together>,
+    /// There is something in it that isn't vaults as this app writes them.
+    damaged: bool,
 }
 
 impl Kept {
-    fn read(chip: Arc<dyn Chip>, file: PathBuf) -> Self {
-        // One that doesn't read is one that opens nothing: this device is let
-        // in again, as when it is new.
-        let kept = std::fs::read(&file).ok();
-        let kept = kept.and_then(|kept| serde_json::from_slice(&kept).ok());
+    fn new(chip: Arc<dyn Chip>, file: PathBuf) -> Self {
         Self {
             chip,
             file,
-            kept: Mutex::new(kept.unwrap_or_default()),
+            kept: Mutex::default(),
         }
     }
 
+    /// What is in the file, read now if it wasn't yet. Only a file that isn't
+    /// there has none: one that can't be read may have the person's only copy,
+    /// so it is an error each time, until it can.
+    fn in_file<'a>(&self, kept: &'a mut Option<InFile>) -> Result<&'a mut InFile, GuardFailed> {
+        if kept.is_none() {
+            let read = match std::fs::read(&self.file) {
+                Ok(bytes) => match serde_json::from_slice(&bytes) {
+                    Ok(all) => InFile {
+                        all,
+                        damaged: false,
+                    },
+                    // It opens nothing, so this device is let in again, as when
+                    // it is new.
+                    Err(_) => InFile {
+                        all: Vec::new(),
+                        damaged: true,
+                    },
+                },
+                Err(error) if error.kind() == ErrorKind::NotFound => InFile::default(),
+                Err(error) => {
+                    let said = "What opens your secrets can’t be read on this device just now";
+                    return Err(failed(format!("{said}: {error}")));
+                }
+            };
+            *kept = Some(read);
+        }
+        Ok(kept.get_or_insert_default())
+    }
+
     /// Those whose lock still opens.
-    fn working(&self) -> Vec<Together> {
-        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    fn working(&self) -> Result<Vec<Together>, GuardFailed> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = &self.in_file(&mut kept)?.all;
         let works = |one: &&Together| self.chip.opens(&one.locked);
-        kept.iter().filter(works).cloned().collect()
+        Ok(all.iter().filter(works).cloned().collect())
+    }
+
+    /// Puts the file somewhere it isn't written over.
+    fn set_aside(&self) -> std::io::Result<()> {
+        let aside = |at: u32| self.file.with_extension(format!("damaged-{at}"));
+        let mut free = (1..).map(aside).filter(|to| !to.exists());
+        free.next()
+            .map_or(Ok(()), |to| std::fs::rename(&self.file, to))
     }
 }
 
@@ -97,22 +142,22 @@ fn taken_out(plain: &Plain) -> Result<Vec<Vault>, GuardFailed> {
 }
 
 impl Guard for Kept {
-    fn vaults(&self) -> Vec<VaultName> {
+    fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed> {
         let mut vaults: Vec<VaultName> = Vec::new();
-        for name in self.working().iter().flat_map(|one| &one.vaults) {
+        for name in self.working()?.iter().flat_map(|one| &one.vaults) {
             if let Ok(name) = VaultName::read(name)
                 && !vaults.contains(&name)
             {
                 vaults.push(name);
             }
         }
-        vaults
+        Ok(vaults)
     }
 
     async fn open(&self, vaults: &[VaultName], why: &str) -> Result<Vec<Vault>, GuardFailed> {
         let mut left = vaults.to_vec();
         let mut locked = Vec::new();
-        for one in self.working() {
+        for one in self.working()? {
             let has = |name: &VaultName| one.vaults.contains(name.as_bytes());
             if left.iter().any(has) {
                 left.retain(|name| !has(name));
@@ -128,7 +173,8 @@ impl Guard for Kept {
     }
 
     async fn keep(&self, mut vaults: Vec<Vault>) -> Result<(), GuardFailed> {
-        let had = self.vaults();
+        // Ahead of asking the person anything.
+        let had = self.vaults()?;
         vaults.retain(|vault| !had.contains(&vault.name()));
         if vaults.is_empty() {
             return Ok(());
@@ -144,7 +190,8 @@ impl Guard for Kept {
         drop(vaults);
         let locked = self.chip.lock(plain).await?;
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut now = kept.clone();
+        let kept = self.in_file(&mut kept)?;
+        let mut now = kept.all.clone();
         now.retain(|one| self.chip.opens(&one.locked));
         now.push(Together {
             vaults: names,
@@ -153,8 +200,12 @@ impl Guard for Kept {
         let folder = self.file.parent().unwrap_or(Path::new(""));
         std::fs::create_dir_all(folder).map_err(failed)?;
         let written = serde_json::to_vec(&now).map_err(failed)?;
+        if kept.damaged {
+            self.set_aside().map_err(failed)?;
+            kept.damaged = false;
+        }
         os::fs::write_durably(&self.file, &written).map_err(failed)?;
-        *kept = now;
+        kept.all = now;
         Ok(())
     }
 }
@@ -207,7 +258,7 @@ impl Vaults {
             let name: String = profile.iter().map(|byte| format!("{byte:02x}")).collect();
             let file = self.folder.join(format!("{name}.json"));
             Arc::new(Held {
-                kept: Arc::new(Kept::read(self.chip.clone(), file)),
+                kept: Arc::new(Kept::new(self.chip.clone(), file)),
                 guarding: Mutex::default(),
             })
         });
@@ -215,7 +266,8 @@ impl Vaults {
     }
 
     /// Guards the profile's vaults on this device, `own`, until its daemon
-    /// ends that.
+    /// ends that. Not begun while they can't be read, so the daemon goes on
+    /// knowing what it was last told.
     pub(crate) async fn guard(
         &self,
         client: &Client,
@@ -350,8 +402,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("vaults/one.json");
         let chip = Arc::new(Pretend::default());
-        let kept = Kept::read(chip.clone(), file.clone());
-        assert_eq!(kept.vaults(), []);
+        let kept = Kept::new(chip.clone(), file.clone());
+        assert_eq!(kept.vaults().unwrap(), []);
         let (first, second) = (Vault::new(), Vault::new());
         let names = [first.name(), second.name()];
         let had = halves(&[first, second]);
@@ -360,8 +412,8 @@ mod tests {
         kept.keep(vec![again(0), again(1)]).await.unwrap();
         assert_eq!(chip.asked(), 0, "keeping one opens nothing");
 
-        let kept = Kept::read(chip.clone(), file.clone());
-        assert_eq!(kept.vaults(), names);
+        let kept = Kept::new(chip.clone(), file.clone());
+        assert_eq!(kept.vaults().unwrap(), names);
         let opened = kept.open(&names, "").await.unwrap();
         assert_eq!(halves(&opened), had);
         assert_eq!(chip.asked(), 1, "once for both, kept apart as they are");
@@ -376,22 +428,75 @@ mod tests {
         chip.says_no.store(true, Ordering::SeqCst);
         let refused = kept.open(&names[..1], "").await;
         assert_eq!(refused.err(), Some(GuardFailed::SaidNo));
-        assert_eq!(kept.vaults(), names, "it can be asked again");
+        assert_eq!(kept.vaults().unwrap(), names, "it can be asked again");
     }
 
     #[tokio::test]
     async fn one_whose_lock_stopped_working_is_kept_again_once_it_is_handed_over() {
         let folder = tempfile::tempdir().unwrap();
         let chip = Arc::new(Pretend::default());
-        let kept = Kept::read(chip.clone(), folder.path().join("one.json"));
+        let kept = Kept::new(chip.clone(), folder.path().join("one.json"));
         let vault = Vault::new();
         let (name, half) = (vault.name(), *vault.private());
         kept.keep(vec![vault]).await.unwrap();
         chip.key.store(1, Ordering::SeqCst);
-        assert_eq!(kept.vaults(), []);
+        assert_eq!(kept.vaults().unwrap(), []);
         let handed = Vault::from_private(name, half.into()).unwrap();
         kept.keep(vec![handed]).await.unwrap();
-        assert_eq!(kept.vaults(), [name]);
+        assert_eq!(kept.vaults().unwrap(), [name]);
         assert_eq!(halves(&kept.open(&[name], "").await.unwrap()), [half]);
+    }
+
+    /// As on an iPhone started again, before it is unlocked.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_yet_is_not_taken_for_no_vaults() {
+        let folder = tempfile::tempdir().unwrap();
+        let (file, away) = (folder.path().join("one.json"), folder.path().join("away"));
+        let chip = Arc::new(Pretend::default());
+        let vault = Vault::new();
+        let (name, half) = (vault.name(), *vault.private());
+        let kept = Kept::new(chip.clone(), file.clone());
+        kept.keep(vec![vault]).await.unwrap();
+
+        // A folder is there and reads as no file, whoever runs this.
+        std::fs::rename(&file, &away).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let kept = Kept::new(chip, file.clone());
+        kept.vaults().unwrap_err();
+        assert!(kept.open(&[name], "").await.is_err());
+        kept.keep(vec![Vault::new()]).await.unwrap_err();
+
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&away, &file).unwrap();
+        assert_eq!(kept.vaults().unwrap(), [name], "it is read again");
+        let other = Vault::new();
+        let both = [name, other.name()];
+        kept.keep(vec![other]).await.unwrap();
+        assert_eq!(kept.vaults().unwrap(), both);
+        assert_eq!(halves(&kept.open(&[name], "").await.unwrap()), [half]);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_no_vaults_is_set_aside_and_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("one.json");
+        let chip = Arc::new(Pretend::default());
+        for (at, torn) in ["torn", "torn again"].into_iter().enumerate() {
+            std::fs::write(&file, torn).unwrap();
+            let kept = Kept::new(chip.clone(), file.clone());
+            assert_eq!(kept.vaults().unwrap(), []);
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                torn,
+                "only looked at"
+            );
+            let vault = Vault::new();
+            let name = vault.name();
+            kept.keep(vec![vault]).await.unwrap();
+            let aside = file.with_extension(format!("damaged-{}", at + 1));
+            assert_eq!(std::fs::read_to_string(aside).unwrap(), torn);
+            let kept = Kept::new(chip.clone(), file.clone());
+            assert_eq!(kept.vaults().unwrap(), [name]);
+        }
     }
 }

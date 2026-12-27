@@ -41,8 +41,10 @@ pub enum GuardFailed {
 
 /// How this device keeps the vaults it can open.
 pub trait Guard: Send + Sync + 'static {
-    /// Those it has a copy of that still works.
-    fn vaults(&self) -> Vec<VaultName>;
+    /// Those it has a copy of that still works. It fails where it can't tell
+    /// for now, which is never taken for none: the person's only copy may be
+    /// here.
+    fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed>;
     /// Opens its copies of `vaults`, having asked the person, once for all of
     /// them where the device can. `why` is what they are asked to allow, as
     /// in "let iPhone use your secrets".
@@ -217,7 +219,8 @@ impl Secrets {
 
     /// Says what `guard` guards on this device, `own`, and takes what the
     /// person's other devices hand it, until what this answers is let go of.
-    pub async fn guard<G: Guard>(&self, own: Id, guard: Arc<G>) -> Result<Guarding<G>, RpcError> {
+    /// Nothing is said where the guard can't tell.
+    pub async fn guard<G: Guard>(&self, own: Id, guard: Arc<G>) -> Result<Guarding<G>, NotDone> {
         let (says, said) = mpsc::unbounded_channel();
         let guarding = Guarding {
             secrets: self.clone(),
@@ -225,7 +228,7 @@ impl Secrets {
             says,
             ended: CancellationToken::new(),
         };
-        guarding.say_what_it_guards();
+        guarding.say_what_it_guards()?;
         let said = steps(said).map(|step| GuardVaultsRequest { step: Some(step) });
         let events = self.stub().guard_vaults(said).await?.into_inner();
         let taking = Takes {
@@ -258,19 +261,20 @@ impl<G> Drop for Guarding<G> {
     }
 }
 
-fn guards(guard: &impl Guard) -> Step {
-    let vaults = guard.vaults();
+fn guards(guard: &impl Guard) -> Result<Step, GuardFailed> {
+    let vaults = guard.vaults()?;
     let vaults = vaults.iter().map(|vault| vault.as_bytes().to_vec());
-    Step::Guards(step::Guards {
+    Ok(Step::Guards(step::Guards {
         vaults: vaults.collect(),
-    })
+    }))
 }
 
 impl<G: Guard> Guarding<G> {
     /// Says what it guards again, after a copy came or stopped working.
-    pub fn say_what_it_guards(&self) {
+    pub fn say_what_it_guards(&self) -> Result<(), GuardFailed> {
         // One that has ended is heard of by `ended`.
-        let _ = self.says.send(guards(&*self.guard));
+        let _ = self.says.send(guards(&*self.guard)?);
+        Ok(())
     }
 
     /// Until the node ends it, as when it restarts: it is begun again then.
@@ -281,12 +285,12 @@ impl<G: Guard> Guarding<G> {
     /// The vault to save a new secret to, made and guarded first where this
     /// device opens none.
     pub async fn vault_to_save_to(&self) -> Result<VaultName, NotDone> {
-        if self.guard.vaults().is_empty() {
+        if self.guard.vaults()?.is_empty() {
             let made = vec![Vault::new()];
             self.guard.keep(made).await?;
-            self.say_what_it_guards();
+            self.say_what_it_guards()?;
         }
-        let guarded = self.guard.vaults();
+        let guarded = self.guard.vaults()?;
         let mut following = self.secrets.follow().await?;
         while let Some(now) = following.message().await? {
             // The node may not have heard yet that there is one.
@@ -323,10 +327,9 @@ impl<G: Guard> Takes<G> {
                     Step::Opener(step::Opener { ask_id, public_key })
                 }
                 Some(Event::HandedOver(handed)) => {
-                    match self.take(&handed.ask_id, &handed.vaults).await {
-                        Ok(()) => guards(&*self.guard),
-                        Err(_) => Step::DeclinedAskId(handed.ask_id),
-                    }
+                    let taken = self.take(&handed.ask_id, &handed.vaults).await;
+                    let guards = taken.and_then(|()| Ok(guards(&*self.guard)?));
+                    guards.unwrap_or(Step::DeclinedAskId(handed.ask_id))
                 }
                 None => continue,
             };
@@ -370,7 +373,7 @@ impl Client {
         let Some(Taking::Opener(opener)) = next().await? else {
             return Err(NotDone::NotTaken);
         };
-        let vaults = guard.vaults();
+        let vaults = guard.vaults()?;
         let opened = guard.open(&vaults, why).await?;
         let seal = |vault: &Vault| {
             Ok(SealedVault {

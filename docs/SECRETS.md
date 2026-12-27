@@ -17,7 +17,10 @@ file for each profile, locked by what only this device's own key opens
 tells its daemon which vaults still open. One whose key is gone, as on a phone
 restored from another's backup, isn't among them, and the person is asked to let
 the device in again. What can't be looked at for now, as while a phone is
-locked, isn't taken for gone.
+locked, isn't taken for gone. Nor is a file that can't be read yet taken for
+one with no vaults, since it may be the person's only copy: the daemon is told
+nothing, nothing is written, and it is read again the next time. One that reads
+but holds no vaults is set aside before another is written.
 
 | | The key | Asked |
 |---|---|---|

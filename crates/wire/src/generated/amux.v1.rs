@@ -9904,6 +9904,1684 @@ pub mod agent_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+/// When a value was changed and by which host. The later wins; between two
+/// of the same moment, the greater host id.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Stamp {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+    #[prost(bytes = "vec", tag = "2")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for Stamp {
+    const NAME: &'static str = "Stamp";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Stamp".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Stamp".into()
+    }
+}
+/// A name a device holds, and how new.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedStamp {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub stamp: ::core::option::Option<Stamp>,
+}
+impl ::prost::Name for SharedStamp {
+    const NAME: &'static str = "SharedStamp";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedStamp".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedStamp".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedValue {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub stamp: ::core::option::Option<Stamp>,
+    /// The encoded message the name calls for; absent once the name is
+    /// deleted. At most 64 KiB.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for SharedValue {
+    const NAME: &'static str = "SharedValue";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedValue".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedValue".into()
+    }
+}
+/// What one of the person's own devices is, as it says itself.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedDevice {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// The key it is pinned under.
+    #[prost(bytes = "vec", tag = "2")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "Platform", tag = "3")]
+    pub platform: i32,
+    /// The key its notifications are sealed to, when it wants them.
+    #[prost(bytes = "vec", optional, tag = "4")]
+    pub push_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    /// The vaults it has a guarded copy of, so what secrets it can open. Only for
+    /// showing: which vault a device saves to is told on a link, in
+    /// PeerService.FollowVaults, as any device can write here.
+    #[prost(bytes = "vec", repeated, tag = "5")]
+    pub opens_vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for SharedDevice {
+    const NAME: &'static str = "SharedDevice";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedDevice".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedDevice".into()
+    }
+}
+/// What the person said of a device. A name apart from what the device says
+/// of itself, because only the newest change to a name is kept: a lost phone
+/// that does not know it was removed may still write what it is, and must not
+/// undo its removal by it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedStanding {
+    #[prost(enumeration = "DeviceStanding", tag = "1")]
+    pub standing: i32,
+}
+impl ::prost::Name for SharedStanding {
+    const NAME: &'static str = "SharedStanding";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedStanding".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedStanding".into()
+    }
+}
+/// An account or server sandboxes run on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedSandboxProvider {
+    #[prost(enumeration = "SandboxProviderKind", tag = "1")]
+    pub kind: i32,
+    /// What opens the account. Empty for the person's own server, which answers
+    /// a paired device, and for an account that was disconnected: the rest is
+    /// kept for when it is connected again, as its machines are still there.
+    #[prost(string, tag = "2")]
+    pub key: ::prost::alloc::string::String,
+    /// The account as the provider names it, or the server's name.
+    #[prost(string, tag = "3")]
+    pub label: ::prost::alloc::string::String,
+    /// The paired host that runs the machines, for the person's own server.
+    #[prost(bytes = "vec", tag = "4")]
+    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// What this person's machines are marked with in the account, in their
+    /// names, so nobody else's there are ever touched. Up to six lowercase
+    /// letters and digits, picked as the account is connected.
+    #[prost(string, tag = "5")]
+    pub mark: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SharedSandboxProvider {
+    const NAME: &'static str = "SharedSandboxProvider";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxProvider".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxProvider".into()
+    }
+}
+/// What a sandbox may have of one program's sign-in: `claude`, `codex`,
+/// `github`, or an ACP agent's id.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedSignIn {
+    /// Claude: the token `claude setup-token` made, or an API key. Codex: its
+    /// pass, never what gets the next one, or an API key. GitHub: the token.
+    /// An ACP agent: its API keys, a JSON object of the variables they go in.
+    #[prost(string, tag = "1")]
+    pub secret: ::prost::alloc::string::String,
+    /// When it stops working, for one that does.
+    #[prost(int64, optional, tag = "2")]
+    pub ends_at_ms: ::core::option::Option<i64>,
+    /// The host that gets the next one before then; empty when none does.
+    #[prost(bytes = "vec", tag = "3")]
+    pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SharedSignIn {
+    const NAME: &'static str = "SharedSignIn";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSignIn".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSignIn".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedFile {
+    #[prost(bytes = "vec", tag = "1")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SharedFile {
+    const NAME: &'static str = "SharedFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedFile".into()
+    }
+}
+/// A key or a password of the person's that agents may ask to use. No sandbox
+/// is ever given one. It is never changed: another in its place is written
+/// under a name of its own and then this one is deleted, so two devices that
+/// change one while apart lose neither.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedSecret {
+    /// The public key it is locked to. Only a device with that vault's private
+    /// half can open it.
+    #[prost(bytes = "vec", tag = "1")]
+    pub vault: ::prost::alloc::vec::Vec<u8>,
+    /// An encoded About. As bytes, since the lock is bound to exactly these.
+    #[prost(bytes = "vec", tag = "2")]
+    pub about: ::prost::alloc::vec::Vec<u8>,
+    /// The key, locked.
+    #[prost(bytes = "vec", tag = "3")]
+    pub locked: ::prost::alloc::vec::Vec<u8>,
+}
+/// Nested message and enum types in `SharedSecret`.
+pub mod shared_secret {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct About {
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub note: ::prost::alloc::string::String,
+        /// The websites it is for.
+        #[prost(string, repeated, tag = "3")]
+        pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+        /// When the key itself was typed in. A change that keeps the key keeps
+        /// this, so it says which keys a lost device had.
+        #[prost(int64, tag = "4")]
+        pub key_saved_at_ms: i64,
+    }
+    impl ::prost::Name for About {
+        const NAME: &'static str = "About";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SharedSecret.About".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SharedSecret.About".into()
+        }
+    }
+}
+impl ::prost::Name for SharedSecret {
+    const NAME: &'static str = "SharedSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSecret".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxSize {
+    #[prost(uint32, tag = "1")]
+    pub cpus: u32,
+    #[prost(uint32, tag = "2")]
+    pub memory_gb: u32,
+}
+impl ::prost::Name for SandboxSize {
+    const NAME: &'static str = "SandboxSize";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxSize".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxSize".into()
+    }
+}
+/// How a repository is set up, in its own two files.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpScript {
+    /// `.agents/setup`: run once on a disk, and again by a task whose packages
+    /// differ.
+    #[prost(string, tag = "1")]
+    pub setup: ::prost::alloc::string::String,
+    /// `.agents/resume`: run after every start of the machine. Empty where
+    /// there is nothing to start.
+    #[prost(string, tag = "2")]
+    pub resume: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SetUpScript {
+    const NAME: &'static str = "SetUpScript";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpScript".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpScript".into()
+    }
+}
+/// The script new sandboxes of a repository are set up with, which a person
+/// said yes to. Apart from `SharedSetUp`, which another device may be writing
+/// as they do.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpScript {
+    #[prost(message, optional, tag = "1")]
+    pub script: ::core::option::Option<SetUpScript>,
+    /// The chat it was proposed in, and when it was saved.
+    #[prost(message, optional, tag = "2")]
+    pub chat: ::core::option::Option<AgentRef>,
+    #[prost(int64, tag = "3")]
+    pub saved_at_ms: i64,
+    /// Another was there before it, so it changed the setup.
+    #[prost(bool, tag = "4")]
+    pub changed: bool,
+}
+impl ::prost::Name for SharedSetUpScript {
+    const NAME: &'static str = "SharedSetUpScript";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpScript".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpScript".into()
+    }
+}
+/// A person said no to the script with this hash, in this repository.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpNo {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedSetUpNo {
+    const NAME: &'static str = "SharedSetUpNo";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpNo".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpNo".into()
+    }
+}
+/// The newest proposal of a sandbox's agents, as a device heard it, so that it
+/// can be answered while the sandbox sleeps.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpProposal {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub proposal: ::core::option::Option<SetUpProposal>,
+}
+impl ::prost::Name for SharedSetUpProposal {
+    const NAME: &'static str = "SharedSetUpProposal";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpProposal".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpProposal".into()
+    }
+}
+/// What came of a sandbox's proposals. Apart from the proposal, which a device
+/// that has not heard of the answer may write once more.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpAnswered {
+    /// The newest one a person answered.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    /// When new sandboxes started ready because of one.
+    #[prost(int64, optional, tag = "2")]
+    pub ready_at_ms: ::core::option::Option<i64>,
+}
+impl ::prost::Name for SharedSetUpAnswered {
+    const NAME: &'static str = "SharedSetUpAnswered";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpAnswered".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpAnswered".into()
+    }
+}
+/// A setup an agent proposes to its person.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpProposal {
+    /// Counted from one, over all of the sandbox's.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Absent: the repository cannot be set up, for the reason in `summary`.
+    #[prost(message, optional, tag = "3")]
+    pub script: ::core::option::Option<SetUpScript>,
+    #[prost(string, tag = "4")]
+    pub summary: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SetUpProposal {
+    const NAME: &'static str = "SetUpProposal";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpProposal".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpProposal".into()
+    }
+}
+/// A saved disk with a repository ready to run, at one provider.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PreparedCopy {
+    #[prost(bytes = "vec", tag = "1")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    /// The provider's own id for it.
+    #[prost(string, tag = "2")]
+    pub id: ::prost::alloc::string::String,
+    /// A hash of what decided its contents: a task whose checkout hashes
+    /// otherwise runs setup again.
+    #[prost(string, tag = "3")]
+    pub inputs_hash: ::prost::alloc::string::String,
+    #[prost(int64, tag = "4")]
+    pub made_at_ms: i64,
+    /// The size of the machine it was saved from. Where a machine keeps its size
+    /// for good, one made from it has this one.
+    #[prost(message, optional, tag = "5")]
+    pub size: ::core::option::Option<SandboxSize>,
+}
+impl ::prost::Name for PreparedCopy {
+    const NAME: &'static str = "PreparedCopy";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PreparedCopy".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PreparedCopy".into()
+    }
+}
+/// What the person's devices know of one repository, by its address
+/// (`github.com/acme/shop`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedRepository {
+    /// The provider its last sandbox was started on.
+    #[prost(bytes = "vec", tag = "1")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    /// The size its new sandboxes get; absent, the provider's default.
+    #[prost(message, optional, tag = "2")]
+    pub size: ::core::option::Option<SandboxSize>,
+}
+impl ::prost::Name for SharedRepository {
+    const NAME: &'static str = "SharedRepository";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedRepository".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedRepository".into()
+    }
+}
+/// What a repository's new sandboxes start from, and the making of the next
+/// one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SharedSetUp {
+    #[prost(message, repeated, tag = "1")]
+    pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
+    /// The copy being made, or the last one that was.
+    #[prost(message, optional, tag = "2")]
+    pub run: ::core::option::Option<SetUpRun>,
+}
+impl ::prost::Name for SharedSetUp {
+    const NAME: &'static str = "SharedSetUp";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUp".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUp".into()
+    }
+}
+/// A repository set up once on a clean machine, whose disk is kept
+/// (`sandbox_core::setup::Run`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpRun {
+    /// The device that carries it from step to step.
+    #[prost(bytes = "vec", tag = "1")]
+    pub carried_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(int64, tag = "3")]
+    pub began_at_ms: i64,
+    /// What it runs; absent for what the repository has itself.
+    #[prost(message, optional, tag = "4")]
+    pub script: ::core::option::Option<SharedSetUpScript>,
+    /// What is used again if this does not work.
+    #[prost(message, optional, tag = "5")]
+    pub before: ::core::option::Option<SharedSetUpScript>,
+    /// The sandbox that is the clean machine, while there is one.
+    #[prost(bytes = "vec", tag = "6")]
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    /// It ran, and its disk is being cleaned and kept.
+    #[prost(bool, tag = "7")]
+    pub ran: bool,
+    /// Then: what its packages hash to.
+    #[prost(string, tag = "8")]
+    pub inputs_hash: ::prost::alloc::string::String,
+    /// Machines lost under it.
+    #[prost(uint32, tag = "9")]
+    pub losses: u32,
+    #[prost(enumeration = "SetUpStanding", tag = "10")]
+    pub standing: i32,
+    /// Why it did not work.
+    #[prost(string, tag = "11")]
+    pub said: ::prost::alloc::string::String,
+    /// The chat that proposed it is still to be told so.
+    #[prost(bool, tag = "12")]
+    pub tells: bool,
+    #[prost(int64, tag = "13")]
+    pub ended_at_ms: i64,
+}
+impl ::prost::Name for SetUpRun {
+    const NAME: &'static str = "SetUpRun";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpRun".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpRun".into()
+    }
+}
+/// One sandbox, from the moment a person asks for it until they delete its
+/// chat. Its id is its host id.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSandbox {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "3")]
+    pub start_from: ::core::option::Option<StartFrom>,
+    /// Absent on a sandbox of the person's own server.
+    #[prost(message, optional, tag = "4")]
+    pub cloud: ::core::option::Option<CloudToken>,
+    /// What was asked of the provider, kept before it is first asked, so a
+    /// device that asks again asks for the same machine. Absent until a
+    /// device is about to.
+    #[prost(message, optional, tag = "5")]
+    pub machine: ::core::option::Option<SandboxMachine>,
+    /// The key the sandbox answers under.
+    #[prost(bytes = "vec", tag = "6")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    /// Its machine has taken that key. One that comes up without it after this
+    /// has lost its disk, or not got it back yet.
+    #[prost(bool, tag = "7")]
+    pub told: bool,
+    /// The chat it was started for, as a device that never heard from the
+    /// sandbox lists it. A device with a link to the sandbox keeps it right.
+    /// Absent for one that has none.
+    #[prost(message, optional, tag = "8")]
+    pub chat: ::core::option::Option<SharedChat>,
+    #[prost(bytes = "vec", tag = "9")]
+    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// It is the clean machine a copy is made of: it has no chat, no list shows
+    /// it, and it goes once its disk is kept.
+    #[prost(bool, tag = "10")]
+    pub for_copy: bool,
+    /// Who wrote the pull request it starts from, where they cannot push to the
+    /// repository; empty where nobody could say.
+    #[prost(string, optional, tag = "11")]
+    pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
+    /// It is there to sign a program in and for nothing else: it has no chat, no
+    /// list shows it, and it is deleted once that is over.
+    #[prost(bool, tag = "12")]
+    pub for_sign_in: bool,
+    /// The agent that started its chat, when one did, as `Agent.parent` and
+    /// `Agent.started_by` say it. From the device that agent is on: of what the
+    /// sandbox says itself nothing else is believed.
+    #[prost(message, optional, tag = "13")]
+    pub parent: ::core::option::Option<AgentRef>,
+    #[prost(message, optional, tag = "14")]
+    pub started_by: ::core::option::Option<AgentRef>,
+}
+impl ::prost::Name for SharedSandbox {
+    const NAME: &'static str = "SharedSandbox";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandbox".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandbox".into()
+    }
+}
+/// What a list of chats shows of one that is not at work. What it is at only
+/// the sandbox says.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedChat {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The agent program it runs, as on `Agent`.
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "5")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(int64, tag = "6")]
+    pub created_at_ms: i64,
+    #[prost(enumeration = "Filing", tag = "7")]
+    pub filing: i32,
+}
+impl ::prost::Name for SharedChat {
+    const NAME: &'static str = "SharedChat";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedChat".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedChat".into()
+    }
+}
+/// What reaches the relay and sends pushes for one sandbox, and does nothing
+/// else at the account service.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct CloudToken {
+    /// The account service it is good at: `<https://amux.sh`.>
+    #[prost(string, tag = "1")]
+    pub service: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub token: ::prost::alloc::string::String,
+}
+impl ::prost::Name for CloudToken {
+    const NAME: &'static str = "CloudToken";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.CloudToken".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.CloudToken".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxMachine {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub size: ::core::option::Option<SandboxSize>,
+    /// The copy it is made from; empty for the provider's base.
+    #[prost(string, tag = "3")]
+    pub copy: ::prost::alloc::string::String,
+    /// The provider has listed it. Not listed after this, it is lost.
+    #[prost(bool, tag = "4")]
+    pub seen: bool,
+}
+impl ::prost::Name for SandboxMachine {
+    const NAME: &'static str = "SandboxMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxMachine".into()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum DeviceStanding {
+    Unspecified = 0,
+    /// Theirs, and it may hold every sign-in and provider key.
+    Yours = 1,
+    NotYours = 2,
+    /// Theirs and lost: every other device forgets it, and it controls no
+    /// sandbox.
+    Removed = 3,
+}
+impl DeviceStanding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "DEVICE_STANDING_UNSPECIFIED",
+            Self::Yours => "DEVICE_STANDING_YOURS",
+            Self::NotYours => "DEVICE_STANDING_NOT_YOURS",
+            Self::Removed => "DEVICE_STANDING_REMOVED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "DEVICE_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "DEVICE_STANDING_YOURS" => Some(Self::Yours),
+            "DEVICE_STANDING_NOT_YOURS" => Some(Self::NotYours),
+            "DEVICE_STANDING_REMOVED" => Some(Self::Removed),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SandboxProviderKind {
+    Unspecified = 0,
+    Boat = 1,
+    Sprites = 2,
+    E2b = 3,
+    /// The person's own server, a paired host.
+    Server = 4,
+}
+impl SandboxProviderKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SANDBOX_PROVIDER_KIND_UNSPECIFIED",
+            Self::Boat => "SANDBOX_PROVIDER_KIND_BOAT",
+            Self::Sprites => "SANDBOX_PROVIDER_KIND_SPRITES",
+            Self::E2b => "SANDBOX_PROVIDER_KIND_E2B",
+            Self::Server => "SANDBOX_PROVIDER_KIND_SERVER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SANDBOX_PROVIDER_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "SANDBOX_PROVIDER_KIND_BOAT" => Some(Self::Boat),
+            "SANDBOX_PROVIDER_KIND_SPRITES" => Some(Self::Sprites),
+            "SANDBOX_PROVIDER_KIND_E2B" => Some(Self::E2b),
+            "SANDBOX_PROVIDER_KIND_SERVER" => Some(Self::Server),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SetUpStanding {
+    Unspecified = 0,
+    Working = 1,
+    /// The copy is kept.
+    Ready = 2,
+    /// It did not work, and what was used before is used on.
+    Failed = 3,
+    /// No machine lasted for it, which says nothing of the script.
+    Lost = 4,
+}
+impl SetUpStanding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SET_UP_STANDING_UNSPECIFIED",
+            Self::Working => "SET_UP_STANDING_WORKING",
+            Self::Ready => "SET_UP_STANDING_READY",
+            Self::Failed => "SET_UP_STANDING_FAILED",
+            Self::Lost => "SET_UP_STANDING_LOST",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SET_UP_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "SET_UP_STANDING_WORKING" => Some(Self::Working),
+            "SET_UP_STANDING_READY" => Some(Self::Ready),
+            "SET_UP_STANDING_FAILED" => Some(Self::Failed),
+            "SET_UP_STANDING_LOST" => Some(Self::Lost),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubscribeSecretsRequest {}
+impl ::prost::Name for SubscribeSecretsRequest {
+    const NAME: &'static str = "SubscribeSecretsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SubscribeSecretsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SubscribeSecretsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubscribeSecretsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub secrets: ::prost::alloc::vec::Vec<SavedSecret>,
+    /// The person's devices, this one too.
+    #[prost(message, repeated, tag = "2")]
+    pub devices: ::prost::alloc::vec::Vec<SecretDevice>,
+    /// The vault this device saves a new secret to. Absent when there is none:
+    /// an app that can guard one makes one then, and nothing else can save.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub save_to: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    #[prost(message, repeated, tag = "4")]
+    pub lost: ::prost::alloc::vec::Vec<LostSecrets>,
+}
+impl ::prost::Name for SubscribeSecretsResponse {
+    const NAME: &'static str = "SubscribeSecretsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SubscribeSecretsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SubscribeSecretsResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SavedSecret {
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "2")]
+    pub secret: ::core::option::Option<SharedSecret>,
+}
+impl ::prost::Name for SavedSecret {
+    const NAME: &'static str = "SavedSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SavedSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SavedSecret".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SecretDevice {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "Platform", tag = "3")]
+    pub platform: i32,
+    /// The vaults it says it can open.
+    #[prost(bytes = "vec", repeated, tag = "4")]
+    pub opens_vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    /// amux is open there now, and can guard a vault.
+    #[prost(bool, tag = "5")]
+    pub can_be_let_in: bool,
+}
+impl ::prost::Name for SecretDevice {
+    const NAME: &'static str = "SecretDevice";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SecretDevice".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SecretDevice".into()
+    }
+}
+/// What a device the person removed had, and may still be known from it: each
+/// of these keys was typed in before then.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LostSecrets {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", repeated, tag = "3")]
+    pub secret_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for LostSecrets {
+    const NAME: &'static str = "LostSecrets";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.LostSecrets".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.LostSecrets".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveSecretRequest {
+    /// Sixteen random bytes, never used before.
+    #[prost(bytes = "vec", tag = "1")]
+    pub secret_id: ::prost::alloc::vec::Vec<u8>,
+    /// Locked to a vault this device opens, or the one it saves to.
+    #[prost(message, optional, tag = "2")]
+    pub secret: ::core::option::Option<SharedSecret>,
+    /// The secret this is in place of, which is deleted once this one is kept.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub replaces: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for SaveSecretRequest {
+    const NAME: &'static str = "SaveSecretRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaveSecretRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaveSecretRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveSecretResponse {}
+impl ::prost::Name for SaveSecretResponse {
+    const NAME: &'static str = "SaveSecretResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaveSecretResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaveSecretResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeleteSecretRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub secret_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for DeleteSecretRequest {
+    const NAME: &'static str = "DeleteSecretRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DeleteSecretRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DeleteSecretRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeleteSecretResponse {}
+impl ::prost::Name for DeleteSecretResponse {
+    const NAME: &'static str = "DeleteSecretResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DeleteSecretResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DeleteSecretResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GuardVaultsRequest {
+    #[prost(oneof = "guard_vaults_request::Step", tags = "1, 2, 3")]
+    pub step: ::core::option::Option<guard_vaults_request::Step>,
+}
+/// Nested message and enum types in `GuardVaultsRequest`.
+pub mod guard_vaults_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Guards {
+        #[prost(bytes = "vec", repeated, tag = "1")]
+        pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    }
+    impl ::prost::Name for Guards {
+        const NAME: &'static str = "Guards";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.GuardVaultsRequest.Guards".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.GuardVaultsRequest.Guards".into()
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Opener {
+        #[prost(bytes = "vec", tag = "1")]
+        pub ask_id: ::prost::alloc::vec::Vec<u8>,
+        /// The public half of a key pair made for this once.
+        #[prost(bytes = "vec", tag = "2")]
+        pub public_key: ::prost::alloc::vec::Vec<u8>,
+    }
+    impl ::prost::Name for Opener {
+        const NAME: &'static str = "Opener";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.GuardVaultsRequest.Opener".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.GuardVaultsRequest.Opener".into()
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Step {
+        /// Every vault it has a guarded copy of. The first step, and the answer to
+        /// vaults handed over once it guards them.
+        #[prost(message, tag = "1")]
+        Guards(Guards),
+        #[prost(message, tag = "2")]
+        Opener(Opener),
+        /// The ask it won't take the vaults of, or could not guard them.
+        #[prost(bytes, tag = "3")]
+        DeclinedAskId(::prost::alloc::vec::Vec<u8>),
+    }
+}
+impl ::prost::Name for GuardVaultsRequest {
+    const NAME: &'static str = "GuardVaultsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GuardVaultsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GuardVaultsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GuardVaultsResponse {
+    #[prost(oneof = "guard_vaults_response::Event", tags = "1, 2")]
+    pub event: ::core::option::Option<guard_vaults_response::Event>,
+}
+/// Nested message and enum types in `GuardVaultsResponse`.
+pub mod guard_vaults_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Asked {
+        #[prost(bytes = "vec", tag = "1")]
+        pub ask_id: ::prost::alloc::vec::Vec<u8>,
+        #[prost(bytes = "vec", tag = "2")]
+        pub from_host_id: ::prost::alloc::vec::Vec<u8>,
+    }
+    impl ::prost::Name for Asked {
+        const NAME: &'static str = "Asked";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.GuardVaultsResponse.Asked".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.GuardVaultsResponse.Asked".into()
+        }
+    }
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct HandedOver {
+        #[prost(bytes = "vec", tag = "1")]
+        pub ask_id: ::prost::alloc::vec::Vec<u8>,
+        #[prost(message, repeated, tag = "2")]
+        pub vaults: ::prost::alloc::vec::Vec<super::SealedVault>,
+    }
+    impl ::prost::Name for HandedOver {
+        const NAME: &'static str = "HandedOver";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.GuardVaultsResponse.HandedOver".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.GuardVaultsResponse.HandedOver".into()
+        }
+    }
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Event {
+        /// Another device of the person's wants to hand it vaults. It answers with
+        /// an opener.
+        #[prost(message, tag = "1")]
+        Asked(Asked),
+        #[prost(message, tag = "2")]
+        HandedOver(HandedOver),
+    }
+}
+impl ::prost::Name for GuardVaultsResponse {
+    const NAME: &'static str = "GuardVaultsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GuardVaultsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GuardVaultsResponse".into()
+    }
+}
+/// A vault's private half, sealed for one device to open.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SealedVault {
+    #[prost(bytes = "vec", tag = "1")]
+    pub vault: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub sealed: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SealedVault {
+    const NAME: &'static str = "SealedVault";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SealedVault".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SealedVault".into()
+    }
+}
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod secret_service_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    /// The keys and passwords a person saved for their agents to ask for.
+    ///
+    /// A local service: answered by the node a client is attached to, from the
+    /// list the person's devices share. Only a person calls it: an agent is
+    /// refused, and a paired device never reaches it.
+    ///
+    /// Everything a secret's key is locked with or opened by stays in the client.
+    /// The node is given a key already locked, and carries a vault only sealed for
+    /// the device it is for.
+    #[derive(Debug, Clone)]
+    pub struct SecretServiceClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> SecretServiceClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> SecretServiceClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            SecretServiceClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        /// Every secret and who can open it, now and again whole on every change.
+        pub async fn subscribe_secrets(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SubscribeSecretsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SubscribeSecretsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SecretService/SubscribeSecrets",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SecretService", "SubscribeSecrets"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// Keeps a secret, locked by the client that asks.
+        pub async fn save_secret(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SaveSecretRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SaveSecretResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SecretService/SaveSecret",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SecretService", "SaveSecret"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn delete_secret(
+            &mut self,
+            request: impl tonic::IntoRequest<super::DeleteSecretRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeleteSecretResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SecretService/DeleteSecret",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SecretService", "DeleteSecret"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Open for as long as an app is that can guard a vault on this device. The
+        /// app says what it guards, first and whenever that changes, and is handed
+        /// more by the person's other devices. Of two that are open the newer is
+        /// asked.
+        pub async fn guard_vaults(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::GuardVaultsRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::GuardVaultsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SecretService/GuardVaults",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SecretService", "GuardVaults"));
+            self.inner.streaming(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod secret_service_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with SecretServiceServer.
+    #[async_trait]
+    pub trait SecretService: std::marker::Send + std::marker::Sync + 'static {
+        /// Server streaming response type for the SubscribeSecrets method.
+        type SubscribeSecretsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<
+                    super::SubscribeSecretsResponse,
+                    tonic::Status,
+                >,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Every secret and who can open it, now and again whole on every change.
+        async fn subscribe_secrets(
+            &self,
+            request: tonic::Request<super::SubscribeSecretsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::SubscribeSecretsStream>,
+            tonic::Status,
+        >;
+        /// Keeps a secret, locked by the client that asks.
+        async fn save_secret(
+            &self,
+            request: tonic::Request<super::SaveSecretRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SaveSecretResponse>,
+            tonic::Status,
+        >;
+        async fn delete_secret(
+            &self,
+            request: tonic::Request<super::DeleteSecretRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeleteSecretResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the GuardVaults method.
+        type GuardVaultsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::GuardVaultsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Open for as long as an app is that can guard a vault on this device. The
+        /// app says what it guards, first and whenever that changes, and is handed
+        /// more by the person's other devices. Of two that are open the newer is
+        /// asked.
+        async fn guard_vaults(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::GuardVaultsRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<Self::GuardVaultsStream>,
+            tonic::Status,
+        >;
+    }
+    /// The keys and passwords a person saved for their agents to ask for.
+    ///
+    /// A local service: answered by the node a client is attached to, from the
+    /// list the person's devices share. Only a person calls it: an agent is
+    /// refused, and a paired device never reaches it.
+    ///
+    /// Everything a secret's key is locked with or opened by stays in the client.
+    /// The node is given a key already locked, and carries a vault only sealed for
+    /// the device it is for.
+    #[derive(Debug)]
+    pub struct SecretServiceServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> SecretServiceServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for SecretServiceServer<T>
+    where
+        T: SecretService,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.v1.SecretService/SubscribeSecrets" => {
+                    #[allow(non_camel_case_types)]
+                    struct SubscribeSecretsSvc<T: SecretService>(pub Arc<T>);
+                    impl<
+                        T: SecretService,
+                    > tonic::server::ServerStreamingService<
+                        super::SubscribeSecretsRequest,
+                    > for SubscribeSecretsSvc<T> {
+                        type Response = super::SubscribeSecretsResponse;
+                        type ResponseStream = T::SubscribeSecretsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SubscribeSecretsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SecretService>::subscribe_secrets(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SubscribeSecretsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SecretService/SaveSecret" => {
+                    #[allow(non_camel_case_types)]
+                    struct SaveSecretSvc<T: SecretService>(pub Arc<T>);
+                    impl<
+                        T: SecretService,
+                    > tonic::server::UnaryService<super::SaveSecretRequest>
+                    for SaveSecretSvc<T> {
+                        type Response = super::SaveSecretResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SaveSecretRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SecretService>::save_secret(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SaveSecretSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SecretService/DeleteSecret" => {
+                    #[allow(non_camel_case_types)]
+                    struct DeleteSecretSvc<T: SecretService>(pub Arc<T>);
+                    impl<
+                        T: SecretService,
+                    > tonic::server::UnaryService<super::DeleteSecretRequest>
+                    for DeleteSecretSvc<T> {
+                        type Response = super::DeleteSecretResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::DeleteSecretRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SecretService>::delete_secret(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = DeleteSecretSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SecretService/GuardVaults" => {
+                    #[allow(non_camel_case_types)]
+                    struct GuardVaultsSvc<T: SecretService>(pub Arc<T>);
+                    impl<
+                        T: SecretService,
+                    > tonic::server::StreamingService<super::GuardVaultsRequest>
+                    for GuardVaultsSvc<T> {
+                        type Response = super::GuardVaultsResponse;
+                        type ResponseStream = T::GuardVaultsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::GuardVaultsRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SecretService>::guard_vaults(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GuardVaultsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for SecretServiceServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.v1.SecretService";
+    impl<T> tonic::server::NamedService for SecretServiceServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
+/// The first says nothing, and the second has the vaults.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TakeVaultsRequest {
+    #[prost(message, repeated, tag = "1")]
+    pub vaults: ::prost::alloc::vec::Vec<SealedVault>,
+}
+impl ::prost::Name for TakeVaultsRequest {
+    const NAME: &'static str = "TakeVaultsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TakeVaultsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TakeVaultsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TakeVaultsResponse {
+    #[prost(oneof = "take_vaults_response::Event", tags = "1, 2")]
+    pub event: ::core::option::Option<take_vaults_response::Event>,
+}
+/// Nested message and enum types in `TakeVaultsResponse`.
+pub mod take_vaults_response {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Taken {}
+    impl ::prost::Name for Taken {
+        const NAME: &'static str = "Taken";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.TakeVaultsResponse.Taken".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.TakeVaultsResponse.Taken".into()
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Event {
+        /// The public half of the key pair to seal them for, made for this once.
+        #[prost(bytes, tag = "1")]
+        Opener(::prost::alloc::vec::Vec<u8>),
+        /// It guards every one of them. What it had before it had until now.
+        #[prost(message, tag = "2")]
+        Taken(Taken),
+    }
+}
+impl ::prost::Name for TakeVaultsResponse {
+    const NAME: &'static str = "TakeVaultsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TakeVaultsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TakeVaultsResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListStartPointsRequest {
     #[prost(oneof = "list_start_points_request::Of", tags = "1, 2")]
@@ -10731,6 +12409,34 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "TurnOffSandboxServer"));
             self.inner.unary(req, path, codec).await
         }
+        /// Lets this host open the vaults its person's secrets are locked to, while
+        /// amux is open on both. It answers with what to seal them for, is sent
+        /// them, and says when it guards them. Only for a person at another of the
+        /// person's own devices, as the shared list is.
+        pub async fn take_vaults(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<Message = super::TakeVaultsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::TakeVaultsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/TakeVaults",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "TakeVaults"));
+            self.inner.streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -10857,6 +12563,20 @@ pub mod host_service_server {
             tonic::Response<super::TurnOffSandboxServerResponse>,
             tonic::Status,
         >;
+        /// Server streaming response type for the TakeVaults method.
+        type TakeVaultsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::TakeVaultsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Lets this host open the vaults its person's secrets are locked to, while
+        /// amux is open on both. It answers with what to seal them for, is sent
+        /// them, and says when it guards them. Only for a person at another of the
+        /// person's own devices, as the shared list is.
+        async fn take_vaults(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::TakeVaultsRequest>>,
+        ) -> std::result::Result<tonic::Response<Self::TakeVaultsStream>, tonic::Status>;
     }
     #[derive(Debug)]
     pub struct HostServiceServer<T> {
@@ -11385,6 +13105,54 @@ pub mod host_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/TakeVaults" => {
+                    #[allow(non_camel_case_types)]
+                    struct TakeVaultsSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::StreamingService<super::TakeVaultsRequest>
+                    for TakeVaultsSvc<T> {
+                        type Response = super::TakeVaultsResponse;
+                        type ResponseStream = T::TakeVaultsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::TakeVaultsRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::take_vaults(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TakeVaultsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -18188,750 +19956,6 @@ pub mod machine_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-/// When a value was changed and by which host. The later wins; between two
-/// of the same moment, the greater host id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Stamp {
-    #[prost(int64, tag = "1")]
-    pub at_ms: i64,
-    #[prost(bytes = "vec", tag = "2")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for Stamp {
-    const NAME: &'static str = "Stamp";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.Stamp".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.Stamp".into()
-    }
-}
-/// A name a device holds, and how new.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedStamp {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub stamp: ::core::option::Option<Stamp>,
-}
-impl ::prost::Name for SharedStamp {
-    const NAME: &'static str = "SharedStamp";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedStamp".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedStamp".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SharedValue {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub stamp: ::core::option::Option<Stamp>,
-    /// The encoded message the name calls for; absent once the name is
-    /// deleted. At most 64 KiB.
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-}
-impl ::prost::Name for SharedValue {
-    const NAME: &'static str = "SharedValue";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedValue".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedValue".into()
-    }
-}
-/// What one of the person's own devices is, as it says itself.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedDevice {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    /// The key it is pinned under.
-    #[prost(bytes = "vec", tag = "2")]
-    pub pubkey: ::prost::alloc::vec::Vec<u8>,
-    #[prost(enumeration = "Platform", tag = "3")]
-    pub platform: i32,
-    /// The key its notifications are sealed to, when it wants them.
-    #[prost(bytes = "vec", optional, tag = "4")]
-    pub push_key: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-}
-impl ::prost::Name for SharedDevice {
-    const NAME: &'static str = "SharedDevice";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedDevice".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedDevice".into()
-    }
-}
-/// What the person said of a device. A name apart from what the device says
-/// of itself, because only the newest change to a name is kept: a lost phone
-/// that does not know it was removed may still write what it is, and must not
-/// undo its removal by it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedStanding {
-    #[prost(enumeration = "DeviceStanding", tag = "1")]
-    pub standing: i32,
-}
-impl ::prost::Name for SharedStanding {
-    const NAME: &'static str = "SharedStanding";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedStanding".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedStanding".into()
-    }
-}
-/// An account or server sandboxes run on.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SharedSandboxProvider {
-    #[prost(enumeration = "SandboxProviderKind", tag = "1")]
-    pub kind: i32,
-    /// What opens the account. Empty for the person's own server, which answers
-    /// a paired device, and for an account that was disconnected: the rest is
-    /// kept for when it is connected again, as its machines are still there.
-    #[prost(string, tag = "2")]
-    pub key: ::prost::alloc::string::String,
-    /// The account as the provider names it, or the server's name.
-    #[prost(string, tag = "3")]
-    pub label: ::prost::alloc::string::String,
-    /// The paired host that runs the machines, for the person's own server.
-    #[prost(bytes = "vec", tag = "4")]
-    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
-    /// What this person's machines are marked with in the account, in their
-    /// names, so nobody else's there are ever touched. Up to six lowercase
-    /// letters and digits, picked as the account is connected.
-    #[prost(string, tag = "5")]
-    pub mark: ::prost::alloc::string::String,
-}
-impl ::prost::Name for SharedSandboxProvider {
-    const NAME: &'static str = "SharedSandboxProvider";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSandboxProvider".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSandboxProvider".into()
-    }
-}
-/// What a sandbox may have of one program's sign-in: `claude`, `codex`,
-/// `github`, or an ACP agent's id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SharedSignIn {
-    /// Claude: the token `claude setup-token` made, or an API key. Codex: its
-    /// pass, never what gets the next one, or an API key. GitHub: the token.
-    /// An ACP agent: its API keys, a JSON object of the variables they go in.
-    #[prost(string, tag = "1")]
-    pub secret: ::prost::alloc::string::String,
-    /// When it stops working, for one that does.
-    #[prost(int64, optional, tag = "2")]
-    pub ends_at_ms: ::core::option::Option<i64>,
-    /// The host that gets the next one before then; empty when none does.
-    #[prost(bytes = "vec", tag = "3")]
-    pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for SharedSignIn {
-    const NAME: &'static str = "SharedSignIn";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSignIn".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSignIn".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SharedFile {
-    #[prost(bytes = "vec", tag = "1")]
-    pub contents: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for SharedFile {
-    const NAME: &'static str = "SharedFile";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedFile".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedFile".into()
-    }
-}
-/// A key or a password of the person's that agents may ask to use. No sandbox
-/// is ever given one. It is never changed: another in its place is written
-/// under a name of its own and then this one is deleted, so two devices that
-/// change one while apart lose neither.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SharedSecret {
-    /// The public key it is locked to. Only a device with that vault's private
-    /// half can open it.
-    #[prost(bytes = "vec", tag = "1")]
-    pub vault: ::prost::alloc::vec::Vec<u8>,
-    /// An encoded About. As bytes, since the lock is bound to exactly these.
-    #[prost(bytes = "vec", tag = "2")]
-    pub about: ::prost::alloc::vec::Vec<u8>,
-    /// The key, locked.
-    #[prost(bytes = "vec", tag = "3")]
-    pub locked: ::prost::alloc::vec::Vec<u8>,
-}
-/// Nested message and enum types in `SharedSecret`.
-pub mod shared_secret {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-    #[prost(skip_debug)]
-    pub struct About {
-        #[prost(string, tag = "1")]
-        pub name: ::prost::alloc::string::String,
-        #[prost(string, tag = "2")]
-        pub note: ::prost::alloc::string::String,
-        /// The websites it is for.
-        #[prost(string, repeated, tag = "3")]
-        pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-        /// When the key itself was typed in. A change that keeps the key keeps
-        /// this, so it says which keys a lost device had.
-        #[prost(int64, tag = "4")]
-        pub key_saved_at_ms: i64,
-    }
-    impl ::prost::Name for About {
-        const NAME: &'static str = "About";
-        const PACKAGE: &'static str = "amux.v1";
-        fn full_name() -> ::prost::alloc::string::String {
-            "amux.v1.SharedSecret.About".into()
-        }
-        fn type_url() -> ::prost::alloc::string::String {
-            "type.googleapis.com/amux.v1.SharedSecret.About".into()
-        }
-    }
-}
-impl ::prost::Name for SharedSecret {
-    const NAME: &'static str = "SharedSecret";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSecret".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSecret".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SandboxSize {
-    #[prost(uint32, tag = "1")]
-    pub cpus: u32,
-    #[prost(uint32, tag = "2")]
-    pub memory_gb: u32,
-}
-impl ::prost::Name for SandboxSize {
-    const NAME: &'static str = "SandboxSize";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SandboxSize".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SandboxSize".into()
-    }
-}
-/// How a repository is set up, in its own two files.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpScript {
-    /// `.agents/setup`: run once on a disk, and again by a task whose packages
-    /// differ.
-    #[prost(string, tag = "1")]
-    pub setup: ::prost::alloc::string::String,
-    /// `.agents/resume`: run after every start of the machine. Empty where
-    /// there is nothing to start.
-    #[prost(string, tag = "2")]
-    pub resume: ::prost::alloc::string::String,
-}
-impl ::prost::Name for SetUpScript {
-    const NAME: &'static str = "SetUpScript";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpScript".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpScript".into()
-    }
-}
-/// The script new sandboxes of a repository are set up with, which a person
-/// said yes to. Apart from `SharedSetUp`, which another device may be writing
-/// as they do.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedSetUpScript {
-    #[prost(message, optional, tag = "1")]
-    pub script: ::core::option::Option<SetUpScript>,
-    /// The chat it was proposed in, and when it was saved.
-    #[prost(message, optional, tag = "2")]
-    pub chat: ::core::option::Option<AgentRef>,
-    #[prost(int64, tag = "3")]
-    pub saved_at_ms: i64,
-    /// Another was there before it, so it changed the setup.
-    #[prost(bool, tag = "4")]
-    pub changed: bool,
-}
-impl ::prost::Name for SharedSetUpScript {
-    const NAME: &'static str = "SharedSetUpScript";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSetUpScript".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSetUpScript".into()
-    }
-}
-/// A person said no to the script with this hash, in this repository.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedSetUpNo {
-    #[prost(int64, tag = "1")]
-    pub at_ms: i64,
-}
-impl ::prost::Name for SharedSetUpNo {
-    const NAME: &'static str = "SharedSetUpNo";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSetUpNo".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSetUpNo".into()
-    }
-}
-/// The newest proposal of a sandbox's agents, as a device heard it, so that it
-/// can be answered while the sandbox sleeps.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedSetUpProposal {
-    #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub proposal: ::core::option::Option<SetUpProposal>,
-}
-impl ::prost::Name for SharedSetUpProposal {
-    const NAME: &'static str = "SharedSetUpProposal";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSetUpProposal".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSetUpProposal".into()
-    }
-}
-/// What came of a sandbox's proposals. Apart from the proposal, which a device
-/// that has not heard of the answer may write once more.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedSetUpAnswered {
-    /// The newest one a person answered.
-    #[prost(uint32, tag = "1")]
-    pub number: u32,
-    /// When new sandboxes started ready because of one.
-    #[prost(int64, optional, tag = "2")]
-    pub ready_at_ms: ::core::option::Option<i64>,
-}
-impl ::prost::Name for SharedSetUpAnswered {
-    const NAME: &'static str = "SharedSetUpAnswered";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSetUpAnswered".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSetUpAnswered".into()
-    }
-}
-/// A setup an agent proposes to its person.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpProposal {
-    /// Counted from one, over all of the sandbox's.
-    #[prost(uint32, tag = "1")]
-    pub number: u32,
-    #[prost(bytes = "vec", tag = "2")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Absent: the repository cannot be set up, for the reason in `summary`.
-    #[prost(message, optional, tag = "3")]
-    pub script: ::core::option::Option<SetUpScript>,
-    #[prost(string, tag = "4")]
-    pub summary: ::prost::alloc::string::String,
-}
-impl ::prost::Name for SetUpProposal {
-    const NAME: &'static str = "SetUpProposal";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpProposal".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpProposal".into()
-    }
-}
-/// A saved disk with a repository ready to run, at one provider.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PreparedCopy {
-    #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
-    /// The provider's own id for it.
-    #[prost(string, tag = "2")]
-    pub id: ::prost::alloc::string::String,
-    /// A hash of what decided its contents: a task whose checkout hashes
-    /// otherwise runs setup again.
-    #[prost(string, tag = "3")]
-    pub inputs_hash: ::prost::alloc::string::String,
-    #[prost(int64, tag = "4")]
-    pub made_at_ms: i64,
-    /// The size of the machine it was saved from. Where a machine keeps its size
-    /// for good, one made from it has this one.
-    #[prost(message, optional, tag = "5")]
-    pub size: ::core::option::Option<SandboxSize>,
-}
-impl ::prost::Name for PreparedCopy {
-    const NAME: &'static str = "PreparedCopy";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PreparedCopy".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PreparedCopy".into()
-    }
-}
-/// What the person's devices know of one repository, by its address
-/// (`github.com/acme/shop`).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedRepository {
-    /// The provider its last sandbox was started on.
-    #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
-    /// The size its new sandboxes get; absent, the provider's default.
-    #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<SandboxSize>,
-}
-impl ::prost::Name for SharedRepository {
-    const NAME: &'static str = "SharedRepository";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedRepository".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedRepository".into()
-    }
-}
-/// What a repository's new sandboxes start from, and the making of the next
-/// one.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SharedSetUp {
-    #[prost(message, repeated, tag = "1")]
-    pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
-    /// The copy being made, or the last one that was.
-    #[prost(message, optional, tag = "2")]
-    pub run: ::core::option::Option<SetUpRun>,
-}
-impl ::prost::Name for SharedSetUp {
-    const NAME: &'static str = "SharedSetUp";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSetUp".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSetUp".into()
-    }
-}
-/// A repository set up once on a clean machine, whose disk is kept
-/// (`sandbox_core::setup::Run`).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpRun {
-    /// The device that carries it from step to step.
-    #[prost(bytes = "vec", tag = "1")]
-    pub carried_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(int64, tag = "3")]
-    pub began_at_ms: i64,
-    /// What it runs; absent for what the repository has itself.
-    #[prost(message, optional, tag = "4")]
-    pub script: ::core::option::Option<SharedSetUpScript>,
-    /// What is used again if this does not work.
-    #[prost(message, optional, tag = "5")]
-    pub before: ::core::option::Option<SharedSetUpScript>,
-    /// The sandbox that is the clean machine, while there is one.
-    #[prost(bytes = "vec", tag = "6")]
-    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    /// It ran, and its disk is being cleaned and kept.
-    #[prost(bool, tag = "7")]
-    pub ran: bool,
-    /// Then: what its packages hash to.
-    #[prost(string, tag = "8")]
-    pub inputs_hash: ::prost::alloc::string::String,
-    /// Machines lost under it.
-    #[prost(uint32, tag = "9")]
-    pub losses: u32,
-    #[prost(enumeration = "SetUpStanding", tag = "10")]
-    pub standing: i32,
-    /// Why it did not work.
-    #[prost(string, tag = "11")]
-    pub said: ::prost::alloc::string::String,
-    /// The chat that proposed it is still to be told so.
-    #[prost(bool, tag = "12")]
-    pub tells: bool,
-    #[prost(int64, tag = "13")]
-    pub ended_at_ms: i64,
-}
-impl ::prost::Name for SetUpRun {
-    const NAME: &'static str = "SetUpRun";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpRun".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpRun".into()
-    }
-}
-/// One sandbox, from the moment a person asks for it until they delete its
-/// chat. Its id is its host id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedSandbox {
-    #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
-    pub start_from: ::core::option::Option<StartFrom>,
-    /// Absent on a sandbox of the person's own server.
-    #[prost(message, optional, tag = "4")]
-    pub cloud: ::core::option::Option<CloudToken>,
-    /// What was asked of the provider, kept before it is first asked, so a
-    /// device that asks again asks for the same machine. Absent until a
-    /// device is about to.
-    #[prost(message, optional, tag = "5")]
-    pub machine: ::core::option::Option<SandboxMachine>,
-    /// The key the sandbox answers under.
-    #[prost(bytes = "vec", tag = "6")]
-    pub pubkey: ::prost::alloc::vec::Vec<u8>,
-    /// Its machine has taken that key. One that comes up without it after this
-    /// has lost its disk, or not got it back yet.
-    #[prost(bool, tag = "7")]
-    pub told: bool,
-    /// The chat it was started for, as a device that never heard from the
-    /// sandbox lists it. A device with a link to the sandbox keeps it right.
-    /// Absent for one that has none.
-    #[prost(message, optional, tag = "8")]
-    pub chat: ::core::option::Option<SharedChat>,
-    #[prost(bytes = "vec", tag = "9")]
-    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    /// It is the clean machine a copy is made of: it has no chat, no list shows
-    /// it, and it goes once its disk is kept.
-    #[prost(bool, tag = "10")]
-    pub for_copy: bool,
-    /// Who wrote the pull request it starts from, where they cannot push to the
-    /// repository; empty where nobody could say.
-    #[prost(string, optional, tag = "11")]
-    pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
-    /// It is there to sign a program in and for nothing else: it has no chat, no
-    /// list shows it, and it is deleted once that is over.
-    #[prost(bool, tag = "12")]
-    pub for_sign_in: bool,
-    /// The agent that started its chat, when one did, as `Agent.parent` and
-    /// `Agent.started_by` say it. From the device that agent is on: of what the
-    /// sandbox says itself nothing else is believed.
-    #[prost(message, optional, tag = "13")]
-    pub parent: ::core::option::Option<AgentRef>,
-    #[prost(message, optional, tag = "14")]
-    pub started_by: ::core::option::Option<AgentRef>,
-}
-impl ::prost::Name for SharedSandbox {
-    const NAME: &'static str = "SharedSandbox";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedSandbox".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedSandbox".into()
-    }
-}
-/// What a list of chats shows of one that is not at work. What it is at only
-/// the sandbox says.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SharedChat {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// The agent program it runs, as on `Agent`.
-    #[prost(string, tag = "2")]
-    pub provider: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "4")]
-    pub title: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, tag = "5")]
-    pub folder: ::prost::alloc::string::String,
-    #[prost(int64, tag = "6")]
-    pub created_at_ms: i64,
-    #[prost(enumeration = "Filing", tag = "7")]
-    pub filing: i32,
-}
-impl ::prost::Name for SharedChat {
-    const NAME: &'static str = "SharedChat";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedChat".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedChat".into()
-    }
-}
-/// What reaches the relay and sends pushes for one sandbox, and does nothing
-/// else at the account service.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct CloudToken {
-    /// The account service it is good at: `<https://amux.sh`.>
-    #[prost(string, tag = "1")]
-    pub service: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub token: ::prost::alloc::string::String,
-}
-impl ::prost::Name for CloudToken {
-    const NAME: &'static str = "CloudToken";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CloudToken".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CloudToken".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SandboxMachine {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<SandboxSize>,
-    /// The copy it is made from; empty for the provider's base.
-    #[prost(string, tag = "3")]
-    pub copy: ::prost::alloc::string::String,
-    /// The provider has listed it. Not listed after this, it is lost.
-    #[prost(bool, tag = "4")]
-    pub seen: bool,
-}
-impl ::prost::Name for SandboxMachine {
-    const NAME: &'static str = "SandboxMachine";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SandboxMachine".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SandboxMachine".into()
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum DeviceStanding {
-    Unspecified = 0,
-    /// Theirs, and it may hold every sign-in and provider key.
-    Yours = 1,
-    NotYours = 2,
-    /// Theirs and lost: every other device forgets it, and it controls no
-    /// sandbox.
-    Removed = 3,
-}
-impl DeviceStanding {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "DEVICE_STANDING_UNSPECIFIED",
-            Self::Yours => "DEVICE_STANDING_YOURS",
-            Self::NotYours => "DEVICE_STANDING_NOT_YOURS",
-            Self::Removed => "DEVICE_STANDING_REMOVED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "DEVICE_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
-            "DEVICE_STANDING_YOURS" => Some(Self::Yours),
-            "DEVICE_STANDING_NOT_YOURS" => Some(Self::NotYours),
-            "DEVICE_STANDING_REMOVED" => Some(Self::Removed),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SandboxProviderKind {
-    Unspecified = 0,
-    Boat = 1,
-    Sprites = 2,
-    E2b = 3,
-    /// The person's own server, a paired host.
-    Server = 4,
-}
-impl SandboxProviderKind {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SANDBOX_PROVIDER_KIND_UNSPECIFIED",
-            Self::Boat => "SANDBOX_PROVIDER_KIND_BOAT",
-            Self::Sprites => "SANDBOX_PROVIDER_KIND_SPRITES",
-            Self::E2b => "SANDBOX_PROVIDER_KIND_E2B",
-            Self::Server => "SANDBOX_PROVIDER_KIND_SERVER",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SANDBOX_PROVIDER_KIND_UNSPECIFIED" => Some(Self::Unspecified),
-            "SANDBOX_PROVIDER_KIND_BOAT" => Some(Self::Boat),
-            "SANDBOX_PROVIDER_KIND_SPRITES" => Some(Self::Sprites),
-            "SANDBOX_PROVIDER_KIND_E2B" => Some(Self::E2b),
-            "SANDBOX_PROVIDER_KIND_SERVER" => Some(Self::Server),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SetUpStanding {
-    Unspecified = 0,
-    Working = 1,
-    /// The copy is kept.
-    Ready = 2,
-    /// It did not work, and what was used before is used on.
-    Failed = 3,
-    /// No machine lasted for it, which says nothing of the script.
-    Lost = 4,
-}
-impl SetUpStanding {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SET_UP_STANDING_UNSPECIFIED",
-            Self::Working => "SET_UP_STANDING_WORKING",
-            Self::Ready => "SET_UP_STANDING_READY",
-            Self::Failed => "SET_UP_STANDING_FAILED",
-            Self::Lost => "SET_UP_STANDING_LOST",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SET_UP_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
-            "SET_UP_STANDING_WORKING" => Some(Self::Working),
-            "SET_UP_STANDING_READY" => Some(Self::Ready),
-            "SET_UP_STANDING_FAILED" => Some(Self::Failed),
-            "SET_UP_STANDING_LOST" => Some(Self::Lost),
-            _ => None,
-        }
-    }
-}
 /// Everything a sandbox is told, by whichever device last started it, on the
 /// input of `amux internal sandbox apply`. It says how the sandbox should be
 /// now, so it is given at the first start and after every wake, and giving
@@ -24206,6 +25230,36 @@ impl ::prost::Name for SyncSharedResponse {
         "type.googleapis.com/amux.v1.SyncSharedResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowVaultsRequest {}
+impl ::prost::Name for FollowVaultsRequest {
+    const NAME: &'static str = "FollowVaultsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowVaultsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowVaultsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowVaultsResponse {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub opens: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    /// amux is open there, and can guard a vault.
+    #[prost(bool, tag = "2")]
+    pub can_be_let_in: bool,
+}
+impl ::prost::Name for FollowVaultsResponse {
+    const NAME: &'static str = "FollowVaultsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowVaultsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowVaultsResponse".into()
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod peer_service_client {
@@ -24554,6 +25608,34 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "SyncShared"));
             self.inner.server_streaming(req, path, codec).await
         }
+        /// The vaults this host can open, and whether it can be let in to more, now
+        /// and on every change. Answered to the same devices as the list, and the
+        /// only place the name of a vault to save to is taken from: the link proves
+        /// whose word it is.
+        pub async fn follow_vaults(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FollowVaultsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::FollowVaultsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FollowVaults",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowVaults"));
+            self.inner.server_streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -24682,6 +25764,23 @@ pub mod peer_service_server {
             &self,
             request: tonic::Request<super::SyncSharedRequest>,
         ) -> std::result::Result<tonic::Response<Self::SyncSharedStream>, tonic::Status>;
+        /// Server streaming response type for the FollowVaults method.
+        type FollowVaultsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::FollowVaultsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The vaults this host can open, and whether it can be let in to more, now
+        /// and on every change. Answered to the same devices as the list, and the
+        /// only place the name of a vault to save to is taken from: the link proves
+        /// whose word it is.
+        async fn follow_vaults(
+            &self,
+            request: tonic::Request<super::FollowVaultsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowVaultsStream>,
+            tonic::Status,
+        >;
     }
     #[derive(Debug)]
     pub struct PeerServiceServer<T> {
@@ -25197,6 +26296,52 @@ pub mod peer_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SyncSharedSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FollowVaults" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowVaultsSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::ServerStreamingService<super::FollowVaultsRequest>
+                    for FollowVaultsSvc<T> {
+                        type Response = super::FollowVaultsResponse;
+                        type ResponseStream = T::FollowVaultsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FollowVaultsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::follow_vaults(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowVaultsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

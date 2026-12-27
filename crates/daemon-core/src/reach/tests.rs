@@ -578,6 +578,77 @@ fn a_sandbox_dials_the_computer_it_runs_on_over_their_line() {
     assert_eq!(dial_of(&out, DESK).1.paths, over);
 }
 
+/// A host added over SSH gets here through another paired one first, as a
+/// server that restarts does. SSH alone is dialled beside that link, a few
+/// times for each such link, and not at all where the relay carries the host.
+#[test]
+fn ssh_is_dialled_beside_a_link_another_paired_host_carries() {
+    let over_ssh = || {
+        let mut trust = TrustStore::of_hosts([DESK, LAPTOP]);
+        let desk = Uuid::from_bytes(DESK.0);
+        let mut entry = trust.entry(desk).cloned().unwrap();
+        entry.ssh = Some("desk.local".into());
+        trust.insert_for_test(desk, entry);
+        let mut daemon = daemon(trust);
+        let (attempt, _) = dial_of(&step(&mut daemon, Input::Dialling(Dialling::All)), DESK);
+        (daemon, attempt)
+    };
+    let retry = || Input::Timer {
+        id: TimerId::Retry(DESK),
+    };
+    let ssh = vec![DialPath::Ssh("desk.local".into())];
+
+    let (mut daemon, attempt) = over_ssh();
+    up(&mut daemon, 1, LAPTOP, CarrierKind::Ssh);
+    failed(&mut daemon, DESK, attempt);
+    let mut now = 5_000;
+    for link in [2, 3] {
+        at(&mut daemon, now);
+        let mut out = up(&mut daemon, link, DESK, CarrierKind::Forwarded);
+        assert_eq!(dials(&out), vec![], "not at once");
+        let from = now;
+        for _ in 0..STREAM_TRIES {
+            now = armed(&out, TimerId::Retry(DESK)).expect("another try");
+            at(&mut daemon, now);
+            let (attempt, plan) = dial_of(&step(&mut daemon, retry()), DESK);
+            assert_eq!((plan.paths, plan.through_relay), (ssh.clone(), false));
+            out = failed(&mut daemon, DESK, attempt);
+        }
+        assert_eq!(armed(&out, TimerId::Retry(DESK)), None, "it is left");
+        assert_eq!(now - from, 16_000);
+        now += 60_000;
+        at(&mut daemon, now);
+        // The next link is another one: it is tried again.
+        let out = down(&mut daemon, link);
+        let (attempt, _) = dial_of(&out, DESK);
+        failed(&mut daemon, DESK, attempt);
+    }
+    let out = up(&mut daemon, 4, DESK, CarrierKind::Forwarded);
+    at(&mut daemon, armed(&out, TimerId::Retry(DESK)).unwrap());
+    let (attempt, _) = dial_of(&step(&mut daemon, retry()), DESK);
+    let out = up(&mut daemon, 5, DESK, CarrierKind::Ssh);
+    assert_eq!(armed(&out, TimerId::Retry(DESK)), None);
+    let linked = AttemptOutcome::Linked { addr: None };
+    let out = ended(&mut daemon, DESK, attempt, linked);
+    assert_eq!(
+        (dials(&out), armed(&out, TimerId::Retry(DESK))),
+        (vec![], None)
+    );
+    assert_eq!(daemon.route_kind(DESK), wire::RouteKind::Ssh);
+
+    for pays in [true, false] {
+        let (mut daemon, attempt) = over_ssh();
+        step(&mut daemon, Input::Plan { pays });
+        up(&mut daemon, 1, RELAY, CarrierKind::Relay);
+        claims(&mut daemon, 1, &[DESK]);
+        let attempt = daemon.reach().attempt(DESK).unwrap_or(attempt);
+        failed(&mut daemon, DESK, attempt);
+        let out = up(&mut daemon, 2, DESK, CarrierKind::Forwarded);
+        let tries = armed(&out, TimerId::Retry(DESK)).is_some();
+        assert_eq!(tries, !pays, "the relay carries nothing on a free plan");
+    }
+}
+
 #[test]
 fn an_attempt_every_forwarder_of_which_refused_ends_at_once() {
     let mut daemon = daemon(TrustStore::of_hosts([DESK]));

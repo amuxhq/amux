@@ -552,6 +552,8 @@ pub struct ProfileRuntime {
     pub(crate) reporting: crate::reports::Reporting,
     /// What the person's devices share, kept apart from the core and store.
     pub(crate) shared: Arc<crate::shared::Shared>,
+    /// What this device knows of the vaults the person's secrets are in.
+    pub(crate) vaults: Arc<crate::shared::vaults::Vaults>,
     /// The workspaces agents run in: the backends that make, hold, start,
     /// stop and remove them.
     workspaces: Arc<crate::workspaces::Workspaces>,
@@ -851,6 +853,7 @@ impl ProfileRuntime {
             pins,
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
+        let vaults = Arc::new(crate::shared::vaults::Vaults::open(&dir));
         let roots = Roots {
             agents: dir.join(AGENTS),
             home: pins.home().map(Path::to_owned),
@@ -898,6 +901,7 @@ impl ProfileRuntime {
             supervisor_log,
             reporting,
             shared,
+            vaults,
             workspaces,
             sandboxed,
             sandboxes: crate::sandboxes::Sandboxes::new(),

@@ -17,8 +17,9 @@ use wire::{
     DeliverReportRequest, DeliverReportResponse, ErrorCode, FetchBlobRequest, FetchBlobResponse,
     FetchEntriesRequest, FetchEntriesResponse, FetchItemsRequest, FetchItemsResponse,
     FetchMessagesRequest, FetchMessagesResponse, FollowAgentsRequest, FollowAgentsResponse,
-    FollowSessionRequest, FollowSessionResponse, IntroduceRequest, IntroduceResponse,
-    SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest, UnpairPeerResponse,
+    FollowSessionRequest, FollowSessionResponse, FollowVaultsRequest, FollowVaultsResponse,
+    IntroduceRequest, IntroduceResponse, SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest,
+    UnpairPeerResponse,
 };
 
 use crate::api::caller::{OnlyAbout, PairedDaemon};
@@ -55,6 +56,7 @@ impl PeerService for Peer {
     type FollowAgentsStream = EventStream<FollowAgentsResponse>;
     type FollowSessionStream = EventStream<FollowSessionResponse>;
     type SyncSharedStream = EventStream<SyncSharedResponse>;
+    type FollowVaultsStream = EventStream<FollowVaultsResponse>;
 
     /// This host's entry and its own agents, on opening and live.
     async fn follow_agents(
@@ -280,5 +282,13 @@ impl PeerService for Peer {
         let PairedDaemon(from) = PairedDaemon::of(&request)?;
         let following = self.runtime()?.sync_shared(from, request.into_inner());
         Ok(Response::new(following))
+    }
+    /// Which vaults this host opens, for one of its person's devices.
+    async fn follow_vaults(
+        &self,
+        request: Request<FollowVaultsRequest>,
+    ) -> Result<Response<Self::FollowVaultsStream>, Status> {
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        Ok(Response::new(self.runtime()?.vaults_for(from)))
     }
 }

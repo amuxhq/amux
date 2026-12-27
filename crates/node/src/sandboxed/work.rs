@@ -21,11 +21,6 @@ use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
 use crate::workspaces::{Maker, git};
 
-/// Where a machine that is only a sandbox keeps the repository. One place
-/// for every sandbox of a repository: Claude Code files its conversations
-/// by folder.
-const WORK: &str = "/work";
-
 impl Sandboxed {
     /// Starts the agent the sandbox is for, unless it was. Its chat is there
     /// from then on, and what is written to it waits while the repository is
@@ -254,13 +249,11 @@ pub(super) fn listed(starter: &SandboxStarter) -> Option<wire::Agent> {
     })
 }
 
-/// `/work`, or a folder in the home of a user who may not make that.
+/// Where a machine that is only a sandbox keeps the repository. One place
+/// for every sandbox of a repository: Claude Code files its conversations
+/// by folder.
 pub(super) fn work_folder() -> PathBuf {
-    let work = PathBuf::from(WORK);
-    match std::fs::create_dir_all(&work) {
-        Ok(()) => work,
-        Err(_) => std::env::home_dir().unwrap_or_default().join("work"),
-    }
+    super::disk().join("work")
 }
 
 /// Where the repository goes in `work`.

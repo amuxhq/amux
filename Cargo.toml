@@ -153,6 +153,7 @@ shared-values = { path = "crates/shared-values" }
 sign-ins = { path = "crates/sign-ins" }
 store = { path = "crates/store" }
 wire = { path = "crates/wire", default-features = false }
+secret-lock = { path = "crates/secret-lock" }
 settings = { path = "crates/settings" }
 attachments = { path = "crates/attachments" }
 preview = { path = "crates/preview" }

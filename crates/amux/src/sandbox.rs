@@ -83,16 +83,13 @@ pub async fn clean(config: &InstallationConfig) -> Result<()> {
     Ok(())
 }
 
-/// Sets this machine's clock to the sender's, where it is well off and this
-/// user may.
+/// Sets this machine's clock to the sender's, where it is well off.
 fn set_clock(sent_at_ms: i64) {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_millis() as i64;
-    // A sandbox runs Linux. Anything else is a computer that plays one in a
-    // test, and keeps its clock.
-    if std::env::consts::OS != "linux" || sent_at_ms - now < CLOCK_OFF {
+    if sent_at_ms - now < CLOCK_OFF {
         return;
     }
     let to = format!("@{}.{:03}", sent_at_ms / 1000, sent_at_ms % 1000);

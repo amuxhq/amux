@@ -75,7 +75,7 @@ pub(super) fn others<'a>(profile: &ProfileId, told: &'a Told) -> Vec<(&'a Secret
 }
 
 /// Whether this device opens the secret of this id.
-pub(super) fn opens_here(profile: &ProfileId, id: &[u8], told: &Told) -> bool {
+pub(crate) fn opens_here(profile: &ProfileId, id: &[u8], told: &Told) -> bool {
     let (Some(said), Some(own)) = (said(profile, told), own(profile, told)) else {
         return false;
     };

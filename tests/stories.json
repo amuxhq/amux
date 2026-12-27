@@ -702,6 +702,75 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "keys.paste",
+      "shows": "An agent asks for a key nobody saved: where it goes, where to get one, and the field for it.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.pasted",
+      "shows": "The same with a key pasted, which is not shown.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.not-saved",
+      "shows": "The same once the key could not be saved, so nothing was sent.",
+      "clients": ["phone", "desktop"],
+      "why": "The desktop and phone stories cover a key that is not saved."
+    },
+    {
+      "name": "keys.paste-two",
+      "shows": "A request that takes two keys, neither of them saved.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.use",
+      "shows": "An agent asks to read with a key that is saved for the site.",
+      "clients": ["phone", "desktop"],
+      "why": "A terminal keeps nothing that opens secrets, so no saved one is used from it."
+    },
+    {
+      "name": "keys.choose",
+      "shows": "The same where two saved keys fit, of which the person picks one.",
+      "clients": ["phone", "desktop"],
+      "why": "A terminal keeps nothing that opens secrets, so no saved one is used from it."
+    },
+    {
+      "name": "keys.change",
+      "shows": "An agent asks to change something with a key, with all it sends.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.several",
+      "shows": "Three requests for one site on one card, of which only one changes anything.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.new-site",
+      "shows": "An agent asks to send a saved key to a site it is not saved for.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.elsewhere",
+      "shows": "A saved key this device can't open: which devices can, and the field to paste it for once.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.reading",
+      "shows": "What the agent may go on reading with a key, and Stop.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.doing",
+      "shows": "A change that was allowed, on its way.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.fleet",
+      "shows": "An agent that waits for a key, in the list of agents.",
+      "clients": ["phone", "terminal"],
+      "why": "The desktop's list stands beside every chat, so each of the others shows it."
+    },
+    {
       "name": "host.page",
       "shows": "One machine's page: how it is reached, what it runs, its addresses and key.",
       "clients": ["phone"],

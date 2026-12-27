@@ -209,6 +209,11 @@ pub enum SaidData {
         repository: String,
         changes: bool,
     },
+    KeyWanted {
+        key: String,
+        changes: String,
+        command: String,
+    },
 }
 
 impl From<Wants> for WantsData {
@@ -274,6 +279,15 @@ uniffi::custom_type!(Said, SaidData, {
             repository,
             changes,
         },
+        Said::KeyWanted {
+            key,
+            changes,
+            command,
+        } => SaidData::KeyWanted {
+            key,
+            changes,
+            command,
+        },
         Said::TerminalFinished {
             terminal,
             command,
@@ -303,6 +317,15 @@ uniffi::custom_type!(Said, SaidData, {
         } => Said::SetUpProposed {
             repository,
             changes,
+        },
+        SaidData::KeyWanted {
+            key,
+            changes,
+            command,
+        } => Said::KeyWanted {
+            key,
+            changes,
+            command,
         },
         SaidData::TerminalFinished {
             terminal,

@@ -280,6 +280,7 @@ impl Machine {
         let written = approvals::write(&here, &agent.agent, approvals);
         let written = self.place.finish(written);
         written.unwrap_or_else(|error| panic!("the row is written: {}", error.message));
+        self.place.work();
         self.place.settle();
     }
 

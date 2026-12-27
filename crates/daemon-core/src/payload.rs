@@ -46,6 +46,9 @@ pub struct Push {
     /// The setup an agent in a sandbox proposes to its person, also in place
     /// of a notice.
     pub set_up: Option<SetUpProposed>,
+    /// What an agent asks its person to allow because it takes a key, in
+    /// place of a notice too.
+    pub key: Option<KeyWanted>,
     pub recipients: Vec<PushRecipient>,
 }
 
@@ -56,6 +59,15 @@ pub struct SetUpProposed {
     pub repository: String,
     /// It changes the setup there is.
     pub changes: bool,
+}
+
+/// A key that waits to be allowed: what whoever asks calls it, and the website
+/// it would change something at or the command it would run, where it would.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct KeyWanted {
+    pub key: String,
+    pub changes: String,
+    pub command: String,
 }
 
 /// A long command that finished in a terminal nobody watched.

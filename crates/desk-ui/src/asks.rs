@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use app_core::approvals::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyUse, KeyView};
 use app_core::asks::{
     AskField, AsksAct, AsksView, FormEntry, FormFieldView, LinkView, PickOffer, QuestionOffers,
 };
@@ -95,11 +96,13 @@ pub fn asks(
         .round(CONTROL)
         .read_by_key();
     let content = match card.body {
-        AskBody::Command { .. } | AskBody::Tool { .. } | AskBody::Plan { .. } => {
-            content.most_height(TALLEST + 2.0 * RING_ROOM)
-        }
+        AskBody::Command { .. }
+        | AskBody::Tool { .. }
+        | AskBody::Plan { .. }
+        | AskBody::Key { .. } => content.most_height(TALLEST + 2.0 * RING_ROOM),
         _ => content,
     };
+    let key = maybe(view.key.as_ref(), |key| ask.key_entered(key));
     let content = column([content])
         .pads([-RING_ROOM, -BAR_ROOM, -RING_ROOM, -RING_ROOM])
         .grow_down();
@@ -107,6 +110,7 @@ pub fn asks(
     let whole = column([
         ask.head(tab),
         content,
+        key,
         besides,
         ask.state(),
         ask.buttons(stop),
@@ -183,7 +187,15 @@ impl Ask<'_> {
         let card = &self.view.card;
         let (icon, ink) = match &card.body {
             AskBody::Question(_) | AskBody::Form { .. } => (icons::MESSAGE_CIRCLE_QUESTION, YOU),
+            AskBody::Key { .. } => (icons::KEY, YOU),
             _ => (icons::SHIELD, YOU),
+        };
+        // What the card is about is in its title alone.
+        let title = match &card.body {
+            AskBody::Key { title, .. } => {
+                words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)).grow()
+            }
+            body => words(span(says::headline(body), SMALL.weight(MEDIUM), SECONDARY)).lines(1),
         };
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
         // Said where there is always room: an answer is there in a moment,
@@ -201,7 +213,7 @@ impl Ask<'_> {
         };
         row([
             mark(icon, 14.0, ink).stiff(),
-            said(says::headline(&card.body), SECONDARY),
+            title,
             space(),
             aside.stiff(),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
@@ -321,9 +333,65 @@ impl Ask<'_> {
                 let lines = lines.map(|line| words(span(line, SMALL_CODE, PROSE)));
                 vec![why(reason, SECONDARY), column(lines).gap(2.0)]
             }
+            AskBody::Key { why: said, .. } => {
+                let key = self.view.key.as_ref();
+                vec![
+                    maybe((!said.is_empty()).then_some(said), |said| {
+                        words(span(said.clone(), BODY, SECONDARY)).leading(4.0)
+                    }),
+                    maybe(key, key_lines),
+                ]
+            }
             AskBody::Unknown => vec![why(says::UNKNOWN, SECONDARY)],
         };
         column(parts).gap(16.0).selects()
+    }
+
+    /// Which key it is to be, or where one is pasted, and what is kept of it.
+    fn key_entered(&self, key: &KeyView) -> El<Do> {
+        let warning = maybe(key.warning.as_ref(), |warning| {
+            row([
+                column([mark(icons::CIRCLE_ALERT, 14.0, CAUTION)])
+                    .pads([1.0, 0.0, 0.0, 0.0])
+                    .stiff(),
+                words(span(warning.clone(), SMALL, CAUTION))
+                    .leading(4.0)
+                    .selects()
+                    .grow(),
+            ])
+            .gap(10.0)
+            .cross(Align::Start)
+        });
+        let slots = key.slots.iter().map(|slot| self.key_slot(slot));
+        let slots: Vec<_> = slots.collect();
+        let slots = maybe((!slots.is_empty()).then_some(slots), |slots| {
+            column(slots).gap(12.0)
+        });
+        let tick = maybe(key.tick.as_ref(), |it| {
+            tick(&it.label, "", it.on, offer(&it.turn))
+        });
+        let all: Vec<_> = [warning, slots, tick]
+            .into_iter()
+            .filter(|one| !one.is_nothing())
+            .collect();
+        maybe((!all.is_empty()).then_some(all), |all| {
+            column(all).gap(14.0)
+        })
+    }
+
+    fn key_slot(&self, slot: &KeySlot) -> El<Do> {
+        let named = maybe((!slot.name.is_empty()).then_some(&slot.name), |name| {
+            words(span(name.clone(), SMALL.weight(MEDIUM), TEXT))
+        });
+        let picks = slot.picks.iter().map(key_pick);
+        let picks: Vec<_> = picks.collect();
+        let picks = maybe((!picks.is_empty()).then_some(picks), |picks| {
+            column(picks).gap(6.0)
+        });
+        let field = maybe(slot.field.as_ref(), |given| {
+            self.written(AskField::Key(slot.at), given, &slot.empty, true, None)
+        });
+        column([named, picks, field]).gap(6.0)
     }
 
     fn question(
@@ -763,6 +831,112 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     .name(option.label.clone())
     .help(why)
     .press(does)
+}
+
+/// What there is to know of a key before it is allowed, each beside its label.
+fn key_lines(key: &KeyView) -> El<Do> {
+    const LABEL: f32 = 104.0;
+    column(key.lines.iter().map(|it| {
+        row([
+            words(span(it.label.clone(), BODY, SECONDARY))
+                .width(LABEL)
+                .stiff(),
+            key_line(it).grow(),
+        ])
+        .cross(Align::Start)
+    }))
+    .gap(7.0)
+}
+
+fn key_line(it: &KeyLine) -> El<Do> {
+    let (set, ink) = match it.kind {
+        KeyLineKind::Words => (BODY, TEXT),
+        KeyLineKind::Good => (BODY.weight(MEDIUM), ADDED),
+        KeyLineKind::Code => (CODE, TEXT),
+    };
+    let said = words(span(it.said.clone(), set, ink));
+    let aside = maybe((!it.aside.is_empty()).then_some(&it.aside), |aside| {
+        words(span(aside.clone(), SMALL, SECONDARY))
+    });
+    let said = match it.open {
+        Offered::Hidden => said,
+        _ => row([
+            words(span(it.said.clone(), set, ink)).lines(1),
+            mark(icons::EXTERNAL_LINK, 12.0, SECONDARY).stiff(),
+        ])
+        .gap(5.0)
+        .side(Align::Start)
+        .round(4.0)
+        .name(format!("Open {}", it.said))
+        .press(offer(&it.open)),
+    };
+    let sent = maybe((!it.sent.is_empty()).then_some(&it.sent), |sent| {
+        given("", sent)
+    });
+    column([said, aside, sent]).gap(3.0)
+}
+
+fn key_pick(it: &KeyPick) -> El<Do> {
+    let (icon, ink) = match it.picked {
+        true => (icons::CIRCLE_DOT, ACCENT),
+        false => (icons::CIRCLE, SECONDARY),
+    };
+    let does = offer(&it.pick);
+    row([
+        column([mark(icon, 14.0, ink)])
+            .pads([2.0, 0.0, 0.0, 0.0])
+            .stiff(),
+        column([
+            words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)),
+            maybe((!it.note.is_empty()).then_some(&it.note), |note| {
+                words(span(note.clone(), SMALL, SECONDARY))
+            }),
+        ])
+        .gap(2.0)
+        .grow(),
+    ])
+    .gap(9.0)
+    .cross(Align::Start)
+    .pad_xy(10.0, 8.0)
+    .fill(QUIET)
+    .round(CONTROL)
+    .fade(faded(&does))
+    .role(Role::RadioButton)
+    .on(it.picked)
+    .name(format!("{}, {}", it.name, it.note))
+    .press(does)
+}
+
+/// What the agent uses of the person's keys just now, over the message.
+pub fn keys_in_use(it: &KeyUse) -> El<Do> {
+    let line = |said: String, busy: bool, stop: El<Do>| {
+        let sign = match busy {
+            true => spinner("Sending"),
+            false => mark(icons::KEY, 14.0, SECONDARY),
+        };
+        row([
+            sign.stiff(),
+            words(span(said, SMALL, if busy { SECONDARY } else { TEXT }))
+                .lines(1)
+                .grow(),
+            stop,
+        ])
+        .gap(9.0)
+        .least(0.0, 24.0)
+    };
+    let doing = it.doing.iter();
+    let doing = doing.map(|said| line(format!("Sending {said}"), true, nothing()));
+    let reading = it.reading.iter().map(|said| {
+        let stop = small_button("Stop", Tone::Quiet, offer(&it.stop));
+        line(said.clone(), false, stop.stiff())
+    });
+    column(doing.chain(reading))
+        .gap(4.0)
+        .pads([6.0, 8.0, 6.0, 12.0])
+        .fill(CARD)
+        .border(1.0, LINE)
+        .round(CARD_CORNER)
+        .name("Keys in use")
 }
 
 /// What the agent would run, or give a tool, after the folder it is for.

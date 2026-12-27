@@ -1,4 +1,5 @@
 use super::{AnswerKey, AskField, Asks, AsksAct, Entered, Keys, Questions};
+use crate::approvals::{KeyView, asked};
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::{
     Act, AskBody, AskCard, AskEvent, AskMode, AskViewState, CardState, ChoiceOutcome, FieldProblem,
@@ -31,6 +32,8 @@ pub struct AsksView {
     pub questions: Option<QuestionsView>,
     /// One for each of a form's fields, in its order.
     pub form: Vec<FormFieldView>,
+    /// What a key is asked for.
+    pub key: Option<KeyView>,
     /// Out of the step the person is in, and no further.
     pub back: Offer,
     /// For an answer that may not have arrived.
@@ -174,6 +177,9 @@ impl AsksView {
                 on(AskField::Form(at), Some(given));
             }
         }
+        for slot in self.key.iter().flat_map(|key| &key.slots) {
+            on(AskField::Key(slot.at), slot.field.as_ref());
+        }
         fields
     }
 
@@ -254,13 +260,6 @@ impl Offers<'_> {
         self.unless(not, AsksAct::Do { ask, event })
     }
 
-    fn answer(&self, choice: u32, event: AskEvent) -> AnswerOffer {
-        AnswerOffer {
-            outcome: self.card.choices[choice as usize].outcome.clone(),
-            press: self.does(event),
-        }
-    }
-
     fn refusal(&self, choice: u32) -> AnswerOffer {
         let ask = self.card.key.clone();
         AnswerOffer {
@@ -291,6 +290,11 @@ impl Asks {
         let refuses = |(at, choice): (u32, &crate::Choice)| choice.refuses.then_some(at);
         let refusals: Vec<u32> = (0..).zip(&card.choices).filter_map(refuses).collect();
         let main = main(&card, &state);
+        let of_a_key = asked::is_one(&card.key);
+        let not_yet = match of_a_key {
+            true => self.using.not_yet(chat, told),
+            false => None,
+        };
         let others = (0..).zip(&card.choices).filter(|(at, choice)| {
             !choice.refuses && Some(*at) != main.as_ref().map(|(at, ..)| *at)
         });
@@ -303,11 +307,14 @@ impl Asks {
         let mut view = AsksView {
             mode: state.mode,
             others: others
-                .map(|(at, _)| of.answer(at, AskEvent::Choose(at)))
+                .map(|(at, choice)| AnswerOffer {
+                    outcome: choice.outcome.clone(),
+                    press: of.does_unless(not_yet.clone(), AskEvent::Choose(at)),
+                })
                 .collect(),
             main: main.map(|(at, event, not)| AnswerOffer {
                 outcome: card.choices[at as usize].outcome.clone(),
-                press: of.does_unless(not, event),
+                press: of.does_unless(not.or(not_yet.clone()), event),
             }),
             refuse: match refusals.len() {
                 0 | 1 => Offer::Hidden,
@@ -353,6 +360,9 @@ impl Asks {
                 AskBody::Form { fields, .. } => form(&of, fields, &state, entered),
                 _ => Vec::new(),
             },
+            key: (of_a_key)
+                .then(|| self.using.view(chat, told, |act| of.unless(None, act)))
+                .flatten(),
             back: match state.mode != AskMode::Normal || draft.reviewing || draft.step > 0 {
                 true => of.does(AskEvent::StepBack),
                 false => Offer::Hidden,

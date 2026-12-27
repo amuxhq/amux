@@ -33,12 +33,17 @@ struct Row {
     answer: Response,
 }
 
-/// A secret is locked on its way, and there is no locking one to no vault.
+/// A secret is locked on its way, and there is no locking one to no vault. An
+/// answer goes to each request it is to.
 fn lockable(request: Request) -> Request {
     match request {
         Request::SaveSecret(mut typed) => {
             typed.vault = Some(Vault::new().name().as_bytes().to_vec());
             Request::SaveSecret(typed)
+        }
+        Request::AnswerApproval(mut answer) => {
+            answer.requests.push(Default::default());
+            Request::AnswerApproval(answer)
         }
         other => other,
     }

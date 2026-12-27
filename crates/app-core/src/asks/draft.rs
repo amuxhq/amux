@@ -76,7 +76,8 @@ impl AskCard {
             AskBody::Command { .. }
             | AskBody::Edit { .. }
             | AskBody::Tool { .. }
-            | AskBody::SetUp { .. } => AskSpecBody::Permission,
+            | AskBody::SetUp { .. }
+            | AskBody::Key { .. } => AskSpecBody::Permission,
             AskBody::Plan { .. } => AskSpecBody::Plan,
             AskBody::Access { .. } => AskSpecBody::Access,
             AskBody::Link { local_page, .. } => AskSpecBody::Link {

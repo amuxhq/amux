@@ -94,6 +94,18 @@ impl Secrets {
         .into();
     }
 
+    /// Those in [`Secrets::in_use`], and another that goes to one of their
+    /// websites.
+    pub fn two_for_one_site(&mut self, opens: &[SecretDevice]) {
+        self.in_use(opens);
+        self.said.secrets.push(secret(
+            "Hetzner, full access",
+            "Can change things",
+            &["api.hetzner.cloud"],
+            VAULT,
+        ));
+    }
+
     /// Two that go to a website and one that only commands use.
     pub fn in_use(&mut self, opens: &[SecretDevice]) {
         let secrets = [

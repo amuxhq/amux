@@ -339,6 +339,30 @@ fn a_subagent_that_asks_speaks_through_the_agent_that_started_it() {
     assert!(row.row.member_asks && matches!(row.row.second_line, SecondLine::Said(_)));
 }
 
+/// It does not wait for it as it waits for an answer.
+#[test]
+fn a_subagent_that_wants_a_key_speaks_through_the_agent_that_started_it() {
+    let mut home = at_home();
+    let top = home.agent("top");
+    let one = home.studio.starts(&top, home.studio, "one");
+    home.agent("other");
+    let waiting = vec![app_world::asked::servers(1)];
+    home.studio.approvals(&one, |asked| asked.waiting = waiting);
+    home.w.settle();
+    let row = home.row(&top);
+    assert_eq!(row.section, SectionKind::NeedsYou);
+    assert_eq!(row.row.card.state, RowState::NeedsYou);
+    assert!(row.row.member_asks);
+    let SecondLine::Said(said) = &row.row.second_line else {
+        panic!("{:?}", row.row.second_line);
+    };
+    assert!(matches!(said, wire::Said::KeyWanted { key, .. } if key == "Hetzner key"));
+    assert_eq!(home.around().need_you, 1);
+    home.studio.approvals(&one, |asked| asked.waiting.clear());
+    home.w.settle();
+    assert_ne!(home.row(&top).section, SectionKind::NeedsYou);
+}
+
 #[test]
 fn a_subagent_in_reach_still_asks_while_the_agent_that_started_it_is_away() {
     let mut w = World::new(1);

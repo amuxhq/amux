@@ -57,6 +57,7 @@ fn view(body: AskBody) -> AsksView {
         link: None,
         questions: None,
         form: Vec::new(),
+        key: None,
         back: Offered::Hidden,
         resend: Offered::Hidden,
         discard: Offered::Hidden,

@@ -80,6 +80,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::Working => "Working on it",
         Why::NotConfirmed => "Not confirmed yet",
         Why::NothingAnswered => "Nothing is answered",
+        Why::NoKeyChosen => "Choose which key",
         Why::NotFilledIn => "Something is missing",
         Why::Gone(Gone::Deleted) => "The agent was deleted",
         Why::Gone(Gone::Unlinked) => "Its device is no longer paired",

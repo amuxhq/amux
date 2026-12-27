@@ -538,7 +538,7 @@ impl Place {
             }
             At::Chat(chat) => {
                 let pane = body.pane(chat, told);
-                Needs::of_notice(pane.as_ref().and_then(|pane| pane.sandbox.as_ref()))
+                pane.as_ref().map(Needs::of_chat).unwrap_or_default()
             }
             At::Home(_) => {
                 let at = body.profiles.get(profile);
@@ -1223,7 +1223,7 @@ impl Place {
                     press(body, &card.runs_on.next, cx);
                 }
             }
-            Code::Tab if !Needs::of_notice(pane.sandbox.as_ref()).presses().is_empty() => {
+            Code::Tab if !Needs::of_chat(pane).presses().is_empty() => {
                 self.needs = Some(0);
             }
             // Tab hands the keys to the tool open beside the message.

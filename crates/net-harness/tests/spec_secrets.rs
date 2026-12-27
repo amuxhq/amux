@@ -579,6 +579,47 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
     net.shutdown().await.unwrap();
 }
 
+/// A request may take two keys, or be to a site one of them is saved for from
+/// now on.
+#[tokio::test(flavor = "multi_thread")]
+async fn several_secrets_open_with_one_yes_and_one_is_given_a_website_with_it() {
+    let net = start(&["mac"]).await;
+    let mac = App::open(&net, "mac", &Pretend::new()).await;
+    mac.save("Datadog API", PLANTED).await;
+    mac.save("Datadog application", "another").await;
+    let now = mac.now().await;
+    let saved = ["Datadog API", "Datadog application"].map(|name| named(&now, name).unwrap());
+    let both = [&saved[0], &saved[1]];
+
+    mac.guard.goes(Goes::Refused);
+    let refused = client::secrets::open(&*mac.guard, &both, WHY).await;
+    assert!(matches!(refused, Err(NotDone::Guard(GuardFailed::SaidNo))));
+    mac.guard.goes(Goes::Well);
+    let before = mac.guard.asked.load(Ordering::SeqCst);
+    let opened = client::secrets::open(&*mac.guard, &both, WHY).await;
+    let opened = opened.unwrap();
+    let keys: Vec<_> = opened.iter().map(|one| one.key.as_bytes()).collect();
+    assert_eq!(keys, [PLANTED.as_bytes(), b"another"]);
+    let there = Said {
+        websites: vec!["api.datadoghq.eu".to_owned()],
+        ..said("Datadog API")
+    };
+    let secrets = mac.client.secrets();
+    secrets.say(&opened[0], there).await.unwrap();
+    assert_eq!(mac.guard.asked.load(Ordering::SeqCst), before + 1);
+
+    let now = mac.now().await;
+    assert_eq!(now.secrets.len(), 2, "it took the place of the old one");
+    let changed = named(&now, "Datadog API").unwrap();
+    assert_eq!(about(&changed).websites, ["api.datadoghq.eu"]);
+    assert_eq!(
+        about(&changed).key_saved_at_ms,
+        about(&saved[0]).key_saved_at_ms
+    );
+    assert_eq!(mac.opened(&changed).await.as_deref(), Some(PLANTED));
+    net.shutdown().await.unwrap();
+}
+
 /// The Mac alone opened its secrets, and is lost. The phone reads that nothing
 /// opens them, and which keys the Mac may give away; another note takes none
 /// off that list, and a new key or deleting one does.

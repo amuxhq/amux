@@ -4,6 +4,7 @@
 mod asks;
 mod everywhere;
 mod home;
+mod keys;
 mod leader;
 mod links;
 mod mouse;

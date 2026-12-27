@@ -784,7 +784,10 @@ impl Body {
                 let tools = &interest.tools;
                 chat.feed.settle(id, chat.around.open, cx);
                 let (open, writing) = (chat.around.open, chat.composer.writing(&chat.around));
-                if let Some(why) = chat.asks.settle(id, self.questions, open, writing, cx) {
+                if let Some(why) =
+                    chat.asks
+                        .settle(id, self.questions, open, writing, self.guards_secrets, cx)
+                {
                     chat.composer.turned_away(why);
                 }
                 chat.card.settle(id, open, &mut self.cards, cx);
@@ -1062,6 +1065,10 @@ impl Body {
                     .and_then(|profile| profile.new_agent.unsure(id)),
                 composer,
                 asks,
+                keys_in_use: match chat.around.gone {
+                    None => chat.asks.keys_in_use(id, told),
+                    Some(_) => None,
+                },
                 card: chat.card.view(id, &self.cards, told),
                 review: chat.review.view(id, chat.around.gone),
                 review_map: chat.review.map(),

@@ -1865,9 +1865,14 @@ fn draw_ask(
             };
             // An ask with no likely answer (a question, a form) starts on
             // its first option or field.
-            page.walk = leads
-                .into_iter()
-                .find_map(|lead| walk_to(&stops, lead))
+            let is_field = |stop: &super::doc::Stop| matches!(stop, super::doc::Stop::Field(..));
+            // A key that is missing is pasted first, wherever it goes.
+            let pastes = asks
+                .key
+                .as_ref()
+                .and_then(|_| stops.iter().position(is_field));
+            page.walk = pastes
+                .or_else(|| leads.into_iter().find_map(|lead| walk_to(&stops, lead)))
                 .or((!stops.is_empty()).then_some(0));
             // A field started on is drawn again, with its caret.
             if let Some(super::doc::Stop::Field(..)) = page.walk.and_then(|at| stops.get(at)) {

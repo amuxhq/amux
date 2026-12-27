@@ -81,6 +81,8 @@ pub enum Why {
     /// What was asked for before may or may not have been done.
     NotConfirmed,
     NothingAnswered,
+    /// Several saved keys fit, and the person has not said which.
+    NoKeyChosen,
     /// A form with something missing, or that cannot be right.
     NotFilledIn,
     Gone(Gone),

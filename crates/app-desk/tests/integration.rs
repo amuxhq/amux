@@ -3,6 +3,7 @@
 
 mod accounts;
 mod agents;
+mod approvals;
 mod asks;
 mod card;
 mod comments;

@@ -20,6 +20,8 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
     is SaidData.Died -> PushSaid.Died(detail = data.detail)
     is SaidData.SetUpProposed ->
         PushSaid.SetUpProposed(repository = data.repository, changes = data.changes)
+    is SaidData.KeyWanted ->
+        PushSaid.KeyWanted(key = data.key, changes = data.changes, command = data.command)
     is SaidData.TerminalFinished -> PushSaid.TerminalFinished(
         terminal = data.terminal,
         command = data.command,
@@ -41,6 +43,8 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
     is PushSaid.Died -> SaidData.Died(detail = said.detail)
     is PushSaid.SetUpProposed ->
         SaidData.SetUpProposed(repository = said.repository, changes = said.changes)
+    is PushSaid.KeyWanted ->
+        SaidData.KeyWanted(key = said.key, changes = said.changes, command = said.command)
     is PushSaid.TerminalFinished -> SaidData.TerminalFinished(
         terminal = said.terminal,
         command = said.command,

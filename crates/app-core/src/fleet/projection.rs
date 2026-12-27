@@ -407,6 +407,10 @@ fn second_line(
 ) -> SecondLine {
     let attention = ui_state::attention(agent);
     // What stops it is said first.
+    let stopped = agent.lifecycle() == Lifecycle::Live && agent.phase() == wire::Phase::NeedsYou;
+    if !stopped && let Some(request) = ui_state::key_wanted(agent) {
+        return SecondLine::Said(Said::key_wanted(request));
+    }
     if attention != Attention::NeedsYou
         && agent.filing() != Filing::Closed
         && let Some(proposed) = fleet.set_up_proposed(&ui_state::agent_key(agent))

@@ -77,7 +77,7 @@ pub async fn front_door(config: &InstallationConfig) -> Result<Installation> {
         // starts the daemon. Never the daemon itself, which would run
         // beside the supervisor.
         true => {
-            if crate::server::running_supervisor(&config.root)?.is_none() {
+            if crate::server::running_supervisor(config)?.is_none() {
                 crate::server::spawn_supervisor(config, None)?;
                 eprintln!("Starting amux supervise; waiting for its daemon on {path}.");
             } else {

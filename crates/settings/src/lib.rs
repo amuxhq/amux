@@ -516,6 +516,12 @@ pub struct InstallationConfig {
     pub new_agent: NewAgentSettings,
     /// Where the installation keeps its data: profiles, stores, reports.
     pub root: PathBuf,
+    /// Where amux keeps the locks that say it is running. Absent means the
+    /// root. A sandbox has them in memory: its provider may put another disk
+    /// under the root while amux runs, and a lock there would then keep
+    /// nobody out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locks: Option<PathBuf>,
     /// Where channel manifests live: the supervisor reads
     /// `<releases_url>/<channel>.json`.
     pub releases_url: String,
@@ -555,6 +561,7 @@ impl Default for InstallationConfig {
             keybinds: Keybinds::default(),
             new_agent: NewAgentSettings::default(),
             root: default_data_dir(),
+            locks: None,
             releases_url: format!("{DEFAULT_CLOUD_URL}/releases"),
             discovery: DiscoverySettings::default(),
             agent: AgentSettings::default(),
@@ -618,6 +625,9 @@ impl InstallationConfig {
             .map_err(|error| ConfigError::Invalid(format!("{}: {error}", path.display())))?;
         let base = path.parent().unwrap();
         config.root = absolute_path(&config.root, base)?;
+        if let Some(locks) = &mut config.locks {
+            *locks = absolute_path(locks, base)?;
+        }
         config.path = Some(path);
         config.validate()?;
         Ok(config)
@@ -631,6 +641,11 @@ impl InstallationConfig {
             Some(host_name) => validate_host_name(host_name).map(drop),
             None => Ok(()),
         }
+    }
+
+    /// The folder of the supervisor's lock and the daemon's.
+    pub fn locks(&self) -> &Path {
+        self.locks.as_deref().unwrap_or(&self.root)
     }
 
     /// The front door, where `InstallationService` answers: `amux.sock` in

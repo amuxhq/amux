@@ -153,6 +153,7 @@ mod tests {
         let daemon = crate::start(
             crate::StartOptions {
                 settings: Default::default(),
+                locks: data_dir.clone(),
                 data_dir,
                 boot_id: Some("boot-1".to_owned()),
                 launch: crate::Launch {

@@ -87,6 +87,7 @@ pub fn run(
         binary: std::env::current_exe().context("finding the amux binary")?,
         args,
         data_dir: config.root.clone(),
+        locks: config.locks().to_owned(),
         running: node::version()
             .parse()
             .context("this build's version is not semver")?,

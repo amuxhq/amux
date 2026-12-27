@@ -60,12 +60,12 @@ pub struct InstallationLock {
 }
 
 impl InstallationLock {
-    /// Takes `<data_dir>/installation.lock`, creating the directory as
+    /// Takes `<locks>/installation.lock`, creating the directory as
     /// needed, and writes this process's pid in it; or reports that another
     /// daemon holds it.
-    pub fn acquire(data_dir: &Path) -> Result<Self, LockError> {
-        private_dir(data_dir).map_err(LockError::Io)?;
-        let path = data_dir.join(INSTALLATION_LOCK);
+    pub fn acquire(locks: &Path) -> Result<Self, LockError> {
+        private_dir(locks).map_err(LockError::Io)?;
+        let path = locks.join(INSTALLATION_LOCK);
         match os::lock::FileLock::try_acquire(&path).map_err(LockError::Io)? {
             Some(mut lock) => {
                 lock.write_data(std::process::id().to_string().as_bytes())

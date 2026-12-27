@@ -120,6 +120,14 @@ fn blank_machine_id() -> std::io::Result<()> {
     std::fs::write(disk().join("etc/machine-id"), "")
 }
 
+/// Where a sandbox's amux keeps the locks that say it runs. It is in memory,
+/// so that it is one place for as long as the machine is up: boat puts the
+/// real folder in the place of one it served from afar while programs run,
+/// and a lock taken before that keeps out nobody who looks after it.
+pub fn locks() -> PathBuf {
+    disk().join("run/amux")
+}
+
 /// Where this machine's whole disk is.
 fn disk() -> PathBuf {
     // A pretend machine is a folder of somebody's computer, whose own disk

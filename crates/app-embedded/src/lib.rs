@@ -212,6 +212,7 @@ impl EmbeddedRuntime {
                 file: Some(settings_file),
                 ..Default::default()
             },
+            locks: config.data_dir_path(),
             data_dir: config.data_dir_path(),
             // The phone has no boot id to read; each start is its own boot.
             boot_id: Some(uuid::Uuid::new_v4().to_string()),

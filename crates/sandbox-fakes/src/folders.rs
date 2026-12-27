@@ -296,9 +296,10 @@ impl Shared {
     fn write_config(&self, folder: &Path) -> io::Result<()> {
         let root = folder.join("root");
         let config = format!(
-            "root = {:?}\nhost_name = \"sandbox\"\nsupervisor = false\nupdates = \"manual\"\n\
+            "root = {:?}\nlocks = {:?}\nhost_name = \"sandbox\"\nsupervisor = false\nupdates = \"manual\"\n\
              keep_awake = false\ntelemetry = false\n[agent]\ngrace_secs = 20\ndrain_secs = 5\n",
             root.display().to_string(),
+            folder.join("run/amux").display().to_string(),
         );
         std::fs::write(folder.join("config.toml"), config)
     }

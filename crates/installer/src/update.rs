@@ -11,13 +11,15 @@
 //! only when its size and hash are the manifest's, puts it at
 //! `<dir>/<version>/` under the name [`BUNDLE`] and answers that path. The app swaps it in
 //! when it quits; nothing here touches the running app. Every other staged
-//! version is removed, and everything once the running app is current, so
-//! the directory holds at most one.
+//! version is removed once this one is whole, and everything once the running
+//! app is current. [`follow`] goes on checking while one waits, so that the
+//! app starts again as the newest.
 //!
 //! It builds on Linux too, which has no app and where nothing calls it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::{Error, config, fetch, io, manifest};
 
@@ -64,6 +66,29 @@ pub struct Staged {
     pub app: PathBuf,
 }
 
+/// Checks now and `every` so often after, for good. `say` hears the newer app
+/// that waits when that changes: another in its place, or none any more once
+/// the feed names nothing newer. It hears each check that failed too, which
+/// leaves the one that waits as it is.
+pub async fn follow(
+    options: &Options,
+    every: Duration,
+    mut say: impl FnMut(Result<Option<Staged>, Error>),
+) {
+    let mut waits = None;
+    loop {
+        match check(options).await {
+            Ok(staged) if staged == waits => {}
+            Ok(staged) => {
+                waits.clone_from(&staged);
+                say(Ok(staged));
+            }
+            Err(error) => say(Err(error)),
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
 /// The newer app the feed names, staged, or `None` when the running one is
 /// current or the manifest names no app.
 pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
@@ -90,7 +115,6 @@ pub async fn check(options: &Options) -> Result<Option<Staged>, Error> {
     tokio::fs::create_dir_all(&options.dir)
         .await
         .map_err(io("creating", &options.dir))?;
-    remove_others(&options.dir, None);
     let zip = options.dir.join(format!("{}.zip", build.version));
     fetch::artifact(&client, build, &zip, |_| {}).await?;
     let unpacked = unpack(&zip, &staged).await;

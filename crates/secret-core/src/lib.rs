@@ -23,7 +23,7 @@ mod hidden;
 mod uses;
 mod website;
 
-pub use hidden::{Hidden, Key};
+pub use hidden::{Hidden, Hiding, Key};
 pub use uses::{Asked, Call, Calls, Do, MOST_WAITING, Need, NotAllowed, RequestId, Uses};
 pub use website::{Filled, Unusable, fill, need, website};
 use wire::approval_request::Wants;

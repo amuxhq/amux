@@ -105,34 +105,89 @@ impl Hidden {
     /// `text` with none of it left. `cut` says that more followed: a key may
     /// have begun there, so as much as could be one is left out at the end.
     pub fn hide(&self, text: &[u8], cut: bool) -> Vec<u8> {
-        let keys = || self.0.iter().map(Key::text);
-        // All of it before any is replaced, as one key may be part of another
-        // or begin inside it.
-        let mut hidden = vec![false; text.len()];
-        for key in keys() {
+        let mut hiding = Hiding::new(self.clone());
+        let mut shown = hiding.next(text);
+        shown.extend(hiding.end(cut));
+        shown
+    }
+
+    /// The most bytes one of them takes, however it is written.
+    fn longest(&self) -> usize {
+        let keys = self.0.iter().map(|key| key.text().len());
+        keys.max().unwrap_or(0) * LONGEST_FORM
+    }
+}
+
+/// Hides it in text that comes in pieces, which a key may be cut by.
+pub struct Hiding {
+    keys: Hidden,
+    longest: usize,
+    /// What came and isn't shown yet, and which of it is hidden.
+    text: Vec<u8>,
+    hidden: Vec<bool>,
+    /// The last that was shown is a mask.
+    masked: bool,
+}
+
+impl Hiding {
+    pub fn new(keys: Hidden) -> Self {
+        Self {
+            longest: keys.longest(),
+            keys,
+            text: Vec::new(),
+            hidden: Vec::new(),
+            masked: false,
+        }
+    }
+
+    /// Takes the next piece, and says what can be shown by now: all but what
+    /// may still turn out to be the beginning of a key.
+    pub fn next(&mut self, piece: &[u8]) -> Vec<u8> {
+        self.text.extend_from_slice(piece);
+        // What is held back is looked at again each time, so not for every
+        // few bytes of a long key.
+        if self.text.len() < self.longest * 2 {
+            return Vec::new();
+        }
+        self.look();
+        self.show(self.text.len() - self.longest.saturating_sub(1))
+    }
+
+    /// The rest of it, less what could be the beginning of a key where the
+    /// text was `cut` off.
+    pub fn end(mut self, cut: bool) -> Vec<u8> {
+        self.look();
+        let held = if cut { self.longest.saturating_sub(1) } else { 0 };
+        self.show(self.text.len().saturating_sub(held))
+    }
+
+    /// Finds the keys in what is held. All of them before any is replaced, as
+    /// one may be part of another or begin inside it.
+    fn look(&mut self) {
+        self.hidden.resize(self.text.len(), false);
+        for key in self.keys.0.iter().map(Key::text) {
             let first = key.as_bytes()[0];
-            for at in 0..text.len() {
+            for at in 0..self.text.len() {
                 // Most of any text is ruled out by one look.
-                if ![first, b'\\', b'%', b'+'].contains(&text[at]) {
+                if ![first, b'\\', b'%', b'+'].contains(&self.text[at]) {
                     continue;
                 }
-                if let Some(len) = starts_with(&text[at..], key) {
-                    hidden[at..at + len].fill(true);
+                if let Some(len) = starts_with(&self.text[at..], key) {
+                    self.hidden[at..at + len].fill(true);
                 }
             }
         }
-        let longest = keys().map(str::len).max().unwrap_or(0) * LONGEST_FORM;
-        let end = match cut {
-            true => text.len().saturating_sub(longest.saturating_sub(1)),
-            false => text.len(),
-        };
+    }
+
+    fn show(&mut self, end: usize) -> Vec<u8> {
         let mut shown = Vec::with_capacity(end);
-        for at in 0..end {
-            if !hidden[at] {
-                shown.push(text[at]);
-            } else if at == 0 || !hidden[at - 1] {
+        for (byte, hidden) in self.text.drain(..end).zip(self.hidden.drain(..end)) {
+            if !hidden {
+                shown.push(byte);
+            } else if !self.masked {
                 shown.extend_from_slice(MASK.as_bytes());
             }
+            self.masked = hidden;
         }
         shown
     }
@@ -235,6 +290,25 @@ mod tests {
             // that the whole hides.
             let shown = part.trim_end_matches('•');
             prop_assert!(whole.starts_with(shown), "{part} of {whole}");
+        }
+
+        /// However it is cut into pieces.
+        #[test]
+        fn text_in_pieces_shows_what_the_whole_does(
+            keys in proptest::collection::vec("[ab]{1,3}", 0..3),
+            pieces in proptest::collection::vec("[ab-]{0,60}", 0..8),
+            cut in proptest::bool::ANY,
+        ) {
+            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+            let hidden = hidden(&keys);
+            let whole = hidden.hide(pieces.concat().as_bytes(), cut);
+            let mut hiding = Hiding::new(hidden);
+            let mut shown = Vec::new();
+            for piece in &pieces {
+                shown.extend(hiding.next(piece.as_bytes()));
+            }
+            shown.extend(hiding.end(cut));
+            prop_assert_eq!(shown, whole);
         }
     }
 }

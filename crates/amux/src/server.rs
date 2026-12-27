@@ -175,7 +175,6 @@ pub fn run_daemon(
     let ended = runtime.block_on(async {
         let options = StartOptions {
             data_dir: config.root.clone(),
-            locks: config.locks().to_owned(),
             boot_id: None,
             launch: launch(config)?,
             clock: Arc::new(agent_dir::SystemClock),
@@ -461,7 +460,7 @@ pub async fn start(config: &InstallationConfig, config_path: Option<&Path>) -> R
         return Ok(());
     }
     let (mut child, said) = if config.supervisor {
-        if running_supervisor(config)?.is_some() {
+        if running_supervisor(&config.root)?.is_some() {
             println!("amux supervise is running; waiting for its daemon.");
             (None, config.root.join(SUPERVISOR_LOG))
         } else {
@@ -605,7 +604,7 @@ fn spawn_detached(
 /// for the supervisor it starts, which then exits at once and ends the
 /// launcher.
 pub async fn stop(config: &InstallationConfig) -> Result<()> {
-    let mut running = running_supervisor(config)?;
+    let mut running = running_supervisor(&config.root)?;
     let mut reached = Reached::Neither;
     if running.is_none() && config.supervisor && config.root.is_dir() {
         let stopped = config.root.join(node::supervisor::STOPPED);
@@ -613,11 +612,11 @@ pub async fn stop(config: &InstallationConfig) -> Result<()> {
             .with_context(|| format!("recording the stop in {}", stopped.display()))?;
         // A supervisor started before that was written read nothing; one
         // started after it exits on it without opening its socket.
-        if running_supervisor(config)?.is_some() {
-            reached = reach_restarted(config, RECORDED_PATIENCE).await?;
+        if running_supervisor(&config.root)?.is_some() {
+            reached = reach_restarted(&config.root, RECORDED_PATIENCE).await?;
         }
         if reached != Reached::Released {
-            running = running_supervisor(config)?;
+            running = running_supervisor(&config.root)?;
         }
     }
     if let Some(pid) = running {
@@ -625,7 +624,7 @@ pub async fn stop(config: &InstallationConfig) -> Result<()> {
             stop_supervisor(config, &pid).await?;
         }
         let deadline = Instant::now() + SUPERVISOR_PATIENCE;
-        while running_supervisor(config)?.is_some() || installation_locked(config)? {
+        while running_supervisor(&config.root)?.is_some() || installation_locked(&config.root)? {
             if Instant::now() >= deadline {
                 bail!(
                     "amux supervise (pid {pid}) did not stop within {}s",
@@ -646,7 +645,7 @@ pub async fn stop(config: &InstallationConfig) -> Result<()> {
     // flushed its stores and released the installation lock, and a daemon
     // started before then would find the lock still held.
     let deadline = Instant::now() + PATIENCE;
-    while installation_locked(config)? {
+    while installation_locked(&config.root)? {
         if Instant::now() >= deadline {
             bail!("the daemon did not stop within {}s", PATIENCE.as_secs());
         }
@@ -668,18 +667,18 @@ enum Reached {
     Neither,
 }
 
-/// Waits up to `patience` for the supervisor holding the lock of `config`
+/// Waits up to `patience` for the supervisor holding the lock under `root`
 /// to release it or to take a stop over its control socket. A launcher's
 /// restart that read the recorded stop exits without ever opening its
 /// socket, and one that started just before opens it soon; only after
 /// neither is the stop asked for as for any other supervisor.
-async fn reach_restarted(config: &InstallationConfig, patience: Duration) -> Result<Reached> {
+async fn reach_restarted(root: &Path, patience: Duration) -> Result<Reached> {
     let deadline = Instant::now() + patience;
     loop {
-        if running_supervisor(config)?.is_none() {
+        if running_supervisor(root)?.is_none() {
             return Ok(Reached::Released);
         }
-        if node::supervisor::ask(&config.root, node::supervisor::Request::Stop, PATIENCE)
+        if node::supervisor::ask(root, node::supervisor::Request::Stop, PATIENCE)
             .await
             .is_ok()
         {
@@ -717,8 +716,8 @@ async fn stop_supervisor(config: &InstallationConfig, pid: &str) -> Result<()> {
 
 /// The pid of the supervisor holding the installation's supervisor lock,
 /// if one is running: the lock's data, readable while it is held.
-pub(crate) fn running_supervisor(config: &InstallationConfig) -> Result<Option<String>> {
-    let path = config.locks().join(node::supervisor::SUPERVISOR_LOCK);
+pub(crate) fn running_supervisor(root: &Path) -> Result<Option<String>> {
+    let path = root.join(node::supervisor::SUPERVISOR_LOCK);
     if !lock_held(&path)? {
         return Ok(None);
     }
@@ -730,9 +729,9 @@ pub(crate) fn running_supervisor(config: &InstallationConfig) -> Result<Option<S
     ))
 }
 
-/// Whether a daemon holds the installation's lock.
-fn installation_locked(config: &InstallationConfig) -> Result<bool> {
-    lock_held(&config.locks().join(node::INSTALLATION_LOCK))
+/// Whether a daemon holds the installation lock under `root`.
+fn installation_locked(root: &Path) -> Result<bool> {
+    lock_held(&root.join(node::INSTALLATION_LOCK))
 }
 
 /// Whether some process holds the lock on the file at `path`.
@@ -752,10 +751,6 @@ mod tests {
     #[tokio::test]
     async fn a_stop_recorded_waits_for_the_restarted_supervisor_to_exit_or_answer() {
         let root = tempfile::tempdir().unwrap();
-        let config = InstallationConfig {
-            root: root.path().to_owned(),
-            ..InstallationConfig::default()
-        };
         let lock_path = root.path().join(node::supervisor::SUPERVISOR_LOCK);
         let hold = || {
             os::lock::FileLock::try_acquire(&lock_path)
@@ -769,7 +764,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             drop(lock);
         });
-        let reached = reach_restarted(&config, Duration::from_secs(10)).await;
+        let reached = reach_restarted(root.path(), Duration::from_secs(10)).await;
         release.join().unwrap();
         assert_eq!(reached.unwrap(), Reached::Released);
 
@@ -790,12 +785,12 @@ mod tests {
                 .unwrap();
             line
         });
-        let reached = reach_restarted(&config, Duration::from_secs(10)).await;
+        let reached = reach_restarted(root.path(), Duration::from_secs(10)).await;
         assert_eq!(reached.unwrap(), Reached::Asked);
         assert_eq!(answer.await.unwrap().trim(), "stop");
 
         // Neither: the patience runs out, and the stop goes on as ever.
-        let reached = reach_restarted(&config, Duration::from_millis(200)).await;
+        let reached = reach_restarted(root.path(), Duration::from_millis(200)).await;
         assert_eq!(reached.unwrap(), Reached::Neither);
         drop(lock);
     }

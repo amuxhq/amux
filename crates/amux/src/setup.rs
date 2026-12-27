@@ -403,7 +403,7 @@ pub async fn update(config: &InstallationConfig, retry: bool) -> Result<()> {
         );
         return Ok(());
     }
-    if running_supervisor(config)?.is_none() {
+    if running_supervisor(&config.root)?.is_none() {
         bail!("amux supervise is not running; `amux server start` starts it");
     }
     // The supervisor records a rollback beside the binary it runs, which

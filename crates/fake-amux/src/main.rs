@@ -179,7 +179,6 @@ fn supervise(inherited: Option<Inherited>) {
         binary: std::env::current_exe().expect("the binary's path"),
         args: Vec::new(),
         data_dir: dir().join("data"),
-        locks: dir().join("data"),
         running: node::version().parse().expect("a semver stamp"),
         target: node::release::TARGET.to_owned(),
         updates,

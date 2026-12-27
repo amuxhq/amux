@@ -7,7 +7,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use settings::InstallationConfig;
-use settings::edit::edit;
 use tokio::io::AsyncReadExt as _;
 use wire::sandbox_config::Work;
 
@@ -34,7 +33,6 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     }
 
     set_clock(given.sent_at_ms);
-    let config = &locks_in_memory(config)?;
     let held = node::sandboxed::kept(&config.root)?;
     if held.is_some_and(|held| held.sandbox_id != given.sandbox_id) {
         // The disk is a copy of another sandbox's. Nothing of who that was
@@ -61,22 +59,6 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
         .context("amux started and then did not answer")?;
     door.apply_sandbox(given).await?;
     Ok(())
-}
-
-/// `config` with its locks where no provider swaps the disk under a running
-/// amux, as the machine's own file says from now on: whatever here asks
-/// whether amux runs then hears the same.
-fn locks_in_memory(config: &InstallationConfig) -> Result<InstallationConfig> {
-    let locks = node::sandboxed::locks();
-    if config.locks.as_ref() == Some(&locks) {
-        return Ok(config.clone());
-    }
-    let path = config.path.clone();
-    let path = path.unwrap_or_else(InstallationConfig::default_path);
-    let named = locks.display().to_string().into();
-    let (edited, _) = edit(&crate::config::read(&path)?, &[("locks", Some(named))])?;
-    crate::config::write(&path, &edited)?;
-    Ok(InstallationConfig::from_file(&path)?)
 }
 
 /// `amux internal sandbox whose`: says what sandbox this machine is, for a

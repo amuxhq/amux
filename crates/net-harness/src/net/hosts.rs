@@ -395,7 +395,6 @@ impl Net {
                 login: None,
                 home: Some(host.dir.join(HOME)),
             },
-            locks: host.info.data_dir.clone(),
             data_dir: host.info.data_dir.clone(),
             boot_id: Some(format!("boot-{}", host.boot)),
             launch: self.launch(&host.info, None),

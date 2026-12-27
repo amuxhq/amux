@@ -126,7 +126,6 @@ impl Install {
                 home: Some(self.root.path().join("home")),
                 ..Default::default()
             },
-            locks: self.data_dir.clone(),
             data_dir: self.data_dir.clone(),
             boot_id: Some(boot_id.to_owned()),
             launch,

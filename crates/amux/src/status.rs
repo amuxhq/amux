@@ -25,7 +25,7 @@ pub async fn run(config_path: Option<&Path>) -> Result<bool> {
         None => None,
     };
     let supervisor = if config.supervisor {
-        running_supervisor(&config)?
+        running_supervisor(&config.root)?
     } else {
         None
     };

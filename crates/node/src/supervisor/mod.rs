@@ -196,11 +196,9 @@ pub struct SuperviseOptions {
     /// Arguments before the subcommand, passed to the child and to the
     /// next supervisor, such as `--config <path>`.
     pub args: Vec<OsString>,
-    /// The installation's data directory, with the host id that places it in
-    /// a rollout.
+    /// The installation's data directory: the supervisor's lock, and the
+    /// host id that places it in a rollout.
     pub data_dir: PathBuf,
-    /// Where the supervisor's lock is.
-    pub locks: PathBuf,
     /// This binary's version.
     pub running: Version,
     pub target: String,
@@ -241,7 +239,6 @@ pub async fn supervise(options: SuperviseOptions) -> Result<(), SuperviseError> 
         binary,
         args,
         data_dir,
-        locks,
         running,
         target,
         updates,
@@ -256,8 +253,8 @@ pub async fn supervise(options: SuperviseOptions) -> Result<(), SuperviseError> 
     let awake = Awake::default();
     let _polling = Aborting(keep_awake_on_power(keep_awake, awake.clone()));
     let lock = match inherited.and_then(|inherited| inherited.lock) {
-        Some(fd) => SupervisorLock::inherit(fd, &locks)?,
-        None => SupervisorLock::acquire(&locks, inherited.is_some()).inspect_err(|error| {
+        Some(fd) => SupervisorLock::inherit(fd, &data_dir)?,
+        None => SupervisorLock::acquire(&data_dir, inherited.is_some()).inspect_err(|error| {
             // Another supervisor owns the root (started by hand before the
             // login item ran, or while the launcher waited): this line ends
             // on purpose, or the launcher would keep restarting it and
@@ -879,7 +876,7 @@ fn rollout_host(data_dir: &Path) -> Option<uuid::Uuid> {
     Some(profiles::list(data_dir).ok()?.first()?.id)
 }
 
-/// The supervisor's own lock, `<locks>/supervisor.lock`, holding its
+/// The supervisor's own lock, `<data_dir>/supervisor.lock`, holding its
 /// pid for `amux status` and `amux server stop`, readable while it is held.
 /// On Unix it crosses the exec after an update with the rest of the
 /// supervisor's state; a Windows successor takes it again.
@@ -888,13 +885,13 @@ struct SupervisorLock(FileLock);
 impl SupervisorLock {
     /// Takes the lock. A supervisor started by the previous one on Windows
     /// waits for it to exit and release it.
-    fn acquire(locks: &Path, handed_over: bool) -> Result<Self, SuperviseError> {
-        let path = locks.join(SUPERVISOR_LOCK);
+    fn acquire(data_dir: &Path, handed_over: bool) -> Result<Self, SuperviseError> {
+        let path = data_dir.join(SUPERVISOR_LOCK);
         let lock_error = |error| SuperviseError::Lock {
             path: path.clone(),
             error,
         };
-        private_dir(locks).map_err(lock_error)?;
+        private_dir(data_dir).map_err(lock_error)?;
         let mut tries = if handed_over { 100 } else { 1 };
         let mut lock = loop {
             match FileLock::try_acquire(&path).map_err(lock_error)? {
@@ -913,8 +910,8 @@ impl SupervisorLock {
 
     /// Takes the lock through the descriptor the supervisor this one exec'd
     /// from handed over, and so holds already.
-    fn inherit(fd: u64, locks: &Path) -> Result<Self, SuperviseError> {
-        let path = locks.join(SUPERVISOR_LOCK);
+    fn inherit(fd: u64, data_dir: &Path) -> Result<Self, SuperviseError> {
+        let path = data_dir.join(SUPERVISOR_LOCK);
         // SAFETY: the supervisor this one replaced handed the descriptor
         // over in `--inherit`, taken once as the supervisor starts, and
         // nothing else in this process owns it.

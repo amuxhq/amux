@@ -46,6 +46,7 @@ use crate::{HostId, pairing};
 pub mod clean;
 mod connections;
 mod instructions;
+pub(crate) mod links;
 pub mod memory;
 mod setup;
 mod sign_in;
@@ -103,6 +104,7 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
         let dir = crate::profiles::profile_dir(root, id);
         identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
+    links::for_amux(root, id)?;
     match kept(root)? {
         Some(_) => Ok(()),
         None => keep(root, config),
@@ -120,14 +122,6 @@ pub fn forget(root: &Path) -> std::io::Result<()> {
 /// that starts with this disk gets its own ([`make`]).
 fn blank_machine_id() -> std::io::Result<()> {
     std::fs::write(disk().join("etc/machine-id"), "")
-}
-
-/// Where a sandbox's amux keeps the locks that say it runs. It is in memory,
-/// so that it is one place for as long as the machine is up: boat puts the
-/// real folder in the place of one it served from afar while programs run,
-/// and a lock taken before that keeps out nobody who looks after it.
-pub fn locks() -> PathBuf {
-    disk().join("run/amux")
 }
 
 /// Where this machine's whole disk is.

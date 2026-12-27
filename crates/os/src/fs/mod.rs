@@ -84,6 +84,20 @@ pub fn private_open_options() -> OpenOptions {
     imp::private_open_options()
 }
 
+/// Where what is made at `path` goes: to what it points at where it is a
+/// link, whose folder is made, and else to `path` itself.
+pub fn made_at(path: &Path) -> io::Result<PathBuf> {
+    let Ok(to) = std::fs::read_link(path) else {
+        return Ok(path.to_owned());
+    };
+    if let Some(dir) = to.parent()
+        && !dir.is_dir()
+    {
+        create_private_dir(dir)?;
+    }
+    Ok(to)
+}
+
 /// How [`create_private`] treats a file already at the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Create {

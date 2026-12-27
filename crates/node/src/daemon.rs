@@ -31,8 +31,6 @@ use crate::telemetry::{self, Telemetry};
 
 pub struct StartOptions {
     pub data_dir: PathBuf,
-    /// Where the installation's lock is.
-    pub locks: PathBuf,
     /// This boot of the machine; read from the system when None.
     pub boot_id: Option<String>,
     pub launch: Launch,
@@ -729,7 +727,6 @@ pub async fn start(
 ) -> Result<Daemon, StartError> {
     let StartOptions {
         data_dir,
-        locks,
         boot_id,
         launch,
         clock,
@@ -742,7 +739,7 @@ pub async fn start(
         reporting,
         settings,
     } = options;
-    let lock = InstallationLock::acquire(&locks)?;
+    let lock = InstallationLock::acquire(&data_dir)?;
     crate::install::prepare_root(&data_dir);
     let boot_id = match boot_id {
         Some(boot_id) => boot_id,

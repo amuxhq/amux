@@ -30,7 +30,6 @@ independent:
 | `channel` | `"stable"`, `"nightly"` | `stable` | Which release manifest the supervisor follows. Nightly needs `telemetry` and `auto_reports` on ([What amux sends](guide/understand/what-amux-sends.md#nightly-builds)). |
 | `keep_awake` | `true`, `false` | `true` | Whether amux keeps the machine awake: on power whenever it runs, on battery while an agent works. Read again as it changes. |
 | `start_at_login` | `true`, `false` | `false` | Whether a login item starts the supervisor at login ([login items](#login-items)). |
-| `locks` | folder | the root | Where the supervisor and the daemon keep the locks that say they run. A sandbox's is in memory ([boat](SANDBOXES.md#boat)). |
 | `releases_url` | URL | `https://amux.sh/releases` | Where the channel manifests live. |
 
 The four cells of `supervisor` × `updates`:
@@ -81,7 +80,7 @@ Nothing ever starts a daemon beside a supervisor.
   whatever service manager runs it, and the CLI says so while it waits.
 - `amux supervise` refuses to run when the config says `supervisor = false`.
 - A second supervisor on the same data directory fails at once: the first
-  holds `<locks>/supervisor.lock`, which also records its pid, readable
+  holds `<data_dir>/supervisor.lock`, which also records its pid, readable
   while the lock is held (`amux status` and the second supervisor's refusal
   name it). On Windows the lock is one byte past the file's data, since a
   Windows lock is mandatory over the bytes it covers.

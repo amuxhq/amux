@@ -21,8 +21,6 @@ struct Install {
     root: tempfile::TempDir,
     config: PathBuf,
     data: PathBuf,
-    /// Where the locks are: `data`, unless its config says otherwise.
-    locks: PathBuf,
     socket: PathBuf,
     binary: PathBuf,
     /// Where its login items go: its home on Unix, a scratch registry key
@@ -59,7 +57,6 @@ impl Install {
         Self {
             root,
             config,
-            locks: data.clone(),
             data,
             socket,
             binary,
@@ -114,7 +111,7 @@ impl Install {
     }
 
     fn supervisor_pid(&self) -> Option<u32> {
-        let path = self.locks.join(SUPERVISOR_LOCK);
+        let path = self.data.join(SUPERVISOR_LOCK);
         locked(&path).then(|| {
             std::fs::read_to_string(&path)
                 .unwrap()
@@ -125,7 +122,7 @@ impl Install {
     }
 
     fn daemon_running(&self) -> bool {
-        locked(&self.locks.join(node::INSTALLATION_LOCK))
+        locked(&self.data.join(node::INSTALLATION_LOCK))
     }
 
     /// Whether the daemon answers on its socket. The tests' runtimes have
@@ -264,39 +261,52 @@ async fn stop_goes_to_the_supervisor_first_where_the_install_has_one() {
 }
 
 /// A sandbox's provider may put a copy of the data folder in its place while
-/// amux runs from the one that was there. With its locks elsewhere amux still
-/// finds itself: nothing starts a second one, and a start waits for the one
-/// that runs to answer.
+/// amux runs from the one that was there. Its setup has the locks and sockets
+/// elsewhere, with a link to each: whoever looks for amux still finds it, and
+/// nothing starts a second one.
 #[cfg(unix)] // out of scope on Windows: being a sandbox
 #[tokio::test(flavor = "multi_thread")]
 async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
-    let mut install = Install::new(true, "locks = \"run\"");
-    install.locks = install.root.path().join("run");
+    let install = Install::new(true, "");
+    std::fs::create_dir(&install.data).unwrap();
+    let memory = install.root.path().join("run/amux");
+    let links = [
+        "amux.sock",
+        node::INSTALLATION_LOCK,
+        SUPERVISOR_LOCK,
+        node::supervisor::SUPERVISOR_SOCKET,
+    ];
+    for name in links {
+        std::os::unix::fs::symlink(memory.join(name), install.data.join(name)).unwrap();
+    }
     install.amux(&["server", "start"]);
-    let supervisor = install.supervisor_pid().expect("its lock is in `run`");
-    assert!(install.daemon_running());
+    let supervisor = install.supervisor_pid().unwrap();
 
-    let (before, copy) = (install.data.with_extension("before"), &install.data);
-    std::fs::rename(copy, &before).unwrap();
-    // It says of each socket that it can't copy that.
-    let copied = Command::new("cp").arg("-R").args([&before, copy]).output();
-    copied.unwrap();
-    assert!(!install.answers());
+    let before = install.data.with_extension("before");
+    std::fs::rename(&install.data, &before).unwrap();
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&before, &install.data])
+        .status();
+    assert!(copied.unwrap().success());
+    assert!(install.answers());
+    let again = stdout(&install.amux(&["server", "start"]));
+    assert!(again.contains("already running"), "{again}");
     let second = install.command(&["supervise"]).output().unwrap();
-    let said = std::fs::read_to_string(copy.join("supervisor.log")).unwrap();
+    let said = std::fs::read_to_string(install.data.join("supervisor.log")).unwrap();
     assert!(!second.status.success(), "{said}");
     assert!(said.contains("another amux supervisor"), "{said}");
 
-    let mut start = install.command(&["server", "start"]).spawn().unwrap();
-    holds_for("the start to wait", Duration::from_secs(1), || {
-        std::future::ready(start.try_wait().unwrap().is_none())
-    })
-    .await
-    .unwrap();
-    std::fs::remove_dir_all(copy).unwrap();
-    std::fs::rename(&before, copy).unwrap();
-    assert!(start.wait().unwrap().success());
-    assert_eq!(install.supervisor_pid(), Some(supervisor));
+    // Its memory is lost, with all the links point to, and it starts again.
+    install.amux(&["server", "stop"]);
+    assert!(!alive(supervisor));
+    std::fs::remove_dir_all(memory.parent().unwrap()).unwrap();
+    install.amux(&["server", "start"]);
+    assert!(install.answers());
+    for name in links {
+        let at = std::fs::symlink_metadata(install.data.join(name)).unwrap();
+        assert!(at.is_symlink(), "{name}");
+    }
 }
 
 /// Ends a process when dropped, so a test that fails leaves no launcher

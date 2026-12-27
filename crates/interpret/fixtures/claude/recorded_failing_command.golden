@@ -25,6 +25,8 @@ snapshot WORKING queue=[] working_on=- at=1793423906490 conversation=22056a81-19
 snapshot WORKING queue=[] working_on=- at=1793423907399 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20379/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 37 recorded 36: fact Stream type=stream_event uuid=f196f329-416f-4442-9f25-c5a5aeed0dd7
 item toolu_018f4THttdk9PUwCCSEpKacx tool final at=1793423907816 text="" Bash TOOL_STATE_RUNNING input=shell:"ls does-not-exist" turn=1
+snapshot step "List nonexistent path to test failure exit status"
+snapshot WORKING queue=[] working_on=- at=1793423907816 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20379/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Stream type=user uuid=c5c953db-cc6d-4d1c-8f44-02ba62059198
 item toolu_018f4THttdk9PUwCCSEpKacx tool final at=1793423907816 text="" Bash TOOL_STATE_FAILED ended=1793423910237 input=shell:"ls does-not-exist" out="Exit code 1\nls: does-not-exist: No such file or directory" turn=1
 ## 55 recorded 54: fact Stream type=stream_event uuid=323cf5c6-1c39-41ce-8fca-de3dc8a81a90
@@ -45,8 +47,9 @@ append msg_011CgZkSP8gzB2mYPrFBDnMr:0 "-exist: No such file or"
 append msg_011CgZkSP8gzB2mYPrFBDnMr:0 " directory`."
 ## 67 recorded 66: fact Stream type=assistant uuid=b5cb58b4-e156-486d-82a6-ffaf5c752326
 item msg_011CgZkSP8gzB2mYPrFBDnMr:0 message final at=1793423911032 text="Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`." turn=1
-## 74 recorded 73: fact Stream type=result subtype=success uuid=e6f5b9a6-1eb3-4350-b217-4d8364bbe2bd
 snapshot said "Yes, it failed. ls does-not-exist exited with code 1 and printed ls: does-not-exist: No such file or directory."
+snapshot WORKING queue=[] working_on=- at=1793423911163 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20525/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 74 recorded 73: fact Stream type=result subtype=success uuid=e6f5b9a6-1eb3-4350-b217-4d8364bbe2bd
 snapshot IDLE queue=[] working_on=- at=1793423911186 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20525/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
 usage at=1793423911186 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=4 read=33309 write=7591 out=137 thought=0 cost=1920u$ worked=4719ms
 turn 1 ended completed at=1793423911186 started=1793423904382 opened_by=[198c87a8-997e-4b96-b648-292fa6fb670d] steers=[] answer=[msg_011CgZkSP8gzB2mYPrFBDnMr:0] measured=4719

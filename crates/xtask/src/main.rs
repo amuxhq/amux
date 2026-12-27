@@ -199,15 +199,19 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     for path in VIEW_VALUES {
         config.type_attribute(path, "#[derive(serde::Serialize, serde::Deserialize)]");
     }
+    // An interpreter's checkpoint keeps the line its agent's row says.
+    for path in ["amux.v1.AgentStatus.line", "amux.v1.StepLine"] {
+        config.type_attribute(path, "#[derive(serde::Serialize, serde::Deserialize)]");
+    }
     for path in UNIFFI_RECORDS {
         config.type_attribute(path, "#[derive(uniffi::Record)]");
     }
     for path in UNIFFI_ENUMS {
         config.type_attribute(path, "#[derive(uniffi::Enum)]");
     }
-    // A notice is rare and a snapshot is moved through every step, so the
+    // A notice is rare and a status is moved through every step, so the
     // notice's room is taken only when there is one.
-    config.boxed(".amux.v1.Snapshot.notice");
+    config.boxed(".amux.v1.AgentStatus.notice");
     // The store's records hold a snapshot by value beside much smaller
     // items, and a client's session messages an inventory row beside
     // smaller events, so their status sits behind a pointer to keep each

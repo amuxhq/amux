@@ -52,11 +52,12 @@ append msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 "ED"
 append msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 "_IDLE"
 ## 41 recorded 40: fact Rpc method=item/completed
 item msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 message final at=1793447728306 text="INJECTED_IDLE" turn=1
+snapshot said "INJECTED_IDLE"
+snapshot WORKING queue=[] working_on=- at=1793447728354 conversation=01a191d0-89b3-7a82-8a23-9802729f1cde model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 43 recorded 42: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447728382 conversation=01a191d0-89b3-7a82-8a23-9802729f1cde model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=17492/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447728382 account=? spent gpt-6.1-sol in=5196 read=12288 write=0 out=8 thought=0
 ## 47 recorded 46: fact Rpc method=turn/completed
-snapshot said "INJECTED_IDLE"
 snapshot IDLE queue=[] working_on=- at=1793447728385 conversation=01a191d0-89b3-7a82-8a23-9802729f1cde model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17492/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447728385 account=? worked=2521ms
 turn 1 ended completed at=1793447728385 started=1793447725544 opened_by=[agent-message:737464696e2d37] steers=[] answer=[msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6] measured=2521

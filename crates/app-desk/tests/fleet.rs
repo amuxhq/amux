@@ -3,7 +3,9 @@
 use app_core::accounts::AccountsAct;
 use app_core::fleet::{FleetAct, NoAgents, Walk};
 use app_core::kit::HostNews;
-use app_core::{Act, FieldId, FleetOnly, Offer, Page, RowState, SecondLine, SectionKind, Why};
+use app_core::{
+    Act, FieldId, FleetOnly, LastStep, Offer, Page, RowState, SecondLine, SectionKind, Why,
+};
 use app_desk::{DeskIntent, SidebarAct};
 use app_world::{Step, World};
 use ui_state::{AgentKey, ExitCause};
@@ -90,9 +92,14 @@ fn no_row_moves_while_agents_stream_and_one_that_stops_does() {
     home.w.advance(1000);
     home.does(&second, &[text("looking too"), tool()]);
     assert_eq!(home.names(), ["second", "first"]);
+    let step = LastStep {
+        words: "Bash".to_owned(),
+        code: true,
+    };
+    assert_eq!(home.row(&first).row.second_line, SecondLine::Step(step));
+    home.does(&first, &[Step::TurnEnd]);
     let said = SecondLine::LastSaid("looking".to_owned());
     assert_eq!(home.row(&first).row.second_line, said);
-    home.does(&first, &[Step::TurnEnd]);
     assert_eq!(home.names(), ["first", "second"], "it waits for nobody now");
 }
 

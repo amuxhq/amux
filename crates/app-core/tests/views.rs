@@ -14,6 +14,7 @@ use proptest::test_runner::RngSeed;
 use prost::Message;
 use ui_format::*;
 use ui_state::{AgentKey, Attention, FleetMsg, FleetState, InputOutcome, Key, Msg, SessionState};
+use wire::agent_status::Line;
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 const KINDS: [Kind; 2] = [Kind::Claude, Kind::Codex];
@@ -479,9 +480,18 @@ fn fleet_entry(
     }
 }
 
-/// `agent` with its record holding `said` as what it last said.
-fn last_said_on(mut agent: wire::Agent, said: Option<String>) -> wire::Agent {
-    agent.status_mut().last_said = said;
+/// `agent` with its record holding `words` as what it last said.
+fn last_said_on(mut agent: wire::Agent, words: &str) -> wire::Agent {
+    agent.status_mut().line = Some(Line::Said(words.into()));
+    agent
+}
+
+/// `agent` with its record holding a command as what it last did.
+fn last_ran_on(mut agent: wire::Agent, command: &str) -> wire::Agent {
+    agent.status_mut().line = Some(Line::Step(wire::StepLine {
+        words: command.into(),
+        code: true,
+    }));
     agent
 }
 
@@ -508,10 +518,6 @@ fn home(view: &FleetView) -> Vec<(SectionKind, String)> {
         .collect()
 }
 
-fn no_sessions() -> HashMap<AgentKey, SessionLine> {
-    HashMap::new()
-}
-
 #[test]
 fn a_settled_child_is_not_counted_in_its_family() {
     let mut fleet = FleetState::new();
@@ -528,14 +534,14 @@ fn a_settled_child_is_not_counted_in_its_family() {
     stopped.filing = wire::Filing::Closed as i32;
     fleet.update(listed(stopped));
     let all = |_: &wire::Agent| true;
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
+    let view = fleet_view(&fleet, b"a", &all);
     // Only the head is listed: its subagents are its own business.
     assert_eq!(home(&view), vec![(SectionKind::Working, "parent".into())]);
     let parent = &view.sections[0].rows[0].card;
     assert_eq!(parent.members, 2);
     // A search does not find it through its family either.
     let only_stopped = |agent: &wire::Agent| agent.name == "stopped";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_stopped);
+    let view = fleet_view(&fleet, b"a", &only_stopped);
     assert!(view.sections.is_empty());
     // Nor does the chat's family header name it.
     let header = family_header(&fleet, b"a", b"parent").unwrap();
@@ -654,7 +660,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     fleet.update(listed(kept));
     use SectionKind::*;
     let all = |_: &wire::Agent| true;
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
+    let view = fleet_view(&fleet, b"a", &all);
     // The parent's family needs you through its child, and is ordered by
     // when the child began to: after the asker, which began later.
     assert_eq!(
@@ -696,7 +702,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
     assert!(!view.sections[1].rows[1].member_asks);
     // A filter keeps a family when any member matches.
     let only_child = |agent: &wire::Agent| agent.name == "child";
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &only_child);
+    let view = fleet_view(&fleet, b"a", &only_child);
     assert_eq!(home(&view), vec![(NeedsYou, "parent".into())]);
     // A filter leaves the counts whole.
     assert_eq!((view.need_you, view.working), (2, 1));
@@ -745,9 +751,7 @@ fn a_fleet_filter_keeps_what_a_row_says_narrowed_to_a_state_or_a_host() {
     fleet.update(fleet_row("a", "flaky-e2e", Phase::Working, None, 20));
     fleet.update(fleet_row("b", "sensor-logger", Phase::Idle, None, 10));
     let names = |filter: FleetFilter| {
-        let view = fleet_view(&fleet, b"a", &no_sessions(), &|agent| {
-            filter.keeps(&fleet, b"a", agent)
-        });
+        let view = fleet_view(&fleet, b"a", &|agent| filter.keeps(&fleet, b"a", agent));
         home(&view)
             .into_iter()
             .map(|(_, name)| name)
@@ -2471,27 +2475,6 @@ fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
     )
 }
 
-/// A subagent its provider runs for the agent, still at work.
-fn delegating(order: u64, revision: u64, description: &str) -> Item {
-    claude_item(
-        order,
-        revision,
-        wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
-            name: "Agent".into(),
-            state: ToolState::Running as i32,
-            class: ToolClass::Consequential as i32,
-            input: Some(interpret::tool_input(
-                "Agent",
-                "",
-                &serde_json::json!({ "description": description, "prompt": "go" }),
-                "",
-            )),
-            ..Default::default()
-        }),
-        "",
-    )
-}
-
 fn running(order: u64, revision: u64, command: &str) -> Item {
     claude_item(
         order,
@@ -2528,67 +2511,12 @@ fn session_on(entry: &wire::Agent, body: wire::ClaudeSnapshot, items: Vec<Item>)
     state
 }
 
-/// A session whose snapshot carries `notice`, as an interpreter projects it.
-fn session_saying(
-    entry: &wire::Agent,
-    notice: Option<wire::Notice>,
-    items: Vec<Item>,
-) -> SessionState {
-    let mut state = SessionState::new(entry.clone(), CAP);
-    state.update(event(session_event::Of::Snapshot(wire::Snapshot {
-        kind: Kind::Claude as i32,
-        body: wire::ClaudeSnapshot::default().encode_to_vec(),
-        status: wire::AgentStatus::in_phase(entry.phase()),
-        notice: notice.map(Box::new),
-        ..wire::Snapshot::default()
-    })));
-    for item in items {
-        state.update(event(session_event::Of::Item(item)));
-    }
-    state.update(caught_up());
-    state
-}
-
 fn second_lines(view: &FleetView) -> HashMap<String, SecondLine> {
     view.sections
         .iter()
         .flat_map(|section| &section.rows)
         .map(|row| (row.card.name.clone(), row.second_line.clone()))
         .collect()
-}
-
-/// A reply that opens with an attachment (a model's `attach` tool puts the
-/// element first, and the interpreter leaves its placeholder there) still
-/// gives its row words to read: never the bare object-replacement character,
-/// which the phone draws as an empty line and reads aloud as "￼".
-#[test]
-fn a_reply_opening_with_an_attachment_still_says_something_on_its_row() {
-    let file = wire::Attachment {
-        of: Some(wire::attachment::Of::File(wire::BlobRef {
-            hash: vec![7; 32],
-            name: "out.txt".into(),
-            mime: "text/plain".into(),
-            size: 16,
-            ..Default::default()
-        })),
-        ..Default::default()
-    };
-    let reply = Item {
-        attachments: vec![file],
-        ..said(1, 1, "\u{FFFC}\n\nattached", true)
-    };
-    let state = session_on(
-        &fleet_entry("a", "h1", Phase::Idle, None, 1),
-        wire::ClaudeSnapshot::default(),
-        vec![reply],
-    );
-    let said = session_line(&state)
-        .last_said
-        .expect("an idle agent that replied has a last line");
-    assert!(
-        !said.contains('\u{FFFC}') && !said.trim().is_empty(),
-        "the row's line is the bare placeholder: {said:?}"
-    );
 }
 
 /// A message another agent sent with an attachment draws the attachment
@@ -2693,65 +2621,35 @@ fn each_row_says_what_its_state_calls_for() {
     let failed = blocked(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
         message: "the connection was refused".into(),
     }));
-    let rows = [
-        (entry("asker", Phase::NeedsYou), Some(question), vec![]),
-        (
-            entry("worker", Phase::Working),
-            None,
-            vec![
-                said(1, 1, "Running the tests.", true),
-                running(2, 2, "cargo test"),
-            ],
+    let wants = |mut agent: wire::Agent, notice: wire::Notice| {
+        agent.status_mut().notice = Some(Box::new(notice));
+        agent
+    };
+    let done = "Done: the tests pass.";
+    for agent in [
+        // What it was doing as it asked waits for the answer.
+        wants(
+            last_ran_on(entry("asker", Phase::NeedsYou), "cargo test"),
+            question,
         ),
-        (
-            entry("delegator", Phase::Working),
-            None,
-            vec![
-                said(1, 1, "Splitting the review in two.", true),
-                delegating(2, 2, "Review the store"),
-                delegating(3, 3, "Review the wire"),
-            ],
+        last_ran_on(entry("worker", Phase::Working), "cargo test"),
+        last_said_on(entry("speaker", Phase::Working), "I'll run the tests."),
+        entry("thinker", Phase::Working),
+        last_said_on(branched, done),
+        wants(
+            last_said_on(entry("signed-out", Phase::Idle), done),
+            signed_out,
         ),
-        (
-            branched,
-            None,
-            vec![said(
-                1,
-                1,
-                "\nDone: the tests pass.\nNothing else changed.",
-                true,
-            )],
-        ),
-        (
-            entry("signed-out", Phase::Idle),
-            Some(signed_out),
-            vec![said(1, 1, "Done.", true)],
-        ),
-        (entry("limited", Phase::Idle), Some(spent), vec![]),
-        (
-            entry("failed", Phase::Idle),
-            Some(failed),
-            vec![said(1, 1, "Trying the relay.", true)],
-        ),
-        (entry("starting", Phase::Starting), None, vec![]),
-        (
-            ended("finished", wire::ExitCause::Finished, None),
-            None,
-            vec![said(1, 1, "All done.", true)],
-        ),
-        (
-            fleet_entry("b", "far", Phase::Working, None, 1),
-            None,
-            vec![running(1, 1, "make")],
-        ),
-    ];
-    let mut lines = HashMap::new();
-    for (entry, notice, items) in rows {
-        let state = session_saying(&entry, notice, items);
-        lines.insert(ui_state::agent_key(&entry), session_line(&state));
-        fleet.update(listed(entry));
+        wants(entry("limited", Phase::Idle), spent),
+        wants(last_said_on(entry("failed", Phase::Idle), done), failed),
+        last_said_on(entry("starting", Phase::Starting), done),
+        ended("finished", wire::ExitCause::Finished, None),
+        // Killed at a step, which it takes no longer.
+        last_ran_on(ended("killed", wire::ExitCause::Killed, None), "make"),
+        last_ran_on(fleet_entry("b", "far", Phase::Working, None, 1), "make"),
+    ] {
+        fleet.update(listed(agent));
     }
-    // Exited agents need no session to say why they ended.
     fleet.update(listed(ended("stopped", wire::ExitCause::Stopped, None)));
     fleet.update(listed(ended(
         "crashed",
@@ -2772,23 +2670,12 @@ fn each_row_says_what_its_state_calls_for() {
         }),
         ..ended("newer-value", wire::ExitCause::Unspecified, None)
     }));
-    // A live agent whose session has not opened says nothing yet, unless
-    // it is idle and its record holds what it last said.
-    fleet.update(listed(entry("unopened", Phase::Idle)));
-    let recorded = Some("Merged the fix.".to_owned());
-    fleet.update(listed(last_said_on(
-        entry("unopened-said", Phase::Idle),
-        recorded.clone(),
-    )));
-    fleet.update(listed(last_said_on(
-        entry("unopened-working", Phase::Working),
-        recorded.clone(),
-    )));
-    // A stopped agent keeps no stream: its record says what it last said,
-    // and a failure still comes first.
+    fleet.update(listed(entry("silent", Phase::Idle)));
+    // A stopped agent says what it last said, and a failure still comes
+    // first.
     fleet.update(listed(last_said_on(
         ended("settled", wire::ExitCause::Stopped, None),
-        recorded.clone(),
+        "Merged the fix.",
     )));
     fleet.update(listed(last_said_on(
         ended(
@@ -2796,7 +2683,7 @@ fn each_row_says_what_its_state_calls_for() {
             wire::ExitCause::ProviderExited,
             Some("exit code 1"),
         ),
-        recorded.clone(),
+        "Merged the fix.",
     )));
     // An exited agent's row is history: how it ended, whatever its host.
     fleet.update(listed(wire::Agent {
@@ -2809,7 +2696,7 @@ fn each_row_says_what_its_state_calls_for() {
         ..fleet_entry("b", "far-done", Phase::Idle, None, 1)
     }));
 
-    let view = fleet_view(&fleet, b"a", &lines, &|_| true);
+    let view = fleet_view(&fleet, b"a", &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["asker"],
@@ -2826,12 +2713,11 @@ fn each_row_says_what_its_state_calls_for() {
         panic!("a working agent shows its step: {:?}", said["worker"]);
     };
     assert_eq!(step.words, "cargo test");
-    // Waiting on its subagents, an agent's row says what it last said, not
-    // how its subagents stand: they are the chat's business.
     assert_eq!(
-        said["delegator"],
-        SecondLine::LastSaid("Splitting the review in two.".into())
+        said["speaker"],
+        SecondLine::LastSaid("I'll run the tests.".into())
     );
+    assert_eq!(said["thinker"], SecondLine::Blank);
     assert_eq!(
         said["idle"],
         SecondLine::LastSaid("Done: the tests pass.".into())
@@ -2850,12 +2736,7 @@ fn each_row_says_what_its_state_calls_for() {
         })
     );
     assert_eq!(said["starting"], SecondLine::Blank);
-    assert_eq!(said["unopened"], SecondLine::Blank);
-    assert_eq!(
-        said["unopened-said"],
-        SecondLine::LastSaid("Merged the fix.".into())
-    );
-    assert_eq!(said["unopened-working"], SecondLine::Blank);
+    assert_eq!(said["silent"], SecondLine::Blank);
     assert_eq!(
         said["settled"],
         SecondLine::LastSaid("Merged the fix.".into())
@@ -2865,6 +2746,7 @@ fn each_row_says_what_its_state_calls_for() {
         SecondLine::Exited(ExitCause::Failed("Claude exited: exit code 1".into()))
     );
     assert_eq!(said["finished"], SecondLine::Exited(ExitCause::Finished));
+    assert!(matches!(said["killed"], SecondLine::Exited(_)));
     assert_eq!(said["stopped"], SecondLine::Exited(ExitCause::Ended));
     assert_eq!(
         said["crashed"],
@@ -2905,28 +2787,13 @@ fn rows_hold_their_order_while_an_agent_streams() {
     ] {
         fleet.update(msg);
     }
-    let key = ui_state::agent_key(&streamer);
-    let mut state = session_on(&streamer, wire::ClaudeSnapshot::default(), vec![]);
-    let view = |fleet: &FleetState, state: &SessionState| {
-        let lines = HashMap::from([(key.clone(), session_line(state))]);
-        fleet_view(fleet, b"a", &lines, &|_| true)
-    };
-    let before = home(&view(&fleet, &state));
+    let view = |fleet: &FleetState| fleet_view(fleet, b"a", &|_| true);
+    let before = home(&view(&fleet));
     let mut steps = HashSet::new();
-    let mut text = String::new();
-    for n in 1..=24u64 {
-        // Text streams into a message, a command starts and the next
-        // message begins; the inventory re-lists the agent as it goes.
-        let order = n.div_ceil(3);
-        let item = if n % 3 == 0 {
-            running(order * 10 + 1, n, &format!("step {n}"))
-        } else {
-            text.push_str(" more");
-            said(order * 10, n, &text, false)
-        };
-        state.update(event(session_event::Of::Item(item)));
-        fleet.update(listed(streamer.clone()));
-        let now = view(&fleet, &state);
+    for n in 1..=6u64 {
+        // The inventory lists the agent again with each step it takes.
+        fleet.update(listed(last_ran_on(streamer.clone(), &format!("step {n}"))));
+        let now = view(&fleet);
         assert_eq!(home(&now), before, "rows moved at step {n}");
         steps.insert(format!("{:?}", second_lines(&now)["streamer"]));
     }
@@ -2944,7 +2811,7 @@ fn rows_hold_their_order_while_an_agent_streams() {
         })),
         ..streamer.clone()
     }));
-    let after = home(&view(&fleet, &state));
+    let after = home(&view(&fleet));
     assert_eq!(after[1].1, "streamer");
 }
 
@@ -3836,29 +3703,6 @@ fn an_edit_asks_places_are_hunks_of_their_own() {
     }
 }
 
-/// A row's line is what the agent last said as words: markdown's link
-/// syntax, backticks and emphasis are read, not shown, as the chat shows them.
-#[test]
-fn a_rows_last_said_line_reads_markdown_as_plain_words() {
-    let state = session_on(
-        &fleet_entry("a", "pl1", Phase::Idle, None, 1),
-        wire::ClaudeSnapshot::default(),
-        vec![said(
-            1,
-            1,
-            &format!("Updated [README.md]({QA_CWD}/README.md) so its only line is `UPDATED`."),
-            true,
-        )],
-    );
-    let said = session_line(&state)
-        .last_said
-        .expect("an idle agent that replied has a last line");
-    assert_eq!(
-        said, "Updated README.md so its only line is UPDATED.",
-        "the row shows the markdown source"
-    );
-}
-
 /// The header's counts are of agents this machine can see as they are: an
 /// agent on a host that is away or offline is only as it last said, so it
 /// is not counted as working or needing the person.
@@ -3873,7 +3717,7 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
     fleet.update(fleet_row("desk", "here", Phase::Working, None, 1));
     fleet.update(fleet_row("laptop", "far-working", Phase::Working, None, 2));
     fleet.update(fleet_row("laptop", "far-asking", Phase::NeedsYou, None, 3));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -3907,7 +3751,7 @@ fn a_card_names_its_place_and_its_device_only_when_the_fleet_spans_two() {
     here.folder = "/Users/ada/source/amux/".into();
     fleet.update(listed(here));
     let places = |fleet: &FleetState, keep: &dyn Fn(&wire::Agent) -> bool| {
-        fleet_view(fleet, b"desk.local", &no_sessions(), keep)
+        fleet_view(fleet, b"desk.local", keep)
             .sections
             .iter()
             .flat_map(|section| &section.rows)
@@ -3955,7 +3799,7 @@ fn a_reachable_childs_ask_shows_on_a_head_whose_host_is_out_of_reach() {
         agent_id: b"head".to_vec(),
     });
     fleet.update(listed(child));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &|_| true);
     let head = view
         .sections
         .iter()
@@ -3989,7 +3833,7 @@ fn header_counts_leave_out_an_agent_settled_while_it_exits() {
     let mut asking = fleet_entry("a", "asking", Phase::NeedsYou, None, 3);
     asking.filing = wire::Filing::Closed as i32;
     fleet.update(listed(asking));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &|_| true);
     assert_eq!(
         (view.working, view.need_you),
         (1, 0),
@@ -4258,7 +4102,11 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         wire::ClaudeSnapshot::default(),
         vec![reply],
     );
-    let said = session_line(&state).last_said.unwrap_or_default();
+    let row = &all_rows(&state)[0].kind;
+    let RowKind::Prose { text, .. } = row else {
+        panic!("{row:?}");
+    };
+    let said = format!("{text:?}");
 
     let mut fleet = FleetState::new();
     fleet.update(host_entry("a", None));
@@ -4266,7 +4114,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
         name: "build\u{202E}gol".into(),
         ..fleet_entry("a", "named", Phase::Idle, None, 1)
     }));
-    let view = fleet_view(&fleet, b"a", &no_sessions(), &|_| true);
+    let view = fleet_view(&fleet, b"a", &|_| true);
     let names: Vec<String> = view
         .sections
         .iter()
@@ -4276,40 +4124,6 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
     assert!(
         !bidi(&said) && !names.iter().any(|name| bidi(name)),
         "a direction control is drawn as one: row line {said:?}, names {names:?}"
-    );
-}
-
-/// A working Codex agent's row names the command it runs, even once Codex
-/// has written a reasoning item after it, rather than saying "Working"
-/// twice.
-#[test]
-fn a_working_codex_row_names_its_command_past_a_reasoning_item() {
-    let command = codex_item(
-        1,
-        wire::codex_item::Kind::Work(wire::Work {
-            of: Some(wire::work::Of::Command(wire::CommandWork {
-                command: "cargo watch".into(),
-                ..Default::default()
-            })),
-            state: ToolState::Running as i32,
-            class: ToolClass::Consequential as i32,
-            ..Default::default()
-        }),
-    );
-    let reasoning = codex_item(
-        2,
-        wire::codex_item::Kind::Reasoning(wire::Reasoning {
-            complete: true,
-            summary: vec!["Waiting for the build".into()],
-        }),
-    );
-    let state = codex_session(Phase::Working, vec![command, reasoning]);
-    let step = session_line(&state).step;
-    assert!(
-        step.as_ref()
-            .map(|line| line.words.as_str())
-            .is_some_and(|said| said.contains("cargo watch")),
-        "the row does not name the running command: {step:?}"
     );
 }
 
@@ -4331,7 +4145,7 @@ fn agents_on_a_host_that_no_longer_trusts_this_machine_do_not_read_away() {
         );
     });
     fleet.update(fleet_row("laptop", "far", Phase::Working, None, 1));
-    let view = fleet_view(&fleet, b"desk", &no_sessions(), &|_| true);
+    let view = fleet_view(&fleet, b"desk", &|_| true);
     let said = second_lines(&view);
     assert_eq!(
         said["far"],

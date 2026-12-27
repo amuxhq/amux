@@ -51,6 +51,7 @@ report 1
 effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: two\",\"type\":\"text\"}],\"sessionId\":\"203ea196-941d-4d3f-a401-252ea4a1b47e\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=3199 text="Reply with exactly the word: two" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=3199 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8942/1048576 plan=?
 turn 2 open at=3199 opened_by=[prompt:70312d34]
 ## 31 recorded 30: fact Rpc method=session/update

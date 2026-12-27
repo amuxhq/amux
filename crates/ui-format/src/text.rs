@@ -2,23 +2,7 @@
 //! the agent's folder, command output as a terminal shows it, and names
 //! without direction controls.
 
-/// `path` relative to the agent's `folder` when the file is inside it,
-/// else whole. A file the agent works on is nearly always in its own
-/// folder, and the absolute path repeats that folder at the front, where a
-/// narrow screen has to cut it to show the file's name. Paths are the
-/// host's, so either separator ends the folder.
-pub fn within(folder: &str, path: &str) -> String {
-    let folder = folder.trim_end_matches(['/', '\\']);
-    if folder.is_empty() {
-        return path.to_owned();
-    }
-    match path.strip_prefix(folder) {
-        Some(rest) if rest.starts_with(['/', '\\']) && rest.len() > 1 => rest[1..].to_owned(),
-        _ => path.to_owned(),
-    }
-}
-
-pub use preview::without_direction_controls;
+pub use preview::{within, without_direction_controls};
 
 /// A line of command output as a terminal leaves it on screen: colour and
 /// other escape sequences are not text, and a carriage return moves back

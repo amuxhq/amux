@@ -46,11 +46,12 @@ item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message open at=1793
 append msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 "pong"
 ## 42 recorded 41: fact Rpc method=item/completed
 item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message final at=1793447703689 text="pong" turn=1
+snapshot said "pong"
+snapshot WORKING queue=[] working_on=- at=1793447703779 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 44 recorded 43: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447703783 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447703783 account=? spent gpt-6.1-sol in=3018 read=12288 write=0 out=5 thought=0
 ## 49 recorded 48: fact Rpc method=turn/completed
-snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447703788 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447703788 account=? worked=2994ms
 turn 1 ended completed at=1793447703788 started=1793447700787 opened_by=[prompt:72ba50cf8e92456bacbd5f182c798ebc] steers=[] answer=[msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219] measured=2994

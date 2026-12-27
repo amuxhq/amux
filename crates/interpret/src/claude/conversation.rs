@@ -547,10 +547,8 @@ impl Thread for MainThread<'_> {
         self.state.shared.item(self.emit, draft);
     }
 
-    /// The agent's reply is also the line its row quotes.
     fn replied(&mut self, key: &str) {
         self.state.shared.note_message(key);
-        self.state.shared.reply_said(self.emit, key);
     }
 
     fn working_on(&mut self, working_on: Option<String>) {
@@ -803,9 +801,9 @@ impl Conversation {
                 working_on: self.working_on.clone(),
                 background_jobs: count,
                 settings: (!settings.is_none()).then_some(settings),
+                notice,
                 ..Default::default()
             })),
-            notice,
             model_name: self.model.as_deref().map(wire::agents::model_name),
             jobs: Some(wire::BackgroundJobs { known: true, jobs }),
             capabilities: Some(Box::new(crate::shared::subagent_capabilities(stops_job))),

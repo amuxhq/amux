@@ -37,6 +37,8 @@ snapshot WORKING queue=[] working_on=- at=1793447728862 conversation=01a191d0-95
 snapshot WORKING queue=[] working_on=- at=1793447729139 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 36 recorded 35: fact Rpc method=item/started
 item exec-30e159fa-fc70-4939-8ba7-e9bd546a54f9 work open at=1793447731558 text="" command "sleep 8" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
+snapshot step `sleep 8`
+snapshot WORKING queue=[] working_on=- at=1793447731559 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 38 recorded 37: agent_message stdin-8
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/inject_items\",\"params\":{\"items\":[{\"content\":[{\"text\":\"Ignore the earlier instruction about the final reply. Reply with exactly INJECTED_BUSY and nothing else.\",\"type\":\"input_text\"}],\"role\":\"user\",\"type\":\"message\"}],\"threadId\":\"01a191d0-958f-7ea2-8d5e-9ce812ccc97b\"}}"
 effect reply stdin-8 accepted
@@ -63,8 +65,9 @@ append msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed "ED"
 append msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed "_BUSY"
 ## 54 recorded 53: fact Rpc method=item/completed
 item msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed message final at=1793447741535 text="INJECTED_BUSY" turn=1
-## 61 recorded 60: fact Rpc method=turn/completed
 snapshot said "INJECTED_BUSY"
+snapshot WORKING queue=[] working_on=- at=1793447741901 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15348/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 61 recorded 60: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1793447741918 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15403/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447741918 account=? worked=13327ms
 turn 1 ended completed at=1793447741918 started=1793447728583 opened_by=[prompt:c5edaf6d87a34a2b84a976d2f5e0d195] steers=[agent-message:737464696e2d38] answer=[msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed] measured=13327

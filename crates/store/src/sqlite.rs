@@ -1584,13 +1584,14 @@ impl Writing {
             let was = row
                 .snapshot
                 .as_ref()
-                .and_then(|last| last.notice.as_deref())
+                .and_then(|last| last.status().notice.as_deref())
                 .map(Owed::of);
             copy_envelope(row, &snapshot);
-            let now = snapshot.notice.as_deref().map(Owed::of);
+            let now = snapshot.status().notice.as_deref().map(Owed::of);
             if now != was {
                 rows.remove_notifications(&agent.agent)?;
                 let notice = snapshot
+                    .status()
                     .notice
                     .as_ref()
                     .filter(|notice| row.parent.is_none() || is_ask(notice));

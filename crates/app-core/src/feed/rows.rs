@@ -17,6 +17,7 @@ use ui_format::file_link::FileLink;
 use ui_format::markdown::{InlineRun, Markdown};
 use ui_format::segments::{AttachmentView, ProsePart, prose_parts, segments};
 use ui_format::text::{terminal_text, within, without_direction_controls};
+use ui_format::{acp_subject, web_subject};
 
 use crate::asks::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::feed::run::{InRun, Run, RunClause, RunCounts};
@@ -782,10 +783,10 @@ pub(crate) fn subject_of(held: &Held) -> String {
         ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => read_input(tool).0.to_owned(),
         ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
             Some(wire::work::Of::Command(command)) => command.command.clone(),
-            Some(wire::work::Of::WebSearch(search)) => web_step(search).1,
+            Some(wire::work::Of::WebSearch(search)) => web_subject(search).to_owned(),
             _ => String::new(),
         },
-        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => acp::subject(tool),
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => acp_subject(tool).to_owned(),
         _ => String::new(),
     }
 }
@@ -2086,14 +2087,12 @@ fn codex_work(
 /// What a Codex web step looked at: the page it opened, the words it
 /// looked for within one, or what it searched the web for.
 fn web_step(search: &wire::WebSearch) -> (ExploreVerb, String) {
-    let first = |a: &str, b: &str| if a.is_empty() { b } else { a }.to_owned();
-    match search.action() {
-        wire::WebAction::OpenPage => (ExploreVerb::Fetch, first(&search.url, &search.query)),
-        wire::WebAction::FindInPage => (ExploreVerb::Search, first(&search.pattern, &search.url)),
-        wire::WebAction::Search | wire::WebAction::Unspecified => {
-            (ExploreVerb::WebSearch, first(&search.query, &search.url))
-        }
-    }
+    let verb = match search.action() {
+        wire::WebAction::OpenPage => ExploreVerb::Fetch,
+        wire::WebAction::FindInPage => ExploreVerb::Search,
+        wire::WebAction::Search | wire::WebAction::Unspecified => ExploreVerb::WebSearch,
+    };
+    (verb, web_subject(search).to_owned())
 }
 
 /// A Codex file change as a row's file, named from the agent's folder

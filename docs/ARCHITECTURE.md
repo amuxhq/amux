@@ -610,7 +610,7 @@ it.
 ([`notifications.rs`](../crates/daemon-core/src/notifications.rs)), handing
 each push to a sender in [`node::outbox`](../crates/node/src/outbox.rs) as a
 job. Each interpreter projects what its agent wants of the person into a small
-kind-neutral notice on the snapshot's envelope, and in the transaction that
+kind-neutral notice on the snapshot's status, and in the transaction that
 raises one, ingest writes a notifications row with a due time a short delay
 away. The row is replaced or deleted unsent if the notice moves on first, or
 when the agent exits or is deleted, and a top-level agent's process dying
@@ -781,7 +781,7 @@ every message a provider sends or is sent.
 |---|---|
 | [`wire`](../crates/wire/src/lib.rs) | Committed protobuf types for every boundary: the journal's records, the agent spec and control frames, and every service: the local, host and peer services, pairing, profile administration and the installation. Sources in `proto/` (the public contract) and `crates/wire/proto/` (the dump schema only amux reads). The services and tonic sit behind its `grpc` feature, so crates that only speak the messages take no tokio from `wire`. |
 | [`attachments`](../crates/attachments/src/lib.rs) | Attachments as positioned text, and the `<amux-attachment>` element the model sees. |
-| [`preview`](../crates/preview/src/lib.rs) | The one line a fleet row quotes from a reply: the interpreter writes it onto the agent's record, and the views read it from a chat they hold, so both say the same line. |
+| [`preview`](../crates/preview/src/lib.rs) | The one line that stands for a reply or a step. The interpreter writes it onto the agent's record for its fleet row, and the views name a chat's steps with the same words. |
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in reports, logs and captures. |
 | [`log-file`](../crates/log-file/src/lib.rs) | The capped log file every process writes, rotated to one `.1`, and the tail a dump reads. |

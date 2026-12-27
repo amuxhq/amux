@@ -21,6 +21,7 @@ mod describe;
 #[cfg(any(test, feature = "golden"))]
 mod golden;
 mod launch;
+mod line;
 mod notice;
 pub mod record;
 pub mod ring;

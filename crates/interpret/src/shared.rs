@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 /// tool call; an attach answers with the attachment's element, which its
 /// step carries as the attachment, never as text.
 pub use wire::AMUX_TOOL_SERVER;
+use wire::agent_status::Line;
 use wire::{
     ATTACH_TOOL, AgentMessage, AgentSpec, Append, Attachment, Envelope, Item, MESSAGE_TOOL, Notice,
     Phase, PromptInput, QueuedInput, Refusal, Rejected, Sender, Snapshot, Step, TurnReport,
@@ -293,6 +294,14 @@ pub struct OpenTurn {
     /// ([`Shared::past_turn_begins`]): the agent did none of its work.
     #[serde(default)]
     past: bool,
+    /// What a fleet row says of it: its newest item with anything to say,
+    /// by its key, and what that is.
+    #[serde(default)]
+    line: Option<(String, Line)>,
+    /// The keys of its items the row has said, so one written again after a
+    /// newer (a long command that ends) does not come back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lines: BTreeSet<String>,
 }
 
 impl OpenTurn {
@@ -312,7 +321,20 @@ impl OpenTurn {
             waited_ms: 0,
             waits_since_ms: None,
             past: false,
+            line: None,
+            lines: BTreeSet::new(),
         }
+    }
+
+    /// The item `key` of this turn has `line` for a row to say; whether it
+    /// is the turn's newest.
+    fn says(&mut self, key: String, line: Line) -> bool {
+        let newest = self.line.as_ref().is_some_and(|(held, _)| *held == key);
+        if !newest && !self.lines.insert(key.clone()) {
+            return false;
+        }
+        self.line = Some((key, line));
+        true
     }
 
     /// How long it had worked at `now_ms`: neither longer than its provider
@@ -1014,8 +1036,11 @@ pub struct Shared<A: OpenAsk> {
     working_on: Option<String>,
     /// What a person reads the agent as, when it is not the name.
     title: Option<String>,
-    /// The line a fleet row quotes from the newest reply the agent wrote
-    /// to the person ([`preview::said_line`]).
+    /// Where the agent works, which its row names files from.
+    #[serde(default)]
+    folder: String,
+    /// The first line of the newest words the agent wrote to the person, in
+    /// whichever turn: what its row says once no turn runs.
     #[serde(default)]
     said: Option<String>,
     /// Nobody chose the name, so the provider's title stands in for it.
@@ -1222,6 +1247,7 @@ impl<A: OpenAsk> Shared<A> {
             usage: Usage::default(),
             working_on: None,
             title: spec.title.clone(),
+            folder: spec.folder.clone(),
             said: None,
             provider_titles: !spec.name_given,
             person_title: None,
@@ -1529,7 +1555,7 @@ impl<A: OpenAsk> Shared<A> {
         let notice = self
             .last_snapshot
             .as_ref()
-            .and_then(|last| last.notice.as_deref().cloned());
+            .and_then(|last| last.status().notice.as_deref().cloned());
         self.snapshot_into(&mut emit, body, notice, true);
         emit.step
     }
@@ -1569,15 +1595,9 @@ impl<A: OpenAsk> Shared<A> {
             git: self.git.clone(),
             background_jobs: self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len() as u32),
             title: self.title.clone(),
-            // Taken only while the agent is not working, so the replies a
-            // turn writes as it goes cost no snapshot beyond the turn's
-            // end, where the phase changes anyway. A working agent's row
-            // says its step, not what it last said.
-            last_said: match last {
-                Some(last) if phase == Phase::Working as i32 => last.last_said.clone(),
-                _ => self.said.clone(),
-            },
             settings: self.reported.settings.clone(),
+            notice: notice.map(Box::new),
+            line: self.line(),
         };
         let snapshot = Snapshot {
             revision: 0,
@@ -1587,7 +1607,6 @@ impl<A: OpenAsk> Shared<A> {
             at_ms: self.now_ms,
             status: Some(Box::new(status)),
             catalogue: self.catalogue.clone(),
-            notice: notice.map(Box::new),
             capabilities: self.capabilities.map(Box::new),
             model_name: self.reported.model_name.clone(),
             sign_in: Some(
@@ -1889,9 +1908,45 @@ impl<A: OpenAsk> Shared<A> {
         }
         let opener = opens.then(|| draft.key.clone());
         let (kind, now_ms) = (self.kind, self.now_ms);
+        let line = crate::line::of(&self.folder, kind, &draft);
+        let key = line.is_some().then(|| draft.key.clone());
         self.lane(emit).item(kind, now_ms, draft);
         if let Some(key) = opener {
             self.turn.opened_by(&key);
+        }
+        if let (Some(line), Some(key)) = (line, key) {
+            self.says(emit, key, line);
+        }
+    }
+
+    /// The item `key`, just written, has `line` for the agent's row to say.
+    /// One of a turn that ended, written again, is no news.
+    fn says(&mut self, emit: &Emit, key: String, line: Line) {
+        if self.turn.was_ended(&key) {
+            return;
+        }
+        let of = |item: &Item| item.key == key && item.turn != 0;
+        let in_turn = emit.step.items.iter().any(of);
+        let said = match &line {
+            Line::Said(said) => Some(said.clone()),
+            Line::Step(_) => None,
+        };
+        let newest = match &mut self.turn.current {
+            Some(turn) if in_turn => turn.says(key, line),
+            _ => true,
+        };
+        if newest && said.is_some() {
+            self.said = said;
+        }
+    }
+
+    /// What the agent's row says it last did or said.
+    fn line(&self) -> Option<Line> {
+        match self.turn.current() {
+            Some(turn) if !turn.past => turn.line.as_ref().map(|(_, line)| line.clone()),
+            // Housekeeping, which is no turn and says nothing.
+            _ if self.phase() == Phase::Working => None,
+            _ => self.said.clone().map(Line::Said),
         }
     }
 
@@ -2445,18 +2500,6 @@ impl<A: OpenAsk> Shared<A> {
     /// the question as its answer.
     pub fn replied_instead(&mut self, key: &str) {
         self.turn.replied_instead(key);
-    }
-
-    /// A complete reply to the person, emitted in this step under `key`:
-    /// the line a fleet row quotes from it is the agent's newest. A reply
-    /// with no words and nothing attached leaves the last one standing.
-    pub fn reply_said(&mut self, emit: &Emit, key: &str) {
-        let Some(item) = emit.step.items.iter().find(|item| item.key == key) else {
-            return;
-        };
-        if let Some(said) = preview::said_line(&item.text, &item.attachments) {
-            self.said = Some(said);
-        }
     }
 
     /// The provider account the agent works on, and what it used of it.
@@ -3765,6 +3808,91 @@ mod tests {
             .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
             .unwrap();
         assert_eq!(turn.answer, ["a", "b", "c"]);
+    }
+
+    /// Writes an item of the test's own words or command, whole.
+    fn wrote(shared: &mut Shared<ClaudeAsk>, key: &str, words: &str) -> Option<Line> {
+        use wire::claude_item::Kind;
+        let mut emit = Emit::default();
+        let (body, text) = match words.strip_prefix("$ ") {
+            Some(command) => (
+                Kind::Tool(wire::ClaudeToolCall {
+                    input: Some(wire::ClaudeToolInput {
+                        subject: command.into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                "",
+            ),
+            None => (Kind::Message(wire::Text { complete: true }), words),
+        };
+        shared.item(
+            &mut emit,
+            ItemDraft {
+                key: key.into(),
+                text: text.into(),
+                body: self::body(body),
+                complete: true,
+                ..Default::default()
+            },
+        );
+        line(shared, emit)
+    }
+
+    /// What the row says once a step is done.
+    fn line(shared: &mut Shared<ClaudeAsk>, emit: Emit) -> Option<Line> {
+        shared.finish(emit, Vec::new(), None);
+        let last = shared.last_snapshot.as_ref().unwrap();
+        last.status().line.clone()
+    }
+
+    #[test]
+    fn a_row_says_the_newest_thing_of_the_turn_and_nothing_of_an_earlier_one() {
+        let said = |words: &str| Some(Line::Said(words.into()));
+        let step = |words: &str| {
+            let words = words.into();
+            Some(Line::Step(wire::StepLine { words, code: true }))
+        };
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        assert_eq!(
+            wrote(&mut shared, "a", "First answer.\nMore."),
+            said("First answer.")
+        );
+        let mut emit = Emit::default();
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
+        assert_eq!(line(&mut shared, emit), said("First answer."));
+
+        shared.turn_started();
+        assert_eq!(
+            line(&mut shared, Emit::default()),
+            None,
+            "it only thinks yet"
+        );
+        assert_eq!(wrote(&mut shared, "b", "$ cargo test"), step("cargo test"));
+        assert_eq!(wrote(&mut shared, "c", "Tests pass."), said("Tests pass."));
+        assert_eq!(wrote(&mut shared, "d", "$ git push"), step("git push"));
+        // The first command ends after the second began: it is no news.
+        assert_eq!(wrote(&mut shared, "b", "$ cargo test"), step("git push"));
+        let mut emit = Emit::default();
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Interrupted, None);
+        assert_eq!(
+            line(&mut shared, emit),
+            said("Tests pass."),
+            "at rest, its words"
+        );
+    }
+
+    #[test]
+    fn a_chat_continued_from_elsewhere_says_its_last_words() {
+        let mut shared = shared();
+        shared.past_turn_begins(5);
+        wrote(&mut shared, "past", "Merged.");
+        shared.past_turn_ends(9, wire::TurnOutcome::Completed, None);
+        let said = line(&mut shared, Emit::default());
+        assert_eq!(said, Some(Line::Said("Merged.".into())));
     }
 
     #[test]

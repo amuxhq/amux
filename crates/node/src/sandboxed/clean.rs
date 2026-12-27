@@ -48,7 +48,12 @@ pub fn begin(root: &Path) -> std::io::Result<()> {
 /// only when it is nowhere.
 pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     if root.join(CLEANED).exists() {
-        return Ok(Vec::new());
+        // An earlier try may have been cut off just before it removed this,
+        // which has all that the sandbox was told.
+        return match std::fs::remove_file(root.join(CLEANING)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(Vec::new()),
+        };
     }
     let kept = root.join(CLEANING).canonicalize()?;
     let config = SandboxConfig::decode(&*std::fs::read(&kept)?).map_err(std::io::Error::other)?;
@@ -76,4 +81,21 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     Ok(told
         .map(|found| format!("{} is in {}", found.name, found.at.display()))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_cut_off_at_its_end_leaves_nothing_of_what_the_sandbox_was_told() {
+        let root = tempfile::tempdir().unwrap();
+        for left in [CLEANING, CLEANED] {
+            std::fs::write(root.path().join(left), "").unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(clean(root.path()).unwrap(), Vec::<String>::new());
+            assert!(!is_cleaning(root.path()));
+        }
+    }
 }

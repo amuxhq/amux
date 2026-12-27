@@ -1626,7 +1626,7 @@ for an agent here and for one of a paired host.
   for an agent only closes: pinning and filing open are the person's, and so
   are `MarkSeen`, `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
 - `ApprovalService` keeps the two sides apart: only one of the host's own
-  agents makes `ListSecrets` and `AskApproval`, and only a person `AnswerApproval` and
+  agents makes `ListSecrets`, and only a person `AnswerApproval` and
   `StopApprovals`, each refused to the other with `PERMISSION_DENIED`.
   [Agent tools](AGENT_TOOLS.md#request_with_secret) says what an answer covers.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every

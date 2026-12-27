@@ -938,7 +938,7 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
                     Some(wire::envelope::Body::Report(report)) => report.end,
                     _ => None,
                 },
-                Handed::Input(_) => None,
+                _ => None,
             })
             .collect::<Vec<_>>()
     };

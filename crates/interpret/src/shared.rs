@@ -1599,6 +1599,7 @@ impl<A: OpenAsk> Shared<A> {
                 _ => self.said.clone(),
             },
             settings: self.reported.settings.clone(),
+            newest_job_at_ms: self.newest_job_at_ms(),
         };
         let snapshot = Snapshot {
             revision: 0,
@@ -1849,6 +1850,14 @@ impl<A: OpenAsk> Shared<A> {
         all.jobs.extend(self.requests.jobs());
         all.known |= !all.jobs.is_empty();
         all
+    }
+
+    /// When the last of its jobs began.
+    fn newest_job_at_ms(&self) -> i64 {
+        let provider = self.jobs.iter().flat_map(|jobs| &jobs.jobs);
+        let provider = provider.map(|job| job.started_at_ms);
+        let ours = self.requests.jobs().map(|job| job.started_at_ms);
+        provider.chain(ours).max().unwrap_or_default()
     }
 
     fn job_count(&self) -> usize {
@@ -2533,6 +2542,7 @@ impl<A: OpenAsk> Shared<A> {
             // Marked by the agent process, which alone knows whether the
             // incarnation exits after this turn.
             last: false,
+            waits: false,
         });
         Some(turn)
     }

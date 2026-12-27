@@ -360,6 +360,9 @@ message AgentStatus {
   // The model, effort, permission and mode the agent runs with, by the
   // values its catalogue names.
   AgentSettings settings = 8;
+  // When the newest of the background jobs began, zero with none: a machine
+  // that sleeps when nothing is going on stays up for a while after it.
+  int64 newest_job_at_ms = 9;
 }
 
 // An agent's model, effort, permission and mode, by the values its
@@ -668,6 +671,9 @@ message TurnReport {
   // left to do, or an agent already on its way out. Its report is its
   // incarnation's last. Marked by the agent process, which alone knows.
   bool last = 2;
+  // The agent waits for its person to allow what it asked for, and goes on
+  // once they have answered. Marked by the agent process too.
+  bool waits = 3;
 }
 
 // How a turn ended: on its Turn record, and on a child's finished report to

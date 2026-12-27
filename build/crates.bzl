@@ -682,6 +682,7 @@ CRATES = {
             "//third-party/rust:rcgen",
             "//third-party/rust:reqwest",
             "//third-party/rust:rustls",
+            "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
             "//third-party/rust:tokio-rustls"
         ],
@@ -1154,6 +1155,7 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-phone:app-phone",
+            "//crates/fake-website:fake-website",
             "//crates/interpret:interpret",
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
@@ -1218,7 +1220,6 @@ CRATES = {
             "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:uuid",
-            "//third-party/rust:zeroize",
             "//third-party/rust:zstd"
         ],
         "when": {

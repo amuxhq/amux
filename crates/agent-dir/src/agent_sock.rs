@@ -29,8 +29,8 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use wire::{
-    AgentAnswer, AgentAsk, AgentRefused, CreateAgentResponse, SpawnAsk, StartTaskResponse,
-    agent_answer, agent_ask,
+    AgentAnswer, AgentAsk, AgentRefused, AskApprovalRequest, CreateAgentResponse, SpawnAsk,
+    StartTaskResponse, agent_answer, agent_ask,
 };
 
 use crate::ctl::{read_message, write_message};
@@ -106,6 +106,25 @@ pub async fn spawn(dir: &Path, spawn: SpawnAsk) -> Result<Spawned, AskError> {
         Some(agent_answer::Of::Approval(_)) | None => Err(AskError::Lost(io::Error::new(
             io::ErrorKind::InvalidData,
             "an answer to a spawn of no kind this build knows",
+        ))),
+    }
+}
+
+/// Asks the agent process in `dir` for what takes a key: words for the model,
+/// or why nothing is done, in words too.
+pub async fn approval(
+    dir: &Path,
+    asked: AskApprovalRequest,
+) -> Result<Result<String, String>, AskError> {
+    let asked = AgentAsk {
+        of: Some(agent_ask::Of::Approval(asked)),
+    };
+    match ask(dir, &asked).await?.of {
+        Some(agent_answer::Of::Approval(answer)) => Ok(Ok(answer.text)),
+        Some(agent_answer::Of::Refused(refused)) => Ok(Err(refused.message)),
+        _ => Err(AskError::Lost(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "an answer to a request of no kind this build knows",
         ))),
     }
 }

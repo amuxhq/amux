@@ -530,7 +530,7 @@ async fn an_input_no_daemon_knows_is_carried_as_it_was_sent() {
         .into_iter()
         .filter_map(|handed| match handed {
             Handed::Input(input) => Some(input.encode_to_vec()),
-            Handed::Message(_) => None,
+            _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(

@@ -145,7 +145,7 @@ impl Story {
             .until("the model to be told", || told().count() >= n)
             .await;
         assert_eq!(told().count(), n);
-        told().last().unwrap()
+        told().next_back().unwrap()
     }
 
     async fn until_row(&self, what: &str, is: impl Fn(&AgentApprovals) -> bool) {
@@ -616,10 +616,33 @@ async fn a_saved_secret_is_asked_for_by_exactly_its_name() {
     story.ends().await;
 }
 
+/// A program is started with the key where it reads it, and what it prints is
+/// told without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allowed_program_is_given_the_key_and_prints_it_nowhere() {
+    let mut story = Story::new(|_| ok("", "unused")).await;
+    let run = wire::RunCommand {
+        command: ["git", "var", "GIT_COMMITTER_IDENT"]
+            .map(str::to_owned)
+            .to_vec(),
+        env: [("GIT_COMMITTER_EMAIL", "shop@example.com")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into(),
+        ..Default::default()
+    };
+    let key = a_new("GIT_COMMITTER_NAME");
+    story.asks_for(asked::Wants::Run(run), key).await.unwrap();
+    assert_eq!(story.allows().await, Verdict::Accepted);
+    let told = story.is_told(1).await;
+    assert!(told.contains("It ended with exit code 0"), "{told}");
+    assert!(told.contains("•••• <shop@example.com> "), "{told}");
+    story.ends().await;
+}
+
 /// A command runs once it is allowed, as a job of its agent: in the agent's
 /// folder, with the key, which nothing it printed shows. Stopping the job
 /// ends it, and the model is told either way.
-#[cfg(unix)] // the commands are lines for sh
+#[cfg(unix)] // Unix only by nature: lines for sh
 #[tokio::test(flavor = "multi_thread")]
 async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     let mut story = Story::new(|_| ok("", "unused")).await;
@@ -679,8 +702,41 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     story.ends().await;
 }
 
+/// Before a machine sleeps its agent has no key left: reading is over, and a
+/// command that has one is ended, which the model hears. What waits goes on
+/// waiting.
+#[cfg(unix)] // Unix only by nature: lines for sh
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_to_sleep_leaves_its_agent_no_key() {
+    let steps = [&held_turn()[..], &[Step::TurnEnd]].concat();
+    let mut story = Story::with(|_| ok("", "done"), steps).await;
+    story.asks("GET", "/one", "").await.unwrap();
+    story.allows().await;
+    story.is_told(1).await;
+    story.asks_to_run("echo started; sleep 100").await.unwrap();
+    story.allows().await;
+    story.asks("POST", "/two", "").await.unwrap();
+    let before = story.row();
+    assert_eq!((before.reading.len(), before.doing.len()), (1, 1));
+
+    assert_eq!(story.daemon.drops_keys().await, Verdict::Accepted);
+    assert_eq!(story.row().reading, []);
+    story.agent.release();
+    let told = story.is_told(2).await;
+    assert!(
+        told.contains("This sandbox was about to go to sleep"),
+        "{told}"
+    );
+    story
+        .until_row("only what waits to be left", |row| {
+            row.doing.is_empty() && row.waiting == before.waiting
+        })
+        .await;
+    story.ends().await;
+}
+
 /// A command ends with its agent, however that ends.
-#[cfg(unix)] // the commands are lines for sh
+#[cfg(unix)] // Unix only by nature: lines for sh
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_ends_with_its_agent() {
     let mut story = Story::new(|_| ok("", "unused")).await;

@@ -744,6 +744,13 @@ impl Daemon {
         self.verdict(id, ctl_frame::Of::StopRequests(stop)).await
     }
 
+    /// The machine is to sleep.
+    pub async fn drops_keys(&mut self) -> Verdict {
+        let id = b"a sleep".to_vec();
+        let drop = wire::DropKeys { id: id.clone() };
+        self.verdict(id, ctl_frame::Of::DropKeys(drop)).await
+    }
+
     /// Asks for the agent's part of a dump and waits for it.
     pub async fn dump(&mut self, id: &[u8]) -> wire::DumpPart {
         self.dump_within(id, 0).await

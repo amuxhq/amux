@@ -14,16 +14,16 @@ use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
 use client::{Installation, Surface, SystemClock};
+use fake_website::{Website, ok};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
-use net_harness::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, RouterKind, Topology, until};
-use node::harness::{Website, ok};
-use provider_fakes::script::{Script, Step};
+use net_harness::{AgentDecl, HostDecl, Net, RouterKind, Topology, until};
+use provider_fakes::script::Step;
 use ui_state::AgentKey;
 use wire::{Filing, Lifecycle};
 use zeroize::Zeroizing;
 
-use crate::spec_key_requests::{KEY, asks_to, has_no_key};
+use crate::spec_key_requests::{KEY, asks_to, has_no_key, near};
 use crate::spec_secrets::yours;
 use crate::support::*;
 
@@ -280,7 +280,7 @@ fn lead_of(net: &Net) -> AgentKey {
 /// The first key is pasted on the phone and saved, though the phone's amux has
 /// yet to hear that the app opens any. The second is the one that was saved.
 /// The computer, which opens none, shows the same cards. Then a subagent asks:
-/// it is over, but its person is still needed, and it settles with their
+/// its turn is over, but its person is still needed, and it settles with their
 /// answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
@@ -289,12 +289,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         false => ok("", "It starts again."),
     })
     .await;
-    let client = site.client();
-    let options = NetOptions {
-        clock: ClockMode::Wall,
-        launch: Some(Arc::new(move |_, launch| launch.websites = client.clone())),
-        ..NetOptions::default()
-    };
     let mut steps = vec![
         asks_to("GET", &site.url("/graphs")),
         text("I asked for it."),
@@ -313,7 +307,7 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         .host("desk")
         .host("phone")
         .link("desk", "phone");
-    let mut net = Net::start_with(topology.agent(lead), options)
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
         .await
         .unwrap();
     yours(&net, "desk", "phone");
@@ -377,6 +371,8 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
             asks_to("GET", &site.url("/memory")),
             text("I asked for it."),
             Step::TurnEnd,
+            text("The memory is fine."),
+            Step::TurnEnd,
         ]);
     let helper = net.spawn_child("lead", helper).await.unwrap();
     let id = uuid::Uuid::from_slice(&helper.agent_id).unwrap();
@@ -395,14 +391,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
                 .ok_or(format!("{is:?}"))
         }
     };
-    until("the helper's turn to be over", || is(Filing::Open))
-        .await
-        .unwrap();
-    let goes_on = Script {
-        steps: vec![text("The memory is fine."), Step::TurnEnd],
-        ..Script::default()
-    };
-    net.next_start("helper", goes_on).unwrap();
     desk.asks(&helper, READS).await;
     phone.asks(&helper, READS).await;
     let card = phone.until("the saved key", &helper, has_it).await;
@@ -430,12 +418,6 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
     let site = Website::new(|_| ok("", "All is well.")).await;
-    let client = site.client();
-    let options = NetOptions {
-        clock: ClockMode::Wall,
-        launch: Some(Arc::new(move |_, launch| launch.websites = client.clone())),
-        ..NetOptions::default()
-    };
     let other = site.url("/other").replace(Website::HOST, Website::OTHER);
     let lead = AgentDecl::new("lead", "desk")
         .prompt("Is it well?")
@@ -461,7 +443,7 @@ async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
         .host_decl(on_relay("desk"))
         .host_decl(on_relay("phone"))
         .agent(lead);
-    let mut net = Net::start_with(topology, options).await.unwrap();
+    let mut net = Net::start_with(topology, near(&site)).await.unwrap();
     net.trust("desk", "phone").await.unwrap();
     net.trust("phone", "desk").await.unwrap();
     yours(&net, "desk", "phone");

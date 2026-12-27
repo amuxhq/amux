@@ -986,6 +986,11 @@ impl<I: Interpreter> Agent<I> {
                 let news = request_news::Of::Stopped(stop);
                 self.take(id, Event::Request(news), out);
             }
+            Some(ctl_frame::Of::DropKeys(drop)) => {
+                let id = drop.id.clone();
+                let news = request_news::Of::Dropped(drop);
+                self.take(id, Event::Request(news), out);
+            }
             // A rename that arrives once the agent is leaving has no thread
             // left to name.
             Some(ctl_frame::Of::Rename(rename)) => {
@@ -1491,8 +1496,9 @@ impl<I: Interpreter> Agent<I> {
                 .any(|effect| matches!(effect, Effect::Exit { .. }));
             let last = self.last_turn(&step, asks_exit);
             self.life.turn.finishing = last && !asks_exit && self.life.mode == Mode::Running;
+            let waits = I::open_requests(&self.interpreter).waiting > 0;
             if let Some(report) = &mut step.report {
-                report.last = last;
+                (report.last, report.waits) = (last, waits);
             }
         }
         for effect in &effects {

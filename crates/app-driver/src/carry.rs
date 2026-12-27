@@ -305,13 +305,6 @@ mod tests {
             unreachable!("nobody asks")
         }
 
-        async fn ask_approval(
-            &self,
-            _: tonic::Request<wire::AskApprovalRequest>,
-        ) -> Result<tonic::Response<wire::AskApprovalResponse>, Status> {
-            unreachable!("nobody asks")
-        }
-
         async fn answer_approval(
             &self,
             request: tonic::Request<wire::AnswerApprovalRequest>,

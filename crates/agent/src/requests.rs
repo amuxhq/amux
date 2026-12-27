@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use interpret::{KeyRef, KeyUse, RequestId};
+use interpret::{EndWhy, KeyRef, KeyUse, RequestId};
 use secret_core::Key;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
@@ -49,7 +49,7 @@ pub(crate) struct Requests {
     /// The tools that wait, by their request.
     asking: HashMap<Vec<u8>, Asking>,
     /// What ends each of the commands that run.
-    running: HashMap<Vec<u8>, oneshot::Sender<()>>,
+    running: HashMap<Vec<u8>, oneshot::Sender<EndWhy>>,
     under_way: JoinSet<()>,
     over: mpsc::UnboundedSender<RequestDone>,
 }
@@ -133,9 +133,9 @@ impl Requests {
                     let _ = asking.answer.send(said);
                 }
             }
-            KeyUse::End { request_id } => {
+            KeyUse::End { request_id, why } => {
                 if let Some(running) = self.running.remove(&request_id) {
-                    let _ = running.send(());
+                    let _ = running.send(why);
                 }
             }
             KeyUse::EndForTools => {
@@ -162,7 +162,7 @@ impl Requests {
         };
         let keys: BTreeMap<_, _> = keys.iter().filter_map(key).collect();
         let request_id = request.request_id.clone();
-        let (stop, stopped) = oneshot::channel::<()>();
+        let (stop, stopped) = oneshot::channel();
         let doing = Doing {
             dir: self.dir.clone(),
             spec: self.spec.clone(),
@@ -222,7 +222,7 @@ impl Doing {
         self,
         request: ApprovalRequest,
         mut keys: BTreeMap<String, Key>,
-        stopped: oneshot::Receiver<()>,
+        stopped: oneshot::Receiver<EndWhy>,
     ) -> (ApprovalEnd, String) {
         match request.wants {
             Some(Wants::Website(asked)) => {
@@ -249,16 +249,18 @@ impl Doing {
                     vars: run.env.into_iter().collect(),
                 };
                 let stopped = async {
-                    // Dropped unsent, it is only that the command is over.
-                    if stopped.await.is_err() {
-                        std::future::pending().await
+                    match stopped.await {
+                        Ok(why) => why,
+                        // It is only that the command is over.
+                        Err(_) => std::future::pending().await,
                     }
                 };
                 let ran = command.run(&self.spec, &self.dir, &self.files, stopped);
                 let ran = ran.await;
                 let end = match ran.stopped {
-                    true => ApprovalEnd::Stopped,
-                    false => ApprovalEnd::Allowed,
+                    Some(EndWhy::Person) => ApprovalEnd::Stopped,
+                    Some(EndWhy::Sleep) => ApprovalEnd::CutOff,
+                    None => ApprovalEnd::Allowed,
                 };
                 (end, ran.text)
             }

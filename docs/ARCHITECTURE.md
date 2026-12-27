@@ -332,7 +332,7 @@ agents/<agent_id>/            the agent's UUID; ours, never the provider's
     facts/                    the ring of recent provider facts and interpreter checkpoints
     provider-session          the provider's session or thread id, so a resume continues it
     provider.log, .1          the provider child's stderr, capped as agent.log is
-    agent.sock                the agent listens; its tool server asks it here, for a child
+    agent.sock                the agent listens; its tool server asks it here, for a child or for something that takes a key
 ```
 
 A Unix socket's path must be short, and a socket under a deep root is often
@@ -899,6 +899,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`qualification`](../crates/qualification/src/lib.rs) | Environment-dependent checks: live providers and performance baselines on enrolled machines, and the probes (`claude-probe`, `codex-probe`) that record the live lane's provider traffic and join it to the corpora beside the interpreter goldens. |
 | [`models`](../crates/models/README.md) | The protocol's promises as properties, explored by a checker over the real code. |
 | [`replay-support`](../crates/replay-support/src/lib.rs) | `just repro`: replays a report's records (each agent's as a made-up stream, the daemon core's, each chat's), an installation's own rings, or a relay's or supervisor's report, with the protocol's properties and the checks judged at every step. `just crash`: reads a crash report by function and line, with the symbols its release published. |
+| [`fake-website`](../crates/fake-website/src/lib.rs) | A made-up website that speaks HTTPS on this machine, and how an agent in another process finds it. |
 | [`fake-amux`](../crates/fake-amux/src/main.rs) | A stand-in `amux` binary running the real supervisor over a scripted daemon. |
 | [`shot`](../crates/shot/README.md) | Deterministic PNG renderings of the terminal client's named states, and its storybook of whole screens. |
 | [`xtask`](../crates/xtask/src/main.rs) | Developer tasks: protobuf codegen and releases. |
@@ -916,7 +917,7 @@ mirroring every crate's `Cargo.toml` edge list):
 1. **Production never depends on test support.** `app-test`, `app-world`,
    `desk-stories`, `phone-stories`, `patience`,
    `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
-   `provider-script`, `fake-amux`, `shot`, `look`, `models`, `replay-support`,
+   `provider-script`, `fake-amux`, `fake-website`, `shot`, `look`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
 2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
    `ui-format`, `ui-code`, `app-core`, `app-desk`, `app-phone`, `app-term`,
@@ -954,7 +955,7 @@ The allowed sets encode the layering above:
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
 | `preview` | `attachments`, `wire` | |
 | `core-ring` | `journal`, `os`, `wire` | a core's input ring, in segments named as the journal's are; `os` only for how long a step's thread ran, which it judges a step's budget by: its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core touches no drive; it also holds what more than one core names the same way (a host, a link, where a candidate address came from), so the link cores share them with the daemon's core without depending on it |
-| `interpret` | `acp-protocol`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `wire` | the pure step, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
+| `interpret` | `acp-protocol`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `secret-core`, `wire` | the pure step, `secret-core` for what an agent asked its person to allow, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
 | `daemon-core` | at most `core-ring`, `journal`, `sandbox-core`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
 | `relay-core` | at most `core-ring`, `wire` | names hosts and links and reports dumps as the daemon core does, through the ring's crate, which holds what the cores share, so a change to the daemon's core does not rebuild it |
 | `path-core` | at most `core-ring`, `wire` | names links and reports dumps the same way, and takes the forwarding refusal from the message types |
@@ -972,7 +973,7 @@ The allowed sets encode the layering above:
 | `secret-lock` | nothing in the workspace | `client` locks and opens secrets with it for every app and command, and no daemon ever does |
 | `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |
-| `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `sign-ins`, `terminal`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
+| `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `secret-core`, `sign-ins`, `terminal`, `tls`, `wire` | the agent core's driver with each provider's host inside it, what makes the web requests and runs the commands that take a person's key, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |
 | `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `sandbox-core`, `sandbox-guest`, `sandbox-providers`, `secret-core`, `settings`, `shared-values`, `sign-ins`, `store`, `supervisor-core`, `tls`, `vm-core`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `secret-lock`, `wire` | the local socket and the clock come from the contract crate |

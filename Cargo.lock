@@ -1711,6 +1711,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "tempfile",
  "tokio",
  "tokio-rustls",
 ]
@@ -3235,6 +3236,7 @@ dependencies = [
  "bytes",
  "client",
  "daemon-core",
+ "fake-website",
  "futures-util",
  "http-body-util",
  "hyper",
@@ -3360,7 +3362,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "wire",
  "wt",
- "zeroize",
  "zstd",
 ]
 

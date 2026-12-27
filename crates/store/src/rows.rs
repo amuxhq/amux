@@ -136,7 +136,8 @@ pub(crate) enum AgentUpdate {
     /// `parent_incarnation`, `status`, `descendants`, `experimental`,
     /// `review` and `approvals`.
     RegistryReplica,
-    /// Own host agent commit: envelope, exit cause, cursors, `owes_report`.
+    /// Own host agent commit: envelope, exit cause, cursors, `owes_report`,
+    /// `approvals`.
     Committed,
     /// Own provider subagent commit: `Committed` plus `lifecycle`/`filing`.
     SubagentCommitted,
@@ -173,7 +174,8 @@ impl AgentUpdate {
                  status = excluded.status, title = excluded.title, \
                  snapshot = excluded.snapshot, ingest_cursor = excluded.ingest_cursor, \
                  next_revision = excluded.next_revision, owes_report = excluded.owes_report, \
-                 unseen_turn = excluded.unseen_turn, unseen_failed = excluded.unseen_failed"
+                 unseen_turn = excluded.unseen_turn, unseen_failed = excluded.unseen_failed, \
+                 approvals = excluded.approvals"
             ),
             Self::SubagentCommitted => agent_upsert_sql!(
                 "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
@@ -994,20 +996,6 @@ impl Rows<'_> {
             .optional()?
             .map(finish_item)
             .transpose()
-    }
-
-    /// See [`crate::Sqlite::waits_for_its_person`].
-    pub(crate) fn waits_for_its_person(&self, row: &AgentRow) -> Result<bool, StoreError> {
-        for asked in row.approvals.iter() {
-            let all = [&asked.waiting, &asked.doing, &asked.refused];
-            for request in all.into_iter().flatten() {
-                let id = &request.request_id;
-                if id.is_empty() || self.item_by_input(&row.agent, id)?.is_none() {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     /// One held item's text, empty when the key is not held.

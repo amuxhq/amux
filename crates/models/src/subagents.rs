@@ -150,6 +150,7 @@ mod tests {
                 picked: None,
                 acp_sign_in: None,
                 acp_catalogue: None,
+                asked: Vec::new(),
                 end: IngestEnd::Read,
                 seen: 0,
                 skipped: 0,

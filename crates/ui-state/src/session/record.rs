@@ -363,6 +363,7 @@ fn status(status: wire::AgentStatus) -> wire::AgentStatus {
         title: None,
         last_said: None,
         settings: status.settings.map(|_| wire::AgentSettings::default()),
+        newest_job_at_ms: status.newest_job_at_ms,
     }
 }
 

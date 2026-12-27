@@ -2510,7 +2510,9 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
                 Value::String(text.clone())
             )
         }
-        Effect::Key(KeyUse::End { request_id }) => format!("key end {}", display_id(request_id)),
+        Effect::Key(KeyUse::End { request_id, .. }) => {
+            format!("key end {}", display_id(request_id))
+        }
         Effect::Key(KeyUse::EndForTools) => "key end_for_tools".into(),
         Effect::Log { line } => format!("log {}", Value::String(line.clone())),
         Effect::ProviderSession { id } => format!("session {}", Value::String(id.clone())),
@@ -2577,6 +2579,7 @@ fn event_label(event: &Event) -> String {
                 Of::Answered(answered) => ("answered", &answered.request_id[..]),
                 Of::Stopped(stopped) => ("stopped", &stopped.id[..]),
                 Of::Done(done) => ("done", &done.request_id[..]),
+                Of::Dropped(dropped) => ("dropped", &dropped.id[..]),
             };
             format!("request {what} {}", display_id(id))
         }

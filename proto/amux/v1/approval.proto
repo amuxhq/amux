@@ -140,8 +140,6 @@ message AgentApprovals {
   repeated ApprovalRequest doing = 2;
   // What it can read with a key until it is done.
   repeated OpenWebsite reading = 3;
-  // Its person said no, and it hasn't been told yet.
-  repeated ApprovalRequest refused = 4;
 }
 
 message OpenWebsite {

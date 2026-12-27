@@ -256,32 +256,41 @@ impl Daemon {
         if filing != Filing::Closed {
             return Ok(Began::Finished(Box::new(Ok(Some(to_wire(&row))))));
         }
-        self.asks_no_more(agent, out)?;
         self.parent_changed(&key, ParentSays::Closed, out)?;
         self.begin_ending(agent, false, Then::Answer, out)
     }
 
-    /// Nobody is asked any more for an agent that is done with: one that is
-    /// closed, or whose parent stopped it. A child that had ended its turn to
-    /// wait will not go on now, which its parent waits to hear.
-    fn asks_no_more(&mut self, agent: AgentId, out: &mut Vec<Output>) -> Result<(), Refusal> {
+    /// Takes back what an agent with no process asked its person.
+    fn asks_no_more(&mut self, agent: AgentId, out: &mut Vec<Output>) -> Result<(), StoreError> {
         let key = self.own_key(agent);
-        let Some(row) = self.store.agent(&key)? else {
+        if let Some(mut row) = self.store.agent(&key)?
+            && row.approvals.is_some()
+        {
+            self.asks_on(&mut row, false)?;
+            self.publish_row(&key, out)?;
+        }
+        Ok(())
+    }
+
+    /// Leaves on the row of an agent whose process is gone only what it still
+    /// asks: its keys went with the process, and what was being done with them
+    /// ended. What waits for its person does so on where the agent `goes_on`.
+    pub(super) fn asks_on(
+        &mut self,
+        row: &mut store::AgentRow,
+        goes_on: bool,
+    ) -> Result<(), StoreError> {
+        let Some(asked) = row.approvals.take() else {
             return Ok(());
         };
-        if row.approvals.is_none() || (row.parent.is_none() && !row.is_closed()) {
-            return Ok(());
-        }
-        let waits = self.store.waits_for_its_person(&row)?;
-        self.store.set_approvals(&key, None)?;
-        self.publish_row(&key, out)?;
-        if waits && !self.families.processes.contains_key(&agent) {
-            let cause = wire::IncarnationEnd {
-                cause: wire::ExitCause::Stopped as i32,
+        if goes_on && !asked.waiting.is_empty() {
+            row.approvals = Some(wire::AgentApprovals {
+                waiting: asked.waiting,
                 ..Default::default()
-            };
-            self.report_exit(&row, cause)?;
+            });
         }
+        self.store
+            .set_approvals(&row.agent, row.approvals.as_ref())?;
         Ok(())
     }
 
@@ -412,23 +421,20 @@ impl Daemon {
         self.reply(agent, Caller::Client(call), outcome, out);
     }
 
-    /// What the agent asked its person to allow, in place of what its row
-    /// says. Like [`Self::mark_seen`], it waits for no operation.
-    pub(crate) fn set_approvals(
+    /// Its person takes back what an agent asked them that has no process to
+    /// hear so; one that has is told by the frame that says it. Like
+    /// [`Self::mark_seen`], it waits for no operation.
+    pub(crate) fn take_back_requests(
         &mut self,
         call: CallId,
         agent: AgentId,
-        approvals: wire::AgentApprovals,
         out: &mut Vec<Output>,
     ) {
         let outcome = (|| {
-            let key = self.own_key(agent);
-            let row = self.store.agent(&key)?.ok_or(Refusal::NotFound)?;
-            let approvals = (approvals != wire::AgentApprovals::default()).then_some(approvals);
-            if row.approvals != approvals {
-                self.store.set_approvals(&key, approvals.as_ref())?;
-                self.publish_row(&key, out)?;
+            if self.families.processes.contains_key(&agent) {
+                return Err(Refusal::Live);
             }
+            self.asks_no_more(agent, out)?;
             Ok(None)
         })();
         self.reply(agent, Caller::Client(call), outcome, out);

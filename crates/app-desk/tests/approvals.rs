@@ -405,7 +405,9 @@ fn two_keys_are_pasted_on_one_card() {
     assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
     desk.pastes(1, "another");
     desk.answers(&ChoiceOutcome::AllowKey);
-    assert_eq!(desk.saved(), [KEY, "another"]);
+    let mut saved = desk.saved();
+    saved.sort();
+    assert_eq!(saved, ["another", KEY], "each by itself");
     let answered = desk.answered();
     let given = answered[0].requests[0].allowed.as_ref().unwrap();
     let placeholders: Vec<_> = given.iter().map(|it| &*it.placeholder).collect();

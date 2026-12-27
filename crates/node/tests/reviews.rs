@@ -1371,7 +1371,7 @@ mod sent {
             .into_iter()
             .filter_map(|handed| match handed {
                 Handed::Message(envelope) => Some(envelope),
-                Handed::Input(_) => None,
+                _ => None,
             })
             .filter_map(|envelope| match envelope.body {
                 Some(wire::envelope::Body::Message(message)) => Some(message),

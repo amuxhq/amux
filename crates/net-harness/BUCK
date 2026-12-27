@@ -9,6 +9,7 @@ TEST_DEPS = [
     "//crates/app-desk:app-desk",
     "//crates/app-driver:app-driver",
     "//crates/app-phone:app-phone",
+    "//crates/fake-website:fake-website",
     "//crates/interpret:interpret",
     "//crates/sandbox-core:sandbox-core",
     "//crates/sandbox-providers:sandbox-providers",

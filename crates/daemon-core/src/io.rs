@@ -659,6 +659,9 @@ pub struct Ingested {
     /// of what the provider offers fills in from what its conversations
     /// publish.
     pub acp_catalogue: Option<(String, Vec<u8>)>,
+    /// What the agent asked its person to allow in these frames and still
+    /// waits for, for their phones to hear of.
+    pub asked: Vec<wire::ApprovalRequest>,
     pub end: IngestEnd,
     /// How far the step found the agent's journal, as a global offset:
     /// the journal cut here reads as the step read it.

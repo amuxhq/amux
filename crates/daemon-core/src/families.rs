@@ -184,6 +184,9 @@ enum Gone {
     /// Suspended, then resumed at once: the machine restarted under its
     /// turn.
     Continued,
+    /// The same, but it had no turn: what its person had allowed was under
+    /// way, and its next process tells it that this was cut off.
+    CutOff,
     /// Exited as stopped: the person closed it and it was on its way out
     /// when its process went.
     Stopped,
@@ -280,6 +283,10 @@ pub enum Startable {
     Suspended,
     /// That, and an open one that ended because its daemon was gone.
     LeftBehind,
+    /// One whose row says that it waits for its person, whose answer asks
+    /// this. A stop takes that off the row in the write that ends it, so an
+    /// answer that comes after starts nothing.
+    Asking,
 }
 
 /// Why the registry refused or could not finish an operation.

@@ -7,8 +7,8 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::approval_service_server::ApprovalService;
 use wire::{
-    AnswerApprovalRequest, AnswerApprovalResponse, AskApprovalRequest, AskApprovalResponse,
-    ListSecretsRequest, ListSecretsResponse, StopApprovalsRequest, StopApprovalsResponse,
+    AnswerApprovalRequest, AnswerApprovalResponse, ListSecretsRequest, ListSecretsResponse,
+    StopApprovalsRequest, StopApprovalsResponse,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -42,22 +42,6 @@ impl ApprovalService for Approvals {
         approvals::asking(runtime.host(), &Caller::of(&request)?).map_err(status)?;
         let secrets = runtime.listed_secrets();
         Ok(Response::new(ListSecretsResponse { secrets }))
-    }
-
-    async fn ask_approval(
-        &self,
-        request: Request<AskApprovalRequest>,
-    ) -> Result<Response<AskApprovalResponse>, Status> {
-        let runtime = upgrade(&self.runtime)?;
-        let agent = approvals::asking(runtime.host(), &Caller::of(&request)?).map_err(status)?;
-        // Finished whether or not the caller stays: what was decided is
-        // written down.
-        let asked = tokio::spawn(async move {
-            let asked = runtime.ask_approval(agent, request.into_inner());
-            asked.await
-        });
-        let text = asked.await.map_err(ended)?.map_err(status)?;
-        Ok(Response::new(AskApprovalResponse { text }))
     }
 
     async fn answer_approval(

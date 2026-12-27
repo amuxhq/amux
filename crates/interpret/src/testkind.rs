@@ -37,7 +37,8 @@
 //! [`ClaudeAsk`] it holds, `tool_result` with one is that whole
 //! [`ClaudeToolCall`], `stands` says everything a provider reports of
 //! its session in one [`Snapshot`] (with a `child`, of a subagent it runs),
-//! and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
+//! `approvals` is what it asked its person to allow, in place of what it did
+//! ([`wire::AgentApprovals`]), and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
 //! stop is written as `input`, and what comes of it is the provider's to
 //! say.
 
@@ -376,6 +377,10 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         ..said
                     });
                 }
+            }
+            "approvals" => {
+                let said = message(&value, "approvals").unwrap_or_default();
+                shared.shows_approvals(said);
             }
             "offers" => {
                 let offered = message(&value, "catalogue").unwrap_or_default();

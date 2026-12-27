@@ -726,9 +726,14 @@ impl Sandboxed {
             .filter(|agent| agent.agent.host == own && agent.lifecycle == running)
         {
             let since = agent.status.phase_since_ms.max(0) as u64;
+            // One that its person allowed long after the turn that asked.
+            let job_at = agent.status.newest_job_at_ms.max(0) as u64;
+            going_on.at_work |= made_with_a_key(agent);
             match agent.status.phase() {
                 wire::Phase::Idle if agent.status.background_jobs == 0 => {}
-                wire::Phase::Idle => going_on.left_at = going_on.left_at.max(Some(since)),
+                wire::Phase::Idle => {
+                    going_on.left_at = going_on.left_at.max(Some(since.max(job_at)));
+                }
                 wire::Phase::NeedsYou => going_on.asked_at = going_on.asked_at.max(Some(since)),
                 _ => going_on.at_work = true,
             }
@@ -749,8 +754,11 @@ impl Sandboxed {
     /// that loses its memory asleep then starts as after a clean shutdown.
     async fn settle(&self, runtime: &Arc<ProfileRuntime>) -> bool {
         self.find_unpushed(runtime).await;
-        // Its provider saves the memory of a machine that sleeps.
-        runtime.forget_keys().await;
+        // Its provider saves the memory of a machine that sleeps. It is asked
+        // again once no agent has a key any more.
+        if runtime.drops_keys().await {
+            return false;
+        }
         let Some(edge) = runtime.edge() else {
             return false;
         };
@@ -926,6 +934,12 @@ async fn run(command: Option<String>, within: Duration) -> bool {
             false
         }
     }
+}
+
+/// Whether a web request it was allowed is being made.
+fn made_with_a_key(agent: &store::AgentRow) -> bool {
+    let mut doing = agent.approvals.iter().flat_map(|asked| &asked.doing);
+    doing.any(|one| matches!(one.wants, Some(wire::approval_request::Wants::Website(_))))
 }
 
 #[cfg(test)]

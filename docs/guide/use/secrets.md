@@ -111,8 +111,8 @@ make a new key where the old one came from.
 
 - It goes from the device where you allow it to the device the agent runs on,
   over the [encrypted link](../understand/security-and-privacy.md) between them.
-  amux sends the request from there, and keeps the key only in memory, until the
-  agent is done.
+  The agent's own amux process sends the request from there, and keeps the key
+  only in memory, until the agent is done.
 - It's sent only over HTTPS and only to the site on the card. If the site sends
   amux on to another address, the key doesn't follow.
 - Each request is sent once. If the connection drops half way, the agent is told

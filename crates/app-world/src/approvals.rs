@@ -187,17 +187,11 @@ fn nothing_waits() -> wire::Error {
     wire::Error::new(wire::ErrorCode::NotFound, words)
 }
 
-/// Writes what the agent asked for on its row.
-pub(crate) async fn write(
-    here: &Here,
-    agent: &[u8],
-    approvals: AgentApprovals,
-) -> Result<(), wire::Error> {
+/// Has the agent say that this is what it asked for.
+fn says(here: &Here, agent: &[u8], approvals: &AgentApprovals) {
     let agent = daemon_core::AgentId::from_slice(agent).expect("an agent's id");
-    let request = ClientRequest::SetApprovals { agent, approvals };
-    let written = here.ask(request).await;
-    let failed = |error| wire::Error::new(wire::ErrorCode::Internal, format!("{error:?}"));
-    written.map(drop).map_err(failed)
+    let fact = json!({ "type": "approvals", "approvals": crate::says::hex(approvals) });
+    here.act(|inside| inside.net.provider_says(agent, &fact));
 }
 
 /// What this device's own agents asked for, by agent.
@@ -216,11 +210,18 @@ pub(crate) async fn answer(
 ) -> Result<AnswerApprovalResponse, wire::Error> {
     approvals::decides(who)?;
     let (mut taken, mut gone) = (false, None);
+    let mut asked = asked(here);
+    let before = asked.clone();
     for one in &answer.requests {
-        match answer_one(here, one).await {
+        match answer_one(here, &mut asked, one) {
             Ok(()) => taken = true,
             Err(why) if why.code() == wire::ErrorCode::NotFound => gone = Some(why),
             Err(why) => return Err(why),
+        }
+    }
+    for ((agent, asked), (_, before)) in asked.iter().zip(&before) {
+        if asked != before {
+            says(here, agent, asked);
         }
     }
     if let Some(why) = gone.filter(|_| !taken) {
@@ -230,7 +231,11 @@ pub(crate) async fn answer(
     Ok(AnswerApprovalResponse {})
 }
 
-async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
+fn answer_one(
+    here: &Here,
+    asked: &mut [(Vec<u8>, AgentApprovals)],
+    answer: &Answered,
+) -> Result<(), wire::Error> {
     let is_it = |one: &ApprovalRequest| one.request_id == answer.request_id;
     let in_terminal = {
         let mut kept = here.shell.approvals.borrow_mut();
@@ -243,9 +248,9 @@ async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
         here.act(|inside| inside.say_entries());
         return Ok(());
     }
-    let mut asked = asked(here).into_iter();
-    let found = asked.find(|(_, asked)| asked.waiting.iter().any(is_it));
-    let (agent, mut asked) = found.ok_or_else(nothing_waits)?;
+    let mut asked = asked.iter_mut().map(|(_, asked)| asked);
+    let found = asked.find(|asked| asked.waiting.iter().any(is_it));
+    let asked = found.ok_or_else(nothing_waits)?;
     let at = asked.waiting.iter().position(is_it);
     let request = asked.waiting.remove(at.expect("it was just found"));
     if answer.allowed.is_some()
@@ -257,7 +262,7 @@ async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
             secrets: request.secrets.into_iter().map(|one| one.name).collect(),
         });
     }
-    write(here, &agent, asked).await
+    Ok(())
 }
 
 pub(crate) async fn stop(
@@ -273,7 +278,7 @@ pub(crate) async fn stop(
             reading: Vec::new(),
             ..asked
         };
-        write(here, &agent, left).await?;
+        says(here, &agent, &left);
     }
     Ok(StopApprovalsResponse {})
 }

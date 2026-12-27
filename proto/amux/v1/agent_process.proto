@@ -237,12 +237,22 @@ message CtlFrame {
     // Daemon to agent: its person stops what the agent asked them for.
     // Answered by `reply` keyed by its id.
     StopRequests stop_requests = 15;
+    // Daemon to agent: the machine is to sleep. Answered by `reply` keyed by
+    // its id.
+    DropKeys drop_keys = 16;
   }
 }
 
 // The agent can use no key any more, and nothing of its waits for its person.
 // A command that runs goes on: it is stopped as any job of the agent is.
 message StopRequests {
+  bytes id = 1;
+}
+
+// The machine is to sleep, and its memory may be saved with it. The agent can
+// use no key any more, and a command that has one is ended, which the agent is
+// told once it is. What waits for its person goes on waiting.
+message DropKeys {
   bytes id = 1;
 }
 
@@ -255,6 +265,7 @@ message RequestNews {
     AnswerApprovalRequest answered = 2;
     StopRequests stopped = 3;
     RequestDone done = 4;
+    DropKeys dropped = 5;
   }
 }
 
@@ -393,6 +404,23 @@ message SpawnAsk {
   }
   // The host a `request` is made on, by id; empty, the agent's own host.
   bytes host_id = 2;
+}
+
+message AskApprovalRequest {
+  // The agent's process works out for itself what an ApprovalRequest says
+  // beyond what the agent asked for: `UseWebsite.host` and `effect`,
+  // `RunCommand.program` and `runs_project_code`.
+  oneof wants {
+    UseWebsite website = 1;
+    RunCommand run = 2;
+  }
+  repeated WantedSecret secrets = 3;
+  string why = 4;
+}
+
+message AskApprovalResponse {
+  // For the agent to read: what came of it, or that a person has to allow it.
+  string text = 1;
 }
 
 message AgentAnswer {

@@ -120,6 +120,13 @@ memory, because the turn that asked would be lost with it. Where memory is
 kept as long as the machine sleeps, a question doesn't hold it. A question whose
 turn was lost is closed in the chat, and an answer to it is refused.
 
+A command an agent left running keeps a sandbox up for an hour, counted from the
+end of the turn or from when the command began, whichever is later: a person can
+allow one that takes a key long after the turn that asked. Before the sandbox
+settles, its agents drop every key and end what runs with one, so that no key is
+in a memory a provider saves. The agent is told, and a request that waits goes on
+waiting.
+
 **Out of memory.** A machine without swap that runs out can stand still for
 minutes: Linux keeps throwing out and reading back the pages programs run from,
 and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)

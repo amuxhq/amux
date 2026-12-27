@@ -1478,6 +1478,34 @@ async fn an_ask_the_agent_process_does_not_know_is_refused_in_words() {
     assert!(fleet.calls().is_empty(), "{:?}", fleet.calls());
 }
 
+/// So is a request for a key, by an agent process from before those: the model
+/// is told at once when it can ask, and that nobody was.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_from_before_requests_is_told_when_it_can_make_one() {
+    let mut mcp = Mcp::start_with(false).await;
+    let mut listener = LocalListener::bind(&agent_dir::agent_sock::path(&mcp.dir)).unwrap();
+    let older = tokio::spawn(async move {
+        let mut stream = listener.accept().await.unwrap();
+        agent_dir::agent_sock::read_ask(&mut stream).await.unwrap();
+        let message = agent_dir::agent_sock::UNKNOWN_ASK.to_owned();
+        let refused = wire::agent_answer::Of::Refused(wire::AgentRefused { message });
+        let answer = wire::AgentAnswer { of: Some(refused) };
+        let written = agent_dir::agent_sock::write_answer(&mut stream, &answer);
+        written.await.unwrap();
+    });
+    let asked = json!({
+        "secrets": { "key": { "saved": "Hetzner" } },
+        "method": "GET",
+        "url": "https://api.hetzner.cloud/v1/servers",
+        "headers": { "Authorization": "Bearer {{key}}" },
+        "why": "To see which servers run",
+    });
+    let said = mcp.refused("request_with_secret", asked).await;
+    assert!(said.contains("after this agent's next start"), "{said}");
+    assert!(said.contains("Nobody was asked"), "{said}");
+    older.await.unwrap();
+}
+
 /// The stop tool stops, as a person's stop does: the child's host ends it
 /// now and its descendants with it. It is not an interrupt. The stop goes
 /// to the child's host, which refuses an agent that is not its parent.

@@ -266,6 +266,15 @@ fn marked_last(out: &[Output]) -> Option<bool> {
     })
 }
 
+/// What the step's report says of waiting for its person, as
+/// [`marked_last`].
+fn marked_waiting(out: &[Output]) -> Option<bool> {
+    out.iter().find_map(|output| match output {
+        Output::AppendJournal(step) => step.report.as_ref().map(|report| report.waits),
+        _ => None,
+    })
+}
+
 /// A one-shot agent's turn ends after it spawned a child and before its
 /// daemon has said a word of that child: it stays, because it asked for the
 /// child itself, and exits once the child's last report has had its turn.
@@ -457,7 +466,6 @@ fn allows(id: [u8; 16]) -> ctl_frame::Of {
                 }],
             },
         )),
-        ..Default::default()
     })
 }
 
@@ -470,11 +478,11 @@ fn done(id: [u8; 16]) -> Input {
 }
 
 fn keys(out: &[Output]) -> Vec<&KeyUse> {
-    let key = |output| match output {
-        &Output::Key(ref does) => Some(does),
+    let keys = out.iter().filter_map(|output| match output {
+        Output::Key(does) => Some(does),
         _ => None,
-    };
-    out.iter().filter_map(key).collect()
+    });
+    keys.collect()
 }
 
 impl Run {
@@ -497,6 +505,7 @@ fn a_one_shot_agent_stays_for_what_it_asked_its_person() {
     assert!(matches!(keys(&out)[..], [KeyUse::Tell { said: Ok(_), .. }]));
     let out = run.turn_end();
     assert_eq!(marked_last(&out), Some(false));
+    assert_eq!(marked_waiting(&out), Some(true), "and its parent hears why");
     assert!(!closes(&out), "its person hasn't answered");
 
     let out = run.frame(allows(ASK));
@@ -519,6 +528,7 @@ fn a_one_shot_agent_stays_for_what_it_asked_its_person() {
     assert!(!closes(&out), "the model has yet to read it");
     let out = run.a_turn_on_the_outcome();
     assert_eq!(marked_last(&out), Some(true));
+    assert_eq!(marked_waiting(&out), Some(false));
     assert!(closes(&out));
     assert!(run.agent.keys_in_use().is_empty());
     assert_eq!(provider_exits(&mut run), Some(ExitCause::Finished));

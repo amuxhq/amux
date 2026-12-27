@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
@@ -28,6 +29,9 @@ pub fn ok(headers: &str, body: &str) -> Reply {
     )
 }
 
+/// The name of the file with the way to a website.
+const WAY: &str = "way-to-the-website";
+
 /// How a client gets to it: where it is, and the certificate it has. As text
 /// where that client is in a process of its own.
 #[derive(Clone, Debug)]
@@ -37,6 +41,12 @@ pub struct Way {
 }
 
 impl Way {
+    /// The one that [`Website::program`] left beside `program`.
+    pub fn beside(program: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(program.with_file_name(WAY)).ok()?;
+        Some(text.parse().unwrap())
+    }
+
     /// A client to build on that gets there, and nowhere else.
     pub fn client(&self) -> reqwest::ClientBuilder {
         let mut roots = rustls::RootCertStore::empty();
@@ -82,6 +92,7 @@ impl FromStr for Way {
 pub struct Website {
     asked: Arc<Mutex<Vec<String>>>,
     way: Way,
+    folder: tempfile::TempDir,
     serving: tokio::task::JoinHandle<()>,
 }
 
@@ -137,6 +148,7 @@ impl Website {
         Self {
             asked,
             way,
+            folder: tempfile::tempdir().unwrap(),
             serving,
         }
     }
@@ -152,6 +164,20 @@ impl Website {
 
     pub fn way(&self) -> &Way {
         &self.way
+    }
+
+    /// `program` in a folder of its own, where it finds the way here
+    /// ([`Way::beside`]).
+    pub fn program(&self, program: &Path) -> PathBuf {
+        let there = self.folder.path().join(program.file_name().unwrap());
+        // What it links to, if it is a link: that may be relative.
+        let program = program.canonicalize().unwrap();
+        // Two disks share no file.
+        if std::fs::hard_link(&program, &there).is_err() {
+            std::fs::copy(&program, &there).unwrap();
+        }
+        std::fs::write(there.with_file_name(WAY), self.way.to_string()).unwrap();
+        there
     }
 
     /// Every request it was sent, whole.

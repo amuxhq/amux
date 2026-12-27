@@ -39,9 +39,18 @@ pub enum KeyUse {
         said: Result<String, String>,
     },
     /// Ends the command of this request, whose end is still to be told.
-    End { request_id: Vec<u8> },
+    End { request_id: Vec<u8>, why: EndWhy },
     /// Ends every request a tool waits for.
     EndForTools,
+}
+
+/// Why a command is ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndWhy {
+    /// Its person stops it.
+    Person,
+    /// The machine is to sleep, whose memory has the keys.
+    Sleep,
 }
 
 /// A key by where it came from: what an answer gave for one of its request's
@@ -110,6 +119,10 @@ pub(crate) struct Requests {
     /// What the end of the agent's process cut off, which the next one tells
     /// the model first.
     cut_off: Vec<Request>,
+    /// What the test kind says in place of all this.
+    #[cfg(any(test, feature = "testkind"))]
+    #[serde(with = "serde_pb::msg")]
+    shown: AgentApprovals,
 }
 
 impl Requests {
@@ -212,7 +225,11 @@ impl Requests {
             waiting: of(&self.uses.calls().waiting),
             doing: of(&self.uses.calls().doing),
             reading: reading.collect(),
-            ..Default::default()
+        };
+        #[cfg(any(test, feature = "testkind"))]
+        let said = match self.shown == AgentApprovals::default() {
+            true => said,
+            false => self.shown.clone(),
         };
         (said != AgentApprovals::default()).then_some(said)
     }
@@ -324,6 +341,22 @@ impl Requests {
         Some(outcome(request, end, text, opened))
     }
 
+    /// The requests whose commands run, which are stopping from now on.
+    fn commands(&mut self) -> Vec<Vec<u8>> {
+        let calls = &self.uses.calls().doing;
+        let runs = |id: &RequestId| {
+            let mut calls = calls.iter();
+            let call = calls.find(|(doing, _)| doing == id);
+            call.is_some_and(|(_, Request(it))| matches!(it.wants, Some(Wants::Run(_))))
+        };
+        let running = self.doing.iter_mut().filter(|doing| runs(&doing.id));
+        let stops = running.map(|doing| {
+            doing.stopping = true;
+            doing.id.to_vec()
+        });
+        stops.collect()
+    }
+
     /// Whether `key` is that of a command that runs, which is stopped now.
     fn stops(&mut self, key: &str) -> Option<RequestId> {
         let mut running = self.doing.iter_mut();
@@ -359,6 +392,17 @@ impl<A: OpenAsk> Shared<A> {
                 told.flatten().into_iter().collect()
             }
             request_news::Of::Done(done) => self.requests.done(done).into_iter().collect(),
+            request_news::Of::Dropped(dropped) => {
+                self.requests.uses.close();
+                for request_id in self.requests.commands() {
+                    emit.effect(Effect::Key(KeyUse::End {
+                        request_id,
+                        why: EndWhy::Sleep,
+                    }));
+                }
+                self.accept(emit, &dropped.id, false);
+                Vec::new()
+            }
         }
     }
 
@@ -378,7 +422,6 @@ impl<A: OpenAsk> Shared<A> {
             // Read as a no, as anything that isn't a yes is.
             Some(answer_approval_request::Answer::Refused(_)) | None => {
                 let Request(request) = self.requests.uses.refuse(id)?;
-                self.requests.uses.done(id);
                 let text = format!(
                     "Your person said no to request {}. Don't ask for it again unless they say so.",
                     in_words(&request)
@@ -412,9 +455,15 @@ impl<A: OpenAsk> Shared<A> {
         };
         emit.effect(Effect::Key(KeyUse::End {
             request_id: id.to_vec(),
+            why: EndWhy::Person,
         }));
         self.accept(emit, input_id, false);
         true
+    }
+
+    #[cfg(any(test, feature = "testkind"))]
+    pub(crate) fn shows_approvals(&mut self, said: AgentApprovals) {
+        self.requests.shown = said;
     }
 
     /// The answers whose keys the agent may still use. The agent's process

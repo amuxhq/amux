@@ -690,6 +690,7 @@ fn request(alias: &Alias, news: &wire::request_news::Of) -> Value {
         },
         Of::Stopped(stopped) => ("requests_stopped", &stopped.id[..]),
         Of::Done(done) => ("request_done", &done.request_id[..]),
+        Of::Dropped(dropped) => ("keys_dropped", &dropped.id[..]),
     };
     let encoded = prost::Message::encode_to_vec(&wire::RequestNews {
         of: Some(news.clone()),
@@ -785,7 +786,7 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
             "id": alias.id(request_id),
             "failed": said.is_err(),
         }),
-        Effect::Key(KeyUse::End { request_id }) => {
+        Effect::Key(KeyUse::End { request_id, .. }) => {
             json!({ "effect": "key_end", "id": alias.id(request_id) })
         }
         Effect::Key(KeyUse::EndForTools) => json!({ "effect": "key_end_for_tools" }),

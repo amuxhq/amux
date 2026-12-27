@@ -66,6 +66,7 @@ agents/<agent id>/
   agent.log              the agent process's stderr
   private/               the agent's own state; the daemon never reads it
     agent.sock           the agent listens; its tool server asks it here, for a child
+                         or for something that takes a key
     facts/               the facts ring and its checkpoints
     provider-session     the provider's session or thread id, for the next incarnation
     provider.log         the provider child's stderr
@@ -535,6 +536,9 @@ version integer, and a frame a reader does not know is ignored.
 | `stop` | daemon → agent | `Stop { kill }`: without `kill`, cancel the turn the provider's own way and exit; with it, kill the agent's family at once (the daemon's escalation past the stop deadline) |
 | `read_git` | daemon → agent | `ReadGit {}`: read the folder's [git facts](#git-facts) again, as at a turn end; a draining or exiting agent ignores it |
 | `children` | daemon → agent | `Children { children }`: the agents directly below this one that are live, on every host its daemon knows of, each with its incarnation, sent whenever the list changes and when the daemon connects: always to an agent it found running (even with none, which settles a spawn the last daemon took and never answered), and to one it has just started only if it has any; a one-shot agent waits for each incarnation's last report |
+| `answer_approval` | daemon → agent | A person's `AnswerApprovalRequest` to [something the agent asked for](AGENT_TOOLS.md#request_with_secret), with the keys where they allow it. The driver takes the keys out before the core sees it. The `reply` is keyed by the request's id |
+| `stop_requests` | daemon → agent | `StopRequests { id }`: the person takes back what waits and closes what is open. A command that runs goes on |
+| `drop_keys` | daemon → agent | `DropKeys { id }`: the machine is to sleep. The agent keeps no key and ends the commands that have one; what waits goes on waiting |
 | `dump` | agent → daemon | `DumpPart` holding the agent's record, answering a dump request |
 | `dump_asked` | agent → daemon | `DumpAsked { reason, invariant, record }`: the agent's core asked for a report (the invariant it broke, or none for a step over its budget), with its record built then. The daemon writes the one report, with that record for this agent, after a limit of its own per kind; a step over its budget is sent with no record, and the daemon counts it and writes no report; one asked with no daemon connected waits, the newest of each kind, and goes right after the next `hello` |
 | `reply` | agent → daemon | `Verdict { id, verdict }`: the interpreter's verdict on an input, keyed by its input id, which the daemon relays as the `SendInput` reply; or on an agent message, keyed by its envelope id, which settles the message's delivery |
@@ -896,7 +900,7 @@ own host): the tool server resolves a host the model named to its id before
 it asks, so a name never reaches the process. The answer is the host's
 `CreateAgentResponse` or the words of a refusal. For
 each spawn the process
-([`spawns.rs`](../crates/agent/src/spawns.rs)) tells its core the child was
+([`asks.rs`](../crates/agent/src/asks.rs)) tells its core the child was
 asked for and waits until the core has it; makes the create on `tools.sock`,
 addressed to that host by its id, so the daemon carries it there when it is
 another, redialling for five seconds and making the call itself at most once; tells its core how the daemon answered and waits
@@ -906,6 +910,11 @@ spawn. A request that arrives once the core is gone, the process exiting, is
 dropped unmade, and the tool server reports that its agent process went
 away. A tool server that finds no such socket says its agent process is not
 taking spawn requests and asks nobody else.
+
+The socket's other ask is for [something that takes a key](AGENT_TOOLS.md#request_with_secret).
+The process works out what the person is to be shown, and its core decides
+whether it is covered, waits or is refused. The answer goes back at once, but
+for a web request that is covered already, which is made first.
 
 ## Exit and self-destruct
 
@@ -920,6 +929,9 @@ back:
 3. When it runs out, the interpreter writes a daemon-lost boundary and the
    agent drains: the turn in progress finishes, the agent writes its final
    boundary with the cause `DAEMON_LOST`, and it exits.
+   One that waits for its person to allow something leaves as `SUSPENDED`
+   instead, a subagent too: its row stays live, its parent goes on waiting for
+   it, and the answer starts it again.
 4. A pending ask is mid-turn, not an end. An agent draining after the daemon
    was lost with an ask open waits for the drain deadline (the
    `agent.drain_secs` setting, five minutes by default) and exits `ORPHANED`

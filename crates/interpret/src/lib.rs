@@ -44,7 +44,7 @@ pub use golden::{
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
 pub use launch::{Launch, PastTurn};
-pub use requests::{KeyRef, KeyUse, OpenRequests};
+pub use requests::{EndWhy, KeyRef, KeyUse, OpenRequests};
 pub use secret_core::RequestId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

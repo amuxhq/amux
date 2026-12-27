@@ -386,13 +386,23 @@ fn is_ask(notice: &wire::Notice) -> bool {
 }
 
 /// An own row's part that an inventory is told of when a commit moves it:
-/// its status, its title and its newest unseen turn.
-type Listing = (wire::AgentStatus, Option<String>, u64);
+/// its status, its title, its newest unseen turn and what it asks its person.
+type Listing = (
+    wire::AgentStatus,
+    Option<String>,
+    u64,
+    Option<wire::AgentApprovals>,
+);
 
 /// What an inventory row repeats of the agent's snapshots. A commit or an
 /// absorb that leaves it as it was has nothing to tell an inventory.
 fn listing(row: &AgentRow) -> Listing {
-    (row.status.clone(), row.title.clone(), row.unseen_turn)
+    (
+        row.status.clone(),
+        row.title.clone(),
+        row.unseen_turn,
+        row.approvals.clone(),
+    )
 }
 
 /// Whether an ended `turn` of `row`'s is news to the person. One
@@ -731,11 +741,6 @@ impl Sqlite {
         self.read(|rows| rows.turn(agent, turn))
     }
 
-    /// The agent's turn with the highest id, if it has any.
-    pub fn newest_turn(&self, agent: &AgentKey) -> Result<Option<Turn>, StoreError> {
-        self.read(|rows| rows.newest_turn(agent))
-    }
-
     /// The item that carries `input_id`: for an agent message, the proof
     /// that its recipient accepted it.
     pub fn item_by_input(
@@ -747,14 +752,6 @@ impl Sqlite {
             return Ok(None);
         }
         self.read(|rows| rows.item_by_input(agent, input_id))
-    }
-
-    /// Whether the agent has yet to hear what came of something it asked its
-    /// person to allow: it ends its turn meanwhile, and goes on once it does.
-    /// It has heard when its chat has the outcome, which its row may say a
-    /// moment later.
-    pub fn waits_for_its_person(&self, row: &AgentRow) -> Result<bool, StoreError> {
-        self.read(|rows| rows.waits_for_its_person(row))
     }
 
     /// The order of every item a person sent the agent, ascending; None for
@@ -1607,6 +1604,8 @@ impl Writing {
             let mut snapshot = snapshot.clone();
             snapshot.revision = row.next_revision;
             row.next_revision += 1;
+            // The row alone says it, here and wherever it is copied to.
+            row.approvals = snapshot.approvals.take();
             let was = row
                 .snapshot
                 .as_ref()
@@ -1915,7 +1914,6 @@ fn commit(
             // For the parent incarnation the child last heard from, as its
             // row says in this transaction.
             let parent_incarnation = row.parent_incarnation;
-            let waits = rows.waits_for_its_person(row)?;
             rows.put_delivery(&Delivery {
                 child_id: agent.agent.clone(),
                 incarnation: row.incarnation,
@@ -1925,8 +1923,8 @@ fn commit(
                 end: wire::child_report::End::TurnEnded(wire::TurnEnded {
                     text,
                     outcome,
-                    last: report.last && !waits,
-                    waits,
+                    last: report.last,
+                    waits: report.waits,
                 }),
             })?;
         }
@@ -1934,11 +1932,7 @@ fn commit(
         // The last turn's report is the incarnation's last. A step that ends
         // one turn may start the next; the snapshot says where the step
         // leaves the agent.
-        // One that waits for its person has more to say, whichever
-        // incarnation of it says that.
-        if step.report.as_ref().is_some_and(|report| report.last)
-            && !rows.waits_for_its_person(row)?
-        {
+        if step.report.as_ref().is_some_and(|report| report.last) {
             row.owes_report = false;
         }
         // Why the incarnation ended goes onto the row with the step that

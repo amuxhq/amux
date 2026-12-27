@@ -61,6 +61,13 @@ pub const NOT_RUNNING: &str = "amux daemon isn't running";
 /// socket its tool server asks through.
 pub const NOT_TAKING_SPAWNS: &str = "this agent's process is not taking spawn requests";
 
+/// An update replaces the tool server of an agent that runs before it replaces
+/// the agent's process.
+const TOO_OLD_TO_ASK: &str = "amux was updated since this agent started, and it can ask for this \
+                              only after this agent's next start. Nobody was asked. Tell your \
+                              person to stop this agent and send it a message, and go on with \
+                              what doesn't need the key.";
+
 /// How long a fleet call keeps redialling a daemon that is not answering:
 /// long enough to cover an update's restart.
 pub const RETRY_WINDOW: Duration = Duration::from_secs(5);
@@ -619,18 +626,23 @@ impl Server {
         Ok(Value::Array(each.collect()).to_string())
     }
 
-    /// The daemon asks the person, or makes the request where they allowed it
-    /// already.
+    /// The agent process asks the person, or makes the request where they
+    /// allowed it already.
     async fn request_with_secret(&self, arguments: &Value) -> Answer {
         let asked = with_secret(arguments)?;
-        let what = "the request".to_owned();
-        let answered = once(&self.dir, To::Here, what, |mut stubs| {
-            let asked = asked.clone();
-            async move { stubs.approvals.ask_approval(asked).await }
-        })
-        .await
-        .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
-        Ok(answered.text)
+        match agent_sock::approval(&self.dir, asked).await {
+            Ok(said) => said.map_err(|why| match why.as_str() {
+                agent_sock::UNKNOWN_ASK => Refusal(TOO_OLD_TO_ASK.into()),
+                _ => Refusal(why),
+            }),
+            Err(agent_sock::AskError::NotListening(_)) => Err(Refusal(
+                "this agent's process takes no requests now, so nobody was asked".into(),
+            )),
+            Err(agent_sock::AskError::Lost(error)) => Err(Refusal(format!(
+                "this agent's process went away before it answered ({error}); the request may \
+                 have been made, so it was not sent again"
+            ))),
+        }
     }
 
     /// A child's create is asked of the agent process, which asks the

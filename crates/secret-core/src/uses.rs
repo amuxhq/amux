@@ -111,8 +111,6 @@ pub struct Calls<C> {
     pub waiting: Vec<(RequestId, C)>,
     /// Allowed after they waited, and not done.
     pub doing: Vec<(RequestId, C)>,
-    /// Refused, and the agent hasn't been told.
-    pub refused: Vec<(RequestId, C)>,
 }
 
 impl<C> Default for Calls<C> {
@@ -120,7 +118,6 @@ impl<C> Default for Calls<C> {
         Self {
             waiting: Vec::new(),
             doing: Vec::new(),
-            refused: Vec::new(),
         }
     }
 }
@@ -142,12 +139,6 @@ impl<C, K> Default for Uses<C, K> {
 }
 
 impl<C: Call, K: Given> Uses<C, K> {
-    /// Takes the calls as they were written down, which is where they are
-    /// kept.
-    pub fn restore(&mut self, calls: Calls<C>) {
-        self.calls = calls;
-    }
-
     pub fn calls(&self) -> &Calls<C> {
         &self.calls
     }
@@ -267,7 +258,6 @@ impl<C: Call, K: Given> Uses<C, K> {
     pub fn refuse(&mut self, id: RequestId) -> Result<C, NotAllowed> {
         let at = self.at(id)?;
         let (_, call) = self.calls.waiting.remove(at);
-        self.calls.refused.push((id, call.clone()));
         Ok(call)
     }
 
@@ -280,13 +270,11 @@ impl<C: Call, K: Given> Uses<C, K> {
         at.ok_or(NotAllowed::NotWaiting)
     }
 
-    /// The agent was told what came of `id`.
+    /// What was done for `id` is over.
     pub fn done(&mut self, id: RequestId) -> Option<C> {
-        let Calls { doing, refused, .. } = &mut self.calls;
-        [doing, refused].into_iter().find_map(|calls| {
-            let at = calls.iter().position(|(over, _)| *over == id)?;
-            Some(calls.remove(at).1)
-        })
+        let doing = &mut self.calls.doing;
+        let at = doing.iter().position(|(over, _)| *over == id)?;
+        Some(doing.remove(at).1)
     }
 
     /// The website that `id` opened, with the keys it is read with.
@@ -298,14 +286,19 @@ impl<C: Call, K: Given> Uses<C, K> {
     /// The person takes everything back: nothing is open and nothing waits.
     /// Answers what waited. What is being done goes on.
     pub fn take_back(&mut self) -> Vec<(RequestId, C)> {
-        self.open.clear();
+        self.close();
         std::mem::take(&mut self.calls.waiting)
+    }
+
+    /// Nothing is open any more.
+    pub fn close(&mut self) {
+        self.open.clear();
     }
 
     /// The keys are gone, and what was being done with them is cut off, which
     /// is the answer.
     pub fn lose_keys(&mut self) -> Vec<(RequestId, C)> {
-        self.open.clear();
+        self.close();
         std::mem::take(&mut self.calls.doing)
     }
 
@@ -324,17 +317,6 @@ impl<C: Call, K: Given> Uses<C, K> {
     /// has ended.
     pub fn finished(&mut self, id: RequestId) {
         self.open.retain(|open| open.by != id);
-    }
-
-    /// The person stops it: nothing is open and nothing waits. What is being
-    /// done goes on. Where the agent is `told`, which is once for all of them,
-    /// the oldest that waited is refused.
-    pub fn stop(&mut self, told: bool) {
-        self.open.clear();
-        let waited = std::mem::take(&mut self.calls.waiting);
-        if told {
-            self.calls.refused.extend(waited.into_iter().next());
-        }
     }
 }
 

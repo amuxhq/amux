@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use interpret::EndWhy;
 use os::process::{Tether, Tree};
 use secret_core::{Hidden, Hiding, Key};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -49,8 +50,8 @@ pub(crate) struct Command {
 pub(crate) struct Ran {
     /// In words, for its agent, with none of the keys.
     pub text: String,
-    /// Its person ended it.
-    pub stopped: bool,
+    /// Why it was ended, where it didn't end by itself.
+    pub stopped: Option<EndWhy>,
 }
 
 impl Command {
@@ -62,7 +63,7 @@ impl Command {
         spec: &AgentSpec,
         dir: &Path,
         files: &KeyFiles,
-        stopped: impl Future<Output = ()>,
+        stopped: impl Future<Output = EndWhy>,
     ) -> Ran {
         let kept = Kept::new(self.keys.iter().map(|(_, key)| key.clone()).collect());
         let at = Instant::now();
@@ -72,14 +73,21 @@ impl Command {
             Err(error) => {
                 return Ran {
                     text: format!("It was not started: {error}."),
-                    stopped: false,
+                    stopped: None,
                 };
             }
         };
         let after = at.elapsed().as_secs();
         let how = match &ended {
-            None => "Your person stopped it. What it had done by then is done".to_owned(),
-            Some(status) => match (status.code(), os::process::exit_signal(status)) {
+            Err(EndWhy::Person) => {
+                "Your person stopped it. What it had done by then is done".to_owned()
+            }
+            Err(EndWhy::Sleep) => {
+                "This sandbox was about to go to sleep, so amux stopped it. What \
+                 it had done by then is done"
+                    .to_owned()
+            }
+            Ok(status) => match (status.code(), os::process::exit_signal(status)) {
                 (Some(code), _) => format!("It ended with exit code {code}"),
                 (None, Some(signal)) => format!("It was ended by signal {signal}"),
                 (None, None) => "It ended".to_owned(),
@@ -87,7 +95,7 @@ impl Command {
         };
         Ran {
             text: format!("{how}, after {after} s.\n\n{}", kept.told(dir).await),
-            stopped: ended.is_none(),
+            stopped: ended.err(),
         }
     }
 
@@ -96,8 +104,8 @@ impl Command {
         spec: &AgentSpec,
         files: &KeyFiles,
         mut kept: Kept,
-        stopped: impl Future<Output = ()>,
-    ) -> io::Result<(Option<ExitStatus>, Kept)> {
+        stopped: impl Future<Output = EndWhy>,
+    ) -> io::Result<(Result<ExitStatus, EndWhy>, Kept)> {
         let Self {
             program,
             arguments,
@@ -158,8 +166,8 @@ impl Command {
         let (ended, whole) = {
             let mut life = std::pin::pin!(async {
                 let ended = tokio::select! {
-                    ended = child.wait() => Some(ended),
-                    () = stopped => None,
+                    ended = child.wait() => Ok(ended),
+                    why = stopped => Err(why),
                 };
                 match tether {
                     // It asks all of them to finish, and then makes them.
@@ -169,7 +177,10 @@ impl Command {
                         let _ = child.wait().await;
                     }
                 }
-                ended.transpose()
+                io::Result::Ok(match ended {
+                    Ok(ended) => Ok(ended?),
+                    Err(why) => Err(why),
+                })
             });
             let mut taking = std::pin::pin!(async {
                 let mut piece = vec![0; 64 * 1024];
@@ -183,7 +194,7 @@ impl Command {
             }
         };
         let ended = ended?;
-        kept.end(!whole || ended.is_none());
+        kept.end(!whole || ended.is_err());
         Ok((ended, kept))
     }
 }
@@ -305,7 +316,7 @@ impl Kept {
     }
 }
 
-#[cfg(all(test, unix))] // out of scope on Windows: the commands are lines for sh
+#[cfg(all(test, unix))] // Unix only by nature: lines for sh, and a signal that asks it to finish
 mod tests {
     use std::future::pending;
 
@@ -331,7 +342,7 @@ mod tests {
             &self,
             line: &str,
             keys: Vec<(Give, Key)>,
-            stopped: impl Future<Output = ()>,
+            stopped: impl Future<Output = EndWhy>,
         ) -> Ran {
             let command = Command {
                 program: "/bin/sh".into(),
@@ -370,7 +381,7 @@ mod tests {
                     cat \"$KEY_FILE\"; cat; echo; echo \"$TOKEN\"; } > seen; \
                     cat seen; echo \"$REGION, $PLACE\" >&2; pwd; exit 3";
         let ran = place.runs(line, keys, pending()).await;
-        assert!(!ran.stopped);
+        assert_eq!(ran.stopped, None);
         let folder = place.dir.path().canonicalize().unwrap();
         let end = format!(
             "-rw-------\n••••\n••••\n••••\nlhr, its agent's\n{}\n",
@@ -396,10 +407,11 @@ mod tests {
             while !up.exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
+            EndWhy::Person
         };
         let line = "(trap 'echo told; exit' TERM; echo one; sleep 60 & touch up; wait)";
         let ran = place.runs(line, Vec::new(), is_up).await;
-        assert!(ran.stopped);
+        assert_eq!(ran.stopped, Some(EndWhy::Person));
         assert!(
             ran.text.starts_with("Your person stopped it"),
             "{}",

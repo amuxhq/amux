@@ -449,6 +449,7 @@ impl AgentStatus {
         title: None,
         last_said: None,
         settings: None,
+        newest_job_at_ms: 0,
     };
 
     /// A status saying only `phase`, as a snapshot or row holds it.
@@ -1039,6 +1040,8 @@ mod tests {
         "ProviderOffer",
         "OutsideChats",
         "Step",
+        // What an agent's own record keeps of a request's news.
+        "RequestNews",
         "LinkMessage",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",

@@ -315,108 +315,145 @@ fn closing_a_parent_files_it_and_its_child_and_stops_both() {
 }
 
 impl Rig {
-    /// A child that asked its person for something and ended its turn: its
-    /// process finished, having told its parent that it waits.
-    fn waits(&mut self) {
-        self.live(PARENT, "lead", None);
-        self.live(CHILD, "helper", Some(PARENT));
-        let asked = wire::AgentApprovals {
-            waiting: vec![wire::ApprovalRequest::default()],
+    /// The agent's row says that it waits for its person, may read a website
+    /// and has something being done.
+    fn asks(&mut self, agent: AgentId) {
+        let one = |id: u8| wire::ApprovalRequest {
+            request_id: vec![id; 16],
             ..Default::default()
         };
-        self.call(ClientRequest::SetApprovals {
-            agent: CHILD,
-            approvals: asked,
-        });
-        self.ends(CHILD, ExitCause::Finished);
+        let asked = wire::AgentApprovals {
+            waiting: vec![one(1)],
+            doing: vec![one(2)],
+            reading: vec![wire::OpenWebsite::default()],
+        };
+        let key = self.daemon.own_key(agent);
+        self.daemon.store.set_approvals(&key, Some(&asked)).unwrap();
     }
 
     fn ends(&mut self, agent: AgentId, cause: ExitCause) -> Vec<Output> {
         let mut row = self.row(agent).unwrap();
         row.exit_cause = cause as i32;
         self.daemon.store.put_agent(&row).unwrap();
-        self.step(Input::ControlClosed {
+        let mut out = self.step(Input::ControlClosed {
             agent,
             ended: Ended::Exited,
-        })
-    }
-
-    /// How each process of the child ended, as its parent is told.
-    fn exits(&self) -> Vec<ExitCause> {
-        let owed = self.daemon.store.deliveries().unwrap().into_iter();
-        let exits = owed.filter_map(|one| match one.end {
-            wire::child_report::End::Exited(exited) => Some(exited.ended.unwrap().cause()),
-            wire::child_report::End::TurnEnded(_) => None,
         });
-        exits.collect()
+        // An end that a shutdown may have caused is judged a moment later.
+        let id = TimerId::Grace(agent);
+        let waits =
+            |out: &Output| matches!(out, Output::ArmTimer { id: armed, .. } if *armed == id);
+        if out.iter().any(waits) {
+            out.extend(self.step(Input::Timer { id }));
+        }
+        out
+    }
+
+    /// How many requests its row says wait, once none is being done and
+    /// nothing is open.
+    fn waiting(&self, agent: AgentId) -> usize {
+        let said = self.row(agent).unwrap().approvals.unwrap_or_default();
+        assert_eq!((said.doing.len(), said.reading.len()), (0, 0));
+        said.waiting.len()
+    }
+
+    /// Its person's answer comes, and whether it starts the agent.
+    fn answered(&mut self, agent: AgentId) -> bool {
+        let resume = Resume {
+            agent,
+            bootstrap: None,
+            starts: Startable::Asking,
+        };
+        let (call, out) = self.call(ClientRequest::ResumeAgent(Box::new(resume)));
+        match refusal_of(&out, call) {
+            None => true,
+            Some(why) => {
+                assert_eq!(why, Refusal::NotSuspended);
+                false
+            }
+        }
     }
 }
 
+/// The keys go with an agent's process, and so does what was done with them.
+/// What waits stays for an answer to start an agent again that nobody meant to
+/// end, and for no other: that of one that was stopped starts nothing.
 #[test]
-fn a_child_that_waits_for_its_person_is_not_done_when_its_process_is() {
-    let mut rig = rig();
-    rig.waits();
-    let row = rig.row(CHILD).unwrap();
-    assert_eq!(
-        (
-            row.lifecycle,
-            row.is_closed(),
-            rig.daemon.store.waits_for_its_person(&row).unwrap()
-        ),
-        (Lifecycle::Exited as i32, false, true)
-    );
-    assert_eq!(rig.exits(), [], "its parent has heard that it waits");
+fn an_agents_requests_outlast_its_process_where_an_answer_may_start_it() {
+    use ExitCause::*;
+    let kept = [
+        Suspended,
+        EndedUnexpectedly,
+        DaemonLost,
+        ProviderExited,
+        Quit,
+    ];
+    for cause in [kept.as_slice(), &[Stopped, Killed, Finished]].concat() {
+        let mut rig = rig();
+        rig.live(PARENT, "lead", None);
+        rig.asks(PARENT);
+        rig.ends(PARENT, cause);
+        let stays = kept.contains(&cause);
+        assert_eq!(rig.waiting(PARENT), usize::from(stays), "{cause:?}");
+        assert_eq!(rig.answered(PARENT), stays, "{cause:?}");
+    }
 }
 
-/// Its parent settles it, is settled itself, or ends: nobody is asked for it
-/// any more, and a parent that goes on isn't left waiting for its report.
+/// A subagent's end is its parent's to hear, and the end of what it asked. It
+/// goes on only where it was suspended, and its parent with it.
 #[test]
-fn a_child_that_waits_is_asked_for_no_longer_than_its_parent_wants_it() {
+fn a_subagents_requests_end_with_it() {
+    use ExitCause::*;
+    for cause in [Suspended, Stopped, Finished, EndedUnexpectedly, DaemonLost] {
+        let mut rig = rig();
+        rig.live(PARENT, "lead", None);
+        rig.live(CHILD, "helper", Some(PARENT));
+        rig.asks(CHILD);
+        rig.ends(CHILD, cause);
+        let stays = cause == Suspended;
+        assert_eq!(rig.waiting(CHILD), usize::from(stays), "{cause:?}");
+        assert_eq!(rig.answered(CHILD), stays, "{cause:?}");
+    }
+}
+
+/// Settling, by itself or with its parent, and its parent's end each take back
+/// what a suspended subagent waits for.
+#[test]
+fn a_suspended_subagent_waits_no_longer_than_its_parent_wants_it() {
     let settles = |agent| ClientRequest::SetFiling {
         agent,
         filing: Filing::Closed,
     };
-    let told = vec![ExitCause::Stopped];
-    for (ends, exits) in [
-        (Some(settles(CHILD)), told.clone()),
-        // Its process has yet to stop, so it may still hear.
-        (Some(settles(PARENT)), told),
-        (None, vec![]),
-    ] {
+    for ends in [Some(settles(CHILD)), Some(settles(PARENT)), None] {
         let mut rig = rig();
-        rig.waits();
-        let settled = ends.is_some();
+        rig.live(PARENT, "lead", None);
+        rig.live(CHILD, "helper", Some(PARENT));
+        rig.asks(CHILD);
+        rig.ends(CHILD, ExitCause::Suspended);
+        assert_eq!(rig.waiting(CHILD), 1);
         match ends {
-            Some(request) => {
-                rig.call(request);
-            }
-            None => {
-                rig.ends(PARENT, ExitCause::Stopped);
-            }
+            Some(request) => drop(rig.call(request)),
+            None => drop(rig.ends(PARENT, ExitCause::Stopped)),
         }
-        let row = rig.row(CHILD).unwrap();
-        assert_eq!((row.approvals.clone(), row.is_closed()), (None, settled));
-        assert_eq!(rig.exits(), exits);
+        assert_eq!(rig.waiting(CHILD), 0);
+        assert!(!rig.answered(CHILD), "a late answer starts nothing");
     }
 }
 
-/// The same for one that has yet to end its turn.
+/// One with a process has to hear it, so that it doesn't go on waiting.
 #[test]
-fn a_child_stopped_with_its_turn_open_asks_for_nothing() {
+fn requests_are_taken_back_here_only_from_an_agent_with_no_process() {
+    let take = || ClientRequest::TakeBackRequests { agent: PARENT };
     let mut rig = rig();
     rig.live(PARENT, "lead", None);
-    rig.live(CHILD, "helper", Some(PARENT));
-    rig.call(ClientRequest::SetApprovals {
-        agent: CHILD,
-        approvals: wire::AgentApprovals {
-            waiting: vec![wire::ApprovalRequest::default()],
-            ..Default::default()
-        },
-    });
-    let out = rig.ends(PARENT, ExitCause::Stopped);
-    assert_eq!(stops(&out, CHILD), [false]);
-    rig.ends(CHILD, ExitCause::Stopped);
-    assert_eq!(rig.row(CHILD).unwrap().approvals, None);
+    rig.asks(PARENT);
+    let (call, out) = rig.call(take());
+    assert_eq!(refusal_of(&out, call), Some(Refusal::Live));
+    rig.ends(PARENT, ExitCause::Suspended);
+    assert_eq!(rig.waiting(PARENT), 1);
+    let (call, out) = rig.call(take());
+    assert_eq!(refusal_of(&out, call), None);
+    assert_eq!(rig.waiting(PARENT), 0);
 }
 
 #[test]

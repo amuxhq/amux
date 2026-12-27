@@ -1373,9 +1373,6 @@ pub struct AgentApprovals {
     /// What it can read with a key until it is done.
     #[prost(message, repeated, tag = "3")]
     pub reading: ::prost::alloc::vec::Vec<OpenWebsite>,
-    /// Its person said no, and it hasn't been told yet.
-    #[prost(message, repeated, tag = "4")]
-    pub refused: ::prost::alloc::vec::Vec<ApprovalRequest>,
 }
 impl ::prost::Name for AgentApprovals {
     const NAME: &'static str = "AgentApprovals";
@@ -2294,6 +2291,10 @@ pub struct AgentStatus {
     /// values its catalogue names.
     #[prost(message, optional, tag = "8")]
     pub settings: ::core::option::Option<AgentSettings>,
+    /// When the newest of the background jobs began, zero with none: a machine
+    /// that sleeps when nothing is going on stays up for a while after it.
+    #[prost(int64, tag = "9")]
+    pub newest_job_at_ms: i64,
 }
 impl ::prost::Name for AgentStatus {
     const NAME: &'static str = "AgentStatus";
@@ -2841,6 +2842,10 @@ pub struct TurnReport {
     /// incarnation's last. Marked by the agent process, which alone knows.
     #[prost(bool, tag = "2")]
     pub last: bool,
+    /// The agent waits for its person to allow what it asked for, and goes on
+    /// once they have answered. Marked by the agent process too.
+    #[prost(bool, tag = "3")]
+    pub waits: bool,
 }
 impl ::prost::Name for TurnReport {
     const NAME: &'static str = "TurnReport";
@@ -24606,57 +24611,6 @@ impl ::prost::Name for ListSecretsResponse {
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AskApprovalRequest {
-    #[prost(message, repeated, tag = "3")]
-    pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
-    #[prost(string, tag = "4")]
-    pub why: ::prost::alloc::string::String,
-    /// The host works out for itself what an ApprovalRequest says beyond what the
-    /// agent asked for: `UseWebsite.host` and `effect`, `RunCommand.program` and
-    /// `runs_project_code`.
-    #[prost(oneof = "ask_approval_request::Wants", tags = "1, 2")]
-    pub wants: ::core::option::Option<ask_approval_request::Wants>,
-}
-/// Nested message and enum types in `AskApprovalRequest`.
-pub mod ask_approval_request {
-    /// The host works out for itself what an ApprovalRequest says beyond what the
-    /// agent asked for: `UseWebsite.host` and `effect`, `RunCommand.program` and
-    /// `runs_project_code`.
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Wants {
-        #[prost(message, tag = "1")]
-        Website(super::UseWebsite),
-        #[prost(message, tag = "2")]
-        Run(super::RunCommand),
-    }
-}
-impl ::prost::Name for AskApprovalRequest {
-    const NAME: &'static str = "AskApprovalRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AskApprovalRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AskApprovalRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AskApprovalResponse {
-    /// For the agent to read: what came of it, or that a person has to allow it.
-    #[prost(string, tag = "1")]
-    pub text: ::prost::alloc::string::String,
-}
-impl ::prost::Name for AskApprovalResponse {
-    const NAME: &'static str = "AskApprovalResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AskApprovalResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AskApprovalResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AnswerApprovalRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub request_id: ::prost::alloc::vec::Vec<u8>,
@@ -24774,13 +24728,15 @@ pub mod approval_service_client {
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
-    /// Using a key without seeing it: an agent asks for what takes one, and a
-    /// person allows it from any of their devices, whose answer brings the key.
+    /// Using a key without seeing it: an agent asks its own process for what takes
+    /// one (AgentAsk), and a person allows it from any of their devices, whose
+    /// answer brings the key.
     ///
-    /// A host service, answered by the host whose agent or command it is about.
-    /// Who may make each call is settled by its caller: an agent only asks, and
-    /// only its own host; a person only answers and stops. Nothing an agent can
-    /// call allows anything, and since an answer that allows always brings the
+    /// A host service, answered by the host whose agent or command it is about,
+    /// which hands an answer to the agent's process and keeps nothing of it. Who
+    /// may make each call is settled by its caller: an agent only reads the list,
+    /// and only its own host's; a person only answers and stops. Nothing an agent
+    /// can call allows anything, and since an answer that allows always brings the
     /// keys, nothing is allowed by whoever has none.
     #[derive(Debug, Clone)]
     pub struct ApprovalServiceClient<T> {
@@ -24876,33 +24832,6 @@ pub mod approval_service_client {
                 .insert(GrpcMethod::new("amux.v1.ApprovalService", "ListSecrets"));
             self.inner.unary(req, path, codec).await
         }
-        /// An agent's call. What it may do already is done, and answered with what
-        /// came of it. Anything else waits for its person and is answered at once
-        /// with that; the agent is sent what came of it as a message.
-        pub async fn ask_approval(
-            &mut self,
-            request: impl tonic::IntoRequest<super::AskApprovalRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AskApprovalResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.ApprovalService/AskApproval",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.ApprovalService", "AskApproval"));
-            self.inner.unary(req, path, codec).await
-        }
         /// A person's call. The first answer to a request counts: one that was
         /// answered, or taken back, is NOT_FOUND. Allowed, it is under way once this
         /// is answered.
@@ -24980,16 +24909,6 @@ pub mod approval_service_server {
             tonic::Response<super::ListSecretsResponse>,
             tonic::Status,
         >;
-        /// An agent's call. What it may do already is done, and answered with what
-        /// came of it. Anything else waits for its person and is answered at once
-        /// with that; the agent is sent what came of it as a message.
-        async fn ask_approval(
-            &self,
-            request: tonic::Request<super::AskApprovalRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AskApprovalResponse>,
-            tonic::Status,
-        >;
         /// A person's call. The first answer to a request counts: one that was
         /// answered, or taken back, is NOT_FOUND. Allowed, it is under way once this
         /// is answered.
@@ -25010,13 +24929,15 @@ pub mod approval_service_server {
             tonic::Status,
         >;
     }
-    /// Using a key without seeing it: an agent asks for what takes one, and a
-    /// person allows it from any of their devices, whose answer brings the key.
+    /// Using a key without seeing it: an agent asks its own process for what takes
+    /// one (AgentAsk), and a person allows it from any of their devices, whose
+    /// answer brings the key.
     ///
-    /// A host service, answered by the host whose agent or command it is about.
-    /// Who may make each call is settled by its caller: an agent only asks, and
-    /// only its own host; a person only answers and stops. Nothing an agent can
-    /// call allows anything, and since an answer that allows always brings the
+    /// A host service, answered by the host whose agent or command it is about,
+    /// which hands an answer to the agent's process and keeps nothing of it. Who
+    /// may make each call is settled by its caller: an agent only reads the list,
+    /// and only its own host's; a person only answers and stops. Nothing an agent
+    /// can call allows anything, and since an answer that allows always brings the
     /// keys, nothing is allowed by whoever has none.
     #[derive(Debug)]
     pub struct ApprovalServiceServer<T> {
@@ -25124,51 +25045,6 @@ pub mod approval_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ListSecretsSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.ApprovalService/AskApproval" => {
-                    #[allow(non_camel_case_types)]
-                    struct AskApprovalSvc<T: ApprovalService>(pub Arc<T>);
-                    impl<
-                        T: ApprovalService,
-                    > tonic::server::UnaryService<super::AskApprovalRequest>
-                    for AskApprovalSvc<T> {
-                        type Response = super::AskApprovalResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::AskApprovalRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as ApprovalService>::ask_approval(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = AskApprovalSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -34150,7 +34026,7 @@ impl ::prost::Name for EffectiveConfig {
 pub struct CtlFrame {
     #[prost(
         oneof = "ctl_frame::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
     )]
     pub of: ::core::option::Option<ctl_frame::Of>,
 }
@@ -34222,6 +34098,10 @@ pub mod ctl_frame {
         /// Answered by `reply` keyed by its id.
         #[prost(message, tag = "15")]
         StopRequests(super::StopRequests),
+        /// Daemon to agent: the machine is to sleep. Answered by `reply` keyed by
+        /// its id.
+        #[prost(message, tag = "16")]
+        DropKeys(super::DropKeys),
     }
 }
 impl ::prost::Name for CtlFrame {
@@ -34251,11 +34131,29 @@ impl ::prost::Name for StopRequests {
         "type.googleapis.com/amux.v1.StopRequests".into()
     }
 }
+/// The machine is to sleep, and its memory may be saved with it. The agent can
+/// use no key any more, and a command that has one is ended, which the agent is
+/// told once it is. What waits for its person goes on waiting.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DropKeys {
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for DropKeys {
+    const NAME: &'static str = "DropKeys";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DropKeys".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DropKeys".into()
+    }
+}
 /// What an agent's interpreter hears of the requests for a key the agent
 /// makes, as the agent's process writes it down. No key is ever in one.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RequestNews {
-    #[prost(oneof = "request_news::Of", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "request_news::Of", tags = "1, 2, 3, 4, 5")]
     pub of: ::core::option::Option<request_news::Of>,
 }
 /// Nested message and enum types in `RequestNews`.
@@ -34271,6 +34169,8 @@ pub mod request_news {
         Stopped(super::StopRequests),
         #[prost(message, tag = "4")]
         Done(super::RequestDone),
+        #[prost(message, tag = "5")]
+        Dropped(super::DropKeys),
     }
 }
 impl ::prost::Name for RequestNews {
@@ -34615,6 +34515,57 @@ impl ::prost::Name for SpawnAsk {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SpawnAsk".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AskApprovalRequest {
+    #[prost(message, repeated, tag = "3")]
+    pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
+    #[prost(string, tag = "4")]
+    pub why: ::prost::alloc::string::String,
+    /// The agent's process works out for itself what an ApprovalRequest says
+    /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
+    /// `RunCommand.program` and `runs_project_code`.
+    #[prost(oneof = "ask_approval_request::Wants", tags = "1, 2")]
+    pub wants: ::core::option::Option<ask_approval_request::Wants>,
+}
+/// Nested message and enum types in `AskApprovalRequest`.
+pub mod ask_approval_request {
+    /// The agent's process works out for itself what an ApprovalRequest says
+    /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
+    /// `RunCommand.program` and `runs_project_code`.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Wants {
+        #[prost(message, tag = "1")]
+        Website(super::UseWebsite),
+        #[prost(message, tag = "2")]
+        Run(super::RunCommand),
+    }
+}
+impl ::prost::Name for AskApprovalRequest {
+    const NAME: &'static str = "AskApprovalRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AskApprovalRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AskApprovalRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AskApprovalResponse {
+    /// For the agent to read: what came of it, or that a person has to allow it.
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+}
+impl ::prost::Name for AskApprovalResponse {
+    const NAME: &'static str = "AskApprovalResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AskApprovalResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AskApprovalResponse".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

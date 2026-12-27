@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use client::secrets::{Guard, GuardFailed, Vault, VaultName};
 use support::desk::{Desk, LONG_GRACE_SECS};
-#[cfg(unix)] // out of scope on Windows: the tests hold no terminal there
+#[cfg(unix)] // out of scope on Windows: tui, a real terminal driven through a pty
 use support::term::Term;
 use tokio::io::AsyncWriteExt as _;
 
@@ -122,7 +122,7 @@ async fn a_key_is_saved_listed_and_deleted_and_never_printed() {
 
 /// Whatever programs the person has: nothing but the terminal is needed to
 /// keep it from showing the key.
-#[cfg(unix)] // out of scope on Windows: the tests hold no terminal there
+#[cfg(unix)] // out of scope on Windows: tui, a real terminal driven through a pty
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_that_is_typed_is_not_shown() {
     let desk = Desk::new(

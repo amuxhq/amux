@@ -100,6 +100,6 @@ fn another_may_be_let_in(screens: &Screens) {
 
 /// A PC whose person has no other device yet.
 fn none_can_be_added(screens: &Screens) {
-    let window = kept_where(false, |at, _| at.of(Vec::new(), &[]));
+    let mut window = kept_where(false, |at, _| at.of(Vec::new(), &[]));
     window.show(screens, "secrets.no-vault");
 }

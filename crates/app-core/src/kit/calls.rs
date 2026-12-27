@@ -86,7 +86,7 @@ macro_rules! with_calls {
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
 
             Listen Profile SecretService subscribe_secrets Secrets(wire::SubscribeSecretsRequest) -> wire::SubscribeSecretsResponse;
-            Change Profile SecretService save_secret SaveSecret(crate::secrets::Typed) -> wire::SaveSecretResponse;
+            Change Profile SecretService save_secret SaveSecret($crate::secrets::Typed) -> wire::SaveSecretResponse;
             Change Profile SecretService delete_secret DeleteSecret(wire::DeleteSecretRequest) -> wire::DeleteSecretResponse;
 
             Listen Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;

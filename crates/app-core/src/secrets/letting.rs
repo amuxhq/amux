@@ -161,7 +161,8 @@ impl Letting {
         }
         if let Some(bytes) = cx.kept(&kept(profile)) {
             let bytes = bytes.unwrap_or_default();
-            let hosts = bytes.chunks_exact(ID).map(<[u8]>::to_vec);
+            let (hosts, _) = bytes.as_chunks::<ID>();
+            let hosts = hosts.iter().map(|host| host.to_vec());
             self.not_now = NotNow::Read(hosts.collect());
         }
         let mut trouble = None;

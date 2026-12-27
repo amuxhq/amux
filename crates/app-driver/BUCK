@@ -13,6 +13,7 @@ TEST_DEPS = [
     "//third-party/rust:http-body",
     "//third-party/rust:http-body-util",
     "//third-party/rust:prost",
+    "//third-party/rust:tempfile",
     "//third-party/rust:tower",
     "//third-party/rust:uuid",
 ]

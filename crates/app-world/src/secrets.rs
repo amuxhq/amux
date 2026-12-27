@@ -173,7 +173,7 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
             // The app made one, and guards it.
             let vault = save.vault.unwrap_or_else(|| {
                 kept.said.save_to = Some(VAULT.to_vec());
-                let own = here.id().as_bytes().to_vec();
+                let own = here.shell.id.0.to_vec();
                 let mut devices = kept.said.devices.iter_mut();
                 if let Some(own) = devices.find(|it| it.host_id == own) {
                     own.opens_vaults.push(VAULT.to_vec());

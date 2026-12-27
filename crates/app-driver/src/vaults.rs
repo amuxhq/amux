@@ -132,13 +132,14 @@ fn failed(why: impl std::fmt::Display) -> GuardFailed {
 
 /// The vaults in what one lock held.
 fn taken_out(plain: &Plain) -> Result<Vec<Vault>, GuardFailed> {
-    let vault = |one: &[u8]| {
+    let vault = |one: &[u8; HALF * 2]| {
         let (name, half) = one.split_at(HALF);
         let mut private = Zeroizing::new([0; HALF]);
         private.copy_from_slice(half);
         Vault::from_private(VaultName::read(name).map_err(failed)?, private).map_err(failed)
     };
-    plain.chunks_exact(HALF * 2).map(vault).collect()
+    let (all, _) = plain.as_chunks();
+    all.iter().map(vault).collect()
 }
 
 impl Guard for Kept {

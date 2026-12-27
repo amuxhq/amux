@@ -104,7 +104,7 @@ fn every_call_in_the_table_is_carried_to_its_method() {
 
 #[test]
 fn a_secret_s_key_is_locked_before_it_is_sent() {
-    let mut outside = Outside::new();
+    let outside = Outside::new();
     let vault = Vault::new();
     outside.carry(Output::Call {
         call: CallId(1),

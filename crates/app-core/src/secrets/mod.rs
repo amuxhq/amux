@@ -183,13 +183,13 @@ impl Writing {
         if self.sent.is_some() || !self.filled_in() {
             return;
         }
-        let Some((vault, taken)) = said(profile, cx.told()).and_then(|said| {
+        let Some((vault, taken)) = said(profile, cx.told()).map(|said| {
             let replaced = self.replaces.as_ref();
             let others = said.secrets.iter();
             let mut others = others.filter(|one| Some(&one.id) != replaced);
             let name = self.name.words().text.trim();
             let taken = others.any(|one| about(one).name.eq_ignore_ascii_case(name));
-            Some((said.save_to.clone(), taken))
+            (said.save_to.clone(), taken)
         }) else {
             return;
         };

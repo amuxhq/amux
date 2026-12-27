@@ -13,7 +13,7 @@ const LONGEST_FORM: usize = 6;
 /// key back may do to any part of it.
 fn forms(text: &[u8], letter: char) -> impl Iterator<Item = usize> {
     let mut utf8 = [0; 4];
-    let utf8 = &*letter.encode_utf8(&mut utf8).as_bytes();
+    let utf8 = letter.encode_utf8(&mut utf8).as_bytes();
     let hex = |digits: Option<&[u8]>| {
         let digits = digits.and_then(|digits| std::str::from_utf8(digits).ok())?;
         u32::from_str_radix(digits, 16).ok()
@@ -35,7 +35,7 @@ fn forms(text: &[u8], letter: char) -> impl Iterator<Item = usize> {
             && hex(text.get(at * 3 + 1..at * 3 + 3)) == Some(utf8[at].into())
     });
     let mut units = [0; 2];
-    let units = &*letter.encode_utf16(&mut units);
+    let units = letter.encode_utf16(&mut units);
     let as_numbers = (0..units.len()).all(|at| {
         let text = text.get(at * 6..at * 6 + 6).unwrap_or_default();
         text.starts_with(b"\\u") && hex(text.get(2..)) == Some(units[at].into())

@@ -33,11 +33,13 @@ pub struct Website {
 }
 
 impl Website {
-    /// The name it has, and no other.
+    /// The names it has, and no other.
     pub const HOST: &str = "api.example.com";
+    pub const OTHER: &str = "www.example.org";
 
     pub async fn new(answer: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Self {
-        let made = rcgen::generate_simple_self_signed([Self::HOST.to_owned()]).unwrap();
+        let made = rcgen::generate_simple_self_signed([Self::HOST, Self::OTHER].map(str::to_owned))
+            .unwrap();
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let key = rustls::pki_types::PrivateKeyDer::try_from(made.signing_key.serialize_der());
         let server = rustls::ServerConfig::builder_with_provider(provider.clone())
@@ -59,7 +61,8 @@ impl Website {
         let client = reqwest::Client::builder()
             .use_preconfigured_tls(trusts)
             .no_proxy()
-            .resolve(Self::HOST, here);
+            .resolve(Self::HOST, here)
+            .resolve(Self::OTHER, here);
         let asked = Arc::new(Mutex::new(Vec::new()));
         let (acceptor, answer) = (TlsAcceptor::from(Arc::new(server)), Arc::new(answer));
         let serving = tokio::spawn({

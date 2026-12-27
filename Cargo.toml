@@ -67,6 +67,7 @@ members = [
     "crates/sandbox-fakes",
     "crates/sandbox-guest",
     "crates/sandbox-providers",
+    "crates/secret-lock",
     "crates/settings",
     "crates/shared-values",
     "crates/shot",
@@ -393,6 +394,7 @@ if-addrs = "0.15"
 # A screen model of an attached agent's terminal, so leaving it for the
 # fleet and coming back repaints the same process where it was.
 # Compression for the channels between daemons; the raw streaming API only.
+zeroize = "1"
 zstd = { version = "0.14", default-features = false }
 # The exhaustive checker the protocol models run under; its seeded chooser
 # drives their walks.

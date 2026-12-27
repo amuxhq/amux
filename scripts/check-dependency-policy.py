@@ -37,6 +37,7 @@ CORES_ALLOWED_LOCAL = {
     "workspace-core": set(),
     "vm-core": set(),
     "sandbox-core": set(),
+    "secret-lock": set(),
     "shared-values": set(),
     "sign-ins": set(),
     # What every client app decides. It knows the wire and what reduces it,

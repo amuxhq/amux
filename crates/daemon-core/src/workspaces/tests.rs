@@ -997,7 +997,7 @@ fn an_agent_woken_while_its_worktree_is_cleared_waits_and_the_next_settling_clea
     let (_, mut out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: LEAD,
         bootstrap: None,
-        if_suspended: false,
+        starts: crate::Startable::Any,
     })));
     // Its directory is free, and its next spec is built.
     while let Some((job, spec)) = out.iter().find_map(|output| match output {

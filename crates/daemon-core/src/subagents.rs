@@ -965,7 +965,7 @@ mod tests {
         let (_, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
             agent: HOST,
             bootstrap: None,
-            if_suspended: false,
+            starts: crate::Startable::Any,
         })));
         let job = |out: &[Output]| {
             out.iter()
@@ -1126,7 +1126,7 @@ mod tests {
         let resume = ClientRequest::ResumeAgent(Box::new(Resume {
             agent: SUB,
             bootstrap: None,
-            if_suspended: false,
+            starts: crate::Startable::Any,
         }));
         for (request, refused) in [
             (resume, Refusal::Subagent(NO_RESUME.into())),

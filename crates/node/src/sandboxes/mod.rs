@@ -63,6 +63,15 @@ pub(crate) struct Standing {
 }
 
 impl Standing {
+    fn deleted() -> Self {
+        Self {
+            power: SandboxPower::Gone,
+            trouble: SandboxTrouble::Gone,
+            said: "it was deleted".into(),
+            up: false,
+        }
+    }
+
     /// Waiting gets nowhere: the person has to do something first.
     fn hopeless(&self) -> bool {
         matches!(
@@ -133,6 +142,15 @@ impl Unit {
 
     pub(crate) fn standing(&self) -> watch::Receiver<Standing> {
         self.standing.subscribe()
+    }
+
+    /// Nothing looks after it from here on, and whoever waits for it, or comes
+    /// to, is told that it was deleted. Another device may have had it deleted
+    /// and forgotten before this one heard of either.
+    fn is_over(&self) {
+        self.standing.send_replace(Standing::deleted());
+        self.heard_asking.send_replace(u64::MAX);
+        self.moved.send_replace(());
     }
 
     fn says(&self, said: Option<SandboxState>) {

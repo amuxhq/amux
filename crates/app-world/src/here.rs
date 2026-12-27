@@ -258,6 +258,10 @@ impl Relays for Here {
         let agent = AgentId(id.into_bytes());
         self.act(|inside| inside.net.feed(self.at, Input::Exiting { agent }));
     }
+
+    fn is_sandbox(&self) -> bool {
+        false
+    }
 }
 
 impl node::blobs::Fetches for Here {

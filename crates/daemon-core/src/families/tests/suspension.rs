@@ -96,8 +96,55 @@ fn wake(agent: AgentId, text: &str) -> ClientRequest {
             })),
             ..Default::default()
         }),
-        if_suspended: true,
+        starts: Startable::Suspended,
     }))
+}
+
+/// What a message in a sandbox asks for, where amux may have died with nobody
+/// watching. One closed or stopped by the time the registry has the request
+/// stays so, whatever its row said when the message came.
+#[test]
+fn an_agent_left_behind_is_started_again_unless_it_was_closed_or_stopped() {
+    let left_behind = |agent| {
+        ClientRequest::ResumeAgent(Box::new(Resume {
+            agent,
+            bootstrap: None,
+            starts: Startable::LeftBehind,
+        }))
+    };
+    let ended = |cause| {
+        let mut rig = rig();
+        rig.left(PARENT, wire::Phase::Idle, cause);
+        let mut row = rig.row(PARENT).unwrap();
+        row.lifecycle = Lifecycle::Exited as i32;
+        rig.daemon.store.put_agent(&row).unwrap();
+        rig
+    };
+    for cause in [
+        ExitCause::EndedWhileAway,
+        ExitCause::DaemonLost,
+        ExitCause::Orphaned,
+    ] {
+        let mut rig = ended(cause);
+        let (_, out) = rig.call(left_behind(PARENT));
+        rig.resume_through(&out, 2);
+        let row = rig.row(PARENT).unwrap();
+        assert_eq!(row.lifecycle, Lifecycle::Live as i32, "{cause:?}");
+    }
+
+    let mut rig = ended(ExitCause::EndedWhileAway);
+    rig.call(ClientRequest::SetFiling {
+        agent: PARENT,
+        filing: Filing::Closed,
+    });
+    let (call, out) = rig.call(left_behind(PARENT));
+    assert_eq!(refusal_of(&out, call), Some(Refusal::NotSuspended));
+    let row = rig.row(PARENT).unwrap();
+    assert!(row.is_closed() && row.lifecycle == Lifecycle::Exited as i32);
+
+    let mut rig = ended(ExitCause::Stopped);
+    let (call, out) = rig.call(left_behind(PARENT));
+    assert_eq!(refusal_of(&out, call), Some(Refusal::NotSuspended));
 }
 
 /// A person's input to an agent with no process wakes it only if it is
@@ -448,7 +495,7 @@ fn a_resume_whose_spec_is_refused_says_why_in_the_drivers_words() {
     let (call, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: PARENT,
         bootstrap: None,
-        if_suspended: false,
+        starts: Startable::Any,
     })));
     let Some((unlock, Job::AwaitUnlocked { .. })) = job_of(&out) else {
         panic!("the resume waits for the directory: {out:?}");
@@ -826,7 +873,7 @@ fn a_resume_after_a_suspension_keeps_the_run_and_any_other_starts_a_new_one() {
     let (_, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: PARENT,
         bootstrap: None,
-        if_suspended: false,
+        starts: Startable::Any,
     })));
     rig.resume_through(&out, 2);
     assert_eq!(rig.daemon.store.run_start(&PARENT.0).unwrap(), Some(1));
@@ -844,7 +891,7 @@ fn a_resume_after_a_suspension_keeps_the_run_and_any_other_starts_a_new_one() {
     let (_, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: PARENT,
         bootstrap: None,
-        if_suspended: false,
+        starts: Startable::Any,
     })));
     rig.resume_through(&out, 3);
     assert_eq!(rig.daemon.store.run_start(&PARENT.0).unwrap(), Some(3));

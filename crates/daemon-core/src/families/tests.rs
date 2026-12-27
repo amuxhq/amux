@@ -350,7 +350,7 @@ fn a_resume_files_a_closed_agent_active_again() {
     let (_, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: PARENT,
         bootstrap: None,
-        if_suspended: false,
+        starts: Startable::Any,
     })));
     let Some((unlock, Job::AwaitUnlocked { .. })) = job_of(&out) else {
         panic!("the resume waits for the directory: {out:?}");
@@ -439,7 +439,7 @@ fn a_resume_behind_a_stop_asks_for_its_spec_from_the_snapshot_the_exit_committed
     let (resume, out) = rig.call(ClientRequest::ResumeAgent(Box::new(Resume {
         agent: PARENT,
         bootstrap: None,
-        if_suspended: false,
+        starts: Startable::Any,
     })));
     assert_eq!(job_of(&out), None, "it waits behind the stop: {out:?}");
     // The last snapshot is written as the agent ends, and read with the

@@ -79,6 +79,10 @@ pub struct Real {
     /// The only steps of that day to do, where it is not all of them.
     #[serde(default)]
     pub only: Vec<u32>,
+    /// How many machines the plan leaves that day awake at once, where its ten
+    /// tasks are more; none for as many as they need.
+    #[serde(default)]
+    pub places: u32,
     /// How long that story waits for the next day to come, and a file it
     /// waits for as well.
     #[serde(default)]
@@ -195,6 +199,20 @@ impl Ground {
         match self {
             Ground::Pretend(folders) => folders.vanish(id),
             Ground::Real(real) => real.at.delete(id).await.expect("the machine goes"),
+        }
+    }
+
+    /// Kills amux and its agents on a machine at once, as a machine out of
+    /// memory may.
+    pub async fn kill_amux(&self, id: &MachineRef) {
+        match self {
+            // Its programs are this computer's, so never by their names.
+            Ground::Pretend(folders) => folders.kill_programs(id),
+            Ground::Real(real) => {
+                let kills = "for try in 1 2 3; do pkill -9 -x amux; sleep 1; done; true";
+                let killed = real.at.run(id, kills, b"").await;
+                killed.expect("amux is killed");
+            }
         }
     }
 

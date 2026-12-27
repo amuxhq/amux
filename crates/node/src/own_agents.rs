@@ -3,6 +3,7 @@
 //! it. Each finds the agent's own row, lets through a person or the agent's
 //! parent, and has the core do it.
 
+use daemon_core::Startable;
 use daemon_core::payload::{ClientRequest, Response};
 use wire::{
     Agent, Bootstrap, DeleteAgentRequest, DeleteAgentResponse, ErrorCode, MarkSeenRequest,
@@ -122,7 +123,7 @@ pub async fn resume(
     heard_from(host, id, caller)
         .await
         .map_err(|error| error.to_wire())?;
-    let resumed = start_again(host, id, bootstrap, false).await;
+    let resumed = start_again(host, id, bootstrap, Startable::Any).await;
     let agent = Some(resumed.map_err(|error| error.to_wire())?);
     Ok(ResumeAgentResponse { agent })
 }
@@ -130,20 +131,20 @@ pub async fn resume(
 /// Starts an exited agent's next incarnation, its queue seeded by
 /// `bootstrap` when one is given: the core waits for a dying process to
 /// release the directory, and `spec.<n+1>` is written from the current
-/// configuration and the settings the agent last ran with. With
-/// `if_suspended` it starts only an agent still suspended by then.
+/// configuration and the settings the agent last ran with. It starts only an
+/// agent that is one of `starts` by then.
 pub(crate) async fn start_again(
     host: &impl Host,
     id: AgentId,
     bootstrap: Option<Bootstrap>,
-    if_suspended: bool,
+    starts: Startable,
 ) -> Result<Agent, RegistryError> {
     // An agent the store does not hold is the core's to refuse; the core
     // asks for the next spec once the previous process has ended.
     let resume = daemon_core::Resume {
         agent: core_agent(id),
         bootstrap,
-        if_suspended,
+        starts,
     };
     row(host, id, ClientRequest::ResumeAgent(Box::new(resume))).await
 }
@@ -255,7 +256,7 @@ impl ProfileRuntime {
         id: AgentId,
         bootstrap: Option<Bootstrap>,
     ) -> Result<Agent, RegistryError> {
-        start_again(self, id, bootstrap, false).await
+        start_again(self, id, bootstrap, Startable::Any).await
     }
 
     /// A workspace it removes keeps its changes: one with uncommitted work

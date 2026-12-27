@@ -46,6 +46,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 mod unix;
 #[cfg(unix)]
 use unix as imp;
+#[cfg(unix)]
+pub use unix::address;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

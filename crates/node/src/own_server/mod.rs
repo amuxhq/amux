@@ -58,9 +58,26 @@ pub struct Places {
     pub channel: String,
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
+    /// Sandboxes here are this daemon's own to turn on.
+    pub own: Option<Own>,
     /// A test's own server, in place of the machine it runs on.
     #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
     pub pretend: Option<(std::sync::Arc<Mutex<Server>>, Account)>,
+}
+
+/// Sandboxes that no root is needed for, as on a Mac: whoever starts the
+/// daemon holds them beside it, and turns them on when it is asked.
+#[derive(Clone)]
+pub struct Own {
+    pub has_image: bool,
+    #[allow(clippy::type_complexity)]
+    pub turn_on: std::sync::Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>,
+}
+
+impl std::fmt::Debug for Own {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (f.debug_struct("Own").field("has_image", &self.has_image)).finish_non_exhaustive()
+    }
 }
 
 impl Places {
@@ -72,9 +89,26 @@ impl Places {
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
             look_every: Duration::from_secs(15),
+            own: None,
             #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
             pretend: None,
         })
+    }
+}
+
+impl Places {
+    /// Those of sandboxes that this daemon holds itself.
+    pub fn own(root: PathBuf, socket: PathBuf, own: Own) -> Self {
+        Places {
+            root,
+            socket,
+            sudo: String::new(),
+            channel: String::new(),
+            look_every: Duration::from_secs(15),
+            own: Some(own),
+            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
+            pretend: None,
+        }
     }
 }
 
@@ -97,7 +131,13 @@ impl Places {
         if let Some((server, _)) = &self.pretend {
             return server.lock().unwrap().clone();
         }
-        facts()
+        match &self.own {
+            Some(own) => Server {
+                has_image: own.has_image,
+                ..facts()
+            },
+            None => facts(),
+        }
     }
 
     async fn account(&self) -> std::io::Result<Account> {
@@ -159,11 +199,48 @@ impl Account {
     }
 }
 
+/// What this Mac has.
+#[cfg(target_os = "macos")]
+pub fn facts() -> Server {
+    let number = |name: &str| -> u64 {
+        let told = std::process::Command::new("sysctl")
+            .args(["-n", name])
+            .output();
+        let told = told.map(|told| String::from_utf8_lossy(&told.stdout).trim().parse());
+        told.ok().and_then(Result::ok).unwrap_or(0)
+    };
+    let all_memory_mib = os::system::total_memory_bytes().unwrap_or(0) >> 20;
+    let version = os::system::version().unwrap_or_default();
+    let major = version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse().ok());
+    Server {
+        mac: Some(vm_core::Mac {
+            is_apple_silicon: cfg!(target_arch = "aarch64"),
+            is_new_enough: major.unwrap_or(0) >= 15,
+        }),
+        is_x86_64: false,
+        is_container: false,
+        has_systemd: false,
+        has_cgroup_2: false,
+        runs_machines: number("kern.hv_support") == 1,
+        is_a_machine: false,
+        // What macOS itself goes by when it asks programs for memory back.
+        free_memory_mib: all_memory_mib * number("kern.memorystatus_level") / 100,
+        all_memory_mib,
+        free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
+        has_image: false,
+    }
+}
+
 /// What this machine has, by what anybody on it may read.
+#[cfg(not(target_os = "macos"))]
 pub fn facts() -> Server {
     let read = |path| fs::read_to_string(path).unwrap_or_default();
     let is = |path| Path::new(path).exists();
     Server {
+        mac: None,
         is_x86_64: cfg!(target_arch = "x86_64"),
         is_container: is("/run/systemd/container") || is("/.dockerenv"),
         has_systemd: is("/run/systemd/system"),
@@ -334,7 +411,10 @@ impl ProfileRuntime {
                     return;
                 }
             };
-            let root = account.root(&places.sudo).await;
+            let root = match places.own {
+                Some(_) => Root::Free,
+                None => account.root(&places.sudo).await,
+            };
             *own.may.lock().unwrap() = Some((account.clone(), root));
             let (mut server, mut looked) = (places.look(), Instant::now());
             let mut handed_over: Option<Instant> = None;
@@ -446,6 +526,7 @@ mod tests {
 
     fn server() -> Server {
         Server {
+            mac: None,
             is_x86_64: true,
             is_container: false,
             has_systemd: true,

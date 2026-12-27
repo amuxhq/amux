@@ -1,0 +1,465 @@
+//! What machines need of a Mac: amux's own engine (`crates/mac-vm`), a
+//! process for each machine. Nothing here takes root, so the service is a part
+//! of the person's amux and ends with it. The machines don't.
+//!
+//! ```text
+//! <root>/config.json, state.json   as on a server
+//! <root>/service.sock              what answers for the machines
+//! <root>/store/machines/<name>/    as on a server, and:
+//!   machine.json                   what the engine is told to start
+//!   process, pid                   locked for as long as it lives, and which
+//!   console, log                   what the system inside and the engine said
+//! ```
+
+use std::fs::{self, File, TryLockError};
+use std::io::{self, BufRead as _, BufReader, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use futures_util::future::BoxFuture;
+use os::fs::sync_dir;
+use os::process::ProcessRef;
+use semver::Version;
+use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use tokio::sync::Notify;
+use vm_core::{Amounts, Process};
+
+use crate::host::command;
+use crate::image::hex;
+use crate::machine::{First, Host, Machine, clear};
+use crate::serve::answer_on;
+use crate::service::{Config, Service};
+use crate::setup::set_mode;
+use crate::tools::{self, Architecture};
+
+/// The network every machine on a Mac believes it is on. No two meet, so
+/// each has the same address in it.
+const NETWORK: [u8; 2] = [10, 213];
+const ADDRESS: &str = "10.213.0.2";
+/// Saving a large machine to a busy disk takes a while.
+const PATIENCE: Duration = Duration::from_secs(120);
+/// From a process starting to its socket answering.
+const STARTS_WITHIN: Duration = Duration::from_secs(5);
+const ENDS_WITHIN: Duration = Duration::from_secs(30);
+/// Making the tools' disk copies a few hundred megabytes.
+const MAKES_TOOLS_WITHIN: Duration = Duration::from_secs(120);
+/// How often it is looked whether somebody turned sandboxes on by hand.
+const LOOKS_EVERY: Duration = Duration::from_secs(15);
+
+/// The Mac this is on.
+struct Mac {
+    /// The amux that is each machine's process.
+    amux: PathBuf,
+    is_over: Arc<Notify>,
+}
+
+impl Mac {
+    /// Starts the engine on `folder`, which holds `lock` for as long as it
+    /// lives: whoever finds the lock free finds the process gone.
+    fn engine(&self, folder: &Path, asleep: bool) -> Result<Command> {
+        let log = File::create(folder.join("log"))?;
+        let mut engine = Command::new(&self.amux);
+        engine.args(["internal", "machine"]).arg(folder);
+        engine.args(asleep.then_some("--asleep"));
+        engine.current_dir("/").stdout(Stdio::null()).stderr(log);
+        // A daemon that is stopped with everything it started leaves it.
+        os::process::own_session(&mut engine);
+        Ok(engine)
+    }
+}
+
+/// The answer to one line said to a machine's process.
+fn ask(machine: &Machine, line: &str) -> Result<String> {
+    let mut stream = UnixStream::connect(machine.socket("api")?)
+        .context("the machine's process isn't answering")?;
+    stream.set_read_timeout(Some(PATIENCE))?;
+    writeln!(stream, "{line}")?;
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer)?;
+    match answer.trim_end().split_once(": ") {
+        _ if answer.is_empty() => bail!("the machine's process ended"),
+        Some(("failed", why)) => bail!("{why}"),
+        _ => Ok(answer.trim_end().to_owned()),
+    }
+}
+
+/// What the process is told with a folder is a name inside the machine's.
+fn inside<'a>(machine: &Machine, folder: &'a Path) -> Result<&'a str> {
+    let inside = folder.strip_prefix(&machine.dir)?;
+    inside.to_str().context("a path isn't text")
+}
+
+impl Host for Mac {
+    fn address(&self, _: &Machine) -> String {
+        ADDRESS.to_owned()
+    }
+
+    fn is_alive(&self, machine: &Machine) -> bool {
+        File::open(machine.file("process"))
+            .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
+    }
+
+    fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()> {
+        if let First::Boot(made) = first {
+            let arguments = format!(
+                "root=/dev/vda rw console=hvc0 quiet loglevel=3 panic=1 arm64.nosme \
+                 systemd.show_status=no systemd.hostname={} systemd.machine_id={}",
+                machine.name,
+                machine.id(),
+            );
+            let config = json!({
+                "processors": made.size.cpus,
+                "memory_mib": made.size.memory_mib,
+                "kernel": "kernel",
+                "arguments": arguments,
+                "drives": [
+                    { "file": "disk", "is_read_only": false },
+                    { "file": "tools", "is_read_only": true },
+                ],
+            });
+            // One that wakes is told the same again.
+            fs::write(machine.file("machine.json"), config.to_string())?;
+        }
+        clear(&machine.file("pid"))?;
+        let lock = File::create(machine.file("process"))?;
+        // Whoever looks holds it for a moment too.
+        lock.lock()?;
+        let mut engine = self.engine(&machine.dir, matches!(first, First::Empty))?;
+        let mut engine = engine
+            .stdin(lock)
+            .spawn()
+            .context("the machine's process")?;
+        std::thread::spawn(move || engine.wait());
+        Ok(())
+    }
+
+    fn end(&self, machine: &Machine) -> Result<()> {
+        let started = Instant::now();
+        while self.is_alive(machine) {
+            // It writes down which it is before it does anything else.
+            let pid = fs::read_to_string(machine.file("pid")).ok();
+            if let Some(pid) = pid.and_then(|pid| pid.trim().parse().ok())
+                && let Ok(process) = ProcessRef::open(pid)
+                && self.is_alive(machine)
+            {
+                let _ = process.kill();
+            }
+            if started.elapsed() > ENDS_WITHIN {
+                bail!("the machine's process does not end");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    fn state(&self, machine: &Machine) -> Result<Process> {
+        let started = Instant::now();
+        let said = loop {
+            match ask(machine, "state") {
+                Ok(said) => break said,
+                Err(error) if started.elapsed() > STARTS_WITHIN || !self.is_alive(machine) => {
+                    return Err(error);
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        };
+        match said.as_str() {
+            "empty" => Ok(Process::Empty),
+            "paused" => Ok(Process::Paused),
+            "running" => Ok(Process::Running),
+            other => bail!("the machine's process says it is {other:?}"),
+        }
+    }
+
+    fn set_running(&self, machine: &Machine, running: bool) -> Result<()> {
+        ask(machine, if running { "resume" } else { "pause" })?;
+        Ok(())
+    }
+
+    fn save(&self, machine: &Machine, folder: &Path) -> Result<()> {
+        ask(machine, &format!("save {}", inside(machine, folder)?))?;
+        Ok(())
+    }
+
+    fn load(&self, machine: &Machine, folder: &Path) -> Result<()> {
+        ask(machine, &format!("load {}", inside(machine, folder)?))?;
+        Ok(())
+    }
+
+    /// The process is the machine's network: it opens every connection.
+    fn network_is_open(&self, machine: &Machine) -> bool {
+        self.is_alive(machine)
+    }
+
+    fn set_network(&self, _: &Machine, _: bool) -> Result<()> {
+        Ok(())
+    }
+
+    fn forget(&self, machine: &Machine) {
+        agent_dir::local_socket::forget_short_addresses(&machine.dir);
+    }
+
+    /// They run as this does.
+    fn hand_over(&self, path: &Path) -> io::Result<()> {
+        set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })
+    }
+
+    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64> {
+        // What macOS itself goes by when it asks programs for memory back.
+        let free = command("sysctl", &["-n", "kern.memorystatus_level"])?;
+        let free: u64 = free.trim().parse()?;
+        let free = os::system::total_memory_bytes()? / 100 * free;
+        let held: u64 = machines
+            .iter()
+            .filter(|machine| self.is_alive(machine))
+            .filter_map(|machine| fs::read_to_string(machine.file("pid")).ok())
+            .filter_map(|pid| pid.trim().parse().ok())
+            .filter_map(|pid| os::system::process_memory(pid).ok())
+            .map(|sample| sample.bytes)
+            .sum();
+        Ok((free + held) >> 20)
+    }
+
+    /// `name` is a folder with `disk`, `kernel` and `amux`, as
+    /// `sandbox/mac/build-image.py` makes one.
+    fn image<'a>(
+        &'a self,
+        images: &'a Path,
+        name: &'a str,
+        _: &'a (dyn Fn(Option<u32>) + Send + Sync),
+    ) -> BoxFuture<'a, Result<PathBuf>> {
+        let (images, from) = (images.to_owned(), PathBuf::from(name));
+        Box::pin(async move { tokio::task::spawn_blocking(move || take_in(&images, &from)).await? })
+    }
+
+    fn architecture(&self) -> &'static Architecture {
+        &tools::ARM
+    }
+
+    fn amux(&self, image: &Path) -> Result<PathBuf> {
+        Ok(image.join("amux"))
+    }
+
+    /// A Mac can't make a Linux filesystem. A machine that starts from the
+    /// image can, before anything else in it runs.
+    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
+        let folder = disk.with_extension("machine");
+        clear(&folder)?;
+        fs::create_dir(&folder)?;
+        os::fs::clone_file(&image.join("disk"), &folder.join("disk"))?;
+        fs::hard_link(image.join("kernel"), folder.join("kernel"))?;
+        File::create(folder.join("tools"))?.set_len(mib << 20)?;
+        let files = folder.join("files");
+        let packed = Command::new("tar")
+            // Else there are files of the Mac's own among them.
+            .args([
+                "--no-xattrs",
+                "--no-mac-metadata",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+            ])
+            .arg("-cf")
+            .arg(&files)
+            .arg("-C")
+            .args([from.as_os_str(), ".".as_ref()])
+            .status()?;
+        if !packed.success() {
+            bail!("the tools could not be packed");
+        }
+        // The disk is named last, so one that has its name is whole.
+        let script = format!(
+            "export PATH=/usr/sbin:/usr/bin; set -e; mkfs.ext4 -q -F -m 1 /dev/vdb; \
+             mount /dev/vdb /mnt; tar -xf /dev/vdc -C /mnt; umount /mnt; \
+             e2label /dev/vdb {}; sync; mount -t proc proc /proc; \
+             echo o > /proc/sysrq-trigger; sleep 9",
+            tools::LABEL
+        );
+        let config = json!({
+            "processors": 2,
+            "memory_mib": 1024,
+            "kernel": "kernel",
+            "arguments": format!(
+                "root=/dev/vda rw console=hvc0 quiet panic=1 init=/bin/sh -- -c \"{script}\""
+            ),
+            "drives": [
+                { "file": "disk", "is_read_only": false },
+                { "file": "tools", "is_read_only": false },
+                { "file": "files", "is_read_only": true },
+            ],
+        });
+        fs::write(folder.join("machine.json"), config.to_string())?;
+        let mut engine = self.engine(&folder, false)?;
+        let mut engine = engine.stdin(Stdio::null()).spawn()?;
+        let started = Instant::now();
+        while engine.try_wait()?.is_none() {
+            if started.elapsed() > MAKES_TOOLS_WITHIN {
+                engine.kill()?;
+                engine.wait()?;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if label(&folder.join("tools"))? != tools::LABEL {
+            let said = fs::read_to_string(folder.join("console")).unwrap_or_default();
+            bail!("the tools' disk was not made: {}", said.trim());
+        }
+        fs::rename(folder.join("tools"), disk)?;
+        Ok(clear(&folder)?)
+    }
+
+    fn takes_updates(&self) -> bool {
+        false
+    }
+
+    fn begin_turning_off(&self, root: &Path, _: &str) -> Result<()> {
+        // First, so that nobody takes them for being on while they go, and so
+        // that they go even if this ends here.
+        clear(&root.join(vm_core::STATE))?;
+        self.is_over.notify_one();
+        Ok(())
+    }
+}
+
+/// The name an ext4 filesystem was given.
+fn label(disk: &Path) -> Result<String> {
+    use std::os::unix::fs::FileExt as _;
+
+    let mut name = [0; 16];
+    File::open(disk)?.read_exact_at(&mut name, 1024 + 120)?;
+    let name = name.split(|&byte| byte == 0).next().unwrap_or_default();
+    Ok(String::from_utf8_lossy(name).into_owned())
+}
+
+/// Takes the image in the folder `from` in, unless it is here. One that was
+/// made anew there is another.
+fn take_in(images: &Path, from: &Path) -> Result<PathBuf> {
+    const FILES: [&str; 3] = ["disk", "kernel", "amux"];
+    let mut hash = Sha256::new();
+    for name in FILES {
+        let path = from.join(name);
+        let meta = fs::metadata(&path).with_context(|| format!("{}", path.display()))?;
+        let at = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?;
+        hash.update(format!("{} {} {at:?}\n", path.display(), meta.len()));
+    }
+    let image = images.join(&hex(&hash.finalize())[..32]);
+    if image.exists() {
+        return Ok(image);
+    }
+    let new = images.join(".new");
+    clear(&new)?;
+    fs::create_dir_all(&new)?;
+    for name in FILES {
+        // Copied where it can't be cloned, as from another disk.
+        os::fs::stage_file(&from.join(name), None, &new.join(name), name == "amux")?;
+    }
+    sync_dir(&new)?;
+    fs::rename(&new, &image)?;
+    Ok(image)
+}
+
+/// What a memory file depends on, beside the engine that wrote it: macOS
+/// keeps the interrupt controller in a form of its own.
+fn fingerprint() -> Result<String> {
+    let saved = vm_devices::VERSION;
+    let of = |name| command("sysctl", &["-n", name]);
+    Ok(format!(
+        "saved {saved}\n{}{}",
+        of("kern.osversion")?,
+        of("machdep.cpu.brand_string")?
+    ))
+}
+
+/// What the service of the sandboxes in `root` answers on.
+pub fn socket(root: &Path) -> io::Result<PathBuf> {
+    agent_dir::local_socket::address(&root.join("service.sock"))
+}
+
+/// Turns sandboxes on for this Mac, in `root`: the amux that runs here takes
+/// it from there. `image` is the folder machines start from.
+pub fn turn_on(root: &Path, amounts: Amounts, image: &str) -> Result<()> {
+    if let Ok(config) = Config::read(root) {
+        let has = config.amounts();
+        bail!(
+            "Sandboxes are on here already, with {} GB of memory and {} GB of disk.",
+            has.memory_gb,
+            has.disk_gb
+        );
+    }
+    os::fs::create_private_dir(root)?;
+    // Machines come and go by the gigabyte, and what is worth keeping of them
+    // is pushed.
+    if let Err(error) = os::fs::leave_out_of_backups(root) {
+        tracing::warn!("sandboxes will be in this Mac's backups: {error}");
+    }
+    let disk_bytes = u64::from(amounts.disk_gb) << 30;
+    let id = |flag| command("id", &[flag]);
+    Config {
+        memory_mib: u64::from(amounts.memory_gb) << 10,
+        disk_bytes,
+        leave_free: os::fs::free_space(root)?.saturating_sub(disk_bytes),
+        network: NETWORK,
+        image: image.to_owned(),
+        owner: id("-u")?.trim().parse()?,
+        account: id("-un")?.trim().to_owned(),
+        by_administrator: false,
+        channel: String::new(),
+    }
+    .write(root)
+}
+
+/// Holds this Mac's sandboxes in `root` whenever they are on, until it is
+/// dropped. `changed` says that they may be on now.
+pub async fn hold(root: PathBuf, amux: PathBuf, version: Version, changed: Arc<Notify>) {
+    loop {
+        match held(&root, &amux, &version).await {
+            Ok(()) => {}
+            Err(error) => tracing::warn!("sandboxes aren't held: {error:#}"),
+        }
+        let _ = tokio::time::timeout(LOOKS_EVERY, changed.notified()).await;
+    }
+}
+
+/// Returns once they are off.
+async fn held(root: &Path, amux: &Path, version: &Version) -> Result<()> {
+    if !root.join("config.json").exists() {
+        return Ok(());
+    }
+    let mac = Arc::new(Mac {
+        amux: amux.to_owned(),
+        is_over: Arc::new(Notify::new()),
+    });
+    let is_over = mac.is_over.clone();
+    let service = {
+        let (root, mac) = (root.to_owned(), mac.clone());
+        tokio::task::spawn_blocking(move || Service::open(&root, fingerprint()?, |_, _| Ok(mac)))
+            .await??
+    };
+    // Turned off, and cut off before they were gone.
+    if root.join(vm_core::STATE).exists() {
+        let socket = socket(root)?;
+        tokio::select! {
+            answered = answer_on(&socket, service.clone(), version.clone()) => answered?,
+            () = is_over.notified() => {}
+        }
+    }
+    let root = root.to_owned();
+    tokio::task::spawn_blocking(move || {
+        for name in service.names() {
+            service
+                .delete(&name)
+                .map_err(|_| anyhow!("{name} could not be deleted"))?;
+        }
+        Ok(clear(&root)?)
+    })
+    .await?
+}
+
+#[cfg(test)]
+#[path = "mac_tests.rs"]
+mod tests;

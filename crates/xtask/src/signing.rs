@@ -27,6 +27,8 @@ pub const DEVELOPER_ID: &str = "Developer ID Application";
 /// what macOS keys privacy grants and the login item's attribution to,
 /// together with the team.
 pub const IDENTIFIER: &str = "sh.amux.cli";
+/// What macOS lets the binary do for it: run virtual machines, for sandboxes.
+pub const ENTITLEMENTS: &str = "crates/mac-vm/hypervisor.plist";
 
 /// The SHA-1 of this Mac's Developer ID Application identity, which
 /// `codesign --sign` takes, so the name that carries the Team ID is never
@@ -47,16 +49,22 @@ pub fn identity() -> Result<String, Box<dyn std::error::Error>> {
 
 /// Signs `path` (a binary, an app bundle or a disk image) in place with
 /// `identity` under the hardened runtime and a secure timestamp, as
-/// `identifier` when one is given, and verifies the signature.
+/// `identifier` and with the entitlements in a file when those are given, and
+/// verifies the signature.
 pub fn sign(
     path: &Path,
     identity: &str,
     identifier: Option<&str>,
+    entitlements: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = path.to_string_lossy();
     let mut args = vec!["--force", "--options", "runtime", "--timestamp"];
     if let Some(identifier) = identifier {
         args.extend(["--identifier", identifier]);
+    }
+    let entitlements = entitlements.map(Path::to_string_lossy);
+    if let Some(entitlements) = &entitlements {
+        args.extend(["--entitlements", entitlements]);
     }
     args.extend(["--sign", identity, &path]);
     output("codesign", &args)?;

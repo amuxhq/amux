@@ -169,6 +169,15 @@ impl ProfileRuntime {
         if let Some(why) = amounts.refused(&server, 0) {
             return Err(wire_error(ErrorCode::InvalidArgument, &why));
         }
+        if let Some(own) = places.own {
+            let turned_on = tokio::task::spawn_blocking(move || (own.turn_on)(amounts));
+            let turned_on = turned_on.await.map_err(std::io::Error::other);
+            turned_on
+                .and_then(|done| done)
+                .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+            self.own_server.ring.notify_one();
+            return Ok(Outcome::Started);
+        }
         let password = request.password.filter(|_| root != Root::Free);
         if root == Root::Password && password.is_none() {
             return Err(not("`sudo` there asks for a password."));

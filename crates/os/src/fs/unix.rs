@@ -175,7 +175,8 @@ pub(super) fn make_executable(path: &Path) -> io::Result<()> {
 #[cfg(target_os = "macos")]
 pub(super) fn sign_ad_hoc(path: &Path) -> io::Result<()> {
     let status = std::process::Command::new("codesign")
-        .args(["--force", "--sign", "-"])
+        // What it may do stays: running virtual machines is asked of it.
+        .args(["--force", "--preserve-metadata=entitlements", "--sign", "-"])
         .arg(path)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

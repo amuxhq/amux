@@ -6650,6 +6650,7 @@ dependencies = [
 name = "vmd"
 version = "0.1.0"
 dependencies = [
+ "agent-dir",
  "anyhow",
  "base64 0.22.1",
  "futures-util",
@@ -6668,6 +6669,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vm-core",
+ "vm-devices",
  "wire",
  "zstd",
 ]

@@ -77,6 +77,7 @@ impl PretendServer {
                 groups: vec!["sudo".to_owned()],
             },
             server: Arc::new(Mutex::new(Server {
+                mac: None,
                 is_x86_64: true,
                 is_container: false,
                 has_systemd: true,
@@ -123,6 +124,7 @@ impl PretendServer {
             channel: "stable".to_owned(),
             sudo: self.dir.join("sudo").to_str().unwrap().to_owned(),
             look_every: Duration::from_millis(100),
+            own: None,
             pretend: Some((self.server.clone(), self.account.clone())),
         }
     }

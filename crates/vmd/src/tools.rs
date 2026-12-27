@@ -13,17 +13,30 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::host::command;
-use crate::image::{download, hex, make_filesystem};
-use crate::machine::clear;
+use crate::image::{download, hex};
+use crate::machine::{Host, clear};
 use crate::setup::set_mode;
 
 const NPM: &str = "https://registry.npmjs.org";
-/// Where each agent's program is in its package.
-const CLAUDE: (&str, &str) = ("@anthropic-ai/claude-code-linux-x64", "claude");
-const CODEX: (&str, &str) = (
-    "@openai/codex",
-    "vendor/x86_64-unknown-linux-musl/bin/codex",
-);
+/// What the disk is found by, inside.
+pub const LABEL: &str = "amux-tools";
+const CODEX: &str = "@openai/codex";
+
+/// A processor, by the names programs for it go by.
+#[derive(Debug)]
+pub struct Architecture {
+    npm: &'static str,
+    rust: &'static str,
+}
+
+pub const X86_64: Architecture = Architecture {
+    npm: "x64",
+    rust: "x86_64",
+};
+pub const ARM: Architecture = Architecture {
+    npm: "arm64",
+    rust: "aarch64",
+};
 
 /// The disk an earlier run made, to start machines with while a newer one is
 /// looked for.
@@ -55,9 +68,11 @@ fn disks(tools: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// Makes the newest tools' disk, unless it is there, and answers it. `amux`
-/// is the program to put on it.
-pub async fn ready(tools: &Path, amux: &Path) -> Result<PathBuf> {
+/// Makes the newest tools' disk, unless it is there, and answers it. `image`
+/// is what the machines that read it start from.
+pub async fn ready(host: &dyn Host, tools: &Path, image: &Path) -> Result<PathBuf> {
+    let amux = &host.amux(image)?;
+    let Architecture { npm, rust } = host.architecture();
     let client = tls::https().build()?;
     let ask = |url: String| {
         let client = client.clone();
@@ -66,10 +81,11 @@ pub async fn ready(tools: &Path, amux: &Path) -> Result<PathBuf> {
             anyhow::Ok(answer.json::<Value>().await?)
         }
     };
-    let claude = ask(format!("{NPM}/{}/latest", CLAUDE.0)).await?;
-    let codex = ask(format!("{NPM}/{}/latest", CODEX.0)).await?;
+    let claude = format!("{NPM}/@anthropic-ai/claude-code-linux-{npm}/latest");
+    let claude = ask(claude).await?;
+    let codex = ask(format!("{NPM}/{CODEX}/latest")).await?;
     let version = codex["version"].as_str().context("Codex has no version")?;
-    let codex = ask(format!("{NPM}/{}/{version}-linux-x64", CODEX.0)).await?;
+    let codex = ask(format!("{NPM}/{CODEX}/{version}-linux-{npm}")).await?;
 
     let mut hash = Sha256::new();
     hash.update(tokio::fs::read(amux).await?);
@@ -87,7 +103,12 @@ pub async fn ready(tools: &Path, amux: &Path) -> Result<PathBuf> {
     let bin = new.join("root/bin");
     fs::create_dir_all(&bin)?;
     fs::copy(amux, bin.join("amux"))?;
-    for (name, package, program) in [("claude", &claude, CLAUDE.1), ("codex", &codex, CODEX.1)] {
+    // Where each agent's program is in its package.
+    let codex_program = format!("vendor/{rust}-unknown-linux-musl/bin/codex");
+    for (name, package, program) in [
+        ("claude", &claude, "claude"),
+        ("codex", &codex, &codex_program),
+    ] {
         let dist = &package["dist"];
         let url = dist["tarball"].as_str().context("no download")?;
         let right = dist["integrity"]
@@ -117,12 +138,7 @@ pub async fn ready(tools: &Path, amux: &Path) -> Result<PathBuf> {
     let made = new.join("disk");
     let size = command("du", &["-sm", root.to_str().context("a path")?])?;
     let mib: u64 = size.split_whitespace().next().context("no size")?.parse()?;
-    make_filesystem(
-        &root,
-        &made,
-        &format!("{}M", mib + mib / 8 + 32),
-        "amux-tools",
-    )?;
+    host.make_tools(image, &root, &made, mib + mib / 8 + 32)?;
     set_mode(&made, 0o644)?;
     fs::rename(&made, &disk)?;
     clear(&new)?;

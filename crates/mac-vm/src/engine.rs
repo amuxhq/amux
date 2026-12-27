@@ -74,12 +74,17 @@ struct Engine {
     machine: Option<Machine>,
 }
 
-/// Runs the machine in `folder` for as long as it is on.
+/// Runs the machine in `folder` for as long as it is on. This process is the
+/// machine's alone, and works in its folder: the sockets there may have
+/// longer paths than sockets can.
 pub fn serve(folder: &Path, first: First) -> Result<()> {
     let folder = folder.canonicalize()?;
-    let config: Config = serde_json::from_slice(&fs::read(folder.join("machine.json"))?)?;
+    std::env::set_current_dir(&folder)?;
+    // For whoever has to end it, before it can do anything.
+    fs::write("pid", std::process::id().to_string())?;
+    let config: Config = serde_json::from_slice(&fs::read("machine.json")?)?;
     let events: &'static Events = Box::leak(Box::new(Events::new()?));
-    let mut lines = Lines::new(&folder.join("vsock"), events)?;
+    let mut lines = Lines::new(Path::new("vsock"), events)?;
     let mut engine = Engine {
         folder,
         config,
@@ -89,7 +94,7 @@ pub fn serve(folder: &Path, first: First) -> Result<()> {
     if first == First::Boot {
         engine.boot()?;
     }
-    let api = lines::listen(&engine.folder.join("api"))?;
+    let api = lines::listen(Path::new("api"))?;
     api.set_nonblocking(true)?;
     events.watch(api.as_raw_fd(), API)?;
 

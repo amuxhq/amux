@@ -1983,10 +1983,12 @@ CRATES = {
     "vmd": {
         "version": "0.1.0",
         "deps": [
+            "//crates/agent-dir:agent-dir",
             "//crates/os:os",
             "//crates/release:release",
             "//crates/tls:tls",
             "//crates/vm-core:vm-core",
+            "//crates/vm-devices:vm-devices",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",

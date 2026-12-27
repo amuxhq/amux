@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use vm_core::{Admission, Amounts, Asleep, Full, Limits, Process, Stage, State, Want};
 use wire::MachinesPreparing;
 
-use crate::host::{self, PLACES};
-use crate::machine::{self, Machine, Made, Shared, Size, clear};
+use crate::host::PLACES;
+use crate::machine::{self, Host, Machine, Made, Shared, Size, clear};
 use crate::{guest, setup};
 
 pub const FIRECRACKER: &str = "1.19.0";
@@ -207,14 +207,14 @@ impl Held {
         match (work.under_way, work.want) {
             (1.., Want::Awake) => Power::Starting,
             (1.., Want::Asleep) => Power::Stopping,
-            _ if self.machine.place.is_alive() => Power::Running,
+            _ if self.machine.is_alive() => Power::Running,
             _ if self.machine.has_disk() => Power::Asleep,
             _ => Power::Broken,
         }
     }
 
     fn is_counted(&self) -> bool {
-        lock(&self.work).counted || self.machine.place.is_alive()
+        lock(&self.work).counted || self.machine.is_alive()
     }
 
     /// Waits until nothing is under way, and answers whether it is awake.
@@ -224,7 +224,7 @@ impl Held {
             .settled
             .wait_while(work, |work| work.under_way > 0)
             .unwrap_or_else(PoisonError::into_inner);
-        self.machine.place.is_alive()
+        self.machine.is_alive()
     }
 
     fn told(&self) -> Told {
@@ -236,7 +236,7 @@ impl Held {
             name: self.machine.name.clone(),
             power: self.power(),
             size,
-            address: self.machine.place.inside(),
+            address: self.machine.address(),
             problem: lock(&self.work).problem.clone(),
             made_at_ms,
         }
@@ -245,12 +245,14 @@ impl Held {
 
 impl Service {
     /// Opens what is on this server and carries on whatever was under way
-    /// when the last service ended.
-    pub fn open(root: &Path) -> Result<Arc<Service>> {
-        let config: Config = serde_json::from_slice(
-            &fs::read(root.join("config.json")).context("sandboxes aren't turned on here")?,
-        )?;
-        setup::mount_pool(root)?;
+    /// when the last service ended. `on` makes ready what the machines in its
+    /// folder are on.
+    pub fn open(
+        root: &Path,
+        fingerprint: String,
+        on: impl FnOnce(&Path, &Config) -> Result<Arc<dyn Host>>,
+    ) -> Result<Arc<Service>> {
+        let config = Config::read(root).context("sandboxes aren't turned on here")?;
         let store = root.join("store");
         for dir in ["machines", "copies", "images", "tools"] {
             fs::create_dir_all(store.join(dir))?;
@@ -262,23 +264,11 @@ impl Service {
                 }
             }
         }
-        // Firecracker's user passes through these to its own machine's folder,
-        // and can list neither.
-        setup::set_mode(&store, 0o711)?;
-        setup::set_mode(&store.join("machines"), 0o711)?;
-        let id = |flag| host::command("id", &[flag, host::VM_USER]);
         let shared = Shared {
             machines: store.join("machines"),
-            network: config.network,
-            firecracker: host::firecracker(),
-            fingerprint: host::fingerprint(FIRECRACKER)?,
-            user: (id("-u")?.trim().parse()?, id("-g")?.trim().parse()?),
+            host: on(&store, &config)?,
+            fingerprint,
         };
-        host::command(
-            "systemctl",
-            &["set-property", "--runtime", host::SLICE, "CPUWeight=20"],
-        )?;
-        host::set_rules(config.network)?;
         let service = Arc::new(Service {
             root: root.to_owned(),
             shared,
@@ -338,7 +328,8 @@ impl Service {
 
     pub fn turn_off(&self) -> Done<()> {
         self.changeable()?;
-        Ok(setup::begin_turning_off(&self.config().account)?)
+        let account = self.config().account;
+        Ok(self.shared.host.begin_turning_off(&self.root, &account)?)
     }
 
     fn held(&self, name: &str) -> Done<Arc<Held>> {
@@ -373,7 +364,7 @@ impl Service {
 
     /// What is free on the filesystem the machines are on.
     fn free(&self) -> Result<u64> {
-        free_space(&self.store())
+        Ok(os::fs::free_space(&self.store())?)
     }
 
     pub fn used(&self) -> Result<u64> {
@@ -397,6 +388,7 @@ impl Service {
             .filter(|held| held.is_counted())
             .map(|held| u64::from(lock(&held.made).size.memory_mib))
             .sum();
+        let machines: Vec<_> = others.iter().map(|held| &held.machine).collect();
         let now = SystemTime::now();
         let asleep: Vec<(&Arc<Held>, Asleep)> = others
             .iter()
@@ -410,7 +402,7 @@ impl Service {
         match vm_core::admit(
             limits,
             awake,
-            host::memory_for_machines()?,
+            self.shared.host.free_memory_mib(&machines)?,
             &files,
             self.free()?,
             size.memory_mib.into(),
@@ -453,9 +445,9 @@ impl Service {
     pub fn keep_room(self: &Arc<Self>) -> Result<()> {
         let awake: Vec<_> = {
             let machines = lock(&self.machines);
-            let awake = machines.values().filter(|held| {
-                lock(&held.work).want == Want::Awake && held.machine.place.is_alive()
-            });
+            let awake = machines
+                .values()
+                .filter(|held| lock(&held.work).want == Want::Awake && held.machine.is_alive());
             awake.cloned().collect()
         };
         let sizes = awake.iter().map(|held| lock(&held.made).size.memory_mib);
@@ -488,7 +480,7 @@ impl Service {
         {
             let mut work = lock(&held.work);
             work.under_way += 1;
-            if held.machine.place.is_alive() {
+            if held.machine.is_alive() {
                 work.want = Want::Awake;
             }
         }
@@ -588,10 +580,7 @@ impl Service {
         self.admit(name, size)?;
         let taken: Vec<u16> = {
             let machines = lock(&self.machines);
-            machines
-                .values()
-                .map(|held| held.machine.place.number)
-                .collect()
+            machines.values().map(|held| held.machine.number).collect()
         };
         let number = (0..PLACES)
             .find(|number| !taken.contains(number))
@@ -627,7 +616,7 @@ impl Service {
     pub fn start(self: &Arc<Self>, name: &str, asked: Size) -> Done<()> {
         let held = self.held(name)?;
         let size = self.fit(asked);
-        if !held.machine.place.is_alive() {
+        if !held.machine.is_alive() {
             {
                 let _door = lock(&self.door);
                 self.admit(name, size)?;
@@ -642,7 +631,7 @@ impl Service {
     fn resize(&self, held: &Held, size: Size) -> Result<()> {
         let _turn = lock(&held.turn);
         let mut made = lock(&held.made);
-        if made.size == size || held.machine.place.is_alive() {
+        if made.size == size || held.machine.is_alive() {
             return Ok(());
         }
         let new = Made {
@@ -681,7 +670,7 @@ impl Service {
                 anyhow!(problem)
             }));
         }
-        Ok(guest::run(&held.machine.file("vsock"), script, input)?)
+        Ok(guest::run(&held.machine.socket("vsock")?, script, input)?)
     }
 
     pub fn save_copy(&self, name: &str, copy: &str) -> Done<()> {
@@ -741,7 +730,7 @@ impl Service {
     /// of its server come out.
     pub fn socket(&self, name: &str, port: u32) -> Option<PathBuf> {
         let held = self.held(name).ok()?;
-        Some(held.machine.file(&format!("vsock_{port}")))
+        held.machine.socket(&format!("vsock_{port}")).ok()
     }
 
     /// The machine called `name` links to the profile that takes links on
@@ -762,7 +751,28 @@ impl Service {
     }
 
     pub fn hand_over(&self, path: &Path) -> std::io::Result<()> {
-        self.shared.hand_over(path)
+        self.shared.host.hand_over(path)
+    }
+
+    pub fn host(&self) -> &dyn Host {
+        &*self.shared.host
+    }
+
+    /// Sets every awake machine's clock.
+    pub fn set_clocks(&self) {
+        let machines: Vec<_> = lock(&self.machines).values().cloned().collect();
+        for held in machines {
+            // One that is being put to sleep holds its disk still, which
+            // asking would undo. It hears the time as it wakes.
+            let Ok(_turn) = held.turn.try_lock() else {
+                continue;
+            };
+            if held.machine.is_alive()
+                && let Ok(socket) = held.machine.socket("vsock")
+            {
+                guest::answers(&socket);
+            }
+        }
     }
 }
 
@@ -778,14 +788,6 @@ fn check_name(name: &str) -> Done<()> {
     } else {
         Err(Failed::Refused("That isn't a sandbox's name.".into()))
     }
-}
-
-pub fn free_space(path: &Path) -> Result<u64> {
-    let path = path.to_str().context("a path isn't text")?;
-    let said = host::command("stat", &["-f", "-c", "%a %S", path])?;
-    let mut numbers = said.split_whitespace().map(str::parse::<u64>);
-    let mut number = || -> Result<u64> { Ok(numbers.next().context("no number")??) };
-    Ok(number()? * number()?)
 }
 
 /// How long until the newest amux and agents are looked for again.

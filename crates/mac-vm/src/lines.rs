@@ -65,6 +65,8 @@ pub struct Lines {
 /// Listens on a socket file that is there only once somebody may dial it.
 pub fn listen(path: &Path) -> io::Result<UnixListener> {
     let new = path.with_extension("new");
+    // One that was ended here left it.
+    let _ = std::fs::remove_file(&new);
     let listener = UnixListener::bind(&new)?;
     std::fs::rename(&new, path)?;
     Ok(listener)

@@ -76,6 +76,11 @@ mod browser 'js/extension/justfile'
 # Build this tree's amux, as the tests build it.
 build:
     mkdir -p .wt/build && {{bounded}} 900 {{buck2}} build //crates/amux:amux --target-platforms root//build/platforms:{{host_platform}}-testing-dev --out .wt/build/amux
+    {{ if os() == "macos" { "codesign --force --sign - --entitlements " + entitlements + " .wt/build/amux" } else { "" } }}
+
+# What amux on a Mac may do that macOS asks a program's signature about: run
+# virtual machines, for sandboxes.
+entitlements := "crates/mac-vm/hypervisor.plist"
 
 # Check every workspace library and binary, and build every test.
 check:

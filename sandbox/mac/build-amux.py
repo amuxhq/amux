@@ -23,10 +23,12 @@ ZIG_TARGET = "aarch64-linux-gnu.2.31"
 
 COMPILER = """#!/bin/sh
 # cc-rs and rustc name the target their way, and ask for what Zig has itself.
+# The Cortex-A53 has a fault that linkers can work around. No Mac has one.
 for arg do
   shift
   case "$arg" in
-    --target=*|-lgcc_s|-lgcc|-lgcc_eh|-Wl,-Bdynamic|-Wl,--no-undefined-version) ;;
+    -lgcc_s) set -- "$@" -lunwind ;;
+    --target=*|-lgcc|-lgcc_eh|-Wl,-Bdynamic|-Wl,--fix-cortex-a53-843419|-Wl,--no-undefined-version) ;;
     *) set -- "$@" "$arg" ;;
   esac
 done
@@ -57,7 +59,8 @@ def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     pins = runpy.run_path(str(ROOT / "third-party/ghostty/pins.bzl"))["PINS"]
     zig = fetched(pins["zig"]["aarch64-macos"], "zig")
-    terminal = WORK / f"libghostty-vt-{pins['version']}.a"
+    terminal = WORK / f"terminal-{pins['version']}/libghostty-vt.a"
+    terminal.parent.mkdir(exist_ok=True)
     if not terminal.exists():
         source, deps = fetched(pins["source"], "ghostty"), fetched(pins["deps"], "ghostty-deps")
         build = ROOT / "third-party/ghostty/build.sh"

@@ -37,8 +37,9 @@ BUILD = r"""#!/bin/bash
 fail() { echo "FAILED: $1"; sync; echo o > /proc/sysrq-trigger; sleep 9; }
 trap 'fail "line $LINENO"' ERR
 set -eE
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root DEBIAN_FRONTEND=noninteractive
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root DEBIAN_FRONTEND=noninteractive
 mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null || true
+ln -s /proc/self/fd /dev/fd; ln -s fd/0 /dev/stdin; ln -s fd/1 /dev/stdout; ln -s fd/2 /dev/stderr
 mkdir -p /dev/pts /dev/shm; mount -t devpts devpts /dev/pts; mount -t tmpfs tmp /tmp
 date -s "@$(cat /build/now)" >/dev/null
 echo "STEP getting the first packages in"

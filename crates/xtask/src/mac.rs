@@ -86,7 +86,7 @@ pub fn pack(
     let app = image.join(BUNDLE);
     copy_bundle(root, &built, &app)?;
     stamp_version(&app, version)?;
-    crate::signing::sign(&app, identity, None)?;
+    crate::signing::sign(&app, identity, None, None)?;
     let zip = out.join(zip_name(version));
     run(
         root,
@@ -133,7 +133,7 @@ pub fn pack(
         ],
     )?;
     std::fs::remove_dir_all(&image)?;
-    crate::signing::sign(&image_file, identity, None)?;
+    crate::signing::sign(&image_file, identity, None, None)?;
     match &connect {
         Some(key) => {
             notarize_file(&image_file, key)?;

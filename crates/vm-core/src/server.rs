@@ -24,6 +24,8 @@ pub const STATE: &str = "state.json";
 /// What was found on a server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Server {
+    /// It is a Mac, and what is only asked of Linux doesn't matter.
+    pub mac: Option<Mac>,
     pub is_x86_64: bool,
     pub is_container: bool,
     pub has_systemd: bool,
@@ -37,6 +39,14 @@ pub struct Server {
     pub free_disk: u64,
     /// This build of amux names a sandbox image to start machines from.
     pub has_image: bool,
+}
+
+/// What only a Mac is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mac {
+    pub is_apple_silicon: bool,
+    /// Its macOS has all that machines are made of: 15 is the first.
+    pub is_new_enough: bool,
 }
 
 impl Server {
@@ -66,6 +76,37 @@ impl Server {
     /// off in the firmware, may still come after it.
     pub fn obstacle(&self) -> Option<String> {
         let offer = self.suggest();
+        let system = match self.mac {
+            Some(mac) => self.macs_obstacle(mac),
+            None => self.linuxes_obstacle(),
+        };
+        Some(match () {
+            () if system.is_some() => return system,
+            () if offer.memory_gb < LEAST_MEMORY_GB => format!(
+                "It has {} GB of memory free, and one sandbox needs 3 GB",
+                self.free_memory_mib / 1024
+            ),
+            () if offer.disk_gb < LEAST_DISK_GB => format!(
+                "It has {} GB of disk free, and sandboxes need 40 GB",
+                self.free_disk / GIB
+            ),
+            () if !self.has_image => "This build of amux has no sandbox image".to_owned(),
+            () => return None,
+        })
+    }
+
+    fn macs_obstacle(&self, mac: Mac) -> Option<String> {
+        Some(match () {
+            () if !mac.is_apple_silicon => "It needs a Mac with Apple silicon".to_owned(),
+            () if !mac.is_new_enough => "It needs macOS 15 or later".to_owned(),
+            () if !self.runs_machines => {
+                "It’s a virtual machine itself, and they need a whole Mac".to_owned()
+            }
+            () => return None,
+        })
+    }
+
+    fn linuxes_obstacle(&self) -> Option<String> {
         Some(match () {
             () if !self.is_x86_64 => "It needs an x86-64 processor for now".to_owned(),
             () if self.is_container => "It’s a container, and they need a whole machine".to_owned(),
@@ -82,15 +123,6 @@ impl Server {
                  firmware settings"
                     .to_owned()
             }
-            () if offer.memory_gb < LEAST_MEMORY_GB => format!(
-                "It has {} GB of memory free, and one sandbox needs 3 GB",
-                self.free_memory_mib / 1024
-            ),
-            () if offer.disk_gb < LEAST_DISK_GB => format!(
-                "It has {} GB of disk free, and sandboxes need 40 GB",
-                self.free_disk / GIB
-            ),
-            () if !self.has_image => "This build of amux has no sandbox image".to_owned(),
             () => return None,
         })
     }
@@ -127,6 +159,7 @@ impl Amounts {
     pub fn refused(self, server: &Server, had_gb: u32) -> Option<String> {
         let all = (server.all_memory_mib / 1024) as u32;
         let free = (server.free_disk / GIB) as u32;
+        let it = server.mac.map_or("server", |_| "Mac");
         Some(match () {
             () if self.memory_gb < LEAST_MEMORY_GB => {
                 format!("Sandboxes need at least {LEAST_MEMORY_GB} GB of memory.")
@@ -134,9 +167,9 @@ impl Amounts {
             () if self.disk_gb < LEAST_DISK_GB => {
                 format!("Sandboxes need at least {LEAST_DISK_GB} GB of disk.")
             }
-            () if self.memory_gb > all => format!("This server has {all} GB of memory."),
+            () if self.memory_gb > all => format!("This {it} has {all} GB of memory."),
             () if self.disk_gb >= free + had_gb => {
-                format!("This server has {free} GB of disk free.")
+                format!("This {it} has {free} GB of disk free.")
             }
             () => return None,
         })
@@ -217,6 +250,7 @@ mod tests {
         let processor = "processor\t: 0\nflags\t\t: fpu vme svm avx2\n";
         let memory = "MemTotal:       65536000 kB\nMemFree: 1 kB\nMemAvailable:   60817408 kB\n";
         Server {
+            mac: None,
             is_x86_64: true,
             is_container: false,
             has_systemd: true,
@@ -261,6 +295,44 @@ mod tests {
         }
         // One that is rented and allows it is as good as any.
         assert_eq!(without(|at| at.is_a_machine = true), "");
+    }
+
+    /// What Linux needs is not asked of a Mac, and the rest is.
+    #[test]
+    fn a_mac_is_asked_what_a_mac_needs() {
+        let a_mac = Mac {
+            is_apple_silicon: true,
+            is_new_enough: true,
+        };
+        let at = |mac, runs_machines, has_image| Server {
+            mac: Some(mac),
+            is_x86_64: false,
+            has_systemd: false,
+            has_cgroup_2: false,
+            runs_machines,
+            has_image,
+            ..server()
+        };
+        let said = |server: Server| server.obstacle().unwrap_or_default();
+        assert_eq!(said(at(a_mac, true, true)), "");
+        assert!(said(at(a_mac, true, false)).contains("no sandbox image"));
+        assert!(said(at(a_mac, false, true)).contains("a whole Mac"));
+        let old = Mac {
+            is_new_enough: false,
+            ..a_mac
+        };
+        assert!(said(at(old, true, true)).contains("macOS 15"));
+        let intel = Mac {
+            is_apple_silicon: false,
+            ..a_mac
+        };
+        assert!(said(at(intel, true, true)).contains("Apple silicon"));
+        let too_much = Amounts {
+            memory_gb: 1000,
+            disk_gb: 100,
+        };
+        let refused = too_much.refused(&at(a_mac, true, true), 0);
+        assert!(refused.unwrap().starts_with("This Mac has"));
     }
 
     /// `svm_lock` or a model called "vmx" is not the flag.

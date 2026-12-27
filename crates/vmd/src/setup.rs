@@ -17,7 +17,7 @@ use wire::DescribeMachinesRequest;
 use crate::host::{self, VM_USER, command};
 use crate::image::{download, hex};
 use crate::machine::clear;
-use crate::service::{Config, Done, FIRECRACKER, Failed, free_space};
+use crate::service::{Config, Done, FIRECRACKER, Failed};
 use crate::update::version_of;
 
 const FIRECRACKER_SHA256: &str = "400ed33374acad0ab938d0462bfcc4b86a972ea0ae36c8caaab2cf9dc9df5d4a";
@@ -522,7 +522,7 @@ async fn install(
         said("Setting room aside");
         let leave_free = if clones {
             fs::create_dir_all(root.join("store"))?;
-            free_space(root)?.saturating_sub(disk_bytes)
+            os::fs::free_space(root)?.saturating_sub(disk_bytes)
         } else {
             clear(&root.join("pool"))?;
             make_pool(root, disk_bytes)?;

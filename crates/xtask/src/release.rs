@@ -1186,7 +1186,12 @@ fn build_macos(
     let unstamped = vec![("amux-macos-arm64", digest_of(&bin_dst)?)];
     restamp_file(&bin_dst, version, false)?;
     os::fs::make_executable(&bin_dst)?;
-    signing::sign(&bin_dst, identity, Some(signing::IDENTIFIER))?;
+    signing::sign(
+        &bin_dst,
+        identity,
+        Some(signing::IDENTIFIER),
+        Some(&root.join(signing::ENTITLEMENTS)),
+    )?;
 
     let reported = Command::new(&bin_dst).arg("--version").output()?;
     if !reported.status.success() {

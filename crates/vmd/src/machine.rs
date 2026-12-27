@@ -15,17 +15,19 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
+use futures_util::future::BoxFuture;
 use os::fs::{clone_file, exchange, sync_dir, write_durably};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use vm_core::{Answer, Memory, Process, Seen, Step, Want};
 
-use crate::host::Place;
-use crate::{firecracker, guest};
+use crate::guest;
+use crate::image::hex;
+use crate::tools::Architecture;
 
 /// A machine that was loaded answers in under a second, unless a busy server
 /// or a slow disk is late with its memory. Giving up costs its programs.
@@ -55,34 +57,109 @@ pub struct Made {
     pub links_to: Option<PathBuf>,
 }
 
+/// How a machine's process starts.
+#[derive(Clone, Copy, Debug)]
+pub enum First<'a> {
+    /// From its disk.
+    Boot(&'a Made),
+    /// With nothing, until it is told what to load.
+    Empty,
+}
+
+/// What machines need of what they are on, which is a Linux server with
+/// Firecracker or a Mac with amux's own engine. Each has a process for every
+/// machine, which outlives this service.
+pub trait Host: Send + Sync {
+    /// Where the machine is on its network.
+    fn address(&self, machine: &Machine) -> String;
+    /// Whether the machine's process, or anything it left, is alive.
+    fn is_alive(&self, machine: &Machine) -> bool;
+    fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()>;
+    /// Ends the process, as pulling the plug would.
+    fn end(&self, machine: &Machine) -> Result<()>;
+    /// What a live process is doing. One that was only just started is given
+    /// time to answer.
+    fn state(&self, machine: &Machine) -> Result<Process>;
+    fn set_running(&self, machine: &Machine, running: bool) -> Result<()>;
+    /// Writes a machine that is held still into `folder`: `state`, and the
+    /// pages in use into `memory`, leaving what else is in that file. After
+    /// a wake the rest of them are only there.
+    fn save(&self, machine: &Machine, folder: &Path) -> Result<()>;
+    /// Does that backwards, and runs it.
+    fn load(&self, machine: &Machine, folder: &Path) -> Result<()>;
+    fn network_is_open(&self, machine: &Machine) -> bool;
+    fn set_network(&self, machine: &Machine, open: bool) -> Result<()>;
+    /// Removes what the machine has here outside its folder.
+    fn forget(&self, machine: &Machine);
+    /// Gives a file to whom the machines' processes run as, and to nobody
+    /// else.
+    fn hand_over(&self, path: &Path) -> io::Result<()>;
+    /// What all machines could have between them now, in MiB: what is free,
+    /// and what they hold already.
+    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64>;
+
+    /// The folder with the disk and kernel machines start from, which `name`
+    /// names, made ready in `images`. `downloaded` hears how far it is.
+    fn image<'a>(
+        &'a self,
+        images: &'a Path,
+        name: &'a str,
+        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+    ) -> BoxFuture<'a, Result<PathBuf>>;
+    /// The processor machines have, and the amux that goes into them.
+    fn architecture(&self) -> &'static Architecture;
+    fn amux(&self, image: &Path) -> Result<PathBuf>;
+    /// Makes `disk`, of `mib`, hold what is in the folder `from`.
+    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()>;
+
+    /// Whether this service is an amux of its own, which takes newer ones
+    /// from the amux of whoever has it.
+    fn takes_updates(&self) -> bool;
+    /// Has the service, its machines and all they have go.
+    fn begin_turning_off(&self, root: &Path, account: &str) -> Result<()>;
+}
+
 /// What every machine on this server shares.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Shared {
     pub machines: PathBuf,
-    pub network: [u8; 2],
-    pub firecracker: PathBuf,
-    /// The server as a memory file depends on it ([`crate::host::fingerprint`]).
+    pub host: Arc<dyn Host>,
+    /// The server as a memory file depends on it: one saved on anything else
+    /// starts from its disk instead.
     pub fingerprint: String,
-    /// Firecracker's user and group.
-    pub user: (u32, u32),
 }
 
 pub struct Machine {
     pub name: String,
     pub dir: PathBuf,
-    pub place: Place,
+    pub number: u16,
+    host: Arc<dyn Host>,
 }
 
 impl Machine {
     pub fn open(shared: &Shared, name: &str) -> Result<(Machine, Made)> {
         let dir = shared.machines.join(name);
         let made: Made = serde_json::from_slice(&fs::read(dir.join("made.json"))?)?;
-        let place = Place {
-            network: shared.network,
+        let machine = Machine {
+            name: name.to_owned(),
+            dir,
             number: made.number,
+            host: shared.host.clone(),
         };
-        let name = name.to_owned();
-        Ok((Machine { name, dir, place }, made))
+        Ok((machine, made))
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.host.is_alive(self)
+    }
+
+    /// What the system inside is known by, for as long as the machine lives.
+    pub fn id(&self) -> String {
+        hex(&Sha256::digest(self.name.as_bytes())[..16])
+    }
+
+    pub fn address(&self) -> String {
+        self.host.address(self)
     }
 
     /// Makes a machine whole or not at all, from the disk and kernel in the
@@ -96,7 +173,7 @@ impl Machine {
         fs::hard_link(from.join("kernel"), new.join("kernel"))?;
         write_durably(&new.join("made.json"), &serde_json::to_vec(made)?)?;
         for own in [&new, &new.join("disk")] {
-            shared.hand_over(own)?;
+            shared.host.hand_over(own)?;
         }
         File::open(new.join("disk"))?.sync_all()?;
         sync_dir(&new)?;
@@ -136,6 +213,12 @@ impl Machine {
         self.dir.join(name)
     }
 
+    /// What to bind or dial for one of the machine's sockets, whose own path
+    /// may be longer than those may be.
+    pub fn socket(&self, name: &str) -> io::Result<PathBuf> {
+        agent_dir::local_socket::address(&self.file(name))
+    }
+
     pub fn has_disk(&self) -> bool {
         self.file("disk").exists() || self.file("disk.before").exists()
     }
@@ -156,7 +239,7 @@ impl Machine {
     pub fn asleep_with(&self) -> Option<(SystemTime, u64)> {
         use std::os::unix::fs::MetadataExt as _;
 
-        if self.memory() != Memory::Ready || self.place.is_alive() {
+        if self.memory() != Memory::Ready || self.is_alive() {
             return None;
         }
         let meta = fs::metadata(self.file("memory/memory")).ok()?;
@@ -164,14 +247,14 @@ impl Machine {
     }
 
     pub fn process(&self) -> Result<Process> {
-        if !self.place.is_alive() {
+        if !self.is_alive() {
             return Ok(Process::None);
         }
-        match firecracker::state(&self.file("api")) {
+        match self.host.state(self) {
             Ok(state) => Ok(state),
             // It ended while it was asked, or it is no use to anyone.
             Err(_) => {
-                self.place.end()?;
+                self.host.end(self)?;
                 Ok(Process::None)
             }
         }
@@ -190,7 +273,7 @@ impl Machine {
         let answer = if process != Process::Running {
             *asked = None;
             Answer::NotYet
-        } else if guest::answers(&self.file("vsock")) {
+        } else if guest::answers(&self.socket("vsock")?) {
             *asked = None;
             Answer::Yes
         } else {
@@ -207,7 +290,7 @@ impl Machine {
             fits: fs::read_to_string(self.file("memory/made-on"))
                 .is_ok_and(|on| on == shared.fingerprint),
             before,
-            network: self.place.network_is_open(),
+            network: self.host.network_is_open(self),
             answer,
             failed,
         })
@@ -223,13 +306,12 @@ impl Machine {
         let disk = self.file("disk");
         let before = self.file("disk.before");
         let memory = self.file("memory");
-        let api = self.file("api");
         match step {
             Step::KeepDisk => {
                 let new = self.file("disk.new");
                 clear(&new)?;
                 clone_file(&disk, &new)?;
-                shared.hand_over(&new)?;
+                self.host.hand_over(&new)?;
                 fs::rename(&new, &before)?;
                 sync_dir(&self.dir)?;
             }
@@ -250,46 +332,37 @@ impl Machine {
                     clear(&own)?;
                     fs::hard_link(tools, &own)?;
                 }
-                let config = self.file("boot.json");
-                fs::write(&config, self.boot_config(made).to_string())?;
-                shared.hand_over(&config)?;
-                self.spawn(shared, &["--config-file", text(&config)?])?;
+                self.spawn(First::Boot(made))?;
             }
-            Step::Spawn => self.spawn(shared, &[])?,
+            Step::Spawn => self.spawn(First::Empty)?,
             Step::MarkUsed => {
                 File::create(memory.join("used"))?.sync_all()?;
                 sync_dir(&memory)?;
             }
-            Step::Load => {
-                firecracker::load(&api, &memory.join("state"), &memory.join("memory"))?;
-            }
-            Step::OpenNetwork => self.place.set_network(true)?,
-            Step::ShutNetwork => self.place.set_network(false)?,
+            Step::Load => self.host.load(self, &memory)?,
+            Step::OpenNetwork => self.host.set_network(self, true)?,
+            Step::ShutNetwork => self.host.set_network(self, false)?,
             Step::Wait => std::thread::sleep(Duration::from_millis(20)),
             Step::Pause => {
                 // Its memory and its disk are of one moment either way. This
                 // is for a start from the disk alone.
-                if let Err(error) = guest::freeze(&self.file("vsock")) {
+                if let Err(error) = guest::freeze(&self.socket("vsock")?) {
                     tracing::warn!(machine = self.name, "not frozen: {error:#}");
                 }
-                firecracker::set_running(&api, false)?;
+                self.host.set_running(self, false)?;
             }
-            Step::Resume => firecracker::set_running(&api, true)?,
+            Step::Resume => self.host.set_running(self, true)?,
             Step::Save => self.save(shared)?,
-            Step::End => self.place.end()?,
+            Step::End => self.host.end(self)?,
         }
         Ok(())
     }
 
-    fn spawn(&self, shared: &Shared, more: &[&str]) -> Result<()> {
+    fn spawn(&self, first: First<'_>) -> Result<()> {
         for socket in ["api", "vsock"] {
             clear(&self.file(socket))?;
         }
-        self.place.make_network()?;
-        let api = self.file("api");
-        let args = [&["--api-sock", text(&api)?][..], more].concat();
-        self.place
-            .spawn(&shared.firecracker, &shared.machines, &self.dir, &args)
+        self.host.spawn(self, first)
     }
 
     /// Writes the memory beside the last one and swaps the two. The new one
@@ -300,14 +373,13 @@ impl Machine {
         let new = self.file("memory.new");
         clear(&new)?;
         fs::create_dir(&new)?;
-        shared.hand_over(&new)?;
+        self.host.hand_over(&new)?;
         let had = memory.exists();
         if had {
             clone_file(&memory.join("memory"), &new.join("memory"))?;
-            shared.hand_over(&new.join("memory"))?;
+            self.host.hand_over(&new.join("memory"))?;
         }
-        let saved = firecracker::save(&self.file("api"), &new.join("state"), &new.join("memory"));
-        if let Err(error) = saved {
+        if let Err(error) = self.host.save(self, &new) {
             clear(&new)?;
             return Err(error);
         }
@@ -325,47 +397,6 @@ impl Machine {
         Ok(clear(&new)?)
     }
 
-    fn boot_config(&self, made: &Made) -> serde_json::Value {
-        let id: String = Sha256::digest(self.name.as_bytes())[..16]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let (inside, outside) = (self.place.inside(), self.place.outside());
-        let name = &self.name;
-        let args = format!(
-            "root=/dev/vda rw console=ttyS0 quiet loglevel=3 reboot=k panic=1 net.ifnames=0 \
-             systemd.show_status=no systemd.hostname={name} systemd.machine_id={id} \
-             ip={inside}::{outside}:255.255.255.252:{name}:eth0:none:{outside}"
-        );
-        let drive = |id: &str, own: bool| {
-            json!({
-                "drive_id": id,
-                "path_on_host": self.file(id),
-                "is_root_device": own,
-                "is_read_only": !own,
-                // Without this the machine's flushes are ignored, and a power
-                // cut loses what a database had made sure of.
-                "cache_type": "Writeback",
-                // Files deleted inside give their room back.
-                "discard": own,
-            })
-        };
-        json!({
-            "boot-source": { "kernel_image_path": self.file("kernel"), "boot_args": args },
-            "machine-config": {
-                "vcpu_count": made.size.cpus,
-                "mem_size_mib": made.size.memory_mib,
-            },
-            "drives": [drive("disk", true), drive("tools", false)],
-            "network-interfaces": [{
-                "iface_id": "eth0",
-                "guest_mac": self.place.mac(),
-                "host_dev_name": self.place.tap(),
-            }],
-            "vsock": { "guest_cid": 3, "uds_path": self.file("vsock") },
-        })
-    }
-
     /// Clones the machine's disk, awake or asleep, for others to start from.
     pub fn copy_to(&self, copies: &Path, name: &str) -> Result<()> {
         let new = copies.join(format!(".new-{name}"));
@@ -373,12 +404,12 @@ impl Machine {
         fs::create_dir_all(&new)?;
         let running = self.process()? == Process::Running;
         if running {
-            guest::freeze(&self.file("vsock"))?;
+            guest::freeze(&self.socket("vsock")?)?;
         }
         let cloned = clone_file(&self.file("disk"), &new.join("disk"));
         // It undoes its own freeze if this doesn't reach it.
         if running {
-            guest::answers(&self.file("vsock"));
+            guest::answers(&self.socket("vsock")?);
         }
         cloned?;
         fs::hard_link(self.file("kernel"), new.join("kernel"))?;
@@ -390,29 +421,14 @@ impl Machine {
 
     /// Deletes the machine, whatever it is doing.
     pub fn delete(&self, shared: &Shared) -> Result<()> {
-        self.place.end()?;
-        self.place.remove_network();
+        self.host.end(self)?;
+        self.host.forget(self);
         let gone = shared.machines.join(format!(".gone-{}", self.name));
         clear(&gone)?;
         fs::rename(&self.dir, &gone)?;
         sync_dir(&shared.machines)?;
         Ok(clear(&gone)?)
     }
-}
-
-impl Shared {
-    /// Gives a file to Firecracker's user, and to nobody else.
-    pub fn hand_over(&self, path: &Path) -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let mode = if path.is_dir() { 0o700 } else { 0o600 };
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-        std::os::unix::fs::chown(path, Some(self.user.0), Some(self.user.1))
-    }
-}
-
-fn text(path: &Path) -> Result<&str> {
-    path.to_str().context("a path isn't text")
 }
 
 /// Removes a file or a folder, or nothing where there is none.
@@ -483,10 +499,13 @@ mod tests {
         let machine = Machine {
             name: "one".into(),
             dir: dir.clone(),
-            place: Place {
+            number: 0,
+            host: Arc::new(crate::host::Server {
                 network: [10, 213],
-                number: 0,
-            },
+                firecracker: PathBuf::new(),
+                machines: PathBuf::new(),
+                user: (0, 0),
+            }),
         };
         let size = |memory_mib| Size {
             cpus: 2,

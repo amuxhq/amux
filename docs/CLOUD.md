@@ -253,9 +253,7 @@ from expiry dials that relay and presents it without asking the account
 service first. A credential within five minutes of expiry is never presented;
 the launch fetches a fresh one. If the relay refuses a kept credential, the
 profile forgets it and fetches a fresh one at once; only a refusal of that
-fresh one asks for a sign-in. If the relay it names can't be reached, it may have
-moved, so the next attempt asks the account service, and the one after that
-tries the kept credential again. Signing in or out forgets the kept credential.
+fresh one asks for a sign-in. Signing in or out forgets the kept credential.
 
 The plan a credential carries is only as fresh as its fetch, so a profile
 renews it once it is an hour old (at once, after the link comes up, for a kept

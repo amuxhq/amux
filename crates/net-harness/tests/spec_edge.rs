@@ -619,40 +619,6 @@ async fn a_kept_relay_credential_the_relay_refuses_is_replaced_by_a_fresh_one() 
     net.shutdown().await.unwrap();
 }
 
-/// The relay moved while the desk was off, and nothing answers where the kept
-/// credential says it is, good for days as that may be.
-#[tokio::test]
-async fn a_relay_that_moved_is_asked_for_again() {
-    // A process of its own, as one in this process is told where to dial.
-    let desk = HostDecl {
-        process: true,
-        ..lan_host("desk", SCOPE)
-    };
-    let options = NetOptions {
-        clock: ClockMode::Wall,
-        ..NetOptions::default()
-    };
-    let topology = Topology::new().relay(&["ada"]).host_decl(desk);
-    let mut net = Net::start_with(topology, options).await.unwrap();
-    sign_in_desk(&net).await;
-    net.stop_daemon("desk").await.unwrap();
-    let profile = net.host("desk").unwrap().profile;
-    let kept = net.host("desk").unwrap().data_dir.join("profiles");
-    let kept = kept.join(profile.to_string()).join("relay-token");
-    let read = std::fs::read(&kept).unwrap();
-    let mut record: serde_json::Value = serde_json::from_slice(&read).unwrap();
-    // Taken and let go again, so nothing is there.
-    let nowhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    record["port"] = nowhere.local_addr().unwrap().port().into();
-    drop(nowhere);
-    std::fs::write(&kept, serde_json::to_vec(&record).unwrap()).unwrap();
-    net.restart_daemon("desk").await.unwrap();
-    relay_link_up(&net).await;
-    assert_eq!(net.relay().unwrap().connects().len(), 2);
-
-    net.shutdown().await.unwrap();
-}
-
 #[tokio::test]
 async fn a_signed_in_profile_refreshes_its_relay_credential_on_the_runtime_clock() {
     let mut topology = Topology::new()

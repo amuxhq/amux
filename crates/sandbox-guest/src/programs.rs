@@ -2,7 +2,6 @@
 //! what a sandbox's need.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 use sign_ins::{CLAUDE, CODEX};
@@ -11,9 +10,6 @@ use wire::sandbox_config::Work;
 
 use crate::sign_ins::SIGN_IN;
 
-/// Where a machine has its amux, and where the installers put what the
-/// others on it find.
-const AMUX: &str = "/usr/local/bin/amux";
 /// How long one may take, in seconds: less than a device waits for the
 /// machine to take what it is told.
 const WITHIN: &str = "120";
@@ -78,16 +74,8 @@ pub fn ready(program: &str) -> Result<(), String> {
     let Some(script) = installer(program) else {
         return Ok(());
     };
-    // Run from anywhere else, this is no machine to install things on: a
-    // pretend one is a folder on somebody's computer.
-    let here = std::env::current_exe().and_then(|here| here.canonicalize());
-    match (here, Path::new(AMUX).canonicalize()) {
-        (Ok(here), Ok(amux)) if here == amux => install(
-            program,
-            Command::new("timeout").args([WITHIN, "sh", "-c", script]),
-        ),
-        _ => Ok(()),
-    }
+    let mut within = Command::new("timeout");
+    install(program, within.args([WITHIN, "sh", "-c", script]))
 }
 
 fn install(program: &str, command: &mut Command) -> Result<(), String> {

@@ -839,7 +839,7 @@ async fn starts_and_locks(day: &mut Day) -> Step {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    let by = "cd /work/*/ 2>/dev/null || cd ~/work/*/; \
+    let by = "cd \"${PRETEND_MACHINE:-}\"/work/*/; \
               echo $(git config user.name) \"<$(git config user.email)>\"";
     match day.on(&chat, by).await {
         Ok(by) => day.record.sees(format!("its commits are by {by}")),
@@ -874,7 +874,7 @@ async fn starts_ten(day: &mut Day) -> Step {
     let took = from.elapsed().as_secs_f32();
     day.record
         .sees(format!("all ten had answered after {took:.0} s"));
-    let at = "cd /work/*/ 2>/dev/null || cd ~/work/*/; git log -1 --format='%h %s'";
+    let at = "cd \"${PRETEND_MACHINE:-}\"/work/*/; git log -1 --format='%h %s'";
     let there = day.on(&chats[9], at).await;
     day.record
         .sees(format!("the pull request's sandbox is at {there:?}"));
@@ -1252,7 +1252,7 @@ async fn settles(day: &mut Day) -> Step {
         tree.display()
     ));
     day.looks_at(&chat);
-    let mark = "cd /work/*/ 2>/dev/null || cd ~/work/*/; echo left-overnight > note.txt";
+    let mark = "cd \"${PRETEND_MACHINE:-}\"/work/*/; echo left-overnight > note.txt";
     day.types(DESK, &chat, "One more thing.").await?;
     day.on(&chat, mark).await?;
     let address = day.world.chat();
@@ -1288,7 +1288,7 @@ async fn writes_the_next_day(day: &mut Day) -> Step {
     day.provider_says("the next day").await;
     day.types(PHONE, &chat, "Good morning. Still there?")
         .await?;
-    let note = "cd /work/*/ 2>/dev/null || cd ~/work/*/; cat note.txt";
+    let note = "cd \"${PRETEND_MACHINE:-}\"/work/*/; cat note.txt";
     match day.on(&chat, note).await {
         Ok(note) => day
             .record

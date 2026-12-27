@@ -113,8 +113,6 @@ fn event() -> impl Strategy<Value = Event> {
 struct Answer {
     call: Made,
     ended: bool,
-    /// The calls the agent has to be done with before this ends.
-    unfinished: BTreeSet<RequestId>,
 }
 
 /// Whether allowing `allowed` lets `call` be made too, from what the design
@@ -165,15 +163,8 @@ impl World {
             assert!(!answer.ended, "{call:?} under an answer that ended");
             assert!(lets(&answer.call, call), "{call:?} is not covered");
         }
-        let Some(own) = own else { return };
-        assert!(self.made.insert(own), "a call is made once");
-        // Its own answer waits for it anyway.
-        if !self.answers.contains_key(&own) {
-            for answer in self.answers.values_mut() {
-                if !answer.ended && lets(&answer.call, call) {
-                    answer.unfinished.insert(own);
-                }
-            }
+        if let Some(own) = own {
+            assert!(self.made.insert(own), "a call is made once");
         }
     }
 
@@ -233,7 +224,6 @@ impl World {
                 let answer = Answer {
                     call,
                     ended: false,
-                    unfinished: BTreeSet::from([id]),
                 };
                 self.answers.insert(id, answer);
                 let all = self.uses.allow(id, whole).expect("it waits");
@@ -293,9 +283,8 @@ impl World {
                 if at < self.told.len() {
                     let id = self.told.remove(at);
                     self.uses.finished(id);
-                    for answer in self.answers.values_mut() {
-                        answer.unfinished.remove(&id);
-                        answer.ended |= answer.unfinished.is_empty();
+                    if let Some(answer) = self.answers.get_mut(&id) {
+                        answer.ended = true;
                     }
                 }
             }
@@ -375,12 +364,12 @@ fn an_allowed_read_opens_its_website_until_the_agent_is_done() {
     assert_eq!(uses.ask(TWO, reads("a.example", 2)), Asked::Waits);
     let all = uses.allow(ONE, given(ONE)).unwrap();
     assert_eq!(all.iter().map(|one| one.id).collect::<Vec<_>>(), [ONE, TWO]);
-    assert_eq!(uses.awaited(), BTreeSet::from([ONE, TWO]));
-    uses.finished(ONE);
+    assert_eq!(uses.awaited(), BTreeSet::from([ONE]));
+    uses.finished(TWO);
     let covered = Asked::Covered(given(ONE));
     assert_eq!(uses.ask([3; 16], reads("a.example", 3)), covered);
     assert_eq!(uses.ask([4; 16], reads("b.example", 3)), Asked::Waits);
-    uses.finished(TWO);
+    uses.finished(ONE);
     assert_eq!(uses.ask([5; 16], reads("a.example", 3)), Asked::Waits);
 }
 
@@ -421,4 +410,24 @@ fn a_secret_that_was_given_is_known_by_its_own_name_too() {
         let keys = uses.covered(&by(which.clone()));
         assert_eq!(keys.is_some(), covered, "{which:?}");
     }
+}
+
+/// A key is for what its own answer opened: what another answer covers at the
+/// same website doesn't keep it.
+#[test]
+fn one_key_is_not_kept_open_by_what_another_was_used_for() {
+    let by = |name: &str, nonce| Made {
+        secrets: vec![("key".to_owned(), Which::New(name.to_owned()))],
+        ..reads("a.example", nonce)
+    };
+    let mut uses = Uses::default();
+    uses.ask(ONE, by("Hetzner", 1));
+    uses.ask(TWO, by("Sentry", 1));
+    uses.ask([3; 16], by("Sentry", 2));
+    uses.allow(ONE, given(ONE)).unwrap();
+    let now = uses.allow(TWO, given(TWO)).unwrap();
+    assert_eq!(now.len(), 2, "the third is covered by the second");
+    uses.finished(ONE);
+    assert_eq!(uses.covered(&by("Hetzner", 3)), None);
+    assert!(uses.covered(&by("Sentry", 3)).is_some());
 }

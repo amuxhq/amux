@@ -87,9 +87,9 @@ struct Open<K> {
     /// GraphQL queries to this address; any read of the website where None.
     queries: Option<String>,
     keys: BTreeMap<Which, K>,
-    /// Answered calls whose outcome the agent is not done with. It stays open
-    /// for as long as there is one.
-    before: BTreeSet<RequestId>,
+    /// The answered call that opened it. It is open until the agent is done
+    /// with what came of that one, whatever else it was used for.
+    by: RequestId,
 }
 
 impl<K> Open<K> {
@@ -225,11 +225,6 @@ impl<C: Call, K: Given> Uses<C, K> {
             };
             let (id, call) = (*id, call.clone());
             self.calls.doing.push((id, call.clone()));
-            for open in &mut self.open {
-                if open.covers(&call.need()) {
-                    open.before.insert(id);
-                }
-            }
             all.push(Do { id, call, keys });
             false
         });
@@ -243,7 +238,7 @@ impl<C: Call, K: Given> Uses<C, K> {
                 site: site.clone(),
                 queries,
                 keys: keys.clone(),
-                before: BTreeSet::from([id]),
+                by: id,
             });
         };
         match need {
@@ -285,17 +280,13 @@ impl<C: Call, K: Given> Uses<C, K> {
     /// The answered calls that what is open waits for the agent to be done
     /// with.
     pub fn awaited(&self) -> BTreeSet<RequestId> {
-        let awaited = self.open.iter().flat_map(|open| &open.before);
-        awaited.copied().collect()
+        self.open.iter().map(|open| open.by).collect()
     }
 
     /// The agent is done with what came of `id`: the turn it took that up in
     /// has ended.
     pub fn finished(&mut self, id: RequestId) {
-        for open in &mut self.open {
-            open.before.remove(&id);
-        }
-        self.open.retain(|open| !open.before.is_empty());
+        self.open.retain(|open| open.by != id);
     }
 
     /// The person stops it: nothing is open and nothing waits. What is being

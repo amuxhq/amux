@@ -1537,6 +1537,19 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "secret-lock": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:hpke",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:zeroize"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:proptest"
+        ]
+    },
     "settings": {
         "version": "0.1.0",
         "deps": [

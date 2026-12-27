@@ -56,7 +56,7 @@ class AndroidSecretLock(
         return went
     }
 
-    override fun open(locked: List<ByteArray>, why: String): LockWent {
+    override fun unlock(locked: List<ByteArray>, why: String): LockWent {
         val title = why.replaceFirstChar { it.uppercase() }
         val opened = mutableListOf<ByteArray>()
         for (one in locked) {
@@ -109,7 +109,7 @@ class AndroidSecretLock(
             }
             val told = object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    answer.complete(attempt { LockWent.Done(then(result.cryptoObject.cipher)) })
+                    answer.complete(attempt { LockWent.Done(then(cipher)) })
                 }
 
                 override fun onAuthenticationError(code: Int, said: CharSequence) {

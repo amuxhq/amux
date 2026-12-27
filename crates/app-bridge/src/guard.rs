@@ -27,8 +27,8 @@ pub trait SecretLock: Send + Sync {
     fn opens(&self, locked: Vec<u8>) -> bool;
     fn lock(&self, plain: Vec<u8>) -> LockWent;
     /// Opens each of `locked`, having asked the person whether they allow
-    /// `why`.
-    fn open(&self, locked: Vec<Vec<u8>>, why: String) -> LockWent;
+    /// `why`. Not called `open`, which Swift keeps for itself.
+    fn unlock(&self, locked: Vec<Vec<u8>>, why: String) -> LockWent;
 }
 
 /// The phone's lock, as the driver uses one.
@@ -72,7 +72,7 @@ impl Chip for Phones {
         why: &str,
     ) -> BoxFuture<'static, Result<Vec<Plain>, GuardFailed>> {
         let why = why.to_owned();
-        let opened = self.asks(move |lock| lock.open(locked, why));
+        let opened = self.asks(move |lock| lock.unlock(locked, why));
         async move { Ok(opened.await?.into_iter().map(Zeroizing::new).collect()) }.boxed()
     }
 }

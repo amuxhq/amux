@@ -1129,6 +1129,27 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.end().await;
 }
 
+/// Its agent ended with it, which a device that was off has not heard. The
+/// first message starts the agent again and is answered, and is there once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_after_amux_was_killed_in_a_sandbox_is_answered() {
+    let mut world = World::new(&["desk"], quick(), many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    let machine = world.machines().await.remove(0);
+    world.net.stop_daemon("desk").await.unwrap();
+    world.ground.kill_amux(&machine.id).await;
+    world.net.restart_daemon("desk").await.unwrap();
+    world.send("desk", "Sweep the floor.").await.unwrap();
+    world.until_turns("desk", 2).await;
+    let mut chat = world.observe("desk").await;
+    let caught_up = net_harness::observe::caught_up;
+    let events = chat.observe_until(caught_up, world.ground.patience()).await;
+    let asked = format!("{:?}", events.unwrap());
+    assert_eq!(asked.matches("Sweep the floor.").count(), 1, "{asked}");
+    world.end().await;
+}
+
 /// Nobody writes to it, or opens it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_deleted_while_it_is_up_is_said_to_be_gone_unasked() {
@@ -1823,6 +1844,35 @@ async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
     assert_eq!(world.machines().await, []);
     assert!(desk.strange_machines().is_empty());
     drop(desk);
+    world.end().await;
+}
+
+/// The desk waits for the provider while a message is on its way to a sandbox,
+/// and the laptop deletes that and forgets it before the desk looks again. The
+/// message is refused then, and does not wait for what is no more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_sandbox_another_device_deleted_is_refused() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        // No real provider is slow when asked.
+        return world.end().await;
+    };
+    world.start("desk").await;
+    for device in ["desk", "laptop"] {
+        world.until_says(device, OPENED).await;
+    }
+    world.until_power(Power::Asleep).await;
+    // With no amux it links to nobody until the desk has told it what it is,
+    // and that takes longer than all that the laptop does.
+    folders.kill_programs(&world.machines().await.remove(0).id);
+    folders.rules().answers_after(Duration::from_secs(10));
+    let deletes = async {
+        world.until_power(Power::Running).await;
+        world.delete("laptop").await;
+    };
+    let (sent, ()) = tokio::join!(world.sends("desk", "Are you there?"), deletes);
+    let refused = sent.unwrap_err().to_string();
+    assert!(refused.contains("it was deleted"), "{refused}");
     world.end().await;
 }
 

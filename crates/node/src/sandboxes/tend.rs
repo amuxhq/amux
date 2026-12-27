@@ -59,7 +59,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let Some(sandbox) = me.shared_sandbox(unit.id) else {
             // Deleted, and its machine too.
             me.sandboxes.units.lock().unwrap().remove(&unit.id);
-            unit.standing.send_modify(|standing| standing.up = false);
+            unit.is_over();
             return;
         };
         let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
@@ -129,12 +129,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             None => Next::Rest,
         };
         let standing = match is_deleted {
-            true => Standing {
-                power: SandboxPower::Gone,
-                trouble: SandboxTrouble::Gone,
-                said: "it was deleted".into(),
-                up: false,
-            },
+            true => Standing::deleted(),
             false => {
                 let mut stands = unit.stands(&device, seen, needs_pro, account.is_some());
                 match waited_for {

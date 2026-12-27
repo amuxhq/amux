@@ -90,13 +90,14 @@ impl Config {
     pub fn write(&self, root: &Path) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(self)?;
         os::fs::write_durably(&root.join("config.json"), &bytes)?;
-        setup::say(&State {
+        let state = State {
             owner: self.owner,
             account: self.account.clone(),
             by_administrator: self.by_administrator,
             amounts: self.amounts(),
             stage: Stage::On,
-        })
+        };
+        setup::say(root, &state)
     }
 
     pub fn amounts(&self) -> Amounts {
@@ -337,7 +338,7 @@ impl Service {
 
     pub fn turn_off(&self) -> Done<()> {
         self.changeable()?;
-        Ok(setup::begin_turning_off()?)
+        Ok(setup::begin_turning_off(&self.config().account)?)
     }
 
     fn held(&self, name: &str) -> Done<Arc<Held>> {

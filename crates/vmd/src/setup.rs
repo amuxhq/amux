@@ -1,6 +1,8 @@
 //! Turning this on for a server, and off again.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -73,11 +75,8 @@ fn try_machines() -> Result<()> {
 }
 
 /// Writes what everybody on the server may read of its sandboxes.
-pub fn say(state: &State) -> Result<()> {
-    let (to, new) = (
-        Path::new(ROOT).join(vm_core::STATE),
-        Path::new(ROOT).join("state.new"),
-    );
+pub fn say(root: &Path, state: &State) -> Result<()> {
+    let (to, new) = (root.join(vm_core::STATE), root.join("state.new"));
     fs::write(&new, serde_json::to_vec_pretty(state)?)?;
     set_mode(&new, 0o644)?;
     File::open(&new)?.sync_all()?;
@@ -106,9 +105,12 @@ pub struct Choices {
 /// One of these is at work at a time, and holds [`vm_core::AT_WORK`] while it
 /// is, so that everybody can tell a setup under way from one cut off.
 pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
-    let root = Path::new(ROOT);
+    turn_on_in(Path::new(ROOT), choices, said).await
+}
+
+async fn turn_on_in(root: &Path, choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     let _at_work = alone(root)?;
-    let before = Config::read(root).ok();
+    let before = decided(root)?;
     if let Some(config) = before.as_ref().filter(|at| at.owner != choices.owner) {
         bail!(
             "Sandboxes on this server are {}’s, and it can’t have them for two accounts.",
@@ -118,12 +120,28 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     // What an administrator set up stays theirs, whoever of them runs this.
     let by_administrator =
         choices.by_administrator || before.as_ref().is_some_and(|at| at.by_administrator);
+    let state = |stage| State {
+        owner: choices.owner,
+        account: choices.account.clone(),
+        by_administrator,
+        amounts: choices.amounts,
+        stage,
+    };
+    let installed = match installed(Path::new(PROGRAMS), &choices.account) {
+        Ok(installed) => installed,
+        Err(error) => {
+            if before.is_none() {
+                say(root, &state(Stage::Failed(format!("{error:#}"))))?;
+            }
+            return Err(error);
+        }
+    };
     let mut choices = Choices {
         by_administrator,
         ..choices.clone()
     };
     if let Some(config) = &before
-        && version_of(&running()).is_some_and(|running| running > choices.version)
+        && installed.is_some_and(|installed| installed > choices.version)
     {
         // A newer amux took over since, and this one was only asked for the
         // rest.
@@ -136,24 +154,141 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     {
         return Ok(false);
     }
-    let state = |stage| State {
-        owner: choices.owner,
-        account: choices.account.clone(),
-        by_administrator,
-        amounts: choices.amounts,
-        stage,
-    };
     // What is on stays on, whatever comes of changing it.
     if before.is_none() {
-        say(&state(Stage::SettingUp))?;
+        say(root, &state(Stage::SettingUp))?;
     }
-    let done = install(choices, said).await;
-    if let Err(error) = &done
-        && before.is_none()
-    {
-        say(&state(Stage::Failed(format!("{error:#}"))))?;
+    let first = before.is_none();
+    let mut done = install(root, before, choices, said).await;
+    if first {
+        if done.is_ok() && !answers(&choices.version).await {
+            done = Err(anyhow::anyhow!(
+                "amux {} was started there and doesn’t answer",
+                choices.version
+            ));
+        }
+        if let Err(error) = &done {
+            // The disk it took with it: there may be too little left to try
+            // again, which is what would be said in place of what went wrong.
+            // All there is came with this setup, as there was nothing before.
+            if let Err(error) = take_away(root) {
+                tracing::warn!("a setup that failed isn't all gone: {error:#}");
+            }
+            say(root, &state(Stage::Failed(format!("{error:#}"))))?;
+        }
     }
     done.map(|()| true)
+}
+
+/// What was decided for the sandboxes here; none where there never were any.
+///
+/// None is what a first setup starts from, and one that fails takes away all
+/// it finds. So what can't be read is not none, and neither is what is missing
+/// beside the disk that sandboxes have.
+fn decided(root: &Path) -> Result<Option<Config>> {
+    if root.join("config.json").try_exists()? {
+        let config = Config::read(root);
+        let config = config.context("what was decided for the sandboxes here can’t be read")?;
+        return Ok(Some(config));
+    }
+    // A first setup that was cut off or failed left what nobody used: it
+    // writes down what was decided before any sandbox is made.
+    let state = fs::read(root.join(vm_core::STATE)).ok();
+    let state = state.and_then(|state| serde_json::from_slice::<State>(&state).ok());
+    if state.is_none_or(|state| state.stage == Stage::On) {
+        for disk in ["pool", "store/machines"] {
+            if root.join(disk).try_exists()? {
+                bail!(
+                    "what was decided for the sandboxes here is gone, and their disk is not. To \
+                     delete them all and begin again, run this first: sudo amux setup sandboxes \
+                     --off"
+                );
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Refuses to go near the programs root runs from the folder `programs` while
+/// anybody else can put others in their place, or could have: as an agent of
+/// `account`'s can once somebody made `/usr/local` that account's own. It
+/// comes before any of them is run or written over, which for a link planted
+/// there would write to whatever that names.
+fn programs_are_roots(programs: &Path, account: &str) -> Result<()> {
+    let found = |at: &Path| match fs::symlink_metadata(at) {
+        Ok(about) => Ok(Some(about)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    let mut others = Vec::new();
+    // As they are named: resolved, a link would hide who can change it.
+    for dir in programs.ancestors() {
+        let Some(about) = found(dir)? else { continue };
+        if about.is_symlink() {
+            bail!(
+                "{} is a link, and the program root runs goes in there. Put a folder of root’s \
+                 own in its place first.",
+                dir.display()
+            );
+        }
+        if others_change(&about, account)? {
+            others.push(dir.display().to_string());
+        }
+    }
+    if !others.is_empty() {
+        let dirs = others.join(" ");
+        bail!(
+            "accounts other than root can change {}, where the program root runs goes. Make it \
+             root’s own first: sudo chown root: {dirs} && sudo chmod go-w {dirs}",
+            others.join(" and ")
+        )
+    }
+    if found(programs)?.is_none() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(programs)? {
+        let about = entry?.metadata()?;
+        // Put there while others could.
+        if about.is_symlink() || others_change(&about, account)? {
+            let programs = programs.display();
+            bail!(
+                "not all that is in {programs} was put there by root. Delete it, and setting up \
+                 again puts back what belongs there: sudo rm -r {programs}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether anybody but root can write to it.
+fn others_change(about: &Metadata, account: &str) -> Result<bool> {
+    let writes = |bit| about.mode() & bit != 0;
+    let group = about.gid();
+    Ok(about.uid() != 0
+        || writes(0o002)
+        || (writes(0o020) && group != 0 && has_members(group, account)?))
+}
+
+/// The same for this server's.
+pub fn check_programs(account: &str) -> Result<()> {
+    programs_are_roots(Path::new(PROGRAMS), account)
+}
+
+/// The version of the amux in `programs`, if there is one. That takes running
+/// it.
+fn installed(programs: &Path, account: &str) -> Result<Option<Version>> {
+    programs_are_roots(programs, account)?;
+    Ok(version_of(&programs.join("amux")))
+}
+
+/// Whether anybody is in the group, this account by its own included. Some
+/// systems let one that nobody is in write to `/usr/local`.
+fn has_members(group: u32, account: &str) -> Result<bool> {
+    let group = group.to_string();
+    let named = command("getent", &["group", &group])?;
+    let its = command("id", &["-G", account])?;
+    let members = named.trim().rsplit(':').next().unwrap_or_default();
+    Ok(!members.is_empty() || its.split_whitespace().any(|id| id == group))
 }
 
 /// The amux that is the service.
@@ -171,7 +306,8 @@ pub fn rejected() -> PathBuf {
     Path::new(PROGRAMS).join("rejected")
 }
 
-/// Has the amux at [`newer`], which was checked, take over. The service
+/// Has the amux at [`newer`], which was checked, take over, in a folder that
+/// was ([`check_programs`]) before anything was put there. The service
 /// couldn't do so itself: it ends on the way.
 pub fn begin_updating() -> Result<()> {
     begin("amux-sandboxes-update", &newer(), "--update")
@@ -184,69 +320,112 @@ pub async fn update(version: Version) -> Result<()> {
     let root = Path::new(ROOT);
     let _at_work = alone(root)?;
     let config = Config::read(root)?;
+    check_programs(&config.account)?;
     // What a later version writes for itself, the one before may not read.
-    let before = Before::keep(
-        &Path::new(PROGRAMS).join("before"),
-        [
-            running(),
-            UNIT.into(),
-            root.join("config.json"),
-            root.join(vm_core::STATE),
-        ],
-    )?;
+    let before = Before::keep([
+        running(),
+        UNIT.into(),
+        root.join("config.json"),
+        root.join(vm_core::STATE),
+    ]);
+    let before = match before {
+        Ok(before) => before,
+        Err(error) => {
+            clear(&newer())?;
+            return Err(error);
+        }
+    };
     let choices = Choices {
         amounts: config.amounts(),
-        image: vm_core::image().map_or(config.image, str::to_owned),
+        image: vm_core::image().map_or_else(|| config.image.clone(), str::to_owned),
         owner: config.owner,
-        account: config.account,
+        account: config.account.clone(),
         by_administrator: config.by_administrator,
         amux: newer(),
         version: version.clone(),
         channel: None,
     };
-    let mut updated = install(&choices, |_| {}).await;
+    let mut updated = install(root, Some(config), &choices, |_| {}).await;
+    let mut rejects = None;
     if updated.is_ok() && !answers(&version).await {
-        fs::write(rejected(), version.to_string())?;
         updated = Err(anyhow::anyhow!("amux {version} didn’t start"));
+        rejects = Some(version);
     }
-    if updated.is_err() {
-        before.put_back()?;
-        command("systemctl", &["daemon-reload"])?;
-        command("systemctl", &["restart", SERVICE])?;
+    if updated.is_ok() {
+        before.let_go()?;
+        clear(&newer())?;
+    } else {
+        go_back(before, &newer(), rejects, &rejected(), || {
+            logged(command("systemctl", &["daemon-reload"]).map(drop));
+            logged(command("systemctl", &["restart", SERVICE]).map(drop));
+        });
     }
-    clear(&before.dir)?;
-    clear(&newer())?;
     updated
 }
 
-/// Copies of files, to have them all as they were.
-struct Before {
-    dir: PathBuf,
-    files: Vec<PathBuf>,
+/// Has the version before back and running, and only then writes down which
+/// one isn't to be tried again. Each step is taken whatever became of those
+/// ahead of it: a full disk is no reason to stay on a version that doesn't
+/// start.
+fn go_back(
+    before: Before,
+    newer: &Path,
+    rejects: Option<Version>,
+    rejected: &Path,
+    restart: impl FnOnce(),
+) {
+    logged(before.put_back());
+    restart();
+    // Ahead of the word on it, which this makes room for.
+    logged(clear(newer).map_err(Into::into));
+    if let Some(version) = rejects {
+        logged(fs::write(rejected, version.to_string()).map_err(Into::into));
+    }
 }
 
+fn logged(done: Result<()>) {
+    if let Err(error) = done {
+        tracing::error!("going back to the amux before: {error:#}");
+    }
+}
+
+/// Copies of files, each beside its own, to have them all as they were: a copy
+/// takes the place of the file by its name alone, which a full disk doesn't
+/// stop.
+struct Before(Vec<PathBuf>);
+
 impl Before {
-    fn keep(dir: &Path, files: impl Into<Vec<PathBuf>>) -> Result<Self> {
-        clear(dir)?;
-        fs::create_dir(dir)?;
-        set_mode(dir, 0o700)?;
-        let before = Before {
-            dir: dir.to_owned(),
-            files: files.into(),
-        };
-        for (at, file) in before.files.iter().enumerate() {
-            fs::copy(file, dir.join(at.to_string()))?;
+    fn keep(files: impl Into<Vec<PathBuf>>) -> Result<Self> {
+        let before = Before(files.into());
+        let kept = before.0.iter().try_for_each(|file| {
+            let copy = Self::of(file);
+            // With the mode it has.
+            fs::copy(file, &copy)?;
+            File::open(copy)?.sync_all()
+        });
+        if let Err(error) = kept {
+            before.let_go()?;
+            return Err(error).context("there is no going back from an update here");
         }
         Ok(before)
     }
 
-    /// Each with the mode it had.
-    fn put_back(&self) -> Result<()> {
-        for (at, file) in self.files.iter().enumerate() {
-            let new = file.with_extension("new");
-            fs::copy(self.dir.join(at.to_string()), &new)?;
-            File::open(&new)?.sync_all()?;
-            fs::rename(new, file)?;
+    fn of(file: &Path) -> PathBuf {
+        file.with_extension("before")
+    }
+
+    /// All that can be, whatever becomes of one.
+    fn put_back(self) -> Result<()> {
+        let mut put = Ok(());
+        for file in &self.0 {
+            put = put.and(fs::rename(Self::of(file), file));
+        }
+        Ok(put?)
+    }
+
+    fn let_go(&self) -> Result<()> {
+        for file in &self.0 {
+            clear(&Self::of(file))?;
         }
         Ok(())
     }
@@ -285,8 +464,14 @@ fn is_as_chosen(config: &Config, choices: &Choices) -> Result<bool> {
         && fs::read(running)? == fs::read(&choices.amux)?)
 }
 
-async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
-    let root = Path::new(ROOT);
+/// Makes what is here what was chosen. `before` is what was decided before,
+/// and none of a first setup.
+async fn install(
+    root: &Path,
+    before: Option<Config>,
+    choices: &Choices,
+    said: impl Fn(&str),
+) -> Result<()> {
     let disk_bytes = u64::from(choices.amounts.disk_gb) << 30;
     let memory_mib = u64::from(choices.amounts.memory_gb) << 10;
     try_machines()?;
@@ -318,31 +503,8 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     place(&choices.amux, &running())?;
     let _ = command("restorecon", &["-R", PROGRAMS]);
 
-    if !root.join("config.json").exists() {
-        said("Setting room aside");
-        let leave_free = if clones {
-            fs::create_dir_all(root.join("store"))?;
-            free_space(root)?.saturating_sub(disk_bytes)
-        } else {
-            clear(&root.join("pool"))?;
-            make_pool(root, disk_bytes)?;
-            0
-        };
-        let config = Config {
-            memory_mib,
-            disk_bytes,
-            leave_free,
-            network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
-            image: choices.image.clone(),
-            owner: choices.owner,
-            account: choices.account.clone(),
-            by_administrator: choices.by_administrator,
-            channel: choices.channel.clone().unwrap_or_else(|| STABLE.to_owned()),
-        };
-        config.write(root)?;
-    } else {
+    let config = if let Some(mut config) = before {
         mount_pool(root)?;
-        let mut config = Config::read(root)?;
         config
             .resize(root, memory_mib, disk_bytes)
             .map_err(|failed| match failed {
@@ -355,8 +517,30 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
         if let Some(channel) = &choices.channel {
             config.channel.clone_from(channel);
         }
-        config.write(root)?;
-    }
+        config
+    } else {
+        said("Setting room aside");
+        let leave_free = if clones {
+            fs::create_dir_all(root.join("store"))?;
+            free_space(root)?.saturating_sub(disk_bytes)
+        } else {
+            clear(&root.join("pool"))?;
+            make_pool(root, disk_bytes)?;
+            0
+        };
+        Config {
+            memory_mib,
+            disk_bytes,
+            leave_free,
+            network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
+            image: choices.image.clone(),
+            owner: choices.owner,
+            account: choices.account.clone(),
+            by_administrator: choices.by_administrator,
+            channel: choices.channel.clone().unwrap_or_else(|| STABLE.to_owned()),
+        }
+    };
+    config.write(root)?;
     said("Starting");
     let unit = format!(
         "[Unit]
@@ -400,7 +584,8 @@ fn alone(root: &Path) -> Result<File> {
 
 /// Has the service that asks for it turned off. It couldn't do so itself: it
 /// ends with its unit.
-pub fn begin_turning_off() -> Result<()> {
+pub fn begin_turning_off(account: &str) -> Result<()> {
+    check_programs(account)?;
     begin("amux-sandboxes-off", &running(), "--off")
 }
 
@@ -414,9 +599,18 @@ fn begin(unit: &str, amux: &Path, what: &str) -> Result<()> {
 
 /// Turns it off and removes everything it made: every sandbox here with it.
 pub fn turn_off() -> Result<()> {
-    let _at_work = alone(Path::new(ROOT))?;
+    let root = Path::new(ROOT);
+    let _at_work = alone(root)?;
     // First, so that nobody takes them for being on while they go.
-    clear(&Path::new(ROOT).join(vm_core::STATE))?;
+    clear(&root.join(vm_core::STATE))?;
+    take_away(root)?;
+    Ok(clear(root)?)
+}
+
+/// Removes everything a setup makes but what is written down of it, and the
+/// lock whoever does this holds: those who wait for that then ask what the
+/// disk has free.
+fn take_away(root: &Path) -> Result<()> {
     let _ = command("systemctl", &["disable", "--now", "--quiet", SERVICE]);
     let _ = command("systemctl", &["stop", host::SLICE]);
     host::remove_rules();
@@ -426,15 +620,23 @@ pub fn turn_off() -> Result<()> {
             command("ip", &["link", "delete", &name])?;
         }
     }
-    let store = format!("{ROOT}/store");
-    if let Ok(device) = command("findmnt", &["-n", "-o", "SOURCE", &store]) {
-        command("umount", &[&store])?;
+    let store = root.join("store");
+    let store = store.to_str().context("a path isn't text")?;
+    if let Ok(device) = command("findmnt", &["-n", "-o", "SOURCE", store]) {
+        command("umount", &[store])?;
         // The kernel lets go of the file with the mount on some systems.
         let _ = command("losetup", &["--detach", device.trim()]);
     }
-    clear(Path::new(ROOT))?;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_name() != vm_core::STATE && entry.file_name() != vm_core::AT_WORK {
+            clear(&entry.path())?;
+        }
+    }
     clear(Path::new(PROGRAMS))?;
     clear(Path::new(UNIT))?;
+    // Of an update that was cut off.
+    clear(&Before::of(Path::new(UNIT)))?;
     clear(Path::new(vm_core::SOCKET))?;
     command("systemctl", &["daemon-reload"])?;
     if command("id", &["-u", VM_USER]).is_ok() {
@@ -520,7 +722,11 @@ async fn fetch_firecracker() -> Result<()> {
     let client = tls::https()
         .connect_timeout(Duration::from_secs(30))
         .build()?;
-    let answer = client.get(&url).send().await?.error_for_status()?;
+    let answer = client.get(&url).send().await.map_err(|error| {
+        let error = anyhow::Error::new(error);
+        anyhow::anyhow!("github.com couldn’t be reached: {}", error.root_cause())
+    })?;
+    let answer = answer.error_for_status()?;
     let new = Path::new(PROGRAMS).join("new");
     clear(&new)?;
     fs::create_dir(&new)?;
@@ -658,24 +864,91 @@ mod tests {
         found.unwrap_err();
     }
 
+    /// Setting up again beside the disk of sandboxes whose settings are torn or
+    /// gone ends there, and the disk stays. It would be a first setup
+    /// otherwise, which fails here and takes everything away.
+    #[tokio::test]
+    async fn setting_up_without_the_settings_there_were_deletes_no_sandbox() {
+        let root = std::env::temp_dir().join(format!("vmd-decided-{}", std::process::id()));
+        let choices = Choices {
+            amounts: Amounts {
+                memory_gb: 4,
+                disk_gb: 40,
+            },
+            image: "image".to_owned(),
+            owner: 1000,
+            account: "ada".to_owned(),
+            by_administrator: false,
+            amux: PathBuf::new(),
+            version: Version::new(0, 11, 0),
+            channel: None,
+        };
+        let state = |stage| State {
+            owner: 1000,
+            account: "ada".to_owned(),
+            by_administrator: false,
+            amounts: choices.amounts,
+            stage,
+        };
+        for (torn, disk) in [(true, "pool"), (false, "pool"), (false, "store/machines")] {
+            fs::create_dir_all(root.join("store")).unwrap();
+            fs::write(root.join(disk), "every sandbox").unwrap();
+            say(&root, &state(Stage::On)).unwrap();
+            if torn {
+                fs::write(root.join("config.json"), "{").unwrap();
+            }
+            let done = turn_on_in(&root, &choices, |_| {}).await;
+            let kept = fs::read_to_string(root.join(disk));
+            let says = fs::read(root.join(vm_core::STATE)).unwrap();
+            clear(&root).unwrap();
+            assert_eq!(kept.unwrap(), "every sandbox");
+            done.unwrap_err();
+            let says: State = serde_json::from_slice(&says).unwrap();
+            assert_eq!(says.stage, Stage::On, "they are as they were");
+        }
+
+        // A first setup that was cut off is gone on with.
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("pool"), "half made").unwrap();
+        for stage in [Stage::SettingUp, Stage::Failed("no power".to_owned())] {
+            say(&root, &state(stage)).unwrap();
+            assert_eq!(decided(&root).unwrap(), None);
+        }
+        clear(&root).unwrap();
+    }
+
     #[test]
-    fn what_was_there_before_is_all_put_back() {
+    fn what_was_there_before_is_all_back_with_no_room_left_on_the_disk() {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = std::env::temp_dir().join(format!("vmd-before-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
+        let inode = |path: &Path| fs::metadata(path).unwrap().ino();
         let files = [("amux", 0o755), ("config.json", 0o600)];
         let paths = files.map(|(name, _)| dir.join(name));
         for (path, (name, mode)) in paths.iter().zip(files) {
             fs::write(path, format!("the old {name}")).unwrap();
             set_mode(path, mode).unwrap();
         }
-        let before = Before::keep(&dir.join("before"), paths.clone()).unwrap();
+        let before = Before::keep(paths.clone()).unwrap();
         for path in &paths {
             fs::remove_file(path).unwrap();
             fs::write(path, "new").unwrap();
         }
-        before.put_back().unwrap();
+        let copies = paths.each_ref().map(|path| inode(&Before::of(path)));
+        // Nothing can be written there, as on a full disk.
+        let rejected = dir.join("full/rejected");
+        let newer = dir.join("newer");
+        fs::write(&newer, "new").unwrap();
+        let mut ran = String::new();
+        let rejects = Some(Version::new(0, 12, 0));
+        go_back(before, &newer, rejects, &rejected, || {
+            ran = fs::read_to_string(&paths[0]).unwrap();
+        });
+        assert_eq!(ran, "the old amux", "it is back before it is started");
+        assert!(!newer.exists() && !rejected.exists());
+        let now = paths.each_ref().map(|path| inode(path));
+        assert_eq!(now, copies, "putting them back needs no room");
         for (path, (name, mode)) in paths.iter().zip(files) {
             assert_eq!(fs::read_to_string(path).unwrap(), format!("the old {name}"));
             assert_eq!(
@@ -684,6 +957,74 @@ mod tests {
             );
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn one_that_cannot_be_put_back_keeps_no_other_from_it() {
+        let dir = std::env::temp_dir().join(format!("vmd-one-lost-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let files = ["first", "lost", "last"].map(|name| dir.join(name));
+        for file in &files {
+            fs::write(file, "old").unwrap();
+        }
+        let before = Before::keep(files.clone()).unwrap();
+        for file in &files {
+            fs::write(file, "new").unwrap();
+        }
+        fs::remove_file(Before::of(&files[1])).unwrap();
+        let put = before.put_back();
+        let now = files.map(|file| fs::read_to_string(file).unwrap());
+        clear(&dir).unwrap();
+        put.unwrap_err();
+        assert_eq!(now, ["old", "new", "old"]);
+    }
+
+    /// A folder whoever runs this can write to, by a name with no link in it.
+    fn a_folder_of_ours(name: &str) -> PathBuf {
+        let temporary = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = temporary.join(format!("vmd-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        set_mode(&dir, 0o777).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_folder_others_can_write_to_takes_no_program_of_roots() {
+        programs_are_roots(Path::new("/usr/not-there/amux"), "ada").unwrap();
+        let dir = a_folder_of_ours("roots");
+        let refused = programs_are_roots(&dir.join("libexec/amux"), "ada");
+        clear(&dir).unwrap();
+        let refused = refused.unwrap_err().to_string();
+        assert!(
+            refused.contains(&format!("chown root: {}", dir.display())),
+            "{refused}"
+        );
+    }
+
+    /// Where it leads may be root's own, and whoever can change the link can
+    /// have it lead elsewhere.
+    #[test]
+    fn a_link_on_the_way_to_the_programs_is_not_followed() {
+        let dir = a_folder_of_ours("link");
+        std::os::unix::fs::symlink("/usr", dir.join("local")).unwrap();
+        let refused = programs_are_roots(&dir.join("local/not-there"), "ada");
+        clear(&dir).unwrap();
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("local is a link"), "{refused}");
+    }
+
+    #[test]
+    fn an_amux_others_could_have_put_there_is_never_run() {
+        let dir = a_folder_of_ours("planted");
+        let ran = dir.join("ran");
+        let planted = format!("#!/bin/sh\ntouch {}\necho amux 99.0.0\n", ran.display());
+        fs::write(dir.join("amux"), planted).unwrap();
+        set_mode(&dir.join("amux"), 0o755).unwrap();
+        let found = installed(&dir, "ada");
+        let ran = ran.exists();
+        clear(&dir).unwrap();
+        found.unwrap_err();
+        assert!(!ran, "it was run before it was looked at");
     }
 
     #[test]

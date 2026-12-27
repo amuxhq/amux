@@ -1721,7 +1721,7 @@ impl<'a> Transition<'a> {
                         request: ClientRequest::ResumeAgent(Box::new(daemon_core::Resume {
                             agent: PARENT,
                             bootstrap: None,
-                            if_suspended: false,
+                            starts: daemon_core::Startable::Any,
                         })),
                     },
                 );

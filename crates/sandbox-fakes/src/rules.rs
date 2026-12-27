@@ -240,6 +240,11 @@ impl Rules {
         self.faults.push_back((verb, fault));
     }
 
+    /// What a script came to is told this much after it ended.
+    pub fn answers_after(&mut self, answering: Duration) {
+        self.traits.answering = answering;
+    }
+
     /// Every call is refused with `error`, until none.
     pub fn refuse(&mut self, error: Option<ProviderError>) {
         self.refusing = error;

@@ -192,7 +192,9 @@ impl Calls {
         let Some(Part::Manifest(manifest)) = first.and_then(|first| first.part) else {
             return Err(Failed::Refused("The manifest comes first.".into()));
         };
-        let channel = self.service.config().channel;
+        let config = self.service.config();
+        setup::check_programs(&config.account)?;
+        let channel = config.channel;
         let takes = Takes {
             running: self.version.clone(),
             rejected: update::rejected(&setup::rejected()),

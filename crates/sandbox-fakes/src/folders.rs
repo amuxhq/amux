@@ -107,6 +107,12 @@ impl Folders {
         self.shared.carry_out(effects);
     }
 
+    /// Kills every program on a machine, which runs on without them.
+    pub fn kill_programs(&self, id: &MachineRef) {
+        let _rules = self.rules();
+        self.shared.signal(&self.shared.folder(id), "KILL");
+    }
+
     /// Puts a sleeping machine's disk back to what it was when `copy` was
     /// taken of it with [`Folders::keep_disk`].
     pub fn put_back(&self, id: &MachineRef, disk: &Path) {

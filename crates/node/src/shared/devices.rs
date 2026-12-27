@@ -9,7 +9,10 @@
 use prost::Message as _;
 use sandbox_guest::files::FILE;
 use shared_values::{List, Stamp};
-use wire::{DeviceStanding as Standing, SharedDevice, SharedSandboxProvider, SharedStanding};
+use wire::{
+    DeviceStanding as Standing, SharedDevice, SharedSandboxProvider, SharedSecret, SharedStanding,
+    shared_secret,
+};
 
 use super::providers::{PROVIDER, is_disconnected};
 use crate::HostId;
@@ -18,8 +21,10 @@ use crate::HostId;
 pub const DEVICE: &str = "device/";
 /// Where the person's word of each is.
 pub const STANDING: &str = "standing/";
+/// Where the secrets are that agents may ask to use, each by an id of its own.
+pub const SECRET: &str = "secret/";
 /// What may hold a secret a lost device had, each under its own name.
-const SECRETS: [&str; 3] = ["sign-in/", PROVIDER, FILE];
+const SECRETS: [&str; 4] = ["sign-in/", PROVIDER, FILE, SECRET];
 
 /// What the person said of `host`, when they have.
 pub fn standing(list: &List, host: HostId) -> Option<Standing> {
@@ -76,6 +81,13 @@ pub fn devices(list: &List) -> Vec<(HostId, SharedDevice)> {
         .collect()
 }
 
+/// When the key in a secret's record was typed in.
+fn key_saved_at(value: &[u8]) -> Option<i64> {
+    let secret = SharedSecret::decode(value).ok()?;
+    let about = shared_secret::About::decode(&*secret.about).ok()?;
+    Some(about.key_saved_at_ms)
+}
+
 /// The secrets the removed device `host` had that have not been replaced
 /// since, by name: what the person is to replace where each came from.
 pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
@@ -87,7 +99,13 @@ pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
         .into_iter()
         .flat_map(|prefix| {
             list.under(prefix)
-                .filter(move |(_, stamp, _): &(&str, Stamp, &[u8])| *stamp < removed)
+                .filter(
+                    move |(_, stamp, value): &(&str, Stamp, &[u8])| match prefix {
+                        // Another note makes another record of the same key.
+                        SECRET => key_saved_at(value).is_none_or(|saved| saved < removed.at_ms),
+                        _ => *stamp < removed,
+                    },
+                )
                 .filter(move |(.., value)| {
                     let account = SharedSandboxProvider::decode(*value);
                     prefix != PROVIDER || !account.is_ok_and(|held| is_disconnected(&held))
@@ -174,5 +192,22 @@ mod tests {
         assert_eq!(still_to_replace(&list, PHONE).len(), 2);
         set(&mut list, "sign-in/claude", Some(b"another"), 30);
         assert_eq!(still_to_replace(&list, PHONE), ["file/shop//.env"]);
+
+        // A new note after it was lost makes a new record of a key it had.
+        for (name, key_saved_at_ms) in [("secret/noted", 9), ("secret/new", 40)] {
+            let about = shared_secret::About {
+                key_saved_at_ms,
+                ..Default::default()
+            };
+            let secret = SharedSecret {
+                about: about.encode_to_vec(),
+                ..SharedSecret::default()
+            };
+            set(&mut list, name, Some(&secret.encode_to_vec()), 40);
+        }
+        assert_eq!(
+            still_to_replace(&list, PHONE),
+            ["file/shop//.env", "secret/noted"]
+        );
     }
 }

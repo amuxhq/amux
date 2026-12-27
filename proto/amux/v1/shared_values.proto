@@ -20,6 +20,7 @@ import "amux/v1/records.proto";
 //   sandbox-provider/<id>        SharedSandboxProvider
 //   sign-in/<program>            SharedSignIn
 //   file/<repository>//<path>    SharedFile
+//   secret/<random id>           SharedSecret
 //   repository/<address>         SharedRepository
 //   set-up/<address>             SharedSetUp
 //   set-up-script/<address>      SharedSetUpScript
@@ -120,6 +121,29 @@ message SharedSignIn {
 
 message SharedFile {
   bytes contents = 1;
+}
+
+// A key or a password of the person's that agents may ask to use. No sandbox
+// is ever given one. It is never changed: another in its place is written
+// under a name of its own and then this one is deleted, so two devices that
+// change one while apart lose neither.
+message SharedSecret {
+  message About {
+    string name = 1;
+    string note = 2;
+    // The websites it is for.
+    repeated string websites = 3;
+    // When the key itself was typed in. A change that keeps the key keeps
+    // this, so it says which keys a lost device had.
+    int64 key_saved_at_ms = 4;
+  }
+  // The public key it is locked to. Only a device with that vault's private
+  // half can open it.
+  bytes vault = 1;
+  // An encoded About. As bytes, since the lock is bound to exactly these.
+  bytes about = 2;
+  // The key, locked.
+  bytes locked = 3;
 }
 
 message SandboxSize {

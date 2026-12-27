@@ -157,7 +157,11 @@ impl Hiding {
     /// text was `cut` off.
     pub fn end(mut self, cut: bool) -> Vec<u8> {
         self.look();
-        let held = if cut { self.longest.saturating_sub(1) } else { 0 };
+        let held = if cut {
+            self.longest.saturating_sub(1)
+        } else {
+            0
+        };
         self.show(self.text.len().saturating_sub(held))
     }
 

@@ -221,10 +221,7 @@ impl World {
                 assert_eq!(refused, Err(NotAllowed::NoKey(missing)));
                 assert_eq!(self.waits(at), Some((id, call.clone())), "it still waits");
 
-                let answer = Answer {
-                    call,
-                    ended: false,
-                };
+                let answer = Answer { call, ended: false };
                 self.answers.insert(id, answer);
                 let all = self.uses.allow(id, whole).expect("it waits");
                 assert_eq!(all[0].id, id);

@@ -279,13 +279,14 @@ impl<C: Call, K: Clone> Uses<C, K> {
         self.open.retain(|open| !open.before.is_empty());
     }
 
-    /// The person stops it: nothing is open and nothing waits, each refused
-    /// where the agent is `told`. What is being done goes on.
+    /// The person stops it: nothing is open and nothing waits. What is being
+    /// done goes on. Where the agent is `told`, which is once for all of them,
+    /// the oldest that waited is refused.
     pub fn stop(&mut self, told: bool) {
         self.open.clear();
         let waited = std::mem::take(&mut self.calls.waiting);
         if told {
-            self.calls.refused.extend(waited);
+            self.calls.refused.extend(waited.into_iter().next());
         }
     }
 }

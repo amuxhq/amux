@@ -12,6 +12,7 @@ mod spec_carried;
 mod spec_edge;
 mod spec_families;
 mod spec_inventory;
+mod spec_key_cards;
 mod spec_key_requests;
 mod spec_links;
 mod spec_network;

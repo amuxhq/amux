@@ -6,7 +6,6 @@
 //! device; the keys are here alone, in memory.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use super::push;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use wire::{
     ask_approval_request, envelope,
 };
 
+use super::push;
 use crate::grpc::wire_error;
 use crate::own_agents;
 use crate::runtime::{AgentId, ProfileRuntime, core_agent};
@@ -193,13 +193,6 @@ impl ProfileRuntime {
             let me = self.clone();
             tokio::spawn(async move {
                 me.tell_what_came(agent, first, End::Stopped, text).await;
-                let rest = me.change_approvals(agent, |uses| {
-                    let ids = waited.iter().filter_map(id);
-                    ids.for_each(|id| uses.done(id));
-                });
-                if let Err(error) = rest.await {
-                    tracing::warn!(%agent, error = %error.message, "a stopped request stays noted");
-                }
             });
         }
         Ok(())

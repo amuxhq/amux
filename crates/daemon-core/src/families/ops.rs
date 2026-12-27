@@ -272,9 +272,10 @@ impl Daemon {
         if row.approvals.is_none() || (row.parent.is_none() && !row.is_closed()) {
             return Ok(());
         }
+        let waits = self.store.waits_for_its_person(&row)?;
         self.store.set_approvals(&key, None)?;
         self.publish_row(&key, out)?;
-        if row.waits_for_its_person() && !self.families.processes.contains_key(&agent) {
+        if waits && !self.families.processes.contains_key(&agent) {
             let cause = wire::IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 ..Default::default()

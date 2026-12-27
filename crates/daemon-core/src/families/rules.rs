@@ -28,7 +28,7 @@ impl Daemon {
             if child.agent.host != self.store.own_host()
                 || (says == ParentSays::Exited
                     && child.lifecycle != Lifecycle::Live as i32
-                    && !child.waits_for_its_person())
+                    && !self.store.waits_for_its_person(&child)?)
                 || said_at.is_some_and(|said| child.parent_incarnation > said)
                 || (says == ParentSays::Closed && child.is_closed())
             {
@@ -229,7 +229,7 @@ impl Daemon {
         // A one-shot child that did its work is done with, as its parent
         // closing it would make it. One that asked its person for something
         // is told to end its turn, and goes on once it is answered.
-        let waits = row.waits_for_its_person();
+        let waits = self.store.waits_for_its_person(&row)?;
         if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() && !waits {
             row.filing = wire::Filing::Closed as i32;
             row.filed_at_ms = self.timers.now_ms as i64;

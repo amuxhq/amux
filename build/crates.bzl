@@ -1131,6 +1131,7 @@ CRATES = {
         "dev": [
             "//crates/analytics:analytics",
             "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-phone:app-phone",
             "//crates/interpret:interpret",
@@ -1139,7 +1140,8 @@ CRATES = {
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/vm-core:vm-core",
-            "//third-party/rust:async-trait"
+            "//third-party/rust:async-trait",
+            "//third-party/rust:zeroize"
         ]
     },
     "node": {

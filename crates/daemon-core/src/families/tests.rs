@@ -358,7 +358,11 @@ fn a_child_that_waits_for_its_person_is_not_done_when_its_process_is() {
     rig.waits();
     let row = rig.row(CHILD).unwrap();
     assert_eq!(
-        (row.lifecycle, row.is_closed(), row.waits_for_its_person()),
+        (
+            row.lifecycle,
+            row.is_closed(),
+            rig.daemon.store.waits_for_its_person(&row).unwrap()
+        ),
         (Lifecycle::Exited as i32, false, true)
     );
     assert_eq!(rig.exits(), [], "its parent has heard that it waits");

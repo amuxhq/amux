@@ -3211,6 +3211,7 @@ dependencies = [
  "agent-dir",
  "analytics",
  "app-core",
+ "app-desk",
  "app-driver",
  "app-phone",
  "async-trait",
@@ -3254,6 +3255,7 @@ dependencies = [
  "uuid",
  "vm-core",
  "wire",
+ "zeroize",
  "zstd",
 ]
 

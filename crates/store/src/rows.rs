@@ -996,6 +996,20 @@ impl Rows<'_> {
             .transpose()
     }
 
+    /// See [`crate::Sqlite::waits_for_its_person`].
+    pub(crate) fn waits_for_its_person(&self, row: &AgentRow) -> Result<bool, StoreError> {
+        for asked in row.approvals.iter() {
+            let all = [&asked.waiting, &asked.doing, &asked.refused];
+            for request in all.into_iter().flatten() {
+                let id = &request.request_id;
+                if id.is_empty() || self.item_by_input(&row.agent, id)?.is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// One held item's text, empty when the key is not held.
     pub(crate) fn item_text(&self, agent: &AgentKey, key: &str) -> Result<String, StoreError> {
         Ok(self

@@ -287,7 +287,8 @@ impl World {
                 self.uses.stop(told);
                 let after = self.uses.calls();
                 assert_eq!((after.waiting.len(), &after.doing), (0, &before.doing));
-                let waited = if told { before.waiting } else { Vec::new() };
+                let told = usize::from(told);
+                let waited = before.waiting.into_iter().take(told).collect();
                 assert_eq!(after.refused, [before.refused, waited].concat());
                 self.end_all();
             }

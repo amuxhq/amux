@@ -749,6 +749,14 @@ impl Sqlite {
         self.read(|rows| rows.item_by_input(agent, input_id))
     }
 
+    /// Whether the agent has yet to hear what came of something it asked its
+    /// person to allow: it ends its turn meanwhile, and goes on once it does.
+    /// It has heard when its chat has the outcome, which its row may say a
+    /// moment later.
+    pub fn waits_for_its_person(&self, row: &AgentRow) -> Result<bool, StoreError> {
+        self.read(|rows| rows.waits_for_its_person(row))
+    }
+
     /// The order of every item a person sent the agent, ascending; None for
     /// a copy its origin has not told yet.
     pub fn marks(&self, agent: &AgentKey) -> Result<Option<Vec<u64>>, StoreError> {
@@ -1907,7 +1915,7 @@ fn commit(
             // For the parent incarnation the child last heard from, as its
             // row says in this transaction.
             let parent_incarnation = row.parent_incarnation;
-            let waits = row.waits_for_its_person();
+            let waits = rows.waits_for_its_person(row)?;
             rows.put_delivery(&Delivery {
                 child_id: agent.agent.clone(),
                 incarnation: row.incarnation,
@@ -1928,7 +1936,9 @@ fn commit(
         // leaves the agent.
         // One that waits for its person has more to say, whichever
         // incarnation of it says that.
-        if step.report.as_ref().is_some_and(|report| report.last) && !row.waits_for_its_person() {
+        if step.report.as_ref().is_some_and(|report| report.last)
+            && !rows.waits_for_its_person(row)?
+        {
             row.owes_report = false;
         }
         // Why the incarnation ended goes onto the row with the step that

@@ -17,16 +17,20 @@ use wire::{
 use crate::spec_shared::files_under;
 use crate::support::*;
 
-const KEY: &str = "planted-51c0de-s3cret";
+pub(crate) const KEY: &str = "planted-51c0de-s3cret";
 
-/// The agent asks for `url` with a key, in a header.
+/// The agent asks to read `url` with a key, in a header.
 fn asks(url: &str) -> Step {
+    asks_to("GET", url)
+}
+
+pub(crate) fn asks_to(method: &str, url: &str) -> Step {
     Step::Tool(Tool {
         name: Some("mcp__amux__request_with_secret".into()),
         class: ToolClass::Consequential,
         input: Some(serde_json::json!({
             "secrets": { "key": { "name": "Example", "advice": "Read is enough" } },
-            "method": "GET",
+            "method": method,
             "url": url,
             "headers": { "Authorization": "Bearer {{key}}" },
             "why": "To see why the server is slow",
@@ -113,7 +117,7 @@ async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApproval
 
 /// No file under `folder` has the key, packed or not, and `asked`, which was
 /// asked for with it, is in some.
-fn has_no_key(folder: &std::path::Path, asked: &str) {
+pub(crate) fn has_no_key(folder: &std::path::Path, asked: &str) {
     let mut files = Vec::new();
     files_under(folder, &mut files);
     let mut found = false;

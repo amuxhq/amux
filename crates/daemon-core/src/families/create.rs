@@ -434,7 +434,7 @@ impl Daemon {
         }
         // Answered now rather than after the unlock and the spec; the
         // relaunch checks again.
-        if resume.if_suspended && !self.suspended(agent, &row) {
+        if !self.may_start(resume.starts, agent, &row) {
             return Err(Refusal::NotSuspended);
         }
         Ok(Began::Waiting(self.await_unlock(resume, out)))
@@ -495,7 +495,7 @@ impl Daemon {
         // the resume waited, and a stop or a process it waited out may have
         // left it exited.
         let mut row = self.store.agent(&key)?.ok_or(Refusal::NotFound)?;
-        if resume.if_suspended && !self.suspended(agent, &row) {
+        if !self.may_start(resume.starts, agent, &row) {
             return Err(Refusal::NotSuspended);
         }
         let mut spec = spec.ok_or(Refusal::NoSpec)?;

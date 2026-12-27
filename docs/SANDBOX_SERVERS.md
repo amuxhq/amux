@@ -72,10 +72,17 @@ doing. A wrong password is known by the words both programs called `sudo` have
 for it. Any other refusal means this account isn't let in, and every device
 then offers the administrator's command.
 
-Setting up refuses while an account other than root can write to the folder
-root's program goes in, or to one above it, as after `sudo chown -R $USER
-/usr/local`: an agent there could swap the program. It isn't done before the
-service answers. One that fails takes away all it made but `state.json`.
+Before root runs or writes anything in the folder its programs are in, it looks
+at that folder, at those above it as they are named, and at what is in it. It
+refuses while an account other than root can write to one of them, as after
+`sudo chown -R $USER /usr/local`, or where one is a link: an agent there could
+swap the program. It looks each time: setting up, updating and turning off.
+
+Setting up isn't done before the service answers. One that fails takes away all
+it made but `state.json`. Only a first setup can: where `config.json` can't be
+read, or is missing beside the disk sandboxes have, setting up ends there and
+touches nothing, since those may be somebody's work. A first setup that was cut
+off is known by its `state.json`, and gone on with.
 
 The rest takes minutes and goes on by itself, in a systemd scope of its own:
 the amux that asked may be updated meanwhile. It isn't a service, because
@@ -136,8 +143,12 @@ own: it installs what it needs, takes the service's place and starts it again,
 as setting up does. Awake machines go on, as when the service is killed. If the
 service doesn't answer as that version within a minute, the one before is put
 back with its settings and its unit, which a later version may have written its
-own way. That version isn't taken again: a service that is down could be handed
-no better one.
+own way. Copies of those are made beside them before anything is changed, and
+an update that has no room for them isn't begun. Going back is then renames,
+which a full disk doesn't stop, and a restart. Only after that is the version
+that failed written down, not to be taken again: a service that is down could
+be handed no better one.
+
 Where it was refused, the server's amux tries again after an hour. A build that
 isn't a release has no keys, so it takes no updates.
 

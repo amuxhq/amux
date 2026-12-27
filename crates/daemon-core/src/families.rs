@@ -264,12 +264,22 @@ pub struct Resume {
     pub agent: AgentId,
     #[serde(with = "codec::optional")]
     pub bootstrap: Option<wire::Bootstrap>,
-    /// A wake: it goes ahead only for an agent still suspended once its
-    /// turn comes and any process it waited out is gone, else it is
-    /// refused as [`Refusal::NotSuspended`]. A person's input to an agent
-    /// with no process asks this, so an agent stopped in the meantime is
-    /// not started again by something typed to it before the stop showed.
-    pub if_suspended: bool,
+    pub starts: Startable,
+}
+
+/// Which agents a resume starts, as each stands once the resume's turn comes
+/// and any process it waited out is gone. Any other it is refused for, as
+/// [`Refusal::NotSuspended`]: one stopped or closed in the meantime is not
+/// started again by something written to it before that showed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Startable {
+    /// Every one that isn't running. A closed one is open again.
+    Any,
+    /// One that is suspended. A person's input to an agent with no process
+    /// asks this, and is then a wake.
+    Suspended,
+    /// That, and an open one that ended because its daemon was gone.
+    LeftBehind,
 }
 
 /// Why the registry refused or could not finish an operation.
@@ -281,7 +291,7 @@ pub enum Refusal {
     AlreadyExists,
     /// The agent is live; it is stopped before it is resumed.
     Live,
-    /// A wake met an agent that is not suspended: exited, or started by
+    /// A wake met an agent that it does not start: exited, or started by
     /// something else first.
     NotSuspended,
     /// A wake met an agent the daemon is ending: a stop, close or delete

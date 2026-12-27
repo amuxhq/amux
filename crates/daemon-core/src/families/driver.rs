@@ -1,5 +1,18 @@
 use super::*;
 
+/// Whether an agent ended because its daemon was gone, and has not been closed
+/// since.
+fn was_left_behind(row: &AgentRow) -> bool {
+    let causes = [
+        ExitCause::EndedWhileAway,
+        ExitCause::DaemonLost,
+        ExitCause::Orphaned,
+    ];
+    row.lifecycle == Lifecycle::Exited as i32
+        && !row.is_closed()
+        && causes.iter().any(|cause| row.exit_cause == *cause as i32)
+}
+
 impl Daemon {
     // --- what the driver reports ----------------------------------------------
 
@@ -108,7 +121,7 @@ impl Daemon {
             let resume = Resume {
                 agent,
                 bootstrap: Some(continue_after_restart(row)),
-                if_suspended: true,
+                starts: Startable::Suspended,
             };
             self.registry_call(Caller::Family, agent, Op::Resume(Box::new(resume)), out);
         }
@@ -190,6 +203,15 @@ impl Daemon {
         row.lifecycle == Lifecycle::Live as i32
             && row.exit_cause == ExitCause::Suspended as i32
             && !self.families.processes.contains_key(&agent)
+    }
+
+    /// Whether a resume of the agents `starts` names starts this one.
+    pub(super) fn may_start(&self, starts: Startable, agent: AgentId, row: &AgentRow) -> bool {
+        match starts {
+            Startable::Any => true,
+            Startable::Suspended => self.suspended(agent, row),
+            Startable::LeftBehind => self.suspended(agent, row) || was_left_behind(row),
+        }
     }
 
     /// Marks a suspended agent exited as stopped: it has no process to stop.

@@ -21,11 +21,6 @@ use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
 use crate::workspaces::{Maker, git};
 
-/// Where a machine that is only a sandbox keeps the repository. One place
-/// for every sandbox of a repository: Claude Code files its conversations
-/// by folder.
-const WORK: &str = "/work";
-
 impl Sandboxed {
     /// Starts the agent the sandbox is for, unless it was. Its chat is there
     /// from then on, and what is written to it waits while the repository is
@@ -254,13 +249,11 @@ pub(super) fn listed(starter: &SandboxStarter) -> Option<wire::Agent> {
     })
 }
 
-/// `/work`, or a folder in the home of a user who may not make that.
+/// Where a machine that is only a sandbox keeps the repository. One place
+/// for every sandbox of a repository: Claude Code files its conversations
+/// by folder.
 pub(super) fn work_folder() -> PathBuf {
-    let work = PathBuf::from(WORK);
-    match std::fs::create_dir_all(&work) {
-        Ok(()) => work,
-        Err(_) => std::env::home_dir().unwrap_or_default().join("work"),
-    }
+    super::disk().join("work")
 }
 
 /// Where the repository goes in `work`.
@@ -360,8 +353,8 @@ fn check_out(
 
 impl Sandboxed {
     /// Puts the files shared for the repository in its checkout, once there is
-    /// one, and has Git not offer them: a repository may have forgotten to say
-    /// so. Those its branch has in Git stay, and are said.
+    /// one, where Git does not offer them: a repository may have forgotten to
+    /// say so. Those its branch has in Git stay, and are said.
     pub(super) fn put_files(&self, config: &SandboxConfig) -> Result<(), String> {
         let Some(repository) = &config.repository else {
             return Ok(());
@@ -370,17 +363,9 @@ impl Sandboxed {
         if !folder.join(".git").exists() {
             return Ok(());
         }
-        let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
         let (places, address) = (places(&self.root), &repository.address);
-        files::apply(&places, &config.values, address, &folder, is_tracked)
+        let in_git = files::apply(&places, &config.values, address, &folder)
             .map_err(|error| format!("putting its files in place: {error}"))?;
-        let (in_git, put): (Vec<&str>, Vec<&str>) =
-            files::file_paths(&config.values, address).partition(|path| is_tracked(path));
-        for path in put {
-            scripts::leave_out(&folder, path)
-                .map_err(|error| format!("keeping its files out of Git: {error}"))?;
-        }
-        let in_git: Vec<String> = in_git.into_iter().map(str::to_owned).collect();
         self.state.send_if_modified(|state| {
             let changed = state.files_in_git != in_git;
             state.files_in_git = in_git;

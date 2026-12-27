@@ -35,6 +35,7 @@ mod sandbox_accounts;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod sandbox_servers;
 mod sandboxed;
+mod secrets;
 mod settings;
 mod shared;
 mod sign_ins;

@@ -191,15 +191,22 @@ everything amux put there (keys, sign-ins, shared files, the profile), then
 reads the whole disk for the value of every secret the sandbox was given, as
 it is and in base64. If one is found the script has failed, and its agent is
 told which secret and where. A script that has one written in it is not even
-proposed. It does not see inside compressed files or freed
-blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
+proposed. A shared file that was put there is looked for whatever Git says by
+then, since the script may have added or committed it. It does not see inside
+compressed files or freed blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
 taken for a secret. A file of another form is looked for whole, and by the
 parts of it that a machine made: by its every line, `adapter: postgresql` would
 have every disk refused.
 
 **A shared file never goes over one in Git.** The sandbox leaves a file its
 branch has as the branch has it, since an ordinary commit would publish the
-person's own values, and says so (`SandboxState.files_in_git`).
+person's own values, and says so (`SandboxState.files_in_git`). So it does with
+one whose folder is a link on that branch, which may lead to a file in Git.
+Any other is named in `.git/info/exclude` before it is written, and is not
+written if Git would take it all the same, as when a `.gitignore` asks for it:
+the sandbox says which file and why. Sharing such a file is refused already
+(`node::shared::files`), as is one in a submodule, which a sandbox does not
+fetch; a branch may differ from the checkout it was shared from.
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if

@@ -75,6 +75,7 @@ impl Folders {
             boots: Mutex::default(),
             ended: false.into(),
         });
+        shared.write_tools()?;
         ends_with(std::process::id(), &shared.root)?;
         let watched = shared.clone();
         let watching = std::thread::spawn(move || {
@@ -104,6 +105,12 @@ impl Folders {
         let mut rules = self.rules();
         let effects = rules.vanish(id);
         self.shared.carry_out(effects);
+    }
+
+    /// Kills every program on a machine, which runs on without them.
+    pub fn kill_programs(&self, id: &MachineRef) {
+        let _rules = self.rules();
+        self.shared.signal(&self.shared.folder(id), "KILL");
     }
 
     /// Puts a sleeping machine's disk back to what it was when `copy` was
@@ -262,6 +269,25 @@ impl Shared {
 
     fn make(&self, folder: &Path) -> io::Result<()> {
         std::fs::create_dir_all(folder.join("home"))?;
+        std::fs::create_dir_all(folder.join("etc"))
+    }
+
+    fn tools(&self) -> PathBuf {
+        self.root.join("bin")
+    }
+
+    /// What a machine finds before the system's own programs. amux installs
+    /// the agents' programs under `timeout`: a machine has the test's, and
+    /// what an installer writes would be on this computer.
+    fn write_tools(&self) -> io::Result<()> {
+        let timeout = self.tools().join("timeout");
+        std::fs::create_dir_all(self.tools())?;
+        std::fs::write(&timeout, "#!/bin/sh\nexit 0\n")?;
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
+        std::fs::set_permissions(
+            &timeout,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )?;
         Ok(())
     }
 
@@ -300,6 +326,7 @@ impl Shared {
             [self.inside.programs.clone()]
                 .into_iter()
                 .chain(self.inside.amux.parent().map(Path::to_owned))
+                .chain([self.tools()])
                 .chain(SYSTEM.map(PathBuf::from)),
         )
         .map_err(io::Error::other)?;
@@ -316,8 +343,10 @@ impl Shared {
             .env("CLAUDE_CONFIG_DIR", folder.join("home/.claude"))
             .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
             .env("PRETEND_MACHINE", &folder)
-            // What cleaning a disk searches the whole of.
+            // Its own disk's: what amux keeps outside the home, and what
+            // cleaning searches the whole of.
             .env("AMUX_TEST_DISK", &folder)
+            .env("GIT_CONFIG_SYSTEM", folder.join("etc/gitconfig"))
             .env_remove("AMUX_LOG")
             .env_remove("RUST_LOG")
             .envs(self.inside.environment.iter().cloned())
@@ -553,7 +582,7 @@ impl SandboxProvider for Folders {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use super::*;
 

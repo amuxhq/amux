@@ -27,9 +27,9 @@ use std::time::Duration;
 
 use agent_dir::Clock;
 use agent_dir::local_socket::{self, Closer, LocalListener, LocalStream};
-use daemon_core::Refusal;
 pub use daemon_core::ingest::{INGEST_BATCH, KEPT_SEGMENTS};
 use daemon_core::payload::{CallError, ClientRequest};
+use daemon_core::{Refusal, Startable};
 use os::process::ProcessRef;
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -1314,7 +1314,7 @@ impl ProfileRuntime {
     /// [`RegistryError::NotSuspended`], or [`RegistryError::Live`] when it
     /// is running.
     pub async fn wake(&self, id: AgentId) -> Result<Agent, RegistryError> {
-        own_agents::start_again(self, id, None, true).await
+        own_agents::start_again(self, id, None, Startable::Suspended).await
     }
 
     /// Starts the process the core asked for: the handle at once, so the

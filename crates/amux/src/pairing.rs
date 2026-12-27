@@ -102,17 +102,59 @@ impl Typed {
 
     /// Reads a password, which the terminal does not show.
     pub(crate) async fn secret(&mut self, prompt: &str) -> Result<Option<String>> {
-        let hidden = Hidden::start();
-        let typed = tokio::select! {
-            typed = self.line(prompt) => typed,
-            // Left to itself Ctrl+C would leave the terminal showing nothing
-            // of what is typed in it next.
-            _ = tokio::signal::ctrl_c() => Ok(None),
-        };
-        drop(hidden);
-        println!();
-        typed
+        hidden(self.line(prompt)).await
     }
+
+    /// Reads a key, which the terminal does not show: a line, or a private
+    /// key in the lines it comes in.
+    pub(crate) async fn key(&mut self, prompt: &str) -> Result<Option<String>> {
+        hidden(self.pasted(prompt)).await
+    }
+
+    async fn pasted(&mut self, prompt: &str) -> Result<Option<String>> {
+        let Some(first) = self.line(prompt).await? else {
+            return Ok(None);
+        };
+        let ends = |line: &str| line.contains("-----END ");
+        if first.starts_with("-----BEGIN ") && !ends(&first) {
+            let mut key = first + "\n";
+            while let Some(line) = self.0.recv().await {
+                key.push_str(&line);
+                key.push('\n');
+                if ends(&line) {
+                    return Ok(Some(key));
+                }
+            }
+            return Ok(None);
+        }
+        // Keeping only the first of several lines would be found out when the
+        // key is used, and the shell would be given the others to run.
+        let mut more = false;
+        while let Ok(Some(_)) = tokio::time::timeout(PASTING, self.0.recv()).await {
+            more = true;
+        }
+        if more {
+            bail!("that was more than one line. Read it from a file instead, with < FILE");
+        }
+        Ok(Some(first))
+    }
+}
+
+/// How long after a line the next of the same paste comes at the latest.
+const PASTING: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Waits for what is typed with the terminal not showing it.
+async fn hidden(typed: impl Future<Output = Result<Option<String>>>) -> Result<Option<String>> {
+    let hidden = Hidden::start();
+    let typed = tokio::select! {
+        typed = typed => typed,
+        // Left to itself Ctrl+C would leave the terminal showing nothing
+        // of what is typed in it next.
+        _ = tokio::signal::ctrl_c() => Ok(None),
+    };
+    drop(hidden);
+    println!();
+    typed
 }
 
 /// The terminal not showing what is typed, until dropped.
@@ -960,12 +1002,15 @@ pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: boo
         if !std::io::stdin().is_terminal() {
             bail!("unpairing asks first; pass --force to unpair without asking");
         }
+        let said = client.secrets().now().await.map_err(crate::refused)?;
+        let secrets = app_core::secrets::once::only_it_opens(&said, &entry.host_id);
+        let secrets = secrets.map(|only| format!(" {only}")).unwrap_or_default();
         let too = match others.as_slice() {
             [] => String::new(),
             others => format!(" {}", Others::Unpair.will(others)),
         };
         let answer = ask(&format!(
-            "Stop trusting {} ({})? Its agents leave this fleet.{too} [y/N] ",
+            "Stop trusting {} ({})? Its agents leave this fleet.{secrets}{too} [y/N] ",
             entry.name,
             host(&entry.host_id)
         ))?;
@@ -1059,6 +1104,29 @@ pub async fn logout(admin: Admin, profile: &wire::Profile) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A private key comes in several lines. Of anything else only the first
+    /// would be kept, so it is refused.
+    #[tokio::test]
+    async fn a_pasted_key_is_one_line_or_a_whole_private_key() {
+        let pasted = async |lines: &[&str]| {
+            let (says, typed) = tokio::sync::mpsc::unbounded_channel();
+            for line in lines {
+                says.send((*line).to_owned()).unwrap();
+            }
+            drop(says);
+            Typed(typed).pasted("").await
+        };
+        assert_eq!(pasted(&[" sk_1 "]).await.unwrap().unwrap(), "sk_1");
+        let begins = "-----BEGIN PRIVATE KEY-----";
+        let ends = "-----END PRIVATE KEY-----";
+        assert_eq!(
+            pasted(&[begins, "abc=", ends]).await.unwrap().unwrap(),
+            format!("{begins}\nabc=\n{ends}\n")
+        );
+        assert_eq!(pasted(&[begins, "abc="]).await.unwrap(), None);
+        assert!(pasted(&["{", "\"key\": 1", "}"]).await.is_err());
+    }
 
     #[test]
     fn a_pair_target_is_an_address_a_link_an_ssh_destination_or_a_name() {

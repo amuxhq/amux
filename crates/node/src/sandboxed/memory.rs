@@ -8,7 +8,6 @@
 //! left. The command it was part of then fails and says so, and its agent can
 //! run it with less.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -39,7 +38,9 @@ pub(super) fn ran_out() -> bool {
 /// Watches this machine's memory until the process ends. Only for a daemon
 /// whose machine is all the sandbox's: it ends whatever is largest.
 pub fn watch() {
-    if !super::clean::whole().is_ok_and(|disk| disk == Path::new("/")) {
+    // A pretend machine's memory is that of the computer it is on.
+    #[cfg(any(test, feature = "testing"))]
+    if super::disk() != std::path::Path::new("/") {
         return;
     }
     // What watches would else be among what is taken back.

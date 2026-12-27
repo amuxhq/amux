@@ -361,6 +361,40 @@ async fn a_hand_over_that_fails_costs_no_device_its_copy() {
     net.shutdown().await.unwrap();
 }
 
+/// The phone guards what it was handed, and its amux can't write that down:
+/// the Mac hears that it failed and waits for nothing. The phone's app begins
+/// again, and says what it guards then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_over_that_cannot_be_written_down_ends() {
+    let net = start(&["mac", "phone"]).await;
+    yours(&net, "mac", "phone");
+    let mac = App::open(&net, "mac", &Pretend::new()).await;
+    let vault = mac.save("Stripe", PLANTED).await;
+    let guard = Pretend::new();
+    let phone = App::open(&net, "phone", &guard).await;
+    mac.until_reads(&phone, &[], true).await;
+
+    // Nothing can be put where a folder is.
+    let known = net.host("phone").unwrap();
+    let known = node::profile_dir(&known.data_dir, known.profile).join("vaults.json");
+    std::fs::remove_file(&known).unwrap();
+    std::fs::create_dir(&known).unwrap();
+    let within = Duration::from_secs(20);
+    let handed = tokio::time::timeout(within, mac.lets_in(&phone)).await;
+    handed.expect("the Mac to hear of it").unwrap_err();
+    let guarding = phone.guarding.as_ref().unwrap();
+    let ended = tokio::time::timeout(within, guarding.ended()).await;
+    ended.expect("the phone's app to hear of it");
+
+    std::fs::remove_dir(&known).unwrap();
+    let phone = App::open(&net, "phone", &guard).await;
+    mac.until_reads(&phone, &[vault], true).await;
+    phone.until_has("Stripe").await;
+    assert_eq!(phone.opens("Stripe").await.as_deref(), Some(PLANTED));
+    mac.lets_in(&phone).await.unwrap();
+    net.shutdown().await.unwrap();
+}
+
 /// A phone that saved one before it met the Mac has a vault of its own. Each
 /// opens the other's once let in, and goes on saving to its own; a third
 /// device let in by one of them opens both.

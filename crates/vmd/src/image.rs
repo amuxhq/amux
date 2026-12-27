@@ -275,7 +275,7 @@ fn unpack(layer: &Path, into: &Path) -> Result<()> {
 const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
 /// Makes `disk` and `kernel` from the unpacked image in `root`.
-fn make_disk(new: &Path) -> Result<()> {
+pub fn make_disk(new: &Path) -> Result<()> {
     let root = new.join("root");
     let kernel = fs::read_dir(root.join("boot"))?
         .filter_map(|entry| Some(entry.ok()?.path()))

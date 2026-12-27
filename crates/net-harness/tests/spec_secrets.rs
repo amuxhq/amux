@@ -150,7 +150,7 @@ impl App {
     }
 
     /// The key of the secret called `name`, if this device opens it.
-    async fn opens(&self, name: &str) -> Option<String> {
+    pub(crate) async fn opens(&self, name: &str) -> Option<String> {
         let saved = named(&self.now().await, name)?;
         self.opened(&saved).await
     }

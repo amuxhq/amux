@@ -29,7 +29,7 @@ use once::{about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
 use wire::shared_secret::About;
 use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};
-pub(crate) use words::COMMANDS;
+pub(crate) use words::{COMMANDS, DESCRIPTION as AGENTS_SEE, taken};
 
 use crate::kit::{Cx, Edit, Failure, Field, Follow, Outcome, ProfileId, Told, Words};
 

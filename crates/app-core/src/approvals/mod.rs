@@ -3,10 +3,13 @@
 //!
 //! - What waits for one site is one card, and one answer is to all of it. The
 //!   person may allow only what reads.
-//! - This device finds which of the saved secrets fits, by the site it is
-//!   for. Whoever asked is told of none but the one it was allowed.
-//! - Where none fits, or this device opens none that does, a key is pasted.
-//!   It goes the way a new secret's does, and is let go of with the card.
+//! - Whoever asks says for each secret that it is a saved one, by exactly its
+//!   name, or a new one. The person may give another saved one. Nothing is
+//!   picked for them by a name that is only like it or by the site: a near miss
+//!   would put a key where it doesn't belong at one press.
+//! - A new key is pasted, and so is one that no longer is there or that only
+//!   another device opens. It goes the way a new secret's does, and is let go
+//!   of with the card.
 //! - A site that the secret isn't saved for looks like nothing else, since
 //!   that is how somebody who tricked an agent would get a key out.
 //!
@@ -63,7 +66,11 @@ pub enum GivenKey {
     /// The key of the saved secret with this id.
     Saved(Vec<u8>),
     /// One the person typed, for this answer alone.
-    Typed { name: String, key: String },
+    Typed {
+        name: String,
+        description: String,
+        key: String,
+    },
 }
 
 /// Without the key.

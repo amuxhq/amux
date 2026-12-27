@@ -34,6 +34,7 @@ use wire::ByteKey;
 
 use crate::approvals::answering::Answering;
 use crate::kit::{Edit, Field, Memo, Ms, Outcome, Shared};
+use crate::secrets::SecretLine;
 use crate::{AskCard, AskDraft, AskEvent};
 
 /// An answer on its way.
@@ -116,7 +117,12 @@ pub enum AsksAct {
     Discard {
         ask: String,
     },
-    /// Which saved key it is to be, of those that fit.
+    /// Turns to every saved key there is to choose from, or back.
+    ChooseKey {
+        ask: String,
+        slot: u32,
+    },
+    /// Which saved key it is to be.
     PickKey {
         ask: String,
         slot: u32,
@@ -154,8 +160,8 @@ pub enum AskField {
     Other(u32),
     QuestionNote(u32),
     Form(u32),
-    /// A key that is pasted.
-    Key(u32),
+    /// A key that is pasted, or what it is saved under.
+    Key(u32, SecretLine),
 }
 
 #[derive(Debug, Default)]

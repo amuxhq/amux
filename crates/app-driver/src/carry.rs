@@ -142,9 +142,11 @@ async fn answers(
 fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalRequest, RpcError> {
     let given = |given: &Given| {
         let (name, description, key) = match &given.key {
-            GivenKey::Typed { name, key } => {
-                (name.clone(), String::new(), key.clone().into_bytes())
-            }
+            GivenKey::Typed {
+                name,
+                description,
+                key,
+            } => (name.clone(), description.clone(), key.clone().into_bytes()),
             GivenKey::Saved(id) => {
                 let one = opened.iter().find(|one| one.id == *id);
                 let one = one.ok_or_else(|| cannot_open(NotDone::CannotOpen))?;
@@ -268,10 +270,14 @@ mod tests {
     fn a_pasted_key_is_given_by_the_name_it_was_asked_for_by() {
         let typed = GivenKey::Typed {
             name: "Hetzner".to_owned(),
+            description: "Read-only".to_owned(),
             key: "planted".to_owned(),
         };
         let given = given(allows(typed), &[]).expect("it needs no vault");
-        assert_eq!((&*given.name, &*given.description), ("Hetzner", ""));
+        assert_eq!(
+            (&*given.name, &*given.description),
+            ("Hetzner", "Read-only")
+        );
         assert_eq!(given.key, b"planted");
     }
 

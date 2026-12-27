@@ -25,15 +25,25 @@ fn asks(url: &str) -> Step {
 }
 
 pub(crate) fn asks_to(method: &str, url: &str) -> Step {
+    let new = serde_json::json!({ "new": {
+        "name": "Example",
+        "description": "Read-only key for the graphs",
+        "advice": "Read is enough",
+    } });
+    asks_with(new, method, url)
+}
+
+/// The same with the key that is saved by then.
+pub(crate) fn asks_saved(method: &str, url: &str) -> Step {
+    asks_with(serde_json::json!({ "saved": "Example" }), method, url)
+}
+
+fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> Step {
     Step::Tool(Tool {
         name: Some("mcp__amux__request_with_secret".into()),
         class: ToolClass::Consequential,
         input: Some(serde_json::json!({
-            "secrets": { "key": { "new": {
-                "name": "Example",
-                "description": "Read-only key for the graphs",
-                "advice": "Read is enough",
-            } } },
+            "secrets": { "key": secret },
             "method": method,
             "url": url,
             "headers": { "Authorization": "Bearer {{key}}" },

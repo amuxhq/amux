@@ -60,8 +60,10 @@ impl SecretService for Secrets {
         request: Request<SaveSecretRequest>,
     ) -> Result<Response<SaveSecretResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        runtime.save_secret(request.into_inner()).map_err(status)?;
-        Ok(Response::new(SaveSecretResponse {}))
+        let request = request.into_inner();
+        let secret_id = request.secret_id.clone();
+        runtime.save_secret(request).map_err(status)?;
+        Ok(Response::new(SaveSecretResponse { secret_id }))
     }
 
     async fn delete_secret(

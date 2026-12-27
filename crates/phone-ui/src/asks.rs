@@ -668,18 +668,29 @@ impl Ask<'_> {
             words(span(name.clone(), look.detail.weight(MEDIUM), INK))
         });
         let picks = slot.picks.iter().map(|it| {
-            let description = maybe(
-                (!it.description.is_empty()).then_some(&it.description),
-                |it| words(span(it.clone(), look.detail, MUTED)),
-            );
+            let about = words(span(it.about.clone(), look.detail, MUTED));
             let said = words(span(it.name.clone(), look.body.weight(SEMIBOLD), INK));
-            self.picks(false, it.picked, column([said, description]).gap(2.0))
-                .name(format!("{}, {}", it.name, it.description))
+            self.picks(false, it.picked, column([said, about]).gap(2.0))
+                .name(format!("{}, {}", it.name, it.about))
                 .press(offer(&it.pick))
         });
-        let field = slot.field.as_ref();
-        let field = field.map(|_| self.written(AskField::Key(slot.at), 1.0, 1.0));
-        column([named].into_iter().chain(picks).chain(field)).gap(6.0)
+        let labelled = slot.lines.len() > 1;
+        let lines = slot.lines.iter().map(|it| {
+            // One that stands alone says what goes in it.
+            let label = maybe(labelled.then_some(&it.label), |label| {
+                words(span(label.clone(), look.detail, INK)).unsaid()
+            });
+            let note = maybe(it.note.as_ref(), |note| {
+                words(span(note.clone(), look.detail, MUTED))
+            });
+            let field = self.written(AskField::Key(slot.at, it.line), 1.0, 1.0);
+            column([label, field, note]).gap(5.0)
+        });
+        let other = maybe(slot.other.as_ref(), |other| {
+            self.more(&other.label, &other.turn)
+        });
+        let entered = [named].into_iter().chain(picks).chain(lines);
+        column(entered.chain([other])).gap(8.0)
     }
 
     /// One thing written in place of the answers, and the way back.
@@ -703,12 +714,12 @@ impl Ask<'_> {
         let field = FieldId::Ask(self.id.clone(), self.view.card.key.clone(), which);
         // One that opened by a press on the card is what the person goes on
         // to write in.
-        let opened = !matches!(which, AskField::Form(_) | AskField::Key(_));
+        let opened = !matches!(which, AskField::Form(_) | AskField::Key(..));
         let number = number(&field);
         let field = hosted(number).takes_keys(opened.then_some(number));
         let field = field.least(0.0, least * line).most_height(most * line);
         let ink = match which {
-            AskField::Form(_) | AskField::QuestionNote(_) | AskField::Key(_) => LINE,
+            AskField::Form(_) | AskField::QuestionNote(_) | AskField::Key(..) => LINE,
             _ => INK,
         };
         row([field])

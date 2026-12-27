@@ -11209,8 +11209,11 @@ impl ::prost::Name for SaveSecretRequest {
         "type.googleapis.com/amux.v1.SaveSecretRequest".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SaveSecretResponse {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveSecretResponse {
+    #[prost(bytes = "vec", tag = "1")]
+    pub secret_id: ::prost::alloc::vec::Vec<u8>,
+}
 impl ::prost::Name for SaveSecretResponse {
     const NAME: &'static str = "SaveSecretResponse";
     const PACKAGE: &'static str = "amux.v1";

@@ -770,7 +770,13 @@
     },
     {
       "name": "keys.choose",
-      "shows": "The same where two saved keys fit, of which the person picks one.",
+      "shows": "The same where two saved keys have the name it asks for, of which the person picks one.",
+      "clients": ["phone", "desktop"],
+      "why": "A terminal keeps nothing that opens secrets, so no saved one is used from it."
+    },
+    {
+      "name": "keys.choose-saved",
+      "shows": "The saved keys to choose from in place of pasting the one an agent asks for, with none chosen.",
       "clients": ["phone", "desktop"],
       "why": "A terminal keeps nothing that opens secrets, so no saved one is used from it."
     },

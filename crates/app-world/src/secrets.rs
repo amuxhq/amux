@@ -94,16 +94,13 @@ impl Secrets {
         .into();
     }
 
-    /// Those in [`Secrets::in_use`], and another that goes to one of their
-    /// websites.
-    pub fn two_for_one_site(&mut self, opens: &[SecretDevice]) {
+    /// Those in [`Secrets::in_use`], and another that is called as one of them.
+    pub fn two_of_one_name(&mut self, opens: &[SecretDevice]) {
         self.in_use(opens);
-        self.said.secrets.push(secret(
-            "Hetzner, full access",
-            "Can change things",
-            &["api.hetzner.cloud"],
-            VAULT,
-        ));
+        let site = "api.hetzner.cloud";
+        let mut other = secret("Hetzner", "Can change things", &[site], VAULT);
+        other.id = id_of("Hetzner, another");
+        self.said.secrets.push(other);
     }
 
     /// Two that go to a website and one that only commands use.
@@ -201,9 +198,11 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
             let replaced = save.replaces.clone();
             let secrets = &mut kept.said.secrets;
             secrets.retain(|one| Some(&one.id) != replaced.as_ref());
+            let secret_id = held.id.clone();
             secrets.push(held);
             kept.keys.extend(save.key);
-            one(async move { Ok(Response::SaveSecret(Box::default())) })
+            let saved = wire::SaveSecretResponse { secret_id };
+            one(async move { Ok(Response::SaveSecret(Box::new(saved))) })
         }
         Request::DeleteSecret(delete) => {
             let mut kept = kept.borrow_mut();

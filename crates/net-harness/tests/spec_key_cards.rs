@@ -9,6 +9,7 @@ use std::time::Duration;
 use app_core::asks::{AnswerOffer, AskField, AsksView};
 use app_core::fleet::AgentsView;
 use app_core::kit::{ChatId, Effect, Handed, Words};
+use app_core::secrets::SecretLine;
 use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
@@ -23,12 +24,11 @@ use ui_state::AgentKey;
 use wire::{Filing, Lifecycle};
 use zeroize::Zeroizing;
 
-use crate::spec_key_requests::{KEY, asks_to, has_no_key};
+use crate::spec_key_requests::{KEY, asks_saved, asks_to, has_no_key};
 use crate::spec_secrets::yours;
 use crate::support::*;
 
 const NEW: &str = "Needs an Example key";
-const CHANGES: &str = "Change something at Example?";
 const READS: &str = "Use your Example key?";
 
 /// A lock that turns what it is given around.
@@ -219,8 +219,12 @@ where
     async fn pastes(&self, agent: &AgentKey, card: &AsksView) -> AsksView {
         let key = card.key.as_ref().expect("it is about a key");
         assert!(key.tick.as_ref().expect("it can be kept").on);
-        let empty = key.slots[0].field.as_ref().expect("a key is pasted");
-        let field = FieldId::Ask(self.chat(agent), card.card.key.clone(), AskField::Key(0));
+        let empty = &key.slots[0].lines.first().expect("a key is pasted").given;
+        let field = FieldId::Ask(
+            self.chat(agent),
+            card.card.key.clone(),
+            AskField::Key(0, SecretLine::Key),
+        );
         self.does(field.typed(empty.edit(&Words::plain(KEY))));
         let seen = self.until("the key to be there", agent, Seen::ready);
         seen.await.asks.unwrap()
@@ -299,7 +303,7 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         asks_to("GET", &site.url("/graphs")),
         text("I asked for it."),
         Step::TurnEnd,
-        asks_to("POST", &site.url("/restart")),
+        asks_saved("POST", &site.url("/restart")),
         text("I asked to restart it."),
         Step::TurnEnd,
     ];
@@ -358,11 +362,14 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     assert_eq!(saved.now().await.unwrap().secrets.len(), 1);
     assert_eq!(phone.chip.asked.load(Ordering::SeqCst), 0);
 
-    desk.asks(&lead, CHANGES).await;
+    let restart = site.url("/restart");
+    let at = restart.split('/').nth(2).unwrap();
+    let changes = format!("Change something at {at}?");
+    desk.asks(&lead, &changes).await;
     let has_it = |seen: &Seen| {
         let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
         Seen::ready(seen)
-            && key.is_some_and(|key| key.slots.iter().all(|slot| slot.field.is_none()))
+            && key.is_some_and(|key| key.slots.iter().all(|slot| slot.lines.is_empty()))
     };
     let card = phone.until("the saved key", &lead, has_it).await;
     phone.allows(&card.asks.unwrap());
@@ -374,7 +381,7 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     let helper = AgentDecl::new("helper", "desk")
         .prompt("Look at the memory.")
         .steps(vec![
-            asks_to("GET", &site.url("/memory")),
+            asks_saved("GET", &site.url("/memory")),
             text("I asked for it."),
             Step::TurnEnd,
         ]);
@@ -443,7 +450,7 @@ async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
             asks_to("GET", &site.url("/first")),
             text("I asked for it."),
             Step::TurnEnd,
-            asks_to("GET", &other),
+            asks_saved("GET", &other),
             text("I asked the other."),
             Step::TurnEnd,
             text("Noted."),

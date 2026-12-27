@@ -218,11 +218,18 @@ struct Day {
     first: Option<Chat>,
     ten: Vec<Chat>,
     settled: Option<(Instant, Chat, PathBuf, wire::Agent)>,
+    /// When what the night is for was left alone.
+    asleep_since: Option<Instant>,
+    /// All of a chat, before it was left for the night.
+    before: Vec<Item>,
     pushed: Vec<String>,
     up: Up,
 }
 
 type Step = Result<(), String>;
+
+/// What one entry of a chat is known by, and what it says.
+type Item = (Vec<u8>, String, Vec<u8>);
 
 fn words(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -497,6 +504,7 @@ impl Day {
             }
             Ok::<_, String>((first.elapsed(), refused))
         };
+        let pressed = first + Duration::from_secs(4);
         let within = self.world.ground.patience();
         let both = tokio::time::timeout(within, async { tokio::join!(awake, sends) });
         let ((woke, _wanted), sent) = both.await.map_err(|_| "it never woke".to_owned())?;
@@ -524,6 +532,84 @@ impl Day {
         let answered = |now: &Shown| now.replies > replies && now.rests();
         self.follows(device, &chats, self.within(300), answered)
             .await?;
+        self.record.sees(format!(
+            "Working {:.1} s after the first letter; the whole answer {:.1} s after sending",
+            working.as_secs_f32(),
+            pressed.elapsed().as_secs_f32()
+        ));
+        Ok(())
+    }
+
+    /// Everything `device` has of `chat`, by the chat's own id.
+    async fn items(&self, device: &str, chat: &Chat) -> Result<Vec<Item>, String> {
+        let runtime = self.world.net.runtime(device).map_err(words)?;
+        let key = store::AgentKey {
+            host: chat.sandbox.as_bytes().to_vec(),
+            agent: chat.agent.as_bytes().to_vec(),
+        };
+        let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX));
+        let items = items.await.map_err(words)?.map_err(words)?;
+        Ok(items
+            .into_iter()
+            .filter(|item| !item.text.trim().is_empty())
+            .map(|item| {
+                (
+                    item.key.clone().into(),
+                    item.text.clone(),
+                    item.body.to_vec(),
+                )
+            })
+            .collect())
+    }
+
+    /// Notes whether both devices have all that was in `chat` before, and the
+    /// same after it.
+    async fn compares(&mut self, chat: &Chat) -> Step {
+        let before = self.before.clone();
+        let from = Instant::now();
+        loop {
+            let (phone, desk) = (
+                self.items(PHONE, chat).await?,
+                self.items(DESK, chat).await?,
+            );
+            let has = |all: &[Item]| before.iter().filter(|item| all.contains(item)).count();
+            let is_whole = |all: &[Item]| has(all) == before.len();
+            let agree = is_whole(&phone) && is_whole(&desk) && phone == desk;
+            if agree || from.elapsed() > Duration::from_secs(30) {
+                let said = format!(
+                    "of the {} entries from before, the phone has {} and the desk {}; now they \
+                     have {} and {}, {} after {:.1} s",
+                    before.len(),
+                    has(&phone),
+                    has(&desk),
+                    phone.len(),
+                    desk.len(),
+                    if phone == desk {
+                        "the same"
+                    } else {
+                        "not the same"
+                    },
+                    from.elapsed().as_secs_f32()
+                );
+                match agree && !before.is_empty() {
+                    true => self.record.sees(said),
+                    false => self.record.fault(said),
+                }
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    /// Sleep Now, and until it does.
+    async fn sleeps(&mut self, chat: &Chat) -> Step {
+        let sandbox_id = chat.sandbox.as_bytes().to_vec();
+        let mut service = self.world.service(DESK).await;
+        let asked = service.sleep_now(wire::SleepNowRequest { sandbox_id });
+        asked.await.map_err(words)?;
+        let asleep = |now: &Shown| now.power == SandboxPower::Asleep;
+        let chats = [chat.clone()];
+        self.follows(DESK, &chats, self.within(300), asleep).await?;
         Ok(())
     }
 
@@ -883,19 +969,41 @@ async fn makes_room(day: &mut Day, chats: &[Chat]) -> Step {
 
 async fn starts_ten(day: &mut Day) -> Step {
     day.pretends(&[], many_turns());
-    let chats: Vec<Chat> = (1..=10).map(|at| day.new_chat(&at.to_string())).collect();
+    let more = day.real.as_ref().and_then(|real| real.more);
+    let chats: Vec<Chat> = (1..=more.unwrap_or(10))
+        .map(|at| day.new_chat(&at.to_string()))
+        .collect();
     let mut service = day.world.service(DESK).await;
     for (at, chat) in chats.iter().enumerate() {
         let mut asked = day.task(chat, "Say that you are there.");
-        if at == 9 {
+        if at + 1 == chats.len() {
             let from = wire::start_from::At::PullRequest(PULL_REQUEST);
             asked.start_from = Some(wire::StartFrom { at: Some(from) });
         }
+        if more.is_some() {
+            let last = match at {
+                0 => day.first.clone(),
+                at => Some(chats[at - 1].clone()),
+            };
+            if let Some(last) = last {
+                day.sleeps(&last).await?;
+            }
+        }
         service.start_task(asked).await.map_err(words)?;
+        if more.is_some() {
+            let one = [chat.clone()];
+            let answered = |now: &Shown| now.replies > 0 && now.rests();
+            // The plan's starts may be used up for up to an hour.
+            day.follows(DESK, &one, day.within(3700), answered).await?;
+        }
     }
     day.ten.clone_from(&chats);
-    day.record
-        .sees("the desk: ten more started at once, the last from the pull request");
+    day.record.sees(match more {
+        None => "the desk: ten more started at once, the last from the pull request".to_owned(),
+        Some(more) => format!(
+            "the desk: {more} more started one after the other, the last from the pull request"
+        ),
+    });
     let from = Instant::now();
     let answered = |now: &Shown| now.replies > 0;
     let all = match day.real.as_ref().map_or(0, |real| real.places) {
@@ -912,9 +1020,9 @@ async fn starts_ten(day: &mut Day) -> Step {
     };
     let took = from.elapsed().as_secs_f32();
     day.record
-        .sees(format!("all ten had answered after {took:.0} s"));
+        .sees(format!("all had answered after {took:.0} s"));
     let at = "cd \"${PRETEND_MACHINE:-}\"/work/*/; git log -1 --format='%h %s'";
-    let there = day.on(&chats[9], at).await;
+    let there = day.on(&chats[chats.len() - 1], at).await;
     day.record
         .sees(format!("the pull request's sandbox is at {there:?}"));
     let from = Instant::now();
@@ -924,7 +1032,7 @@ async fn starts_ten(day: &mut Day) -> Step {
     match phone {
         Ok(_) => day
             .record
-            .sees(format!("the phone shows all ten {took:.1} s later")),
+            .sees(format!("the phone shows them all {took:.1} s later")),
         Err(why) => day
             .record
             .fault(format!("the phone does not show them all: {why}")),
@@ -1077,6 +1185,11 @@ async fn works_in_one(day: &mut Day) -> Step {
     ));
 
     // An agent that starts seven.
+    if day.real.as_ref().is_some_and(|real| real.more.is_some()) {
+        day.record
+            .sees("no agent starts seven here: the plan has too few starts in a day");
+        return Ok(());
+    }
     let names: Vec<String> = (1..=7).map(|at| format!("scout-{at}")).collect();
     let works = if day.real.is_some() { 90_000 } else { 9_000 };
     day.pretends(&names, opens_after(works));
@@ -1218,6 +1331,39 @@ async fn loses_a_machine(day: &mut Day) -> Step {
     Ok(())
 }
 
+/// One sandbox, asleep for the night and then for two minutes at a time.
+async fn wakes_again(day: &mut Day) -> Step {
+    let times = day.real.as_ref().map_or(1, |real| real.wakes);
+    day.pretends(&[], many_turns());
+    let chat = day.new_chat("wakes");
+    let asked = day.task(&chat, "Say that you are there.");
+    let mut service = day.world.service(DESK).await;
+    service.start_task(asked).await.map_err(words)?;
+    day.first = Some(chat.clone());
+    let all = [chat.clone()];
+    let answered = |now: &Shown| now.replies > 0 && now.rests();
+    for device in [DESK, PHONE] {
+        let within = day.within(300);
+        day.follows(device, &all, within, answered).await?;
+    }
+    for at in 0..times {
+        day.before = day.items(DESK, &chat).await?;
+        day.sleeps(&chat).await?;
+        let from = Instant::now();
+        if at == 0 {
+            day.asleep_since = Some(from);
+            the_night(day).await;
+        } else {
+            tokio::time::sleep(day.within(120)).await;
+        }
+        let slept = from.elapsed().as_secs_f32() / 60.0;
+        day.record.sees(format!("asleep for {slept:.1} minutes"));
+        day.types(PHONE, &chat, "Still there?").await?;
+        day.compares(&chat).await?;
+    }
+    Ok(())
+}
+
 fn git(folder: &Path, args: &[&str]) -> Step {
     let who = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"];
     let ran = std::process::Command::new("git")
@@ -1304,7 +1450,9 @@ async fn settles(day: &mut Day) -> Step {
     let chats = [chat.clone()];
     let asleep = |now: &Shown| now.power == SandboxPower::Asleep;
     let slept = day.follows(DESK, &chats, day.within(600), asleep).await;
+    day.before = day.items(DESK, &chat).await?;
     day.settled = Some((Instant::now(), chat, tree, agent));
+    day.asleep_since = Some(Instant::now());
     slept?;
     day.provider_says("as everything is left for the night")
         .await;
@@ -1327,6 +1475,7 @@ async fn writes_the_next_day(day: &mut Day) -> Step {
     day.provider_says("the next day").await;
     day.types(PHONE, &chat, "Good morning. Still there?")
         .await?;
+    day.compares(&chat).await?;
     let note = "cd \"${PRETEND_MACHINE:-}\"/work/*/; cat note.txt";
     match day.on(&chat, note).await {
         Ok(note) => day
@@ -1466,7 +1615,12 @@ async fn removes_the_phone(day: &mut Day) -> Step {
             .record
             .fault("a minute later the sandbox still takes the phone's messages"),
     }
-    if let Some(asleep) = day.ten.get(3).cloned() {
+    let places = day.real.as_ref().map_or(0, |real| real.places);
+    if places == 1 {
+        day.sleeps(&chat).await?;
+    }
+    let asleep = day.ten.iter().rev().find(|one| one.sandbox != chat.sandbox);
+    if let Some(asleep) = asleep.cloned() {
         day.looks_at(&asleep);
         let sent = day.sends(PHONE, "Wake up for me.");
         let sent = tokio::time::timeout(Duration::from_secs(90), sent).await;
@@ -1564,7 +1718,7 @@ async fn deletes_everything(day: &mut Day) -> Step {
 /// Waits for the next day, and for whoever runs this to say that it has come.
 async fn the_night(day: &mut Day) {
     let Some(real) = &day.real else { return };
-    let Some((since, ..)) = &day.settled else {
+    let Some(since) = &day.asleep_since else {
         return;
     };
     let most = Duration::from_secs(24 * 3600);
@@ -1626,6 +1780,8 @@ async fn the_ten_steps_of_a_persons_day() {
         first: None,
         ten: Vec::new(),
         settled: None,
+        asleep_since: None,
+        before: Vec::new(),
         pushed: Vec::new(),
     };
     day.tries(1, "Connect the provider from New Agent", connects)
@@ -1664,6 +1820,11 @@ async fn the_ten_steps_of_a_persons_day() {
         kills_amux,
     )
     .await;
+    let only = day.real.as_ref().map(|real| real.only.clone());
+    if only.is_some_and(|only| only.contains(&11)) {
+        day.tries(11, "Write to one after every sleep", wakes_again)
+            .await;
+    }
     the_night(&mut day).await;
     day.tries(
         7,

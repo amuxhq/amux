@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/secret_service.proto";
 import "amux/v1/usage.proto";
 
 // What a host offers before any agent exists: each provider's catalogue,
@@ -60,6 +61,26 @@ service HostService {
   // Turns sandboxes off for this server, which deletes every one there and
   // its chats on every device. A person's act, refused to an agent.
   rpc TurnOffSandboxServer(TurnOffSandboxServerRequest) returns (TurnOffSandboxServerResponse);
+  // Lets this host open the vaults its person's secrets are locked to, while
+  // amux is open on both. It answers with what to seal them for, is sent
+  // them, and says when it guards them. Only for a person at another of the
+  // person's own devices, as the shared list is.
+  rpc TakeVaults(stream TakeVaultsRequest) returns (stream TakeVaultsResponse);
+}
+
+// The first says nothing, and the second has the vaults.
+message TakeVaultsRequest {
+  repeated SealedVault vaults = 1;
+}
+
+message TakeVaultsResponse {
+  message Taken {}
+  oneof event {
+    // The public half of the key pair to seal them for, made for this once.
+    bytes opener = 1;
+    // It guards every one of them. What it had before it had until now.
+    Taken taken = 2;
+  }
 }
 
 message ListStartPointsRequest {

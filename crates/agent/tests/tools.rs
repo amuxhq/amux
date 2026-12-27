@@ -312,6 +312,15 @@ impl HostService for Fleet {
     ) -> Result<Response<Self::ListStartPointsStream>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
+
+    type TakeVaultsStream = futures_util::stream::Empty<Result<wire::TakeVaultsResponse, Status>>;
+
+    async fn take_vaults(
+        &self,
+        _: Request<tonic::Streaming<wire::TakeVaultsRequest>>,
+    ) -> Result<Response<Self::TakeVaultsStream>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
 }
 
 #[tonic::async_trait]

@@ -23,6 +23,7 @@ mod spec_reviews;
 mod spec_sandbox_tokens;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_sandboxes;
+mod spec_secrets;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_set_up;
 mod spec_shared;

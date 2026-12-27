@@ -492,6 +492,7 @@ CRATES = {
         "version": "0.2.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
+            "//crates/secret-lock:secret-lock",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:hyper-util",

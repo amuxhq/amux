@@ -35,6 +35,17 @@ pub(crate) enum Stop {
     Row(Vec<RowAction>),
 }
 
+impl Stop {
+    /// Whether this is what `other` was. A field is itself whatever Enter
+    /// does in it, which typing there may change.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Field(one, _), Self::Field(other, _)) => one == other,
+            _ => self == other,
+        }
+    }
+}
+
 /// Something a row does, by its words.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RowAction {

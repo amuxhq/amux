@@ -74,6 +74,23 @@ fn adding_an_ssh_machine_shows_its_choices_and_confirms() {
     assert!(added.contains("gpu-box was added."), "{added}");
 }
 
+/// The first letter gives Enter something to do there, and the rest still
+/// goes where the first did.
+#[test]
+fn what_is_typed_in_a_pages_field_all_goes_there() {
+    let mut seen = Seen::at_home();
+    seen.press(',');
+    seen.click_on("a folder");
+    seen.typed("~/shop");
+    assert!(seen.shows("~/shop"), "{}", seen.text());
+
+    let mut seen = Seen::at_home();
+    seen.press('h');
+    seen.click_on("user@host");
+    seen.typed("ada@atlas");
+    assert!(seen.shows("ada@atlas"), "{}", seen.text());
+}
+
 #[test]
 fn settings_opens_the_accounts_page() {
     let mut seen = Seen::at_home();

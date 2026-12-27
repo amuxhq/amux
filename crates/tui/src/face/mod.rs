@@ -1605,7 +1605,7 @@ impl Face {
         // What was walked to stays walked to when something comes in
         // above it, as an ask to pair does.
         if let Some(was) = was {
-            page.walk = stops.iter().position(|stop| stop == was);
+            page.walk = stops.iter().position(|stop| stop.is(was));
         }
         let setup = matches!(of, PageOf::Setup(_));
         if setup && fresh {

@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::SandboxProvider;
-use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, busy, ms};
+use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
 const API: &str = "https://boat.dev/api/v1";
 
@@ -111,7 +111,7 @@ impl Boat {
                 break;
             }
         }
-        Err(busy("its list does not end"))
+        Err(ProviderError::busy("its list does not end"))
     }
 
     async fn named(&self, name: &MachineName) -> Result<Option<Machine>, ProviderError> {
@@ -272,7 +272,15 @@ fn error(refused: Refused) -> ProviderError {
             ];
             let seconds = within.iter().find_map(|seconds| seconds.as_u64());
             let retry_after = refused.retry_after.or(seconds.map(Duration::from_secs));
-            ProviderError::Busy { retry_after, said }
+            // Of its refusals only that of a start says which window is full.
+            match retry_after.filter(|_| !refused.text("window").is_empty()) {
+                Some(retry_after) => ProviderError::StartsUsed { retry_after, said },
+                None => ProviderError::Busy {
+                    retry_after,
+                    quoted: said != refused.otherwise,
+                    said,
+                },
+            }
         }
     }
 }
@@ -356,7 +364,7 @@ impl SandboxProvider for Boat {
                 // A copy of one that still runs lacks its last minute.
                 if self.info(&copy.0).await?.power() != Power::Asleep {
                     self.stop_whole(&copy.0).await?;
-                    return Err(busy("the copy is still being saved"));
+                    return Err(ProviderError::busy("the copy is still being saved"));
                 }
                 format!("sandboxes/{}/fork", copy.0)
             }
@@ -370,7 +378,7 @@ impl SandboxProvider for Boat {
             // Another device asked for it at another size, just now.
             Err(refused) if code(&refused) == "idempotency_key_reused" => {
                 let there = self.named(name).await?;
-                return there.ok_or_else(|| busy("it is being made"));
+                return there.ok_or_else(|| ProviderError::busy("it is being made"));
             }
             Err(refused) => return Err(error(refused)),
         };
@@ -461,7 +469,7 @@ impl SandboxProvider for Boat {
             .json(&asked);
         let ran: Ran = answer(asked).await.map_err(error)?;
         if ran.timed_out {
-            return Err(busy("it took longer than boat waits for"));
+            return Err(ProviderError::busy("it took longer than boat waits for"));
         }
         Ok(RunOutput {
             exit_code: ran.exit_code.unwrap_or(-1),

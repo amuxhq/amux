@@ -86,7 +86,7 @@ enum SandboxTrouble {
   SANDBOX_TROUBLE_PLAN = 2;
   // As many are awake as may be: it starts when another sleeps.
   SANDBOX_TROUBLE_TOO_MANY_AWAKE = 3;
-  // The provider is full, slow or down.
+  // The provider is full, slow or down, and has been for a minute.
   SANDBOX_TROUBLE_BUSY = 4;
   // The person's own server is offline.
   SANDBOX_TROUBLE_SERVER_OFFLINE = 5;
@@ -103,6 +103,9 @@ enum SandboxTrouble {
   // The person's own server was only just set up: it starts when that one is
   // ready, whose entry says how far it is.
   SANDBOX_TROUBLE_SERVER_GETTING_READY = 12;
+  // Every start the account's plan has for now is used up, and the provider
+  // said when the next one is to be had.
+  SANDBOX_TROUBLE_STARTS_USED = 13;
 }
 
 message SandboxProviderStatus {
@@ -110,7 +113,7 @@ message SandboxProviderStatus {
   SandboxProviderKind kind = 2;
   string label = 3;
   SandboxTrouble trouble = 4;
-  // The provider's own words for the trouble.
+  // The provider's own words for the trouble; empty where it had none.
   string said = 5;
   repeated SandboxSize sizes = 6;
   SandboxSize default_size = 7;
@@ -119,6 +122,8 @@ message SandboxProviderStatus {
   bool resizes = 8;
   // The paired host it is, for a person's own server.
   bytes server_host_id = 9;
+  // When the next start is to be had, where they are used up.
+  optional int64 starts_from_ms = 10;
 }
 
 message SandboxRepositoryStatus {
@@ -172,6 +177,8 @@ message SandboxStatus {
   SandboxPower power = 5;
   SandboxStep step = 6;
   SandboxTrouble trouble = 7;
+  // The provider's or the sandbox's own words for the trouble; empty where
+  // it had none.
   string said = 8;
   SandboxSize size = 9;
   // A setup its agent proposes, while nobody has answered.
@@ -182,6 +189,10 @@ message SandboxStatus {
   // repository; empty where nobody could say.
   optional string outside_author = 12;
   SetUpReady set_up_ready = 13;
+  // When the next start is to be had, where they are used up.
+  optional int64 starts_from_ms = 14;
+  // Since when it has been starting with nothing known to be in its way.
+  optional int64 starting_since_ms = 15;
 }
 
 message UnknownMachine {

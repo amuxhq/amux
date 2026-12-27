@@ -144,10 +144,7 @@ impl World {
                     self.call(Call::Stop { id })?;
                 }
                 if self.diskless {
-                    return Err(ProviderError::Busy {
-                        retry_after: None,
-                        said: "no disk".into(),
-                    });
+                    return Err(ProviderError::busy("no disk"));
                 }
                 self.resting = false;
                 self.entry.told = true;
@@ -190,7 +187,8 @@ impl World {
                 },
                 Next::Wait(at) => {
                     let links = self.links_at.filter(|at| *at > self.now);
-                    self.now = at.min(links.unwrap_or(at)).max(self.now + 1);
+                    let at = at.min(links.unwrap_or(at)).min(from + patience + 1);
+                    self.now = at.max(self.now + 1);
                 }
                 Next::Rest => self.now += 500,
             }
@@ -791,4 +789,119 @@ fn a_task_starts_soon_after_a_servers_own_programs_let_go_of_memory() {
     });
     let started = rules.starts.last().unwrap().as_millis() as Ms;
     assert!((FREE_AT..FREE_AT + 5_000).contains(&started), "{started}");
+}
+
+/// What the person hears of it at each change, from when it is wanted.
+fn hears(world: &mut World, device: &mut Device, patience: Ms) -> Vec<(Ms, Option<ProviderError>)> {
+    let from = world.now;
+    let mut heard = vec![(0, None)];
+    while world.now < from + patience && !world.linked() {
+        let _ = world.run(device, true, 500, World::linked);
+        let now = device.trouble_to_tell(world.now).cloned();
+        if heard.last().unwrap().1 != now {
+            heard.push(((world.now - from) / 1_000, now));
+        }
+    }
+    heard
+}
+
+#[test]
+fn starts_used_up_are_told_with_when_the_next_is_to_be_had() {
+    const HOUR: Ms = 60 * 60_000;
+    let mut world = World::new(Traits {
+        starts_within: Some((1, Duration::from_millis(HOUR))),
+        ..crate::like_boat()
+    });
+    // Another sandbox had the one there is, ten minutes ago.
+    world.rules.starts.push(world.at());
+    let next = world.now + HOUR;
+    world.now += 10 * 60_000;
+    let mut device = Device::default();
+    let heard = hears(&mut world, &mut device, 30 * 60_000);
+    assert!(
+        matches!(heard[..], [_, (0, Some(ProviderError::StartsUsed { .. }))]),
+        "once, and it stays: {heard:?}"
+    );
+    let from = device.starts_from().unwrap();
+    assert!((next..next + 1_000).contains(&from), "{from}, not {next}");
+    let starts = |world: &World| {
+        let asks = |did: &&Do| matches!(did, Do::Create(_));
+        world.done.iter().filter(asks).count()
+    };
+    assert_eq!(starts(&world), 1, "it is not asked again until then");
+
+    // They changed their plan, and that has not got through yet.
+    device.try_now();
+    assert_eq!(device.trouble_to_tell(world.now), None);
+    let _ = world.run(&mut device, true, 60_000, World::linked);
+    assert_eq!(starts(&world), 2, "one press is one try");
+    assert_eq!(
+        device.starts_from().map(|at| at / 1_000),
+        Some(from / 1_000)
+    );
+
+    world
+        .run(&mut device, true, HOUR, World::linked)
+        .expect("it starts by itself once it may");
+    assert!(world.now < next + 60_000);
+    assert_eq!((device.trouble(), device.starts_from()), (None, None));
+}
+
+/// The starts of a minute are soon to be had again.
+#[test]
+fn a_provider_that_is_busy_for_less_than_a_minute_is_not_told_of() {
+    let mut world = World::new(Traits {
+        starts_within: Some((1, Duration::from_secs(50))),
+        ..crate::like_boat()
+    });
+    world.rules.starts.push(world.at());
+    let mut device = Device::default();
+    let heard = hears(&mut world, &mut device, 58_000);
+    assert_eq!(heard, [(0, None)]);
+    assert!(world.linked());
+}
+
+#[test]
+fn a_provider_that_stays_busy_is_told_of_after_a_minute_and_until_it_starts() {
+    let mut world = World::new(crate::like_boat());
+    let full = ProviderError::Busy {
+        retry_after: None,
+        said: "no machine is free".into(),
+        quoted: true,
+    };
+    world.rules.refuse(Some(full.clone()));
+    let mut device = Device::default();
+    let heard = hears(&mut world, &mut device, 5 * 60_000);
+    assert_eq!(heard, [(0, None), (60, Some(full.clone()))]);
+    // What it says then is said at once after the person asked for it again.
+    device.try_now();
+    let _ = world.run(&mut device, true, 3_000, World::linked);
+    assert_eq!(device.trouble_to_tell(world.now), Some(&full));
+    world.rules.refuse(None);
+    world
+        .run(&mut device, true, 2 * 60_000, World::linked)
+        .unwrap();
+    assert_eq!(device.trouble(), None);
+}
+
+/// A sandbox nobody waits for any more is not said to wait.
+#[test]
+fn a_start_nobody_wants_any_more_is_in_no_trouble() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    world.resting = true;
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    world.call(Call::Stop { id: id.unwrap() }).unwrap();
+    let _ = world.run(&mut device, false, 5_000, |_| false);
+    world.rules.refuse(Some(ProviderError::StartsUsed {
+        retry_after: Duration::from_secs(3_600),
+        said: String::new(),
+    }));
+    let _ = world.run(&mut device, true, 5_000, |_| false);
+    assert!(device.starts_from().is_some());
+    let _ = world.run(&mut device, false, 5_000, |_| false);
+    assert_eq!((device.trouble(), device.starts_from()), (None, None));
 }

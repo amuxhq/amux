@@ -57,10 +57,7 @@ fn error(status: Status) -> ProviderError {
         }
         Code::Unauthenticated => ProviderError::SignIn { said },
         Code::ResourceExhausted => ProviderError::TooManyAwake { said },
-        _ => ProviderError::Busy {
-            retry_after: None,
-            said,
-        },
+        _ => ProviderError::busy(said),
     }
 }
 
@@ -157,10 +154,8 @@ where
         let mut calls = self.calls.clone();
         let made = calls.create_virtual_machine(request).await;
         let made = made.map_err(error)?.into_inner().machine;
-        made.map(machine).ok_or_else(|| ProviderError::Busy {
-            retry_after: None,
-            said: "The server answered without a machine.".to_owned(),
-        })
+        made.map(machine)
+            .ok_or_else(|| ProviderError::busy("The server answered without a machine."))
     }
 
     async fn start(&self, id: &MachineRef, asked: Size) -> Result<(), ProviderError> {

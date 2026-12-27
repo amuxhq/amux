@@ -57,8 +57,14 @@ pub(crate) use chat::fetch;
 pub(crate) struct Standing {
     pub power: SandboxPower,
     pub trouble: SandboxTrouble,
-    /// The provider's or the sandbox's own words for the trouble.
+    /// What there is to say of the trouble.
     pub said: String,
+    /// Those are the provider's or the sandbox's own words, and not amux's.
+    pub quoted: bool,
+    /// When a start is to be had again, where the account's are used up.
+    pub starts_from: Option<i64>,
+    /// Since when it has been starting with nothing known to be in its way.
+    pub starting_since: Option<i64>,
     /// It takes calls.
     pub up: bool,
 }
@@ -69,7 +75,7 @@ impl Standing {
             power: SandboxPower::Gone,
             trouble: SandboxTrouble::Gone,
             said: "it was deleted".into(),
-            up: false,
+            ..Self::default()
         }
     }
 

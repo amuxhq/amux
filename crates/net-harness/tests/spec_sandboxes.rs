@@ -1591,6 +1591,46 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
         (SHOP, &[".env".to_owned()][..])
     );
 
+    // Its plan's starts are used up for half an hour.
+    folders.rules().refuse(Some(ProviderError::StartsUsed {
+        retry_after: Duration::from_secs(30 * 60),
+        said: "you used all 60 starts".into(),
+    }));
+    let from = world.net.now_ms();
+    let want = wire::WantAwakeRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+    };
+    let wanted = service.want_awake(want).await.unwrap();
+    let since = until_said(&mut said, "it to start again", |now| {
+        of(now, Starting)?.starting_since_ms
+    })
+    .await;
+    let (starts_from, words) = until_said(&mut said, "no start to be left", |now| {
+        let account = now.providers.first()?;
+        let sandbox = of(now, Starting)?;
+        let used = wire::SandboxTrouble::StartsUsed;
+        ((account.trouble(), sandbox.trouble()) == (used, used)).then(|| {
+            assert_eq!(account.starts_from_ms, sandbox.starts_from_ms);
+            assert_eq!(
+                sandbox.starting_since_ms, None,
+                "it is known what it waits for"
+            );
+            (sandbox.starts_from_ms.unwrap(), sandbox.said)
+        })
+    })
+    .await;
+    let now = world.net.now_ms();
+    assert!((from..=now).contains(&since));
+    let half_an_hour = 30 * 60_000;
+    assert!((from + half_an_hour..=now + half_an_hour).contains(&starts_from));
+    assert_eq!(words, "you used all 60 starts");
+    drop(wanted);
+    until_said(&mut said, "it to wait for nothing", |now| {
+        let sandbox = of(now, Asleep)?;
+        (sandbox.trouble() == wire::SandboxTrouble::Unspecified).then_some(())
+    })
+    .await;
+
     let refused = "that key was revoked";
     folders.rules().refuse(Some(ProviderError::SignIn {
         said: refused.into(),

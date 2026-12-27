@@ -211,10 +211,7 @@ pub struct Rules {
 }
 
 fn lost() -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: "no answer".into(),
-    }
+    ProviderError::busy("no answer")
 }
 
 impl Rules {
@@ -394,8 +391,8 @@ impl Rules {
         if let Some((most, within)) = self.traits.starts_within {
             let lately = self.starts.iter().filter(|at| **at + within > now);
             if let Some(first) = lately.clone().next().filter(|_| lately.count() >= most) {
-                return Err(ProviderError::Busy {
-                    retry_after: Some(*first + within - now),
+                return Err(ProviderError::StartsUsed {
+                    retry_after: *first + within - now,
                     said: format!("you used all {most} starts"),
                 });
             }
@@ -441,10 +438,9 @@ impl Rules {
                 if let Some(id) = self.id(name) {
                     let held = &self.machines[&id];
                     if held.from != *from || held.size != *size {
-                        return Err(ProviderError::Busy {
-                            retry_after: None,
-                            said: format!("{name} was asked for with something else"),
-                        });
+                        return Err(ProviderError::busy(format!(
+                            "{name} was asked for with something else"
+                        )));
                     }
                     return Ok(Answer::Machine(self.machine(&id, held)));
                 }
@@ -526,10 +522,7 @@ impl Rules {
                 match held.state {
                     State::Running => held.state = State::Stopping(now + stopping),
                     State::Starting(_) => {
-                        return Err(ProviderError::Busy {
-                            retry_after: None,
-                            said: "it is starting".into(),
-                        });
+                        return Err(ProviderError::busy("it is starting"));
                     }
                     State::Stopping(_) | State::Asleep(_) => {}
                 }
@@ -548,10 +541,7 @@ impl Rules {
                 State::Running => Ok(Answer::Done),
                 State::Starting(_) if self.traits.runs_early => Ok(Answer::Done),
                 State::Starting(_) | State::Stopping(_) | State::Asleep(_) => {
-                    Err(ProviderError::Busy {
-                        retry_after: None,
-                        said: "it is not running".into(),
-                    })
+                    Err(ProviderError::busy("it is not running"))
                 }
             },
             Call::SaveCopy { id, name } => {

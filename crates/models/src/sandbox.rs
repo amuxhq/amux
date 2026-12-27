@@ -501,10 +501,7 @@ pub enum Action {
 
 /// Not now: whatever the reason, the same is done about it.
 fn busy() -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: String::new(),
-    }
+    ProviderError::busy(String::new())
 }
 
 /// The sandbox's agent has something to answer.

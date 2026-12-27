@@ -339,6 +339,10 @@ impl<G: Guard> Guarding<G> {
         self.ended.cancelled().await;
     }
 
+    pub fn has_ended(&self) -> bool {
+        self.ended.is_cancelled()
+    }
+
     /// The vault to save a new secret to, made and guarded first where this
     /// device opens none.
     pub async fn vault_to_save_to(&self) -> Result<VaultName, NotDone> {
@@ -348,17 +352,28 @@ impl<G: Guard> Guarding<G> {
             self.say_what_it_guards()?;
         }
         let guarded = self.guard.vaults()?;
+        // Once this has ended the node hears of none, though it goes on
+        // saying the rest.
+        let told = self
+            .ended
+            .run_until_cancelled(self.saves_to_one_of(&guarded));
+        let gone = || RpcError::Transport("the node went away".to_owned()).into();
+        told.await.unwrap_or(Ok(None))?.ok_or_else(gone)
+    }
+
+    /// The vault the node says to save to, once it is one of these: it may
+    /// not have heard of them yet. None when it stops saying.
+    async fn saves_to_one_of(&self, guarded: &[VaultName]) -> Result<Option<VaultName>, NotDone> {
         let mut following = self.secrets.follow().await?;
         while let Some(now) = following.message().await? {
-            // The node may not have heard yet that there is one.
             if let Some(vault) = now.save_to {
                 let vault = VaultName::read(&vault)?;
                 if guarded.contains(&vault) {
-                    return Ok(vault);
+                    return Ok(Some(vault));
                 }
             }
         }
-        Err(RpcError::Transport("the node went away".to_owned()).into())
+        Ok(None)
     }
 }
 

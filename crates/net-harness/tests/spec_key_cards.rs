@@ -4,11 +4,12 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use app_core::asks::{AskField, AsksView};
 use app_core::fleet::AgentsView;
 use app_core::kit::{ChatId, Effect, Handed, Words};
-use app_core::{Act, AskBody, ChatPane, FieldId};
+use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
@@ -160,6 +161,13 @@ where
         self.hears(self.runner.send(intent.into()));
     }
 
+    /// What it shows now of the chat of `agent`.
+    fn sees(&self, agent: &AgentKey) -> Option<Seen> {
+        self.hears(self.runner.take());
+        let screen = self.runner.shown()?;
+        Some((self.look)(&screen, &self.chat(agent)))
+    }
+
     /// Until this app shows that, with the chat of `agent` open.
     async fn until(&self, what: &str, agent: &AgentKey, is: impl Fn(&Seen) -> bool) -> Seen {
         let chat = self.chat(agent);
@@ -202,10 +210,11 @@ where
     }
 }
 
-/// The first key is pasted on the phone and saved, and the second is the one
-/// that was saved. The computer, which opens none, shows the same cards. Then
-/// a subagent asks: it is over, but its person is still needed, and it
-/// settles with their answer.
+/// The first key is pasted on the phone and saved, though the phone's amux has
+/// yet to hear that the app opens any. The second is the one that was saved.
+/// The computer, which opens none, shows the same cards. Then a subagent asks:
+/// it is over, but its person is still needed, and it settles with their
+/// answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     let site = Website::new(|request| match request.starts_with("GET") {
@@ -241,6 +250,12 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         .await
         .unwrap();
     yours(&net, "desk", "phone");
+    // Nothing can be put where a folder is, and the app isn't heard before
+    // what it says is written down.
+    let phone_host = net.host("phone").unwrap();
+    let profile = node::profile_dir(&phone_host.data_dir, phone_host.profile);
+    let not_yet = profile.join("vaults.json");
+    std::fs::create_dir(&not_yet).unwrap();
     let desk = App::<DeskCore>::open(
         &net,
         "desk",
@@ -283,6 +298,17 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     };
     let pasted = phone.until("the key to be there", &lead, ready).await;
     phone.allows(&pasted.asks.unwrap());
+    let sending = |seen: &Seen| {
+        let asks = seen.asks.as_ref();
+        asks.is_some_and(|asks| asks.card.state == CardState::Sending)
+    };
+    phone
+        .until("the answer to be on its way", &lead, sending)
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let waits = phone.sees(&lead).unwrap();
+    assert!(sending(&waits), "{waits:?}");
+    std::fs::remove_dir(&not_yet).unwrap();
 
     // The answer started the agent again, which asks for the next thing.
     until("the restart to be asked for", || async {
@@ -295,7 +321,10 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
             Some(wire::approval_request::Wants::Website(website)) => website.method == "POST",
             _ => false,
         });
-        changes.then_some(()).ok_or(format!("{waiting:?}"))
+        changes.then_some(()).ok_or_else(|| {
+            let here = phone.sees(&lead);
+            format!("{waiting:?}, and the phone shows {here:#?}")
+        })
     })
     .await
     .unwrap();

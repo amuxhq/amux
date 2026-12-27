@@ -229,31 +229,31 @@ impl ProfileRuntime {
         else {
             return;
         };
-        self.describe(|device| {
+        let written = self.describe(|device| {
             device.platform = own.platform;
             device.name = own.name;
             device.pubkey = edge.public_key().to_vec();
-            device.opens_vaults = self.vaults.opens();
         });
+        not_kept(written);
     }
 
     /// Whether this device wants pushes, and the key they are sealed to.
     pub(crate) fn describe_push_key(&self, push_key: Option<Vec<u8>>) {
-        self.describe(|device| device.push_key = push_key);
+        not_kept(self.describe(|device| device.push_key = push_key));
     }
 
-    /// Changes this device's own entry. What it is and its push key are
-    /// written as each is known, and neither may lose the other.
-    fn describe(&self, change: impl FnOnce(&mut SharedDevice)) {
-        let written = self.shared.revise(&device_name(self.host()), |held| {
+    /// Changes this device's own entry. What it is, its push key and what it
+    /// guards are written as each is known, and none may lose another.
+    pub(super) fn describe(
+        &self,
+        change: impl FnOnce(&mut SharedDevice),
+    ) -> Result<bool, SharedError> {
+        self.shared.revise(&device_name(self.host()), |held| {
             let held = held.and_then(|held| SharedDevice::decode(held).ok());
             let mut device = held.unwrap_or_default();
             change(&mut device);
             device.encode_to_vec()
-        });
-        if let Err(error) = written {
-            tracing::warn!(%error, "this device's own description was not kept");
-        }
+        })
     }
 
     /// Unpairs every device the person removed, on whichever device they
@@ -360,7 +360,13 @@ impl Sending {
     }
 }
 
-/// Follows `host`'s list, and which vaults it opens, until aborted.
+fn not_kept(written: Result<bool, SharedError>) {
+    if let Err(error) = written {
+        tracing::warn!(%error, "this device's own description was not kept");
+    }
+}
+
+/// Follows `host`'s list, and whether it can be let in, until aborted.
 async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
     tokio::join!(
         again(&runtime, host, follow_once),

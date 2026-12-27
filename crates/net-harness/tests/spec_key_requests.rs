@@ -38,7 +38,7 @@ pub(crate) fn asks_saved(method: &str, url: &str) -> Step {
     asks_with(serde_json::json!({ "saved": "Example" }), method, url)
 }
 
-fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> Step {
+pub(crate) fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> Step {
     Step::Tool(Tool {
         name: Some("mcp__amux__request_with_secret".into()),
         class: ToolClass::Consequential,

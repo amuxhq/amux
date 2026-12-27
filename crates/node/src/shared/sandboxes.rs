@@ -168,7 +168,7 @@ pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<Shar
                     && let Some(value) = &mut entry.value
                     && let Ok(mut device) = SharedDevice::decode(&**value)
                 {
-                    device.opens_vaults.clear();
+                    device.guards = None;
                     *value = device.encode_to_vec();
                 }
                 shared_value(name.to_owned(), entry)

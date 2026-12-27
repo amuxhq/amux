@@ -858,7 +858,7 @@ impl ProfileRuntime {
             pins,
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
-        let vaults = Arc::new(crate::shared::vaults::Vaults::open(&dir));
+        let vaults = Arc::<crate::shared::vaults::Vaults>::default();
         let roots = Roots {
             agents: dir.join(AGENTS),
             home: pins.home().map(Path::to_owned),

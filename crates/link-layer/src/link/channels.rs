@@ -1074,7 +1074,7 @@ mod tests {
             type FollowAgentsStream = Events<wire::FollowAgentsResponse>;
             type FollowSessionStream = Events<wire::FollowSessionResponse>;
             type SyncSharedStream = Events<wire::SyncSharedResponse>;
-            type FollowVaultsStream = Events<wire::FollowVaultsResponse>;
+            type FollowCanBeLetInStream = Events<wire::FollowCanBeLetInResponse>;
 
             async fn follow_agents(
                 &self,
@@ -1154,10 +1154,10 @@ mod tests {
                 unanswered()
             }
 
-            async fn follow_vaults(
+            async fn follow_can_be_let_in(
                 &self,
-                _: Request<wire::FollowVaultsRequest>,
-            ) -> Answer<Self::FollowVaultsStream> {
+                _: Request<wire::FollowCanBeLetInRequest>,
+            ) -> Answer<Self::FollowCanBeLetInStream> {
                 unanswered()
             }
         }

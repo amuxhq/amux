@@ -33,6 +33,7 @@ pub mod previews;
 pub mod reports;
 pub mod review;
 pub mod sandboxes;
+pub mod secrets;
 pub mod seen;
 pub mod settings;
 pub mod setup;

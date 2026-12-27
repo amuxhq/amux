@@ -176,6 +176,12 @@ impl Daemon {
         changed
     }
 
+    /// Whether the account is known not to pay, so that the relay forwards
+    /// nothing between its hosts.
+    pub(crate) fn is_on_a_free_plan(&self) -> bool {
+        self.host_set.pays == Some(false)
+    }
+
     /// Ignores a host on the list that is not paired, or stops ignoring it.
     pub(crate) fn set_ignored(
         &mut self,
@@ -596,7 +602,7 @@ impl Daemon {
                 .any(wire::Host::is_cloud_relay);
             let close = candidate.nearby() && nearby <= NEARBY_MOST;
             let fresh = !known.contains_key(id) && (on_the_account || close);
-            let needs_pro = self.host_set.pays == Some(false) && candidate.relay_only();
+            let needs_pro = self.is_on_a_free_plan() && candidate.relay_only();
             entry.fresh = fresh;
             if let Some(Standing::Candidate(candidate)) = &mut entry.standing {
                 candidate.needs_pro = needs_pro;

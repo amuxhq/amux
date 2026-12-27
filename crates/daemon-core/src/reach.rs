@@ -21,6 +21,11 @@
 //! it is dialled again: a link closed that soon was most likely refused as
 //! it came up, and an immediate redial is refused the same way, often
 //! enough to trip the peer's handshake rate limit.
+//!
+//! A link another host forwards counts as the host's own, with two
+//! exceptions, which are dialled beside it: the computer this one runs on,
+//! over its line, and a host paired over SSH whose link only another paired
+//! host carries.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -53,6 +58,11 @@ pub const RETRY_MAX_MS: u64 = 30_000;
 /// loss at once, and how long after it came up the next dial waits
 /// otherwise.
 pub const SHORT_LINK_MS: u64 = 1_000;
+
+/// How often SSH is dialled beside a link another paired host carries before
+/// that link is left as it is: enough for a server whose `sshd` is slower to
+/// start than its amux.
+pub const STREAM_TRIES: u32 = 5;
 
 /// What the driver dials, as it said last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -133,6 +143,9 @@ struct Reaching {
     attempt: Option<Attempt>,
     /// Attempts in a row that ended without a link.
     failures: u32,
+    /// Dials over this host's own stream that failed beside the link a
+    /// forwarder carries now, up to [`STREAM_TRIES`].
+    stream_failures: u32,
     /// The pause the host's retry timer is armed for.
     pause: Option<Pause>,
     /// Since when a link of the host's own has been up, while one is.
@@ -294,17 +307,54 @@ impl Daemon {
         line.is_some_and(|line| line.host == host)
     }
 
-    /// Whether a link of `host`'s own is up, so that it is not dialled. The
-    /// line to the computer this one runs on is wanted beside a link through
-    /// the relay: it stays in the computer, and needs no plan.
-    fn is_linked(&self, host: HostId) -> bool {
+    /// Whether links of `host`'s own are up, and a forwarder carries each.
+    fn is_linked_through_another(&self, host: HostId) -> bool {
         let links = &self.routing.links;
-        links.routes_to(host).iter().any(|route| match route {
-            Route::Direct(link) if self.is_over_line(host) => links
-                .link(*link)
-                .is_some_and(|up| up.kind != CarrierKind::Forwarded),
-            route => route.is_direct(),
-        })
+        let mut own = links.routes_to(host).into_iter().filter_map(|route| {
+            let Route::Direct(link) = route else {
+                return None;
+            };
+            Some(links.link(link)?.kind == CarrierKind::Forwarded)
+        });
+        own.next() == Some(true) && own.all(|forwarded| forwarded)
+    }
+
+    /// Whether `host` is dialled over a stream of this one's own though a
+    /// forwarder carries a link to it.
+    ///
+    /// The line to the computer this one runs on always is: it stays in the
+    /// computer, and needs no plan. SSH is where only another paired host
+    /// carries the link. A server that restarts has no way to dial this host
+    /// but through such a one, and what only that server reaches, as a sandbox
+    /// on it, is not reached through two. The relay reaches those itself, and
+    /// starting `ssh` beside it could ask a person for their key for nothing.
+    fn wants_stream_beside(&self, host: HostId) -> bool {
+        if !self.is_linked_through_another(host) {
+            return false;
+        }
+        let reaching = self.routing.reach.hosts.get(&host);
+        let tries_left = reaching.is_none_or(|it| it.stream_failures < STREAM_TRIES);
+        self.is_over_line(host)
+            || tries_left && self.ssh_of(host).is_some() && !self.relay_carries(host)
+    }
+
+    fn ssh_of(&self, host: HostId) -> Option<&String> {
+        let entry = self.trust().entry(Uuid::from_bytes(host.0))?;
+        entry.ssh.as_ref()
+    }
+
+    /// Whether the relay lists `host`, on a plan it forwards for as far as is
+    /// known.
+    fn relay_carries(&self, host: HostId) -> bool {
+        let links = &self.routing.links;
+        let listed = |route: &Route| matches!(route, Route::Via(peer) if links.is_relay(*peer));
+        !self.is_on_a_free_plan() && links.routes_to(host).iter().any(listed)
+    }
+
+    /// Whether a link of `host`'s own is up, so that it is not dialled.
+    fn is_linked(&self, host: HostId) -> bool {
+        let routes = self.routing.links.routes_to(host);
+        routes.iter().any(Route::is_direct) && !self.wants_stream_beside(host)
     }
 
     /// Whether `host` is to be dialled, attempt and pause aside.
@@ -401,6 +451,15 @@ impl Daemon {
         {
             return Plan {
                 paths: vec![DialPath::Line(line.command.clone())],
+                through_relay: false,
+            };
+        }
+        // What a forwarder carries moves to an address of the host's by itself.
+        if self.is_linked_through_another(host)
+            && let Some(ssh) = self.ssh_of(host)
+        {
+            return Plan {
+                paths: vec![DialPath::Ssh(ssh.clone())],
                 through_relay: false,
             };
         }
@@ -723,8 +782,11 @@ impl Daemon {
                 if let Some(reaching) = self.routing.reach.hosts.get_mut(&host) {
                     reaching.failures = 0;
                 }
-                // Its link went already, or another link displaced it.
-                self.reach_host(host, out);
+                match self.is_linked_through_another(host) {
+                    true => self.stream_beside_forwarder(host, out),
+                    // Its link went already, or another link displaced it.
+                    false => self.reach_host(host, out),
+                }
             }
             AttemptOutcome::Failed(error) => self.failed(host, error, out),
             AttemptOutcome::Revoked => {
@@ -775,6 +837,10 @@ impl Daemon {
             errors.push(error);
         }
         self.dial_error(host, Some(errors.join("; ")));
+        if self.is_linked_through_another(host) {
+            let reaching = self.routing.reach.hosts.entry(host).or_default();
+            reaching.stream_failures = reaching.stream_failures.saturating_add(1);
+        }
         if !self.wanted(host) {
             return;
         }
@@ -819,10 +885,10 @@ impl Daemon {
         self.reach_host(host, out);
     }
 
-    /// Dials the computer this one runs on over its line in a moment, where
-    /// only the relay links the two.
-    fn line_beside_relay(&mut self, host: HostId, out: &mut Vec<Output>) {
-        if !self.is_over_line(host) || !self.wanted(host) {
+    /// Dials `host` over this one's own stream in a moment, where only a
+    /// forwarder links the two and that is wanted beside it.
+    fn stream_beside_forwarder(&mut self, host: HostId, out: &mut Vec<Output>) {
+        if !self.wants_stream_beside(host) || !self.wanted(host) {
             return;
         }
         let at_ms = self.timers.link_ms.saturating_add(SHORT_LINK_MS);
@@ -861,14 +927,20 @@ impl Daemon {
             let reaching = self.routing.reach.hosts.entry(host).or_default();
             reaching.linked_since_ms = Some(now_ms);
             reaching.failures = 0;
+            reaching.stream_failures = 0;
             if reaching.pause.take().is_some() {
                 self.cancel(TimerId::Retry(host), out);
             }
-            self.line_beside_relay(host, out);
+            self.stream_beside_forwarder(host, out);
             return;
         }
         if own_was && own_now {
-            self.line_beside_relay(host, out);
+            let is_new = |route: &Route| route.is_direct() && !was.contains(route);
+            if now.iter().any(is_new) {
+                let reaching = self.routing.reach.hosts.entry(host).or_default();
+                reaching.stream_failures = 0;
+            }
+            self.stream_beside_forwarder(host, out);
             return;
         }
         if own_was && !own_now {

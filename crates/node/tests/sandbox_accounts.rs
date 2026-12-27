@@ -432,6 +432,7 @@ impl SandboxProvider for Empty {
             idle: Duration::from_secs(120),
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: size,
             sizes: vec![size],
             resizes: false,

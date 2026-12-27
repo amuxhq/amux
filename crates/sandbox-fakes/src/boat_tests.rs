@@ -262,3 +262,18 @@ async fn boats_adapter_does_what_a_provider_must() {
     .await;
     stand_in::holds(&Boat::at(&at, KEY), &Boat::at(&at, "boat_other")).await;
 }
+
+/// As its docs have it. Every other 403 is about the plan.
+#[tokio::test]
+async fn a_boat_key_that_ended_is_connected_again() {
+    let at = serve(|_| async {
+        let error = json!({"code": "api_key_expired", "message": "This API key has expired."});
+        let body = json!({
+            "ok": false, "status": 403, "code": error["code"], "message": error["message"],
+            "error": error,
+        });
+        Answered::json(403, &body)
+    })
+    .await;
+    stand_in::takes_an_ended_key_for_one(&Boat::at(&at, KEY)).await;
+}

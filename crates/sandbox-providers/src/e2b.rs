@@ -386,6 +386,7 @@ impl SandboxProvider for E2b {
             idle: IDLE,
             memory: None,
             touch_every: None,
+            counts_refused: false,
             default_size: SIZES[1],
             sizes: SIZES.into(),
             resizes: false,

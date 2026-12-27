@@ -256,10 +256,9 @@ fn error(refused: Refused) -> ProviderError {
         said.clone_from(&refused.otherwise);
     }
     match (refused.status, code(&refused)) {
-        // The second is a key made for something narrower.
-        (401, _) | (403, "api_key_action_forbidden" | "api_key_sandbox_forbidden") => {
-            ProviderError::SignIn { said }
-        }
+        // A key that has ended, or was made for something narrower.
+        (401, _) => ProviderError::SignIn { said },
+        (403, code) if code.starts_with("api_key_") => ProviderError::SignIn { said },
         (402 | 403, code) if !code.is_empty() => ProviderError::Plan { said },
         (_, "trial_auto_stop_required" | "trial_compute_limit_reached" | "type_too_small") => {
             ProviderError::Plan { said }
@@ -310,6 +309,7 @@ impl SandboxProvider for Boat {
             idle: IDLE,
             memory: Some(MEMORY),
             touch_every: Some(TOUCH_EVERY),
+            counts_refused: true,
             default_size: SIZES[1].1,
             sizes: SIZES.map(|(_, size)| size).into(),
             resizes: true,

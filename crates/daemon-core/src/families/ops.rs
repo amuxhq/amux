@@ -201,6 +201,7 @@ impl Daemon {
             return match then {
                 Then::Answer => {
                     self.stop_suspended(agent, out)?;
+                    self.asks_no_more(agent, out)?;
                     Ok(Began::Finished(Box::new(self.row_outcome(agent))))
                 }
                 Then::Delete { discard } => {
@@ -255,8 +256,33 @@ impl Daemon {
         if filing != Filing::Closed {
             return Ok(Began::Finished(Box::new(Ok(Some(to_wire(&row))))));
         }
+        self.asks_no_more(agent, out)?;
         self.parent_changed(&key, ParentSays::Closed, out)?;
         self.begin_ending(agent, false, Then::Answer, out)
+    }
+
+    /// Nobody is asked any more for an agent that is done with: one that is
+    /// closed, or whose parent stopped it. A child that had ended its turn to
+    /// wait will not go on now, which its parent waits to hear.
+    fn asks_no_more(&mut self, agent: AgentId, out: &mut Vec<Output>) -> Result<(), Refusal> {
+        let key = self.own_key(agent);
+        let Some(row) = self.store.agent(&key)? else {
+            return Ok(());
+        };
+        if row.approvals.is_none() || (row.parent.is_none() && !row.is_closed()) {
+            return Ok(());
+        }
+        let waits = self.store.waits_for_its_person(&row)?;
+        self.store.set_approvals(&key, None)?;
+        self.publish_row(&key, out)?;
+        if waits && !self.families.processes.contains_key(&agent) {
+            let cause = wire::IncarnationEnd {
+                cause: wire::ExitCause::Stopped as i32,
+                ..Default::default()
+            };
+            self.report_exit(&row, cause)?;
+        }
+        Ok(())
     }
 
     pub(super) fn ask_kill(&mut self, agent: AgentId, then: Then, out: &mut Vec<Output>) -> Doing {

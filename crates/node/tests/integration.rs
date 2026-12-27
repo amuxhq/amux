@@ -21,6 +21,7 @@ mod host_acts_usage;
 mod host_acts_workspaces;
 mod host_service;
 mod hosts;
+mod key_requests;
 mod local_services;
 mod messaging;
 mod onboarding;

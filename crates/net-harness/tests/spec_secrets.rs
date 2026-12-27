@@ -211,7 +211,7 @@ fn named(now: &SubscribeSecretsResponse, name: &str) -> Option<SavedSecret> {
     secrets.find(|one| about(one).name == name).cloned()
 }
 
-fn yours(net: &Net, one: &str, other: &str) {
+pub(crate) fn yours(net: &Net, one: &str, other: &str) {
     for (of, other) in [(one, other), (other, one)] {
         let runtime = net.runtime(of).unwrap();
         runtime.say_yours(host_id(net, other), true).unwrap();

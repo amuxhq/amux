@@ -204,10 +204,10 @@ pub(crate) async fn stop(
     approvals::decides(who)?;
     let mut all = asked(here).into_iter();
     if let Some((agent, asked)) = all.find(|(agent, _)| *agent == request.agent_id) {
-        let doing = asked.doing;
         let left = AgentApprovals {
-            doing,
-            ..AgentApprovals::default()
+            waiting: Vec::new(),
+            reading: Vec::new(),
+            ..asked
         };
         write(here, &agent, left).await?;
     }

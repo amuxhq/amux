@@ -1462,7 +1462,7 @@ inventory replicates it, as it does the name. Clients call a closed agent
 - **Closed** is the person being done with it. Closing a live agent stops
   it, resumable; its children are closed with it by the family rule. A
   parent's stop tool closes its child, and a one-shot child that finishes
-  closes itself. Retention removes only closed agents, and the agents'
+  closes itself, unless it waits for its person to allow something. Retention removes only closed agents, and the agents'
   own listing leaves them out. Clients list no closed child under its
   family, nor count it there.
 - **Resuming** a closed agent files it open again.
@@ -1625,6 +1625,7 @@ for an agent here and for one of a paired host.
 - `ApprovalService` keeps the two sides apart: only one of the host's own
   agents makes `AskApproval`, and only a person `AnswerApproval` and
   `StopApprovals`, each refused to the other with `PERMISSION_DENIED`.
+  [Agent tools](AGENT_TOOLS.md#request_with_secret) says what an answer covers.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every
   `FileService` call refuse an agent with `PERMISSION_DENIED`, even for its own
   children: a review is a person's, and an agent reads what it is sent; and an

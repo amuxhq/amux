@@ -739,6 +739,8 @@ impl Sandboxed {
     /// that loses its memory asleep then starts as after a clean shutdown.
     async fn settle(&self, runtime: &Arc<ProfileRuntime>) -> bool {
         self.find_unpushed(runtime).await;
+        // Its provider saves the memory of a machine that sleeps.
+        runtime.forget_keys().await;
         let Some(edge) = runtime.edge() else {
             return false;
         };

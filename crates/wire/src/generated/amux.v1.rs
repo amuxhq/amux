@@ -1123,6 +1123,366 @@ impl TerminalUnderline {
         }
     }
 }
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ApprovalRequest {
+    /// Random, and all it takes to answer the request on its host.
+    #[prost(bytes = "vec", tag = "1")]
+    pub request_id: ::prost::alloc::vec::Vec<u8>,
+    /// Every key it takes, at least one.
+    #[prost(message, repeated, tag = "6")]
+    pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
+    /// Why, in the agent's words. Empty from a terminal.
+    #[prost(string, tag = "7")]
+    pub why: ::prost::alloc::string::String,
+    #[prost(int64, tag = "8")]
+    pub asked_at_ms: i64,
+    /// An agent's request is on its row, and a command's on its host's entry.
+    #[prost(oneof = "approval_request::From", tags = "2, 3")]
+    pub from: ::core::option::Option<approval_request::From>,
+    /// What it is for. A client that knows neither says that it needs a newer
+    /// amux, and can still refuse.
+    #[prost(oneof = "approval_request::Wants", tags = "4, 5")]
+    pub wants: ::core::option::Option<approval_request::Wants>,
+}
+/// Nested message and enum types in `ApprovalRequest`.
+pub mod approval_request {
+    /// An agent's request is on its row, and a command's on its host's entry.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum From {
+        #[prost(message, tag = "2")]
+        Agent(super::FromAgent),
+        #[prost(message, tag = "3")]
+        Command(super::FromCommand),
+    }
+    /// What it is for. A client that knows neither says that it needs a newer
+    /// amux, and can still refuse.
+    #[derive(Eq, Hash)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Wants {
+        #[prost(message, tag = "4")]
+        Website(super::UseWebsite),
+        #[prost(message, tag = "5")]
+        Run(super::RunCommand),
+    }
+}
+impl ::prost::Name for ApprovalRequest {
+    const NAME: &'static str = "ApprovalRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ApprovalRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ApprovalRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FromAgent {
+    /// What the agent was told to know it by: its first request is 1.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+impl ::prost::Name for FromAgent {
+    const NAME: &'static str = "FromAgent";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FromAgent".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FromAgent".into()
+    }
+}
+/// `amux secret run`, typed in some terminal of the host. Nothing proves who
+/// typed it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FromCommand {}
+impl ::prost::Name for FromCommand {
+    const NAME: &'static str = "FromCommand";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FromCommand".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FromCommand".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WantedSecret {
+    /// What stands for the key: for a web request the name that is written
+    /// {{name}} in it, for a command the variable the program reads.
+    #[prost(string, tag = "1")]
+    pub placeholder: ::prost::alloc::string::String,
+    /// What whoever asks calls it: "Hetzner". Nobody but the person knows which
+    /// secrets there are.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// A page where a key can be made, which the agent chose: what a client shows
+    /// of it is the host name. Empty when it said none.
+    #[prost(string, tag = "3")]
+    pub get_it_at: ::prost::alloc::string::String,
+    /// What to do there, in the agent's words: "Read is enough".
+    #[prost(string, tag = "4")]
+    pub advice: ::prost::alloc::string::String,
+}
+impl ::prost::Name for WantedSecret {
+    const NAME: &'static str = "WantedSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.WantedSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.WantedSecret".into()
+    }
+}
+/// One HTTPS request. Keys go in header values and in `basic` alone.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UseWebsite {
+    /// The host name of `url`, in lower case: what is compared, whole, with the
+    /// websites a secret is for.
+    #[prost(string, tag = "1")]
+    pub host: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub method: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub url: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "4")]
+    pub headers: ::prost::alloc::vec::Vec<HttpHeader>,
+    /// HTTP Basic, either half of which may be a placeholder.
+    #[prost(message, optional, tag = "5")]
+    pub basic: ::core::option::Option<BasicAuth>,
+    #[prost(string, tag = "6")]
+    pub body: ::prost::alloc::string::String,
+    #[prost(enumeration = "RequestEffect", tag = "7")]
+    pub effect: i32,
+}
+impl ::prost::Name for UseWebsite {
+    const NAME: &'static str = "UseWebsite";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UseWebsite".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UseWebsite".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HttpHeader {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub value: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HttpHeader {
+    const NAME: &'static str = "HttpHeader";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.HttpHeader".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.HttpHeader".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BasicAuth {
+    #[prost(string, tag = "1")]
+    pub username: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub password: ::prost::alloc::string::String,
+}
+impl ::prost::Name for BasicAuth {
+    const NAME: &'static str = "BasicAuth";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BasicAuth".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BasicAuth".into()
+    }
+}
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RunCommand {
+    /// The program and its arguments, never a line for a shell.
+    #[prost(string, repeated, tag = "1")]
+    pub command: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag = "2")]
+    pub folder: ::prost::alloc::string::String,
+    /// What else is set for it, none of it secret.
+    #[prost(btree_map = "string, string", tag = "3")]
+    pub env: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    /// The program's full path, where it isn't the one that name would start in
+    /// a person's own terminal. Empty where it is.
+    #[prost(string, tag = "4")]
+    pub program: ::prost::alloc::string::String,
+    /// It is a script of the project, or runs the project's scripts, which an
+    /// agent may have changed.
+    #[prost(bool, tag = "5")]
+    pub runs_project_code: bool,
+}
+impl ::prost::Name for RunCommand {
+    const NAME: &'static str = "RunCommand";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RunCommand".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RunCommand".into()
+    }
+}
+/// What an agent asked its person to allow, and what came of it so far.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AgentApprovals {
+    /// Oldest first.
+    #[prost(message, repeated, tag = "1")]
+    pub waiting: ::prost::alloc::vec::Vec<ApprovalRequest>,
+    /// Allowed, and being done now. The agent is told what came of each.
+    #[prost(message, repeated, tag = "2")]
+    pub doing: ::prost::alloc::vec::Vec<ApprovalRequest>,
+    /// What it can read with a key until it is done.
+    #[prost(message, repeated, tag = "3")]
+    pub reading: ::prost::alloc::vec::Vec<OpenWebsite>,
+    /// Its person said no, and it hasn't been told yet.
+    #[prost(message, repeated, tag = "4")]
+    pub refused: ::prost::alloc::vec::Vec<ApprovalRequest>,
+}
+impl ::prost::Name for AgentApprovals {
+    const NAME: &'static str = "AgentApprovals";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AgentApprovals".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AgentApprovals".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenWebsite {
+    #[prost(string, tag = "1")]
+    pub host: ::prost::alloc::string::String,
+    /// The names of the secrets it is read with.
+    #[prost(string, repeated, tag = "2")]
+    pub secrets: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for OpenWebsite {
+    const NAME: &'static str = "OpenWebsite";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OpenWebsite".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OpenWebsite".into()
+    }
+}
+/// What came of a request, as its host tells the agent that made it. Only the
+/// host writes one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ApprovalOutcome {
+    /// In words, for the agent: with the website's answer where it was allowed.
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub request: ::core::option::Option<ApprovalRequest>,
+    #[prost(enumeration = "ApprovalEnd", tag = "3")]
+    pub end: i32,
+    /// What allowing it opened for reading. It stays open until the turn this
+    /// reaches the agent in has ended, or its person stops it before that.
+    #[prost(message, optional, tag = "4")]
+    pub opened: ::core::option::Option<OpenWebsite>,
+}
+impl ::prost::Name for ApprovalOutcome {
+    const NAME: &'static str = "ApprovalOutcome";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ApprovalOutcome".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ApprovalOutcome".into()
+    }
+}
+/// What a request does by its kind, which its website may not keep to, and so
+/// what allowing it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RequestEffect {
+    /// Read as CHANGES.
+    Unspecified = 0,
+    /// It reads: allowed, so is all reading from the website until the agent is
+    /// done.
+    Reads = 1,
+    /// A GraphQL query, which reads: allowed, so is every query at that same
+    /// address until the agent is done.
+    Queries = 2,
+    /// It may change something. Allowed, it is made once, and then the agent may
+    /// read there as after READS or QUERIES.
+    Changes = 3,
+}
+impl RequestEffect {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REQUEST_EFFECT_UNSPECIFIED",
+            Self::Reads => "REQUEST_EFFECT_READS",
+            Self::Queries => "REQUEST_EFFECT_QUERIES",
+            Self::Changes => "REQUEST_EFFECT_CHANGES",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REQUEST_EFFECT_UNSPECIFIED" => Some(Self::Unspecified),
+            "REQUEST_EFFECT_READS" => Some(Self::Reads),
+            "REQUEST_EFFECT_QUERIES" => Some(Self::Queries),
+            "REQUEST_EFFECT_CHANGES" => Some(Self::Changes),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ApprovalEnd {
+    Unspecified = 0,
+    /// Its person allowed it, and it was done.
+    Allowed = 1,
+    Refused = 2,
+    /// Its person stopped everything the agent waited for.
+    Stopped = 3,
+    /// Allowed, and cut off by its host stopping: it may have been done.
+    CutOff = 4,
+}
+impl ApprovalEnd {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "APPROVAL_END_UNSPECIFIED",
+            Self::Allowed => "APPROVAL_END_ALLOWED",
+            Self::Refused => "APPROVAL_END_REFUSED",
+            Self::Stopped => "APPROVAL_END_STOPPED",
+            Self::CutOff => "APPROVAL_END_CUT_OFF",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "APPROVAL_END_UNSPECIFIED" => Some(Self::Unspecified),
+            "APPROVAL_END_ALLOWED" => Some(Self::Allowed),
+            "APPROVAL_END_REFUSED" => Some(Self::Refused),
+            "APPROVAL_END_STOPPED" => Some(Self::Stopped),
+            "APPROVAL_END_CUT_OFF" => Some(Self::CutOff),
+            _ => None,
+        }
+    }
+}
 /// The review on its agent's row, so every client that has the row knows what
 /// the review holds without asking. Written by the agent's host; absent while
 /// the agent has no review.
@@ -1294,7 +1654,8 @@ impl ::prost::Name for AgentRef {
     }
 }
 /// What travels to an agent from another agent, a person or a child: a
-/// message, or a child's report to its parent. `from` is set by the daemon
+/// message, a child's report to its parent, or what came of something it asked
+/// its person to allow. `from` is set by the daemon
 /// from the caller's identity; the recipient's daemon dedupes by id against
 /// the recipient's items.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1305,7 +1666,7 @@ pub struct Envelope {
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
-    #[prost(oneof = "envelope::Body", tags = "4, 5")]
+    #[prost(oneof = "envelope::Body", tags = "4, 5, 6")]
     pub body: ::core::option::Option<envelope::Body>,
 }
 /// Nested message and enum types in `Envelope`.
@@ -1316,6 +1677,8 @@ pub mod envelope {
         Message(super::MessageBody),
         #[prost(message, tag = "5")]
         Report(super::ChildReport),
+        #[prost(message, tag = "6")]
+        Outcome(::prost::alloc::boxed::Box<super::ApprovalOutcome>),
     }
 }
 impl ::prost::Name for Envelope {
@@ -1400,6 +1763,11 @@ pub struct TurnEnded {
     /// merely for one.
     #[prost(bool, tag = "3")]
     pub last: bool,
+    /// The child waits for its person to allow what it asked for. It goes on by
+    /// itself once that is answered and reports again, so this is never its last
+    /// report.
+    #[prost(bool, tag = "4")]
+    pub waits: bool,
 }
 impl ::prost::Name for TurnEnded {
     const NAME: &'static str = "TurnEnded";
@@ -3373,7 +3741,7 @@ impl ::prost::Name for Boundary {
     }
 }
 /// A message between agents; the text is in the envelope.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AgentMessage {
     #[prost(enumeration = "EnvelopeKind", tag = "1")]
     pub kind: i32,
@@ -3389,6 +3757,9 @@ pub struct AgentMessage {
     /// For SEND_STATE_REJECTED: why, as the send reported it.
     #[prost(string, tag = "5")]
     pub rejection: ::prost::alloc::string::String,
+    /// For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
+    #[prost(message, optional, boxed, tag = "6")]
+    pub outcome: ::core::option::Option<::prost::alloc::boxed::Box<ApprovalOutcome>>,
 }
 impl ::prost::Name for AgentMessage {
     const NAME: &'static str = "AgentMessage";
@@ -4578,8 +4949,8 @@ impl BoundaryKind {
     }
 }
 /// What a received agent message was, from its envelope's body: a message,
-/// a child's report that its turn ended, or a child's report that its
-/// incarnation exited.
+/// a child's report that its turn ended or that its incarnation exited, or
+/// what came of what the agent asked its person to allow.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[derive(uniffi::Enum)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -4592,6 +4963,11 @@ pub enum EnvelopeKind {
     Finished = 2,
     /// A child's incarnation ended without a turn end; the text says how.
     Failed = 3,
+    /// A child's turn ended, and it waits for its person to allow what it asked
+    /// for; the text is its last message.
+    Waits = 4,
+    /// What came of something the agent asked its person to allow.
+    Outcome = 5,
 }
 impl EnvelopeKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4604,6 +4980,8 @@ impl EnvelopeKind {
             Self::Message => "ENVELOPE_KIND_MESSAGE",
             Self::Finished => "ENVELOPE_KIND_FINISHED",
             Self::Failed => "ENVELOPE_KIND_FAILED",
+            Self::Waits => "ENVELOPE_KIND_WAITS",
+            Self::Outcome => "ENVELOPE_KIND_OUTCOME",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4613,6 +4991,8 @@ impl EnvelopeKind {
             "ENVELOPE_KIND_MESSAGE" => Some(Self::Message),
             "ENVELOPE_KIND_FINISHED" => Some(Self::Finished),
             "ENVELOPE_KIND_FAILED" => Some(Self::Failed),
+            "ENVELOPE_KIND_WAITS" => Some(Self::Waits),
+            "ENVELOPE_KIND_OUTCOME" => Some(Self::Outcome),
             _ => None,
         }
     }
@@ -4793,299 +5173,6 @@ impl FormAction {
             "FORM_ACTION_ACCEPT" => Some(Self::Accept),
             "FORM_ACTION_DECLINE" => Some(Self::Decline),
             "FORM_ACTION_CANCEL" => Some(Self::Cancel),
-            _ => None,
-        }
-    }
-}
-#[derive(Eq, Hash)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ApprovalRequest {
-    /// Random, and all it takes to answer the request on its host.
-    #[prost(bytes = "vec", tag = "1")]
-    pub request_id: ::prost::alloc::vec::Vec<u8>,
-    /// Every key it takes, at least one.
-    #[prost(message, repeated, tag = "6")]
-    pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
-    /// Why, in the agent's words. Empty from a terminal.
-    #[prost(string, tag = "7")]
-    pub why: ::prost::alloc::string::String,
-    #[prost(int64, tag = "8")]
-    pub asked_at_ms: i64,
-    /// An agent's request is on its row, and a command's on its host's entry.
-    #[prost(oneof = "approval_request::From", tags = "2, 3")]
-    pub from: ::core::option::Option<approval_request::From>,
-    /// What it is for. A client that knows neither says that it needs a newer
-    /// amux, and can still refuse.
-    #[prost(oneof = "approval_request::Wants", tags = "4, 5")]
-    pub wants: ::core::option::Option<approval_request::Wants>,
-}
-/// Nested message and enum types in `ApprovalRequest`.
-pub mod approval_request {
-    /// An agent's request is on its row, and a command's on its host's entry.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum From {
-        #[prost(message, tag = "2")]
-        Agent(super::FromAgent),
-        #[prost(message, tag = "3")]
-        Command(super::FromCommand),
-    }
-    /// What it is for. A client that knows neither says that it needs a newer
-    /// amux, and can still refuse.
-    #[derive(Eq, Hash)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Wants {
-        #[prost(message, tag = "4")]
-        Website(super::UseWebsite),
-        #[prost(message, tag = "5")]
-        Run(super::RunCommand),
-    }
-}
-impl ::prost::Name for ApprovalRequest {
-    const NAME: &'static str = "ApprovalRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ApprovalRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ApprovalRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FromAgent {
-    /// What the agent was told to know it by: its first request is 1.
-    #[prost(uint32, tag = "1")]
-    pub number: u32,
-}
-impl ::prost::Name for FromAgent {
-    const NAME: &'static str = "FromAgent";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FromAgent".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FromAgent".into()
-    }
-}
-/// `amux secret run`, typed in some terminal of the host. Nothing proves who
-/// typed it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FromCommand {}
-impl ::prost::Name for FromCommand {
-    const NAME: &'static str = "FromCommand";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FromCommand".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FromCommand".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct WantedSecret {
-    /// What stands for the key: for a web request the name that is written
-    /// {{name}} in it, for a command the variable the program reads.
-    #[prost(string, tag = "1")]
-    pub placeholder: ::prost::alloc::string::String,
-    /// What whoever asks calls it: "Hetzner". Nobody but the person knows which
-    /// secrets there are.
-    #[prost(string, tag = "2")]
-    pub name: ::prost::alloc::string::String,
-    /// A page where a key can be made, which the agent chose: what a client shows
-    /// of it is the host name. Empty when it said none.
-    #[prost(string, tag = "3")]
-    pub get_it_at: ::prost::alloc::string::String,
-    /// What to do there, in the agent's words: "Read is enough".
-    #[prost(string, tag = "4")]
-    pub advice: ::prost::alloc::string::String,
-}
-impl ::prost::Name for WantedSecret {
-    const NAME: &'static str = "WantedSecret";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.WantedSecret".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.WantedSecret".into()
-    }
-}
-/// One HTTPS request. Keys go in header values and in `basic` alone.
-#[derive(Eq, Hash)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct UseWebsite {
-    /// The host name of `url`, in lower case: what is compared, whole, with the
-    /// websites a secret is for.
-    #[prost(string, tag = "1")]
-    pub host: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub method: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub url: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "4")]
-    pub headers: ::prost::alloc::vec::Vec<HttpHeader>,
-    /// HTTP Basic, either half of which may be a placeholder.
-    #[prost(message, optional, tag = "5")]
-    pub basic: ::core::option::Option<BasicAuth>,
-    #[prost(string, tag = "6")]
-    pub body: ::prost::alloc::string::String,
-    #[prost(enumeration = "RequestEffect", tag = "7")]
-    pub effect: i32,
-}
-impl ::prost::Name for UseWebsite {
-    const NAME: &'static str = "UseWebsite";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.UseWebsite".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.UseWebsite".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct HttpHeader {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub value: ::prost::alloc::string::String,
-}
-impl ::prost::Name for HttpHeader {
-    const NAME: &'static str = "HttpHeader";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.HttpHeader".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.HttpHeader".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BasicAuth {
-    #[prost(string, tag = "1")]
-    pub username: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub password: ::prost::alloc::string::String,
-}
-impl ::prost::Name for BasicAuth {
-    const NAME: &'static str = "BasicAuth";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.BasicAuth".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.BasicAuth".into()
-    }
-}
-#[derive(Eq, Hash)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct RunCommand {
-    /// The program and its arguments, never a line for a shell.
-    #[prost(string, repeated, tag = "1")]
-    pub command: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, tag = "2")]
-    pub folder: ::prost::alloc::string::String,
-    /// What else is set for it, none of it secret.
-    #[prost(btree_map = "string, string", tag = "3")]
-    pub env: ::prost::alloc::collections::BTreeMap<
-        ::prost::alloc::string::String,
-        ::prost::alloc::string::String,
-    >,
-    /// The program's full path, where it isn't the one that name would start in
-    /// a person's own terminal. Empty where it is.
-    #[prost(string, tag = "4")]
-    pub program: ::prost::alloc::string::String,
-    /// It is a script of the project, or runs the project's scripts, which an
-    /// agent may have changed.
-    #[prost(bool, tag = "5")]
-    pub runs_project_code: bool,
-}
-impl ::prost::Name for RunCommand {
-    const NAME: &'static str = "RunCommand";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.RunCommand".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.RunCommand".into()
-    }
-}
-/// What an agent asked its person to allow, and what came of it so far.
-#[derive(Eq, Hash)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AgentApprovals {
-    /// Oldest first.
-    #[prost(message, repeated, tag = "1")]
-    pub waiting: ::prost::alloc::vec::Vec<ApprovalRequest>,
-    /// Allowed, and being done now. The agent is told what came of each.
-    #[prost(message, repeated, tag = "2")]
-    pub doing: ::prost::alloc::vec::Vec<ApprovalRequest>,
-    /// What it can read with a key until it is done.
-    #[prost(message, repeated, tag = "3")]
-    pub reading: ::prost::alloc::vec::Vec<OpenWebsite>,
-}
-impl ::prost::Name for AgentApprovals {
-    const NAME: &'static str = "AgentApprovals";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AgentApprovals".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AgentApprovals".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OpenWebsite {
-    #[prost(string, tag = "1")]
-    pub host: ::prost::alloc::string::String,
-    /// The names of the secrets it is read with.
-    #[prost(string, repeated, tag = "2")]
-    pub secrets: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-impl ::prost::Name for OpenWebsite {
-    const NAME: &'static str = "OpenWebsite";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.OpenWebsite".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.OpenWebsite".into()
-    }
-}
-/// What a request does by its kind, which its website may not keep to, and so
-/// what allowing it covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum RequestEffect {
-    /// Read as CHANGES.
-    Unspecified = 0,
-    /// It reads: allowed, so is all reading from the website until the agent is
-    /// done.
-    Reads = 1,
-    /// A GraphQL query, which reads: allowed, so is every query at that same
-    /// address until the agent is done.
-    Queries = 2,
-    /// It may change something. Allowed, it is made once, and then the agent may
-    /// read there as after READS or QUERIES.
-    Changes = 3,
-}
-impl RequestEffect {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "REQUEST_EFFECT_UNSPECIFIED",
-            Self::Reads => "REQUEST_EFFECT_READS",
-            Self::Queries => "REQUEST_EFFECT_QUERIES",
-            Self::Changes => "REQUEST_EFFECT_CHANGES",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "REQUEST_EFFECT_UNSPECIFIED" => Some(Self::Unspecified),
-            "REQUEST_EFFECT_READS" => Some(Self::Reads),
-            "REQUEST_EFFECT_QUERIES" => Some(Self::Queries),
-            "REQUEST_EFFECT_CHANGES" => Some(Self::Changes),
             _ => None,
         }
     }

@@ -955,6 +955,7 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
             text: "the tests pass".to_owned(),
             outcome: wire::TurnOutcome::Completed as i32,
             last: true,
+            waits: false,
         })],
         "one finished delivery and no failed one"
     );

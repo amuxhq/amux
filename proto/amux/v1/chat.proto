@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/approval.proto";
 import "amux/v1/records.proto";
 
 // The chat vocabulary the kinds share: item bodies, snapshot pieces, asks,
@@ -209,11 +210,13 @@ message AgentMessage {
   SendState send_state = 4;
   // For SEND_STATE_REJECTED: why, as the send reported it.
   string rejection = 5;
+  // For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
+  optional ApprovalOutcome outcome = 6;
 }
 
 // What a received agent message was, from its envelope's body: a message,
-// a child's report that its turn ended, or a child's report that its
-// incarnation exited.
+// a child's report that its turn ended or that its incarnation exited, or
+// what came of what the agent asked its person to allow.
 enum EnvelopeKind {
   ENVELOPE_KIND_UNSPECIFIED = 0;
   // A message from an agent or a person.
@@ -222,6 +225,11 @@ enum EnvelopeKind {
   ENVELOPE_KIND_FINISHED = 2;
   // A child's incarnation ended without a turn end; the text says how.
   ENVELOPE_KIND_FAILED = 3;
+  // A child's turn ended, and it waits for its person to allow what it asked
+  // for; the text is its last message.
+  ENVELOPE_KIND_WAITS = 4;
+  // What came of something the agent asked its person to allow.
+  ENVELOPE_KIND_OUTCOME = 5;
 }
 
 enum SendState {

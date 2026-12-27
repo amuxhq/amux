@@ -34,7 +34,8 @@ the agent what to do in its place.
 
 An agent doesn't wait with its work half done. It goes on with what doesn't need
 the key, and starts again when you've answered. You can answer hours later, from
-any of your devices.
+any of your devices. If the agent is in a sandbox that's asleep, your answer
+wakes it.
 
 ### What you allow
 
@@ -44,15 +45,17 @@ any of your devices.
 | Change something | That one request, which you see whole. The agent may then read from that site until it's done, to check that it worked |
 | Send your key to a site it isn't saved for | The same, at the new site |
 
-While an agent can read a site, its chat says so above the message, with
-**Stop** beside it.
+An agent is done when the turn in which it gets the answer has ended. After that
+it has to ask again. While it can read a site, its chat says so above the
+message, with **Stop** beside it. Stop also takes back whatever still waits for
+you.
 
 When several requests for one site wait, they're one card. **Allow Only Reading**
 does those that read, and goes on asking about the rest.
 
 "Read" is what the request says it does. Nearly every service keeps to that, but
-amux can't check it. When a service lets you choose, make a key that can only
-read.
+amux can't check it. GraphQL queries count as reading, and mutations as changes.
+When a service lets you choose, make a key that can only read.
 
 ### A new site
 
@@ -104,8 +107,19 @@ make a new key where the old one came from.
   agent is done.
 - It's sent only over HTTPS and only to the site on the card. If the site sends
   amux on to another address, the key doesn't follow.
+- Each request is sent once. If the connection drops half way, the agent is told
+  that it may have gone through, and has to ask before it tries again.
 - If the site's answer repeats the key, the agent sees `••••` in its place.
 - The key is never in the chat, in amux's history or in a problem report.
+
+Two things to know when you choose what to allow:
+
+- **Some keys can read other keys.** A few hosting services answer a read with
+  other secrets of yours, and those are then in the chat. Give agents a narrower
+  key there.
+- **E2B can pause a sandbox by itself.** amux forgets your keys before it lets a
+  sandbox sleep. E2B also pauses one after an hour or more, in the middle of its
+  work, and then keeps the machine's memory in your own account there.
 
 This keeps a key out of an agent's way. It isn't a wall against an agent that
 sets out to steal one: agents run commands as you, so one could try to read

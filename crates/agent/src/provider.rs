@@ -1880,6 +1880,7 @@ mod tests {
                 "start_subagent",
                 "message_agent",
                 "list_agents",
+                "request_with_secret",
                 "start_agent",
                 "stop_subagent",
                 "list_hosts",

@@ -104,6 +104,7 @@ CREATE TABLE deliveries (
   exit_signal         INTEGER,           -- exit: the signal that ended the provider, when one did
   outcome             INTEGER,           -- turn: amux.v1.TurnOutcome, how the turn ended
   last                INTEGER NOT NULL DEFAULT 0, -- turn: it was the incarnation's last (an exit report always is)
+  waits               INTEGER NOT NULL DEFAULT 0, -- turn: the child waits for its person, and reports again
   PRIMARY KEY (child_id, incarnation, exited, turn_id)
 ) STRICT;
 

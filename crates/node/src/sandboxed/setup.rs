@@ -20,9 +20,8 @@ use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, AgentSender, Envelope, ErrorCode, MessageBody, SandboxConfig, SandboxState,
-    SandboxStep, Sender, SetUpKept, SetUpOutcome, SetUpProposal, SetUpScript, SharedSetUpScript,
-    TellSetUpRequest,
+    ErrorCode, SandboxConfig, SandboxState, SandboxStep, SetUpKept, SetUpOutcome, SetUpProposal,
+    SetUpScript, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::instructions::{self, Stands};
@@ -40,8 +39,6 @@ pub const IS_SET_UP: &str = "set-up";
 const LOG: &str = "set-up.log";
 /// The longest setting up may take.
 const WITHIN: Duration = Duration::from_secs(30 * 60);
-/// Who a message in the chat is from that no person or agent wrote.
-const FROM: &str = "amux";
 
 /// What this sandbox kept of its part; nothing for one that has none.
 pub(super) fn kept(root: &Path) -> std::io::Result<SetUpKept> {
@@ -422,32 +419,22 @@ impl Sandboxed {
         let mut id = Sha256::new();
         id.update(told.began_at_ms.to_be_bytes());
         id.update(&told.failed);
-        let message = Envelope {
-            // Told twice, the agent has it once.
-            id: id.finalize()[..16].to_vec(),
-            from: Some(Sender {
-                value: Some(wire::sender::Value::Agent(AgentSender {
-                    agent: None,
-                    name: FROM.into(),
-                })),
-            }),
-            to: Some(AgentRef {
-                host_id: runtime.host().as_bytes().to_vec(),
-                agent_id: told.agent_id,
-            }),
-            body: Some(wire::envelope::Body::Message(MessageBody {
-                text: format!(
-                    "Your person said yes to the setup you proposed, but it did not work on a \
-                     clean machine, with nothing on it but a clone of the default branch:\n\n{}\n\n\
-                     New sandboxes don't use it. Find out why, change `{SET_UP}` or `{RESUME}`, \
-                     and call propose_setup again.",
-                    told.failed
-                ),
-                attachments: Vec::new(),
-            })),
-        };
-        let sent = runtime.send_envelope(message).await;
-        sent.map(drop).map_err(|error| error.to_wire())
+        let agent = crate::changes::named_agent(&told.agent_id)?;
+        let text = format!(
+            "Your person said yes to the setup you proposed, but it did not work on a clean \
+             machine, with nothing on it but a clone of the default branch:\n\n{}\n\nNew \
+             sandboxes don't use it. Find out why, change `{SET_UP}` or `{RESUME}`, and call \
+             propose_setup again.",
+            told.failed
+        );
+        // Told twice, the agent has it once.
+        let id = id.finalize()[..16].to_vec();
+        let body = wire::envelope::Body::Message(wire::MessageBody {
+            text,
+            attachments: Vec::new(),
+        });
+        let sent = runtime.tell_agent(agent, id, body).await;
+        sent.map_err(|error| error.to_wire())
     }
 }
 

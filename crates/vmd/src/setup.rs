@@ -147,7 +147,10 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     if before.is_none() {
         say(&state(Stage::SettingUp))?;
     }
-    let mut done = install(choices, said).await;
+    let mut done = match programs_are_roots(Path::new(PROGRAMS), &choices.account) {
+        Ok(()) => install(choices, said).await,
+        Err(error) => Err(error),
+    };
     if before.is_none() {
         if done.is_ok() && !answers(&choices.version).await {
             done = Err(anyhow::anyhow!(
@@ -165,6 +168,45 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
         }
     }
     done.map(|()| true)
+}
+
+/// Refuses to put a program root runs at `at` while anybody else could put
+/// another in its place, as an agent of `account`'s could once somebody made
+/// `/usr/local` that account's own.
+fn programs_are_roots(at: &Path, account: &str) -> Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let there = at.ancestors().find(|dir| dir.exists()).context("a path")?;
+    let mut others = Vec::new();
+    for dir in fs::canonicalize(there)?.ancestors() {
+        let (dir, about) = (dir.display(), fs::metadata(dir)?);
+        let (group, writes) = (about.gid(), |bit| about.mode() & bit != 0);
+        if about.uid() != 0
+            || writes(0o002)
+            || (writes(0o020) && group != 0 && has_members(group, account)?)
+        {
+            others.push(dir.to_string());
+        }
+    }
+    if others.is_empty() {
+        return Ok(());
+    }
+    let dirs = others.join(" ");
+    bail!(
+        "accounts other than root can change {}, where the program root runs goes. Make it root’s own \
+         first: sudo chown root: {dirs} && sudo chmod go-w {dirs}",
+        others.join(" and ")
+    )
+}
+
+/// Whether anybody is in the group, this account by its own included. Some
+/// systems let one that nobody is in write to `/usr/local`.
+fn has_members(group: u32, account: &str) -> Result<bool> {
+    let group = group.to_string();
+    let named = command("getent", &["group", &group])?;
+    let its = command("id", &["-G", account])?;
+    let members = named.trim().rsplit(':').next().unwrap_or_default();
+    Ok(!members.is_empty() || its.split_whitespace().any(|id| id == group))
 }
 
 /// The amux that is the service.
@@ -712,6 +754,23 @@ mod tests {
             );
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_others_can_write_to_takes_no_program_of_roots() {
+        programs_are_roots(Path::new("/usr/not-there/amux"), "ada").unwrap();
+        // Whoever runs this can write there.
+        let dir = std::env::temp_dir().join(format!("vmd-roots-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        set_mode(&dir, 0o777).unwrap();
+        let refused = programs_are_roots(&dir.join("libexec/amux"), "ada");
+        let named = fs::canonicalize(&dir).unwrap();
+        clear(&dir).unwrap();
+        let refused = refused.unwrap_err().to_string();
+        assert!(
+            refused.contains(&format!("chown root: {}", named.display())),
+            "{refused}"
+        );
     }
 
     #[test]

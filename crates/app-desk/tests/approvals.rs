@@ -5,13 +5,14 @@ use app_core::approvals::{Answer, GivenKey, KeyView};
 use app_core::asks::{AskField, AsksAct, AsksView};
 use app_core::kit::Effect;
 use app_core::{
-    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, Offer, RowState, SecondLine, Why,
+    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, RowKind,
+    RowState, SecondLine, Why,
 };
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
 use ui_state::AgentKey;
-use wire::{ApprovalRequest, Said, SecretDevice};
+use wire::{ApprovalEnd, ApprovalRequest, Said, SecretDevice};
 
 const KEY: &str = "planted-key-7f3a";
 
@@ -458,4 +459,94 @@ fn a_pasted_key_is_let_go_of_with_its_card() {
         AsksAct::TickKey { ask },
     ));
     assert!(desk.key().tick.as_ref().is_some_and(|tick| !tick.on));
+}
+
+/// What the chat keeps of a key: that it was allowed, each request made with
+/// it, and that it is locked again once the agent is done.
+#[test]
+fn the_chat_keeps_what_was_asked_with_a_key_and_that_it_is_locked_again() {
+    let mut desk = desk(Secrets::in_use);
+    let (mac, agent) = (desk.mac, desk.agent.clone());
+    asked::reads_there(mac, &agent);
+    desk.w.settle();
+    let kinds = |desk: &Desk| -> Vec<RowKind> {
+        let rows = desk.chat().rows.iter();
+        rows.map(|row| row.kind.clone()).collect()
+    };
+    let allowed = |desk: &Desk| {
+        let kinds = kinds(desk).into_iter();
+        let mut answers = kinds.filter_map(|kind| match kind {
+            RowKind::KeyAnswer {
+                answered,
+                said,
+                request,
+                answer,
+                ..
+            } => Some((answered, said, request, answer)),
+            _ => None,
+        });
+        answers.next().expect("it was allowed")
+    };
+    let (answered, said, request, answer) = allowed(&desk);
+    assert_eq!(answered, KeyAnswered::Open);
+    assert_eq!(said, "You allowed Hetzner until it’s done");
+    assert_eq!(request, "", "all reading there was allowed");
+    assert_eq!(answer, asked::ANSWER, "and nothing amux told the agent");
+
+    let asked = |kind: &RowKind| matches!(kind, RowKind::Asked { .. });
+    let newest = kinds(&desk).into_iter().rev().find(asked);
+    let Some(RowKind::Asked {
+        keys,
+        request,
+        sent,
+        result,
+        ..
+    }) = newest
+    else {
+        panic!("{newest:?}");
+    };
+    assert_eq!(keys, "Hetzner");
+    assert_eq!(request, "GET /v1/servers/4711/metrics?type=disk");
+    let whole = "GET https://api.hetzner.cloud/v1/servers/4711/metrics?type=disk\n\
+                 Authorization: Bearer {{key}}";
+    assert_eq!(sent, whole);
+    assert_eq!(result, asked::ANSWER);
+
+    // Its person can stop it before it is done.
+    mac.approvals(&agent, |asked| asked.reading.clear());
+    desk.w.settle();
+    assert_eq!(allowed(&desk).1, "You allowed Hetzner");
+    let locked = |desk: &Desk| {
+        let last = kinds(desk).pop();
+        match last {
+            Some(RowKind::KeyLocked { said }) => Some(said),
+            _ => None,
+        }
+    };
+    assert_eq!(locked(&desk), None, "its turn is still under way");
+
+    asked::is_done(mac, &agent);
+    desk.w.settle();
+    assert_eq!(allowed(&desk).0, KeyAnswered::WasOpen);
+    assert_eq!(locked(&desk).as_deref(), Some("Hetzner is locked again"));
+
+    // A request that was not allowed opened nothing.
+    let changes = asked::restarts(9);
+    let no = "Your person said no to request 9.";
+    mac.tells_what_came(&agent, &changes, ApprovalEnd::Refused, false, no);
+    mac.agent_says(&agent, "Then I’ll leave it running.");
+    desk.w.settle();
+    let kinds = kinds(&desk);
+    let refused = kinds.iter().rev().find_map(|kind| match kind {
+        RowKind::KeyAnswer {
+            said,
+            request,
+            answer,
+            ..
+        } => Some((said.as_str(), request.as_str(), answer.as_str())),
+        _ => None,
+    });
+    let path = "POST /v1/servers/4711/actions/reboot";
+    assert_eq!(refused, Some(("You didn’t allow Hetzner", path, "")));
+    assert!(matches!(kinds.last(), Some(RowKind::Prose { .. })));
 }

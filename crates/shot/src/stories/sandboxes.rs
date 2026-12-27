@@ -431,6 +431,15 @@ pub fn chat_starts<const N: usize>(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// The list says why, of the agents whose sandboxes cannot start.
+pub fn list(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let now = seen.now();
+    shown::cannot_start(&mut seen.w, seen.here, now);
+    seen.draw();
+    seen.into()
+}
+
 /// With work in it that is nowhere else.
 pub fn delete(theme: Theme) -> Shown {
     let (mut seen, sandbox, agent) = in_chat(theme);

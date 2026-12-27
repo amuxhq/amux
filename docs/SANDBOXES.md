@@ -68,6 +68,11 @@ the line "Working" for ten seconds, then what the sandbox is at, with a clock
 from when it was sent. What stands in the way takes the line's place. A start
 with nothing to show for a minute, and nothing known against it, has both. The
 provider's own words are quoted under amux's, and never a network error's.
+A list of agents gives the chat's reason in fewer words (`Known::stopped`), and
+only what stops the agent. It waits, and is not counted at work; or it needs its
+person; or its sandbox is gone. What is wrong with an account says nothing in
+the list while nobody wants the sandbox: a key that ended would otherwise make
+every agent that ever ran there ask for the person at once.
 **Try Now** is one try: it doesn't change whose turn it is.
 
 **Once `seen`, a machine is never made again.** If it is not in the listing

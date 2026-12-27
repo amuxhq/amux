@@ -7,24 +7,61 @@ use app_core::approvals::{Answer, Answered};
 use daemon_core::payload::ClientRequest;
 use node::handle::Host as _;
 use node::{Caller, approvals};
+use serde_json::json;
+use ui_state::AgentKey;
 use wire::approval_request::Wants;
 use wire::{
     AgentApprovals, AnswerApprovalResponse, ApprovalRequest, OpenWebsite, StopApprovalsRequest,
     StopApprovalsResponse,
 };
 
+use crate::Machine;
 use crate::here::Here;
 
 /// Requests of the made-up kind, for an agent that looks into why a shop is
 /// slow.
 pub mod shown {
+    use ui_state::AgentKey;
     use wire::approval_request::{From, Wants};
-    use wire::{ApprovalRequest, FromAgent, HttpHeader, RequestEffect, UseWebsite, WantedSecret};
+    use wire::{
+        ApprovalEnd, ApprovalRequest, FromAgent, HttpHeader, RequestEffect, UseWebsite,
+        WantedSecret,
+    };
+
+    use crate::{Machine, Step};
 
     /// What the agent was asked to do, and what it says before it asks.
     pub const TASK: &str = "The shop has been slow since this morning. Find out why.";
     pub const SAYS: &str = "Nothing in the code changed since Thursday, and the slow pages are all \
                             on one server. I’ll look at how busy it is.";
+
+    /// The person allowed reading there, and the agent is at it.
+    pub fn reads_there(at: Machine, agent: &AgentKey) {
+        let first = servers(1);
+        at.tells_what_came(agent, &first, ApprovalEnd::Allowed, true, &allowed(1));
+        let says = |words: &str| {
+            let chunks = vec![words.to_owned()];
+            at.agent_does(agent, &[Step::Text { chunks }]);
+        };
+        says(LOOKS);
+        for request in more() {
+            at.asks_with_a_key(agent, &request, ANSWER);
+        }
+        says(SEES);
+    }
+
+    /// It is done with it.
+    pub fn is_done(at: Machine, agent: &AgentKey) {
+        at.agent_says(agent, FOUND);
+        at.approvals(agent, |asked| asked.reading.clear());
+    }
+
+    const LOOKS: &str = "I can see the server now. I’ll read how busy it has been.";
+    const SEES: &str = "The processor is idle, but the disk has been at its limit since 9:02. I’m \
+                        checking what it was copying.";
+
+    /// What it makes of what it read.
+    pub const FOUND: &str = "The nightly backup overran, and holds the disk at its limit.";
 
     fn asks(number: u8, method: &str, url: &str, effect: RequestEffect) -> ApprovalRequest {
         let host = url.trim_start_matches("https://").split(['/', ':']).next();
@@ -83,6 +120,25 @@ pub mod shown {
             why: "To give the shop twice the memory".to_owned(),
             ..asks
         }
+    }
+
+    /// What such a host says.
+    pub const ANSWER: &str = "HTTP 200 OK\ncontent-type: application/json\n\n{\n  \"servers\": [\n    \
+                              { \"id\": 4711, \"name\": \"shop-1\", \"status\": \"running\" }\n  ]\n}";
+
+    /// The same as the agent is told it, once its person said yes.
+    pub fn allowed(number: u8) -> String {
+        format!("Your person allowed request {number}. amux made it once:\n\n{ANSWER}")
+    }
+
+    /// What the agent reads there next.
+    pub fn more() -> [ApprovalRequest; 3] {
+        let metrics = "https://api.hetzner.cloud/v1/servers/4711/metrics?type=";
+        [
+            servers(2),
+            reads(3, &format!("{metrics}cpu")),
+            reads(4, &format!("{metrics}disk")),
+        ]
     }
 
     /// The key of one site, for another that only sounds like it.
@@ -212,4 +268,93 @@ pub(crate) async fn stop(
         write(here, &agent, left).await?;
     }
     Ok(StopApprovalsResponse {})
+}
+
+impl Machine {
+    /// The agent makes `request`, which takes a key, and its tool answers
+    /// this.
+    pub fn asks_with_a_key(&self, agent: &AgentKey, request: &ApprovalRequest, answer: &str) {
+        let Some(Wants::Website(website)) = &request.wants else {
+            panic!("a web request");
+        };
+        let secrets = request.secrets.iter();
+        let secrets = secrets.map(|one| (one.placeholder.clone(), json!({ "name": one.name })));
+        let headers = website.headers.iter();
+        let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
+        let input = json!({
+            "secrets": secrets.collect::<serde_json::Map<_, _>>(),
+            "method": website.method,
+            "url": website.url,
+            "headers": headers.collect::<serde_json::Map<_, _>>(),
+            "why": request.why,
+        });
+        let other = wire::OtherToolInput {
+            json: input.to_string().into_bytes(),
+        };
+        let call = wire::ClaudeToolCall {
+            server: wire::AMUX_TOOL_SERVER.to_owned(),
+            name: wire::REQUEST_WITH_SECRET_TOOL.to_owned(),
+            state: wire::ToolState::Succeeded as i32,
+            input: Some(wire::ClaudeToolInput {
+                of: Some(wire::claude_tool_input::Of::Other(other)),
+                ..Default::default()
+            }),
+            outcome_text: answer.to_owned(),
+            ..Default::default()
+        };
+        self.agent_called(agent, &format!("key-{}", website.url), &call);
+    }
+
+    /// amux tells the agent what came of a request that waited. One that
+    /// `opens` its website lets the agent read there from now on.
+    pub fn tells_what_came(
+        &self,
+        agent: &AgentKey,
+        request: &ApprovalRequest,
+        end: wire::ApprovalEnd,
+        opens: bool,
+        text: &str,
+    ) {
+        let Some(Wants::Website(website)) = &request.wants else {
+            panic!("a web request");
+        };
+        let opened = opens.then(|| OpenWebsite {
+            host: website.host.clone(),
+            secrets: request.secrets.iter().map(|one| one.name.clone()).collect(),
+        });
+        self.approvals(agent, |asked| {
+            asked
+                .waiting
+                .retain(|one| one.request_id != request.request_id);
+            asked.reading.clear();
+            asked.reading.extend(opened.clone());
+        });
+        let outcome = wire::ApprovalOutcome {
+            text: text.to_owned(),
+            request: Some(request.clone()),
+            end: end as i32,
+            opened,
+        };
+        let envelope = wire::Envelope {
+            id: request.request_id.clone(),
+            from: Some(wire::Sender {
+                value: Some(wire::sender::Value::Agent(wire::AgentSender {
+                    agent: None,
+                    name: "amux".to_owned(),
+                })),
+            }),
+            to: Some(wire::AgentRef {
+                host_id: agent.host.clone(),
+                agent_id: agent.agent.clone(),
+            }),
+            body: Some(wire::envelope::Body::Outcome(Box::new(outcome))),
+        };
+        let here = self.here();
+        let told = here.ask(ClientRequest::SendMessage {
+            envelope: Box::new(envelope),
+        });
+        let told = self.place.finish(told);
+        told.unwrap_or_else(|error| panic!("the agent is told: {error:?}"));
+        self.place.settle();
+    }
 }

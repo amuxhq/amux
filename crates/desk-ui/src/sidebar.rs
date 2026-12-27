@@ -22,11 +22,12 @@ use crate::offers::home_offers;
 use crate::sandboxes::sandbox_notices;
 use crate::theme::*;
 use crate::title::OpensIn;
-use crate::words::{keys_said, offer};
+use crate::words::fleet::line;
+use crate::words::{Now, keys_said, offer};
 use crate::{Do, icons, open_chat};
 
 /// In room this tall.
-pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<Do> {
+pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now: &Now) -> El<Do> {
     let side = &desk.frame.sidebar;
     let Some(list) = &desk.pages.fleet else {
         return waiting("Loading agents");
@@ -47,9 +48,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
     };
     let (listed, at_work) = (rows(shape), rows(Shape::Working));
     let middle = match (listed.is_empty(), at_work.is_empty()) {
-        (false, _) => {
-            several(desk, "agents", listed, shape, opens, now_ms).pads([4.0, 8.0, 8.0, 8.0])
-        }
+        (false, _) => several(desk, "agents", listed, shape, opens, now).pads([4.0, 8.0, 8.0, 8.0]),
         (true, false) if !side.settled => space().grow_down(),
         (true, _) => nobody(list, side.settled),
     };
@@ -70,7 +69,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
                     true => nothing(),
                     false => {
                         let tall = at_work_tall(at_work.len(), tall);
-                        several(desk, "at work", at_work, Shape::Working, opens, now_ms)
+                        several(desk, "at work", at_work, Shape::Working, opens, now)
                             .pads([0.0, 8.0, 4.0, 8.0])
                             .height(tall)
                     }
@@ -120,9 +119,9 @@ fn several(
     rows: Vec<Shared<AgentRow>>,
     shape: Shape,
     opens: &OpensIn,
-    now_ms: i64,
+    now: &Now,
 ) -> El<Do> {
-    let opens = opens.clone();
+    let (opens, now) = (opens.clone(), now.clone());
     let id = |row: &Shared<AgentRow>| RowId::of(&row.row.card.agent);
     let lit = desk.frame.sidebar.lit.clone();
     let open = rows
@@ -139,11 +138,14 @@ fn several(
     });
     let value = move |rows: &[Shared<AgentRow>], at: usize| {
         let row = &rows[at];
+        let line = line(&row.row, &now);
+        let said = line.as_ref().map(|(words, _)| words.clone());
         Listed {
             row: row.clone(),
             lit: Some(&row.row.card.agent) == lit.as_ref(),
             shape,
-            about: about(row, now_ms),
+            about: about(row, said, now.ms()),
+            line,
             opens: opens.clone(),
         }
     };

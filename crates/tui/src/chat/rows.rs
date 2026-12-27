@@ -150,6 +150,21 @@ fn head(
     line
 }
 
+/// A request that took a key, opened: what was sent, then what came back.
+pub(crate) fn sent_and_answered(
+    sent: &str,
+    answer: &str,
+    width: usize,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = detail(sent, width, theme.text(), OPEN_LINES, theme);
+    if !answer.is_empty() {
+        lines.push(Line::default());
+        lines.extend(detail(answer, width, theme.muted(), OPEN_LINES, theme));
+    }
+    lines
+}
+
 /// Indented body lines, cut with a count past `limit`.
 pub(crate) fn detail(
     text: &str,
@@ -461,6 +476,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
         | RowKind::Prose { .. }
         | RowKind::Thinking { .. }
         | RowKind::ToolCall { .. }
+        | RowKind::Asked { .. }
         | RowKind::Child { .. }
         | RowKind::FileChange { .. }
         | RowKind::Command { .. }
@@ -680,6 +696,29 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
                 lines.extend(detail(rationale, width, theme.muted(), OPEN_LINES, theme));
             }
             lines
+        }
+        RowKind::KeyAnswer {
+            answered,
+            said,
+            request,
+            sent,
+            answer,
+            ..
+        } => {
+            use app_core::KeyAnswered::{CutOff, Refused, Stopped};
+            let glyph = match answered {
+                Refused | Stopped => ("⊘", theme.muted()),
+                CutOff => ("!", theme.error()),
+                _ => ("✓", theme.muted()),
+            };
+            let mut lines = vec![head(glyph, said, request, "", width, theme)];
+            if open {
+                lines.extend(sent_and_answered(sent, answer, width, theme));
+            }
+            lines
+        }
+        RowKind::KeyLocked { said } => {
+            vec![head(("·", theme.muted()), said, "", "", width, theme)]
         }
         RowKind::SetUpReady { repository } => {
             let said = format!("New sandboxes for {repository} start ready");

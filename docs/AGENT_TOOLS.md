@@ -530,7 +530,10 @@ is answered, makes it once when it is allowed, and sends the agent what came of
 it as an [outcome](WIRE.md#messages) from amux. A request the person
 refused stays on the row until the agent has heard. The answer is used up before the request goes out. A
 connection that ends without an answer, or a daemon that stopped meanwhile, is
-told as "may have gone through", and the request is never made again. It goes
+told as "may have gone through", and the request is never made again. A chat
+draws the call and the outcome as rows of their own (`app-core`'s
+`approvals/past.rs`), from what the provider was handed and from the outcome's
+fields, never from the words the agent is told. It goes
 over HTTPS to exactly the host it names, and a redirect is handed back.
 
 Whatever amux filled in is replaced by `••••` wherever it comes back: each key,

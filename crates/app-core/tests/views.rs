@@ -3551,6 +3551,91 @@ fn a_read_opens_the_file_its_provider_names() {
     assert_eq!(claude("ReadMcpResourceTool", resource), None);
 }
 
+/// Each provider reports amux's own tool in its own way, and what it handed
+/// it reads the same.
+#[test]
+fn a_request_with_a_key_reads_the_same_from_every_provider() {
+    let input = serde_json::json!({
+        "secrets": { "a": { "name": "Datadog" }, "b": { "name": "Hetzner" } },
+        "method": "POST",
+        "url": "https://api.example.com:8443/v1/query?x=1",
+        "headers": { "Api-Key": "{{a}}" },
+        "basic": { "username": "me", "password": "{{b}}" },
+        "body": { "size": 2 },
+    });
+    let input = input.to_string().into_bytes();
+    let (server, tool) = ("amux", "request_with_secret");
+    let succeeded = ToolState::Succeeded as i32;
+    let claude = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
+            server: server.into(),
+            name: tool.into(),
+            state: succeeded,
+            input: Some(wire::ClaudeToolInput {
+                of: Some(wire::claude_tool_input::Of::Other(wire::OtherToolInput {
+                    json: input.clone(),
+                })),
+                ..Default::default()
+            }),
+            outcome_text: "HTTP 200 OK".into(),
+            ..Default::default()
+        })),
+    };
+    let codex = wire::CodexItem {
+        kind: Some(wire::codex_item::Kind::Work(wire::Work {
+            of: Some(wire::work::Of::Mcp(wire::McpToolCall {
+                server: server.into(),
+                tool: tool.into(),
+                arguments_json: input.clone(),
+                result_json: br#"{"content":[{"type":"text","text":"HTTP 200 OK"}]}"#.to_vec(),
+                ..Default::default()
+            })),
+            state: succeeded,
+            ..Default::default()
+        })),
+    };
+    let acp = wire::AcpItem {
+        kind: Some(wire::acp_item::Kind::Tool(wire::AcpTool {
+            kind: wire::AcpToolKind::Fetch as i32,
+            amux_tool: tool.into(),
+            title: "Request with secret".into(),
+            state: succeeded,
+            input_json: input,
+            ..Default::default()
+        })),
+    };
+    let items = [
+        (Kind::Claude, claude.encode_to_vec(), ""),
+        (Kind::Codex, codex.encode_to_vec(), ""),
+        (Kind::Acp, acp.encode_to_vec(), "HTTP 200 OK"),
+    ];
+    for (kind, body, text) in items {
+        let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
+        state.update(snapshot(kind, Phase::Idle, vec![], vec![]));
+        state.update(event(session_event::Of::Item(Item {
+            key: "k1".into(),
+            order: 1,
+            revision: 1,
+            kind: kind as i32,
+            body,
+            text: text.into(),
+            ..Item::default()
+        })));
+        state.update(caught_up());
+        let asked = RowKind::Asked {
+            keys: "Datadog and Hetzner".into(),
+            request: "POST /v1/query?x=1".into(),
+            sent: "POST https://api.example.com:8443/v1/query?x=1\nApi-Key: {{a}}\n\
+                   Authorization: Basic me:{{b}}\n\n{\"size\":2}"
+                .into(),
+            state: CallPhase::Succeeded,
+            result: "HTTP 200 OK".into(),
+        };
+        let rows = all_rows(&state);
+        assert_eq!(rows.last().map(|row| &row.kind), Some(&asked), "{kind:?}");
+    }
+}
+
 // --- an edit ask's path, relative to the agent's folder ---------------------
 
 /// The path an open edit ask's card carries, for an agent working in `cwd`.

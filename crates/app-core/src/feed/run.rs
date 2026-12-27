@@ -81,6 +81,9 @@ pub struct RunCounts {
     pub lists: u32,
     /// Pages fetched.
     pub fetches: u32,
+    /// Web requests made with a key of the person's, by what the keys are
+    /// called, in the order first asked.
+    pub asked: Vec<AskedCount>,
     /// Subagents run, started or stopped.
     pub subagents: u32,
     /// Tool-server calls, images and the rest.
@@ -89,6 +92,13 @@ pub struct RunCounts {
     /// rules: counted here and not as what they would have done, so a run
     /// whose one command was denied does not read as having run it.
     pub denied: u32,
+}
+
+/// How often a run asked for something with the keys called this.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct AskedCount {
+    pub keys: String,
+    pub times: u32,
 }
 
 impl RunCounts {
@@ -117,6 +127,8 @@ pub enum RunClauseKind {
     Searches,
     Lists,
     Fetches,
+    /// Web requests made with the keys it names in [`RunClause::of`].
+    Asked,
     OtherTools,
     Subagents,
     Denied,
@@ -125,27 +137,35 @@ pub enum RunClauseKind {
 }
 
 /// One ordered, localized-ready clause in a run summary (zero English strings).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RunClause {
     pub kind: RunClauseKind,
     pub count: RunCount,
+    /// What it was done to, where that has a name of its own.
+    #[uniffi(default = None)]
+    pub of: Option<String>,
 }
 
 /// Resolves the canonical ordered list of [`RunClause`]s for `counts` under
 /// `run`'s `steps` / `open_below` / `gap_below` flags.
 pub fn run_clauses(counts: &RunCounts, run: &Run) -> Vec<RunClause> {
+    let counted = |n: u32| match () {
+        () if run.gap_below => RunCount::Uncounted,
+        () if run.open_below => RunCount::AtLeast(n),
+        () => RunCount::Exact(n),
+    };
     let make = |n: u32, kind: RunClauseKind| -> Option<RunClause> {
-        (n > 0).then_some(RunClause {
+        (n > 0).then(|| RunClause {
             kind,
-            count: if run.gap_below {
-                RunCount::Uncounted
-            } else if run.open_below {
-                RunCount::AtLeast(n)
-            } else {
-                RunCount::Exact(n)
-            },
+            count: counted(n),
+            of: None,
         })
     };
+    let asked = counts.asked.iter().map(|asked| RunClause {
+        kind: RunClauseKind::Asked,
+        count: counted(asked.times),
+        of: Some(asked.keys.clone()),
+    });
     let mut clauses: Vec<RunClause> = [
         make(counts.reads, RunClauseKind::Reads),
         make(counts.edits, RunClauseKind::Edits),
@@ -153,23 +173,22 @@ pub fn run_clauses(counts: &RunCounts, run: &Run) -> Vec<RunClause> {
         make(counts.searches, RunClauseKind::Searches),
         make(counts.lists, RunClauseKind::Lists),
         make(counts.fetches, RunClauseKind::Fetches),
-        make(counts.other, RunClauseKind::OtherTools),
-        make(counts.subagents, RunClauseKind::Subagents),
-        make(counts.denied, RunClauseKind::Denied),
     ]
     .into_iter()
     .flatten()
+    .chain(asked)
     .collect();
+    let rest = [
+        make(counts.other, RunClauseKind::OtherTools),
+        make(counts.subagents, RunClauseKind::Subagents),
+        make(counts.denied, RunClauseKind::Denied),
+    ];
+    clauses.extend(rest.into_iter().flatten());
     if clauses.is_empty() {
         clauses.push(RunClause {
             kind: RunClauseKind::Steps,
-            count: if run.gap_below {
-                RunCount::Uncounted
-            } else if run.open_below {
-                RunCount::AtLeast(run.steps)
-            } else {
-                RunCount::Exact(run.steps)
-            },
+            count: counted(run.steps),
+            of: None,
         });
     }
     clauses
@@ -532,6 +551,15 @@ impl Counting {
                 ..
             } => counts.other += 1,
             RowKind::Subagent { .. } | RowKind::Child { .. } => counts.subagents += 1,
+            RowKind::Asked { keys, .. } => {
+                match counts.asked.iter_mut().find(|asked| asked.keys == *keys) {
+                    Some(asked) => asked.times += 1,
+                    None => counts.asked.push(AskedCount {
+                        keys: keys.clone(),
+                        times: 1,
+                    }),
+                }
+            }
             // Bookkeeping and amux's own look around draw nothing, so
             // they did nothing the person would count.
             RowKind::Hidden => {}
@@ -577,6 +605,7 @@ fn failed_kind(kind: &RowKind) -> bool {
         } => *state == CallPhase::Failed || exit_code.is_some_and(|code| code != 0),
         RowKind::Explore { state, .. }
         | RowKind::ToolCall { state, .. }
+        | RowKind::Asked { state, .. }
         | RowKind::Child { state, .. }
         | RowKind::FileChange { state, .. } => *state == CallPhase::Failed,
         _ => false,

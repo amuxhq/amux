@@ -24,6 +24,7 @@ pub const SCENES: &[Scene] = &[
     the_first,
     in_its_chat,
     starting_slowly,
+    cannot_start,
     setting_up,
     deleting,
     a_lost_device,
@@ -275,6 +276,14 @@ fn starting_slowly(screens: &Screens) {
         at.show(screens, name);
     }
     at.p.w.release(held);
+}
+
+/// The list says why, of the agents whose sandboxes cannot start.
+fn cannot_start(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let (phone, now) = (at.p.phone, at.p.app.now());
+    shown::cannot_start(&mut at.p.w, phone, now);
+    at.show(screens, "sandboxes.list");
 }
 
 /// With work in it that is nowhere else. The question itself is the

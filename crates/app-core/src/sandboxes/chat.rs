@@ -2,6 +2,9 @@
 //! at work, and that it is starting when that takes long. Nothing is said of
 //! it sleeping or waking.
 
+use std::collections::BTreeMap;
+
+use ui_state::Stopped;
 use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
 };
@@ -165,6 +168,13 @@ fn moves(sandbox: &SandboxStatus) -> bool {
     matches!(sandbox.step(), Cloning | SettingUp | Updating)
 }
 
+fn trouble(sandbox: &SandboxStatus) -> SandboxTrouble {
+    match sandbox.power() {
+        SandboxPower::Gone => SandboxTrouble::Gone,
+        _ => sandbox.trouble(),
+    }
+}
+
 impl Known<'_> {
     /// What is wrong with a provider, for whatever would start on it; none
     /// while nothing is.
@@ -184,6 +194,29 @@ impl Known<'_> {
             sandbox: waits.next().map(|one| &*one.sandbox_id),
         };
         self.of_provider(profile, id, wrong, sandboxes)
+    }
+
+    /// What stops the agents of each sandbox, for a list of them: what their
+    /// chats say of it, in fewer words. A sandbox asleep that nobody wants
+    /// stops nobody, whatever is wrong with its account.
+    pub(crate) fn stopped(self) -> BTreeMap<Vec<u8>, Stopped> {
+        let of = |one: &SandboxStatus| {
+            let trouble = trouble(one);
+            let wanted = one.power() == SandboxPower::Starting;
+            if words::of_provider(trouble) && !wanted {
+                return None;
+            }
+            let provider = self.provider_name(&one.provider_id);
+            let from = one.starts_from_ms;
+            let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
+            let stopped = Stopped {
+                by,
+                words,
+                starts_from_ms: from,
+            };
+            Some((one.sandbox_id.clone(), stopped))
+        };
+        self.said.sandboxes.iter().filter_map(of).collect()
     }
 
     fn of_provider(
@@ -305,10 +338,7 @@ impl Known<'_> {
     ) -> Option<SandboxNotice> {
         let id = || ByteKey(sandbox.sandbox_id.clone());
         let repository = words::repository(&sandbox.repository);
-        let trouble = match sandbox.power() {
-            SandboxPower::Gone => SandboxTrouble::Gone,
-            _ => sandbox.trouble(),
-        };
+        let trouble = trouble(sandbox);
         let put_aside = (sandbox.sandbox_id.clone(), sandbox.trouble);
         if sandboxes.not_now.contains(&put_aside) {
             return None;

@@ -61,7 +61,7 @@ pub fn when(at_ms: i64, now: &Now) -> String {
 }
 
 /// When something may be, within a day or two: "15:04", "15:04 tomorrow".
-fn from_when(at_ms: i64, now: &Now) -> String {
+pub fn from_when(at_ms: i64, now: &Now) -> String {
     let at = now.there(at_ms);
     let today = now.at.date();
     match at.date() > today {
@@ -287,6 +287,17 @@ pub fn run(clauses: &[RunClause]) -> String {
     capital(&said.join(", "))
 }
 
+/// How often: "twice", "3 times", and nothing for once or where that is not
+/// known.
+pub fn often(count: RunCount) -> String {
+    match count {
+        RunCount::Uncounted | RunCount::Exact(0 | 1) => String::new(),
+        RunCount::Exact(2) => " twice".to_owned(),
+        RunCount::Exact(count) => format!(" {count} times"),
+        RunCount::AtLeast(count) => format!(" {count}+ times"),
+    }
+}
+
 fn clause(clause: &RunClause) -> String {
     use RunClauseKind::*;
     // What was done, what it was done to, and that of just one.
@@ -299,6 +310,10 @@ fn clause(clause: &RunClause) -> String {
         Fetches => ("fetched", "pages", "page"),
         OtherTools => ("used", "tools", "tool"),
         Subagents => ("started", "subagents", "subagent"),
+        Asked => {
+            let of = clause.of.as_deref().unwrap_or_default();
+            return format!("asked {of}{}", often(clause.count));
+        }
         Denied => ("denied", "steps", "step"),
         Steps => ("took", "steps", "step"),
     };

@@ -12,7 +12,7 @@ use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::title::{OpensIn, agent_menu};
-use crate::words::fleet::{self, Stands, line, name, stands};
+use crate::words::fleet::{self, Stands, name, stands};
 use crate::words::offer;
 use crate::{Do, icons, middle};
 
@@ -33,6 +33,8 @@ pub struct Listed {
     /// Its chat is the one open.
     pub lit: bool,
     pub shape: Shape,
+    /// Its own words, and whether they are a caution.
+    pub line: Option<(String, bool)>,
     /// All there is to say of it, for the pointer resting on it.
     pub about: String,
     pub opens: OpensIn,
@@ -51,7 +53,7 @@ pub fn agent_row(it: &Listed) -> El<Do> {
         Shape::Card => tall(it),
         Shape::Settled | Shape::Working => slim(it),
     };
-    let line = line(fleet).map(|(words, _)| words);
+    let line = it.line.as_ref().map(|(words, _)| words.clone());
     let called = match card.unseen {
         true => format!("{}, new", name(card)),
         false => name(card).to_owned(),
@@ -122,7 +124,7 @@ fn tall(it: &Listed) -> El<Do> {
             .height(20.0)
             .pad_xy(10.0, 0.0),
         row([
-            maybe(line(fleet), |(words, caution)| {
+            maybe(it.line.clone(), |(words, caution)| {
                 quiet(words, if caution { CAUTION } else { SECONDARY })
             }),
             space().least(4.0, 0.0),
@@ -226,9 +228,9 @@ pub fn badge(stands: Stands) -> El<Do> {
         .name(stands.word())
 }
 
-/// The same line said of an agent wherever it is listed, by when it is.
-pub fn about(row: &AgentRow, now_ms: i64) -> String {
-    fleet::about(&row.row, now_ms / AGES * AGES)
+/// The same said of an agent wherever it is listed, by when it is.
+pub fn about(row: &AgentRow, line: Option<String>, now_ms: i64) -> String {
+    fleet::about(&row.row, line, now_ms / AGES * AGES)
 }
 
 /// How often ages are said anew.

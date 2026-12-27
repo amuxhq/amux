@@ -7,6 +7,7 @@
 use app_core::fleet::{AgentQuestion, AgentRow, FleetAct, SandboxGoes};
 use app_core::{
     Act, AgentKey, ExitCause, FieldId, FleetRow, RowState, SecondLine, SectionKind, SettleWarning,
+    stopped_words,
 };
 use app_term::{Answer, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
@@ -1121,7 +1122,19 @@ fn second_words(
             theme.warning(),
         ),
         SecondLine::Step(step) => (step.words.clone(), theme.muted()),
-        SecondLine::LastSaid(said) | SecondLine::Waits(said) => (said.clone(), theme.muted()),
+        SecondLine::LastSaid(said) => (said.clone(), theme.muted()),
+        SecondLine::Stopped {
+            words,
+            starts_from_ms,
+        } => {
+            let words = stopped_words(words, *starts_from_ms, crate::chat::feed::clock);
+            let style = match row.card.state {
+                RowState::NeedsYou => theme.warning(),
+                RowState::Exited(_) => theme.error(),
+                _ => theme.muted(),
+            };
+            (words, style)
+        }
         SecondLine::Exited(_) if row.card.state == RowState::Settled => return None,
         SecondLine::Exited(ExitCause::Finished) => ("finished".to_owned(), theme.faint()),
         SecondLine::Exited(ExitCause::Ended) => ("stopped".to_owned(), theme.faint()),
@@ -1168,8 +1181,8 @@ fn agent_lines(
         .cloned();
     let right = if chosen && close.is_some() { CLOSE } else { "" };
     let right_at = end.saturating_sub(text::str_width(right));
-    let elsewhere =
-        (card.agent.host != here && !card.host.is_empty()).then_some(card.host.as_str());
+    let host = wire::bare_device_name(&card.host);
+    let elsewhere = (card.agent.host != here && !host.is_empty()).then_some(host);
     let room = right_at.saturating_sub(NAME_COL + 2);
     match renaming {
         Some(editor) => first.spans.push(Span::styled(

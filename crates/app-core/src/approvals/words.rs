@@ -4,6 +4,7 @@ use wire::{UseWebsite, key_called as key};
 
 use super::asked::{Site, path};
 use crate::devices::pairing::listed;
+use crate::feed::rows::KeyAnswered;
 
 pub(super) const NEEDS_UPDATE: &str = "Wants to use a key";
 pub(super) const CANNOT_SHOW: &str =
@@ -107,6 +108,23 @@ pub(super) fn allows(names: &[String], site: &str) -> String {
 
 pub(super) fn can_read(sites: &[String]) -> String {
     format!("Can read {} until it’s done", listed(sites))
+}
+
+/// What a chat keeps of the person's answer about these keys.
+pub(crate) fn answered(answered: KeyAnswered, names: &[String]) -> String {
+    let keys = listed(names);
+    match answered {
+        KeyAnswered::Open => format!("You allowed {keys} until it’s done"),
+        KeyAnswered::WasOpen | KeyAnswered::Once => format!("You allowed {keys}"),
+        KeyAnswered::Refused => format!("You didn’t allow {keys}"),
+        KeyAnswered::Stopped => format!("You stopped it before it asked {keys}"),
+        KeyAnswered::CutOff => format!("Cut off while asking {keys}. It may have been done"),
+    }
+}
+
+pub(crate) fn locked_again(names: &[String]) -> String {
+    let are = if names.len() > 1 { "are" } else { "is" };
+    format!("{} {are} locked again", listed(names))
 }
 
 #[cfg(test)]

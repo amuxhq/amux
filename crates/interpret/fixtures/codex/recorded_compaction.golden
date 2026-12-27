@@ -47,11 +47,12 @@ append msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 "_COM"
 append msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 "PACT"
 ## 43 recorded 42: fact Rpc method=item/completed
 item msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 message final at=1793447791053 text="BEFORE_COMPACT" turn=1
+snapshot said "BEFORE_COMPACT"
+snapshot WORKING queue=[] working_on=- at=1793447791114 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 45 recorded 44: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447791139 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447791139 account=? spent gpt-6.1-sol in=3015 read=12288 write=0 out=8 thought=0
 ## 49 recorded 48: fact Rpc method=turn/completed
-snapshot said "BEFORE_COMPACT"
 snapshot IDLE queue=[] working_on=- at=1793447791143 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447791143 account=? worked=5050ms
 turn 1 ended completed at=1793447791143 started=1793447786087 opened_by=[prompt:806d3aa66cd540099f63c391f52d932d] steers=[] answer=[msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14] measured=5050
@@ -60,11 +61,13 @@ report 1
 effect reply stdin-8 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
 item prompt:737464696e2d38 prompt final input=stdin-8 at=1793447791242 text="/compact" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1793447791242 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1793447791242 opened_by=[prompt:737464696e2d38]
 ## 64 recorded 63: fact Rpc method=item/completed
 item 01a191d1-8a99-7b92-a8bf-a02d53b8003a compaction final at=1793447796737 text="" ?→? turn=2
 ## 67 recorded 66: fact Rpc method=turn/completed
+snapshot said "BEFORE_COMPACT"
 snapshot IDLE queue=[] working_on=- at=1793447796740 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20080/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1793447796740 account=? worked=5487ms
 turn 2 ended completed at=1793447796740 started=1793447791242 opened_by=[prompt:737464696e2d38] steers=[] answer=[] measured=5487

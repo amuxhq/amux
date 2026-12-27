@@ -688,7 +688,7 @@ impl AgentState {
             queue: snapshot.queue.clone(),
             at_ms: snapshot.at_ms,
             catalogue: snapshot.catalogue.clone(),
-            notice: snapshot.notice.as_deref().cloned(),
+            notice: snapshot.status().notice.as_deref().cloned(),
             model: settings.model.clone(),
             model_name: snapshot.model_name.clone(),
             effort: settings.effort.clone(),

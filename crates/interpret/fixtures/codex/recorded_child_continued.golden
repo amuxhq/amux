@@ -61,8 +61,6 @@ agent sub-f89f892e append msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9
 agent sub-f89f892e append msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9 "ANSWER"
 ## 59 recorded 58: fact Rpc method=item/completed
 agent sub-f89f892e item msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9 message final at=1794787565045 text="FIRST_ANSWER" turn=1
-agent sub-f89f892e snapshot said "FIRST_ANSWER"
-agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787565077 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[-:"subagent"@1794787562035] asks=[] approval=? context=? plan=? servers=[]
 ## 67 recorded 66: fact Rpc method=turn/completed
 agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787565107 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? servers=[]
 agent sub-f89f892e turn 1 ended completed at=1794787565107 started=1794787565046 opened_by=[] steers=[] answer=[msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9]
@@ -79,8 +77,9 @@ append msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623 "_"
 append msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623 "ANSWER"
 ## 83 recorded 82: fact Rpc method=item/completed
 item msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623 message final at=1794787567160 text="FIRST_ANSWER" turn=1
-## 91 recorded 90: fact Rpc method=turn/completed
 snapshot said "FIRST_ANSWER"
+snapshot WORKING queue=[] working_on=- at=1794787567204 conversation=01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15475/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 91 recorded 90: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1794787567235 conversation=01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15546/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1794787567235 account=? worked=11060ms
 turn 1 ended completed at=1794787567235 started=1794787556150 opened_by=[prompt:9874baba3e7e44698ff887eb89bcc144] steers=[] answer=[msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623] measured=11060
@@ -89,13 +88,13 @@ report 1
 effect reply 0x1521fcbd09cc4ae19ee94e0fd46aa4e3 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"1521fcbd09cc4ae19ee94e0fd46aa4e3\",\"input\":[{\"text\":\"Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5\"}}"
 item prompt:1521fcbd09cc4ae19ee94e0fd46aa4e3 prompt final input=0x1521fcbd09cc4ae19ee94e0fd46aa4e3 at=1794787567367 text="Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered." turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=1794787567367 conversation=01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15546/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794787567367 opened_by=[prompt:1521fcbd09cc4ae19ee94e0fd46aa4e3]
 ## 104 recorded 103: fact Rpc method=item/started
 effect write "{\"id\":\"amux-read-2\",\"method\":\"thread/read\",\"params\":{\"includeTurns\":false,\"threadId\":\"01a1e1ac-d1ee-7001-bec1-8c7bfb83febc\"}}"
 item call_c04993f0ef26447c952c324c829e0c31 work open at=1794787571907 text="" collab sendInput prompt="" agents=[sub-f89f892e] TOOL_STATE_RUNNING turn=2
 agent sub-f89f892e start child=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc title=""
-agent sub-f89f892e snapshot said "-"
 agent sub-f89f892e snapshot settings none
 agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787571907 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[-:"subagent"@1794787571907] asks=[] approval=? context=? plan=? servers=[]
 agent sub-f89f892e turn 2 open at=1794787571907
@@ -111,8 +110,6 @@ agent sub-f89f892e append msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d
 agent sub-f89f892e append msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d "ANSWER"
 ## 121 recorded 120: fact Rpc method=item/completed
 agent sub-f89f892e item msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d message final at=1794787573544 text="SECOND_ANSWER" turn=2
-agent sub-f89f892e snapshot said "SECOND_ANSWER"
-agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787573599 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[-:"subagent"@1794787571907] asks=[] approval=? context=? plan=? servers=[]
 ## 128 recorded 127: fact Rpc method=turn/completed
 agent sub-f89f892e snapshot WORKING queue=[] working_on=- at=1794787573710 conversation=01a1e1ac-d1ee-7001-bec1-8c7bfb83febc model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? servers=[]
 agent sub-f89f892e turn 2 ended completed at=1794787573710 started=1794787571907 opened_by=[] steers=[] answer=[msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d]
@@ -131,8 +128,9 @@ append msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b "_"
 append msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b "ANSWER"
 ## 143 recorded 142: fact Rpc method=item/completed
 item msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b message final at=1794787576000 text="SECOND_ANSWER" turn=2
-## 149 recorded 148: fact Rpc method=turn/completed
 snapshot said "SECOND_ANSWER"
+snapshot WORKING queue=[] working_on=- at=1794787576100 conversation=01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17970/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 149 recorded 148: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1794787576278 conversation=01a1e1ac-bacb-7ea0-ac03-e0cd7a4ea2c5 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=18041/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1794787576278 account=? worked=8897ms
 turn 2 ended completed at=1794787576278 started=1794787567367 opened_by=[prompt:1521fcbd09cc4ae19ee94e0fd46aa4e3] steers=[] answer=[msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b] measured=8897

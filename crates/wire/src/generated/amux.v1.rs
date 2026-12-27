@@ -1745,13 +1745,6 @@ pub struct Snapshot {
     /// directory; absent until its provider says what it offers.
     #[prost(bytes = "vec", optional, tag = "7")]
     pub catalogue: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    /// What the agent wants of the person now, made small enough for a
-    /// notification; absent when it wants nothing. The interpreter projects it
-    /// from its own state, so the daemon can hold and send it without decoding
-    /// a body. Never an exit: a process that has gone says nothing, and its
-    /// daemon writes that notice itself.
-    #[prost(message, optional, boxed, tag = "8")]
-    pub notice: ::core::option::Option<::prost::alloc::boxed::Box<Notice>>,
     /// What this agent can do that differs between agents, filled by its
     /// interpreter from what its program said. Every client reads it, for
     /// every kind, the same way, to decide which controls to offer.
@@ -1837,16 +1830,45 @@ pub struct AgentStatus {
     /// description its parent's provider gave it, whatever a snapshot says.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
-    /// The line a fleet row quotes from the newest reply the agent wrote to
-    /// the person, its markdown read as words and clipped short. Taken
-    /// whenever the agent is not working, so a turn's own replies cost no
-    /// snapshot beyond its end.
-    #[prost(string, optional, tag = "7")]
-    pub last_said: ::core::option::Option<::prost::alloc::string::String>,
     /// The model, effort, permission and mode the agent runs with, by the
     /// values its catalogue names.
     #[prost(message, optional, tag = "8")]
     pub settings: ::core::option::Option<AgentSettings>,
+    /// What the agent wants of the person now, made small enough for a
+    /// notification; absent when it wants nothing. A fleet row says it before
+    /// `line`. The interpreter projects it from its own state, so the daemon
+    /// can hold and send it without decoding a body. Never an exit: a process
+    /// that has gone says nothing, and its daemon writes that notice itself.
+    #[prost(message, optional, boxed, tag = "10")]
+    pub notice: ::core::option::Option<::prost::alloc::boxed::Box<Notice>>,
+    /// What a fleet row says the agent last did or said, which its interpreter
+    /// alone picks: every reader draws it as it is. While a turn runs, the
+    /// newest thing of that turn, and absent until there is one, so an earlier
+    /// turn's words never read as progress; otherwise the newest words the
+    /// agent wrote. A provider subagent, which no fleet list shows, says
+    /// nothing.
+    #[prost(oneof = "agent_status::Line", tags = "7, 9")]
+    pub line: ::core::option::Option<agent_status::Line>,
+}
+/// Nested message and enum types in `AgentStatus`.
+pub mod agent_status {
+    /// What a fleet row says the agent last did or said, which its interpreter
+    /// alone picks: every reader draws it as it is. While a turn runs, the
+    /// newest thing of that turn, and absent until there is one, so an earlier
+    /// turn's words never read as progress; otherwise the newest words the
+    /// agent wrote. A provider subagent, which no fleet list shows, says
+    /// nothing.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Line {
+        /// The first line of words it wrote to the person (a reply, a note on
+        /// the way to one, a plan), their markdown read as words and clipped.
+        #[prost(string, tag = "7")]
+        Said(::prost::alloc::string::String),
+        /// A step it took since it last wrote anything.
+        #[prost(message, tag = "9")]
+        Step(super::StepLine),
+    }
 }
 impl ::prost::Name for AgentStatus {
     const NAME: &'static str = "AgentStatus";
@@ -1856,6 +1878,29 @@ impl ::prost::Name for AgentStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentStatus".into()
+    }
+}
+/// A step an agent took, named in one line.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StepLine {
+    /// What the agent said a command is for, else the command, the file, the
+    /// query or the tool.
+    #[prost(string, tag = "1")]
+    pub words: ::prost::alloc::string::String,
+    /// The words are a command, a path, a query or a tool's name rather than
+    /// the agent's own, and are drawn as code.
+    #[prost(bool, tag = "2")]
+    pub code: bool,
+}
+impl ::prost::Name for StepLine {
+    const NAME: &'static str = "StepLine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.StepLine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.StepLine".into()
     }
 }
 /// An agent's model, effort, permission and mode, by the values its

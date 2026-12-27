@@ -74,8 +74,9 @@ item msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 message open at=1793
 append msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 "done"
 ## 73 recorded 72: fact Rpc method=item/completed
 item msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094 message final at=1793447697120 text="done" turn=2
-## 79 recorded 78: fact Rpc method=turn/completed
 snapshot said "done"
+snapshot WORKING queue=[] working_on=- at=1793447697233 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17135/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 79 recorded 78: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1793447697243 conversation=01a191cf-f510-7fc1-b4ee-bd325a352f39 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=19410/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447697243 account=? worked=2618ms
 turn 2 ended completed at=1793447697243 started=1793447694606 opened_by=[prompt:9ae0ce9f0ea64a848b7de25b4826ae48] steers=[] answer=[msg_0f54218eddf6a768016ae5d7108c108191a39d499a786fe094] measured=2618

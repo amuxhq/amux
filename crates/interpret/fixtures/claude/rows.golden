@@ -36,11 +36,11 @@ item ar api_error final at=1800000001000 text="" server_error "HTTP 529" retry=t
 ## 10 fact {"channel":"stream","json":{"message":{"content":[{"text":"On it.","type":"text"},{"id":"t1","input":{"working_on":"Fixing the parser"},"name":"mcp__amux__set_working_on","type":"tool_use"},{"id":"s1","name":"web_search","type":"server_tool_use"}],"id":"m1","model":"claude-sonnet-5","role":"assistant"},"type":"assistant","uuid":"m1"}}
 item m1:0 message final at=1800000001000 text="On it." turn=2
 item m1:2 unrecognized final at=1800000001000 text="" assistant/server_tool_use "" turn=2
+snapshot said "On it."
 snapshot WORKING queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 ## 11 fact {"channel":"stream","json":{"error":"server_error","message":{"content":[{"text":"API Error: 529 overloaded","type":"text"}],"id":"m3","model":"claude-sonnet-5","role":"assistant"},"type":"assistant","uuid":"e3"}}
 item e3 api_error final at=1800000001000 text="" server_error "API Error: 529 overloaded" retry=false 0/0 turn=2
 ## 12 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.25,"type":"result","uuid":"r1"}}
-snapshot said "On it."
 snapshot IDLE queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
 notice blocked failed "API Error: 529 overloaded"
 usage at=1800000001000 account=? worked=1000ms

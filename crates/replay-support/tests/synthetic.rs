@@ -2,8 +2,8 @@
 //! record was made from. Every fixture's record, turned into a stream and
 //! recorded again, is the record it was, alias for alias, but for what the
 //! interpreter derives from words the record does not keep ([`derived`],
-//! [`streamed_opening`]) and a number the interpreter counts that the
-//! provider also wrote ([`counted`]).
+//! [`streamed_opening`], [`row_line`]) and a number the interpreter counts
+//! that the provider also wrote ([`counted`]).
 //! And a record a report carried reproduces the check its stream broke, at
 //! the step that broke it, from the record alone.
 
@@ -217,6 +217,47 @@ fn streamed_opening(difference: &str, recorded: &Value) -> bool {
             .is_some_and(|items| items.iter().all(|item| item["arm"] == "tool"))
 }
 
+/// Whether a difference is a snapshot one stream alone wrote for what the
+/// agent's row says of its running turn: the step's own words, which the
+/// record does not keep and which can read as no step at all (one of amux's
+/// own tools). Such a snapshot is told by being, to the record, the one
+/// before it again.
+fn row_line(difference: &str, recorded: &Value, again: &Value) -> bool {
+    let Some((at, rest)) = difference.split_once(".step.snapshot: only ") else {
+        return false;
+    };
+    let (events, value) = if let Some(value) = rest.strip_prefix("recorded: ") {
+        (recorded, value)
+    } else if let Some(value) = rest.strip_prefix("made up: ") {
+        (again, value)
+    } else {
+        return false;
+    };
+    let Some((segment, event)) = at
+        .strip_prefix(".segments[")
+        .and_then(|at| at.strip_suffix(']'))
+        .and_then(|at| at.split_once("].events["))
+    else {
+        return false;
+    };
+    let (Ok(segment), Ok(event)) = (segment.parse::<usize>(), event.parse::<usize>()) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(value) else {
+        return false;
+    };
+    let before = events["segments"][segment]["events"]
+        .as_array()
+        .and_then(|events| {
+            events[..event]
+                .iter()
+                .rev()
+                .map(|event| &event["step"]["snapshot"])
+                .find(|snapshot| !snapshot.is_null())
+        });
+    value["phase"] == wire::Phase::Working as i32 && before == Some(&value)
+}
+
 /// Whether a difference is in a key the interpreter numbers itself
 /// (`boundary:2`) whose number the provider also wrote as a value of its
 /// own: Antigravity's request ids and a form's choices are `"1"` and `"2"`
@@ -281,7 +322,8 @@ fn round_trip<I: Interpreter>(kind: &str) -> Outcome {
         let synthetic = synthetic::synthesize::<I>(&recorded);
         let again = record::<I>(&synthetic.spec, AGAIN, &synthetic.events);
         let mut found = Vec::new();
-        differences("", &translated(&recorded, &synthetic), &again, &mut found);
+        let translated = translated(&recorded, &synthetic);
+        differences("", &translated, &again, &mut found);
         outcome.fixtures += 1;
         // Only a recorded fixture's frames are the provider's own whole;
         // an authored one's are as short as its test needs. An ACP
@@ -306,7 +348,10 @@ fn round_trip<I: Interpreter>(kind: &str) -> Outcome {
         let other: Vec<&String> = found
             .iter()
             .filter(|line| {
-                !derived(line) && !streamed_opening(line, &recorded) && !counted(line, &recorded)
+                !derived(line)
+                    && !streamed_opening(line, &recorded)
+                    && !counted(line, &recorded)
+                    && !row_line(line, &translated, &again)
             })
             .collect();
         if TITLED_FROM_WORDS.contains(&name.as_str()) {

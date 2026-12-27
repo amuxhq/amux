@@ -71,8 +71,12 @@ append msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc " line"
 append msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc ".\n"
 ## 62 recorded 61: fact Rpc method=item/completed
 item msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc working_note final at=1793447839340 text="I’ll run the command once with escalated permissions and return its status line.\n" turn=1
+snapshot said "I’ll run the command once with escalated permissions and return its status line."
+snapshot WORKING queue=[] working_on=- at=1793447839507 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 64 recorded 63: fact Rpc method=item/started
 item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work open at=1793447840244 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
+snapshot step `curl -sI https://example.com`
+snapshot WORKING queue=[] working_on=- at=1793447840243 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Rpc method=item/autoApprovalReview/started
 item review:9c47dc8f-be63-4075-8c2c-535253234ab0 verdict final at=1793447840244 text="" IN_PROGRESS:inProgress risk=- on=exec-7885f783-3150-41fe-8f91-81bcff3c1e54 "" turn=1
 ## 69 recorded 68: fact Rpc method=item/autoApprovalReview/completed
@@ -97,8 +101,9 @@ append msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 " "
 append msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 "200"
 ## 85 recorded 84: fact Rpc method=item/completed
 item msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 message final at=1793447844592 text="HTTP/2 200" turn=1
-## 91 recorded 90: fact Rpc method=turn/completed
 snapshot said "HTTP/2 200"
+snapshot WORKING queue=[] working_on=- at=1793447844648 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=14978/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
+## 91 recorded 90: fact Rpc method=turn/completed
 snapshot IDLE queue=[] working_on=- at=1793447844678 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15125/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 usage at=1793447844678 account=? worked=8908ms
 turn 1 ended completed at=1793447844678 started=1793447835762 opened_by=[prompt:84ff2c4862884296aa061efd32b6e7d4] steers=[] answer=[msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6] measured=8908

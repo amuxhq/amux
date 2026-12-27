@@ -4267,7 +4267,8 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
     assert_eq!(ended, [(5, Some(9), 1), (20, Some(20), 0)]);
     let status = stepped.step.snapshot.as_ref().unwrap().status.as_ref();
     assert_eq!(status.unwrap().title.as_deref(), Some("Remember lantern"));
-    assert_eq!(status.unwrap().last_said.as_deref(), Some("OK"));
+    // The new prompt's turn has begun, and nothing is said in it yet.
+    assert_eq!(status.unwrap().line, None);
     let prompt = stepped
         .step
         .items

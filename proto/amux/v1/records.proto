@@ -280,12 +280,6 @@ message Snapshot {
   // The SHA-256 of the Catalogue blob the agent offers now, in its
   // directory; absent until its provider says what it offers.
   optional bytes catalogue = 7;
-  // What the agent wants of the person now, made small enough for a
-  // notification; absent when it wants nothing. The interpreter projects it
-  // from its own state, so the daemon can hold and send it without decoding
-  // a body. Never an exit: a process that has gone says nothing, and its
-  // daemon writes that notice itself.
-  optional Notice notice = 8;
   // What this agent can do that differs between agents, filled by its
   // interpreter from what its program said. Every client reads it, for
   // every kind, the same way, to decide which controls to offer.
@@ -342,14 +336,38 @@ message AgentStatus {
   // the agent clears it on the row, and a provider subagent's row keeps the
   // description its parent's provider gave it, whatever a snapshot says.
   optional string title = 6;
-  // The line a fleet row quotes from the newest reply the agent wrote to
-  // the person, its markdown read as words and clipped short. Taken
-  // whenever the agent is not working, so a turn's own replies cost no
-  // snapshot beyond its end.
-  optional string last_said = 7;
+  // What a fleet row says the agent last did or said, which its interpreter
+  // alone picks: every reader draws it as it is. While a turn runs, the
+  // newest thing of that turn, and absent until there is one, so an earlier
+  // turn's words never read as progress; otherwise the newest words the
+  // agent wrote. A provider subagent, which no fleet list shows, says
+  // nothing.
+  oneof line {
+    // The first line of words it wrote to the person (a reply, a note on
+    // the way to one, a plan), their markdown read as words and clipped.
+    string said = 7;
+    // A step it took since it last wrote anything.
+    StepLine step = 9;
+  }
   // The model, effort, permission and mode the agent runs with, by the
   // values its catalogue names.
   AgentSettings settings = 8;
+  // What the agent wants of the person now, made small enough for a
+  // notification; absent when it wants nothing. A fleet row says it before
+  // `line`. The interpreter projects it from its own state, so the daemon
+  // can hold and send it without decoding a body. Never an exit: a process
+  // that has gone says nothing, and its daemon writes that notice itself.
+  optional Notice notice = 10;
+}
+
+// A step an agent took, named in one line.
+message StepLine {
+  // What the agent said a command is for, else the command, the file, the
+  // query or the tool.
+  string words = 1;
+  // The words are a command, a path, a query or a tool's name rather than
+  // the agent's own, and are drawn as code.
+  bool code = 2;
 }
 
 // An agent's model, effort, permission and mode, by the values its

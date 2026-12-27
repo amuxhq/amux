@@ -502,7 +502,7 @@ async fn write_profile_to(out: &Path) {
 
     // The other agent asks to run a command.
     let mut asks = snapshot(Phase::NeedsYou, &[], 3_000);
-    asks.snapshot.as_mut().unwrap().notice = Some(Box::new(Notice {
+    asks.snapshot.as_mut().unwrap().status_mut().notice = Some(Box::new(Notice {
         of: Some(notice::Of::Ask(AskNotice {
             key: "ask:1".to_owned(),
             wants: Some(ask_notice::Wants::Run(RunWant {

@@ -401,8 +401,9 @@ impl AgentStatus {
         git: None,
         background_jobs: 0,
         title: None,
-        last_said: None,
         settings: None,
+        notice: None,
+        line: None,
     };
 
     /// A status saying only `phase`, as a snapshot or row holds it.
@@ -446,8 +447,14 @@ impl Agent {
         self.status().title.as_deref()
     }
 
-    pub fn last_said(&self) -> Option<&str> {
-        self.status().last_said.as_deref()
+    /// What its fleet row says it last did or said.
+    pub fn line(&self) -> Option<&agent_status::Line> {
+        self.status().line.as_ref()
+    }
+
+    /// What it wants of the person.
+    pub fn notice(&self) -> Option<&Notice> {
+        self.status().notice.as_deref()
     }
 
     pub fn git(&self) -> Option<&Git> {

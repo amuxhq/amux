@@ -22,10 +22,10 @@ fn fifty_words_added_to_one_row_cross_as_that_row_once_at_the_next_take() {
         desk.studio.says(&desk.agent, words(n));
     }
     let taken = desk.app.take();
-    // The chat's row, and the sidebar's row of its agent, which shows the
-    // last thing it said: each once, however many words came.
+    // The chat's row, once, however many words came. The sidebar's row of
+    // its agent says them once they are whole.
     let lists = (taken.changes, taken.row_bodies, taken.rows_placed);
-    assert_eq!(lists, (2, 2, 0), "{taken:?}");
+    assert_eq!(lists, (1, 1, 0), "{taken:?}");
     assert!(desk.read().iter().any(|row| row.contains("word50")));
 }
 

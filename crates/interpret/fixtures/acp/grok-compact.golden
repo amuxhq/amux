@@ -55,11 +55,13 @@ report 1
 effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"/compact\",\"type\":\"text\"}],\"sessionId\":\"01a1fa64-1bf8-7073-b8b9-f78f6d121812\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=2893 text="/compact" turn=2
+snapshot says nothing
 snapshot WORKING queue=[] working_on=- at=2893 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20859/256000 plan=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH,posthog:NEEDS_AUTH]
 turn 2 open at=2893 opened_by=[prompt:70312d34]
 ## 110 recorded 109: fact Rpc method=_x.ai/session_notification
 item compaction:auto:2 compaction final at=5548 text="" before=20859 after=20859 automatic=true turn=2
 ## 119 recorded 118: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"m…
+snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=5560 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20859/256000 plan=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH,posthog:NEEDS_AUTH]
 usage at=5560 account=? worked=2667ms
 turn 2 ended completed at=5560 started=2893 opened_by=[prompt:70312d34] steers=[] answer=[]

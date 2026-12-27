@@ -2255,9 +2255,8 @@ impl State {
     }
 
     /// A message the thread being read wrote: a working note or an
-    /// answer, streaming or whole. The agent's own complete answer is its
-    /// turn's newest message and the line its row quotes; a subagent's is
-    /// the line its row quotes.
+    /// answer, streaming or whole. A complete answer is its turn's newest
+    /// message.
     pub(super) fn message_item(
         &mut self,
         emit: &mut Emit,
@@ -2281,8 +2280,8 @@ impl State {
             emit,
             ItemDraft {
                 key: id.to_owned(),
-                text: text.clone(),
-                attachments: attachments.clone(),
+                text,
+                attachments,
                 body: item_body(body),
                 at_ms,
                 complete: completed,
@@ -2291,14 +2290,8 @@ impl State {
         );
         if completed && kind == Streamed::Message {
             match self.speaking.clone() {
-                None => {
-                    self.shared.note_message(id);
-                    self.shared.reply_said(emit, id);
-                }
-                Some(child) => {
-                    self.shared.subagent(emit, &child).note_message(id);
-                    self.child_said(&child, &text, &attachments);
-                }
+                None => self.shared.note_message(id),
+                Some(child) => self.shared.subagent(emit, &child).note_message(id),
             }
         }
     }

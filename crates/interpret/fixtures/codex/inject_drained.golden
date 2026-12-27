@@ -32,15 +32,18 @@ item msg-1 message open at=1800000001000 text="" turn=1
 append msg-1 "1 2 3 4 5 6 7 8 9 10"
 ## 10 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-1","phase":"final_answer","text":"1 2 3 4 5 6 7 8 9 10","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
 item msg-1 message final at=1800000001000 text="1 2 3 4 5 6 7 8 9 10" turn=1
+snapshot said "1 2 3 4 5 6 7 8 9 10"
+snapshot WORKING queue=[] working_on=- at=1800000001000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 11 fact {"channel":"rpc","json":{"method":"item/started","params":{"item":{"id":"msg-2","phase":"final_answer","text":"","type":"agentMessage"},"startedAtMs":null,"threadId":"t1","turnId":"turn-1"}}}
 item msg-2 message open at=1800000001000 text="" turn=1
 ## 12 fact {"channel":"rpc","json":{"method":"item/agentMessage/delta","params":{"delta":"DONE","itemId":"msg-2","threadId":"t1","turnId":"turn-1"}}}
 append msg-2 "DONE"
 ## 13 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-2","phase":"final_answer","text":"DONE","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
 item msg-2 message final at=1800000001000 text="DONE" turn=1
+snapshot said "DONE"
+snapshot WORKING queue=[] working_on=- at=1800000001000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? servers=[]
 ## 14 tick 1800000002000
 ## 15 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}}
-snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1800000002000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? servers=[]
 usage at=1800000002000 account=? worked=2000ms
 turn 1 ended completed at=1800000002000 started=1800000000000 opened_by=[prompt:7031] steers=[agent-message:6531] answer=[msg-1,msg-2]

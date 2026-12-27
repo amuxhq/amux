@@ -3,6 +3,7 @@
 //! gave it (read, edit, execute…), the files it names and the changes it
 //! carries, and an agent's own words stand where it gives no more.
 
+use ui_format::acp_command;
 use ui_format::code::LineKind;
 use ui_format::text::{terminal_text, within};
 use ui_state::{Held, SessionState};
@@ -156,11 +157,11 @@ fn tool_row(
         AcpToolKind::Search => explore(ExploreVerb::Search),
         AcpToolKind::Fetch => explore(ExploreVerb::Fetch),
         AcpToolKind::Execute => {
-            let (command, description) = command(tool);
+            let (command, description) = acp_command(tool);
             let output = command_output(&terminal_text(output));
             RowKind::Command {
-                command,
-                description,
+                command: command.to_owned(),
+                description: description.to_owned(),
                 state: view,
                 exit_code: tool.exit_code,
                 output_trimmed: tool.output_truncated,
@@ -304,29 +305,6 @@ fn diff_lines(old: Option<&str>, new: &str, starts: Option<(u32, u32)>) -> Vec<P
         start: first.map(|(old, new)| HunkStart { old, new }),
         lines,
     }]
-}
-
-/// The command a call runs and what the agent said it is for; a call
-/// whose agent named no command is titled by what the agent called it.
-pub(crate) fn command(tool: &wire::AcpTool) -> (String, String) {
-    if tool.command.is_empty() {
-        (tool.title.clone(), String::new())
-    } else {
-        (tool.command.clone(), tool.command_description.clone())
-    }
-}
-
-/// What a step acted on, for the activity line: the command it runs or the
-/// file it names, else its title.
-pub(super) fn subject(tool: &wire::AcpTool) -> String {
-    match tool.kind() {
-        AcpToolKind::Execute => command(tool).0,
-        _ => tool
-            .locations
-            .first()
-            .map(|location| location.path.clone())
-            .unwrap_or_else(|| tool.title.clone()),
-    }
 }
 
 /// The first lines of the patch a landed change made: its first file's.

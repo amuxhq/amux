@@ -76,8 +76,9 @@ item msg_011Ch5eUVQvfzwzUtAaoRTBG:0 message open at=1794788287708 text="" turn=1
 append msg_011Ch5eUVQvfzwzUtAaoRTBG:0 "ALBATROSS"
 ## 130 recorded 129: fact Stream type=assistant uuid=147a0995-9a8e-4d0d-85d9-79e9ec0cfc16
 item msg_011Ch5eUVQvfzwzUtAaoRTBG:0 message final at=1794788287708 text="ALBATROSS" turn=1
-## 137 recorded 136: fact Stream type=result subtype=success uuid=d5ada659-5869-4491-a289-6de885e1a07e
 snapshot said "ALBATROSS"
+snapshot WORKING queue=[] working_on=- at=1794788287708 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21342/? tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+## 137 recorded 136: fact Stream type=result subtype=success uuid=d5ada659-5869-4491-a289-6de885e1a07e
 snapshot IDLE queue=[] working_on=- at=1794788287715 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21342/1000000 tasks=? active=[] servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 usage at=1794788287715 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=10 read=66150 write=13677 out=659 thought=245 cost=3332u$ worked=9499ms
 turn 1 ended completed at=1794788287715 started=1794788278208 opened_by=[c572d8de-6b3d-40e6-bc48-7b49ce4a3a8c] steers=[] answer=[msg_011Ch5eUVQvfzwzUtAaoRTBG:0] measured=9499

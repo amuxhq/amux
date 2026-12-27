@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/approval.proto";
 import "amux/v1/link.proto";
 import "amux/v1/records.proto";
 import "amux/v1/review.proto";
@@ -65,6 +66,9 @@ message HostEntry {
   // Whether this host can hold sandboxes, or does, said on its own entry by
   // a Linux host that is no sandbox itself.
   optional SandboxServer sandbox_server = 9;
+  // What commands in this host's terminals wait to be allowed, said on its own
+  // entry, oldest first. One goes when it is answered or its command ends.
+  repeated ApprovalRequest approvals = 10;
   // What experiments say about the host, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
@@ -386,6 +390,10 @@ message Agent {
   // of it and need not ask. Zero on a live agent, whose conversation moves
   // on, and on a copy's row.
   uint64 ended_at_revision = 22;
+  // What it asked its person to allow that takes a key; absent while there is
+  // nothing. It stays while the agent's host sleeps, but for what can be read:
+  // that ends first.
+  optional AgentApprovals approvals = 23;
   // What experiments say about the agent, each entry keyed by an
   // experiment's version (e.g. "sample/1") and holding an encoded
   // amux.experimental message. A build reads and writes only the entries of

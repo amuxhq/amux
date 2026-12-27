@@ -167,6 +167,15 @@ pub mod amux {
             SecretService
         );
         sized_service!(
+            approval_service_client,
+            approval_service_server,
+            approval_service_client,
+            ApprovalServiceClient,
+            approval_service_server,
+            ApprovalServiceServer,
+            ApprovalService
+        );
+        sized_service!(
             peer_service_client,
             peer_service_server,
             peer_service_client,

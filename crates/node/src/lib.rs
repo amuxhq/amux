@@ -15,6 +15,7 @@ mod activation;
 mod add_over_ssh;
 pub mod agents;
 mod api;
+pub mod approvals;
 mod awake;
 pub mod blobs;
 mod carry;

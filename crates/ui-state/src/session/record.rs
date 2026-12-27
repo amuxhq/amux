@@ -495,6 +495,8 @@ fn agent(agent: Agent) -> Agent {
         experimental: Default::default(),
         // Ids and counts alone.
         review: agent.review,
+        // They quote addresses, commands and what the agent says.
+        approvals: None,
         parent_incarnation: agent.parent_incarnation,
         started_by: agent.started_by,
         unseen_turn: agent.unseen_turn,
@@ -528,6 +530,7 @@ fn host(host: HostEntry) -> HostEntry {
         }),
         push_key: None,
         sandbox_server: None,
+        approvals: Vec::new(),
         experimental: Default::default(),
     }
 }

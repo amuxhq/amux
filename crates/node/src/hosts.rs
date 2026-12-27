@@ -39,6 +39,7 @@ impl ProfileRuntime {
             folders: self.folders(),
             push_key: self.push_key(),
             sandbox_server: self.server_said(),
+            approvals: Vec::new(),
             experimental: wire::experimental::Map::new(),
         }
     }

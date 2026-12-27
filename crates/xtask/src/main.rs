@@ -112,6 +112,8 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/sandbox_service.proto",
     "amux/v1/shared_values.proto",
     "amux/v1/secret_service.proto",
+    "amux/v1/approval.proto",
+    "amux/v1/approval_service.proto",
     "amux/v1/peer_service.proto",
     "amux/v1/installation_service.proto",
     "amux/v1/profile_admin_service.proto",
@@ -234,6 +236,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.SharedSecret",
         ".amux.v1.SealedVault",
         ".amux.v1.CloudToken",
+        ".amux.v1.GivenSecret",
         ".amux.v1.ConnectSandboxProviderRequest",
         ".amux.v1.SetFileRequest",
         ".amux.v1.SetUpSandboxServerRequest",
@@ -252,13 +255,24 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.HostEntry.experimental",
         ".amux.v1.Prompt.experimental",
         ".amux.v1.PromptInput.experimental",
+        ".amux.v1.RunCommand.env",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",
         ".amux.v1.Snapshot.experimental",
     ]);
-    // prost derives neither for a message with a map, though a BTreeMap of
-    // strings and bytes is both; rows are compared and hashed.
-    config.type_attribute("amux.v1.Agent", "#[derive(Eq, Hash)]");
+    // prost derives neither for a message with a map or with one that has one,
+    // though a BTreeMap of strings and bytes is both; rows are compared and
+    // hashed.
+    for path in [
+        "amux.v1.Agent",
+        "amux.v1.AgentApprovals",
+        "amux.v1.ApprovalRequest",
+        "amux.v1.ApprovalRequest.wants",
+        "amux.v1.RunCommand",
+        "amux.v1.UseWebsite",
+    ] {
+        config.type_attribute(path, "#[derive(Eq, Hash)]");
+    }
     config.type_attribute("amux.v1.PageReview", "#[derive(Eq)]");
     tonic_prost_build::configure()
         // Keep generated clients, but omit tonic's `connect(uri)`

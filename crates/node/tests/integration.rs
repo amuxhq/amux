@@ -6,6 +6,7 @@ mod support;
 mod addresses;
 mod agent_names;
 mod analytics;
+mod approvals;
 mod blobs;
 mod carried;
 mod catalogue;

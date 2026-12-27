@@ -13,6 +13,7 @@ uniffi::setup_scaffolding!("amux_app_core");
 
 pub mod accounts;
 pub mod act;
+pub mod approvals;
 pub mod asks;
 pub mod body;
 pub mod buying;

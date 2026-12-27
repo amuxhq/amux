@@ -1164,7 +1164,7 @@ directory and journal are otherwise its whole interface (see
 | Endpoint | Services | Who dials it |
 | --- | --- | --- |
 | The installation front door, `<root>/amux.sock` | `InstallationService` | every client on this machine, to find profiles, sign them in and follow them |
-| A profile's client socket, `<data_dir>/profiles/<id>/sock` | The local services (`InventoryService`, `SessionService`, `DraftService`, `SandboxService`, `SecretService`), the host services (`AgentService`, `HostService`, `ReviewService`, `FileService`) and `ProfileAdminService`; a call addressed to another host is carried there | the terminal client, the CLI, the Mac app and third-party clients, at the path the front door reports as `Profile.socket_path` |
+| A profile's client socket, `<data_dir>/profiles/<id>/sock` | The local services (`InventoryService`, `SessionService`, `DraftService`, `SandboxService`, `SecretService`), the host services (`AgentService`, `ApprovalService`, `HostService`, `ReviewService`, `FileService`) and `ProfileAdminService`; a call addressed to another host is carried there | the terminal client, the CLI, the Mac app and third-party clients, at the path the front door reports as `Profile.socket_path` |
 | An agent's `agents/<id>/tools.sock` | The same, without `ProfileAdminService`, with that agent as the caller | the agent's MCP tool server and, for the child a spawn asks for, its agent process; nothing else |
 | A profile's `link.sock` (not on Windows) | a link, not a service | `amux internal ssh-link`, carrying an SSH link |
 | A link stream whose handshake presented a pinned key | The host services, for that host's people and agents, and `PeerService`, for its daemon | paired daemons, including a phone's embedded daemon |
@@ -1280,7 +1280,7 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts), `SandboxService` (what sandboxes run on, and starting work in one), `SecretService` (the keys a person saved for their agents; refused to an agent) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`, `FollowVaults`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
@@ -1622,6 +1622,9 @@ for an agent here and for one of a paired host.
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
   are `MarkSeen`, `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
+- `ApprovalService` keeps the two sides apart: only one of the host's own
+  agents makes `AskApproval`, and only a person `AnswerApproval` and
+  `StopApprovals`, each refused to the other with `PERMISSION_DENIED`.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every
   `FileService` call refuse an agent with `PERMISSION_DENIED`, even for its own
   children: a review is a person's, and an agent reads what it is sent; and an

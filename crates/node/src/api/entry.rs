@@ -216,8 +216,9 @@ impl Service<http::Request<Body>> for Settle {
 /// or opening its terminals or files. It wakes a sandbox and keeps it up.
 /// What a device asks by itself, with nobody using anything, does neither.
 pub(crate) fn uses(path: &str) -> bool {
-    const SERVICES: [&str; 4] = [
+    const SERVICES: [&str; 5] = [
         "/amux.v1.AgentService/",
+        "/amux.v1.ApprovalService/",
         "/amux.v1.TerminalService/",
         "/amux.v1.FileService/",
         "/amux.v1.ReviewService/",

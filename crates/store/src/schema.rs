@@ -76,6 +76,7 @@ CREATE TABLE agents (
   unseen_failed       INTEGER NOT NULL DEFAULT 0, -- 1: that turn failed or was cut short
   native              BLOB,              -- amux.v1.NativeChild: set on a provider subagent; NULL on an agent amux started
   review              BLOB,              -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
+  approvals           BLOB,              -- amux.v1.AgentApprovals: what it asked its person to allow; NULL for nothing
   creating            INTEGER NOT NULL DEFAULT 0, -- own rows: workspace is still being made
   run_incarnation     INTEGER,           -- own rows: the incarnation the current run began at
   -- What the row says to everyone under each experiment, version to encoded

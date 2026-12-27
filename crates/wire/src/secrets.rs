@@ -29,6 +29,7 @@ named_only!(
     SharedSecret,
     SealedVault,
     CloudToken,
+    GivenSecret,
     ConnectSandboxProviderRequest,
     SetFileRequest,
     SetUpSandboxServerRequest,

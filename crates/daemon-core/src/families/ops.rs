@@ -386,6 +386,28 @@ impl Daemon {
         self.reply(agent, Caller::Client(call), outcome, out);
     }
 
+    /// What the agent asked its person to allow, in place of what its row
+    /// says. Like [`Self::mark_seen`], it waits for no operation.
+    pub(crate) fn set_approvals(
+        &mut self,
+        call: CallId,
+        agent: AgentId,
+        approvals: wire::AgentApprovals,
+        out: &mut Vec<Output>,
+    ) {
+        let outcome = (|| {
+            let key = self.own_key(agent);
+            let row = self.store.agent(&key)?.ok_or(Refusal::NotFound)?;
+            let approvals = (approvals != wire::AgentApprovals::default()).then_some(approvals);
+            if row.approvals != approvals {
+                self.store.set_approvals(&key, approvals.as_ref())?;
+                self.publish_row(&key, out)?;
+            }
+            Ok(None)
+        })();
+        self.reply(agent, Caller::Client(call), outcome, out);
+    }
+
     // --- rename ----------------------------------------------------------------
 
     /// Renames an agent. The row takes the name now and the next

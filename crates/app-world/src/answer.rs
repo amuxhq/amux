@@ -21,7 +21,7 @@ use node::{
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::{install, pairing as pairs, sandboxes, terminals};
+use crate::{approvals, install, pairing as pairs, sandboxes, terminals};
 
 /// Starts answering `request` on `here`, asked for by `who`. What the app
 /// says after it is read from `written`.
@@ -168,6 +168,12 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
         }
         Request::DeleteAgent(request) => {
             carried!(DeleteAgent, own_agents::delete(&here, &who, *request))
+        }
+        Request::AnswerApproval(request) => {
+            carried!(AnswerApproval, approvals::answer(&here, &who, *request))
+        }
+        Request::StopApprovals(request) => {
+            carried!(StopApprovals, approvals::stop(&here, &who, *request))
         }
         Request::PutBlob(request) => carried!(PutBlob, blobs::put(&here, &who, *request)),
         Request::PreviewDelete(request) => {

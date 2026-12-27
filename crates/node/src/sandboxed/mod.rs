@@ -46,6 +46,7 @@ use crate::{HostId, pairing};
 pub mod clean;
 mod connections;
 mod instructions;
+pub(crate) mod links;
 pub mod memory;
 mod setup;
 mod sign_in;
@@ -103,6 +104,7 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
         let dir = crate::profiles::profile_dir(root, id);
         identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
+    links::for_amux(root, id)?;
     match kept(root)? {
         Some(_) => Ok(()),
         None => keep(root, config),

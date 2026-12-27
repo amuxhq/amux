@@ -273,6 +273,8 @@ fn file_name(command: &str) -> String {
 /// One profile's terminals.
 pub(crate) struct Terminals {
     dir: PathBuf,
+    /// This is a sandbox's.
+    sandboxed: bool,
     install_path: PathBuf,
     terminals: Mutex<BTreeMap<uuid::Uuid, Arc<Terminal>>>,
     /// Bumped on every change to any terminal: one appearing, one ending,
@@ -415,6 +417,7 @@ impl Terminals {
     /// longer and no view watched it end.
     pub(crate) fn start(
         profile_dir: &Path,
+        sandboxed: bool,
         install_path: PathBuf,
         push_after: Duration,
         finished: mpsc::UnboundedSender<Finished>,
@@ -422,6 +425,7 @@ impl Terminals {
         let dir = profile_dir.join(TERMINALS);
         let terminals = Arc::new_cyclic(|me| Terminals {
             dir,
+            sandboxed,
             install_path,
             terminals: Mutex::new(BTreeMap::new()),
             changed: watch::Sender::new(0),
@@ -580,6 +584,9 @@ impl Terminals {
         let dir = self.dir.join(&id.simple().to_string()[..12]);
         os::fs::create_private_dir(&self.dir)?;
         os::fs::create_private_dir(&dir)?;
+        if self.sandboxed {
+            crate::sandboxed::links::for_terminal(&dir)?;
+        }
         let spec = TerminalSpec {
             root: root.to_owned(),
             shell: String::new(),

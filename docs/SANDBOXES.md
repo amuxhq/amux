@@ -322,6 +322,24 @@ special cases and names no provider.
   boat takes from 9 to 23 seconds to bring one up, before anything of ours
   runs, so no answer comes within a few seconds then. It counts as one of the
   day's starts, as another size does.
+- **On a new machine boat swaps its folders under running programs.** It runs
+  commands before the files are there and serves each folder from a mount of
+  its own (`ascii-lazyfs` in `/proc/mounts`). Once a folder has all its files
+  the real one is put in its place: seen after 2 to 5 seconds, and with 3 GB
+  in `/root` after 20 to 90; `/work` and `/home` come last. Nobody waits for
+  that. A program that runs meanwhile keeps the files and databases it has
+  open: a repository, a database and a file watcher were seen to come through
+  it. What is found by its path is another matter:
+  - **A lock keeps out nobody who looks after the swap, and a socket answers
+    nobody.** amux finds itself by both, and once ran twice on one machine,
+    each taking the link from the other. So a sandbox's locks and sockets are
+    in `/run`, which is never swapped, with links to them at their usual paths
+    (`node/src/sandboxed/links.rs`).
+  - The person's own programs can meet it still. A build that began in the
+    first minute or so after a long sleep doesn't keep out a second, and a
+    server that listens on a socket in a folder has to be started again.
+  - A file renamed at the very moment of the swap is refused ("Invalid
+    cross-device link"). Telling the machine again is what follows.
 - **Files seem to come back when they are first used,** so a program is as slow
   to start as it is large: a test build of amux, 250 MB, took up to
   6 seconds at such a wake, and its own start half a second more. So nothing

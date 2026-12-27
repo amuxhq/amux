@@ -260,6 +260,55 @@ async fn stop_goes_to_the_supervisor_first_where_the_install_has_one() {
     .unwrap();
 }
 
+/// A sandbox's provider may put a copy of the data folder in its place while
+/// amux runs from the one that was there. Its setup has the locks and sockets
+/// elsewhere, with a link to each: whoever looks for amux still finds it, and
+/// nothing starts a second one.
+#[cfg(unix)] // out of scope on Windows: being a sandbox
+#[tokio::test(flavor = "multi_thread")]
+async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
+    let install = Install::new(true, "");
+    std::fs::create_dir(&install.data).unwrap();
+    let memory = install.root.path().join("run/amux");
+    let links = [
+        "amux.sock",
+        node::INSTALLATION_LOCK,
+        SUPERVISOR_LOCK,
+        node::supervisor::SUPERVISOR_SOCKET,
+    ];
+    for name in links {
+        std::os::unix::fs::symlink(memory.join(name), install.data.join(name)).unwrap();
+    }
+    install.amux(&["server", "start"]);
+    let supervisor = install.supervisor_pid().unwrap();
+
+    let before = install.data.with_extension("before");
+    std::fs::rename(&install.data, &before).unwrap();
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&before, &install.data])
+        .status();
+    assert!(copied.unwrap().success());
+    assert!(install.answers());
+    let again = stdout(&install.amux(&["server", "start"]));
+    assert!(again.contains("already running"), "{again}");
+    let second = install.command(&["supervise"]).output().unwrap();
+    let said = std::fs::read_to_string(install.data.join("supervisor.log")).unwrap();
+    assert!(!second.status.success(), "{said}");
+    assert!(said.contains("another amux supervisor"), "{said}");
+
+    // Its memory is lost, with all the links point to, and it starts again.
+    install.amux(&["server", "stop"]);
+    assert!(!alive(supervisor));
+    std::fs::remove_dir_all(memory.parent().unwrap()).unwrap();
+    install.amux(&["server", "start"]);
+    assert!(install.answers());
+    for name in links {
+        let at = std::fs::symlink_metadata(install.data.join(name)).unwrap();
+        assert!(at.is_symlink(), "{name}");
+    }
+}
+
 /// Ends a process when dropped, so a test that fails leaves no launcher
 /// starting supervisors.
 struct Ending(std::process::Child);

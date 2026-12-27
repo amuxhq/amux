@@ -379,6 +379,7 @@ impl Sandboxes {
             _ if !at.not_set_up.is_empty() => at.not_set_up.clone(),
             _ if !at.copies.is_empty() => words::STARTS_READY.to_owned(),
             SetUpStanding::Working => words::GETTING_READY.to_owned(),
+            SetUpStanding::Lost if script.is_some() => words::NONE_KEPT.to_owned(),
             _ if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
             _ if at.sets_up_first => "Set up with its first sandbox".to_owned(),
             _ => "Isn’t set up".to_owned(),

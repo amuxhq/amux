@@ -852,6 +852,35 @@ async fn starts_and_locks(day: &mut Day) -> Step {
     Ok(())
 }
 
+/// Puts each sandbox that is done to sleep, as a chat that waits for a place
+/// offers, until every one of `chats` has been answered.
+async fn makes_room(day: &mut Day, chats: &[Chat]) -> Step {
+    const LOOKS: u32 = 240;
+    let mut service = day.world.service(DESK).await;
+    let all: Vec<Chat> = day.first.iter().chain(chats).cloned().collect();
+    for _ in 0..LOOKS {
+        let mut waiting = 0;
+        for chat in &all {
+            let now = day.shown(DESK, chat).await?;
+            if now.replies == 0 {
+                waiting += 1;
+            } else if now.power == SandboxPower::Awake && now.phase == Some(Phase::Idle) {
+                let sandbox_id = chat.sandbox.as_bytes().to_vec();
+                let slept = service
+                    .sleep_now(wire::SleepNowRequest { sandbox_id })
+                    .await;
+                let said = slept.map_or_else(|why| why.message().to_owned(), |_| "asleep".into());
+                day.record.sees(format!("{}: Sleep Now, {said}", chat.name));
+            }
+        }
+        if waiting == 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+    Err("some never got a place".into())
+}
+
 async fn starts_ten(day: &mut Day) -> Step {
     day.pretends(&[], many_turns());
     let chats: Vec<Chat> = (1..=10).map(|at| day.new_chat(&at.to_string())).collect();
@@ -868,9 +897,19 @@ async fn starts_ten(day: &mut Day) -> Step {
     day.record
         .sees("the desk: ten more started at once, the last from the pull request");
     let from = Instant::now();
-    let within = day.within(900);
     let answered = |now: &Shown| now.replies > 0;
-    let all = day.follows(DESK, &chats, within, answered).await;
+    let all = match day.real.as_ref().map_or(0, |real| real.places) {
+        0 => day.follows(DESK, &chats, day.within(900), answered).await,
+        places => {
+            let left = day.follows(DESK, &chats, day.within(180), answered).await;
+            if let Err(why) = left {
+                day.record
+                    .sees(format!("with {places} at once in the plan, {why}"));
+                makes_room(day, &chats).await?;
+            }
+            day.follows(DESK, &chats, day.within(60), answered).await
+        }
+    };
     let took = from.elapsed().as_secs_f32();
     day.record
         .sees(format!("all ten had answered after {took:.0} s"));

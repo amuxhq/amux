@@ -79,6 +79,10 @@ pub struct Real {
     /// The only steps of that day to do, where it is not all of them.
     #[serde(default)]
     pub only: Vec<u32>,
+    /// How many machines the plan leaves that day awake at once, where its ten
+    /// tasks are more; none for as many as they need.
+    #[serde(default)]
+    pub places: u32,
     /// How long that story waits for the next day to come, and a file it
     /// waits for as well.
     #[serde(default)]

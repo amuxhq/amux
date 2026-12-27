@@ -102,6 +102,59 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     net.shutdown().await.unwrap();
 }
 
+/// A secret is replaced by writing another and then deleting it. A device that
+/// was off, and is cut off again after any of what it is sent, has the new one
+/// before it loses the old.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_secret_is_never_missing_from_a_device_cut_off_midway() {
+    // Its name is before the new one's, as its deletion would be if names
+    // decided.
+    const OLD: &str = "secret/1";
+    const NEW: &str = "secret/2";
+    let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
+    let mut net = Net::start(topology).await.unwrap();
+    both_yours(&net, "mac", "nova");
+    set(&net, "mac", OLD, "locked");
+    until_holds(&net, "nova", OLD, Some("locked")).await;
+    let nova = net.runtime("nova").unwrap();
+    let held = nova.shared().read(|list| {
+        let stamps = list.entries().map(|(name, entry)| wire::SharedStamp {
+            name: name.to_owned(),
+            stamp: Some(wire::Stamp {
+                at_ms: entry.stamp.at_ms,
+                host_id: entry.stamp.host.to_vec(),
+            }),
+        });
+        stamps.collect()
+    });
+    drop(nova);
+    net.stop_daemon("nova").await.unwrap();
+    set(&net, "mac", NEW, "locked again");
+    assert!(net.runtime("mac").unwrap().shared().delete(OLD).unwrap());
+    net.restart_daemon("nova").await.unwrap();
+
+    until_via(&net, "nova", "mac", node::harness::LiveRoute::Direct).await;
+    let request = SyncSharedRequest { held };
+    let mut client = edge(&net, "nova").peer(host_id(&net, "mac")).await.unwrap();
+    let mut sent = client.peer.sync_shared(request).await.unwrap().into_inner();
+    let (mut has, mut had) = ([true, false], vec![[true, false]]);
+    for _ in 0..50 {
+        let sent = sent.message().await.unwrap().unwrap().value.unwrap();
+        if let Some(at) = [OLD, NEW].iter().position(|name| *name == sent.name) {
+            has[at] = sent.value.is_some();
+            had.push(has);
+        }
+        if has == [false, true] {
+            break;
+        }
+    }
+    let expected = [[true, false], [true, true], [false, true]];
+    assert_eq!(had, expected, "the old, then both, then the new");
+    until_holds(&net, "nova", OLD, None).await;
+    assert_eq!(get(&net, "nova", NEW).as_deref(), Some("locked again"));
+    net.shutdown().await.unwrap();
+}
+
 /// The person removes a lost phone on a Mac that never paired with it. The
 /// server that did forgets it, and the Mac says what it had. Found and
 /// paired again, it stays.

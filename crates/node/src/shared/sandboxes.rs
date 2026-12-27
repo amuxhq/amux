@@ -151,7 +151,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key() {
+    fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key_or_secret() {
         let mut list = List::default();
         for (name, value) in [
             ("device/a", Some("mac")),
@@ -172,6 +172,7 @@ mod tests {
             ("set-up-no/github.com/acme/shop-two//5e1f", Some("no")),
             ("set-up-no/github.com/acme/shop/web//5e1f", Some("no")),
             ("sandbox/s", Some("relay token")),
+            ("secret/5e", Some("locked")),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());
             // Deleted before it was ever set is no change, so set it first.

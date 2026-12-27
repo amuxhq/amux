@@ -225,7 +225,7 @@ async fn a_lost_device_is_forgotten_by_all_and_what_it_had_is_said() {
     net.shutdown().await.unwrap();
 }
 
-fn files_under(dir: &Path, into: &mut Vec<PathBuf>) {
+pub(crate) fn files_under(dir: &Path, into: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         match entry.file_type().unwrap() {
             kind if kind.is_dir() => files_under(&entry.path(), into),

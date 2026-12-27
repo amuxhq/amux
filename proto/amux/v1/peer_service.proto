@@ -64,6 +64,11 @@ service PeerService {
   // devices follows the other. One this host has not been told is its
   // person's own hears nothing until it is, and a sandbox never does.
   rpc SyncShared(SyncSharedRequest) returns (stream SyncSharedResponse);
+  // The vaults this host can open, and whether it can be let in to more, now
+  // and on every change. Answered to the same devices as the list, and the
+  // only place the name of a vault to save to is taken from: the link proves
+  // whose word it is.
+  rpc FollowVaults(FollowVaultsRequest) returns (stream FollowVaultsResponse);
 }
 
 message FollowAgentsRequest {}
@@ -189,4 +194,12 @@ message SyncSharedRequest {
 
 message SyncSharedResponse {
   SharedValue value = 1;
+}
+
+message FollowVaultsRequest {}
+
+message FollowVaultsResponse {
+  repeated bytes opens = 1;
+  // amux is open there, and can guard a vault.
+  bool can_be_let_in = 2;
 }

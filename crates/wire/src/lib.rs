@@ -158,6 +158,15 @@ pub mod amux {
             SandboxControlService
         );
         sized_service!(
+            secret_service_client,
+            secret_service_server,
+            secret_service_client,
+            SecretServiceClient,
+            secret_service_server,
+            SecretServiceServer,
+            SecretService
+        );
+        sized_service!(
             peer_service_client,
             peer_service_server,
             peer_service_client,

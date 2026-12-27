@@ -282,6 +282,20 @@ need. Allow sandboxes at least 5 GB of memory. Run
 `amux setup sandboxes` again with the amux being tried first: `vmd` is part of
 what is tested, and the pack only changes what runs inside the machines.
 
-A build that isn't a release has no image in `sandbox/image.txt`. Build one
-with `sandbox/build.sh`, push it to a registry the server reaches, and name it
-with `amux setup sandboxes --image`.
+While `sandbox/image.txt` is empty, a build of amux has no image and turns no
+sandboxes on. To try an image that isn't published, name it there for that one
+build, by digest. Either push it to a registry the server reaches, or make it on
+the server, under a name no registry answers:
+
+1. Build with `ghcr.io/amuxhq/sandbox@sha256:` and 64 zeros in
+   `sandbox/image.txt`, and don't commit that. Use this build on the server
+   alone: Sprites and E2B would look for the image too.
+2. On the server, build the image from `sandbox/` with Docker, unpack it as root
+   into a folder's `root`, and run `vmd-proof image <folder>`, which makes `disk`
+   and `kernel` in the folder.
+3. Turn sandboxes on, and copy the folder to
+   `/var/lib/amuxvm/store/images/<64 zeros>` as soon as `images` is there: under
+   another name first, then renamed, so that `vmd` never sees half of it.
+
+`vmd` tries to download the image first and says that it failed. It looks again
+after a minute, finds the folder and goes on.

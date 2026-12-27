@@ -330,7 +330,11 @@ impl ProfileRuntime {
             while let Ok(Some(GuardVaultsRequest { step: Some(step) })) = steps.message().await {
                 let Some(me) = runtime.upgrade() else { return };
                 if let Err(error) = me.app_says(id, step) {
+                    // It has to begin again, and say anew what it guards. A
+                    // device that handed it a vault would else wait for word
+                    // that never comes.
                     tracing::warn!(error = %error.message, "the app's word of its vaults is lost");
+                    break;
                 }
             }
             if let Some(me) = runtime.upgrade() {

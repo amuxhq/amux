@@ -17,6 +17,7 @@
 use std::any::Any;
 use std::sync::LazyLock;
 
+use app_world::shown;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use serde::Deserialize;
@@ -252,6 +253,13 @@ pub fn all() -> Vec<Story> {
             sandboxes::chat_never_answered,
         ),
         story("sandboxes.chat-pro", sandboxes::chat_pro),
+        story(shown::STARTS[0].0, sandboxes::chat_starts::<0>),
+        story(shown::STARTS[1].0, sandboxes::chat_starts::<1>),
+        story(shown::STARTS[2].0, sandboxes::chat_starts::<2>),
+        story(shown::STARTS[3].0, sandboxes::chat_starts::<3>),
+        story(shown::STARTS[4].0, sandboxes::chat_starts::<4>),
+        story(shown::STARTS[5].0, sandboxes::chat_starts::<5>),
+        story(shown::STARTS[6].0, sandboxes::chat_starts::<6>),
         story("sandboxes.delete", sandboxes::delete),
         story("sandboxes.lost", sandboxes::lost),
         story("sandboxes.replace", sandboxes::replace),

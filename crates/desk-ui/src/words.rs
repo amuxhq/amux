@@ -11,7 +11,7 @@ use app_core::kit::Offer as Offered;
 use app_desk::DeskIntent;
 use gui::el::Offer;
 pub use ui_parts::said::{
-    Now, bytes, capital, chip_icon, chip_words, count_of, device, duration, explored, facts,
+    Now, bytes, capital, chip_icon, chip_words, count_of, dated, device, duration, explored, facts,
     first_line, plural, state, verb, when, why_not,
 };
 pub use ui_parts::{

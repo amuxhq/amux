@@ -52,6 +52,7 @@ impl Needs {
                 title: said.next().unwrap_or_default(),
                 detail: Some(said.collect::<Vec<_>>().join("\n")).filter(|more| !more.is_empty()),
                 waits: true,
+                starts_from_ms: None,
                 buttons: match it.stop {
                     Offer::Hidden => Vec::new(),
                     ref stop => vec![SandboxButton {

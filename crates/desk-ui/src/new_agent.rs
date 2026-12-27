@@ -32,7 +32,9 @@ use crate::places::places;
 use crate::sandboxes::notice_card;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::words::{composer as says, facts, fleet, keys_said, new_agent as said, notices, offer};
+use crate::words::{
+    Now, composer as says, dated, facts, fleet, keys_said, new_agent as said, notices, offer,
+};
 use crate::{Do, Message, icons, middle};
 
 /// How far in from the composer's sides its shelf stands, how much of it
@@ -43,7 +45,7 @@ const TUCKED: f32 = 16.0;
 /// A folder's name is cut past this: the switch beside it keeps its place.
 const NAME_MOST: f32 = 240.0;
 
-pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
+pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, now: &Now, mac: bool) -> El<Do> {
     let Some(page) = &desk.pages.new_agent else {
         return nothing();
     };
@@ -52,7 +54,7 @@ pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
     let device = said::device(page, crate::words::here(mac));
     let kids = [
         heading(page),
-        notes(page, device.as_deref()),
+        notes(page, device.as_deref(), now),
         shelf(desk, page),
         composer(desk, page, &to, picker, pictures, mac),
     ];
@@ -105,7 +107,7 @@ fn heading(page: &NewAgentView) -> El<Do> {
 
 /// Why an agent did not start and what else came of what was asked for, with
 /// a way to put it away; then what is so of the page as it stands.
-fn notes(page: &NewAgentView, device: Option<&str>) -> El<Do> {
+fn notes(page: &NewAgentView, device: Option<&str>, now: &Now) -> El<Do> {
     let quiet = |said: String| with_code(&said);
     let once = maybe(
         Some(&page.put_away).filter(|it| **it != Offered::Hidden),
@@ -130,7 +132,7 @@ fn notes(page: &NewAgentView, device: Option<&str>) -> El<Do> {
     let stands = said::stands(page, device).into_iter().map(quiet);
     let all = [once].into_iter().chain(stands).chain([
         sandbox_first(page),
-        maybe(page.notice.as_ref(), notice_card),
+        maybe(page.notice.as_ref(), |it| notice_card(&dated(it, now))),
     ]);
     column(all.collect::<Vec<_>>()).gap(6.0)
 }

@@ -1,8 +1,8 @@
 //! Sandboxes as the terminal draws them: a key that never shows, the keys a
 //! question takes, and the page's rows.
 
-use app_core::kit::Request;
-use app_world::{Sandboxes, World};
+use app_core::kit::{Kind, Request};
+use app_world::{Sandboxes, World, shown};
 use crossterm::event::KeyCode;
 use shot::seen::Seen;
 
@@ -81,4 +81,39 @@ fn after_the_settings_key_the_letters_say_what_they_change() {
         text.contains("h runs on") && text.contains("f starts from"),
         "{text}"
     );
+}
+
+/// The person has nothing else to tell it by: the agent's own state is still
+/// that of its last turn.
+#[test]
+fn a_message_that_waits_for_its_sandbox_says_so_with_a_clock() {
+    let mut w = World::new(1);
+    let (here, sandbox) = (w.machine("studio"), w.machine("boat"));
+    w.pair(here, sandbox);
+    here.sandboxes(Sandboxes::all_well);
+    here.has_as_a_sandbox(sandbox, false);
+    let mut seen = Seen::start(w, here);
+    sandbox.repo("shop");
+    let agent = sandbox.agent_in("cart-totals", "~/shop");
+    seen.w.settle();
+    seen.open(&agent);
+    let _held = (seen.w).hold_request(&seen.app, Kind::SendInput, &agent);
+    seen.typed("Add a test.");
+    seen.code(KeyCode::Enter);
+    let asked = seen.now();
+    here.sandboxes(|at| {
+        let starts = |at: &mut wire::SandboxStatus, asked| at.starting_since_ms = Some(asked);
+        at.said.sandboxes = vec![shown::starts(sandbox.host_id(), starts, asked)];
+    });
+    seen.w.advance(5_000);
+    seen.draw();
+    assert!(seen.shows("Working"), "{}", seen.text());
+    seen.w.advance(9_000);
+    seen.draw();
+    assert!(seen.shows("Starting the sandbox · 14s"), "{}", seen.text());
+    seen.w.advance(48_000);
+    seen.draw();
+    let text = seen.text();
+    assert!(text.contains("Starting the sandbox · 1m 2s"), "{text}");
+    assert!(text.contains("boat is taking longer than usual"), "{text}");
 }

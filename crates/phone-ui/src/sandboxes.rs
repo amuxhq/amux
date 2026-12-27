@@ -15,7 +15,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{facts, offer};
+use ui_parts::said::{Now, dated, facts, offer};
 use ui_parts::tile::tile;
 use ui_parts::{icons, middle};
 
@@ -39,6 +39,7 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
             title: row.title.clone(),
             detail: Some(row.detail.clone()),
             waits: false,
+            starts_from_ms: None,
             buttons: vec![row.yes.clone(), row.no.clone()],
         };
         column([notice_panel(look, &notice)]).pad_xy(FLOATS_IN, 0.0)
@@ -51,7 +52,10 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
         ])
         .gap(8.0)
     };
-    let connected = page_of.providers.iter().map(|it| provider(look, it));
+    let connected = page_of
+        .providers
+        .iter()
+        .map(|it| provider(look, it, app.now));
     let offers = page_of.offers.iter().map(|it| provider_offer(look, it));
     let runs = connected.chain(offers).collect();
     parts.push(part("Where They Run", runs, nothing()));
@@ -143,7 +147,7 @@ pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
     ]
 }
 
-fn provider(look: &Look, it: &ProviderRow) -> El<Do> {
+fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
     let ink = if it.failed { REMOVED } else { MUTED };
     let [name, stands] = two(look, &it.name, &it.account, ink);
     let stands = match it.at_work {
@@ -183,7 +187,7 @@ fn provider(look: &Look, it: &ProviderRow) -> El<Do> {
     let row = match &it.notice {
         Some(notice) => column([
             row,
-            column([said(look, notice)]).pads([0.0, 16.0, 14.0, AFTER_LEAD]),
+            column([said(look, &dated(notice, now))]).pads([0.0, 16.0, 14.0, AFTER_LEAD]),
         ]),
         None => row,
     };

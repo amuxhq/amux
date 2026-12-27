@@ -3,6 +3,7 @@
 //! called. What an app says of itself and of the device it is on is its own.
 
 use app_core::kit::Offer as Offered;
+use app_core::sandboxes::SandboxNotice;
 use app_core::{
     AgentStanding, AnswerView, CallPhase, CompactionKind, Decision, DecisionView, ExploreVerb,
     Gone, NoticeReason, PermissionGrant, Resolution, RunClause, RunClauseKind, RunCount, Scope,
@@ -57,6 +58,24 @@ pub fn when(at_ms: i64, now: &Now) -> String {
     } else {
         at.strftime("%-d %b %Y").to_string()
     }
+}
+
+/// When something may be, within a day or two: "15:04", "15:04 tomorrow".
+fn from_when(at_ms: i64, now: &Now) -> String {
+    let at = now.there(at_ms);
+    let today = now.at.date();
+    match at.date() > today {
+        true if today.tomorrow().is_ok_and(|next| next < at.date()) => {
+            format!("{} on {}", now.clock(&at), at.strftime("%A"))
+        }
+        true => format!("{} tomorrow", now.clock(&at)),
+        false => now.clock(&at),
+    }
+}
+
+/// A notice about sandboxes as it is drawn, with the time in it if it has one.
+pub fn dated(notice: &SandboxNotice, now: &Now) -> SandboxNotice {
+    notice.dated(|at| from_when(at, now))
 }
 
 /// What a control does, or why it cannot be used now.

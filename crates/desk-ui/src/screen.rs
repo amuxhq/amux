@@ -114,7 +114,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         // It is behind the tools or the list, which has all the room.
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
-        (Rail::Sandboxes, _) => sandboxes_middle(desk),
+        (Rail::Sandboxes, _) => sandboxes_middle(desk, now),
         (Rail::Devices, _) => {
             let room = size(window - RAIL_WIDTH - GAP - columns.sidebar, tall);
             match crate::tools::of_device(desk, drawn, room, around.command) {

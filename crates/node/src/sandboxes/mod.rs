@@ -129,6 +129,19 @@ pub(crate) struct Want {
     nth: u64,
 }
 
+impl Want {
+    /// Returns once how it stands takes this asking into account. Until then
+    /// it is what an earlier one came to.
+    pub(crate) async fn heard(&self) {
+        let mut standing = self.unit.standing();
+        let mut heard = self.unit.heard_asking.subscribe();
+        tokio::select! {
+            _ = standing.wait_for(|standing| standing.up) => {}
+            _ = heard.wait_for(|heard| *heard >= self.nth) => {}
+        }
+    }
+}
+
 impl Drop for Want {
     fn drop(&mut self) {
         self.unit.wants.send_modify(|wants| *wants -= 1);
@@ -452,12 +465,7 @@ pub(crate) async fn awake_for_an_agent(
 
 async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::Error> {
     let mut standing = unit.standing();
-    let mut heard = unit.heard_asking.subscribe();
-    // How it stands until then is what an earlier asking came to.
-    tokio::select! {
-        _ = standing.wait_for(|standing| standing.up) => {}
-        _ = heard.wait_for(|heard| *heard >= want.nth) => {}
-    }
+    want.heard().await;
     let stands = standing
         .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
         .await

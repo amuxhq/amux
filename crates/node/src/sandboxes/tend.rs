@@ -390,6 +390,18 @@ impl Unit {
             }
             () => SandboxPower::Asleep,
         };
+        // What only has to be waited out is nobody's trouble while nobody
+        // waits for it.
+        let waits = matches!(
+            trouble,
+            Some(
+                ProviderError::Busy { .. }
+                    | ProviderError::StartsUsed { .. }
+                    | ProviderError::TooManyAwake { .. }
+            )
+        );
+        let trouble =
+            trouble.filter(|_| !waits || device.given_up() || power == SandboxPower::Starting);
         let quoted = trouble.is_some_and(|error| error.quote().is_some());
         let (trouble, said) = match trouble {
             _ if up => (SandboxTrouble::Unspecified, String::new()),
@@ -732,10 +744,60 @@ mod tests {
 
     use super::*;
 
-    /// It is up, and refuses what it is told: for a while that is the
-    /// provider being slow, and then the sandbox that never answered.
+    /// It takes what it is told each time, never links, and goes to sleep. It
+    /// is on its way all along, so whoever counts from its first start does
+    /// not begin again at each.
     #[test]
-    fn a_machine_that_was_let_go_is_said_never_to_have_answered() {
+    fn a_machine_that_falls_asleep_over_and_over_is_starting_all_along() {
+        let (unit, entry, mut machine) = one_of_ours();
+        machine.power = Power::Asleep;
+        let seen = Seen {
+            wanted: true,
+            ..Seen::default()
+        };
+        let facts = no_facts();
+        let mut device = Device::default();
+        let (mut now, mut up_at, mut starts) = (1_000, 0, 0);
+        for _ in 0..2_000 {
+            if machine.power == Power::Running && now >= up_at + 15_000 {
+                machine.power = Power::Asleep;
+            }
+            match device.next(&entry, seen, &facts, now) {
+                Next::Do(what) => {
+                    if let Do::Start(..) = what {
+                        (machine.power, up_at) = (Power::Running, now);
+                        starts += 1;
+                    }
+                    let done = match what {
+                        Do::List => Done::Listed(Listing {
+                            machines: vec![machine.clone()],
+                            ..Listing::default()
+                        }),
+                        _ => Done::Done,
+                    };
+                    device.did(&entry, &facts, done, now);
+                }
+                Next::Wait(until) => now = until,
+                Next::Rest => panic!("it is wanted"),
+            }
+            let stands = unit.stands(&device, seen, false, true, now);
+            assert_eq!(
+                (stands.power, stands.trouble),
+                (SandboxPower::Starting, SandboxTrouble::Unspecified),
+                "after {now} ms"
+            );
+            if now > 4 * 60_000 {
+                break;
+            }
+        }
+        assert!(
+            now > 4 * 60_000 && starts > 5,
+            "{starts} starts in {now} ms"
+        );
+    }
+
+    /// A sandbox that was there before, its entry in the list, and its machine.
+    fn one_of_ours() -> (Unit, Entry, Machine) {
         let unit = Unit {
             id: uuid::Uuid::from_u128(7),
             said: Mutex::default(),
@@ -757,17 +819,25 @@ mod tests {
             told: true,
             deleted: false,
         };
-        let seen = Seen {
-            wanted: true,
-            ..Seen::default()
-        };
-        let mut machine = Machine {
+        let machine = Machine {
             id: MachineRef("7".into()),
             name: entry.asked.as_ref().unwrap().name.clone(),
             power: Power::Running,
             said: String::new(),
             made_at: None,
             asleep_since: None,
+        };
+        (unit, entry, machine)
+    }
+
+    /// It is up, and refuses what it is told: for a while that is the
+    /// provider being slow, and then the sandbox that never answered.
+    #[test]
+    fn a_machine_that_was_let_go_is_said_never_to_have_answered() {
+        let (unit, entry, mut machine) = one_of_ours();
+        let seen = Seen {
+            wanted: true,
+            ..Seen::default()
         };
         let facts = no_facts();
         let mut device = Device::default();

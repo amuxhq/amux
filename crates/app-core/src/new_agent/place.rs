@@ -442,6 +442,7 @@ impl NewAgent {
             title,
             detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
             waits: false,
+            starts_from_ms: None,
             buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
         })
     }
@@ -703,6 +704,7 @@ impl NewAgent {
             title,
             detail: None,
             waits: false,
+            starts_from_ms: None,
             buttons: vec![
                 SandboxButton {
                     label: "Use It".to_owned(),

@@ -2,7 +2,10 @@
 //! sandboxes of two repositories.
 
 use wire::sandbox_server::Standing;
-use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpProposal, SetUpScript};
+use wire::{
+    SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal,
+    SetUpScript,
+};
 
 use super::Sandboxes;
 use crate::secrets::{VAULT, in_the_list, secret};
@@ -256,6 +259,50 @@ pub fn one(sandbox_id: Vec<u8>) -> SandboxStatus {
     }
 }
 
+/// What a daemon says of a sandbox whose start was asked for at some time.
+pub type Says = fn(&mut SandboxStatus, i64);
+
+/// What a chat says of its sandbox after a message to it, in the order of a
+/// story: its name, how long that is after the one before, and what its daemon
+/// says then of a start asked for at some time.
+pub const STARTS: [(&str, i64, Says); 7] = [
+    ("sandboxes.chat-starting", 14_000, |_, _| {}),
+    ("sandboxes.chat-getting", 24_000, |at, _| {
+        at.step = SandboxStep::Cloning as i32;
+    }),
+    ("sandboxes.chat-setting-up", 42_000, |at, _| {
+        at.step = SandboxStep::SettingUp as i32;
+    }),
+    ("sandboxes.chat-long", 0, |at, asked| {
+        at.starting_since_ms = Some(asked);
+    }),
+    ("sandboxes.chat-starts-used", 0, |at, asked| {
+        at.trouble = SandboxTrouble::StartsUsed as i32;
+        at.starts_from_ms = Some(asked + 40 * 60_000);
+    }),
+    ("sandboxes.chat-full", 0, |at, _| {
+        at.trouble = SandboxTrouble::Busy as i32;
+        at.said = "No capacity right now. Try again shortly.".to_owned();
+    }),
+    ("sandboxes.chat-refused", 0, |at, _| {
+        at.trouble = SandboxTrouble::Plan as i32;
+        at.said = "Your account has run out of credit.".to_owned();
+    }),
+];
+
+/// The message such a start is for.
+pub const ASKS: &str = "Add a test for carts with a gift card.";
+
+/// A sandbox on its way up, since `asked`, as `change` has it.
+pub fn starts(sandbox_id: Vec<u8>, change: Says, asked: i64) -> SandboxStatus {
+    let mut at = SandboxStatus {
+        power: SandboxPower::Starting as i32,
+        ..one(sandbox_id)
+    };
+    change(&mut at, asked);
+    at
+}
+
 // --- the person's own servers -----------------------------------------------------
 
 /// A server that can run them, where the account gets root by `root`.
@@ -317,7 +364,7 @@ pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Sandb
         held.downloaded_percent = Some(40);
         held.awake = 0;
     })));
-    let trouble = wire::SandboxTrouble::ServerGettingReady as i32;
+    let trouble = SandboxTrouble::ServerGettingReady as i32;
     of.sandboxes(|at| {
         at.said.providers.push(wire::SandboxProviderStatus {
             trouble,

@@ -62,6 +62,14 @@ for once each time its person asks. While it is starting and nothing is known to
 be in its way, its status says since when (`starting_since_ms`), so every client
 counts from the same moment.
 
+**What a person sees of that** is decided once, in `app-core`'s
+`sandboxes/chat.rs`, for whatever waits for a sandbox. A message that waits has
+the line "Working" for ten seconds, then what the sandbox is at, with a clock
+from when it was sent. What stands in the way takes the line's place. A start
+with nothing to show for a minute, and nothing known against it, has both. The
+provider's own words are quoted under amux's, and never a network error's.
+**Try Now** is one try: it doesn't change whose turn it is.
+
 **Once `seen`, a machine is never made again.** If it is not in the listing
 after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
 name on the screen and none of the work.

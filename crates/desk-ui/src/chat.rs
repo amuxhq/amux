@@ -21,7 +21,7 @@ use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::sandboxes::notice_card;
 use crate::theme::*;
-use crate::words::{chat as says, here, offer};
+use crate::words::{chat as says, dated, here, offer};
 use crate::{FromApp, icons, middle, open_chat};
 
 /// The card beside a chat, where there is room for it.
@@ -60,7 +60,7 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         ScrollBars::Overlay => 0.0,
     };
     let Some((id, chat)) = open_chat(desk) else {
-        return new_agent(desk, pictures, mac);
+        return new_agent(desk, pictures, now, mac);
     };
     let beside = chat.card.as_ref().filter(|card| card.worth_showing);
     let card = beside.is_some();
@@ -82,7 +82,7 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         .grow_down()
     });
     let writes = composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac);
-    let sandbox = maybe(chat.sandbox.as_ref(), notice_card);
+    let sandbox = maybe(chat.sandbox.as_ref(), |it| notice_card(&dated(it, now)));
     let used = maybe(chat.keys_in_use.as_ref(), keys_in_use);
     let foot = column([notices(chat, mac), sandbox, asked, used, writes]).gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();

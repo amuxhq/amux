@@ -12,7 +12,7 @@ pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>
     let clock = |since: i64| (since > 0).then(|| said::clock(since, now_ms));
     match notice {
         ActivityNotice::Working { since_ms } => ("Working".to_owned(), clock(*since_ms)),
-        ActivityNotice::StartingSandbox { .. } => ("Starting…".to_owned(), None),
+        ActivityNotice::StartingSandbox { since_ms, words } => (words.clone(), clock(*since_ms)),
         ActivityNotice::Thinking { .. } => ("Thinking".to_owned(), None),
         ActivityNotice::Running { since_ms, .. } => ("Running".to_owned(), clock(*since_ms)),
         ActivityNotice::SubagentsWorking { since_ms, .. } => {

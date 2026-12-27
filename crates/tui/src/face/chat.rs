@@ -782,7 +782,7 @@ pub(super) fn draw(
         (ms >= 1_000).then(|| text::duration(ms - ms % 1_000))
     });
     if live.is_none()
-        && let Some(activity) = &composer.activity
+        && let Some(activity) = &pane.feed.activity
     {
         tail.push(words::quiet_activity(
             activity,

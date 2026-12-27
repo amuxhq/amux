@@ -1538,6 +1538,24 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "secret-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:apollo-parser",
+            "//third-party/rust:base64",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:url",
+            "//third-party/rust:zeroize"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:proptest"
+        ]
+    },
     "secret-lock": {
         "version": "0.1.0",
         "deps": [

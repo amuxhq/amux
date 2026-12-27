@@ -754,6 +754,52 @@ third_party_rust_library(
 )
 
 alias(
+    name = "apollo-parser",
+    actual = ":apollo-parser-0.8",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "apollo-parser-0.8.8.crate",
+    sha256 = "31b1364e0df57e2e2f37f06d8207523bb3fc811cef1910c6b776c00f40bf5d8d",
+    size_bytes = 213012,
+    strip_prefix = "apollo-parser-0.8.8",
+    urls = ["https://static.crates.io/crates/apollo-parser/0.8.8/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "apollo-parser-0.8",
+    srcs = [":apollo-parser-0.8.8.crate"],
+    crate = "apollo_parser",
+    crate_root = "apollo-parser-0.8.8.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "apollo_parser",
+        "CARGO_CRATE_NAME": "apollo_parser",
+        "CARGO_MANIFEST_DIR": "apollo-parser-0.8.8.crate",
+        "CARGO_PKG_AUTHORS": "Irina Shestak <shestak.irina@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Spec-compliant GraphQL parser.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "apollo-parser",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/apollographql/apollo-rs",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.8.8",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "8",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":memchr-2",
+        ":rowan-0.16",
+        ":thiserror-2",
+    ],
+)
+
+alias(
     name = "arboard",
     actual = ":arboard-3",
     visibility = ["PUBLIC"],
@@ -3442,6 +3488,41 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":libm-0.2"],
+)
+
+third_party_http_archive(
+    name = "countme-3.0.1.crate",
+    sha256 = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636",
+    size_bytes = 10784,
+    strip_prefix = "countme-3.0.1",
+    urls = ["https://static.crates.io/crates/countme/3.0.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "countme-3",
+    srcs = [":countme-3.0.1.crate"],
+    crate = "countme",
+    crate_root = "countme-3.0.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_BIN_NAME": "countme",
+        "CARGO_CRATE_NAME": "countme",
+        "CARGO_MANIFEST_DIR": "countme-3.0.1.crate",
+        "CARGO_PKG_AUTHORS": "Aleksey Kladov <aleksey.kladov@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Counts the number of live instances of types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "countme",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/matklad/countme",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "3.0.1",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 third_party_http_archive(
@@ -6344,7 +6425,10 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "5",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["raw"],
+    features = [
+        "inline-more",
+        "raw",
+    ],
     rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
@@ -15688,6 +15772,47 @@ third_party_rust_library(
     ],
 )
 
+third_party_http_archive(
+    name = "rowan-0.16.1.crate",
+    sha256 = "417a3a9f582e349834051b8a10c8d71ca88da4211e4093528e36b9845f6b5f21",
+    size_bytes = 41742,
+    strip_prefix = "rowan-0.16.1",
+    urls = ["https://static.crates.io/crates/rowan/0.16.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "rowan-0.16",
+    srcs = [":rowan-0.16.1.crate"],
+    crate = "rowan",
+    crate_root = "rowan-0.16.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "rowan",
+        "CARGO_CRATE_NAME": "rowan",
+        "CARGO_MANIFEST_DIR": "rowan-0.16.1.crate",
+        "CARGO_PKG_AUTHORS": "Aleksey Kladov <aleksey.kladov@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Library for generic lossless syntax trees",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "rowan",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-analyzer/rowan",
+        "CARGO_PKG_RUST_VERSION": "1.77.0",
+        "CARGO_PKG_VERSION": "0.16.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "16",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":countme-3",
+        ":hashbrown-0.14",
+        ":rustc-hash-1",
+        ":text-size-1",
+    ],
+)
+
 alias(
     name = "rusqlite",
     actual = ":rusqlite-0.41",
@@ -15745,6 +15870,45 @@ third_party_rust_library(
         ":libsqlite3-sys-0.39",
         ":smallvec-1",
     ],
+)
+
+third_party_http_archive(
+    name = "rustc-hash-1.1.0.crate",
+    sha256 = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2",
+    size_bytes = 9331,
+    strip_prefix = "rustc-hash-1.1.0",
+    urls = ["https://static.crates.io/crates/rustc-hash/1.1.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "rustc-hash-1",
+    srcs = [":rustc-hash-1.1.0.crate"],
+    crate = "rustc_hash",
+    crate_root = "rustc-hash-1.1.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_BIN_NAME": "rustc_hash",
+        "CARGO_CRATE_NAME": "rustc_hash",
+        "CARGO_MANIFEST_DIR": "rustc-hash-1.1.0.crate",
+        "CARGO_PKG_AUTHORS": "The Rust Project Developers",
+        "CARGO_PKG_DESCRIPTION": "speed, non-cryptographic hash used in rustc",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "rustc-hash",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-lang-nursery/rustc-hash",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "1.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
 )
 
 alias(
@@ -18758,6 +18922,41 @@ third_party_rust_library(
         "windows-msvc": dict(
             deps = [":winapi-util-0.1"],
         ),
+    },
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "text-size-1.1.1.crate",
+    sha256 = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233",
+    size_bytes = 12553,
+    strip_prefix = "text-size-1.1.1",
+    urls = ["https://static.crates.io/crates/text-size/1.1.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "text-size-1",
+    srcs = [":text-size-1.1.1.crate"],
+    crate = "text_size",
+    crate_root = "text-size-1.1.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_BIN_NAME": "text_size",
+        "CARGO_CRATE_NAME": "text_size",
+        "CARGO_MANIFEST_DIR": "text-size-1.1.1.crate",
+        "CARGO_PKG_AUTHORS": "Aleksey Kladov <aleksey.kladov@gmail.com>:Christopher Durham (CAD97) <cad97@cad97.com>",
+        "CARGO_PKG_DESCRIPTION": "Newtypes for text offsets",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "text-size",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-analyzer/text-size",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "1.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
 )

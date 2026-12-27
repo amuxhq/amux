@@ -1,0 +1,363 @@
+use proptest::prelude::*;
+
+use super::*;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Made {
+    need: Need,
+    secrets: Vec<(String, String)>,
+    /// Two calls that need the same are still two.
+    nonce: u8,
+}
+
+impl Call for Made {
+    fn need(&self) -> Need {
+        self.need.clone()
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    fn secrets(&self) -> impl Iterator<Item = (&str, &str)> {
+        let secrets = self.secrets.iter();
+        secrets.map(|(placeholder, name)| (placeholder.as_str(), name.as_str()))
+    }
+}
+
+/// A key says which answer brought it and for what.
+#[derive(Clone, Debug, PartialEq)]
+struct Key {
+    answer: RequestId,
+    placeholder: String,
+}
+
+#[derive(Clone, Debug)]
+enum Event {
+    Ask(Made),
+    /// Allows the waiting call at this place, or one that is over.
+    Allow(usize),
+    AllowAgain(usize),
+    Refuse(usize),
+    Done(usize),
+    Finished(usize),
+    Stop,
+    Sleeps,
+    Restarts,
+}
+
+fn site() -> impl Strategy<Value = String> {
+    prop_oneof![Just("a.example".to_owned()), Just("b.example".to_owned())]
+}
+
+fn url() -> impl Strategy<Value = String> {
+    prop_oneof![Just("/graphql".to_owned()), Just("/other".to_owned())]
+}
+
+fn need() -> impl Strategy<Value = Need> {
+    prop_oneof![
+        4 => site().prop_map(|site| Need::Reads { site }),
+        2 => (site(), url()).prop_map(|(site, url)| Need::Queries { site, url }),
+        2 => (site(), proptest::option::of(url()))
+            .prop_map(|(site, queries)| Need::Changes { site, queries }),
+        1 => Just(Need::Runs),
+    ]
+}
+
+fn made() -> impl Strategy<Value = Made> {
+    let name = prop_oneof![Just("Hetzner"), Just("hetzner"), Just("Sentry")];
+    let secrets = prop_oneof![
+        4 => name.prop_map(|name| vec![("key", name)]),
+        1 => Just(vec![("api", "Hetzner"), ("app", "Sentry")]),
+    ];
+    (need(), secrets, 0..3_u8).prop_map(|(need, secrets, nonce)| Made {
+        need,
+        secrets: secrets
+            .into_iter()
+            .map(|(placeholder, name)| (placeholder.to_owned(), name.to_owned()))
+            .collect(),
+        nonce,
+    })
+}
+
+fn event() -> impl Strategy<Value = Event> {
+    let at = 0..4_usize;
+    prop_oneof![
+        8 => made().prop_map(Event::Ask),
+        6 => at.clone().prop_map(Event::Allow),
+        1 => at.clone().prop_map(Event::AllowAgain),
+        1 => at.clone().prop_map(Event::Refuse),
+        4 => at.clone().prop_map(Event::Done),
+        5 => at.prop_map(Event::Finished),
+        1 => Just(Event::Stop),
+        1 => Just(Event::Sleeps),
+        1 => Just(Event::Restarts),
+    ]
+}
+
+/// One answer, and whether anything may still be done under it.
+struct Answer {
+    call: Made,
+    ended: bool,
+    /// The calls the agent has to be done with before this ends.
+    unfinished: BTreeSet<RequestId>,
+}
+
+/// Whether allowing `allowed` lets `call` be made too, from what the design
+/// says of each kind.
+fn lets(allowed: &Made, call: &Made) -> bool {
+    match (&allowed.need, &call.need) {
+        (Need::Reads { site: a } | Need::Changes { site: a, .. }, Need::Reads { site: b }) => {
+            a == b
+        }
+        (Need::Queries { site: a, url: at }, Need::Queries { site: b, url })
+        | (
+            Need::Changes {
+                site: a,
+                queries: Some(at),
+            },
+            Need::Queries { site: b, url },
+        ) => a == b && at == url,
+        _ => false,
+    }
+}
+
+#[derive(Default)]
+struct World {
+    uses: Uses<Made, Key>,
+    ids: u8,
+    answers: BTreeMap<RequestId, Answer>,
+    /// Every call that was made after it waited.
+    made: BTreeSet<RequestId>,
+    /// Told to the agent, which is not done with it.
+    told: Vec<RequestId>,
+}
+
+impl World {
+    /// A call goes out with `keys`; `own` is its own answer, when it waited.
+    fn goes_out(&mut self, call: &Made, keys: &BTreeMap<String, Key>, own: Option<RequestId>) {
+        assert_eq!(keys.len(), call.secrets.len(), "a key for each secret");
+        for (placeholder, name) in &call.secrets {
+            let key = &keys[placeholder];
+            let answer = self.answers.get(&key.answer).expect("an answer");
+            let given = answer.call.secrets.iter();
+            let mut given = given.filter(|(at, _)| *at == key.placeholder);
+            let (_, given) = given.next().expect("the answer had this key");
+            assert_eq!(given.to_lowercase(), name.to_lowercase(), "the same secret");
+            if own == Some(key.answer) {
+                continue;
+            }
+            assert!(!answer.ended, "{call:?} under an answer that ended");
+            assert!(lets(&answer.call, call), "{call:?} is not covered");
+        }
+        let Some(own) = own else { return };
+        assert!(self.made.insert(own), "a call is made once");
+        // Its own answer waits for it anyway.
+        if !self.answers.contains_key(&own) {
+            for answer in self.answers.values_mut() {
+                if !answer.ended && lets(&answer.call, call) {
+                    answer.unfinished.insert(own);
+                }
+            }
+        }
+    }
+
+    fn waits(&self, at: usize) -> Option<(RequestId, Made)> {
+        let mut waiting = self.uses.waiting();
+        waiting.nth(at).map(|(id, call)| (*id, call.clone()))
+    }
+
+    fn end_all(&mut self) {
+        self.answers.values_mut().for_each(|one| one.ended = true);
+    }
+
+    fn step(&mut self, event: Event) {
+        match event {
+            Event::Ask(call) => {
+                self.ids += 1;
+                match self.uses.ask([self.ids; 16], call.clone()) {
+                    Asked::Covered(keys) => self.goes_out(&call, &keys, None),
+                    Asked::WaitsAlready(id) => {
+                        assert!(
+                            self.uses
+                                .waiting()
+                                .any(|(at, one)| *at == id && *one == call)
+                        );
+                    }
+                    Asked::Waits => assert_eq!(
+                        self.uses.waiting().last(),
+                        Some((&[self.ids; 16], &call)),
+                        "the newest is last"
+                    ),
+                    Asked::TooMany => assert_eq!(self.uses.waiting().count(), MOST_WAITING),
+                }
+            }
+            Event::Allow(at) => {
+                let Some((id, call)) = self.waits(at) else {
+                    return;
+                };
+                let key = |(placeholder, _): &(String, String)| {
+                    let (answer, placeholder) = (id, placeholder.clone());
+                    (
+                        placeholder.clone(),
+                        Key {
+                            answer,
+                            placeholder,
+                        },
+                    )
+                };
+                let mut short: BTreeMap<_, _> = call.secrets.iter().map(key).collect();
+                let whole = short.clone();
+                let (missing, _) = short.pop_first().expect("a call takes a key");
+                let refused = self.uses.allow(id, short);
+                assert_eq!(refused, Err(NotAllowed::NoKey(missing)));
+                assert_eq!(self.waits(at), Some((id, call.clone())), "it still waits");
+
+                let answer = Answer {
+                    call,
+                    ended: false,
+                    unfinished: BTreeSet::from([id]),
+                };
+                self.answers.insert(id, answer);
+                let all = self.uses.allow(id, whole).expect("it waits");
+                assert_eq!(all[0].id, id);
+                for one in all {
+                    self.goes_out(&one.call, &one.keys, Some(one.id));
+                    assert!(self.uses.doing().any(|(doing, _)| *doing == one.id));
+                    assert!(!self.uses.waiting().any(|(waits, _)| *waits == one.id));
+                }
+            }
+            Event::AllowAgain(at) => {
+                if let Some(id) = self.made.iter().nth(at) {
+                    let again = self.uses.allow(*id, BTreeMap::new());
+                    assert_eq!(again, Err(NotAllowed::NotWaiting));
+                    assert_eq!(self.uses.refuse(*id), Err(NotAllowed::NotWaiting));
+                }
+            }
+            Event::Refuse(at) => {
+                if let Some((id, call)) = self.waits(at) {
+                    assert_eq!(self.uses.refuse(id), Ok(call));
+                    assert!(!self.uses.waiting().any(|(waits, _)| *waits == id));
+                }
+            }
+            Event::Done(at) => {
+                let id = self.uses.doing().nth(at).map(|(id, _)| *id);
+                if let Some(id) = id {
+                    self.uses.done(id);
+                    self.told.push(id);
+                }
+            }
+            Event::Finished(at) => {
+                if at < self.told.len() {
+                    let id = self.told.remove(at);
+                    self.uses.finished(id);
+                    for answer in self.answers.values_mut() {
+                        answer.unfinished.remove(&id);
+                        answer.ended |= answer.unfinished.is_empty();
+                    }
+                }
+            }
+            Event::Stop => {
+                self.uses.stop();
+                assert_eq!(self.uses.waiting().count(), 0);
+                self.end_all();
+            }
+            Event::Sleeps => {
+                let waiting: Vec<_> = self.uses.waiting().map(|(id, _)| *id).collect();
+                self.uses.forget_keys();
+                assert!(self.uses.waiting().map(|(id, _)| *id).eq(waiting));
+                self.end_all();
+            }
+            Event::Restarts => {
+                let waiting = self.uses.waiting();
+                let waiting = waiting.map(|(id, call)| (*id, call.clone())).collect();
+                let doing = self.uses.doing();
+                let doing = doing.map(|(id, call)| (*id, call.clone())).collect();
+                self.uses = Uses::kept(waiting, doing);
+                self.end_all();
+            }
+        }
+        let mut open = self.answers.values().filter(|one| !one.ended);
+        assert_eq!(
+            self.uses.reading().next().is_some(),
+            open.any(|one| one.call.need != Need::Runs),
+            "reading is open for as long as an answer holds, and no longer"
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 2_000, ..ProptestConfig::default() })]
+
+    /// Whatever happens in whatever order, no key is used but one its person
+    /// gave for that secret, under an answer that covers the call and has not
+    /// ended, and no change or command is made twice.
+    #[test]
+    fn nothing_is_used_without_an_answer_that_covers_it(
+        events in proptest::collection::vec(event(), 1..60)
+    ) {
+        let mut world = World::default();
+        for event in events {
+            world.step(event);
+        }
+    }
+}
+
+fn reads(site: &str, nonce: u8) -> Made {
+    Made {
+        need: Need::Reads {
+            site: site.to_owned(),
+        },
+        secrets: vec![("key".to_owned(), "Hetzner".to_owned())],
+        nonce,
+    }
+}
+
+fn given(answer: RequestId) -> BTreeMap<String, Key> {
+    let placeholder = "key".to_owned();
+    BTreeMap::from([(
+        placeholder.clone(),
+        Key {
+            answer,
+            placeholder,
+        },
+    )])
+}
+
+const ONE: RequestId = [1; 16];
+const TWO: RequestId = [2; 16];
+
+/// One answer does for every read that waits at that website and for those
+/// that follow, until the agent has read what came of it and is done.
+#[test]
+fn an_allowed_read_opens_its_website_until_the_agent_is_done() {
+    let mut uses = Uses::default();
+    assert_eq!(uses.ask(ONE, reads("a.example", 1)), Asked::Waits);
+    assert_eq!(uses.ask(TWO, reads("a.example", 2)), Asked::Waits);
+    let all = uses.allow(ONE, given(ONE)).unwrap();
+    assert_eq!(all.iter().map(|one| one.id).collect::<Vec<_>>(), [ONE, TWO]);
+    assert_eq!(uses.awaited(), BTreeSet::from([ONE, TWO]));
+    uses.finished(ONE);
+    let covered = Asked::Covered(given(ONE));
+    assert_eq!(uses.ask([3; 16], reads("a.example", 3)), covered);
+    assert_eq!(uses.ask([4; 16], reads("b.example", 3)), Asked::Waits);
+    uses.finished(TWO);
+    assert_eq!(uses.ask([5; 16], reads("a.example", 3)), Asked::Waits);
+}
+
+#[test]
+fn an_agent_that_asks_for_the_same_again_has_one_request() {
+    let mut uses: Uses<Made, Key> = Uses::default();
+    uses.ask(ONE, reads("a.example", 1));
+    assert_eq!(
+        uses.ask(TWO, reads("a.example", 1)),
+        Asked::WaitsAlready(ONE)
+    );
+    for nonce in 2..=MOST_WAITING as u8 {
+        assert_eq!(
+            uses.ask([nonce; 16], reads("a.example", nonce)),
+            Asked::Waits
+        );
+    }
+    assert_eq!(uses.ask([99; 16], reads("a.example", 99)), Asked::TooMany);
+}

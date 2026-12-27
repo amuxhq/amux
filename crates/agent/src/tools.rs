@@ -86,20 +86,21 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// sees the call before the file is read, as for any read.
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
-/// knows a deferred tool by its name alone until it searches. Five are
+/// knows a deferred tool by its name alone until it searches. Six are
 /// always loaded: an agent that never loads attach_file names a picture
-/// or a document where it should show it, one that never loads
-/// request_with_secret asks for a key in the chat or looks for one in files,
-/// and starting, messaging and finding agents is what the server is for. stop_subagent is wanted only after a
-/// start, when the agent already has the tools; set_working_on has the
+/// or a document where it should show it, one that never loads list_secrets
+/// and request_with_secret asks for a key in the chat or looks for one in
+/// files, and starting, messaging and finding agents is what the server is
+/// for. stop_subagent is wanted only after a start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
 /// start_subagent's description, and so is start_agent, which is wanted only
 /// when the person asks for an agent of their own.
-pub(crate) const TOOLS: [Tool; 9] = [
+pub(crate) const TOOLS: [Tool; 10] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),
     Tool::new(wire::AGENTS_TOOL, true, true),
     Tool::new(wire::ATTACH_TOOL, false, true),
+    Tool::new(wire::LIST_SECRETS_TOOL, true, true),
     // The person is asked by amux itself.
     Tool::new(wire::REQUEST_WITH_SECRET_TOOL, true, true),
     Tool::new(wire::START_TOP_LEVEL_TOOL, true, false),
@@ -189,6 +190,10 @@ it.";
 const ATTACH: &str = "Attach a file from this host to your reply, to show it there: a picture, \
 a document, or a file that may be gone or changed later. To point at a file in the code, write \
 its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
+
+const LIST_SECRETS: &str = "The secrets the person has saved: names, descriptions and websites, \
+never the keys. Look here before you ask for one. If what you need isn't here, or what's here can't \
+do it, ask for a new one.";
 
 const REQUEST_WITH_SECRET: &str = "Makes a web request that needs a key you don't have. The \
 person is asked to allow it, amux puts their key in, and you get the answer without ever seeing the \
@@ -375,6 +380,7 @@ impl Server {
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
+            wire::LIST_SECRETS_TOOL => self.list_secrets().await,
             wire::REQUEST_WITH_SECRET_TOOL => self.request_with_secret(arguments).await,
             wire::PROPOSE_SETUP_TOOL if self.in_sandbox => self.propose_setup(arguments).await,
             _ => return None,
@@ -601,6 +607,18 @@ impl Server {
         .await
         .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
         Ok(answered.said)
+    }
+
+    async fn list_secrets(&self) -> Answer {
+        let listed = self.daemon(|mut stubs| async move {
+            let asked = wire::ListSecretsRequest {};
+            stubs.approvals.list_secrets(asked).await
+        });
+        let listed = listed.await.map_err(|status| Refusal(plain(&status)))?;
+        let each = listed.secrets.into_iter().map(|one| {
+            json!({ "name": one.name, "description": one.description, "websites": one.websites })
+        });
+        Ok(Value::Array(each.collect()).to_string())
     }
 
     /// The daemon asks the person, or makes the request where they allowed it
@@ -1604,7 +1622,7 @@ fn definitions() -> Value {
     let with_secret = json!({
         "secrets": {
             "type": "object",
-            "description": "The keys it needs. You choose the short name you write as {{name}} below. You can't look up which ones the person has: say what you need, and they pick or paste it.",
+            "description": "The keys it needs. You choose the short name you write as {{name}} below.",
             "additionalProperties": {
                 "type": "object",
                 "properties": {
@@ -1635,6 +1653,8 @@ fn definitions() -> Value {
             "path": { "type": "string" },
             "name": { "type": "string", "description": "The name viewers see; the file's own name when omitted." },
           }), &["path"]) },
+        { "name": wire::LIST_SECRETS_TOOL, "description": LIST_SECRETS,
+          "inputSchema": object(json!({}), &[]), "annotations": read_only },
         { "name": wire::REQUEST_WITH_SECRET_TOOL, "description": REQUEST_WITH_SECRET,
           "inputSchema": object(with_secret, &["secrets", "method", "url", "why"]) },
         { "name": wire::START_TOP_LEVEL_TOOL, "description": START_TOP_LEVEL,
@@ -1704,6 +1724,7 @@ mod tests {
                 wire::MESSAGE_TOOL,
                 wire::AGENTS_TOOL,
                 wire::ATTACH_TOOL,
+                wire::LIST_SECRETS_TOOL,
                 wire::REQUEST_WITH_SECRET_TOOL
             ]
         );

@@ -4,6 +4,7 @@ package amux.v1;
 
 import "amux/v1/approval.proto";
 import "amux/v1/records.proto";
+import "amux/v1/shared_values.proto";
 
 // Using a key without seeing it: an agent asks for what takes one, and a
 // person allows it from any of their devices, whose answer brings the key.
@@ -14,6 +15,8 @@ import "amux/v1/records.proto";
 // call allows anything, and since an answer that allows always brings the
 // keys, nothing is allowed by whoever has none.
 service ApprovalService {
+  // An agent's call: the secrets it can ask for, by name.
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
   // An agent's call. What it may do already is done, and answered with what
   // came of it. Anything else waits for its person and is answered at once
   // with that; the agent is sent what came of it as a message.
@@ -25,6 +28,12 @@ service ApprovalService {
   // A person's call. The agent can read nothing with a key any more, and what
   // it was waiting for is taken back. What is being done already goes on.
   rpc StopApprovals(StopApprovalsRequest) returns (StopApprovalsResponse);
+}
+
+message ListSecretsRequest {}
+
+message ListSecretsResponse {
+  repeated ListedSecret secrets = 1;
 }
 
 message AskApprovalRequest {

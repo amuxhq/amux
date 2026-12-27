@@ -40,14 +40,14 @@ enum Goes {
 }
 
 /// An app's guard, which keeps its vaults in memory.
-struct Pretend {
+pub(crate) struct Pretend {
     held: Mutex<Vec<(VaultName, [u8; 32])>>,
     goes: Mutex<Goes>,
     asked: AtomicU32,
 }
 
 impl Pretend {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             held: Mutex::default(),
             goes: Mutex::new(Goes::Well),
@@ -97,15 +97,15 @@ impl Guard for Pretend {
 type Says = tokio::sync::mpsc::UnboundedSender<TakeVaultsRequest>;
 
 /// An app open on a device that can guard a vault.
-struct App {
-    client: Client,
+pub(crate) struct App {
+    pub(crate) client: Client,
     host: [u8; 16],
     guard: Arc<Pretend>,
     guarding: Option<Guarding<Pretend>>,
 }
 
 impl App {
-    async fn open(net: &Net, host: &str, guard: &Arc<Pretend>) -> Self {
+    pub(crate) async fn open(net: &Net, host: &str, guard: &Arc<Pretend>) -> Self {
         let client = net.person(host).await.unwrap();
         let own = host_id(net, host).into_bytes();
         let guarding = client.secrets().guard(own, guard.clone()).await.unwrap();
@@ -117,13 +117,13 @@ impl App {
         }
     }
 
-    async fn now(&self) -> SubscribeSecretsResponse {
+    pub(crate) async fn now(&self) -> SubscribeSecretsResponse {
         self.client.secrets().now().await.unwrap()
     }
 
     /// Saves `key` as the app does: to the vault it saves to, made first
     /// where there is none.
-    async fn save(&self, name: &str, key: &str) -> VaultName {
+    pub(crate) async fn save(&self, name: &str, key: &str) -> VaultName {
         let guarding = self.guarding.as_ref().unwrap();
         let vault = guarding.vault_to_save_to().await.unwrap();
         let secrets = self.client.secrets();

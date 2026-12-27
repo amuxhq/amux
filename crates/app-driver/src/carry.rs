@@ -298,6 +298,13 @@ mod tests {
 
     #[tonic::async_trait]
     impl ApprovalService for There {
+        async fn list_secrets(
+            &self,
+            _: tonic::Request<wire::ListSecretsRequest>,
+        ) -> Result<tonic::Response<wire::ListSecretsResponse>, Status> {
+            unreachable!("nobody asks")
+        }
+
         async fn ask_approval(
             &self,
             _: tonic::Request<wire::AskApprovalRequest>,

@@ -10477,7 +10477,7 @@ impl ::prost::Name for SharedFile {
     }
 }
 /// A key or a password of the person's that agents may ask to use. No sandbox
-/// is ever given one. It is never changed: another in its place is written
+/// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
 /// under a name of its own and then this one is deleted, so two devices that
 /// change one while apart lose neither.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -10530,6 +10530,29 @@ impl ::prost::Name for SharedSecret {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSecret".into()
+    }
+}
+/// What agents may know of a secret: they see the whole list, to ask for one by
+/// its name. A sandbox is told of each in a value of its own, which has nothing
+/// of the vault or of what is locked.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListedSecret {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// What the key is and can do.
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "3")]
+    pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ListedSecret {
+    const NAME: &'static str = "ListedSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListedSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListedSecret".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -24471,6 +24494,33 @@ pub mod sandbox_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListSecretsRequest {}
+impl ::prost::Name for ListSecretsRequest {
+    const NAME: &'static str = "ListSecretsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListSecretsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListSecretsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListSecretsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub secrets: ::prost::alloc::vec::Vec<ListedSecret>,
+}
+impl ::prost::Name for ListSecretsResponse {
+    const NAME: &'static str = "ListSecretsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListSecretsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListSecretsResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AskApprovalRequest {
     #[prost(message, repeated, tag = "3")]
@@ -24717,6 +24767,31 @@ pub mod approval_service_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
+        /// An agent's call: the secrets it can ask for, by name.
+        pub async fn list_secrets(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListSecretsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListSecretsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ApprovalService/ListSecrets",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ApprovalService", "ListSecrets"));
+            self.inner.unary(req, path, codec).await
+        }
         /// An agent's call. What it may do already is done, and answered with what
         /// came of it. Anything else waits for its person and is answered at once
         /// with that; the agent is sent what came of it as a message.
@@ -24813,6 +24888,14 @@ pub mod approval_service_server {
     /// Generated trait containing gRPC methods that should be implemented for use with ApprovalServiceServer.
     #[async_trait]
     pub trait ApprovalService: std::marker::Send + std::marker::Sync + 'static {
+        /// An agent's call: the secrets it can ask for, by name.
+        async fn list_secrets(
+            &self,
+            request: tonic::Request<super::ListSecretsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListSecretsResponse>,
+            tonic::Status,
+        >;
         /// An agent's call. What it may do already is done, and answered with what
         /// came of it. Anything else waits for its person and is answered at once
         /// with that; the agent is sent what came of it as a message.
@@ -24927,6 +25010,51 @@ pub mod approval_service_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
+                "/amux.v1.ApprovalService/ListSecrets" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListSecretsSvc<T: ApprovalService>(pub Arc<T>);
+                    impl<
+                        T: ApprovalService,
+                    > tonic::server::UnaryService<super::ListSecretsRequest>
+                    for ListSecretsSvc<T> {
+                        type Response = super::ListSecretsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListSecretsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ApprovalService>::list_secrets(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListSecretsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.ApprovalService/AskApproval" => {
                     #[allow(non_camel_case_types)]
                     struct AskApprovalSvc<T: ApprovalService>(pub Arc<T>);

@@ -17,7 +17,7 @@ use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, sandbox_values};
+use crate::shared::sandboxes::{LISTED, SANDBOX, sandbox_values};
 use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
@@ -376,7 +376,8 @@ impl ProfileRuntime {
             .shared()
             .read(|list| sandbox_values(list, &sandbox.repository, sandbox.for_copy));
         if sandbox.for_sign_in {
-            values.retain(|value| !value.name.starts_with(SIGN_IN));
+            let agents = [SIGN_IN, LISTED];
+            values.retain(|value| !agents.iter().any(|of| value.name.starts_with(of)));
         }
         values
     }

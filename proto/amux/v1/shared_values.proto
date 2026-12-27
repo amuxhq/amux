@@ -128,7 +128,7 @@ message SharedFile {
 }
 
 // A key or a password of the person's that agents may ask to use. No sandbox
-// is ever given one. It is never changed: another in its place is written
+// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
 // under a name of its own and then this one is deleted, so two devices that
 // change one while apart lose neither.
 message SharedSecret {
@@ -148,6 +148,16 @@ message SharedSecret {
   bytes about = 2;
   // The key, locked.
   bytes locked = 3;
+}
+
+// What agents may know of a secret: they see the whole list, to ask for one by
+// its name. A sandbox is told of each in a value of its own, which has nothing
+// of the vault or of what is locked.
+message ListedSecret {
+  string name = 1;
+  // What the key is and can do.
+  string description = 2;
+  repeated string websites = 3;
 }
 
 message SandboxSize {

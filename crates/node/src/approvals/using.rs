@@ -15,7 +15,7 @@ use uuid::Uuid;
 use wire::approval_request::{From as Asker, Wants};
 use wire::{
     AgentApprovals, AnswerApprovalRequest, ApprovalEnd, ApprovalOutcome, ApprovalRequest,
-    AskApprovalRequest, ErrorCode, FromAgent, OpenWebsite, answer_approval_request,
+    AskApprovalRequest, ErrorCode, FromAgent, ListedSecret, OpenWebsite, answer_approval_request,
     ask_approval_request, envelope,
 };
 
@@ -23,6 +23,8 @@ use super::push;
 use crate::grpc::wire_error;
 use crate::own_agents;
 use crate::runtime::{AgentId, ProfileRuntime, core_agent};
+use crate::shared::devices::SECRET;
+use crate::shared::sandboxes::listed;
 
 /// How long a website has to answer a request its agent waits for, whose
 /// provider gives a tool about a minute.
@@ -48,6 +50,19 @@ type Do = secret_core::Do<ApprovalRequest, Given>;
 pub(crate) struct Approvals(Arc<tokio::sync::Mutex<HashMap<AgentId, Uses>>>);
 
 impl ProfileRuntime {
+    /// What an agent here may know of its person's secrets, by name.
+    pub(crate) fn listed_secrets(&self) -> Vec<ListedSecret> {
+        let mut all: Vec<_> = match self.sandboxed() {
+            Some(sandboxed) => sandboxed.listed_secrets(),
+            None => self.shared().read(|list| {
+                let secrets = list.under(SECRET);
+                secrets.filter_map(|(.., value)| listed(value)).collect()
+            }),
+        };
+        all.sort_by_cached_key(|one| one.name.to_lowercase());
+        all
+    }
+
     /// An agent asks. What it may do already is done, and answered with what
     /// came of it; anything else waits for its person.
     pub(crate) async fn ask_approval(

@@ -376,7 +376,8 @@ enum SecretCommand {
     /// longer line.
     Add {
         name: String,
-        /// What it is for. An agent sees this once you let it use the key.
+        /// What the key is and can do. Agents can see it, as they can the name
+        /// and the websites.
         #[arg(long, default_value = "", hide_default_value = true)]
         description: String,
         /// A website it may be sent to, such as api.example.com. Give it

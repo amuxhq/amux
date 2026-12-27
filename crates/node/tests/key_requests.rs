@@ -475,6 +475,43 @@ async fn a_request_that_cannot_be_made_is_refused_at_once() {
     story.ends().await;
 }
 
+/// An agent is told what each secret is called, what its key can do and where
+/// it goes, and nothing of the key or of what it is locked to. Its person has
+/// a list of their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_told_which_secrets_there_are_and_no_key() {
+    use prost::Message as _;
+    let story = Story::new(|_| ok("", "fine")).await;
+    for (id, name) in [(1, "Stripe"), (2, "hetzner"), (3, "")] {
+        let about = wire::shared_secret::About {
+            name: name.to_owned(),
+            description: format!("What {name} can do"),
+            websites: vec!["api.example.com".to_owned()],
+            key_saved_at_ms: 1,
+        };
+        let secret = wire::SharedSecret {
+            vault: b"which-vault".to_vec(),
+            about: about.encode_to_vec(),
+            locked: b"what-is-locked".to_vec(),
+        };
+        let name = format!("secret/{}", uuid::Uuid::from_bytes([id; 16]));
+        let list = story.runtime.shared();
+        list.set(&name, secret.encode_to_vec()).unwrap();
+    }
+    let asked = || wire::ListSecretsRequest {};
+    let mut agent = story.calls(Some(story.agent.id)).await;
+    let told = agent.list_secrets(asked()).await.unwrap().into_inner();
+    let listed = |name: &str| wire::ListedSecret {
+        name: name.to_owned(),
+        description: format!("What {name} can do"),
+        websites: vec!["api.example.com".to_owned()],
+    };
+    assert_eq!(told.secrets, [listed("hetzner"), listed("Stripe")]);
+    let refused = story.calls(None).await.list_secrets(asked()).await;
+    assert_eq!(code(refused), Code::PermissionDenied);
+    story.ends().await;
+}
+
 /// Its keys go with an agent's process, and what it asked for with its place
 /// among the person's chats.
 #[tokio::test(flavor = "multi_thread")]

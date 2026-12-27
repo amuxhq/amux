@@ -792,6 +792,11 @@ impl Body {
                     chat.composer.turned_away(why);
                 }
                 chat.card.settle(id, open, &mut self.cards, cx);
+                let uses = open && (tools.iter()).any(|tool| !matches!(tool, Tool::Card));
+                if chat.waking.settle(id, uses, cx) {
+                    chat.review.ask_again(id, cx);
+                    chat.terminals.ask_again();
+                }
                 chat.review.settle(id, tools, open, cx);
                 let files = FilesOf::Agent(id.clone());
                 let shown = chat.around.open.then_some(tools);
@@ -805,9 +810,6 @@ impl Body {
                 for one in chat.terminals.settle(id, shown, cx) {
                     self.news.push(News::Terminals(id.clone(), one));
                 }
-                let uses =
-                    chat.around.open && (tools.iter()).any(|tool| !matches!(tool, Tool::Card));
-                chat.waking.settle(id, uses, cx);
                 chat.previews.settle(id, &self.proxies, cx);
                 chat.around.covered = chat.asks.covers(id, cx.told());
                 chat.around.comments = chat.review.comments();
@@ -1038,6 +1040,9 @@ impl Body {
             .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
             .map(|at| at.sandboxes.between(id, chat.waking.held(), told))
             .unwrap_or_default();
+        let sandbox_wait = (self.profiles.get(&id.profile))
+            .filter(|_| chat.around.gone.is_none())
+            .and_then(|at| at.sandboxes.instead_of_tools(id, chat.waking.tools(), told));
         feed.activity = match (&sandbox.line, feed.activity) {
             // Its agent has the message, and starts once this is done.
             (Some(ActivityNotice::StartingSandbox { .. }), _) | (_, None) => sandbox.line,
@@ -1064,6 +1069,7 @@ impl Body {
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
                 sandbox: sandbox.notice,
+                sandbox_wait,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),
                 composer,

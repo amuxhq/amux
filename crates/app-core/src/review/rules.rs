@@ -482,6 +482,16 @@ impl Review {
         news
     }
 
+    /// What its device refused is asked for again: it can answer now.
+    pub fn ask_again(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
+        if self.page.failed.take().is_some() {
+            self.look(false);
+        }
+        if let Some(round) = &mut self.round {
+            round.ask_again(chat, cx);
+        }
+    }
+
     fn look(&mut self, refresh: bool) {
         self.link.cut = None;
         self.page.stale = true;

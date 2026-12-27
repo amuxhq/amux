@@ -28,6 +28,7 @@ use gui::window::accesskit::Role;
 
 use crate::controls::{Controls, Tone, icon_button_in, line_across, small_button, spinner};
 use crate::drawn::Drawn;
+use crate::sandboxes::sandbox_wait;
 use crate::theme::*;
 use crate::words::{offer, tools as say};
 use crate::{Do, FromApp, icons, middle};
@@ -268,7 +269,12 @@ pub fn panel(desk: &DeskScreen, app: &FromApp, width: f32) -> El<Do> {
         mac: app.around.command,
         dark: app.around.dark,
     });
+    let agents = desk.files.get(&FilesOf::Agent(tools.chat.clone()));
+    let waits = (tab.shows.tool())
+        .and_then(|tool| desk.chats.get(&tools.chat)?.instead_of(&tool, agents))
+        .map(|wait| sandbox_wait(wait, app.now));
     let shown = match (&tab.shows, of) {
+        _ if waits.is_some() => waits.unwrap_or_else(nothing),
         (Shows::Choosing, _) => choosing(tools, desk.chats.get(&tools.chat)),
         (Shows::Review, Some(of)) => review::review(&of),
         (Shows::Terminal(view), Some(of)) => terminal::terminal(&of, *view),

@@ -27,6 +27,18 @@ pub enum Shows {
 }
 
 impl Shows {
+    /// What of the chat it is; none while one is chosen.
+    pub fn tool(&self) -> Option<Tool> {
+        Some(match *self {
+            Shows::Choosing => return None,
+            Shows::Review => Tool::Review,
+            Shows::Files => Tool::Files,
+            Shows::File(id) => Tool::File(id),
+            Shows::Terminal(view) => Tool::Terminal(view),
+            Shows::Page(id) => Tool::Page(id),
+        })
+    }
+
     /// What closing its tab ends of the chat's: a terminal's view, as ✕
     /// does, which ends a shell idle at its prompt; a page, with its
     /// connections.

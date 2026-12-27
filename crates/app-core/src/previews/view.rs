@@ -32,6 +32,8 @@ pub struct PageView {
     /// What was typed, where that is neither a port nor an address.
     pub mistyped: Option<String>,
     pub failure: Option<PageProblem>,
+    /// It is on its way to its first page, and has none to show till then.
+    pub loads_first: bool,
     /// A literal loopback address the page called, which reaches this
     /// device and not the agent's.
     pub notice: Option<String>,
@@ -165,6 +167,7 @@ impl Page {
             },
             mistyped: self.mistyped.clone(),
             failure,
+            loads_first: self.go.is_some() && self.at.is_none(),
             notice: self.notice.clone(),
             reloaded: self.reloaded,
             served,

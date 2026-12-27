@@ -5,8 +5,9 @@ use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
+use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{ProviderKind, SandboxesAct};
-use app_core::{Act, AgentKey, FieldId};
+use app_core::{Act, AgentKey, FieldId, Tool};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage, Tab};
 use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
@@ -24,6 +25,7 @@ pub const SCENES: &[Scene] = &[
     the_first,
     in_its_chat,
     starting_slowly,
+    its_tools,
     cannot_start,
     setting_up,
     deleting,
@@ -276,6 +278,37 @@ fn starting_slowly(screens: &Screens) {
         at.show(screens, name);
     }
     at.p.w.release(held);
+}
+
+/// Its files, a terminal, its changes and a page it serves, opened while it
+/// sleeps.
+fn its_tools(screens: &Screens) {
+    for (name, after, change) in shown::TOOLS {
+        let mut at = boxed(Sandboxes::all_well);
+        let agent = at.in_chat();
+        let (chat, sandbox) = (at.p.phone.chat(&agent), at.sandbox.host_id());
+        let asked = at.p.app.now();
+        at.sandbox_is(|at| *at = shown::starts(sandbox, change, asked));
+        let p = &mut at.p;
+        let _held = [Kind::ListFolder, Kind::CreateTerminal, Kind::OpenReview]
+            .map(|kind| p.w.hold_request(&p.app, kind, at.sandbox));
+        let tool = |tool| PhoneIntent::Open(PhonePage::Tool(chat.clone(), tool));
+        match name {
+            "sandboxes.tool-files" => p.go(tool(Tool::Folder(String::new()))),
+            "sandboxes.tool-changes" => p.go(tool(Tool::Review)),
+            "sandboxes.tool-terminal" => {
+                let terminals = p.app.screen().chats[&chat].terminals.as_ref();
+                let open = terminals.expect("terminals are offered").open.clone();
+                p.press(&open);
+            }
+            _ => {
+                let url = "http://localhost:3000/".to_owned();
+                p.go(Act::Previews(chat, PreviewsAct::Link { url }));
+            }
+        }
+        p.w.advance(after);
+        at.show(screens, name);
+    }
 }
 
 /// The list says why, of the agents whose sandboxes cannot start.

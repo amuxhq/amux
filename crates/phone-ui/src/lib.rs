@@ -261,6 +261,13 @@ fn on_stack(
     page: &PhonePage,
     app: &FromApp,
 ) -> Option<(El<Do>, Vec<Written>)> {
+    if let PhonePage::Tool(id, tool) = page
+        && let Some(chat) = screen.chats.get(id)
+        && let files = screen.files.get(&FilesOf::Agent(id.clone()))
+        && let Some(wait) = chat.instead_of(tool, files)
+    {
+        return Some((sandboxes::sandbox_wait(wait, app), Vec::new()));
+    }
     match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             let keys = screen.frame.keys.as_ref().filter(|keys| {
@@ -569,6 +576,11 @@ pub fn stands_for(screen: &PhoneScreen, place: &PhonePlace, now_ms: i64) -> Opti
     match place {
         PhonePlace::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
             chat::stands_for(screen, id, now_ms)
+        }
+        PhonePlace::Page(PhonePage::Tool(id, _)) => {
+            let wait = screen.chats.get(id)?.sandbox_wait.as_ref()?;
+            let more = ui_parts::around::activity_stands_for(wait.starting.as_ref()?, now_ms)?;
+            Some(Duration::from_millis(more.unsigned_abs()))
         }
         PhonePlace::Card(id) => overview::stands_for(screen, id, now_ms),
         _ => None,

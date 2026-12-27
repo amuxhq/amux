@@ -302,6 +302,14 @@ impl Terminals {
         Some(TerminalsNews::Gone(id))
     }
 
+    /// Shells that could not be made are asked for again: their device can
+    /// answer now.
+    pub fn ask_again(&mut self) {
+        for view in self.views.values_mut() {
+            view.failed = None;
+        }
+    }
+
     pub fn settle(
         &mut self,
         chat: &ChatId,

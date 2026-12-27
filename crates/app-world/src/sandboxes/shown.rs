@@ -290,6 +290,22 @@ pub const STARTS: [(&str, i64, Says); 7] = [
     }),
 ];
 
+/// What stands in place of the files, a terminal, the changes and a page of an
+/// agent whose sandbox is not up, as [`STARTS`] is told.
+pub const TOOLS: [(&str, i64, Says); 4] = [
+    ("sandboxes.tool-files", 14_000, |_, _| {}),
+    ("sandboxes.tool-terminal", 14_000, |at, _| {
+        at.trouble = SandboxTrouble::TooManyAwake as i32;
+    }),
+    ("sandboxes.tool-changes", 14_000, |at, _| {
+        at.trouble = SandboxTrouble::Plan as i32;
+        at.said = "Your account has run out of credit.".to_owned();
+    }),
+    ("sandboxes.tool-page", 74_000, |at, asked| {
+        at.starting_since_ms = Some(asked);
+    }),
+];
+
 /// Agents of `of` in sandboxes that cannot start, each for a reason of its
 /// own, and one in a sandbox on its way up, at `now`: what is said of them in
 /// a list.

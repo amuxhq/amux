@@ -5,14 +5,17 @@
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
     Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
-    SandboxesPage, SignInRow, UnknownRow,
+    SandboxWait, SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{ByteKey, FieldId};
 use gui::code::code;
 use gui::color::Shade;
-use gui::el::{Align, El, Item, Offer, column, hosted, mark, maybe, nothing, row, words};
+use gui::el::{
+    Align, El, Item, Offer, column, hosted, mark, maybe, nothing, rich, row, scroll, space, words,
+};
 use gui::text::span;
 use gui::window::accesskit::Role;
+use ui_parts::around::activity;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{Now, dated, facts, offer};
@@ -336,6 +339,32 @@ pub fn notice_panel(look: &Look, notice: &SandboxNotice) -> El<Do> {
         .cross(Align::Start)
         .pad(14.0);
     panel(look, [shown])
+}
+
+/// In place of a tool that has nothing to show before its sandbox is up.
+pub fn sandbox_wait(wait: &SandboxWait, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let starting = maybe(wait.starting.as_ref(), |it| {
+        let (said, clock) = activity(it, app.now.ms());
+        let clock = clock.map(|clock| format!("  {clock}")).unwrap_or_default();
+        let said = vec![
+            span(said, look.detail, MUTED),
+            span(clock, look.caption.even_digits(), FAINT),
+        ];
+        let line = row([dot(MUTED), rich(said).aside()]).gap(8.0);
+        column([line.side(Align::Middle)])
+    });
+    let notice = maybe(wait.notice.as_ref(), |it| {
+        notice_panel(look, &dated(it, app.now))
+    });
+    let all = column([starting, notice]).gap(14.0).pad_xy(MARGIN, 16.0);
+    column([
+        space().grow_down(),
+        scroll("sandbox wait", all),
+        space().grow_down(),
+    ])
+    .pads(app.around.clear())
+    .grow_down()
 }
 
 /// The field of what is asked.

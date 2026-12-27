@@ -1310,9 +1310,8 @@ it holds, walking into its own agents and taking each paired host's agent's
 own count for what lies below it, so the count reaches every host that host
 knows of; it is best effort, and a host out of reach may be undercounted. A
 replica row carries its origin's count. It never carries a snapshot: a client
-reads an agent's conversation from the agent's own session, which the client
-library keeps open for every live agent (see [the client
-library](CLIENT.md#the-fleet)), so the row stays small.
+reads an agent's conversation from the agent's own session, opened with its
+chat (see [the client library](CLIENT.md#the-fleet)), so the row stays small.
 
 `native` is set on a provider subagent: an agent that Claude's Agent tool or a
 Codex child thread started inside its parent's provider process, carrying the

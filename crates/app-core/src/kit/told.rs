@@ -481,25 +481,6 @@ impl Told {
                     .get(chat)
                     .is_some_and(|want| want.depth > Depth::Off)
         });
-        for (chat, want) in sessions {
-            if want.depth == Depth::Off {
-                continue;
-            }
-            if !self.sessions.contains_key(chat) {
-                let fleet = self.fleets.get(&chat.profile).map(|fleet| &fleet.state);
-                let Some(agent) = fleet.and_then(|fleet| fleet.agent(&chat.agent)) else {
-                    continue;
-                };
-                let mut session = SessionFollow::new(chat.clone(), agent.clone());
-                let was = flight.owned_by(Owner::Chat(chat.clone()));
-                if let Some(host) = fleet.and_then(|fleet| fleet.host(&chat.agent.host)) {
-                    session.set_host(now, flight, host);
-                }
-                flight.owned_by(was);
-                self.changed.insert(chat.clone());
-                self.sessions.insert(chat.clone(), session);
-            }
-        }
         for (chat, session) in &mut self.sessions {
             let was = flight.owned_by(Owner::Chat(chat.clone()));
             let want = sessions.get(chat).copied().unwrap_or_default();
@@ -515,6 +496,33 @@ impl Told {
             flight.owned_by(was);
         }
         wake
+    }
+
+    /// The chats wanted from now, each made in the step that wants it, so
+    /// one just opened can be written in at once.
+    pub(super) fn hold<'a>(
+        &mut self,
+        now: Ms,
+        flight: &mut Flight,
+        chats: impl Iterator<Item = &'a ChatId>,
+    ) {
+        for chat in chats {
+            if self.sessions.contains_key(chat) {
+                continue;
+            }
+            let fleet = self.fleets.get(&chat.profile).map(|fleet| &fleet.state);
+            let Some(agent) = fleet.and_then(|fleet| fleet.agent(&chat.agent)) else {
+                continue;
+            };
+            let mut session = SessionFollow::new(chat.clone(), agent.clone());
+            let was = flight.owned_by(Owner::Chat(chat.clone()));
+            if let Some(host) = fleet.and_then(|fleet| fleet.host(&chat.agent.host)) {
+                session.set_host(now, flight, host);
+            }
+            flight.owned_by(was);
+            self.changed.insert(chat.clone());
+            self.sessions.insert(chat.clone(), session);
+        }
     }
 
     /// The agent's chat made now, before the agent is: what this app sends

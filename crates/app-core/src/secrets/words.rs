@@ -25,6 +25,27 @@ pub(super) fn no_website(wrong: &str) -> String {
     format!("“{wrong}” isn’t the name of a website. One looks like api.example.com.")
 }
 
+/// None where nothing of what it could open is left.
+pub(super) fn could_open(device: &str, mut names: Vec<String>) -> Option<String> {
+    for name in &mut names {
+        if name.is_empty() {
+            "a secret from a newer amux".clone_into(name);
+        }
+    }
+    let names = crate::devices::pairing::listed(&names);
+    (!names.is_empty()).then(|| format!("You removed {device}, which could open {names}."))
+}
+
+/// Said after what `devices` that were removed could open. A key is still
+/// locked there, so a device that was only replaced gives nothing away.
+pub(super) fn if_lost(devices: usize) -> String {
+    let device = if devices == 1 { "it" } else { "one of them" };
+    format!(
+        "The keys are still locked there. If somebody else may have {device} and know its \
+         passcode, make new keys where these came from, and replace them here."
+    )
+}
+
 pub(super) fn not_deleted(name: &str) -> String {
     match name {
         "" => "The secret wasn’t deleted.".to_owned(),

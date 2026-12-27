@@ -42,7 +42,12 @@ pub fn secrets(it: &SecretsPage) -> El<Do> {
     let opens = maybe((!it.opens.is_empty()).then_some(&it.opens), |opens| {
         group("Can Open Secrets", opens.iter().map(opener), "")
     });
-    column([maybe(it.trouble.as_ref(), notice_card), kept, opens, lost]).gap(20.0)
+    let removed = maybe((!it.removed.is_empty()).then_some(&it.removed), |removed| {
+        let said = removed.iter().map(|said| aside(said));
+        column(said.collect::<Vec<_>>()).gap(4.0)
+    });
+    let trouble = maybe(it.trouble.as_ref(), notice_card);
+    column([trouble, kept, opens, lost, removed]).gap(20.0)
 }
 
 fn secret(it: &SecretRow) -> El<Do> {

@@ -1,6 +1,7 @@
-use wire::{ByteKey, Platform};
+use wire::{ByteKey, Platform, SavedSecret};
 
-use super::{SecretLine, Secrets, SecretsAct, Sheet, Writing, about, said, words};
+use super::once::{about, opened_by};
+use super::{SecretLine, Secrets, SecretsAct, Sheet, Writing, said, words};
 use crate::kit::{Given, ProfileId, Told};
 use crate::sandboxes::{SandboxButton, SandboxNotice};
 use crate::{Act, Offer, Why};
@@ -25,6 +26,9 @@ pub struct SecretsPage {
     pub lost_about: String,
     /// The devices that can open any.
     pub opens: Vec<OpensRow>,
+    /// What devices the person removed could open, and what to do about it if
+    /// somebody else has one. Said last, and quietly: most were only replaced.
+    pub removed: Vec<String>,
     pub trouble: Option<SandboxNotice>,
     pub sheet: Option<SecretSheet>,
 }
@@ -96,6 +100,7 @@ impl Secrets {
             lost_title: words::LOST_TITLE.to_owned(),
             lost_about: words::LOST.to_owned(),
             opens: Vec::new(),
+            removed: Vec::new(),
             trouble: None,
             sheet: None,
         };
@@ -108,17 +113,14 @@ impl Secrets {
             page.cannot_add = Some(words::NO_VAULT.to_owned());
         }
         for held in &said.secrets {
-            let vault = held.secret.as_ref().map(|it| &it.vault);
-            let mut devices = said.devices.iter();
-            let opens =
-                devices.any(|it| vault.is_some_and(|vault| it.opens_vaults.contains(vault)));
+            let opens = opened_by(said, held).next().is_some();
             let about = about(held);
             let websites = match about.websites.is_empty() {
                 true => words::COMMANDS.to_owned(),
                 false => about.websites.join(", "),
             };
-            let id = || ByteKey(held.secret_id.clone());
-            let going = self.going.iter().any(|(going, _)| *going == held.secret_id);
+            let id = || ByteKey(held.id.clone());
+            let going = self.going.iter().any(|(going, _)| *going == held.id);
             let mut does = vec![button(profile, "Delete…", SecretsAct::Delete(id()))];
             if opens && !about.name.is_empty() {
                 does.insert(0, button(profile, "Replace…", SecretsAct::Replace(id())));
@@ -155,20 +157,26 @@ impl Secrets {
         }
         page.about = page.secrets.is_empty().then(|| words::ABOUT.to_owned());
         page.kept = (!page.secrets.is_empty()).then(|| words::KEPT.to_owned());
-        let fleet = told.fleet_so_far(profile);
         let opens = said.devices.iter().filter(|it| !it.opens_vaults.is_empty());
         page.opens = opens
-            .filter_map(|it| {
-                let host = fleet?.host(&it.host_id)?;
-                let platform = host.platform();
-                Some(OpensRow {
-                    device: ByteKey(it.host_id.clone()),
-                    platform,
-                    name: host.name().to_owned(),
-                    line: words::opens_with(platform).to_owned(),
-                })
+            .map(|it| OpensRow {
+                device: ByteKey(it.host_id.clone()),
+                platform: it.platform(),
+                name: it.name.clone(),
+                line: words::opens_with(it.platform()).to_owned(),
             })
             .collect();
+        let removed = said.lost.iter().filter_map(|it| {
+            let had = |one: &&SavedSecret| it.secret_ids.contains(&one.id);
+            let had = said.secrets.iter().filter(had);
+            let mut names: Vec<_> = had.map(|one| about(one).name).collect();
+            names.sort_by_cached_key(|name| name.to_lowercase());
+            words::could_open(&it.name, names)
+        });
+        page.removed = removed.collect();
+        if !page.removed.is_empty() {
+            page.removed.push(words::if_lost(page.removed.len()));
+        }
         page.trouble = self.trouble.as_ref().map(|(title, why)| SandboxNotice {
             title: title.clone(),
             detail: Some(why.clone()),
@@ -184,7 +192,7 @@ impl Secrets {
         match self.sheet.as_ref()? {
             Sheet::Write(it) => Some(it.sheet(profile, put_away)),
             Sheet::Delete(id) => {
-                let held = said.secrets.iter().find(|one| one.secret_id == *id)?;
+                let held = said.secrets.iter().find(|one| one.id == *id)?;
                 let name = about(held).name;
                 Some(SecretSheet {
                     title: match name.is_empty() {

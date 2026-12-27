@@ -10,6 +10,8 @@
 //! [`devices`] decides which devices are given the list; [`sync`] keeps it
 //! the same on all of them. [`sign_ins`], [`providers`] and
 //! [`files`] get what a person puts in it, and [`sandboxes`] decides what of it a sandbox is given.
+//! [`vaults`] keeps what a person saved for their agents to ask for, which only
+//! their apps can open.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -25,6 +27,7 @@ pub mod providers;
 pub mod sandboxes;
 pub mod sign_ins;
 pub(crate) mod sync;
+pub(crate) mod vaults;
 
 /// The file, in the profile's directory.
 pub const SHARED: &str = "shared.sqlite";

@@ -7,8 +7,8 @@ use shot::seen::Seen;
 fn seen() -> Seen {
     let mut w = World::new(1);
     let here = w.machine("studio");
-    let id = here.host_id();
-    here.secrets(|at| at.in_use(&[&id]));
+    let own = here.as_opener();
+    here.secrets(|at| at.in_use(&[own]));
     Seen::start(w, here)
 }
 

@@ -4,19 +4,20 @@ use app_core::secrets::{SecretLine, SecretsAct};
 use app_core::{Act, FieldId};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Secrets, World};
+use wire::SecretDevice;
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens};
 
-pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens];
+pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens, after_removing_two];
 
 /// Their page, on a phone whose person has a Mac too.
-fn kept(change: impl FnOnce(&mut Secrets, &[&[u8]])) -> Pocket {
+fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Pocket {
     let mut w = World::new(1);
     let phone = w.phone(PHONE);
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.pair(phone, mac);
-    phone.secrets(|at| change(at, &[&phone.host_id(), &mac.host_id()]));
+    phone.secrets(|at| change(at, &[phone.as_opener(), mac.as_opener()]));
     let mut p = Pocket::at(w, phone, PhoneConfig::android());
     p.go(PhoneIntent::Open(PhonePage::Secrets));
     p
@@ -57,4 +58,8 @@ fn none_yet(screens: &Screens) {
 
 fn no_device_opens(screens: &Screens) {
     kept(Secrets::stranded).write(screens, "secrets.stranded");
+}
+
+fn after_removing_two(screens: &Screens) {
+    kept(Secrets::after_removing).write(screens, "secrets.removed");
 }

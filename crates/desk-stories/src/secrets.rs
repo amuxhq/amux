@@ -4,20 +4,27 @@ use app_core::secrets::{SecretLine, SecretsAct, SecretsPage};
 use app_core::{Act, FieldId, Page};
 use app_desk::DeskIntent;
 use app_world::{Secrets, World};
+use wire::SecretDevice;
 
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window};
 
-pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens, none_can_be_added];
+pub const SCENES: &[Scene] = &[
+    there,
+    none_yet,
+    no_device_opens,
+    after_removing_two,
+    none_can_be_added,
+];
 
 /// The settings of a Mac whose person has an iPhone too, down at the secrets.
-fn kept(change: impl FnOnce(&mut Secrets, &[&[u8]])) -> Window {
+fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
     let phone = w.phone("iPhone");
     w.pair(mac, phone);
     mac.sign_in("ada@example.com");
-    mac.secrets(|at| change(at, &[&mac.host_id(), &phone.host_id()]));
+    mac.secrets(|at| change(at, &[mac.as_opener(), phone.as_opener()]));
     let mut window = Window::at(w, mac);
     window.go(DeskIntent::OpenPage(Page::Settings));
     window
@@ -63,6 +70,10 @@ fn none_yet(screens: &Screens) {
 
 fn no_device_opens(screens: &Screens) {
     kept(Secrets::stranded).show(screens, "secrets.stranded");
+}
+
+fn after_removing_two(screens: &Screens) {
+    kept(Secrets::after_removing).show(screens, "secrets.removed");
 }
 
 /// A PC whose person has no other device yet.

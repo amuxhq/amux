@@ -275,7 +275,7 @@ fn a_lost_device(screens: &Screens) {
     let laptop = at.p.w.machine("laptop");
     at.p.w.pair(at.p.phone, laptop);
     at.says(Sandboxes::had_everything);
-    at.p.phone.secrets(|it| it.in_use(&[&laptop.host_id()]));
+    at.p.phone.secrets(|it| it.in_use(&[laptop.as_opener()]));
     at.p.go(PhoneIntent::Tab(Tab::Devices));
     let profile = at.p.profile();
     let id = ByteKey(laptop.host_id());

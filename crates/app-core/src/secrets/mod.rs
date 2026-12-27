@@ -4,20 +4,26 @@
 //!
 //! - Names, notes and websites are shown without asking the person who they
 //!   are. A key never is, not even to them.
-//! - A key is typed or pasted here, goes to the daemon once, which locks it,
-//!   and is let go of with the form it was typed in.
+//! - A key is typed or pasted here, goes once to the client library, which
+//!   locks it before the daemon has it, and is let go of with the form it was
+//!   typed in.
 //! - Two secrets of one name are both shown. Devices that changed one while
 //!   apart each made another, and the person says which goes.
+//! - What a device the person removed could open is said for as long as they
+//!   have not put a new key in place of each, or deleted it.
 //! - Where the daemon keeps none, nothing of any of this shows.
 //!
-//! `view` is what is shown, in `words`.
+//! `view` is what is shown, in `words`; `once` is what a command says of them
+//! too.
 
+pub mod once;
 mod view;
 mod words;
 
+use once::{about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
 use wire::shared_secret::About;
-use wire::{ByteKey, HeldSecret, SubscribeSecretsResponse as Said};
+use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};
 
 use crate::kit::{Cx, Edit, Field, Follow, Outcome, ProfileId, Told, Words};
 
@@ -29,6 +35,26 @@ pub enum SecretLine {
     Key,
     Note,
     Websites,
+}
+
+/// A secret as its person wrote it, for the client library to lock.
+#[derive(Clone, Default, PartialEq)]
+pub struct Typed {
+    pub name: String,
+    pub note: String,
+    pub websites: Vec<String>,
+    pub key: String,
+    /// The vault to lock it to.
+    pub vault: Vec<u8>,
+    /// The secret this takes the place of.
+    pub replaces: Option<Vec<u8>>,
+}
+
+/// Without the key, nor what is said of it.
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Typed")
+    }
 }
 
 /// What a person does about their secrets, each named by its id.
@@ -87,14 +113,14 @@ impl std::fmt::Debug for Writing {
 
 impl Writing {
     /// An empty form, or one with everything of `one` but its key.
-    fn of(one: Option<(&HeldSecret, About)>) -> Self {
+    fn of(one: Option<(&SavedSecret, About)>) -> Self {
         let given = |text: &str| {
             let mut field = Field::default();
             field.give(Words::plain(text));
             field
         };
         let (replaces, about) = match one {
-            Some((held, about)) => (Some(held.secret_id.clone()), about),
+            Some((held, about)) => (Some(held.id.clone()), about),
             None => (None, About::default()),
         };
         Self {
@@ -129,7 +155,7 @@ impl Writing {
         let Some((vault, taken)) = said(profile, cx.told()).and_then(|said| {
             let replaced = self.replaces.as_ref();
             let others = said.secrets.iter();
-            let mut others = others.filter(|one| Some(&one.secret_id) != replaced);
+            let mut others = others.filter(|one| Some(&one.id) != replaced);
             let name = self.name.words().text.trim();
             let taken = others.any(|one| about(one).name.eq_ignore_ascii_case(name));
             Some((said.save_to.clone()?, taken))
@@ -149,7 +175,7 @@ impl Writing {
             }
         };
         self.problem = None;
-        let save = wire::SaveSecretRequest {
+        let save = Typed {
             name,
             note: self.note.words().text.trim().to_owned(),
             websites,
@@ -161,41 +187,8 @@ impl Writing {
     }
 }
 
-/// The host names in what a person wrote or pasted, where addresses of pages
-/// stand for the sites they are on; or the one that is neither.
-fn websites(text: &str) -> Result<Vec<String>, String> {
-    let mut websites = Vec::new();
-    for one in text.split(|letter: char| letter.is_whitespace() || letter == ',') {
-        if one.is_empty() {
-            continue;
-        }
-        let rest = one.split_once("://").map_or(one, |(_, rest)| rest);
-        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let part = |part: &str| {
-            let fits = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
-            !part.is_empty() && part.len() <= 63 && part.chars().all(fits)
-        };
-        if !host.contains('.') || !host.split('.').all(part) {
-            return Err(one.to_owned());
-        }
-        if !websites.contains(&host) {
-            websites.push(host);
-        }
-    }
-    Ok(websites)
-}
-
 fn said<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a Said> {
     told.secrets(profile).newest()
-}
-
-/// What a secret says of itself. One this version can't read says nothing,
-/// and can still be deleted.
-fn about(held: &HeldSecret) -> About {
-    use prost::Message as _;
-    let about = held.secret.as_ref().map(|it| it.about.as_slice());
-    About::decode(about.unwrap_or_default()).unwrap_or_default()
 }
 
 /// What the secret of this id, as the devices' shared list writes it, says of
@@ -204,8 +197,13 @@ pub(crate) fn about_of(profile: &ProfileId, id: &str, told: &Told) -> Option<Abo
     let plain = id.replace('-', "").to_lowercase();
     let hex = |id: &[u8]| -> String { id.iter().map(|byte| format!("{byte:02x}")).collect() };
     let mut secrets = said(profile, told)?.secrets.iter();
-    let held = secrets.find(|one| hex(&one.secret_id) == plain)?;
+    let held = secrets.find(|one| hex(&one.id) == plain)?;
     Some(about(held))
+}
+
+/// What nothing opens any more without the device `host`.
+pub(crate) fn only_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<String> {
+    once::only_it_opens(said(profile, told)?, host)
 }
 
 /// Whether this daemon keeps secrets.
@@ -220,7 +218,7 @@ impl Secrets {
             SecretsAct::Replace(id) => {
                 let secrets = said(profile, cx.told()).map(|said| &said.secrets[..]);
                 let mut secrets = secrets.unwrap_or_default().iter();
-                if let Some(one) = secrets.find(|one| one.secret_id == id.0) {
+                if let Some(one) = secrets.find(|one| one.id == id.0) {
                     let writing = Writing::of(Some((one, about(one))));
                     self.sheet = Some(Sheet::Write(Box::new(writing)));
                 }
@@ -279,40 +277,12 @@ impl Secrets {
                 Some(Err(why)) => {
                     let secrets = said(profile, cx.told()).map(|said| &said.secrets[..]);
                     let mut secrets = secrets.unwrap_or_default().iter();
-                    let name = secrets.find(|one| one.secret_id == id).map(about);
+                    let name = secrets.find(|one| one.id == id).map(about);
                     let name = name.unwrap_or_default().name;
                     self.trouble = Some((words::not_deleted(&name), why.to_string()));
                 }
             }
         }
         self.going = still;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::websites;
-
-    #[test]
-    fn a_page_s_address_stands_for_its_site() {
-        for (text, sites) in [
-            ("", &[][..]),
-            ("api.hetzner.cloud", &["api.hetzner.cloud"]),
-            (
-                "https://Api.Hetzner.cloud/v1/servers?page=2, sentry.io.\nsentry.io",
-                &["api.hetzner.cloud", "sentry.io"],
-            ),
-        ] {
-            assert_eq!(websites(text).unwrap(), sites, "{text}");
-        }
-        for text in [
-            "hetzner",
-            "user@sentry.io",
-            "sentry.io:8443",
-            "a..b",
-            "*.sentry.io",
-        ] {
-            assert_eq!(websites(text).unwrap_err(), text);
-        }
     }
 }

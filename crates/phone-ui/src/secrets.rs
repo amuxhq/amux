@@ -65,6 +65,10 @@ pub fn secrets(it: &SecretsPage, app: &FromApp) -> El<Do> {
             .gap(8.0),
         );
     }
+    if !it.removed.is_empty() {
+        let said = it.removed.iter().map(quiet);
+        parts.push(column(said.collect::<Vec<_>>()).gap(8.0));
+    }
     page(app, "secrets", parts)
 }
 

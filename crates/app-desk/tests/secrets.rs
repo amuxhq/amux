@@ -7,7 +7,7 @@ use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, VAULT, World, secret};
-use wire::ByteKey;
+use wire::{ByteKey, SecretDevice};
 
 const KEY: &str = "planted-key-7f3a";
 
@@ -18,11 +18,11 @@ struct Desk {
 }
 
 /// The settings of a Mac whose person has an iPhone too.
-fn desk(change: impl FnOnce(&mut Secrets, &[&[u8]])) -> Desk {
+fn desk(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Desk {
     let mut w = World::new(1);
     let (mac, phone) = (w.machine("mac"), w.phone("iPhone"));
     w.pair(mac, phone);
-    mac.secrets(|at| change(at, &[&mac.host_id(), &phone.host_id()]));
+    mac.secrets(|at| change(at, &[mac.as_opener(), phone.as_opener()]));
     let app = w.attach::<DeskCore>(mac);
     let mut desk = Desk { w, mac, app };
     desk.w.settle();
@@ -218,14 +218,72 @@ fn one_nothing_can_open_is_set_apart_and_none_is_added() {
     assert!(desk.page().lost.is_empty());
 }
 
+/// Each goes once its key is another or it is deleted, and the device with the
+/// last of them.
+#[test]
+fn what_a_removed_device_could_open_is_said_until_it_is_replaced() {
+    let mut desk = desk(Secrets::after_removing);
+    let removed = |desk: &Desk| desk.page().removed.clone();
+    let said = removed(&desk);
+    assert_eq!(
+        said[..2],
+        [
+            "You removed Old iPhone, which could open Hetzner, Release key and Sentry.",
+            "You removed laptop, which could open Sentry.",
+        ]
+    );
+    assert!(said[2].contains("may have one of them"), "{said:?}");
+    desk.choose("Sentry", "Replace…");
+    desk.types(SecretLine::Key, KEY);
+    desk.save();
+    let said = removed(&desk);
+    assert_eq!(
+        said[0],
+        "You removed Old iPhone, which could open Hetzner and Release key."
+    );
+    assert!(said[1].contains("may have it"), "{said:?}");
+    for name in ["Hetzner", "Release key"] {
+        desk.choose(name, "Delete…");
+        desk.save();
+    }
+    assert_eq!(removed(&desk), [""; 0]);
+}
+
+#[test]
+fn unpairing_the_only_device_that_opens_them_says_so() {
+    let mut desk = desk(Secrets::in_use);
+    let phone = desk.page().opens.iter().find(|it| it.name == "iPhone");
+    let phone = phone.expect("it opens them").device.clone();
+    let asks = |desk: &mut Desk| {
+        desk.go(DeskIntent::OpenPage(Page::Devices));
+        let unpair = DevicesAct::Unpair(phone.clone());
+        desk.go(Act::Devices(desk.profile(), unpair));
+        let list = desk.app.screen().pages.devices.clone().expect("the list");
+        let question = list.unpair.expect("it asks first");
+        desk.press(&question.cancel);
+        question.secrets
+    };
+    assert_eq!(asks(&mut desk), None, "the Mac opens them too");
+    desk.mac.secrets(|at| {
+        let is_it = |it: &SecretDevice| it.host_id == phone.0;
+        at.said.devices.retain(is_it);
+    });
+    desk.w.settle();
+    let said = asks(&mut desk);
+    assert_eq!(
+        said.as_deref(),
+        Some("Only iPhone can open your 3 secrets.")
+    );
+}
+
 #[test]
 fn a_device_unpaired_says_which_secrets_it_could_open() {
     let mut desk = desk(Secrets::in_use);
     let old = desk.w.machine("old-laptop");
     desk.w.pair(desk.mac, old);
     let held = secret("Hetzner", "", &[], VAULT);
-    let named = |held: &wire::HeldSecret| {
-        let id = held.secret_id.iter().map(|byte| format!("{byte:02x}"));
+    let named = |held: &wire::SavedSecret| {
+        let id = held.id.iter().map(|byte| format!("{byte:02x}"));
         format!("secret/{}", id.collect::<String>())
     };
     let gone = secret("Deleted since", "", &[], VAULT);

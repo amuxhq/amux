@@ -1074,6 +1074,7 @@ mod tests {
             type FollowAgentsStream = Events<wire::FollowAgentsResponse>;
             type FollowSessionStream = Events<wire::FollowSessionResponse>;
             type SyncSharedStream = Events<wire::SyncSharedResponse>;
+            type FollowVaultsStream = Events<wire::FollowVaultsResponse>;
 
             async fn follow_agents(
                 &self,
@@ -1150,6 +1151,13 @@ mod tests {
                 &self,
                 _: Request<wire::SyncSharedRequest>,
             ) -> Answer<Self::SyncSharedStream> {
+                unanswered()
+            }
+
+            async fn follow_vaults(
+                &self,
+                _: Request<wire::FollowVaultsRequest>,
+            ) -> Answer<Self::FollowVaultsStream> {
                 unanswered()
             }
         }

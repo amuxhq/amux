@@ -9,8 +9,8 @@ use crate::support::at_home;
 #[test]
 fn esc_puts_the_form_away_and_then_leaves_the_page() {
     let term = at_home();
-    let id = term.here.host_id();
-    term.here.secrets(|at| at.in_use(&[&id]));
+    let own = term.here.as_opener();
+    term.here.secrets(|at| at.in_use(&[own]));
     let mut term = term.again();
     assert!(term.app.screen().pages.secrets_offered);
     term.go(Go::Page(Page::Secrets));

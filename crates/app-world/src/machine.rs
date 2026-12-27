@@ -233,6 +233,18 @@ impl Machine {
         self.place.settle();
     }
 
+    /// The device as its person's daemons list it among those that may open
+    /// secrets.
+    pub fn as_opener(&self) -> wire::SecretDevice {
+        let here = self.here();
+        wire::SecretDevice {
+            host_id: self.host_id(),
+            name: here.shell.name(),
+            platform: here.shell.install.platform as i32,
+            ..Default::default()
+        }
+    }
+
     /// Its secrets, looked at.
     pub fn of_secrets<R>(&self, look: impl FnOnce(&Secrets) -> R) -> R {
         look(&self.here().shell.secrets.borrow())

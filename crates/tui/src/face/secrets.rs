@@ -52,6 +52,12 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
         }
         doc.para(&page.lost_about, MARGIN, theme.faint());
     }
+    if !page.removed.is_empty() {
+        doc.blank();
+    }
+    for said in &page.removed {
+        doc.para(said, MARGIN, theme.faint());
+    }
 }
 
 fn secret(doc: &mut Doc, it: &SecretRow, column: usize) {

@@ -595,7 +595,7 @@
     },
     {
       "name": "sandboxes.lost",
-      "shows": "Asking before a lost device is unpaired everywhere.",
+      "shows": "Asking before a lost device is unpaired everywhere, saying which secrets nothing else opens.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
@@ -656,6 +656,11 @@
     {
       "name": "secrets.stranded",
       "shows": "A secret no device can open any more, apart from the others.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "secrets.removed",
+      "shows": "What devices the person removed could open, said last on the page.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

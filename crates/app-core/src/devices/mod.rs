@@ -830,6 +830,7 @@ impl Devices {
             name: device.name.clone(),
             platform: device.entry.platform(),
             sandboxes: crate::sandboxes::stay_on(profile, &unpairing.host, told),
+            secrets: crate::secrets::only_on(profile, &unpairing.host, told),
             turn_on: turn(true),
             turn_off: turn(false),
             others_too: unpairing.others_too && !others.is_empty(),

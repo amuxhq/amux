@@ -17,6 +17,7 @@ mod host {
     pub(super) mod reviews;
     pub(super) mod sandbox_control;
     pub(super) mod sandboxes;
+    pub(super) mod secrets;
     pub(super) mod terminals;
     pub(super) mod tunnels;
 }
@@ -45,6 +46,7 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     if entry != Entry::Link {
         local::mount(&mut routes, runtime, entry);
         host::sandboxes::mount(&mut routes, runtime);
+        host::secrets::mount(&mut routes, runtime);
     }
     host::agents::mount(&mut routes, runtime, entry);
     host::offers::mount(&mut routes, runtime, entry);

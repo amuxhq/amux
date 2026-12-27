@@ -8,7 +8,7 @@ use app_core::kit::{Request, Response};
 use futures_util::stream::poll_fn;
 use prost::Message as _;
 use wire::shared_secret::About;
-use wire::{HeldSecret, SecretDevice, SharedSecret, SubscribeSecretsResponse};
+use wire::{LostSecrets, SavedSecret, SecretDevice, SharedSecret, SubscribeSecretsResponse};
 
 use crate::answer::one;
 use crate::carry::Answering;
@@ -26,14 +26,14 @@ pub struct Secrets {
     pub said: SubscribeSecretsResponse,
     /// Why the next change is not made, once.
     pub refuses: Option<String>,
-    /// Every key saved, which no part of the app keeps.
+    /// Every key saved, which the real one never has.
     pub keys: Vec<String>,
     pub(crate) version: u64,
 }
 
 impl Secrets {
-    /// These secrets, which each of these devices, by its host's id, can open.
-    pub fn of(&mut self, secrets: Vec<HeldSecret>, opens: &[&[u8]]) {
+    /// These secrets, which each of these devices can open.
+    pub fn of(&mut self, secrets: Vec<SavedSecret>, opens: &[SecretDevice]) {
         self.on = true;
         self.said.secrets = secrets;
         self.saves_to(VAULT, opens);
@@ -41,10 +41,10 @@ impl Secrets {
 
     /// Each of these devices can open `vault` and no other, and it is what
     /// secrets are saved to from now on; none are where no device can.
-    pub fn saves_to(&mut self, vault: &[u8], opens: &[&[u8]]) {
-        let opens = opens.iter().map(|host| SecretDevice {
-            host_id: host.to_vec(),
+    pub fn saves_to(&mut self, vault: &[u8], opens: &[SecretDevice]) {
+        let opens = opens.iter().map(|device| SecretDevice {
             opens_vaults: vec![vault.to_vec()],
+            ..device.clone()
         });
         self.said.devices = opens.collect();
         self.said.save_to = (!self.said.devices.is_empty()).then(|| vault.to_vec());
@@ -52,13 +52,28 @@ impl Secrets {
 
     /// One that was locked to a vault nothing opens any more, by devices that
     /// have another now.
-    pub fn stranded(&mut self, opens: &[&[u8]]) {
+    pub fn stranded(&mut self, opens: &[SecretDevice]) {
         let old = secret("Hetzner", "Read-only", &["api.hetzner.cloud"], &[8; 32]);
         self.of(vec![old], opens);
     }
 
+    /// The person removed two devices, one of which could open all there was.
+    pub fn after_removing(&mut self, opens: &[SecretDevice]) {
+        self.in_use(opens);
+        self.said.lost = [
+            ("Old iPhone", &["Hetzner", "Release key", "Sentry"][..]),
+            ("laptop", &["Sentry"]),
+        ]
+        .map(|(name, had)| LostSecrets {
+            host_id: id_of(name),
+            name: name.to_owned(),
+            secret_ids: had.iter().map(|&name| id_of(name)).collect(),
+        })
+        .into();
+    }
+
     /// Two that go to a website and one that only commands use.
-    pub fn in_use(&mut self, opens: &[&[u8]]) {
+    pub fn in_use(&mut self, opens: &[SecretDevice]) {
         let secrets = [
             ("Hetzner", "Read-only", &["api.hetzner.cloud"][..]),
             ("Sentry", "The shop’s errors", &["sentry.io"]),
@@ -70,15 +85,15 @@ impl Secrets {
 }
 
 /// A secret of the made-up kind, locked to `vault`.
-pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> HeldSecret {
+pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
     let about = About {
         name: name.to_owned(),
         note: note.to_owned(),
         websites: websites.iter().map(|&at| at.to_owned()).collect(),
         key_saved_at_ms: 1,
     };
-    HeldSecret {
-        secret_id: id_of(name),
+    SavedSecret {
+        id: id_of(name),
         secret: Some(SharedSecret {
             vault: vault.to_vec(),
             about: about.encode_to_vec(),
@@ -88,8 +103,8 @@ pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> HeldSe
 }
 
 /// What the devices' shared list calls this one.
-pub fn in_the_list(held: &HeldSecret) -> String {
-    let id = held.secret_id.iter().map(|byte| format!("{byte:02x}"));
+pub fn in_the_list(held: &SavedSecret) -> String {
+    let id = held.id.iter().map(|byte| format!("{byte:02x}"));
     format!("secret/{}", id.collect::<String>())
 }
 
@@ -137,21 +152,19 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
             let mut kept = kept.borrow_mut();
             kept.version += 1;
             // Another one, even where it has the name of the one it replaces.
-            held.secret_id[15] = kept.version as u8;
-            let secret_id = held.secret_id.clone();
+            held.id[15] = kept.version as u8;
             let replaced = save.replaces.clone();
             let secrets = &mut kept.said.secrets;
-            secrets.retain(|one| Some(&one.secret_id) != replaced.as_ref());
+            secrets.retain(|one| Some(&one.id) != replaced.as_ref());
             secrets.push(held);
             kept.keys.push(save.key);
-            let said = wire::SaveSecretResponse { secret_id };
-            one(async move { Ok(Response::SaveSecret(Box::new(said))) })
+            one(async move { Ok(Response::SaveSecret(Box::default())) })
         }
         Request::DeleteSecret(delete) => {
             let mut kept = kept.borrow_mut();
             kept.version += 1;
             let secrets = &mut kept.said.secrets;
-            secrets.retain(|one| one.secret_id != delete.secret_id);
+            secrets.retain(|one| one.id != delete.secret_id);
             one(async move { Ok(Response::DeleteSecret(Box::default())) })
         }
         other => unreachable!("{:?} is not about secrets", other.kind()),

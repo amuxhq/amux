@@ -11,8 +11,8 @@ use crate::support::on_each_phone;
 fn back_puts_the_form_away_and_then_the_page() {
     on_each_phone(|mut p| {
         assert!(!p.app.screen().pages.secrets_offered);
-        let id = p.phone.host_id();
-        p.phone.secrets(|at| at.in_use(&[&id]));
+        let own = p.phone.as_opener();
+        p.phone.secrets(|at| at.in_use(&[own]));
         p = p.killed();
         assert!(p.app.screen().pages.secrets_offered);
         p.go(PhoneIntent::Open(PhonePage::Secrets));

@@ -4,17 +4,18 @@
 use app_world::{Secrets, World};
 use crossterm::event::KeyCode;
 use tui::Theme;
+use wire::SecretDevice;
 
 use super::Shown;
 use super::world::term;
 use crate::seen::Seen;
 
-fn kept(theme: Theme, change: impl FnOnce(&mut Secrets, &[&[u8]])) -> Seen {
+fn kept(theme: Theme, change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Seen {
     let mut w = World::new(1);
     let here = w.machine("studio");
     let phone = w.phone("iPhone");
     w.pair(here, phone);
-    here.secrets(|at| change(at, &[&here.host_id(), &phone.host_id()]));
+    here.secrets(|at| change(at, &[here.as_opener(), phone.as_opener()]));
     let mut seen = term(w, here, theme);
     seen.send(app_term::TermIntent::Go(app_term::Go::Page(
         app_core::Page::Secrets,
@@ -33,6 +34,10 @@ pub fn none(theme: Theme) -> Shown {
 
 pub fn stranded(theme: Theme) -> Shown {
     kept(theme, Secrets::stranded).into()
+}
+
+pub fn removed(theme: Theme) -> Shown {
+    kept(theme, Secrets::after_removing).into()
 }
 
 pub fn no_vault(theme: Theme) -> Shown {

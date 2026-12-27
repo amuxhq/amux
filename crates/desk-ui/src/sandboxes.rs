@@ -79,7 +79,7 @@ fn quiet(it: &SandboxButton) -> El<Do> {
     small_button(&it.label, Tone::Quiet, offer(&it.act))
 }
 
-fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let mut kids = vec![tile, said.grow()];
     kids.extend(end);
     row(kids).gap(12.0).pad_xy(14.0, 10.0)
@@ -145,7 +145,7 @@ pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
     .name(&*it.name)
 }
 
-fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
+pub(crate) fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
     middle(mark(icons::ELLIPSIS, 16.0, SECONDARY))
         .size(BUTTON, BUTTON)
         .stiff()

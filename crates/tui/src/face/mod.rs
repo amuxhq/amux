@@ -26,6 +26,7 @@ mod pages;
 mod report;
 mod review;
 mod sandboxes;
+mod secrets;
 mod select;
 mod settings;
 mod setup;
@@ -210,6 +211,8 @@ enum PageOf {
     Ask(ChatId, String),
     /// Something asked about sandboxes, by its title.
     Sheet(String),
+    /// Something asked about secrets, by its title.
+    Secret(String),
     /// Setting up, over home, by its step: each starts with nothing
     /// walked to but its first field.
     Setup(Option<app_core::SetupStep>),
@@ -1447,7 +1450,12 @@ impl Face {
         }
         let setting_up = self.screen.frame.keys == Keys::Setup;
         let asked = self.screen.pages.sandboxes_around.sheet.as_ref();
+        let secret = self.screen.pages.secrets.as_ref();
+        let secret = secret.and_then(|page| page.sheet.as_ref());
         let page = match &self.screen.frame.at {
+            _ if !setting_up && let Some(sheet) = secret => {
+                Some(PageOf::Secret(sheet.title.clone()))
+            }
             _ if !setting_up && let Some(sheet) = asked => Some(PageOf::Sheet(sheet.title.clone())),
             app_term::At::Home if setting_up => {
                 let step = self
@@ -1548,7 +1556,8 @@ impl Face {
                     let copy = self.screen.frame.copy_on_select;
                     let sandboxes = self.screen.frame.sandboxes;
                     let account = pages.account.as_ref();
-                    settings::draw(&mut doc, page, account, &fields, copy, sandboxes);
+                    let secrets = pages.secrets_offered;
+                    settings::draw(&mut doc, page, account, &fields, copy, [sandboxes, secrets]);
                 }
             }
             PageOf::Page(app_core::Page::Usage) => {
@@ -1566,7 +1575,19 @@ impl Face {
                     sandboxes::page(&mut doc, page);
                 }
             }
+            PageOf::Page(app_core::Page::Secrets) => {
+                if let Some(page) = &pages.secrets {
+                    secrets::page(&mut doc, page);
+                }
+            }
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
+            PageOf::Secret(_) => {
+                if let Some(page) = &pages.secrets
+                    && let Some(sheet) = &page.sheet
+                {
+                    secrets::sheet(&mut doc, page, sheet, &fields);
+                }
+            }
             PageOf::Sheet(_) => {
                 let profile = pages.agents.as_ref().map(|agents| &agents.profile);
                 if let Some((profile, sheet)) = profile.zip(pages.sandboxes_around.sheet.as_ref()) {
@@ -1594,7 +1615,9 @@ impl Face {
             PageOf::Ask(..) => {}
         }
         let sheet = pages.sandboxes_around.sheet.as_ref();
-        let asked_for = sheet.and_then(|sheet| sheet.buttons.first());
+        let secret = pages.secrets.as_ref().and_then(|page| page.sheet.as_ref());
+        let asked_for = (secret.map(|sheet| &sheet.does))
+            .or_else(|| sheet.and_then(|sheet| sheet.buttons.first()));
         let asked_for = match sheet.is_some_and(|sheet| sheet.adds.is_some()) {
             true => "add".to_owned(),
             false => asked_for.map(|one| one.label.clone()).unwrap_or_default(),

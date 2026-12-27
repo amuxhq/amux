@@ -124,6 +124,8 @@ impl Host {
             | Effect::RefreshEntitlement { .. }
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
+            | Effect::GuardSecrets { .. }
+            | Effect::LetIn { .. }
             | Effect::PageFile { .. }
             | Effect::KeepPreviewData { .. }
             | Effect::CopyOut { .. }

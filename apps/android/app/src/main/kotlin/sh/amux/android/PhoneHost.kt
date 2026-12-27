@@ -1,5 +1,6 @@
 package sh.amux.android
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -120,7 +121,9 @@ class PhoneHost(
         )
         feeding.execute {
             if (closed) return@execute
-            val started = runCatching { phoneStart(start, PhoneConfig(newAgent = Showing.PAGE, settings = Showing.PAGE, systemBack = true)) }
+            val shape = PhoneConfig(newAgent = Showing.PAGE, settings = Showing.PAGE, systemBack = true)
+            val lock = AndroidSecretLock(context, screen = { platform.screen as? Activity })
+            val started = runCatching { phoneStart(start, shape, lock) }
             main.post {
                 if (closed) {
                     started.getOrNull()?.stop()

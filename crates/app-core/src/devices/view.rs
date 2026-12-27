@@ -357,6 +357,8 @@ pub struct UnpairQuestion {
     pub others_too: bool,
     /// What becomes of the sandboxes there.
     pub sandboxes: Option<String>,
+    /// That no other device opens some of the person's secrets.
+    pub secrets: Option<String>,
     pub turn_on: Offer,
     pub turn_off: Offer,
     /// Why the last try left it paired.

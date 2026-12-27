@@ -10,9 +10,9 @@ pub fn pairing_digits(number: u32) -> String {
     format!("{:03} {:03}", number / 1000 % 1000, number % 1000)
 }
 
-/// Devices by name as a sentence lists them: "iPhone", "iPhone and winvm",
+/// Names as a sentence lists them: "iPhone", "iPhone and winvm",
 /// "iPhone, nova and winvm".
-fn listed(names: &[String]) -> String {
+pub(crate) fn listed(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [only] => only.clone(),

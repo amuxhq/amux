@@ -7,10 +7,11 @@ use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, LazyLock};
 
+use app_driver::Chip;
 use desk_ui::{Editor, ICON_FILE};
 use gui::window::Life;
 #[cfg(feature = "unseen")]
@@ -381,6 +382,11 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
         CoTaskMemFree(Some(name.0.cast()));
         Ok(path)
     }
+}
+
+/// None: Windows Hello signs, but it unlocks nothing.
+pub fn guard() -> Option<(Arc<dyn Chip>, &'static str)> {
+    None
 }
 
 /// Whether this copy of the app is one a newer can take the place of: the

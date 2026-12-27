@@ -48,6 +48,10 @@ pub struct PhoneConfig {
     /// it clears a search of the list, and goes from Devices to Agents
     /// before it leaves the app.
     pub system_back: bool,
+    /// What opens the person's secrets can be kept on this phone. The bridge
+    /// says so, which is given the phone's lock.
+    #[uniffi(default = false)]
+    pub guards_secrets: bool,
 }
 
 impl PhoneConfig {
@@ -56,6 +60,7 @@ impl PhoneConfig {
             new_agent: Showing::Sheet,
             settings: Showing::Sheet,
             system_back: false,
+            guards_secrets: false,
         }
     }
 
@@ -64,6 +69,7 @@ impl PhoneConfig {
             new_agent: Showing::Page,
             settings: Showing::Page,
             system_back: true,
+            guards_secrets: false,
         }
     }
 }
@@ -102,6 +108,8 @@ pub enum PhonePage {
     Settled,
     /// What sandboxes run on and share, over the Agents tab.
     Sandboxes,
+    /// The keys and passwords agents may ask for, over the Agents tab.
+    Secrets,
     Usage,
     /// The provider account open in Usage, over it.
     UsageAccount,
@@ -121,6 +129,7 @@ impl PhonePage {
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
+            | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount
             | PhonePage::Pro
@@ -223,6 +232,10 @@ impl Shape for Phone {
             first_message: false,
             ..Manner::default()
         }
+    }
+
+    fn guards_secrets(config: &PhoneConfig) -> bool {
+        config.guards_secrets
     }
 
     /// Each account on a phone has a profile of its own, signed in through

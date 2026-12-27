@@ -459,6 +459,10 @@ Before a release, verify on a physical Android phone running a Release APK:
   and normal screenshots are not interrupted when dismissed.
 - Voice dictation with `SpeechRecognizer` (grant, dictate, stop keeping text,
   cancel, and denied `RECORD_AUDIO` flow).
+- Secrets: save the first one, and the phone asks once for a fingerprint or the
+  screen lock. Change its note, and it asks again. Cancel that, and nothing
+  changed. Take the screen lock off, and the phone opens no secrets until
+  another device lets it in.
 - TalkBack navigation, Android system font scaling (`1.3x`–`2.0x`), predictive
   back gesture, and system photo/document pickers.
 - Local-network discovery (`NsdManager`) on real Wi-Fi and roaming between

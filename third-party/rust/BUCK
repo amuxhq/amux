@@ -11367,6 +11367,57 @@ third_party_rust_library(
 )
 
 alias(
+    name = "objc2-local-authentication",
+    actual = ":objc2-local-authentication-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-local-authentication-0.3.2.crate",
+    sha256 = "e48e0b8b339e0d9d2ed4416b7f93f9d4daadff7d4dd797f89867cde11aeac607",
+    size_bytes = 19753,
+    strip_prefix = "objc2-local-authentication-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-local-authentication/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-local-authentication-0.3",
+    srcs = [":objc2-local-authentication-0.3.2.crate"],
+    crate = "objc2_local_authentication",
+    crate_root = "objc2-local-authentication-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_local_authentication",
+        "CARGO_CRATE_NAME": "objc2_local_authentication",
+        "CARGO_MANIFEST_DIR": "objc2-local-authentication-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the LocalAuthentication framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-local-authentication",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "LAContext",
+        "LAError",
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
     name = "objc2-metal",
     actual = ":objc2-metal-0.3",
     visibility = ["PUBLIC"],
@@ -11565,6 +11616,61 @@ third_party_rust_library(
         ":objc2-core-graphics-0.3",
         ":objc2-foundation-0.3",
         ":objc2-metal-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-security",
+    actual = ":objc2-security-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-security-0.3.2.crate",
+    sha256 = "709fe137109bd1e8b5a99390f77a7d8b2961dafc1a1c5db8f2e60329ad6d895a",
+    size_bytes = 262771,
+    strip_prefix = "objc2-security-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-security/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-security-0.3",
+    srcs = [":objc2-security-0.3.2.crate"],
+    crate = "objc2_security",
+    crate_root = "objc2-security-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_security",
+        "CARGO_CRATE_NAME": "objc2_security",
+        "CARGO_MANIFEST_DIR": "objc2-security-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the Security framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-security",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "SecAccessControl",
+        "SecBase",
+        "SecItem",
+        "SecKey",
+        "SecTask",
+        "alloc",
+        "bitflags",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-core-foundation-0.3",
     ],
 )
 

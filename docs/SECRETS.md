@@ -1,0 +1,51 @@
+# Secrets
+
+A person saves the keys their agents need once, and each use of one takes their
+yes: a face, a finger or the device's passcode.
+
+A secret is locked to a **vault**, a key pair one of the person's devices made
+([`secret-lock`](../crates/secret-lock/src/lib.rs)). The locked secret goes to
+all their devices, with the shared list. What opens it, the vault's private
+half, is only on the devices that were let in. No daemon ever has it: it is the
+apps that open, and that lock.
+
+## How a device guards its copy
+
+[`app-driver`](../crates/app-driver/src/vaults.rs) keeps the private halves in a
+file for each profile, locked by what only this device's own key opens
+(`Chip`). They are in the clear while they are used and wiped after. The app
+tells its daemon which vaults still open. One whose key is gone, as on a phone
+restored from another's backup, isn't among them, and the person is asked to let
+the device in again. What can't be looked at for now, as while a phone is
+locked, isn't taken for gone. Nor is a file that can't be read yet taken for
+one with no vaults, since it may be the person's only copy: the daemon is told
+nothing, nothing is written, and it is read again the next time. One that reads
+but holds no vaults is set aside before another is written.
+
+| | The key | Asked |
+|---|---|---|
+| Mac, iPhone | In the Secure Enclave, used after Face ID, Touch ID or the passcode ([`guard-apple`](../crates/guard-apple/src/lib.rs)) | Once for each thing the person allows |
+| Android | In the Android Keystore, made for each thing it locks, and used once for each fingerprint, face or screen lock (`AndroidSecretLock`) | Once for each thing opened, and once to lock one |
+| Windows, Linux, the terminal | None. Windows Hello signs, but it unlocks nothing | Can save to a vault another device opens, and can't open any |
+
+On a Mac and an iPhone the key is in the keychain, in the group that is the
+app's alone, so another program can't use it even if the person says yes to a
+prompt it raised. A Mac's app is in such a group only when it is signed with a
+provisioning profile. Without one, as in a development build, the key's bytes
+lie beside what it locked, and any program of the person's could have them
+asked. The two keep different folders, as neither opens what the other locked.
+
+## Letting another device in
+
+A device that opens a vault offers to let in those that could guard one and
+don't. The person says yes on the first. It seals each vault it opens to a key
+the second made for this once, and both daemons carry that without being able to
+read it. The second guards it and says so, and only then does the first say it
+is let in.
+
+## What is checked by hand
+
+Nothing that runs by itself may ask a person, so no test opens a real lock.
+[`Kept`'s own](../crates/app-driver/src/vaults.rs) run on a pretend one. What is
+left takes a person: the prompt on each device, saying no to it, and a second
+yes for a second use.

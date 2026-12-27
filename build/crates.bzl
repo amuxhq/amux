@@ -218,7 +218,8 @@ CRATES = {
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio",
-            "//third-party/rust:uniffi"
+            "//third-party/rust:uniffi",
+            "//third-party/rust:zeroize"
         ],
         "when": {
             "cfg(any(target_os = \"ios\", target_os = \"android\"))": [
@@ -229,6 +230,7 @@ CRATES = {
                 "//crates/gui-android:gui-android"
             ],
             "cfg(target_os = \"ios\")": [
+                "//crates/guard-apple:guard-apple",
                 "//crates/gui-ios:gui-ios",
                 "//third-party/rust:dispatch2",
                 "//third-party/rust:objc2",
@@ -288,11 +290,15 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/client:client",
+            "//crates/os:os",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tokio",
             "//third-party/rust:tokio-util",
-            "//third-party/rust:tonic"
+            "//third-party/rust:tonic",
+            "//third-party/rust:zeroize"
         ],
         "when": {},
         "optional": {},
@@ -301,7 +307,6 @@ CRATES = {
             "//crates/app-world:app-world",
             "//crates/net-harness:net-harness",
             "//crates/node:node",
-            "//crates/os:os",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/settings:settings",
@@ -311,6 +316,7 @@ CRATES = {
             "//third-party/rust:http-body",
             "//third-party/rust:http-body-util",
             "//third-party/rust:prost",
+            "//third-party/rust:tempfile",
             "//third-party/rust:tower",
             "//third-party/rust:uuid"
         ]
@@ -588,6 +594,7 @@ CRATES = {
         ],
         "when": {
             "cfg(target_os = \"macos\")": [
+                "//crates/guard-apple:guard-apple",
                 "//crates/gui-mac:gui-mac",
                 "//third-party/rust:block2",
                 "//third-party/rust:objc2",
@@ -717,6 +724,25 @@ CRATES = {
         "dev": [
             "//crates/os:os"
         ]
+    },
+    "guard-apple": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {
+            "cfg(target_vendor = \"apple\")": [
+                "//crates/app-driver:app-driver",
+                "//third-party/rust:futures-util",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-local-authentication",
+                "//third-party/rust:objc2-security",
+                "//third-party/rust:tokio",
+                "//third-party/rust:zeroize"
+            ]
+        },
+        "optional": {},
+        "dev": []
     },
     "gui": {
         "version": "0.1.0",

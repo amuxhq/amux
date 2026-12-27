@@ -67,6 +67,8 @@ pub struct DeskConfig {
     /// The app was opened only to tell the person a device asks to pair:
     /// it shows no window, and quits once no ask waits unless one is shown.
     pub opened_for_ask: bool,
+    /// What opens the person's secrets can be kept on this device.
+    pub guards_secrets: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,6 +194,10 @@ impl Shape for Desk {
 
     fn holder(config: &DeskConfig) -> Holder {
         config.holder
+    }
+
+    fn guards_secrets(config: &DeskConfig) -> bool {
+        config.guards_secrets
     }
 
     fn manner(config: &DeskConfig) -> Manner {
@@ -576,7 +582,10 @@ impl Place {
             Page::Devices => self.show(Rail::Devices),
             Page::Usage => self.show(Rail::Usage),
             Page::Sandboxes => self.show(Rail::Sandboxes),
-            Page::Settings => (self.settings, self.window) = (true, Window::Settings),
+            // A part of the settings.
+            Page::Settings | Page::Secrets => {
+                (self.settings, self.window) = (true, Window::Settings)
+            }
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,
             // Setup takes the window by itself; a computer buys Pro on

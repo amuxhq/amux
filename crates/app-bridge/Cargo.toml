@@ -37,6 +37,7 @@ tokio = { workspace = true }
 ui-format = { workspace = true }
 uniffi = { workspace = true }
 wire = { workspace = true }
+zeroize = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
@@ -51,6 +52,7 @@ gui-android = { workspace = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 dispatch2 = { workspace = true }
+guard-apple = { workspace = true }
 gui-ios = { workspace = true }
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true }

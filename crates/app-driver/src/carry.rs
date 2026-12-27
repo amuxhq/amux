@@ -3,8 +3,10 @@
 
 use app_core::approvals::{Answer, Given, GivenKey};
 use app_core::kit::{Request, Response};
+use app_core::secrets::Typed;
 use app_core::with_calls;
-use client::Conn;
+use client::secrets::{self, Key, Said, VaultName};
+use client::{Conn, RpcError};
 use futures_util::{StreamExt as _, future, stream};
 use tokio::sync::mpsc;
 use tonic::{Status, Streaming};
@@ -29,6 +31,7 @@ macro_rules! service {
     (FileService) => { wire::file_service_client::FileServiceClient<Conn> };
     (ReviewService) => { wire::review_service_client::ReviewServiceClient<Conn> };
     (SandboxService) => { wire::sandbox_service_client::SandboxServiceClient<Conn> };
+    (SecretService) => { wire::secret_service_client::SecretServiceClient<Conn> };
     (TerminalService) => { wire::terminal_service_client::TerminalServiceClient<Conn> };
 }
 
@@ -37,6 +40,10 @@ macro_rules! travel {
     (Change $stub:ident answer_approval $name:ident($request:ident) $says:ident $hear:ident) => {{
         let answer = $stub.answer_approval(answer(*$request)?).await?.into_inner();
         Ok(Some(Response::$name(Box::new(answer))))
+    }};
+    (Change $stub:ident save_secret $name:ident($request:ident) $says:ident $hear:ident) => {{
+        $stub.save_secret(lock(*$request)?).await?;
+        Ok(Some(Response::$name(Box::default())))
     }};
     (Ask $($call:tt)*) => { travel!(once $($call)*) };
     (Change $($call:tt)*) => { travel!(once $($call)*) };
@@ -97,11 +104,34 @@ async fn listen<T>(
     mut stream: Streaming<T>,
     hear: Hear<'_>,
     of: fn(T) -> Response,
-) -> Result<Option<Response>, Status> {
+) -> Result<Option<Response>, RpcError> {
     while let Some(said) = stream.message().await? {
         hear(of(said));
     }
     Ok(None)
+}
+
+/// What the person says of a secret, beside its key.
+pub(crate) fn said(typed: &Typed) -> Said {
+    Said {
+        name: typed.name.clone(),
+        note: typed.note.clone(),
+        websites: typed.websites.clone(),
+    }
+}
+
+/// The one call that is not made as the core has it: the daemon never sees a
+/// key that is not locked.
+fn lock(typed: Typed) -> Result<wire::SaveSecretRequest, RpcError> {
+    let said = said(&typed);
+    let key = Key::new(typed.key.unwrap_or_default());
+    let vault = typed.vault.unwrap_or_default();
+    let vault = VaultName::read(&vault).map_err(secrets::NotDone::from);
+    let locked = vault.and_then(|vault| secrets::lock(vault, said, key, typed.replaces));
+    locked.map_err(|why| {
+        let code = wire::ErrorCode::InvalidArgument;
+        RpcError::Refused(wire::Error::new(code, why.to_string()))
+    })
 }
 
 macro_rules! dispatch {
@@ -113,7 +143,7 @@ macro_rules! dispatch {
             request: Request,
             says: Says,
             hear: Hear<'_>,
-        ) -> Result<Option<Response>, Status> {
+        ) -> Result<Option<Response>, RpcError> {
             let origin = conn.origin();
             match request {
                 $(Request::$name(request) => {

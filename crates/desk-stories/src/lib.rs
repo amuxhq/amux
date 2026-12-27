@@ -13,6 +13,7 @@ mod fleet;
 mod onboarding;
 mod review;
 mod sandboxes;
+mod secrets;
 mod settings;
 mod tools;
 mod usage;
@@ -26,12 +27,13 @@ use app_world::World;
 use desk::{Scene, Screens};
 
 /// Each module's name, for the threads its scenes are made on, and scenes.
-const PARTS: [(&str, &[Scene]); 12] = [
+const PARTS: [(&str, &[Scene]); 13] = [
     ("onboarding", onboarding::SCENES),
     ("fleet", fleet::SCENES),
     ("devices", devices::SCENES),
     ("usage", usage::SCENES),
     ("sandboxes", sandboxes::SCENES),
+    ("secrets", secrets::SCENES),
     ("settings", settings::SCENES),
     ("chat", chat::SCENES),
     ("cards", cards::SCENES),

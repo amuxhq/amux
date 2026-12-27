@@ -23,6 +23,7 @@ use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
 use crate::sandboxes::SandboxesAct;
+use crate::secrets::{SecretLine, SecretsAct};
 use crate::settings::SettingsAct;
 use crate::setup::SetupAct;
 use crate::terminals::TerminalsAct;
@@ -48,6 +49,8 @@ pub enum Act {
     Setup(ByteKey, SetupAct),
     Usage(ByteKey, UsageAct),
     Sandboxes(ByteKey, SandboxesAct),
+    /// In one profile, by its id.
+    Secrets(ByteKey, SecretsAct),
     // Above them.
     Accounts(AccountsAct),
     Settings(SettingsAct),
@@ -113,6 +116,9 @@ pub enum Why {
     SettingUp,
     /// What it acts on is not in front: no chat, review or tool is.
     NothingInFront,
+    /// No device has made anything to lock a secret with yet, and this one
+    /// can't.
+    NoVault,
     /// No provider or server is connected for sandboxes to run on.
     NoProvider,
     /// The repository a sandbox is to be of is not chosen, or has no remote
@@ -209,6 +215,8 @@ pub enum FieldId {
     /// In one profile, by its id: the path of a file to share with a
     /// repository's sandboxes.
     SandboxFile(ByteKey),
+    /// In one profile, by its id: one line of a secret as it is written.
+    Secret(ByteKey, SecretLine),
     /// In one profile, by its id: what a branch or a pull request to start
     /// from is looked for by.
     StartFrom(ByteKey),
@@ -263,6 +271,10 @@ impl FieldId {
             }
             FieldId::SandboxFile(profile) => {
                 Act::Sandboxes(profile.clone(), SandboxesAct::FileTyped(edit))
+            }
+            FieldId::Secret(profile, line) => {
+                let line = *line;
+                Act::Secrets(profile.clone(), SecretsAct::Typed { line, edit })
             }
             FieldId::StartFrom(profile) => {
                 Act::NewAgent(profile.clone(), NewAgentAct::StartFromTyped(edit))

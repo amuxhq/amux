@@ -13,7 +13,6 @@ use app_core::fleet::{AgentQuestion, FleetAct, Walk};
 use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
-use app_core::sandboxes::SandboxSheet;
 use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool, Why};
 
 use crate::flyover::{self, On};
@@ -417,10 +416,10 @@ impl Place {
             return;
         }
         // Something asked about sandboxes has them too, over wherever the
-        // person is.
-        if let Some(sheet) = Self::sheet(body, cx.told()) {
+        // person is, and what is asked about secrets over theirs.
+        if let Some(put_away) = self.put_away(body, cx.told()) {
             if key.is(Code::Esc) {
-                press(body, &sheet.put_away.act, cx);
+                press(body, &put_away, cx);
             }
             return;
         }
@@ -506,14 +505,18 @@ impl Place {
         }
     }
 
-    /// What is asked about sandboxes.
-    fn sheet(body: &Body, told: &Told) -> Option<SandboxSheet> {
+    /// What putting away does that is asked about sandboxes, or over the page
+    /// about secrets.
+    fn put_away(&self, body: &Body, told: &Told) -> Option<Offer> {
         let profile = body.accounts.current()?;
-        body.profiles
-            .get(profile)?
-            .sandboxes
-            .around(profile, told)
-            .sheet
+        let at = body.profiles.get(profile)?;
+        if let At::Page(Page::Secrets, _) = self.at
+            && let Some(sheet) = at.secrets.page(profile, told).sheet
+        {
+            return Some(sheet.put_away.act);
+        }
+        let sheet = at.sandboxes.around(profile, told).sheet?;
+        Some(sheet.put_away.act)
     }
 
     /// The daemon runs sandboxes, so there is a page about them.
@@ -1592,7 +1595,7 @@ impl Place {
         if let Some(flyover) = self.flyover_here(body, told) {
             return flyover.field;
         }
-        if Self::sheet(body, told).is_some() || self.needs(body, told).on.is_some() {
+        if self.put_away(body, told).is_some() || self.needs(body, told).on.is_some() {
             return None;
         }
         match &self.at {
@@ -1664,7 +1667,7 @@ impl Place {
         if self.setting_up(body) {
             return Keys::Setup;
         }
-        if Self::sheet(body, told).is_some() {
+        if self.put_away(body, told).is_some() {
             return Keys::Sheet;
         }
         if let At::Page(page, _) = &self.at {

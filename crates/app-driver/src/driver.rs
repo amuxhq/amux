@@ -1,14 +1,15 @@
 //! Carries what a core asks for to the daemon, and posts what comes back.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use app_core::accounts::{AccountNews, DeletionWent};
 use app_core::kit::{
-    Address, CallId, CloudCall, CloudWent, Effect, HostNews, Input, Ms, Output, ProfileId,
-    ProxySaid, Request,
+    Address, CallId, CloudCall, CloudWent, Effect, Failure, HostNews, Input, LetInWent, Ms, Output,
+    ProfileId, ProxySaid, Request, Response,
 };
 use client::tunnels::Opened;
 use client::{Clock, Installation, RpcError};
@@ -21,6 +22,7 @@ use crate::failure;
 use crate::hosted::{AccountCall, Hosted, Session};
 use crate::places::Places;
 use crate::proxies::{self, Proxy};
+use crate::vaults::{Chip, Vaults};
 use crate::wake::Wake;
 
 /// The outside, as one core reaches it: every call on a runtime of its own
@@ -38,6 +40,7 @@ pub struct Driver<I> {
 struct Inner<I> {
     places: Places,
     hosted: Option<Arc<dyn Hosted>>,
+    vaults: Option<Vaults>,
     clock: Arc<dyn Clock>,
     /// What came back, oldest first.
     inbox: Mutex<VecDeque<Input<I>>>,
@@ -50,6 +53,8 @@ struct Flying {
     calls: HashMap<CallId, Call>,
     /// Previews' proxies, each a task that holds its proxy while it serves.
     proxies: HashMap<u64, AbortHandle>,
+    /// The profiles whose vaults this app guards.
+    guarding: HashMap<ProfileId, AbortHandle>,
     alarm: Option<AbortHandle>,
     stopped: bool,
 }
@@ -67,6 +72,9 @@ impl Flying {
         for (_, proxy) in self.proxies.drain() {
             proxy.abort();
         }
+        for (_, guarding) in self.guarding.drain() {
+            guarding.abort();
+        }
         if let Some(alarm) = self.alarm.take() {
             alarm.abort();
         }
@@ -76,6 +84,10 @@ impl Flying {
 /// How long an app that is ending waits for what was written to be kept, where
 /// the daemon does not answer.
 pub const SAVES_WITHIN: Duration = Duration::from_secs(2);
+
+/// How long until this app says again that it guards vaults, once its daemon
+/// went away or was not there.
+const GUARDS_AGAIN_MS: Ms = 2_000;
 
 /// Posts an input from any thread: what was read, or found out, away from
 /// the thread that steps the core.
@@ -107,6 +119,7 @@ impl<I: Send + 'static> Driver<I> {
             inner: Arc::new(Inner {
                 places: Places::new(installation),
                 hosted: None,
+                vaults: None,
                 clock,
                 inbox: Mutex::default(),
                 wake,
@@ -121,6 +134,15 @@ impl<I: Send + 'static> Driver<I> {
     pub fn hosting(mut self, hosted: Arc<dyn Hosted>) -> Self {
         let inner = Arc::get_mut(&mut self.inner).expect("nothing holds a driver being made");
         inner.hosted = Some(hosted);
+        self
+    }
+
+    /// A driver of an app that can keep what opens the person's secrets on
+    /// this device: locked by its `chip`, in files in `folder`. Its core is
+    /// to be told that it can.
+    pub fn guarding(mut self, chip: Arc<dyn Chip>, folder: PathBuf) -> Self {
+        let inner = Arc::get_mut(&mut self.inner).expect("nothing holds a driver being made");
+        inner.vaults = Some(Vaults::new(chip, folder));
         self
     }
 
@@ -189,6 +211,25 @@ impl<I: Send + 'static> Driver<I> {
                 if let Some(task) = flying.proxies.remove(&proxy) {
                     task.abort();
                 }
+            }
+            Output::Effect(Effect::GuardSecrets { profile, own }) => {
+                let task = self.inner.clone().guard(profile.clone(), own);
+                let task = self.runtime.spawn(task).abort_handle();
+                if let Some(before) = flying.guarding.insert(profile, task) {
+                    before.abort();
+                }
+            }
+            Output::Effect(Effect::LetIn {
+                profile,
+                own,
+                to,
+                why,
+            }) => {
+                let inner = self.inner.clone();
+                self.answer(async move {
+                    let went = inner.let_in(&profile, [&own, &to], &why).await;
+                    HostNews::LetIn { profile, to, went }
+                });
             }
             Output::Effect(effect) => match self.inner.hosted.clone() {
                 Some(hosted) => return self.host(&hosted, effect),
@@ -409,6 +450,58 @@ impl<I> Inner<I> {
         std::future::pending::<()>().await;
     }
 
+    /// Guards the profile's vaults for as long as this app runs.
+    async fn guard(self: Arc<Self>, profile: ProfileId, own: Vec<u8>) {
+        let Some(vaults) = &self.vaults else { return };
+        loop {
+            if let Ok(client) = self.places.profile(&profile).await {
+                // However it ended, it is begun again.
+                let _ = vaults.guard(&client, &profile, &own).await;
+            }
+            let again = self.clock.now_ms() + GUARDS_AGAIN_MS;
+            self.clock.sleep_until(again).await;
+        }
+    }
+
+    async fn let_in(&self, profile: &ProfileId, hosts: [&[u8]; 2], why: &str) -> LetInWent {
+        let client = match self.places.profile(profile).await {
+            Ok(client) => client,
+            Err(why) => return LetInWent::Failed(why.to_string()),
+        };
+        match &self.vaults {
+            Some(vaults) => vaults.let_in(&client, profile, hosts, why).await,
+            None => LetInWent::Failed("this device opens no secrets".to_owned()),
+        }
+    }
+
+    /// Has this device's guard do its part of saving a secret, where there is
+    /// one. The answer, when there is nothing left to send.
+    async fn save(&self, to: &Address, request: &mut Request) -> Result<Option<Response>, Failure> {
+        let (Address::Profile(profile), Some(vaults)) = (to, &self.vaults) else {
+            return Ok(None);
+        };
+        let client = self.places.profile(profile).await?;
+        let saved = vaults.save(&client, profile, request).await;
+        saved.map_err(|why| failure::of_secret(why, to))
+    }
+
+    async fn call(
+        &self,
+        to: &Address,
+        mut request: Request,
+        says: Says,
+        hear: &(dyn Fn(Response) + Send + Sync),
+    ) -> Result<Option<Response>, Failure> {
+        if matches!(request, Request::SaveSecret(_))
+            && let Some(answer) = self.save(to, &mut request).await?
+        {
+            return Ok(Some(answer));
+        }
+        let conn = self.places.conn(to).await?;
+        let made = carry::run(conn, request, says, hear).await;
+        made.map_err(|error| failure::of_call(error, to))
+    }
+
     async fn make(
         self: Arc<Self>,
         call: CallId,
@@ -420,12 +513,7 @@ impl<I> Inner<I> {
         I: Send,
     {
         let hear = |event| self.post(Input::Event { call, event });
-        let end = match self.places.conn(&to).await {
-            Ok(conn) => carry::run(conn, request, says, &hear)
-                .await
-                .map_err(|status| failure::of_call(status.into(), &to)),
-            Err(why) => Err(why),
-        };
+        let end = self.call(&to, request, says, &hear).await;
         self.flying().calls.remove(&call);
         self.post(match end {
             Ok(Some(answer)) => Input::Answer {

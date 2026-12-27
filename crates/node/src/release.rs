@@ -24,6 +24,15 @@ pub fn version() -> &'static str {
     })
 }
 
+/// Where the manifest that named an installed release is kept, beside its
+/// binary: with the two, anybody can tell for themselves that the binary is
+/// one.
+pub fn manifest(binary: &std::path::Path) -> std::path::PathBuf {
+    let mut kept = binary.as_os_str().to_owned();
+    kept.push(".manifest");
+    kept.into()
+}
+
 /// Copies the binary at `from` to `to` with `version` stamped in place of
 /// its own, as a program that runs: executable, and signed again where the
 /// change invalidates the linker's signature (ad hoc, on macOS).

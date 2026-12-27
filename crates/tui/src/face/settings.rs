@@ -50,7 +50,7 @@ pub(super) fn draw(
     account: Option<&AccountView>,
     fields: &super::Fields<'_>,
     copy_on_select: bool,
-    sandboxes: bool,
+    [sandboxes, secrets]: [bool; 2],
 ) {
     let theme = doc.theme;
     doc.blank().line().put("Settings", theme.emphasis());
@@ -76,6 +76,12 @@ pub(super) fn draw(
                 theme.text(),
             )
             .action("open", TermIntent::Go(Go::Page(app_core::Page::Sandboxes)));
+    }
+    if secrets {
+        doc.heading("Secrets");
+        doc.line()
+            .put("The keys and passwords agents may ask for", theme.text())
+            .action("open", TermIntent::Go(Go::Page(app_core::Page::Secrets)));
     }
     doc.heading("Chats");
     doc.line()

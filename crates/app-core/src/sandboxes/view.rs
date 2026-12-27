@@ -227,7 +227,8 @@ pub struct SandboxesAround {
     /// This daemon runs them: the way to their page is shown.
     pub offered: bool,
     pub sheet: Option<SandboxSheet>,
-    /// What stopped working and only the person can mend, said once.
+    /// What stopped working and only the person can mend, said once; and
+    /// whether another device may use their secrets.
     pub notices: Vec<SandboxNotice>,
 }
 

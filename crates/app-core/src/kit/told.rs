@@ -29,6 +29,7 @@ pub enum Follow {
     SignInOffers(ProfileId),
     Inventory(ProfileId),
     Sandboxes(ProfileId),
+    Secrets(ProfileId),
     Terminals(ChatId),
 }
 
@@ -53,6 +54,10 @@ impl Follow {
             Follow::Sandboxes(profile) => (
                 Address::Profile(profile.clone()),
                 Request::Sandboxes(Default::default()),
+            ),
+            Follow::Secrets(profile) => (
+                Address::Profile(profile.clone()),
+                Request::Secrets(Default::default()),
             ),
             Follow::Inventory(profile) => (
                 Address::Profile(profile.clone()),
@@ -242,6 +247,11 @@ impl Told {
         /// runs none.
         sandboxes(profile: &ProfileId) -> wire::SubscribeSandboxesResponse,
         Follow::Sandboxes(profile.clone()), Sandboxes
+    );
+    whole!(
+        /// A profile's secrets; refused where its daemon keeps none.
+        secrets(profile: &ProfileId) -> wire::SubscribeSecretsResponse,
+        Follow::Secrets(profile.clone()), Secrets
     );
     whole!(
         /// The terminals of an agent's folder.

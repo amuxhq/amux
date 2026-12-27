@@ -32,6 +32,7 @@ mod provider;
 mod reports;
 mod sandboxes;
 mod says;
+mod secrets;
 pub mod seeds;
 mod shell;
 mod terminals;
@@ -59,6 +60,7 @@ use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use sandboxes::{KEY_PAGE, Sandboxes, shown};
+pub use secrets::{Secrets, VAULT, secret};
 pub use settings::experiments::{self, Experiment};
 pub use terminals::Terminal;
 

@@ -22,6 +22,7 @@ mod previews;
 mod reports;
 mod review;
 mod sandboxes;
+mod secrets;
 mod seen;
 mod settings;
 mod setup;

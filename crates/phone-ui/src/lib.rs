@@ -98,6 +98,7 @@ mod report;
 mod review;
 pub mod rows;
 mod sandboxes;
+mod secrets;
 mod settings;
 mod step;
 #[cfg(test)]
@@ -121,6 +122,7 @@ use app_core::kit::ChatId;
 use app_core::reports::{OpenReport, ReportView};
 use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::sandboxes::SandboxSheet;
+use app_core::secrets::{SecretSheet, SecretsPage};
 use app_core::usage::RedeemQuestion;
 use app_core::{Act, ByteKey, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
@@ -226,6 +228,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 | PhonePage::Settings => true,
                 PhonePage::Tool(_, tool) => !matches!(tool, Tool::Card | Tool::Files),
                 PhonePage::Sandboxes => pages.sandboxes.is_some(),
+                PhonePage::Secrets => pages.secrets.is_some(),
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
                     .usage
@@ -293,6 +296,10 @@ fn on_stack(
         PhonePage::Sandboxes => {
             let page = screen.pages.sandboxes.as_ref()?;
             Some((sandboxes::sandboxes(page, app), Vec::new()))
+        }
+        PhonePage::Secrets => {
+            let page = screen.pages.secrets.as_ref()?;
+            Some((secrets::secrets(page, app), Vec::new()))
         }
         PhonePage::Usage => Some((usage::usage(screen.pages.usage.as_ref()?, app), Vec::new())),
         PhonePage::UsageAccount => {
@@ -376,6 +383,7 @@ enum InSheet<'a> {
     Replace(&'a ReplaceView),
     /// Something about sandboxes, for the account of this profile.
     Sandbox(&'a ByteKey, &'a SandboxSheet),
+    Secret(&'a SecretsPage, &'a SecretSheet),
     Leaving(&'a LeavingQuestion),
     Redeem(&'a RedeemQuestion),
     NewAgent,
@@ -407,6 +415,10 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
                 &pages.account.as_ref()?.account.profile,
                 sheet,
             ))
+        })
+        .or_else(|| {
+            let page = pages.secrets.as_ref()?;
+            Some(InSheet::Secret(page, page.sheet.as_ref()?))
         })
         .or_else(|| Some(InSheet::Leaving(accounts?.question.as_ref()?)))
         .or_else(|| Some(InSheet::Redeem(usage?.question.as_ref()?)))
@@ -492,6 +504,9 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
         InSheet::Pairing(pairing) => pairing::pairing(pairing, app),
         InSheet::Unpair(question) => devices::unpairing(question, app),
         InSheet::Replace(it) => sandboxes::replaces(it, app),
+        InSheet::Secret(page, it) => {
+            return (secrets::asks(page, it, app), secrets::written(page, it));
+        }
         InSheet::Sandbox(profile, it) => {
             return (
                 sandboxes::asks(profile, it, app),
@@ -514,6 +529,7 @@ fn shuts(screen: &PhoneScreen, what: &InSheet) -> Offer<Do> {
         InSheet::Unpair(question) => offer(&question.cancel),
         InSheet::Replace(it) => offer(&it.done),
         InSheet::Sandbox(_, it) => offer(&it.put_away.act),
+        InSheet::Secret(_, it) => offer(&it.put_away.act),
         InSheet::Leaving(
             LeavingQuestion::Remove { cancel, .. }
             | LeavingQuestion::Delete { cancel, .. }

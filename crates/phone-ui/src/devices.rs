@@ -419,6 +419,9 @@ pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
         maybe(question.sandboxes.as_ref(), |stay| {
             words(span(stay.clone(), look.body, MUTED))
         }),
+        maybe(question.secrets.as_ref(), |only| {
+            words(span(only.clone(), look.body, MUTED))
+        }),
         maybe(question.failed.as_ref(), |why| {
             words(span(said::still_paired(why), look.detail, REMOVED))
         }),

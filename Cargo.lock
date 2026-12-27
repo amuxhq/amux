@@ -343,6 +343,7 @@ dependencies = [
  "client",
  "dispatch2",
  "futures-util",
+ "guard-apple",
  "gui",
  "gui-android",
  "gui-ios",
@@ -360,6 +361,7 @@ dependencies = [
  "ui-format",
  "uniffi",
  "wire",
+ "zeroize",
 ]
 
 [[package]]
@@ -416,7 +418,10 @@ dependencies = [
  "patience",
  "prost",
  "provider-fakes",
+ "serde",
+ "serde_json",
  "settings",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tonic",
@@ -425,6 +430,7 @@ dependencies = [
  "ui-state",
  "uuid",
  "wire",
+ "zeroize",
 ]
 
 [[package]]
@@ -1504,6 +1510,7 @@ dependencies = [
  "client",
  "desk-ui",
  "exe-resource",
+ "guard-apple",
  "gui",
  "gui-mac",
  "gui-windows",
@@ -2016,6 +2023,21 @@ dependencies = [
  "log",
  "plain",
  "scroll",
+]
+
+[[package]]
+name = "guard-apple"
+version = "0.1.0"
+dependencies = [
+ "app-driver",
+ "futures-util",
+ "objc2 0.6.4",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-local-authentication",
+ "objc2-security",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -3643,6 +3665,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-local-authentication"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48e0b8b339e0d9d2ed4416b7f93f9d4daadff7d4dd797f89867cde11aeac607"
+dependencies = [
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-metal"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3701,6 +3733,16 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
+]
+
+[[package]]
+name = "objc2-security"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "709fe137109bd1e8b5a99390f77a7d8b2961dafc1a1c5db8f2e60329ad6d895a"
+dependencies = [
+ "bitflags 2.13.1",
+ "objc2-core-foundation",
 ]
 
 [[package]]

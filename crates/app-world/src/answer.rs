@@ -21,7 +21,7 @@ use node::{
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::{approvals, install, pairing as pairs, sandboxes, terminals};
+use crate::{approvals, install, pairing as pairs, sandboxes, secrets, terminals};
 
 /// Starts answering `request` on `here`, asked for by `who`. What the app
 /// says after it is read from `written`.
@@ -33,6 +33,10 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
         };
     }
     let request = match sandboxes::answer(&here, request, written.clone()) {
+        Ok(answering) => return answering,
+        Err(request) => request,
+    };
+    let request = match secrets::answer(&here, request) {
         Ok(answering) => return answering,
         Err(request) => request,
     };

@@ -526,7 +526,14 @@ impl Devices {
                     let peer = || answer.peer.as_ref().map(|peer| peer.name.clone());
                     let things = answer.to_replace.iter();
                     let things: Vec<Held> = things
-                        .filter_map(|name| held(name, &unpairing.keys))
+                        .filter_map(|name| {
+                            let id = name.strip_prefix("secret/");
+                            let Some(id) = id else {
+                                return held(name, &unpairing.keys);
+                            };
+                            let about = crate::secrets::about_of(profile, id, cx.told())?;
+                            Some(words::held_secret(about))
+                        })
                         .collect();
                     if !things.is_empty() {
                         self.held = Some(HeldThere {
@@ -823,6 +830,7 @@ impl Devices {
             name: device.name.clone(),
             platform: device.entry.platform(),
             sandboxes: crate::sandboxes::stay_on(profile, &unpairing.host, told),
+            secrets: crate::secrets::only_on(profile, &unpairing.host, told),
             turn_on: turn(true),
             turn_off: turn(false),
             others_too: unpairing.others_too && !others.is_empty(),

@@ -47,6 +47,18 @@ pub async fn main() -> Result<()> {
             println!("changed: {changed}");
             Ok(())
         }
+        ["mac", root, amux] => {
+            let changed = std::sync::Arc::default();
+            vmd::mac::hold(root.into(), amux.into(), VERSION, changed).await;
+            Ok(())
+        }
+        ["mac-on", root, image, memory_gb, disk_gb] => {
+            let amounts = vm_core::Amounts {
+                memory_gb: memory_gb.parse()?,
+                disk_gb: disk_gb.parse()?,
+            };
+            vmd::mac::turn_on(root.as_ref(), amounts, image)
+        }
         ["image", folder] => vmd::make_disk(folder.as_ref()),
         ["off"] => vmd::turn_off(),
         ["describe"] => {
@@ -114,7 +126,9 @@ pub async fn main() -> Result<()> {
 pub fn client() -> Client {
     let channel = Endpoint::from_static("http://vmd").connect_with_connector_lazy(
         tower::service_fn(|_| async {
-            tokio::net::UnixStream::connect(vm_core::SOCKET)
+            // A Mac's is in the folder its sandboxes are in.
+            let socket = std::env::var("VMD_SOCKET");
+            tokio::net::UnixStream::connect(socket.as_deref().unwrap_or(vm_core::SOCKET))
                 .await
                 .map(hyper_util::rt::TokioIo::new)
         }),

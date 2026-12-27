@@ -17,7 +17,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use futures_util::future::BoxFuture;
@@ -106,11 +106,15 @@ impl Host for Mac {
 
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()> {
         if let First::Boot(made) = first {
+            // There is no clock in the machine to read the time from.
+            let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
             let arguments = format!(
                 "root=/dev/vda rw console=hvc0 quiet loglevel=3 panic=1 arm64.nosme \
-                 systemd.show_status=no systemd.hostname={} systemd.machine_id={}",
+                 systemd.show_status=no systemd.hostname={} systemd.machine_id={} \
+                 systemd.clock_usec={}",
                 machine.name,
                 machine.id(),
+                now.as_micros(),
             );
             let config = json!({
                 "processors": made.size.cpus,
@@ -344,7 +348,7 @@ fn take_in(images: &Path, from: &Path) -> Result<PathBuf> {
     for name in FILES {
         let path = from.join(name);
         let meta = fs::metadata(&path).with_context(|| format!("{}", path.display()))?;
-        let at = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?;
+        let at = meta.modified()?.duration_since(UNIX_EPOCH)?;
         hash.update(format!("{} {} {at:?}\n", path.display(), meta.len()));
     }
     let image = images.join(&hex(&hash.finalize())[..32]);

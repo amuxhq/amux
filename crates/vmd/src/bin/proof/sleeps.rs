@@ -104,10 +104,14 @@ fn random(below: u64) -> u64 {
     next % below
 }
 
+/// `$VMD_KILL` does it where there is no systemd.
 fn kill(unit: &str) {
-    let _ = Command::new("systemctl")
-        .args(["kill", "--signal=KILL", unit])
-        .status();
+    let _ = match std::env::var_os("VMD_KILL") {
+        Some(script) => Command::new(script).arg(unit).status(),
+        None => Command::new("systemctl")
+            .args(["kill", "--signal=KILL", unit])
+            .status(),
+    };
 }
 
 fn median(mut times: Vec<Duration>) -> (f64, f64) {

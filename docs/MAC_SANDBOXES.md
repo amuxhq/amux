@@ -80,6 +80,25 @@ machine started from the image, with a shell in place of systemd, unpacks them.
 No image is published yet. When one is, `vm_core::image` has to name it for
 ARM too, and `mac.rs` has to fetch it.
 
+## Trying it on a Mac
+
+`vmd-proof` holds sandboxes without a daemon. `$VMD_SOCKET` is `service.sock` in
+the folder they are in, for every other command of it
+([the list](SANDBOX_SERVERS.md)):
+
+```sh
+sandbox/mac/build-amux.py /tmp/amux-arm
+sandbox/mac/build-image.py /tmp/image --engine /tmp/mac-vm --amux /tmp/amux-arm
+vmd-proof mac-on /tmp/sandboxes /tmp/image 16 60
+vmd-proof mac /tmp/sandboxes .wt/build/amux    # goes on until it is stopped
+```
+
+`just live sandboxes server <keys file>` makes the checks every provider passes,
+with a line `server: /tmp/sandboxes/service.sock` in the file.
+`vmd-proof cycles` and `cuts` have databases sleep and wake while the service, or
+everything, is killed; `$VMD_KILL` is a script that does it, given the name of
+the unit it is on a server.
+
 ## Rejected
 
 - **A fork of libkrun or microsandbox's.** Microsandbox's sleeps and wakes with

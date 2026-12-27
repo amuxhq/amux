@@ -5,7 +5,7 @@
 
 A machine started from Ubuntu's own base system and kernel, all of it in
 memory, makes the disk and runs `sandbox/install.sh` on it. OUT is then a
-folder with `disk` and `kernel`. MAC_VM is `crates/mac-vm`'s program, signed
+folder with `disk`, `kernel` and `amux`. MAC_VM is `crates/mac-vm`'s program, signed
 to run machines.
 """
 
@@ -200,10 +200,11 @@ def main() -> None:
         sys.exit("the image was not made")
     made = (folder / "kernel-disk").read_bytes()
     (folder / "kernel").write_bytes(made[16 : 16 + int(made[:16])])
-    for name in ["first-kernel", "first-files", "kernel-disk", "machine.json", "console", "api", "vsock"]:
+    for name in ["first-kernel", "first-files", "kernel-disk", "machine.json", "console", "pid", "api", "vsock"]:
         (folder / name).unlink()
     for path in [folder / "root", folder / "boot", *folder.glob("data.tar*")]:
         shutil.rmtree(path) if path.is_dir() else path.unlink()
+    shutil.copy(asked.amux, folder / "amux")
     shutil.rmtree(asked.out, ignore_errors=True)
     folder.rename(asked.out)
     size = (asked.out / "disk").stat().st_blocks * 512

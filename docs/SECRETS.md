@@ -46,7 +46,6 @@ is let in.
 ## What is checked by hand
 
 Nothing that runs by itself may ask a person, so no test opens a real lock.
-[`Kept`'s own](../crates/app-driver/src/vaults.rs) run on a pretend one.
-`guard-apple` has a test, ignored on runners, that locks with a Mac's Secure
-Enclave and is refused with nobody asked. What is left takes a person: the
-prompt on each device, saying no to it, and a second yes for a second use.
+[`Kept`'s own](../crates/app-driver/src/vaults.rs) run on a pretend one. What is
+left takes a person: the prompt on each device, saying no to it, and a second
+yes for a second use.

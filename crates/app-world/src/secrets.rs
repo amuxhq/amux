@@ -55,10 +55,12 @@ impl Secrets {
     pub fn one_opens(&mut self, devices: &[SecretDevice]) {
         let (first, others) = devices.split_at(1);
         self.in_use(first);
-        self.said.devices.extend(others.iter().map(|it| SecretDevice {
-            can_be_let_in: true,
-            ..it.clone()
-        }));
+        self.said
+            .devices
+            .extend(others.iter().map(|it| SecretDevice {
+                can_be_let_in: true,
+                ..it.clone()
+            }));
     }
 
     /// Nothing is saved, and nothing opens any: amux is open on all of these.

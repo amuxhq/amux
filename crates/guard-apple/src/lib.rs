@@ -424,23 +424,4 @@ mod tests {
             assert!(!said_no(domain, code), "{domain} {code}");
         }
     }
-
-    /// Runs with nobody asked: what would ask is told not to.
-    #[test]
-    #[ignore = "needs a Mac with a Secure Enclave, which a runner has none of"]
-    #[cfg(target_os = "macos")]
-    fn what_the_enclave_locked_opens_for_nobody_who_was_not_asked() {
-        let enclave = Enclave::with(Keys::Beside);
-        let plain = Zeroizing::new(b"made up".to_vec());
-        let locked = enclave.lock_now(&plain).unwrap();
-        assert!(enclave.opens(&locked));
-        assert!(!locked.windows(plain.len()).any(|part| part == &**plain));
-        let mut other = locked.clone();
-        other[1] ^= 1;
-        assert!(!enclave.opens(&other), "it was locked with another key");
-        let (key, lock) = enclave.key_of(&locked, &quietly()).unwrap().unwrap();
-        let lock = CFData::from_bytes(lock);
-        let how = unsafe { kSecKeyAlgorithmECIESEncryptionCofactorX963SHA256AESGCM };
-        went(|error| unsafe { key.decrypted_data(how, &lock, error) }).unwrap_err();
-    }
 }

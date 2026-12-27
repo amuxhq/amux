@@ -8,8 +8,8 @@ use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::{ByteKey, Input as AgentInput};
 
 use super::app::{
-    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, LetInWent, Ms, Output, ProxySaid,
-    Seed, Zone,
+    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, LetInWent, Ms, Output,
+    ProxySaid, Seed, Zone,
 };
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::device::{

@@ -173,7 +173,8 @@ impl Secrets {
             .map(|it| row(it, words::opens_with(it.platform())))
             .collect();
         if self.guards {
-            page.opens.retain(|it| !self.lacks(profile, &it.device, told));
+            page.opens
+                .retain(|it| !self.lacks(profile, &it.device, told));
             let lacking = letting::others(profile, told).into_iter();
             let lacking = lacking.filter(|(_, at)| *at != Standing::In);
             page.opens.extend(lacking.filter_map(|(it, at)| {

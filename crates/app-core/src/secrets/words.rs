@@ -51,7 +51,11 @@ pub(super) fn if_lost(devices: usize) -> String {
 /// opens any, and `away` whether amux isn't open there.
 pub(super) fn opens_not(some: bool, away: bool) -> String {
     let all = if some { "all of them" } else { "them" };
-    let first = if away { ". Open amux there to let it in." } else { "" };
+    let first = if away {
+        ". Open amux there to let it in."
+    } else {
+        ""
+    };
     format!("Can’t open {all} yet{first}")
 }
 
@@ -66,7 +70,10 @@ pub(super) fn all_of_them(device: &SecretDevice) -> String {
         Platform::Android => "your fingerprint, face or screen lock",
         _ => "who you are",
     };
-    format!("All of them, and any you save later. {} asks for {asks} each time.", device.name)
+    format!(
+        "All of them, and any you save later. {} asks for {asks} each time.",
+        device.name
+    )
 }
 
 /// What the person allows as this device asks who they are. Its system says

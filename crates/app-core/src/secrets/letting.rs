@@ -55,10 +55,7 @@ fn own<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a [u8]> {
 
 /// The other devices of the person's that open secrets or could, and how
 /// each stands. None are let in from a device that opens none itself.
-pub(super) fn others<'a>(
-    profile: &ProfileId,
-    told: &'a Told,
-) -> Vec<(&'a SecretDevice, Standing)> {
+pub(super) fn others<'a>(profile: &ProfileId, told: &'a Told) -> Vec<(&'a SecretDevice, Standing)> {
     let (Some(said), Some(own)) = (said(profile, told), own(profile, told)) else {
         return Vec::new();
     };

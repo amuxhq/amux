@@ -24,10 +24,7 @@ fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
 }
 
 /// The same, where the app keeps what opens them only if it `guards`.
-fn kept_where(
-    guards_secrets: bool,
-    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
-) -> Window {
+fn kept_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
     let phone = w.phone("iPhone");

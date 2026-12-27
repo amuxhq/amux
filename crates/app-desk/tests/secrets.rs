@@ -2,10 +2,10 @@
 //! goes, and what is said once no device can open one.
 
 use app_core::devices::DevicesAct;
-use app_core::secrets::{SecretLine, SecretSheet, SecretsAct, SecretsPage};
-use app_core::{Act, FieldId, Offer, Page, Why};
 use app_core::kit::{Effect, HostNews, LetInWent};
 use app_core::sandboxes::SandboxNotice;
+use app_core::secrets::{SecretLine, SecretSheet, SecretsAct, SecretsPage};
+use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, VAULT, World, secret};
@@ -37,10 +37,7 @@ fn guards() -> DeskConfig {
     }
 }
 
-fn desk_with(
-    config: DeskConfig,
-    change: impl FnOnce(&mut Secrets, &[SecretDevice]),
-) -> Desk {
+fn desk_with(config: DeskConfig, change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Desk {
     let mut w = World::new(1);
     let (mac, phone) = (w.machine("mac"), w.phone("iPhone"));
     w.pair(mac, phone);
@@ -346,9 +343,7 @@ fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
     let (to, why) = desk.lets_in().expect("the driver is to let it in");
     assert_eq!(why, "let iPhone use your secrets");
     let asks = desk.asks().expect("until it is in");
-    let working = |it: &app_core::sandboxes::SandboxButton| {
-        it.act == Offer::Disabled(Why::Working)
-    };
+    let working = |it: &app_core::sandboxes::SandboxButton| it.act == Offer::Disabled(Why::Working);
     assert!(asks.buttons.iter().all(working));
 
     // Saying no to the device's own question leaves this one as it was.
@@ -396,7 +391,8 @@ fn not_now_is_kept_and_the_page_still_lets_it_in() {
     desk.press(&trouble.buttons[0].act);
     assert_eq!(desk.page().trouble, None);
 
-    desk.mac.secrets(|at| at.said.devices[1].can_be_let_in = false);
+    desk.mac
+        .secrets(|at| at.said.devices[1].can_be_let_in = false);
     desk.w.settle();
     let away = opens(&desk);
     assert!(away.let_in.is_none() && away.line.contains("Open amux there"));
@@ -422,7 +418,11 @@ fn a_note_is_changed_without_the_key_where_this_device_opens_it() {
     assert_eq!(desk.page().sheet, None);
     let line = &desk.page().secrets[0].line;
     assert_eq!(line, "api.hetzner.cloud · Read-only, for the shop");
-    assert_eq!(desk.mac.of_secrets(|at| at.keys.len()), 0, "it kept its key");
+    assert_eq!(
+        desk.mac.of_secrets(|at| at.keys.len()),
+        0,
+        "it kept its key"
+    );
 }
 
 #[test]

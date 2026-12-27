@@ -476,11 +476,7 @@ impl<I> Inner<I> {
 
     /// Has this device's guard do its part of saving a secret, where there is
     /// one. The answer, when there is nothing left to send.
-    async fn save(
-        &self,
-        to: &Address,
-        request: &mut Request,
-    ) -> Result<Option<Response>, Failure> {
+    async fn save(&self, to: &Address, request: &mut Request) -> Result<Option<Response>, Failure> {
         let (Address::Profile(profile), Some(vaults)) = (to, &self.vaults) else {
             return Ok(None);
         };

@@ -8,7 +8,13 @@ use wire::SecretDevice;
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens};
 
-pub const SCENES: &[Scene] = &[there, none_yet, no_device_opens, after_removing_two, another_may_be_let_in];
+pub const SCENES: &[Scene] = &[
+    there,
+    none_yet,
+    no_device_opens,
+    after_removing_two,
+    another_may_be_let_in,
+];
 
 /// Their page, on a phone whose person has a Mac too.
 fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Pocket {

@@ -46,6 +46,11 @@ macro_rules! travel {
         let answer = answers(&mut $stub, *$request, &[]).await?;
         Ok(Some(Response::$name(Box::new(answer))))
     }};
+    // An agent takes one input once, however often it arrives.
+    (Change $stub:ident send_input $name:ident($request:ident) $says:ident $hear:ident) => {{
+        let answer = $stub.send_input(wire::repeatable(*$request)).await?;
+        Ok(Some(Response::$name(Box::new(answer.into_inner()))))
+    }};
     (Ask $($call:tt)*) => { travel!(once $($call)*) };
     (Change $($call:tt)*) => { travel!(once $($call)*) };
     (once $stub:ident $method:ident $name:ident($request:ident) $says:ident $hear:ident) => {{

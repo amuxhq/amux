@@ -61,12 +61,16 @@ type Messages = std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Vec<u8>
 /// A test-only service: `Who` says who answered, with the authority and
 /// caller header it saw; `Ticks` streams until dropped; `Echo` answers
 /// each message of a two-way stream as it comes; `Hang` never answers;
+/// `Second` answers with what it was sent, but not the first time it is
+/// called;
 /// `Size` answers how many bytes its message held.
 #[derive(Clone)]
 struct Probe {
     name: &'static str,
     /// What the probe saw happen, for a test to wait on.
     events: mpsc::UnboundedSender<&'static str>,
+    /// Whether `Second` was called.
+    called: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl tonic::server::NamedService for Probe {
@@ -96,7 +100,7 @@ impl Service<http::Request<Body>> for Probe {
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or("-"),
         );
-        let events = self.events.clone();
+        let (events, called) = (self.events.clone(), self.called.clone());
         let path = request.uri().path().to_owned();
         Box::pin(async move {
             let mut grpc = tonic::server::Grpc::new(Raw);
@@ -122,6 +126,19 @@ impl Service<http::Request<Body>> for Probe {
                         std::future::pending::<Result<tonic::Response<Vec<u8>>, Status>>()
                     });
                     grpc.unary(hang, request).await
+                }
+                "/probe.Probe/Second" => {
+                    let second = tower::service_fn(move |request: tonic::Request<Vec<u8>>| {
+                        let _ = events.send("second called");
+                        let answers = called.swap(true, std::sync::atomic::Ordering::SeqCst);
+                        async move {
+                            if !answers {
+                                std::future::pending::<()>().await;
+                            }
+                            Ok::<_, Status>(tonic::Response::new(request.into_inner()))
+                        }
+                    });
+                    grpc.unary(second, request).await
                 }
                 "/probe.Probe/Ticks" => {
                     let ticks = tower::service_fn(move |_: tonic::Request<Vec<u8>>| {
@@ -213,6 +230,7 @@ impl Far {
                 .add_service(Probe {
                     name: "far",
                     events: events_tx,
+                    called: Arc::default(),
                 })
                 .serve_with_incoming(incoming),
         );
@@ -333,6 +351,7 @@ fn near(reach: impl Reach) -> Entrance {
     let handlers = tonic::service::Routes::new(Probe {
         name: "near",
         events,
+        called: Arc::default(),
     });
     crate::api::client_entrance(
         &Weak::new(),
@@ -584,6 +603,64 @@ async fn a_link_failing_under_a_carried_stream_aborts_it() {
     assert_eq!(ended.code(), tonic::Code::Aborted, "{ended:?}");
 }
 
+async fn second(entrance: &Entrance, far: HostId, marked: bool) -> Result<Vec<u8>, Status> {
+    let request = match marked {
+        true => wire::repeatable(b"hello".to_vec()),
+        false => tonic::Request::new(b"hello".to_vec()),
+    };
+    client(entrance, Some(wire::authority(&far)))
+        .await
+        .unary(
+            request,
+            PathAndQuery::from_static("/probe.Probe/Second"),
+            Raw,
+        )
+        .await
+        .map(tonic::Response::into_inner)
+}
+
+/// The link fails once the call has arrived and before it is answered. One
+/// marked as harmless to repeat goes again by itself and is answered; of any
+/// other its caller hears that it may have arrived.
+#[tokio::test]
+async fn only_a_marked_call_goes_again_when_its_link_fails() {
+    for marked in [true, false] {
+        let mut far = Far::new();
+        let entrance = near(reaching(&far));
+        let (answer, ()) = tokio::join!(second(&entrance, far.id, marked), async {
+            far.saw("second called").await;
+            far.sever();
+        });
+        if marked {
+            assert_eq!(answer.unwrap(), b"hello");
+            far.saw("second called").await;
+        } else {
+            assert_eq!(answer.unwrap_err().code(), tonic::Code::Aborted);
+        }
+        assert!(far.events.try_recv().is_err());
+    }
+}
+
+/// A host that goes on not answering is asked so many times and no more.
+#[tokio::test(start_paused = true)]
+async fn a_marked_call_nobody_answers_is_aborted_in_the_end() {
+    let far = Far::new();
+    let entrance = near(reaching(&far));
+    let started = tokio::time::Instant::now();
+    let answer = client(&entrance, Some(wire::authority(&far.id)))
+        .await
+        .unary(
+            wire::repeatable(Vec::new()),
+            PathAndQuery::from_static("/probe.Probe/Hang"),
+            Raw,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(answer.code(), tonic::Code::Aborted, "{answer:?}");
+    let tries = REPEATS + 1;
+    assert_eq!(started.elapsed(), ANSWER_PATIENCE * tries + APART * REPEATS);
+}
+
 /// What the owner does not have it answers for itself, and the answer
 /// passes through as it gave it: "unimplemented" with no words, which the
 /// client library reads as "that device needs updating to do this".
@@ -679,6 +756,7 @@ async fn a_call_arriving_on_a_link_for_a_third_host_is_answered_here() {
     let handlers = tonic::service::Routes::new(Probe {
         name: "near",
         events,
+        called: Arc::default(),
     });
     let link = crate::api::entrance(&Weak::new(), Entry::Link, handlers);
     let mut grpc = client(&link, Some(wire::authority(&far.id))).await;

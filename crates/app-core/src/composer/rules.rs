@@ -249,7 +249,8 @@ impl Composer {
         }
         let id = if !running {
             let typed = Some(self.message.words().clone());
-            self.restart(chat, Some((prompt, typed)), cx)
+            let id = cx.new_id();
+            self.restart(chat, Some(First { id, prompt, typed }), cx)
         } else if made(chat, cx.told()) && self.parcels.is_empty() && !self.message.holds_files() {
             self.message.take(cx).let_go(cx);
             send_act(chat, KindAct::Prompt(prompt), cx)
@@ -347,19 +348,8 @@ impl Composer {
     }
 
     /// Starts the exited agent again. The words stay in the field until
-    /// that has worked; `with` is the message it starts with, and the words
-    /// in the field that message is made of.
-    fn restart(
-        &mut self,
-        chat: &ChatId,
-        with: Option<(PromptInput, Option<Words>)>,
-        cx: &mut Cx<'_>,
-    ) -> Option<Vec<u8>> {
-        let with = with.map(|(prompt, typed)| First {
-            id: cx.new_id(),
-            prompt,
-            typed,
-        });
+    /// that has worked; `with` is the message it starts with.
+    fn restart(&mut self, chat: &ChatId, with: Option<First>, cx: &mut Cx<'_>) -> Option<Vec<u8>> {
         let initial_prompt = with.as_ref().map(|first| {
             show_prompt(chat, &first.id, first.prompt.clone(), cx);
             PromptSubmission {
@@ -415,8 +405,9 @@ impl Composer {
         }
     }
 
-    /// Sends a message again that may not have arrived. Review comments it
-    /// carried go as they now read, if they still wait.
+    /// Sends a message again that may not have arrived, as the same message:
+    /// an agent that has it does nothing more. Review comments it carried go
+    /// as they now read, if they still wait.
     fn resend(
         &mut self,
         chat: &ChatId,
@@ -437,14 +428,18 @@ impl Composer {
             comments = self.comments(around).cloned();
             prompt = with_comments(prompt, &comments);
         }
-        cx.discard(chat, id);
+        cx.discard(chat, id.clone());
         if prompt.text.is_empty() {
             // Comments alone, which wait no longer.
             return;
         }
         let id = match mode {
-            Some(Mode::Resume) => self.restart(chat, Some((prompt, None)), cx),
-            _ => send_act(chat, KindAct::Prompt(prompt), cx),
+            Some(Mode::Resume) => {
+                let typed = None;
+                self.restart(chat, Some(First { id, prompt, typed }), cx)
+            }
+            _ => input_of(chat, id, KindAct::Prompt(prompt), cx.told())
+                .and_then(|input| cx.send(chat, input)),
         };
         if comments.is_some() {
             self.carried = carried(chat, id, comments, cx.told());
@@ -1010,8 +1005,9 @@ fn unconfirmed(chat: &ChatId, id: &[u8], told: &Told) -> Option<PromptInput> {
     let state = told.session(chat)?.state();
     let sent = state.inputs().get(id)?;
     match (&sent.what, &sent.state) {
-        // Until the chat is current it is still being looked for.
-        (InputWhat::Prompt { text, attachments }, InputState::Uncertain) if state.caught_up() => {
+        (InputWhat::Prompt { text, attachments }, InputState::Uncertain)
+            if !super::session::looked_for(state) =>
+        {
             Some(PromptInput {
                 text: text.clone(),
                 attachments: attachments.clone(),
@@ -1082,7 +1078,10 @@ fn take_comments(prompt: &mut PromptInput) -> bool {
 pub(crate) fn accepted() -> InputOutcome {
     use wire::send_input_response::Of;
     InputOutcome::Reply(wire::SendInputResponse {
-        of: Some(Of::Accepted(wire::Accepted { queued: false })),
+        of: Some(Of::Accepted(wire::Accepted {
+            queued: false,
+            repeated: false,
+        })),
     })
 }
 

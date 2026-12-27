@@ -13,10 +13,14 @@ use crate::claude::initialized;
 use crate::from_person::{agent, frame, message, up};
 
 /// An agent, and everything its steps wrote and gave its provider.
-struct Run<I: Interpreter> {
-    state: I::State,
+pub(crate) struct Run<I: Interpreter> {
+    pub(crate) state: I::State,
     items: Vec<Item>,
     given: String,
+    /// Each prompt handed to its provider, as it was written.
+    pub(crate) prompted: Vec<String>,
+    /// What the last input was answered.
+    pub(crate) verdict: Option<wire::SendInputResponse>,
 }
 
 fn spec(kind: wire::Kind, incarnation: u32, first: Option<Envelope>) -> wire::AgentSpec {
@@ -33,23 +37,44 @@ fn spec(kind: wire::Kind, incarnation: u32, first: Option<Envelope>) -> wire::Ag
     }
 }
 
+/// The prompt `effect` hands a provider, if it does.
+fn prompted(effect: &Effect) -> Option<String> {
+    match effect {
+        Effect::UserMessage { text, .. } => Some(text.clone()),
+        Effect::ProviderWrite(bytes) => {
+            let line = String::from_utf8(bytes.clone()).unwrap();
+            let prompts = ["\"turn/start\"", "\"session/prompt\""];
+            prompts
+                .iter()
+                .any(|call| line.contains(call))
+                .then_some(line)
+        }
+        _ => None,
+    }
+}
+
 impl<I: Interpreter> Run<I> {
     /// An agent that ran once and suspended.
-    fn suspended() -> Self {
+    pub(crate) fn suspended() -> Self {
         let mut run = Self {
             state: I::initial(&spec(I::KIND, 1, None)).0,
             items: Vec::new(),
             given: String::new(),
+            prompted: Vec::new(),
+            verdict: None,
         };
         run.starts();
         run.ends(wire::ExitCause::Suspended);
         run
     }
 
-    fn step(&mut self, event: Event) {
+    pub(crate) fn step(&mut self, event: Event) {
         let stepped = I::step(&mut self.state, event);
         self.items.extend(stepped.step.items);
         for effect in stepped.effects {
+            if let Some(prompt) = prompted(&effect) {
+                self.prompted.push(prompt);
+            }
             match effect {
                 Effect::Inject { text, .. } | Effect::UserMessage { text, .. } => {
                     self.given.push_str(&text);
@@ -57,6 +82,7 @@ impl<I: Interpreter> Run<I> {
                 Effect::ProviderWrite(bytes) => {
                     self.given.push_str(&String::from_utf8(bytes).unwrap());
                 }
+                Effect::Reply { verdict, .. } => self.verdict = Some(verdict),
                 _ => {}
             }
         }
@@ -65,7 +91,7 @@ impl<I: Interpreter> Run<I> {
     /// The provider starts and takes input: Claude says so as it answers
     /// initialize, before its init, and an ACP agent opens its session or
     /// reopens the one it had.
-    fn starts(&mut self) {
+    pub(crate) fn starts(&mut self) {
         let events = match I::KIND {
             wire::Kind::Claude => {
                 self.step(frame(Channel::Stream, initialized(&[])));
@@ -93,7 +119,7 @@ impl<I: Interpreter> Run<I> {
         }
     }
 
-    fn ends(&mut self, cause: wire::ExitCause) {
+    pub(crate) fn ends(&mut self, cause: wire::ExitCause) {
         self.step(Event::Exiting(wire::IncarnationEnd {
             cause: cause as i32,
             ..Default::default()
@@ -102,10 +128,20 @@ impl<I: Interpreter> Run<I> {
 
     /// The next incarnation, whose spec begins with `first`; its first step
     /// says it accepted it.
-    fn wakes(mut self, incarnation: u32, first: Option<Envelope>) -> Self {
+    pub(crate) fn wakes(mut self, incarnation: u32, first: Option<Envelope>) -> Self {
         let id = first.as_ref().map(|envelope| envelope.id.clone());
         let (state, step) = I::reincarnate(self.state, &spec(I::KIND, incarnation, first));
         assert_eq!(step.accepted, Vec::from_iter(id), "{:?}", I::KIND);
+        self.state = state;
+        self.items.extend(step.items);
+        self
+    }
+
+    /// The next incarnation, begun with a prompt.
+    pub(crate) fn begins(mut self, incarnation: u32, first: Bootstrap) -> Self {
+        let mut spec = spec(I::KIND, incarnation, None);
+        spec.bootstrap = Some(first);
+        let (state, step) = I::reincarnate(self.state, &spec);
         self.state = state;
         self.items.extend(step.items);
         self

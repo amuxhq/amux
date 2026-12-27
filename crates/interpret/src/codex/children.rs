@@ -862,6 +862,9 @@ impl State {
         id: Vec<u8>,
         of: wire::child_input::Of,
     ) {
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         let Some(thread) = self.shared.subagent_child(agent_id).map(str::to_owned) else {
             return self.shared.reject(emit, &id, Refusal::Unsupported);
         };

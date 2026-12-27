@@ -284,9 +284,10 @@ Each input this client sends becomes a `SentInput` with an `InputState`:
 An uncertain input is resolved from the next CaughtUp on: found in the snapshot's queue it is queued; found among
 the items it is settled; this holds at CaughtUp and for each snapshot or item that arrives live after it, since
 CaughtUp does not wait for the host to read all the agent wrote. Until one is found it stays uncertain and the
-person decides to resend or discard it.
-Nothing uncertain is resent automatically: it may have reached the agent (handed to the provider and not yet
-reflected looks the same as never arrived), and agents do not drop a person's input sent twice.
+person decides to resend or discard it. In the chat of a sandbox that sleeps they are asked at once, since the
+chat is current only when something wakes it.
+By then the device's own node has sent it again three times (every input is marked as harmless to repeat,
+[wire](WIRE.md)). Resend sends the same input under the same id: an agent that has it does nothing more.
 
 Nothing is ever sent later on the client's own initiative. While the chat is not current a client sends
 nothing: the words stay in the composer, whose top edge says why, and the daemon-kept draft keeps them as it

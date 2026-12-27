@@ -592,6 +592,9 @@ impl<const FORGET: bool> TestKind<FORGET> {
     fn input(state: &mut State<FORGET>, emit: &mut Emit, input: Input) {
         let shared = &mut state.shared;
         let id = input.input_id.clone();
+        if shared.input_repeated(emit, &id) {
+            return;
+        }
         let arm = match input.decode_body() {
             Some(wire::KindInput::Claude(wire::ClaudeInput { of })) => of,
             // Played as a Codex agent, it takes what the two kinds share.
@@ -681,6 +684,9 @@ impl<const FORGET: bool> TestKind<FORGET> {
         of: wire::child_input::Of,
     ) {
         let shared = &mut state.shared;
+        if shared.input_repeated(emit, &id) {
+            return;
+        }
         let stop = |shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, stop: wire::StopJob| {
             let stop = wire::ClaudeInput {
                 of: Some(claude_input::Of::StopJob(stop)),

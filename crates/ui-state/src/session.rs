@@ -1486,8 +1486,12 @@ impl SessionState {
                         InputState::Settled
                     }
                 }
-                Some(Of::Accepted(_)) => match sent.what {
-                    InputWhat::Prompt { .. } if !reflected => InputState::Sent,
+                // One it had taken before may have been drawn or taken back
+                // long ago, so nothing more is waited for.
+                Some(Of::Accepted(accepted)) => match sent.what {
+                    InputWhat::Prompt { .. } if !reflected && !accepted.repeated => {
+                        InputState::Sent
+                    }
                     _ => InputState::Settled,
                 },
                 Some(Of::Rejected(rejected)) => {

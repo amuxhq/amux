@@ -311,6 +311,19 @@ pub const SURFACE_HEADER: &str = "amux-surface";
 /// the host it speaks for is the one the link's handshake authenticated.
 pub const CALLER_HEADER: &str = "amux-caller-bin";
 
+/// The request header that marks a call which does no more when it arrives
+/// twice than once, as an input does by its id. A node that carried one to
+/// another host and lost the answer sends it again itself.
+pub const REPEATABLE_HEADER: &str = "amux-repeatable";
+
+/// `message` as a request marked with [`REPEATABLE_HEADER`].
+pub fn repeatable<T>(message: T) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(message);
+    let marked = tonic::metadata::MetadataValue::from_static("1");
+    request.metadata_mut().insert(REPEATABLE_HEADER, marked);
+    request
+}
+
 /// What a caller says of a method its host does not have. gRPC's own answer
 /// to an unknown method has no words, and a caller's "could not start the
 /// agent: " would end at the colon.

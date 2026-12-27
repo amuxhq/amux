@@ -15,6 +15,7 @@ fn the_strings_outside_protobuf_have_not_changed() {
     assert_eq!(crate::error::REASON_PREFIX, "ERROR_REASON_");
     assert_eq!(crate::SURFACE_HEADER, "amux-surface");
     assert_eq!(crate::CALLER_HEADER, "amux-caller-bin");
+    assert_eq!(crate::REPEATABLE_HEADER, "amux-repeatable");
     assert_eq!(crate::WORKING_ON_TOOL, "set_working_on");
     assert_eq!(crate::MESSAGE_TOOL, "message_agent");
     assert_eq!(crate::PROPOSE_SETUP_TOOL, "propose_setup");

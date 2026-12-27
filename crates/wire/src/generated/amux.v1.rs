@@ -6624,6 +6624,10 @@ impl ::prost::Name for SendInputResponse {
 pub struct Accepted {
     #[prost(bool, tag = "1")]
     pub queued: bool,
+    /// The agent had taken this input before, by its id, and did nothing more
+    /// for it now.
+    #[prost(bool, tag = "2")]
+    pub repeated: bool,
 }
 impl ::prost::Name for Accepted {
     const NAME: &'static str = "Accepted";

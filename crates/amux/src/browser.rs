@@ -846,6 +846,7 @@ mod tests {
             verdict_json(wire::SendInputResponse {
                 of: Some(wire::send_input_response::Of::Accepted(wire::Accepted {
                     queued: true,
+                    repeated: false
                 })),
             }),
             json!({ "accepted": true, "queued": true })

@@ -23,6 +23,10 @@ use crate::subagent::{Native, Subagent, subagent_id};
 use crate::usage::Usage;
 use crate::{Effect, Stepped, reply, serde_pb};
 
+/// How many inputs an agent remembers having accepted: some days of a
+/// person's, in 4 KB of its checkpoint.
+const REMEMBERED: usize = 256;
+
 /// An open ask as the shared list needs to see it. Implemented by the
 /// per-kind ask messages.
 pub trait OpenAsk: prost::Message + prost::Name + Default + Clone + PartialEq {
@@ -992,11 +996,12 @@ pub struct Shared<A: OpenAsk> {
     /// envelope id. A one-shot agent does not exit while this is non-empty.
     #[serde(with = "serde_pb::bytes_set")]
     pending_messages: BTreeSet<Vec<u8>>,
-    /// Agent messages the provider consumed, by envelope id. With the
-    /// pending set this is every message the incarnation took, so a second
-    /// hand-off of one is answered without a second inject or item.
-    #[serde(with = "serde_pb::bytes_set")]
-    taken_messages: BTreeSet<Vec<u8>>,
+    /// The newest inputs and agent messages accepted, by id, oldest first
+    /// and at most [`REMEMBERED`]. Whoever sent one and lost the answer
+    /// sends it again under its id: it is accepted again, and nothing more
+    /// is done for it.
+    #[serde(with = "serde_pb::bytes_vec")]
+    accepted_ids: Vec<Vec<u8>>,
     /// Agent messages accepted and not yet given to the provider, oldest
     /// first: one that came before the provider took input, the one the
     /// incarnation begins with among them. Their rows are still to be drawn,
@@ -1216,7 +1221,7 @@ impl<A: OpenAsk> Shared<A> {
             drawn_early: None,
             asks: Asks::default(),
             pending_messages: BTreeSet::new(),
-            taken_messages: BTreeSet::new(),
+            accepted_ids: Vec::new(),
             waiting_messages: Vec::new(),
             accepted: Vec::new(),
             usage: Usage::default(),
@@ -1278,6 +1283,7 @@ impl<A: OpenAsk> Shared<A> {
         for turns in self.subagent_turns.values_mut() {
             turns.end(now_ms, wire::TurnOutcome::Exited, None, None);
         }
+        self.submitted_lost();
         self.stopping = false;
         self.leaving = false;
         self.ended_idle = false;
@@ -1332,20 +1338,16 @@ impl<A: OpenAsk> Shared<A> {
         let Some(entry) = queued_from_submission(submission) else {
             return;
         };
+        if self.accepted_ids.contains(&entry.input_id) {
+            return;
+        }
+        self.remember(&entry.input_id);
         if submission.continuation {
             self.continued = Some(submission.input_id.clone());
         }
         let from = bootstrap.prompt_from.as_ref();
         if from.is_some() && !is_person(from) {
             self.agents_prompt = Some(submission.input_id.clone());
-        }
-        let held = self.queue.contains(&entry.input_id)
-            || self
-                .opening
-                .as_ref()
-                .is_some_and(|held| held.input_id == entry.input_id);
-        if held {
-            return;
         }
         if self.opens(&entry) {
             self.opening = Some(entry);
@@ -1385,6 +1387,13 @@ impl<A: OpenAsk> Shared<A> {
     /// Finishes a step: appends a Snapshot if anything a client draws from
     /// it changed, and judges the step by every interpreter's checks.
     pub fn finish(&mut self, mut emit: Emit, body: Vec<u8>, notice: Option<Notice>) -> Stepped {
+        for effect in &emit.effects {
+            if let Effect::Reply { input_id, verdict } = effect
+                && matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+            {
+                self.remember(input_id);
+            }
+        }
         self.settle_subagents(&mut emit);
         self.turn.waits(!self.asks.is_empty(), self.now_ms);
         self.flush_turns(&mut emit);
@@ -1957,6 +1966,40 @@ impl<A: OpenAsk> Shared<A> {
 
     // --- inputs ----------------------------------------------------------
 
+    /// An input the agent accepted before is accepted again and goes no
+    /// further, whatever became of it since: its sender never saw the first
+    /// answer. True when the kind must do nothing more.
+    pub fn input_repeated(&mut self, emit: &mut Emit, input_id: &[u8]) -> bool {
+        let repeated = self.accepted_ids.iter().any(|id| id == input_id);
+        if repeated {
+            emit.effect(Effect::Reply {
+                input_id: input_id.to_vec(),
+                verdict: reply::repeated(self.queue.contains(input_id)),
+            });
+        }
+        repeated
+    }
+
+    fn remember(&mut self, id: &[u8]) {
+        if id.is_empty() || self.accepted_ids.iter().any(|held| held == id) {
+            return;
+        }
+        if self.accepted_ids.len() == REMEMBERED {
+            self.accepted_ids.remove(0);
+        }
+        self.accepted_ids.push(id.to_vec());
+    }
+
+    /// The provider went with prompts it was given and never took: they are
+    /// as if never sent, and may be sent again.
+    fn submitted_lost(&mut self) {
+        let steered = self.queue.entries().iter().filter(|entry| entry.steer);
+        let mut lost = std::mem::take(&mut self.submitted);
+        lost.extend(steered.map(|entry| entry.input_id.clone()));
+        self.queue.drop_steered();
+        self.accepted_ids.retain(|id| !lost.contains(id));
+    }
+
     pub fn accept(&mut self, emit: &mut Emit, input_id: &[u8], queued: bool) {
         emit.effect(Effect::Reply {
             input_id: input_id.to_vec(),
@@ -2121,6 +2164,12 @@ impl<A: OpenAsk> Shared<A> {
     pub fn reflect_prompt_id(&mut self, input_id: &[u8]) -> bool {
         let at = self.submitted.iter().position(|id| id == input_id);
         at.map(|at| self.submitted.remove(at)).is_some()
+    }
+
+    /// The provider is at work on what it was given, or done with it: a
+    /// provider that reflects no prompt says it took them so.
+    pub fn prompts_taken(&mut self) {
+        self.submitted.clear();
     }
 
     pub fn awaiting_reflection(&self) -> &[Vec<u8>] {
@@ -2293,6 +2342,7 @@ impl<A: OpenAsk> Shared<A> {
     /// whenever its row is drawn.
     pub fn message_accepted(&mut self, envelope: Envelope) {
         self.pending_messages.insert(envelope.id.clone());
+        self.remember(&envelope.id);
         self.accepted.push(envelope.id.clone());
         self.waiting_messages.push(envelope);
     }
@@ -2349,11 +2399,7 @@ impl<A: OpenAsk> Shared<A> {
 
     /// The carrier consumed the message. False if it was not pending.
     pub fn message_consumed(&mut self, envelope_id: &[u8]) -> bool {
-        let pending = self.pending_messages.remove(envelope_id);
-        if pending {
-            self.taken_messages.insert(envelope_id.to_vec());
-        }
-        pending
+        self.pending_messages.remove(envelope_id)
     }
 
     /// An agent message this incarnation already took, pending or consumed,
@@ -2372,7 +2418,8 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     fn message_known(&self, envelope_id: &[u8]) -> bool {
-        self.pending_messages.contains(envelope_id) || self.taken_messages.contains(envelope_id)
+        self.pending_messages.contains(envelope_id)
+            || self.accepted_ids.iter().any(|id| id == envelope_id)
     }
 
     pub fn pending_messages(&self) -> &BTreeSet<Vec<u8>> {
@@ -2658,14 +2705,12 @@ impl<A: OpenAsk> Shared<A> {
         self.busy = false;
         self.housekeeping = false;
         self.idle_since_ms = None;
-        self.submitted.clear();
-        self.queue.drop_steered();
+        self.submitted_lost();
         // A message the provider was given went with it: delivered, never
         // sent again. One still waiting is the next provider's.
         let waiting = &self.waiting_messages;
         let given = |id: &Vec<u8>| waiting.iter().all(|envelope| envelope.id != *id);
-        self.taken_messages
-            .extend(self.pending_messages.extract_if(.., given));
+        self.pending_messages.extract_if(.., given).for_each(drop);
         self.close_turn(outcome, None, end)
     }
 

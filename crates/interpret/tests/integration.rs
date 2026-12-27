@@ -8,6 +8,7 @@ mod codex;
 mod coverage;
 mod from_person;
 mod record;
+mod repeated_input;
 mod turns;
 mod waking_message;
 

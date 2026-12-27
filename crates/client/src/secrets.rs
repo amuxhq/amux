@@ -85,7 +85,7 @@ impl From<tonic::Status> for NotDone {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Said {
     pub name: String,
-    pub note: String,
+    pub description: String,
     pub websites: Vec<String>,
 }
 
@@ -182,7 +182,7 @@ fn locked(
 ) -> Result<wire::SaveSecretRequest, NotDone> {
     let about = About {
         name: said.name,
-        note: said.note,
+        description: said.description,
         websites: said.websites,
         key_saved_at_ms,
     };

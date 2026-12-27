@@ -412,8 +412,11 @@ another said on its own link that it opens (`PeerService.FollowVaults`).
 
 **What a sandbox is given of it** is decided in one place,
 `node::shared::sandboxes::sandbox_values`: the devices that control it, the
-sign-ins, and the files shared for its own repository. Never a provider key: an
-agent can read all its sandbox holds.
+sign-ins, the files shared for its own repository, and what its agent may ask
+to use a secret by. That last is a value of its own for each secret
+(`listed-secret/<id>`): the name, the description and the websites, never the
+vault or the locked key, and it goes when the secret does. Never a provider
+key: an agent can read all its sandbox holds.
 
 **How a repository is set up** is on it too: what agents proposed
 (`set-up-proposal/<sandbox>`) and what came of that
@@ -1623,7 +1626,7 @@ for an agent here and for one of a paired host.
   for an agent only closes: pinning and filing open are the person's, and so
   are `MarkSeen`, `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
 - `ApprovalService` keeps the two sides apart: only one of the host's own
-  agents makes `AskApproval`, and only a person `AnswerApproval` and
+  agents makes `ListSecrets` and `AskApproval`, and only a person `AnswerApproval` and
   `StopApprovals`, each refused to the other with `PERMISSION_DENIED`.
   [Agent tools](AGENT_TOOLS.md#request_with_secret) says what an answer covers.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every

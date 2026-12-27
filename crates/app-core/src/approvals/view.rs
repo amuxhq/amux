@@ -1,12 +1,13 @@
-use wire::{ByteKey, RequestEffect};
+use wire::{ByteKey, RequestEffect, UseWebsite, WantedSecret};
 
-use super::answering::Answering;
-use super::asked::{Asked, Fit, Slot, reads, website};
+use super::answering::{Answering, Comes};
+use super::asked::{Asked, Saved, Slot, reads, website};
 use super::words;
 use crate::asks::AsksAct;
-use crate::kit::{ChatId, Field, Given, Told};
+use crate::kit::{ChatId, Told};
 use crate::sandboxes::proposal::refused;
-use crate::secrets::once::opened_by;
+use crate::secrets::once::{beside_its_name, opened_by};
+use crate::secrets::{SecretLine, SheetLine};
 use crate::{Act, AskBody, AskCard, CardState, Choice, ChoiceOutcome, Offer, Why};
 
 /// What a card that asks for a key shows under its title and the agent's
@@ -46,21 +47,29 @@ pub enum KeyLineKind {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeySlot {
-    /// Which it is, as its field and what is picked for it name it.
+    /// Which it is, as its fields and what is picked for it name it.
     pub at: u32,
     /// What it is called, where there are several.
     pub name: String,
     /// The saved ones to choose from.
     pub picks: Vec<KeyPick>,
-    /// Where one is pasted. It is not shown as it is typed.
-    pub field: Option<Given>,
-    pub empty: String,
+    /// Where one is pasted, with what it is saved under.
+    pub lines: Vec<SheetLine>,
+    /// Turns to the saved ones, or back.
+    pub other: Option<KeyOther>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct KeyOther {
+    pub label: String,
+    pub turn: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeyPick {
     pub name: String,
-    pub note: String,
+    /// The websites it is for, and what it can do.
+    pub about: String,
     pub picked: bool,
     pub pick: Offer,
 }
@@ -121,55 +130,163 @@ pub(super) fn page(url: &str) -> Option<&str> {
     (!site.is_empty() && !site.contains('@') && crate::feed::opens(url)).then_some(site)
 }
 
-/// What a request has beside its address, its body and the key: some sites
-/// do another thing for a header that says so.
-fn besides(website: &wire::UseWebsite) -> Vec<KeyLine> {
-    const USUAL: [&str; 4] = ["accept", "authorization", "content-type", "user-agent"];
-    let headers = website.headers.iter().filter(|header| {
-        !USUAL.contains(&&*header.name.to_lowercase()) && !header.value.contains("{{")
-    });
-    let headers = headers.map(|header| format!("{}: {}", header.name, header.value));
-    let user = website.basic.iter().map(|basic| &basic.username);
-    let user = user.filter(|user| !user.is_empty() && !user.contains("{{"));
-    let headers = headers.map(|said| line("With", said, KeyLineKind::Code));
+/// `text` with each key named where it goes, and whether anything stands
+/// beside them.
+fn with_names(text: &str, secrets: &[WantedSecret]) -> (String, bool) {
+    let mut said = text.to_owned();
+    let mut rest = text.to_owned();
+    for one in secrets {
+        let written = format!("{{{{{}}}}}", one.placeholder);
+        said = said.replace(&written, &format!("({})", wire::key_called(&one.name)));
+        rest = rest.replace(&written, "");
+    }
+    (said, !rest.trim().is_empty())
+}
+
+/// What a request has beside its address and its body: some sites do another
+/// thing for a header that says so. `whole` where nothing is to be left out
+/// but the usual way to send a key.
+fn besides(website: &UseWebsite, secrets: &[WantedSecret], whole: bool) -> Vec<KeyLine> {
+    let header = |header: &wire::HttpHeader| {
+        let (said, more) = with_names(&header.value, secrets);
+        let has_key = said != header.value;
+        let is_shown = match &*header.name.to_lowercase() {
+            // One word before the key says how it is sent.
+            "authorization" => !has_key || header.value.split_whitespace().count() > 2,
+            "content-type" => whole && !header.value.to_lowercase().starts_with("application/json"),
+            "accept" | "user-agent" => has_key,
+            _ => !has_key || more || whole,
+        };
+        is_shown.then(|| {
+            line(
+                "With",
+                format!("{}: {said}", header.name),
+                KeyLineKind::Code,
+            )
+        })
+    };
+    let (mut user, mut password) = (None, None);
+    if let Some(basic) = &website.basic {
+        let shown = |text: &str| {
+            let (said, more) = with_names(text, secrets);
+            more.then_some(said)
+        };
+        user = shown(&basic.username);
+        password = shown(&basic.password).filter(|said| *said != basic.password);
+    }
+    let headers = website.headers.iter().filter_map(header);
     headers
-        .chain(user.map(|user| line("As", user.clone(), KeyLineKind::Code)))
+        .chain(user.map(|user| line("As", user, KeyLineKind::Code)))
+        .chain(password.map(|it| line("Password", it, KeyLineKind::Code)))
         .collect()
 }
 
 impl Answering {
-    /// The one that is to be used, or the likely one.
-    pub(super) fn picked<'a>(&self, at: usize, slot: &'a Slot<'a>) -> Option<&'a Fit<'a>> {
-        let written = self.written.as_ref();
-        let picked = written.and_then(|written| written.picked.get(&(at as u32)));
-        let picked = picked.and_then(|id| slot.fits.iter().find(|fit| fit.held.id == *id));
-        picked.or_else(|| slot.likely())
+    /// The saved one that the card is about, though another device opens it.
+    fn of<'a>(&self, at: u32, slot: &'a Slot<'a>) -> Option<&'a Saved<'a>> {
+        match self.comes(at, slot) {
+            Comes::Saved(one) => Some(one),
+            Comes::Unchosen => None,
+            Comes::Pasted => slot.elsewhere.first(),
+        }
+    }
+
+    /// Whether a saved key would go to a site it isn't saved for.
+    pub(super) fn new_site(&self, asked: &Asked<'_>) -> bool {
+        let Some(site) = &asked.at else {
+            return false;
+        };
+        let mut slots = (0..).zip(&asked.slots);
+        slots.any(|(at, slot)| self.of(at, slot).is_some_and(|one| !one.is_for(site)))
+    }
+
+    /// Whether this is a key that isn't saved, to be pasted.
+    fn is_new(&self, at: u32, slot: &Slot<'_>) -> bool {
+        slot.is_missing() && matches!(self.comes(at, slot), Comes::Pasted)
+    }
+
+    pub(super) fn any_missing(&self, asked: &Asked<'_>) -> bool {
+        let mut slots = (0..).zip(&asked.slots);
+        slots.any(|(at, slot)| self.is_new(at, slot))
+    }
+
+    /// The saved ones to choose from: all of them once the person turned to
+    /// them, or those of the name where it alone doesn't say which.
+    fn picks<'a>(&self, at: u32, slot: &'a Slot<'a>) -> &'a [Saved<'a>] {
+        let of_the_name = slot.named + slot.elsewhere.len();
+        match self.is_choosing(at) {
+            true => &slot.here,
+            false if of_the_name > 1 => &slot.here[..slot.named],
+            false => &[],
+        }
+    }
+
+    /// Where one is pasted.
+    fn pastes(&self, at: u32, asked: &Asked<'_>) -> Vec<SheetLine> {
+        let slot = &asked.slots[at as usize];
+        let typed = self.written.as_ref().map(|written| &written.typed);
+        let (Some(typed), Comes::Pasted) = (typed, self.comes(at, slot)) else {
+            return Vec::new();
+        };
+        let line = |line, label: &str, empty: &str, note| {
+            Some(SheetLine {
+                line,
+                label: label.to_owned(),
+                empty: empty.to_owned(),
+                given: typed.get(&(at, line))?.given(),
+                hidden: line == SecretLine::Key,
+                note,
+            })
+        };
+        let key = line(SecretLine::Key, "Key", words::PASTE, None);
+        if !self.saves(asked) || !slot.is_missing() {
+            return key.into_iter().collect();
+        }
+        let name = typed.get(&(at, SecretLine::Name));
+        let name = name.map_or("", |name| name.words().text.trim());
+        let taken = asked.is_taken(name, slot);
+        let taken = taken.then(|| crate::secrets::taken(name));
+        let about = Some(crate::secrets::AGENTS_SEE.to_owned());
+        let name = line(SecretLine::Name, "Name", "Hetzner", taken);
+        let description = line(SecretLine::Description, "Description", "Read-only", about);
+        [key, name, description].into_iter().flatten().collect()
+    }
+
+    /// Turns to every saved one, or back to where one is pasted.
+    fn other(&self, at: u32, slot: &Slot<'_>) -> Option<&'static str> {
+        match (self.is_choosing(at), slot.is_missing()) {
+            (true, true) => Some(words::ADD_NEW),
+            (true, false) if slot.named == 0 => Some(words::PASTE_IT),
+            (true, false) => None,
+            (false, _) if slot.here.len() == slot.named => None,
+            (false, true) => Some(words::CHOOSE_SAVED),
+            (false, false) => Some(words::CHOOSE_ANOTHER),
+        }
     }
 
     fn title(&self, asked: &Asked<'_>) -> String {
-        let all = |of: &dyn Fn(usize, &Slot<'_>) -> String| -> Vec<String> {
-            let slots = asked.slots.iter().enumerate();
-            slots.map(|(at, slot)| of(at, slot)).collect()
-        };
-        let wanted = all(&|_, slot| slot.wanted.name.clone());
-        let saved = all(&|at, slot| {
-            let fit = self.picked(at, slot).or(slot.elsewhere.first());
-            fit.map_or_else(|| slot.wanted.name.clone(), |fit| fit.about.name.clone())
+        let slots = || (0..).zip(&asked.slots);
+        let saved = slots().map(|(at, slot)| {
+            let one = self.of(at, slot);
+            one.map_or_else(|| slot.wanted.name.clone(), |one| one.about.name.clone())
         });
-        if asked.new_site() {
+        let saved: Vec<_> = saved.collect();
+        if self.new_site(asked) {
             return words::sends(&saved);
         }
-        let missing = asked.slots.iter().filter(|slot| slot.missing());
-        let missing: Vec<_> = missing.map(|slot| slot.wanted.name.clone()).collect();
+        let missing = slots().filter(|(at, slot)| self.is_new(*at, slot));
+        let missing: Vec<_> = missing.map(|(_, slot)| slot.wanted.name.clone()).collect();
         if !missing.is_empty() {
             let site = asked.at.as_ref().map_or("", |at| &at.shown);
             return words::needs(&missing, site);
         }
         if asked.websites().any(|(_, website)| !reads(website)) {
-            return words::changes(&wanted);
+            return words::changes(asked.at.as_ref().map_or("", |at| &at.shown));
         }
         match &asked.slots[..] {
-            [one] if one.fits.len() > 1 => words::uses_one_of(&one.wanted.name),
+            [one] if matches!(self.comes(0, one), Comes::Unchosen) => {
+                words::uses_one_of(&one.wanted.name)
+            }
             _ => words::uses(&saved),
         }
     }
@@ -192,7 +309,7 @@ impl Answering {
         if asked.at.is_some() {
             choices.push(Choice {
                 primary: true,
-                ..choice(match changes || asked.new_site() {
+                ..choice(match changes || self.new_site(&asked) {
                     true => ChoiceOutcome::SendWithKey,
                     false => ChoiceOutcome::AllowKey,
                 })
@@ -225,7 +342,7 @@ impl Answering {
             choices,
             reply_instead: true,
             stops_turn: false,
-            default_to_no: asked.new_site(),
+            default_to_no: self.new_site(&asked),
         })
     }
 
@@ -242,34 +359,42 @@ impl Answering {
             return Some(sent.view.clone());
         }
         asked.at.as_ref()?;
-        let slots = asked.slots.iter().enumerate();
-        let shown = slots.filter(|(_, slot)| slot.pastes() || slot.fits.len() > 1);
         let several = asked.slots.len() > 1;
-        let slots = shown.map(|(at, slot)| {
-            let number = at as u32;
-            let picked = self.picked(at, slot).map(|fit| &fit.held.id);
-            let picks = slot.fits.iter().map(|fit| KeyPick {
-                name: fit.about.name.clone(),
-                note: fit.about.note.clone(),
-                picked: Some(&fit.held.id) == picked,
+        let slots = (0..).zip(&asked.slots).filter_map(|(at, slot)| {
+            let chosen = match self.comes(at, slot) {
+                Comes::Saved(one) => Some(&one.held.id),
+                Comes::Unchosen | Comes::Pasted => None,
+            };
+            let picks = self.picks(at, slot).iter().map(|one| KeyPick {
+                name: one.about.name.clone(),
+                about: beside_its_name(&one.about),
+                picked: Some(&one.held.id) == chosen,
                 pick: does(AsksAct::PickKey {
                     ask: ask.clone(),
-                    slot: number,
-                    secret: ByteKey(fit.held.id.clone()),
+                    slot: at,
+                    secret: ByteKey(one.held.id.clone()),
                 }),
             });
-            let written = self.written.as_ref();
-            let typed = written.and_then(|written| written.typed.get(&number));
-            KeySlot {
-                at: number,
+            let picks: Vec<_> = picks.collect();
+            let lines = self.pastes(at, &asked);
+            let other = self.other(at, slot).map(|label| KeyOther {
+                label: label.to_owned(),
+                turn: does(AsksAct::ChooseKey {
+                    ask: ask.clone(),
+                    slot: at,
+                }),
+            });
+            let is_shown = !picks.is_empty() || !lines.is_empty() || other.is_some();
+            is_shown.then(|| KeySlot {
+                at,
                 name: match several {
                     true => slot.wanted.name.clone(),
                     false => String::new(),
                 },
-                picks: picks.collect(),
-                field: typed.filter(|_| slot.pastes()).map(Field::given),
-                empty: words::PASTE.to_owned(),
-            }
+                picks,
+                lines,
+                other,
+            })
         });
         Some(KeyView {
             slots: slots.collect(),
@@ -291,20 +416,22 @@ impl Answering {
         let changes = asked.websites().any(|(_, website)| !reads(website));
         let several = asked.slots.len() > 1;
         let mut lines = vec![line("Agents see it", "No", Good)];
-        let of = |at, slot| self.picked(at, slot).or(slot.elsewhere.first());
+        let new_site = self.new_site(asked);
+        // Those that are not among the ones to choose from, which say it all.
+        let used = (0..).zip(&asked.slots);
+        let used = used.filter(|(at, slot)| self.picks(*at, slot).is_empty());
+        let used: Vec<_> = used.filter_map(|(at, slot)| self.of(at, slot)).collect();
         // The title says it of the only one there is.
-        if (changes || several) && !asked.new_site() {
-            let slots = asked.slots.iter().enumerate();
-            let used = slots.filter(|(_, slot)| slot.fits.len() < 2);
-            lines.extend(
-                used.filter_map(|(at, slot)| Some(line("Key", &*of(at, slot)?.about.name, Words))),
-            );
+        if (changes || several) && !new_site {
+            let names = used.iter().map(|one| &*one.about.name);
+            lines.extend(names.map(|name| line("Key", name, Words)));
         }
-        if asked.new_site() {
+        if new_site {
             lines.push(line("New site", &*site.shown, Code));
-            let fits = asked.slots.iter().filter(|slot| slot.new_site);
-            let fits = fits.filter_map(|slot| slot.fits.first().or(slot.elsewhere.first()));
-            let mut websites: Vec<_> = fits.flat_map(|fit| fit.about.websites.clone()).collect();
+            let slots = (0..).zip(&asked.slots);
+            let others = slots.filter_map(|(at, slot)| self.of(at, slot));
+            let others = others.filter(|one| !one.is_for(site));
+            let mut websites: Vec<_> = others.flat_map(|one| one.about.websites.clone()).collect();
             websites.dedup();
             lines.push(match websites.is_empty() {
                 true => line("Saved for", crate::secrets::COMMANDS, Words),
@@ -315,7 +442,7 @@ impl Answering {
         }
         let first = &asked.requests[0].why;
         for (request, website) in asked.websites() {
-            let (label, said) = match (reads(website), changes || asked.new_site()) {
+            let (label, said) = match (reads(website), changes || new_site) {
                 (true, false) => ("First", words::request(website)),
                 (true, true) if changes => ("Reads", words::whole_request(website)),
                 (true, true) => ("Sends", words::request(website)),
@@ -329,7 +456,7 @@ impl Answering {
                 sent: website.body.clone(),
                 ..line(label, said, Code)
             });
-            lines.extend(besides(website));
+            lines.extend(besides(website, &request.secrets, changes || new_site));
         }
         let has = |effect| {
             asked
@@ -346,15 +473,15 @@ impl Answering {
                 lines.push(line("It can", words::QUERIES_UNTIL_DONE, Words));
             }
         }
+        let mut pages: Vec<&wire::NewSecret> = Vec::new();
         for (at, slot) in (0..).zip(&asked.slots) {
-            let wanted = slot.wanted;
-            let mut before = asked.slots[..at as usize].iter().filter(|it| it.missing());
-            let said = before.any(|it| {
-                (&it.wanted.get_it_at, &it.wanted.advice) == (&wanted.get_it_at, &wanted.advice)
-            });
-            let host = page(&wanted.get_it_at).filter(|_| slot.missing() && !said);
-            lines.extend(host.map(|host| KeyLine {
-                aside: wanted.advice.clone(),
+            let new = slot.wanted.new.as_ref();
+            let Some(new) = new.filter(|new| self.is_new(at, slot) && !pages.contains(new)) else {
+                continue;
+            };
+            pages.push(new);
+            lines.extend(page(&new.get_it_at).map(|host| KeyLine {
+                aside: new.advice.clone(),
                 open: does(AsksAct::GetKey {
                     ask: asked.key(),
                     slot: at,
@@ -362,11 +489,9 @@ impl Answering {
                 ..line("Get one", host, Code)
             }));
         }
-        let slots = asked.slots.iter().enumerate();
-        let notes = slots.filter(|(_, slot)| slot.fits.len() < 2);
-        let notes = notes.filter_map(|(at, slot)| Some(&of(at, slot)?.about.note));
-        let notes = notes.filter(|note| !note.is_empty());
-        lines.extend(notes.map(|note| line("Note", &**note, Words)));
+        let descriptions = used.iter().map(|one| &*one.about.description);
+        let descriptions = descriptions.filter(|said| !said.is_empty());
+        lines.extend(descriptions.map(|said| line("Description", said, Words)));
         // A label is said once for the lines it goes on over.
         let mut last = String::new();
         for one in &mut lines {
@@ -380,13 +505,14 @@ impl Answering {
 
     fn warning(&self, asked: &Asked<'_>, chat: &ChatId, told: &Told) -> Option<String> {
         let said = told.secrets(&chat.profile).newest();
-        let elsewhere = asked.slots.iter().find_map(|slot| {
-            let fit = slot.elsewhere.first()?;
+        let elsewhere = (0..).zip(&asked.slots).find_map(|(at, slot)| {
+            let pastes = matches!(self.comes(at, slot), Comes::Pasted);
+            let fit = slot.elsewhere.first().filter(|_| pastes)?;
             let devices = opened_by(said?, fit.held).map(|device| device.name.clone());
             let devices: Vec<_> = devices.collect();
             Some(words::opens_elsewhere(&fit.about.name, &devices))
         });
-        let new_site = asked.new_site().then(|| {
+        let new_site = self.new_site(asked).then(|| {
             let slots = asked.slots.iter();
             let names = slots.map(|slot| slot.wanted.name.clone());
             words::chose_this_site(&names.collect::<Vec<_>>())
@@ -398,20 +524,21 @@ impl Answering {
     /// What can be kept of the answer, and whether it is to be.
     pub(super) fn tick(&self, asked: &Asked<'_>) -> Option<(&'static str, bool)> {
         let keeps = self.written.as_ref().and_then(|written| written.keeps);
-        let missing = asked.slots.iter().any(Slot::missing);
         match &asked.slots[..] {
-            [one] if one.new_site && !one.pastes() => {
+            [one] if self.new_site(asked) && matches!(self.comes(0, one), Comes::Saved(_)) => {
                 Some((words::SAVE_SITE, keeps.unwrap_or(false)))
             }
-            _ if missing && asked.saves => Some((words::SAVE, keeps.unwrap_or(true))),
+            _ if asked.saves && self.any_missing(asked) => {
+                Some((words::SAVE, keeps.unwrap_or(true)))
+            }
             _ => None,
         }
     }
 }
 
 impl Slot<'_> {
-    /// Nothing the person saved fits.
-    pub(super) fn missing(&self) -> bool {
-        self.pastes() && self.elsewhere.is_empty()
+    /// It asks for a new one, or for one that no device opens any more.
+    pub(super) fn is_missing(&self) -> bool {
+        self.named == 0 && self.elsewhere.is_empty()
     }
 }

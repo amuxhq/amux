@@ -6,11 +6,12 @@ use sandbox_guest::scripts::hash;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
 use wire::{
-    SetUpScript, SharedRepository, SharedSandbox, SharedSetUp, SharedSetUpAnswered,
-    SharedSetUpProposal, SharedSetUpScript, SharedValue,
+    ListedSecret, SetUpScript, SharedDevice, SharedRepository, SharedSandbox, SharedSecret,
+    SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal, SharedSetUpScript, SharedValue,
+    shared_secret,
 };
 
-use super::devices::{DEVICE, STANDING};
+use super::devices::{DEVICE, SECRET, STANDING};
 use super::sign_ins::SIGN_IN;
 use super::sync::shared_value;
 use crate::HostId;
@@ -32,6 +33,10 @@ pub const NO: &str = "set-up-no/";
 /// proposals, by its host id.
 pub const PROPOSAL: &str = "set-up-proposal/";
 pub const ANSWERED: &str = "set-up-answered/";
+
+/// Where a sandbox is told of each of the person's secrets, by its id. The
+/// list itself has none of these.
+pub const LISTED: &str = "listed-secret/";
 
 /// Where it is kept that a sandbox was deleted, by its host id. It is only
 /// ever set: a device that has not heard writes on in the sandbox's own entry,
@@ -119,12 +124,26 @@ pub fn answered(list: &List, id: HostId) -> SharedSetUpAnswered {
         .unwrap_or_default()
 }
 
+/// What agents may know of the secret written as `value`. None for one that a
+/// newer amux wrote.
+pub fn listed(value: &[u8]) -> Option<ListedSecret> {
+    let secret = SharedSecret::decode(value).ok()?;
+    let about = shared_secret::About::decode(&*secret.about).ok()?;
+    (!about.name.is_empty()).then_some(ListedSecret {
+        name: about.name,
+        description: about.description,
+        websites: about.websites,
+    })
+}
+
 /// What of the list a sandbox for the repository at `repository` may have:
-/// which devices control it, the sign-ins it works with, and that
-/// repository's `.env` files and how it is set up. Each comes with its stamp, and deleted ones as
+/// which devices control it, the sign-ins it works with, that repository's
+/// `.env` files and how it is set up, and what its agent may ask to use a
+/// secret by. Each comes with its stamp, and deleted ones as
 /// deleted, so one a sandbox already has is taken away.
 ///
-/// Never what opens an account at a provider: an agent reads all its sandbox
+/// Never a secret itself, locked or not, nor which vaults there are, and never what opens an account at a
+/// provider: an agent reads all its sandbox
 /// holds, and could make machines on its person's bill. A clean machine
 /// (`for_copy`) runs no agent, so it gets GitHub's sign-in and no other, and is
 /// told what to run.
@@ -140,10 +159,30 @@ pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<Shar
                 || !for_copy && (name == script || name.starts_with(&no))
         }
     };
-    list.entries()
-        .filter(|(name, _)| given(name))
-        .map(|(name, entry): (&str, &Entry)| shared_value(name.to_owned(), entry.clone()))
-        .collect()
+    let as_it_is =
+        (list.entries())
+            .filter(|(name, _)| given(name))
+            .map(|(name, entry): (&str, &Entry)| {
+                let mut entry = entry.clone();
+                if name.starts_with(DEVICE)
+                    && let Some(value) = &mut entry.value
+                    && let Ok(mut device) = SharedDevice::decode(&**value)
+                {
+                    device.opens_vaults.clear();
+                    *value = device.encode_to_vec();
+                }
+                shared_value(name.to_owned(), entry)
+            });
+    let secrets = list.entries().filter_map(|(name, entry)| {
+        let id = name.strip_prefix(SECRET).filter(|_| !for_copy)?;
+        let value = entry.value.as_deref().and_then(listed);
+        let told = Entry {
+            stamp: entry.stamp,
+            value: value.map(|value| value.encode_to_vec()),
+        };
+        Some(shared_value(format!("{LISTED}{id}"), told))
+    });
+    as_it_is.chain(secrets).collect()
 }
 
 #[cfg(test)]
@@ -152,6 +191,18 @@ mod tests {
 
     #[test]
     fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key_or_secret() {
+        let about = shared_secret::About {
+            name: "Hetzner".to_owned(),
+            description: "Read-only".to_owned(),
+            websites: vec!["api.hetzner.cloud".to_owned()],
+            key_saved_at_ms: 1,
+        };
+        let secret = SharedSecret {
+            vault: b"VAULT".to_vec(),
+            about: about.encode_to_vec(),
+            locked: b"LOCKED".to_vec(),
+        };
+        let secret = String::from_utf8(secret.encode_to_vec()).unwrap();
         let mut list = List::default();
         for (name, value) in [
             ("device/a", Some("mac")),
@@ -172,7 +223,8 @@ mod tests {
             ("set-up-no/github.com/acme/shop-two//5e1f", Some("no")),
             ("set-up-no/github.com/acme/shop/web//5e1f", Some("no")),
             ("sandbox/s", Some("relay token")),
-            ("secret/5e", Some("locked")),
+            ("secret/5e", Some(&*secret)),
+            ("secret/6f", None),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());
             // Deleted before it was ever set is no change, so set it first.
@@ -203,7 +255,20 @@ mod tests {
                 ("sign-in/codex", false),
                 ("sign-in/github", true),
                 ("standing/b", true),
+                ("listed-secret/5e", true),
+                ("listed-secret/6f", false),
             ])
+        );
+        let all = sandbox_values(&list, "github.com/acme/shop", false);
+        let told = all.iter().find(|value| value.name == "listed-secret/5e");
+        let told = ListedSecret::decode(told.unwrap().value.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            told,
+            ListedSecret {
+                name: about.name,
+                description: about.description,
+                websites: about.websites,
+            }
         );
         assert_eq!(
             given(true),

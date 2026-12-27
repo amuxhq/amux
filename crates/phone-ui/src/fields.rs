@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use app_core::asks::AskField;
 use app_core::composer::SendOrStop;
 use app_core::kit::{ChatId, Given};
+use app_core::secrets::SecretLine;
 use app_core::{AskBody, CardState, ChatPane, FieldId, FormFieldKind};
 use app_phone::PhoneScreen;
 use ui_parts::said::{Now, when};
@@ -118,17 +119,17 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
                 }
             }
             (AskField::QuestionNote(_), _) => one(field, given, "A note on this answer".to_owned()),
-            (AskField::Key(at), _) => {
+            (AskField::Key(at, line), _) => {
                 let slots = asks.key.iter().flat_map(|key| &key.slots);
                 let slot = slots.into_iter().find(|slot| slot.at == at);
-                let (name, hint) = slot.map_or(("", ""), |it| (&*it.name, &*it.empty));
+                let lines = slot.iter().flat_map(|slot| &slot.lines);
+                let it = lines.into_iter().find(|it| it.line == line);
+                let hint = it.map_or("", |it| &*it.empty);
+                let of = slot.map_or("", |slot| &*slot.name);
+                let called = it.map_or("", |it| &*it.label);
                 Written {
-                    secret: true,
-                    ..one(field, given, hint.to_owned()).called(if name.is_empty() {
-                        hint
-                    } else {
-                        name
-                    })
+                    secret: line == SecretLine::Key,
+                    ..one(field, given, hint.to_owned()).called(format!("{of} {called}").trim())
                 }
             }
             (AskField::Reply, _) => one(field, given, String::new()).called(REPLY),

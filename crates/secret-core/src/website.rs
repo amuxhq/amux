@@ -59,7 +59,7 @@ pub fn website(
         return unusable("url isn't a whole address, such as https://api.example.com/v1/things.");
     };
     if url.scheme() != "https" {
-        return unusable("A key is only sent over https.");
+        return unusable("Only https.");
     }
     if !url.username().is_empty() || url.password().is_some() {
         return unusable("url can't have a sign-in in it. Use basic.");
@@ -90,9 +90,11 @@ pub fn website(
         }
     }
     let texts = [asked.url.len(), asked.body.len(), why.len()];
-    let secrets = secrets
-        .iter()
-        .map(|one| one.placeholder.len() + one.name.len() + one.get_it_at.len() + one.advice.len());
+    let secrets = secrets.iter().map(|one| {
+        let new = one.new.as_ref();
+        let new = new.map_or(0, |new| new.get_it_at.len() + new.advice.len());
+        one.placeholder.len() + one.name.len() + one.description.len() + new
+    });
     let headers = asked
         .headers
         .iter()
@@ -113,7 +115,7 @@ pub fn website(
 /// Every key is used, and only where amux puts one.
 fn placeholders(asked: &UseWebsite, secrets: &[WantedSecret]) -> Result<(), Unusable> {
     if secrets.is_empty() {
-        return unusable("secrets is empty. Without a key, make the request yourself.");
+        return unusable("Name at least one secret.");
     }
     let mut used: BTreeMap<&str, bool> = BTreeMap::new();
     for secret in secrets {
@@ -133,13 +135,14 @@ fn placeholders(asked: &UseWebsite, secrets: &[WantedSecret]) -> Result<(), Unus
         let written = format!("{{{{{name}}}}}");
         // An address has its braces escaped by now.
         let escaped = format!("%7B%7B{name}%7D%7D");
-        if asked.url.contains(&written) || asked.url.contains(&escaped) {
+        if [&written, &escaped]
+            .iter()
+            .any(|it| asked.url.contains(*it))
+            || asked.body.contains(&written)
+        {
             return unusable(
-                "A key can't go in url, which ends up in logs. Use a header or basic.",
+                "A secret can go in a header or in `basic`, not in the address or the body.",
             );
-        }
-        if asked.body.contains(&written) {
-            return unusable("A key can't go in body. Use a header or basic.");
         }
     }
     let mut values: Vec<&str> = asked.headers.iter().map(|one| one.value.as_str()).collect();
@@ -158,12 +161,15 @@ fn placeholders(asked: &UseWebsite, secrets: &[WantedSecret]) -> Result<(), Unus
             }
         }
     }
-    match used.iter().find(|(_, used)| !**used) {
-        Some((name, _)) => unusable(format!(
-            "Nothing uses {name}: write {{{{{name}}}}} in a header's value or in basic."
-        )),
-        None => Ok(()),
+    used.retain(|_, used| !*used);
+    if used.is_empty() {
+        return Ok(());
     }
+    let unplaced: Vec<_> = used.into_keys().collect();
+    unusable(format!(
+        "Say where each secret goes: write {{{{name}}}} in a header or in `basic`. Not placed: {}",
+        unplaced.join(", ")
+    ))
 }
 
 enum Part<'a> {

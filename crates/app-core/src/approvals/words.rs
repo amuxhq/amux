@@ -15,6 +15,10 @@ pub(super) const READS_AFTER: &str = "It can read there, until it’s done";
 pub(super) const SAVE: &str = "Save in Secrets";
 pub(super) const SAVE_SITE: &str = "Save this site too";
 pub(super) const PASTE: &str = "Paste the key here";
+pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
+pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
+pub(super) const ADD_NEW: &str = "Add a New One…";
+pub(super) const PASTE_IT: &str = "Paste the Key…";
 pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";
 
@@ -45,8 +49,8 @@ pub(super) fn uses_one_of(name: &str) -> String {
     format!("Use {}?", a_key(name))
 }
 
-pub(super) fn changes(names: &[String]) -> String {
-    format!("Change something at {}?", listed(names))
+pub(super) fn changes(site: &str) -> String {
+    format!("Change something at {site}?")
 }
 
 pub(super) fn sends(names: &[String]) -> String {
@@ -89,15 +93,6 @@ pub(super) fn request(website: &UseWebsite) -> String {
 pub(super) fn whole_request(website: &UseWebsite) -> String {
     let to = Site::of(website).shown;
     format!("{} {to}{}", website.method, path(&website.url))
-}
-
-/// The note of a secret saved from a card, which tells it from one saved for
-/// other work.
-pub(super) fn saved_for(project: &str) -> String {
-    match project {
-        "" => String::new(),
-        project => format!("Project {project}"),
-    }
 }
 
 /// What the person allows as this device asks who they are. Its system says

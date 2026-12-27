@@ -419,7 +419,8 @@ extension DrawnPageField {
     fileprivate var isOneLine: Bool {
         if secret || numeric || isSearch { return true }
         return switch field {
-        case .ask(_, _, .form), .newAgentName, .agentName, .accountEmail, .address, .sandboxCode: true
+        case .ask(_, _, .form), .ask(_, _, .key(_, .name)), .secret(_, .name): true
+        case .newAgentName, .agentName, .accountEmail, .address, .sandboxCode: true
         default: false
         }
     }

@@ -39,7 +39,8 @@ impl Asks {
         };
         match act {
             AsksAct::StopKeys => {}
-            AsksAct::PickKey { ref ask, .. }
+            AsksAct::ChooseKey { ref ask, .. }
+            | AsksAct::PickKey { ref ask, .. }
             | AsksAct::TickKey { ref ask }
             | AsksAct::GetKey { ref ask, .. } => {
                 if *ask == card.key && answerable(&card) {
@@ -48,11 +49,11 @@ impl Asks {
             }
             AsksAct::Typed {
                 ask,
-                field: AskField::Key(slot),
+                field: AskField::Key(slot, line),
                 edit,
             } => {
                 if ask == card.key && answerable(&card) {
-                    self.using.typed(chat, slot, edit, cx);
+                    self.using.typed(chat, (slot, line), edit, cx);
                 }
             }
             AsksAct::KeyPressed => {
@@ -145,7 +146,7 @@ impl Asks {
                         field,
                         value: FormValue::Text(text),
                     },
-                    AskField::Key(_) => return,
+                    AskField::Key(..) => return,
                 };
                 self.change(chat, &card, event, cx);
             }
@@ -593,7 +594,7 @@ fn text_in(draft: &AskDraft, field: AskField) -> &str {
             Some(FormValue::Text(text)) => text,
             _ => "",
         },
-        AskField::Key(_) => "",
+        AskField::Key(..) => "",
     }
 }
 

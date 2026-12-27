@@ -79,6 +79,31 @@ impl Story {
     }
 
     async fn asks(&self, method: &str, path: &str, body: &str) -> Result<String, Status> {
+        let secret = WantedSecret {
+            name: "Example".to_owned(),
+            new: Some(wire::NewSecret::default()),
+            ..Default::default()
+        };
+        self.asks_with(secret, method, path, body).await
+    }
+
+    /// The same with the one saved as `name`.
+    async fn asks_saved(&self, name: &str, path: &str) -> Result<String, Status> {
+        let secret = WantedSecret {
+            name: name.to_owned(),
+            description: "Whatever I like".to_owned(),
+            ..Default::default()
+        };
+        self.asks_with(secret, "GET", path, "").await
+    }
+
+    async fn asks_with(
+        &self,
+        secret: WantedSecret,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<String, Status> {
         let website = wire::UseWebsite {
             method: method.to_owned(),
             url: self.site.url(path),
@@ -93,8 +118,7 @@ impl Story {
             wants: Some(wire::ask_approval_request::Wants::Website(website)),
             secrets: vec![WantedSecret {
                 placeholder: "key".to_owned(),
-                name: "Example".to_owned(),
-                ..Default::default()
+                ..secret
             }],
             why: "To see what is wrong".to_owned(),
         };
@@ -104,6 +128,26 @@ impl Story {
             .ask_approval(asked)
             .await;
         answered.map(|answered| answered.into_inner().text)
+    }
+
+    /// Puts a secret called `name` on the list, as a device of the person's
+    /// writes it.
+    fn saves(&self, id: u8, name: &str) {
+        use prost::Message as _;
+        let about = wire::shared_secret::About {
+            name: name.to_owned(),
+            description: format!("What {name} can do"),
+            websites: vec!["api.example.com".to_owned()],
+            key_saved_at_ms: 1,
+        };
+        let secret = wire::SharedSecret {
+            vault: b"which-vault".to_vec(),
+            about: about.encode_to_vec(),
+            locked: b"what-is-locked".to_vec(),
+        };
+        let name = format!("secret/{}", uuid::Uuid::from_bytes([id; 16]));
+        let list = self.runtime.shared();
+        list.set(&name, secret.encode_to_vec()).unwrap();
     }
 
     /// What the agent's row says it asked for.
@@ -230,7 +274,7 @@ fn allowed() -> answers::Answer {
         given: vec![wire::GivenSecret {
             placeholder: "key".to_owned(),
             name: "Example, shop".to_owned(),
-            note: "Read-only".to_owned(),
+            description: "Read-only".to_owned(),
             key: KEY.as_bytes().to_vec(),
         }],
     })
@@ -464,7 +508,10 @@ async fn a_request_that_cannot_be_made_is_refused_at_once() {
     let story = Story::new(|_| ok("", "fine")).await;
     let refusal = story.asks("GET", "/{{key}}", "").await.unwrap_err();
     assert_eq!(refusal.code(), Code::InvalidArgument);
-    assert!(refusal.message().contains("can't go in url"), "{refusal:?}");
+    assert!(
+        refusal.message().contains("not in the address"),
+        "{refusal:?}"
+    );
     assert_eq!(story.row().await, AgentApprovals::default());
 
     story.asks("GET", "/", "").await.unwrap();
@@ -472,6 +519,58 @@ async fn a_request_that_cannot_be_made_is_refused_at_once() {
     assert_eq!(code(story.answers(none).await), Code::InvalidArgument);
     assert_eq!(story.row().await.waiting.len(), 1);
     assert!(story.site.asked().is_empty());
+    story.ends().await;
+}
+
+/// An agent is told what each secret is called, what its key can do and where
+/// it goes, and nothing of the key or of what it is locked to. Its person has
+/// a list of their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_told_which_secrets_there_are_and_no_key() {
+    let story = Story::new(|_| ok("", "fine")).await;
+    for (id, name) in [(1, "Stripe"), (2, "hetzner"), (3, "")] {
+        story.saves(id, name);
+    }
+    let asked = || wire::ListSecretsRequest {};
+    let mut agent = story.calls(Some(story.agent.id)).await;
+    let told = agent.list_secrets(asked()).await.unwrap().into_inner();
+    let listed = |name: &str| wire::ListedSecret {
+        name: name.to_owned(),
+        description: format!("What {name} can do"),
+        websites: vec!["api.example.com".to_owned()],
+    };
+    assert_eq!(told.secrets, [listed("hetzner"), listed("Stripe")]);
+    let refused = story.calls(None).await.list_secrets(asked()).await;
+    assert_eq!(code(refused), Code::PermissionDenied);
+    story.ends().await;
+}
+
+/// A saved secret is asked for by exactly its name, and what is said of it is
+/// what the list says and not what the agent does. One the person gave instead
+/// is known by its own name from then on, on the list here or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_secret_is_asked_for_by_exactly_its_name() {
+    let story = Story::new(|_| ok("", "fine")).await;
+    story.saves(1, "Hetzner");
+    for unknown in ["hetzner", "Hetzner key", "Example, shop"] {
+        let refused = story.asks_saved(unknown, "/").await.unwrap_err();
+        assert_eq!(refused.code(), Code::InvalidArgument);
+        let names_it = format!("No secret is saved as \"{unknown}\"");
+        assert!(refused.message().contains(&names_it), "{refused:?}");
+    }
+    assert_eq!(story.row().await, AgentApprovals::default());
+
+    story.asks_saved("Hetzner", "/").await.unwrap();
+    let asked = story.row().await.waiting.remove(0);
+    assert_eq!(asked.secrets[0].description, "What Hetzner can do");
+    story.answers(allowed()).await.unwrap();
+    story.is_told(1).await;
+    for given in ["Hetzner", "Example, shop"] {
+        let more = story.asks_saved(given, "/more").await.unwrap();
+        assert!(more.starts_with("HTTP 200 OK"), "{given}: {more}");
+    }
+    let other = story.asks_saved("Example", "/more").await.unwrap_err();
+    assert_eq!(other.code(), Code::InvalidArgument);
     story.ends().await;
 }
 

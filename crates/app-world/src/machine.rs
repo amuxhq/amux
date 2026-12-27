@@ -292,6 +292,12 @@ impl Machine {
         self.said_again();
     }
 
+    /// The next answer to what waits on the device doesn't arrive.
+    pub fn loses_an_answer(&self) {
+        let words = "The disk is full.".to_owned();
+        self.here().shell.approvals.borrow_mut().refuses = Some(words);
+    }
+
     /// Every answer to what waited on the device, oldest first.
     pub fn answered(&self) -> Vec<app_core::approvals::Answer> {
         self.here().shell.approvals.borrow().answered.clone()

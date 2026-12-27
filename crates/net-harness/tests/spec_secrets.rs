@@ -40,14 +40,14 @@ enum Goes {
 }
 
 /// An app's guard, which keeps its vaults in memory.
-struct Pretend {
+pub(crate) struct Pretend {
     held: Mutex<Vec<(VaultName, [u8; 32])>>,
     goes: Mutex<Goes>,
     asked: AtomicU32,
 }
 
 impl Pretend {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             held: Mutex::default(),
             goes: Mutex::new(Goes::Well),
@@ -97,15 +97,15 @@ impl Guard for Pretend {
 type Says = tokio::sync::mpsc::UnboundedSender<TakeVaultsRequest>;
 
 /// An app open on a device that can guard a vault.
-struct App {
-    client: Client,
+pub(crate) struct App {
+    pub(crate) client: Client,
     host: [u8; 16],
     guard: Arc<Pretend>,
     guarding: Option<Guarding<Pretend>>,
 }
 
 impl App {
-    async fn open(net: &Net, host: &str, guard: &Arc<Pretend>) -> Self {
+    pub(crate) async fn open(net: &Net, host: &str, guard: &Arc<Pretend>) -> Self {
         let client = net.person(host).await.unwrap();
         let own = host_id(net, host).into_bytes();
         let guarding = client.secrets().guard(own, guard.clone()).await.unwrap();
@@ -117,13 +117,13 @@ impl App {
         }
     }
 
-    async fn now(&self) -> SubscribeSecretsResponse {
+    pub(crate) async fn now(&self) -> SubscribeSecretsResponse {
         self.client.secrets().now().await.unwrap()
     }
 
     /// Saves `key` as the app does: to the vault it saves to, made first
     /// where there is none.
-    async fn save(&self, name: &str, key: &str) -> VaultName {
+    pub(crate) async fn save(&self, name: &str, key: &str) -> VaultName {
         let guarding = self.guarding.as_ref().unwrap();
         let vault = guarding.vault_to_save_to().await.unwrap();
         let secrets = self.client.secrets();
@@ -150,7 +150,7 @@ impl App {
     }
 
     /// The key of the secret called `name`, if this device opens it.
-    async fn opens(&self, name: &str) -> Option<String> {
+    pub(crate) async fn opens(&self, name: &str) -> Option<String> {
         let saved = named(&self.now().await, name)?;
         self.opened(&saved).await
     }
@@ -197,7 +197,7 @@ impl App {
 fn said(name: &str) -> Said {
     Said {
         name: name.to_owned(),
-        note: "restricted".to_owned(),
+        description: "restricted".to_owned(),
         websites: vec!["api.stripe.com".to_owned()],
     }
 }
@@ -546,7 +546,7 @@ async fn an_app_that_cannot_read_its_vaults_yet_is_not_taken_to_have_none() {
 }
 
 /// Two devices change a secret while apart: both changes are there when they
-/// meet, and what they were in place of is gone. A new note keeps when its
+/// meet, and what they were in place of is gone. A new description keeps when its
 /// key was typed in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
@@ -565,7 +565,7 @@ async fn a_secret_changed_on_two_devices_at_once_is_kept_twice() {
     net.stop_daemon("phone").await.unwrap();
     let secrets = mac.client.secrets();
     let noted = Said {
-        note: "live".to_owned(),
+        description: "live".to_owned(),
         ..said("Stripe, noted")
     };
     secrets
@@ -638,7 +638,7 @@ async fn several_secrets_open_with_one_yes_and_one_is_given_a_website_with_it() 
 }
 
 /// The Mac alone opened its secrets, and is lost. The phone reads that nothing
-/// opens them, and which keys the Mac may give away; another note takes none
+/// opens them, and which keys the Mac may give away; another description takes none
 /// off that list, and a new key or deleting one does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_device_leaves_its_keys_to_be_replaced() {

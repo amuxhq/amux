@@ -56,15 +56,19 @@ fn none(at: &mut Secrets, opens: &[SecretDevice]) {
 }
 
 pub fn fleet(theme: Theme) -> Shown {
-    asking(theme, vec![asked::servers(1)], none).seen.into()
+    asking(theme, vec![asked::with_a_new_key(asked::servers(1))], none)
+        .seen
+        .into()
 }
 
 pub fn paste(theme: Theme) -> Shown {
-    in_chat(theme, vec![asked::servers(1)], none).seen.into()
+    in_chat(theme, vec![asked::with_a_new_key(asked::servers(1))], none)
+        .seen
+        .into()
 }
 
 pub fn pasted(theme: Theme) -> Shown {
-    let mut at = in_chat(theme, vec![asked::servers(1)], none);
+    let mut at = in_chat(theme, vec![asked::with_a_new_key(asked::servers(1))], none);
     at.seen.paste("not-a-key-only-a-picture");
     at.seen.into()
 }

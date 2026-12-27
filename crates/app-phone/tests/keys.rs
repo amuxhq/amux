@@ -2,6 +2,7 @@
 
 use app_core::approvals::GivenKey;
 use app_core::asks::AskField;
+use app_core::secrets::SecretLine;
 use app_core::{AskBody, ChoiceOutcome, FieldId, RowState};
 use app_phone::{PhoneIntent, PhonePage};
 use app_world::asked;
@@ -34,7 +35,11 @@ fn what_is_pasted_on_the_phone_answers_the_agent_on_the_computer() {
             panic!("{:?}", asks.card.body);
         };
         assert_eq!(title, "Needs a Hetzner key");
-        let field = FieldId::Ask(chat, asks.card.key.clone(), AskField::Key(0));
+        let field = FieldId::Ask(
+            chat,
+            asks.card.key.clone(),
+            AskField::Key(0, SecretLine::Key),
+        );
         p.app.type_into(&field, KEY);
         let asks = card(&p).expect("it still is");
         let allow = asks.main.expect("yes is expected");
@@ -46,6 +51,7 @@ fn what_is_pasted_on_the_phone_answers_the_agent_on_the_computer() {
         let given = answered[0].requests[0].allowed.as_ref().unwrap();
         let typed = GivenKey::Typed {
             name: "Hetzner".to_owned(),
+            description: "Read-only key for the shop’s servers".to_owned(),
             key: KEY.to_owned(),
         };
         assert_eq!(given[0].key, typed);

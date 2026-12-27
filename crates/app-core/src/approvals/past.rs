@@ -66,7 +66,10 @@ pub(crate) fn call(input: &str, state: CallPhase, result: String) -> Option<RowK
     let pairs = |of: &Value| of.as_object().cloned().unwrap_or_default().into_iter();
     let secrets = pairs(&input["secrets"]).map(|(placeholder, secret)| WantedSecret {
         placeholder,
-        name: text(&secret["name"]),
+        name: match &secret["saved"] {
+            Value::Null => text(&secret["new"]["name"]),
+            saved => text(saved),
+        },
         ..WantedSecret::default()
     });
     let headers = pairs(&input["headers"]).map(|(name, value)| HttpHeader {

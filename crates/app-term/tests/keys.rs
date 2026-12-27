@@ -2,6 +2,7 @@
 
 use app_core::approvals::GivenKey;
 use app_core::asks::AskField;
+use app_core::secrets::SecretLine;
 use app_core::{AskBody, FieldId};
 use app_term::{Code, Keys};
 use app_world::{Secrets, asked};
@@ -32,7 +33,7 @@ fn asks_for_a_key(change: impl FnOnce(&mut Secrets, &[wire::SecretDevice])) -> T
 fn a_key_is_pasted_and_sent_with_return() {
     let mut term = asks_for_a_key(|at, opens| at.of(Vec::new(), opens));
     let ask = term.pane().asks.as_ref().unwrap().card.key.clone();
-    let field = FieldId::Ask(term.chat().unwrap(), ask, AskField::Key(0));
+    let field = FieldId::Ask(term.chat().unwrap(), ask, AskField::Key(0, SecretLine::Key));
     term.app.type_into(&field, KEY);
     term.code(Code::Enter);
     term.w.advance(1000);
@@ -41,6 +42,7 @@ fn a_key_is_pasted_and_sent_with_return() {
     let given = answered[0].requests[0].allowed.as_ref().unwrap();
     let typed = GivenKey::Typed {
         name: "Hetzner".to_owned(),
+        description: "Read-only key for the shop’s servers".to_owned(),
         key: KEY.to_owned(),
     };
     assert_eq!(given[0].key, typed);
@@ -59,7 +61,7 @@ fn a_saved_key_is_pasted_for_once_and_stopped_from_the_bar() {
     let field = FieldId::Ask(
         term.chat().unwrap(),
         asks.card.key.clone(),
-        AskField::Key(0),
+        AskField::Key(0, SecretLine::Key),
     );
     term.app.type_into(&field, KEY);
     term.code(Code::Enter);

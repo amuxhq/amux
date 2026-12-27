@@ -121,10 +121,12 @@ impl Sandboxes {
                 let want = wire::WantAwakeRequest {
                     sandbox_id: sandbox.0.clone(),
                 };
+                let wanted = cx.profile(profile).listen(want);
+                self.trying.retain(|one| one.sandbox != sandbox.0);
                 self.trying.push(Trying {
                     sandbox: sandbox.0,
-                    wanted: cx.profile(profile).listen(want),
-                    begun: false,
+                    wanted,
+                    answered: false,
                 });
             }
             SandboxesAct::NotNow(sandbox) => {
@@ -371,15 +373,15 @@ impl Sandboxes {
         });
     }
 
-    /// Holds what is tried again until it is up, or was let go once more.
+    /// Holds what is tried again until it is up, or its person has to do
+    /// something first.
     fn try_again(&mut self, cx: &mut Cx<'_>) {
         self.trying.retain_mut(|one| {
             while let Some(now) = cx.next(&mut one.wanted) {
-                let stopped = now.trouble() == SandboxTrouble::NeverAnswered;
-                one.begun |= !stopped;
-                if now.power() == SandboxPower::Awake || one.begun && stopped {
+                if now.power() == SandboxPower::Awake || words::needs_them(now.trouble()) {
                     return false;
                 }
+                one.answered = now.trouble() != SandboxTrouble::Unspecified;
             }
             cx.ended(&one.wanted).is_none()
         });

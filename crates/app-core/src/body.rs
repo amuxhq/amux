@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use wire::{ByteKey, Kind, Lifecycle};
 
+use crate::ActivityNotice;
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
 use crate::asks::{AskField, Asks, Questions};
@@ -1035,11 +1036,13 @@ impl Body {
         }
         let sandbox = (self.profiles.get(&id.profile))
             .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
-            .and_then(|at| at.sandboxes.in_chat(id, told));
-        // What is wrong stands in place of an agent said to be at work.
-        if sandbox.is_none() && chat.around.gone.is_none() {
-            feed.activity = feed.activity.or_else(|| chat.waking.activity());
-        }
+            .map(|at| at.sandboxes.between(id, chat.waking.held(), told))
+            .unwrap_or_default();
+        feed.activity = match (&sandbox.line, feed.activity) {
+            // Its agent has the message, and starts once this is done.
+            (Some(ActivityNotice::StartingSandbox { .. }), _) | (_, None) => sandbox.line,
+            (_, at_work) => at_work,
+        };
         let mut composer = chat.composer.view(id, &chat.around, told)?;
         let asks = match chat.around.gone {
             None => chat.asks.view(id, self.questions, told),
@@ -1060,7 +1063,7 @@ impl Body {
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
-                sandbox,
+                sandbox: sandbox.notice,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),
                 composer,

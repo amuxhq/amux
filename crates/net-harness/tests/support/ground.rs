@@ -440,10 +440,7 @@ impl OnReal {
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");
-            return Err(ProviderError::Busy {
-                retry_after: None,
-                said,
-            });
+            return Err(ProviderError::busy(said));
         }
         self.ready.lock().unwrap().insert(id.clone());
         Ok(())
@@ -573,10 +570,7 @@ impl SandboxProvider for OnReal {
             pretending.insert(made.id.clone(), script);
         }
         if self.loses_create.swap(false, Relaxed) {
-            return Err(ProviderError::Busy {
-                retry_after: None,
-                said: "no answer".into(),
-            });
+            return Err(ProviderError::busy("no answer"));
         }
         *self.starts.lock().unwrap() += 1;
         Ok(made)

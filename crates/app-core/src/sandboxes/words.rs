@@ -3,7 +3,7 @@
 //! must read alike on a phone, a computer and in a terminal: they are
 //! written once, here, and every client draws them as given.
 
-use wire::{SandboxSize, SandboxTrouble};
+use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
 
@@ -76,7 +76,7 @@ impl ProviderKind {
         match self {
             Self::Boat => {
                 "Copy a key from boat’s API Keys page, which has just opened, and come back. \
-                 A key of the kind “ci” is enough."
+                 A key of the kind “ci” is enough. Choose the longest lifetime it offers."
             }
             Self::Sprites => {
                 "Choose Create Token on Fly’s Sprites page, which has just opened, copy the \
@@ -170,6 +170,34 @@ pub(super) fn waits_for_another(server: bool) -> &'static str {
     }
 }
 
+pub(super) fn starts_used(provider: &str) -> String {
+    format!("You’ve used all the starts your {provider} plan includes for now.")
+}
+
+/// `at` is a time of day.
+pub(super) fn starts_from(at: &str) -> String {
+    format!("This can start from {at}.")
+}
+
+/// A provider's own sentence, so that it is not taken for amux's.
+pub(super) fn provider_says(provider: &str, said: &str) -> String {
+    format!("{provider} says: “{}”", said.trim())
+}
+
+/// What the chat says it is at while its sandbox starts, beside a clock.
+pub(super) fn starting(step: SandboxStep, repository: &str) -> String {
+    match step {
+        SandboxStep::Cloning => format!("Getting {repository}"),
+        SandboxStep::SettingUp => format!("Setting up {repository}"),
+        SandboxStep::Updating => format!("Updating {repository}"),
+        _ => "Starting the sandbox".to_owned(),
+    }
+}
+
+pub(super) fn takes_long(provider: &str) -> String {
+    format!("{provider} is taking longer than usual. amux keeps trying.")
+}
+
 pub(super) fn slow(provider: &str) -> String {
     format!("{provider} is slow to start sandboxes right now. amux keeps trying.")
 }
@@ -199,16 +227,6 @@ pub(super) fn needs_pro(provider: &str) -> String {
 
 pub(super) fn not_set_up(repository: &str) -> String {
     format!("{repository} isn’t fully set up.")
-}
-
-pub(super) const UPDATING: &str = "Its packages have changed since it was set up.";
-
-pub(super) fn updating(repository: &str) -> String {
-    format!("Updating {repository}.")
-}
-
-pub(super) fn setting_up(repository: &str) -> String {
-    format!("Setting up {repository}.")
 }
 
 pub(super) const STARTS_READY: &str = "Sandboxes start ready";
@@ -386,6 +404,19 @@ pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:"
 pub(crate) const CANNOT_LOOK: &str =
     "amux couldn’t look inside, so there may be work in it that isn’t pushed.";
 
+/// Whether nothing comes of waiting: the person has to do something first, or
+/// nothing can be done.
+pub(super) fn needs_them(trouble: SandboxTrouble) -> bool {
+    matches!(
+        trouble,
+        SandboxTrouble::SignIn
+            | SandboxTrouble::Plan
+            | SandboxTrouble::NeedsPro
+            | SandboxTrouble::NeverAnswered
+            | SandboxTrouble::Gone
+    )
+}
+
 /// Whether the trouble is of the provider or the account, so that it says
 /// the same of every sandbox there.
 pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
@@ -393,6 +424,7 @@ pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
         trouble,
         SandboxTrouble::SignIn
             | SandboxTrouble::Plan
+            | SandboxTrouble::StartsUsed
             | SandboxTrouble::Busy
             | SandboxTrouble::ServerOffline
             | SandboxTrouble::ServerGettingReady

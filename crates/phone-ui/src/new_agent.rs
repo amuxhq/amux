@@ -21,7 +21,7 @@ use gui::window::accesskit::Role;
 use ui_parts::fleet::{self, Stands};
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{device, offer};
+use ui_parts::said::{dated, device, offer};
 use ui_parts::{new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross, tick};
@@ -60,7 +60,7 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
     let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it));
     let notice = maybe(view.notice.as_ref(), |notice| {
-        column([notice_panel(look, notice)]).pad_xy(FLOATS_IN, 0.0)
+        column([notice_panel(look, &dated(notice, app.now))]).pad_xy(FLOATS_IN, 0.0)
     });
     let needs = column([sandbox, notice]).gap(10.0);
     let parts = column([

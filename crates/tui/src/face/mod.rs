@@ -375,7 +375,7 @@ impl Face {
             .is_some_and(|list| list.working > 0);
         let chat = chat::open(&self.screen)
             .and_then(|chat| self.screen.chats.get(&chat))
-            .is_some_and(|pane| pane.composer.activity.is_some());
+            .is_some_and(|pane| pane.feed.activity.is_some());
         working || chat || self.screen.frame.notice.is_some() || self.screen.frame.quitting
     }
 

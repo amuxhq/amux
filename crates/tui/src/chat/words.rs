@@ -220,15 +220,14 @@ pub(crate) fn ended_box(
 /// does, from `live`: the subagents the chat's rows opened that are still
 /// live.
 pub(crate) fn quiet_activity(
-    activity: &ui_state::Activity,
+    notice: &app_core::ActivityNotice,
     live: &app_core::GroupState,
     now_ms: i64,
     width: usize,
     theme: Theme,
 ) -> Line<'static> {
-    let notice = app_core::activity_notice(activity, live);
     let mut line = Line::from(Span::raw("    "));
-    let (since, retry_at_ms) = match &notice {
+    let (since, retry_at_ms) = match notice {
         app_core::ActivityNotice::SubagentsWaiting { since_ms, .. } => {
             for (at, (words, ink)) in feed::group_words(live, theme).into_iter().enumerate() {
                 if at > 0 {
@@ -246,8 +245,8 @@ pub(crate) fn quiet_activity(
             push(&mut line, "Working", theme.muted(), width);
             (*since_ms, None)
         }
-        app_core::ActivityNotice::StartingSandbox { since_ms } => {
-            push(&mut line, "Starting…", theme.muted(), width);
+        app_core::ActivityNotice::StartingSandbox { since_ms, words } => {
+            push(&mut line, words, theme.muted(), width);
             (*since_ms, None)
         }
         app_core::ActivityNotice::Thinking { since_ms } => {
@@ -309,7 +308,8 @@ pub(crate) fn quiet_activity(
             push(&mut line, format!(" · in {left}"), theme.faint(), width);
         }
     } else {
-        let ms = (now_ms - since).max(0);
+        // Nobody may know since when.
+        let ms = if since > 0 { now_ms - since } else { 0 };
         if ms >= 1_000 {
             let elapsed = text::duration(ms - ms % 1_000);
             push(&mut line, format!(" · {elapsed}"), theme.faint(), width);
@@ -333,7 +333,8 @@ mod tests {
             turn_since_ms: 1_000,
         };
         let live = app_core::GroupState::default();
-        let line = super::quiet_activity(&activity, &live, now_ms, 80, Theme::default());
+        let notice = app_core::activity_notice(&activity, &live);
+        let line = super::quiet_activity(&notice, &live, now_ms, 80, Theme::default());
         let words: String = line
             .spans
             .iter()

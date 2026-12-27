@@ -155,7 +155,8 @@ pub struct RunOutput {
 }
 
 /// Why a provider did not do what it was asked: one for each thing there is
-/// to do about it. `said` is in the provider's own words.
+/// to do about it. `said` is in the provider's own words, unless it says
+/// otherwise.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderError {
     /// It no longer takes the key: the person connects it again.
@@ -166,13 +167,42 @@ pub enum ProviderError {
     /// As many machines are awake as may be, or as fit: it can be done once
     /// another sleeps.
     TooManyAwake { said: String },
+    /// Every start the plan has in an hour or a day is used up, and it said
+    /// when the next one is to be had.
+    StartsUsed { retry_after: Duration, said: String },
     /// Wait and ask again. Also anything not understood.
     Busy {
         retry_after: Option<Duration>,
         said: String,
+        /// The words are the provider's, and not amux's for what it met.
+        quoted: bool,
     },
     /// It answered properly, and there is no such machine.
     Gone,
+}
+
+impl ProviderError {
+    /// It is to be asked again, for the reason `said` in amux's words.
+    pub fn busy(said: impl Into<String>) -> Self {
+        ProviderError::Busy {
+            retry_after: None,
+            said: said.into(),
+            quoted: false,
+        }
+    }
+
+    /// What the provider said itself, if it said anything.
+    pub fn quote(&self) -> Option<&str> {
+        let said = match self {
+            ProviderError::Busy { quoted: false, .. } | ProviderError::Gone => return None,
+            ProviderError::SignIn { said }
+            | ProviderError::Plan { said }
+            | ProviderError::TooManyAwake { said }
+            | ProviderError::StartsUsed { said, .. }
+            | ProviderError::Busy { said, .. } => said,
+        };
+        Some(said.as_str()).filter(|said| !said.is_empty())
+    }
 }
 
 impl fmt::Display for ProviderError {
@@ -181,6 +211,7 @@ impl fmt::Display for ProviderError {
             ProviderError::SignIn { said }
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
+            | ProviderError::StartsUsed { said, .. }
             | ProviderError::Busy { said, .. } => f.write_str(said),
             ProviderError::Gone => f.write_str("the provider no longer has it"),
         }

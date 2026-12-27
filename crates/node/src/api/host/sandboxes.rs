@@ -170,6 +170,7 @@ impl SandboxService for Sandboxes {
         standing.mark_changed();
         let held = (standing, unit.want());
         let said = futures_util::stream::unfold(held, |(mut standing, want)| async move {
+            want.heard().await;
             standing.changed().await.ok()?;
             let now = standing.borrow_and_update().clone();
             let response = WantAwakeResponse {

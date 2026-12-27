@@ -54,14 +54,29 @@ pub struct SandboxButton {
 }
 
 /// Something said, with what can be done about it: drawn as given.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SandboxNotice {
     pub title: String,
     pub detail: Option<String>,
+    /// When what waits may go on, which is said once a client has written the
+    /// time ([`Self::dated`]).
+    pub starts_from_ms: Option<i64>,
     /// It mends itself: nobody has to do anything.
     pub waits: bool,
     /// The first is the one to draw loudest.
     pub buttons: Vec<SandboxButton>,
+}
+
+impl SandboxNotice {
+    /// The same as it is drawn. `clock` writes a time as the person does.
+    pub fn dated(&self, clock: impl FnOnce(i64) -> String) -> Self {
+        let from = self.starts_from_ms.map(|at| words::starts_from(&clock(at)));
+        Self {
+            detail: from.or_else(|| self.detail.clone()),
+            starts_from_ms: None,
+            ..self.clone()
+        }
+    }
 }
 
 /// Where sandboxes run.
@@ -213,8 +228,9 @@ enum Sheet {
 struct Trying {
     sandbox: Vec<u8>,
     wanted: Listening<wire::WantAwakeResponse>,
-    /// It was let go once more after it had begun.
-    begun: bool,
+    /// The daemon said what came of it. It is wanted all the same where that
+    /// is to wait.
+    answered: bool,
 }
 
 /// A change on its way.
@@ -363,7 +379,8 @@ impl Sandboxes {
     /// Whether the same was asked for and is on its way.
     fn busy(&self, act: &SandboxesAct) -> bool {
         if let SandboxesAct::TryAgain(sandbox) = act {
-            return self.trying.iter().any(|one| one.sandbox == sandbox.0);
+            let mut trying = self.trying.iter();
+            return trying.any(|one| one.sandbox == sandbox.0 && !one.answered);
         }
         self.doing.iter().any(|doing| doing.act == *act)
     }

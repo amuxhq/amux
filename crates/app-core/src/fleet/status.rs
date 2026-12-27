@@ -251,9 +251,12 @@ pub enum ActivityNotice {
     Working {
         since_ms: i64,
     },
-    /// A message has waited a while for the sandbox its agent is in.
+    /// A message has waited a while for the sandbox its agent is in, or that
+    /// is being set up: `words` say which. Nobody may know since when, which
+    /// is 0 then.
     StartingSandbox {
         since_ms: i64,
+        words: String,
     },
     Thinking {
         since_ms: i64,

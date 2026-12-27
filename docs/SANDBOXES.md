@@ -53,6 +53,23 @@ only. That comes to 27 starts a day. One its person asks for is tried at once.
 The other providers count no refused start, and there each sandbox asks again
 within seconds.
 
+**A refusal is told once waiting won't mend it.** A provider that is busy or
+can't be reached is asked again, and its person hears of it after a minute.
+Where it says that the plan's starts are used up and when the next one is to be
+had, as boat does, they are told at once, with that time, unless it is less than
+a minute away. The sandbox is then asked for at that time and not before, but
+for once each time its person asks. While it is starting and nothing is known to
+be in its way, its status says since when (`starting_since_ms`), so every client
+counts from the same moment.
+
+**What a person sees of that** is decided once, in `app-core`'s
+`sandboxes/chat.rs`, for whatever waits for a sandbox. A message that waits has
+the line "Working" for ten seconds, then what the sandbox is at, with a clock
+from when it was sent. What stands in the way takes the line's place. A start
+with nothing to show for a minute, and nothing known against it, has both. The
+provider's own words are quoted under amux's, and never a network error's.
+**Try Now** is one try: it doesn't change whose turn it is.
+
 **Once `seen`, a machine is never made again.** If it is not in the listing
 after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
 name on the screen and none of the work.
@@ -268,6 +285,9 @@ special cases and names no provider.
   answers that the machine is still starting until the files are there.
 - **Machines are found by label.** One made from another takes labels as it is
   made and a name only afterwards.
+- **It counts starts by the minute, the hour and the day.** One over that is
+  refused with the window that is full and the seconds until the next, and
+  doesn't count itself.
 - **Asking again is safe for a day at boat's side, and only with the same
   body.** The adapter looks for the label first and doesn't rely on that.
 - **`boat stop self` and `boat extend self` work only in the machine's own

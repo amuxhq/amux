@@ -48,6 +48,10 @@ const RESTED: Ms = 30_000;
 /// The waits after a provider that was busy.
 const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
+/// How long a provider is busy before its person hears of it: most of the
+/// time it passes by itself. One that says it takes no more starts for less
+/// than this is only busy.
+const TELL_AFTER: Ms = 60_000;
 
 /// What is run on a machine for [`Do::Tell`], with its config on standard
 /// input.
@@ -66,10 +70,9 @@ pub fn told(ran: &RunOutput) -> Result<(), ProviderError> {
     }
     let said = String::from_utf8_lossy(&ran.stderr);
     let last = said.trim().lines().last();
-    Err(ProviderError::Busy {
-        retry_after: None,
-        said: last.unwrap_or("it could not be set up").to_owned(),
-    })
+    Err(ProviderError::busy(
+        last.unwrap_or("it could not be set up"),
+    ))
 }
 
 /// What was asked of the provider for this sandbox.
@@ -232,12 +235,67 @@ pub struct Device {
     /// Since when the list is without the machine, which was there.
     missing_since: Option<Ms>,
     trouble: Option<ProviderError>,
+    /// The trouble is that it was refused to come up. That it is still down
+    /// then is no news.
+    of_start: bool,
+    /// When a start is to be had again, where they are used up.
+    starts_from: Option<Ms>,
+    /// Since when it has been wanted up, with no start of it accepted.
+    stuck_since: Option<Ms>,
+    /// Since when its provider has been busy.
+    busy_since: Option<Ms>,
 }
 
 impl Device {
     /// What stands in the way, by the provider's last answer.
     pub fn trouble(&self) -> Option<&ProviderError> {
         self.trouble.as_ref()
+    }
+
+    /// The same, as far as its person is to hear of it by now.
+    pub fn trouble_to_tell(&self, now: Ms) -> Option<&ProviderError> {
+        let passes = self.tells_at().is_some_and(|at| now < at);
+        self.trouble.as_ref().filter(|_| !passes)
+    }
+
+    /// From when a trouble that may pass by itself is told.
+    pub fn tells_at(&self) -> Option<Ms> {
+        match (&self.trouble, self.given_up) {
+            (Some(ProviderError::Busy { .. }), false) => {
+                self.busy_since.map(|since| since + TELL_AFTER)
+            }
+            _ => None,
+        }
+    }
+
+    /// When a start is to be had again, where they are used up.
+    pub fn starts_from(&self) -> Option<Ms> {
+        self.starts_from
+    }
+
+    fn in_trouble(&mut self, why: ProviderError, now: Ms) {
+        self.busy_since = match &why {
+            ProviderError::Busy { .. } => {
+                let since = self.busy_since.or(self.stuck_since);
+                Some(since.unwrap_or(now))
+            }
+            _ => None,
+        };
+        self.starts_from = match &why {
+            ProviderError::StartsUsed { retry_after, .. } => {
+                Some(now + retry_after.as_millis() as Ms)
+            }
+            _ => None,
+        };
+        self.of_start = false;
+        self.trouble = Some(why);
+    }
+
+    fn no_trouble(&mut self) {
+        self.trouble = None;
+        self.of_start = false;
+        self.starts_from = None;
+        self.busy_since = None;
     }
 
     /// It never took what it was told, or was refused what it links with, and
@@ -283,7 +341,9 @@ impl Device {
 
     /// It waits for its turn, and this is why there is a line.
     pub fn waits_behind(&mut self, why: ProviderError) {
+        self.no_trouble();
         self.trouble = Some(why);
+        self.of_start = true;
     }
 
     /// What a machine is told has changed: it is told again, if it is up.
@@ -296,7 +356,7 @@ impl Device {
     pub fn try_now(&mut self) {
         // Nothing done here finds a machine that is gone.
         if self.trouble != Some(ProviderError::Gone) {
-            self.trouble = None;
+            self.no_trouble();
         }
         self.not_before = 0;
         self.wait = 0;
@@ -345,6 +405,9 @@ impl Device {
             self.view = View::Unknown;
         }
         self.rests = rests.then(|| self.rests.unwrap_or(now));
+        let is_stuck = (self.wants(&seen) || seen.has_task)
+            && !(seen.linked || self.started || self.told_at.is_some() || self.given_up);
+        self.stuck_since = is_stuck.then(|| self.stuck_since.unwrap_or(now));
         let mut next = self.decide(entry, seen, facts, now);
         match self.is_to_start(entry, seen, facts, now) {
             Some(true) => match seen.turn {
@@ -353,9 +416,20 @@ impl Device {
                 Turn::Look(_) => next = Next::Do(Do::List),
                 Turn::Wait => return Next::Rest,
             },
+            // It is up, or nobody asks for it now: what it waited for is no
+            // matter any more.
             Some(false) => {
-                self.trouble
-                    .take_if(|trouble| matches!(trouble, ProviderError::TooManyAwake { .. }));
+                let waited = matches!(
+                    self.trouble,
+                    Some(
+                        ProviderError::TooManyAwake { .. }
+                            | ProviderError::StartsUsed { .. }
+                            | ProviderError::Busy { .. }
+                    )
+                );
+                if waited && (self.of_start || next == Next::Rest && !self.given_up) {
+                    self.no_trouble();
+                }
             }
             None => {}
         }
@@ -505,11 +579,20 @@ impl Device {
         self.wait = 0;
         self.not_before = 0;
         // That it is there does not mean that it takes what it is told, nor
-        // the list that there is a place for it.
-        let full = matches!(self.trouble, Some(ProviderError::TooManyAwake { .. }));
-        let untold = what == Do::List && (self.untold_since.is_some() || full);
-        if !untold && !self.given_up {
-            self.trouble = None;
+        // a list with it still down that it may come up now.
+        let is_down = |listing: &Listing| {
+            let asked = entry.asked.as_ref();
+            let machine = asked.and_then(|asked| listing.machine(&asked.name));
+            !machine.is_some_and(|it| matches!(it.power, Power::Starting | Power::Running))
+        };
+        let stays = match &done {
+            Done::Listed(listing) => {
+                self.untold_since.is_some() || self.of_start && is_down(listing)
+            }
+            Done::Done => false,
+        };
+        if !stays && !self.given_up {
+            self.no_trouble();
         }
         match (what, done) {
             (Do::List, Done::Listed(listing)) => {
@@ -560,12 +643,25 @@ impl Device {
             let waited = (now - since).clamp(LOOK, TRY_TELLING);
             self.not_before = now + waited;
             if now - since >= UNTOLD {
-                self.trouble = Some(error);
+                self.busy_since = Some(since);
+                self.in_trouble(error, now);
             }
             self.given_up = now - since >= GIVE_UP;
             return;
         }
         self.wait = (self.wait * 2).clamp(FIRST_WAIT, LONGEST_WAIT);
+        let error = match error {
+            ProviderError::StartsUsed { retry_after, said }
+                if (retry_after.as_millis() as Ms) < TELL_AFTER =>
+            {
+                ProviderError::Busy {
+                    retry_after: Some(retry_after),
+                    said,
+                    quoted: true,
+                }
+            }
+            error => error,
+        };
         match &error {
             // What it was to be made from is not there. Asking again will not
             // bring that back.
@@ -581,12 +677,16 @@ impl Device {
             ProviderError::Busy {
                 retry_after: Some(after),
                 ..
+            }
+            | ProviderError::StartsUsed {
+                retry_after: after, ..
             } => self.wait = self.wait.max(after.as_millis() as Ms),
             ProviderError::SignIn { .. } | ProviderError::Plan { .. } => self.wait = LONGEST_WAIT,
             ProviderError::TooManyAwake { .. } | ProviderError::Busy { .. } => {}
         }
         self.not_before = now + self.wait;
-        self.trouble = Some(error);
+        self.in_trouble(error, now);
+        self.of_start = matches!(what, Some(Do::Create(_) | Do::Start(..)));
     }
 
     /// What it links with was refused, and is until its person does something
@@ -609,7 +709,7 @@ impl Device {
                     self.not_before = now + LOOK;
                     return;
                 }
-                self.trouble = Some(ProviderError::Gone);
+                self.in_trouble(ProviderError::Gone, now);
             }
             self.cut = Cut::No;
             return;
@@ -638,10 +738,12 @@ impl Device {
             Power::Starting => self.not_before = now + LOOK,
             Power::Broken => {
                 self.went_down();
-                self.trouble = Some(ProviderError::Busy {
+                let why = ProviderError::Busy {
                     retry_after: None,
                     said: machine.said.clone(),
-                });
+                    quoted: true,
+                };
+                self.in_trouble(why, now);
             }
         }
     }

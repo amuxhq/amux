@@ -51,15 +51,9 @@ impl Refused {
     pub fn busy(&self, said: String) -> ProviderError {
         ProviderError::Busy {
             retry_after: self.retry_after,
+            quoted: said != self.otherwise,
             said,
         }
-    }
-}
-
-pub fn busy(said: impl Into<String>) -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: said.into(),
     }
 }
 

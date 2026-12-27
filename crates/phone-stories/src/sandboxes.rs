@@ -3,6 +3,7 @@
 
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
+use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
 use app_core::sandboxes::{ProviderKind, SandboxesAct};
 use app_core::{Act, AgentKey, FieldId};
@@ -22,6 +23,7 @@ pub const SCENES: &[Scene] = &[
     starting_one,
     the_first,
     in_its_chat,
+    starting_slowly,
     setting_up,
     deleting,
     a_lost_device,
@@ -253,6 +255,26 @@ fn in_its_chat(screens: &Screens) {
     let said = shown::waits_for_a_server(&mut at.p.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
+}
+
+/// A message waits for a start that is slow, or refused.
+fn starting_slowly(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let agent = at.in_chat();
+    let sandbox = at.sandbox.host_id();
+    let held = (at.p.w).hold_request(&at.p.app, Kind::SendInput, &agent);
+    let chat = at.p.phone.chat(&agent);
+    let field = FieldId::Message(chat.clone());
+    at.p.app.type_into(&field, shown::ASKS);
+    let send = at.p.app.screen().chats[&chat].composer.send.clone();
+    at.p.press(&send);
+    let asked = at.p.app.now();
+    for (name, after, change) in shown::STARTS {
+        at.sandbox_is(|at| *at = shown::starts(sandbox.clone(), change, asked));
+        at.p.w.advance(after);
+        at.show(screens, name);
+    }
+    at.p.w.release(held);
 }
 
 /// With work in it that is nowhere else. The question itself is the

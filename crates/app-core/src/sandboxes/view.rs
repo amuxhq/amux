@@ -524,6 +524,7 @@ impl Sandboxes {
                 title: title.clone(),
                 detail: Some(why.clone()),
                 waits: false,
+                starts_from_ms: None,
                 buttons: vec![self.button(profile, "OK", SandboxesAct::PutAwayTrouble)],
             });
         }
@@ -533,6 +534,7 @@ impl Sandboxes {
                 title: words::signed_out(&at.program),
                 detail: None,
                 waits: false,
+                starts_from_ms: None,
                 buttons: vec![self.button(
                     profile,
                     "Sign In",
@@ -551,6 +553,7 @@ impl Sandboxes {
                 title: row.title,
                 detail: Some(row.detail),
                 waits: false,
+                starts_from_ms: None,
                 buttons: vec![row.yes, row.no],
             }));
         }

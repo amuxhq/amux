@@ -78,12 +78,7 @@ fn left_behind(list: &List, now_ms: i64) -> Vec<HostId> {
 fn in_time<T>(
     done: Result<Result<T, ProviderError>, tokio::time::error::Elapsed>,
 ) -> Result<T, ProviderError> {
-    done.unwrap_or_else(|_| {
-        Err(ProviderError::Busy {
-            retry_after: None,
-            said: "it did not answer".into(),
-        })
-    })
+    done.unwrap_or_else(|_| Err(ProviderError::busy("it did not answer")))
 }
 
 fn refused(error: &ProviderError) -> wire::Error {

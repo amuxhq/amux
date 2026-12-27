@@ -3017,6 +3017,7 @@
     "gave": {
       "Err": {
         "Busy": {
+          "quoted": true,
           "retry_after": null,
           "said": "cannot delete template 'private-30' because there are running sandboxes using it"
         }

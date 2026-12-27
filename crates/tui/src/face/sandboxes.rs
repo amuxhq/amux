@@ -60,6 +60,7 @@ pub(super) fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
         true => theme.muted(),
         false => theme.warning(),
     };
+    let it = it.dated(crate::chat::feed::clock);
     doc.para(&it.title, indent, ink);
     if let Some(detail) = &it.detail {
         doc.para(detail, indent, theme.muted());

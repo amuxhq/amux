@@ -1243,7 +1243,7 @@ impl State {
         self.opened();
         self.shared.provider_started();
         self.start_boundary(emit, kind);
-        self.release_held(emit);
+        self.hand_messages(emit);
     }
 
     // --- requests from the server ----------------------------------------

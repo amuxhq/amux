@@ -1262,6 +1262,7 @@ mod tests {
                 "rename",
                 "rm",
                 "sandbox",
+                "secret",
                 "dump",
                 "pair",
                 "devices",

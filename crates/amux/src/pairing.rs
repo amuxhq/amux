@@ -1114,6 +1114,7 @@ mod tests {
             for line in lines {
                 says.send((*line).to_owned()).unwrap();
             }
+            drop(says);
             Typed(typed).pasted("").await
         };
         assert_eq!(pasted(&[" sk_1 "]).await.unwrap().unwrap(), "sk_1");

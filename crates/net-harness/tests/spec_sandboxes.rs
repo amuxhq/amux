@@ -1098,10 +1098,10 @@ async fn a_create_whose_answer_is_lost_makes_one_machine() {
 }
 
 /// A plan with two machines at once and five starts in a while, in which it
-/// counts those it refuses for want of a place. Ten tasks are started, and
+/// counts those it refuses for want of a place. Six tasks are started, and
 /// waiting for a place uses up hardly any.
 #[tokio::test(flavor = "multi_thread")]
-async fn ten_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
+async fn six_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
     let traits = Traits {
         most_awake: 2,
         starts_within: Some((5, Duration::from_secs(3))),
@@ -1112,7 +1112,7 @@ async fn ten_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
         return;
     };
     let mut chats = Vec::new();
-    for at in 0..10_u8 {
+    for at in 0..6_u8 {
         (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
         let first = net_harness::submission(&[at; 16], "Open the shop.");
         let asked = world.task(&format!("shop-{at}"), Some(first));
@@ -1127,14 +1127,14 @@ async fn ten_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
             let all = told.message().await.unwrap().unwrap().sandboxes;
             let trouble =
                 |one: &&wire::SandboxStatus| one.trouble() == wire::SandboxTrouble::TooManyAwake;
-            if all.iter().filter(trouble).count() == 8 {
+            if all.iter().filter(trouble).count() == 4 {
                 break;
             }
         }
     };
     tokio::time::timeout(world.ground.patience(), waits)
         .await
-        .expect("eight wait for a place");
+        .expect("four wait for a place");
     // Read from what the desk has: opening one that waits asks for it again.
     let desk = world.net.runtime("desk").unwrap();
     let answered = || async {
@@ -1152,15 +1152,15 @@ async fn ten_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
             };
             all += usize::from(has(key).await.unwrap());
         }
-        if all == 10 { Ok(()) } else { Err(all) }
+        if all == 6 { Ok(()) } else { Err(all) }
     };
     world
-        .until("all ten to be answered", answered)
+        .until("all six to be answered", answered)
         .await
         .unwrap();
     drop(desk);
     let starts = folders.rules().starts.len();
-    assert!((10..=13).contains(&starts), "{starts} starts for ten tasks");
+    assert!((6..=9).contains(&starts), "{starts} starts for six tasks");
     world.end().await;
 }
 

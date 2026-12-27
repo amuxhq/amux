@@ -317,6 +317,7 @@ CRATES = {
             "//third-party/rust:http-body-util",
             "//third-party/rust:prost",
             "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
             "//third-party/rust:tower",
             "//third-party/rust:uuid"
         ]

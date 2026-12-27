@@ -537,6 +537,13 @@ pub fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     imp::clone_file(from, to)
 }
 
+/// Gives back the room `bytes` of `file` take. They read as zeros from then
+/// on, and the file stays as long as it is. Whole blocks only.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn punch_hole(file: &File, bytes: std::ops::Range<u64>) -> io::Result<()> {
+    imp::punch_hole(file, bytes)
+}
+
 /// Swaps two paths in one step, so that a crash leaves both as they were or
 /// both exchanged. Durable once their directory is synced.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

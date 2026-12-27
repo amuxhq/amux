@@ -4,18 +4,19 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
-use app_core::asks::{AskField, AsksView};
+use app_core::asks::{AnswerOffer, AskField, AsksView};
 use app_core::fleet::AgentsView;
 use app_core::kit::{ChatId, Effect, Handed, Words};
-use app_core::{Act, AskBody, ChatPane, FieldId};
+use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
 use client::{Installation, Surface, SystemClock};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
-use net_harness::{AgentDecl, ClockMode, Net, NetOptions, Topology, until};
+use net_harness::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, RouterKind, Topology, until};
 use node::harness::{Website, ok};
 use provider_fakes::script::{Script, Step};
 use ui_state::AgentKey;
@@ -78,12 +79,28 @@ impl Seen {
         }
     }
 
+    /// Yes can be pressed.
+    fn ready(&self) -> bool {
+        let yes = self.asks.as_ref().and_then(yes);
+        yes.is_some_and(|yes| yes.press.ready().is_some())
+    }
+
+    fn sending(&self) -> bool {
+        let asks = self.asks.as_ref();
+        asks.is_some_and(|asks| asks.card.state == CardState::Sending)
+    }
+
     fn title(&self) -> Option<&str> {
         match &self.asks.as_ref()?.card.body {
             AskBody::Key { title, .. } => Some(title),
             _ => None,
         }
     }
+}
+
+/// What allows it: not what is expected where a key goes to a new site.
+fn yes(card: &AsksView) -> Option<&AnswerOffer> {
+    card.main.as_ref().or(card.others.first())
 }
 
 /// One of the apps, open on one device.
@@ -160,6 +177,13 @@ where
         self.hears(self.runner.send(intent.into()));
     }
 
+    /// What it shows now of the chat of `agent`.
+    fn sees(&self, agent: &AgentKey) -> Option<Seen> {
+        self.hears(self.runner.take());
+        let screen = self.runner.shown()?;
+        Some((self.look)(&screen, &self.chat(agent)))
+    }
+
     /// Until this app shows that, with the chat of `agent` open.
     async fn until(&self, what: &str, agent: &AgentKey, is: impl Fn(&Seen) -> bool) -> Seen {
         let chat = self.chat(agent);
@@ -191,21 +215,73 @@ where
         self.until("the card to be gone", agent, gone).await;
     }
 
+    /// The person pastes the key on `card`.
+    async fn pastes(&self, agent: &AgentKey, card: &AsksView) -> AsksView {
+        let key = card.key.as_ref().expect("it is about a key");
+        assert!(key.tick.as_ref().expect("it can be kept").on);
+        let empty = key.slots[0].field.as_ref().expect("a key is pasted");
+        let field = FieldId::Ask(self.chat(agent), card.card.key.clone(), AskField::Key(0));
+        self.does(field.typed(empty.edit(&Words::plain(KEY))));
+        let seen = self.until("the key to be there", agent, Seen::ready);
+        seen.await.asks.unwrap()
+    }
+
+    /// The answer is on its way, and still is after it was tried a few times.
+    async fn stays_sending(&self, agent: &AgentKey) {
+        self.until("the answer to be on its way", agent, Seen::sending)
+            .await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let waits = self.sees(agent).unwrap();
+        assert!(waits.sending(), "{waits:?}");
+    }
+
     fn ends(self) {
         self.runner.stop();
         self.core.join().unwrap();
     }
 
     fn allows(&self, card: &AsksView) {
-        let main = card.main.as_ref().expect("yes is expected");
-        self.does(main.press.ready().expect("it can be pressed").clone());
+        let yes = yes(card).expect("it can be allowed");
+        self.does(yes.press.ready().expect("it can be pressed").clone());
     }
 }
 
-/// The first key is pasted on the phone and saved, and the second is the one
-/// that was saved. The computer, which opens none, shows the same cards. Then
-/// a subagent asks: it is over, but its person is still needed, and it
-/// settles with their answer.
+async fn on_desk(net: &Net) -> App<DeskCore> {
+    let config = DeskConfig {
+        guards_secrets: true,
+        ..DeskConfig::default()
+    };
+    let look = |screen: &<DeskCore as app_core::kit::App>::Screen, chat: &ChatId| {
+        Seen::of(screen.chats.get(chat), screen.pages.agents.as_ref())
+    };
+    App::open(net, "desk", config, look, DeskIntent::OpenChat).await
+}
+
+async fn on_phone(net: &Net) -> App<PhoneCore> {
+    let config = PhoneConfig {
+        guards_secrets: true,
+        ..PhoneConfig::iphone()
+    };
+    let look = |screen: &<PhoneCore as app_core::kit::App>::Screen, chat: &ChatId| {
+        Seen::of(screen.chats.get(chat), screen.pages.agents.as_ref())
+    };
+    let opens = |chat| PhoneIntent::Open(PhonePage::Chat(chat));
+    App::open(net, "phone", config, look, opens).await
+}
+
+fn lead_of(net: &Net) -> AgentKey {
+    let lead = net.agent("lead").unwrap();
+    AgentKey {
+        host: lead.host_id.as_bytes().to_vec(),
+        agent: lead.id.as_bytes().to_vec(),
+    }
+}
+
+/// The first key is pasted on the phone and saved, though the phone's amux has
+/// yet to hear that the app opens any. The second is the one that was saved.
+/// The computer, which opens none, shows the same cards. Then a subagent asks:
+/// it is over, but its person is still needed, and it settles with their
+/// answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     let site = Website::new(|request| match request.starts_with("GET") {
@@ -241,48 +317,23 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
         .await
         .unwrap();
     yours(&net, "desk", "phone");
-    let desk = App::<DeskCore>::open(
-        &net,
-        "desk",
-        DeskConfig {
-            guards_secrets: true,
-            ..DeskConfig::default()
-        },
-        |screen, chat| Seen::of(screen.chats.get(chat), screen.pages.agents.as_ref()),
-        DeskIntent::OpenChat,
-    )
-    .await;
-    let phone = App::<PhoneCore>::open(
-        &net,
-        "phone",
-        PhoneConfig {
-            guards_secrets: true,
-            ..PhoneConfig::iphone()
-        },
-        |screen, chat| Seen::of(screen.chats.get(chat), screen.pages.agents.as_ref()),
-        |chat| PhoneIntent::Open(PhonePage::Chat(chat)),
-    )
-    .await;
+    // Nothing can be put where a folder is, and the app isn't heard before
+    // what it says is written down.
+    let phone_host = net.host("phone").unwrap();
+    let profile = node::profile_dir(&phone_host.data_dir, phone_host.profile);
+    let not_yet = profile.join("vaults.json");
+    std::fs::create_dir(&not_yet).unwrap();
+    let desk = on_desk(&net).await;
+    let phone = on_phone(&net).await;
 
-    let lead = net.agent("lead").unwrap();
-    let lead = AgentKey {
-        host: lead.host_id.as_bytes().to_vec(),
-        agent: lead.id.as_bytes().to_vec(),
-    };
+    let lead = lead_of(&net);
     desk.asks(&lead, NEW).await;
     let card = phone.asks(&lead, NEW).await;
     assert!(site.asked().is_empty());
-    let key = card.key.as_ref().expect("it is about a key");
-    assert!(key.tick.as_ref().expect("it can be kept").on);
-    let empty = key.slots[0].field.as_ref().expect("a key is pasted");
-    let field = FieldId::Ask(phone.chat(&lead), card.card.key.clone(), AskField::Key(0));
-    phone.does(field.typed(empty.edit(&Words::plain(KEY))));
-    let ready = |seen: &Seen| {
-        let main = seen.asks.as_ref().and_then(|asks| asks.main.as_ref());
-        main.is_some_and(|main| main.press.ready().is_some())
-    };
-    let pasted = phone.until("the key to be there", &lead, ready).await;
-    phone.allows(&pasted.asks.unwrap());
+    let pasted = phone.pastes(&lead, &card).await;
+    phone.allows(&pasted);
+    phone.stays_sending(&lead).await;
+    std::fs::remove_dir(&not_yet).unwrap();
 
     // The answer started the agent again, which asks for the next thing.
     until("the restart to be asked for", || async {
@@ -295,7 +346,10 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
             Some(wire::approval_request::Wants::Website(website)) => website.method == "POST",
             _ => false,
         });
-        changes.then_some(()).ok_or(format!("{waiting:?}"))
+        changes.then_some(()).ok_or_else(|| {
+            let here = phone.sees(&lead);
+            format!("{waiting:?}, and the phone shows {here:#?}")
+        })
     })
     .await
     .unwrap();
@@ -307,7 +361,8 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     desk.asks(&lead, CHANGES).await;
     let has_it = |seen: &Seen| {
         let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
-        ready(seen) && key.is_some_and(|key| key.slots.iter().all(|slot| slot.field.is_none()))
+        Seen::ready(seen)
+            && key.is_some_and(|key| key.slots.iter().all(|slot| slot.field.is_none()))
     };
     let card = phone.until("the saved key", &lead, has_it).await;
     phone.allows(&card.asks.unwrap());
@@ -365,5 +420,97 @@ async fn a_key_is_pasted_saved_and_used_again_from_the_phone() {
     desk.ends();
     has_no_key(net.root(), "/restart");
     drop(runtime);
+    net.shutdown().await.unwrap();
+}
+
+/// Somebody back from the page where they made the key presses Allow before
+/// the phone has a link again, and so does somebody who gives a saved key to a
+/// site it isn't for yet: each answer goes once there is one, and their face
+/// is asked for once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
+    let site = Website::new(|_| ok("", "All is well.")).await;
+    let client = site.client();
+    let options = NetOptions {
+        clock: ClockMode::Wall,
+        launch: Some(Arc::new(move |_, launch| launch.websites = client.clone())),
+        ..NetOptions::default()
+    };
+    let other = site.url("/other").replace(Website::HOST, Website::OTHER);
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Is it well?")
+        .steps(vec![
+            asks_to("GET", &site.url("/first")),
+            text("I asked for it."),
+            Step::TurnEnd,
+            asks_to("GET", &other),
+            text("I asked the other."),
+            Step::TurnEnd,
+            text("Noted."),
+            Step::TurnEnd,
+        ]);
+    // The relay is how the phone finds its way back by itself.
+    let on_relay = |name: &str| HostDecl {
+        name: name.to_owned(),
+        account: Some("ada".to_owned()),
+        router: Some(RouterKind::Strict),
+        ..HostDecl::default()
+    };
+    let topology = Topology::new()
+        .relay(&["ada"])
+        .host_decl(on_relay("desk"))
+        .host_decl(on_relay("phone"))
+        .agent(lead);
+    let mut net = Net::start_with(topology, options).await.unwrap();
+    net.trust("desk", "phone").await.unwrap();
+    net.trust("phone", "desk").await.unwrap();
+    yours(&net, "desk", "phone");
+    let phone = on_phone(&net).await;
+    let lead = lead_of(&net);
+    let edge = net.runtime("phone").unwrap().edge().unwrap();
+
+    let card = phone.asks(&lead, NEW).await;
+    let pasted = phone.pastes(&lead, &card).await;
+    edge.suspend().await;
+    phone.allows(&pasted);
+    phone.stays_sending(&lead).await;
+    assert!(site.asked().is_empty());
+    edge.resume().await;
+
+    let at_other = |seen: &Seen| {
+        let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
+        let tick = key.and_then(|key| key.tick.as_ref());
+        seen.ready() && tick.is_some_and(|tick| !tick.on)
+    };
+    let card = phone.until("the other site's card", &lead, at_other).await;
+    let key = card.asks.unwrap().key.unwrap();
+    let tick = key.tick.unwrap().turn.ready().unwrap().clone();
+    phone.does(tick);
+    let kept = |seen: &Seen| {
+        let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
+        key.is_some_and(|key| key.tick.as_ref().is_some_and(|tick| tick.on))
+    };
+    let card = phone.until("the site to be kept", &lead, kept).await;
+    assert_eq!(phone.chip.asked.load(Ordering::SeqCst), 0);
+    edge.suspend().await;
+    phone.allows(&card.asks.unwrap());
+    phone.stays_sending(&lead).await;
+    edge.resume().await;
+    phone.asks_no_more(&lead).await;
+    assert_eq!(phone.chip.asked.load(Ordering::SeqCst), 1);
+    until("both sites to be asked", || async {
+        let lines = site.lines();
+        (lines == ["GET /first", "GET /other"])
+            .then_some(())
+            .ok_or(format!("{lines:?}"))
+    })
+    .await
+    .unwrap();
+    let saved = net.person("phone").await.unwrap().secrets();
+    let saved = saved.now().await.unwrap().secrets;
+    assert_eq!(saved.len(), 1);
+
+    phone.ends();
+    has_no_key(net.root(), "/other");
     net.shutdown().await.unwrap();
 }

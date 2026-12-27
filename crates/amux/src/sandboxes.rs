@@ -40,10 +40,6 @@ pub struct Options {
     /// The channel whose releases root's part takes from the server's amux.
     #[arg(long, hide = true)]
     channel: Option<String>,
-    /// The sandbox image to start from, for trying one before it is
-    /// published.
-    #[arg(long, hide = true)]
-    image: Option<String>,
 }
 
 /// `config` is the file named for this account's amux, if one was.
@@ -65,10 +61,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         // other.
         return begun.inspect_err(|error| println!("{error:#}"));
     }
-    let image = match &options.image {
-        Some(image) => Some(image.as_str()),
-        None => vm_core::image(),
-    };
+    let image = vm_core::image();
     let amounts = amounts(&options, image.is_some())?;
     if !is_root {
         return on_to_root(&options, amounts, config).await;
@@ -166,9 +159,8 @@ async fn on_to_root(options: &Options, amounts: Amounts, config: Option<&Path>) 
             account.name
         );
     }
-    let image = options.image.iter().map(|image| format!("--image={image}"));
     let args = ["setup", "sandboxes", "--yes"].map(str::to_owned);
-    let args = args.into_iter().chain(image).chain([
+    let args = args.into_iter().chain([
         format!("--memory={}", amounts.memory_gb),
         format!("--disk={}", amounts.disk_gb),
         format!(

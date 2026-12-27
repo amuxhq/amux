@@ -60,7 +60,15 @@ impl Story {
 
     /// The daemon stops, and another takes its place.
     async fn restart(&mut self) {
+        self.shuts_down().await;
+        self.starts_again().await;
+    }
+
+    async fn shuts_down(&mut self) {
         self.daemon.take().unwrap().shutdown().await.unwrap();
+    }
+
+    async fn starts_again(&mut self) {
         let daemon = self.install.start("boot-1", launch(&self.site)).await;
         self.runtime = runtime(&daemon, &self.install);
         self.daemon = Some(daemon);
@@ -376,6 +384,32 @@ async fn a_request_that_was_cut_off_is_told_of_and_not_made_again() {
         })
         .await;
     assert_eq!(story.site.lines(), ["POST /cut", "POST /held"]);
+    story.ends().await;
+}
+
+/// The daemon went after its person said no and before the agent heard it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_reaches_the_agent_after_a_restart() {
+    let mut story = Story::new(|_| ok("", "done")).await;
+    story.asks("GET", "/one", "").await.unwrap();
+    let mut row = story.row().await;
+    row.refused = std::mem::take(&mut row.waiting);
+    let host = story.runtime.host();
+    let agent = store::AgentKey::new(host.as_bytes(), story.agent.id.as_bytes());
+    story.shuts_down().await;
+    let written = story.install.store().set_approvals(&agent, Some(&row));
+    assert!(written.unwrap(), "there is no such row");
+    story.starts_again().await;
+
+    let told = story.is_told(1).await;
+    assert!(
+        told.starts_with("Your person said no to request 1, GET "),
+        "{told}"
+    );
+    story
+        .until_row("nothing to be left", |row| *row == Default::default())
+        .await;
+    assert!(story.site.lines().is_empty());
     story.ends().await;
 }
 

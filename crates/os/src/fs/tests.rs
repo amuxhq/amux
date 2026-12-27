@@ -394,6 +394,27 @@ fn set_modified_sets_a_files_and_a_folders_time() {
     }
 }
 
+// Unix only by nature: only files that can be cloned are thinned out.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_hole_gives_its_room_back_and_leaves_the_rest() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    const MB: usize = 1 << 20;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    fs::write(&path, vec![7; 4 * MB]).unwrap();
+    let file = OpenOptions::new().write(true).open(&path).unwrap();
+    file.sync_all().unwrap();
+    let before = file.metadata().unwrap().blocks();
+    punch_hole(&file, MB as u64..3 * MB as u64).unwrap();
+    file.sync_all().unwrap();
+    let freed = (before - file.metadata().unwrap().blocks()) * 512;
+    assert_eq!(freed, 2 * MB as u64);
+    let left = fs::read(&path).unwrap();
+    assert_eq!(left, [vec![7; MB], vec![0; 2 * MB], vec![7; MB]].concat());
+}
+
 // Unix only by nature: Windows has no call that swaps two folders.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]

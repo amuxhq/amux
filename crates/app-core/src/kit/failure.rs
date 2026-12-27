@@ -1,5 +1,13 @@
 //! Why a call did not return its answer.
 
+use super::Ms;
+
+/// How long what a person asked of a device out of reach waits for it:
+/// long enough for a phone back from another app to connect again.
+pub const RECONNECT_MS: Ms = 10_000;
+/// How often it is asked again meanwhile.
+pub const AGAIN_MS: Ms = 250;
+
 /// Three readings, which a feature must treat differently: whether the
 /// person's work can go again is the whole question.
 #[derive(Clone, Debug, PartialEq)]

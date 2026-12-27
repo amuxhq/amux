@@ -1,15 +1,17 @@
 //! Sleeping and waking while the service is killed at random, and power
 //! cuts at random moments.
 
+use std::os::unix::fs::MetadataExt as _;
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use wire::MachinePower;
+use wire::{DescribeMachinesRequest, MachinePower};
 
-use super::{create, delete, power, run, start, stop};
+use super::{client, create, delete, power, run, start, stop};
 
 /// Starts what must survive: a counter and 100 MB of noise in memory, a
 /// database under load, and a ledger that notes each number only once
@@ -240,6 +242,113 @@ async fn cycle(name: &str, rounds: usize) -> Result<(Vec<Duration>, Vec<Duration
         }
     }
     Ok((slept, woke))
+}
+
+/// Memory a machine stops using goes back while it runs, a machine that read
+/// many files sleeps in little room each time, and one that is wanted as it is
+/// about to sleep stays up.
+pub async fn gives_back(memory_mib: u32) -> Result<()> {
+    let name = "gives-back";
+    let (most, noise) = (memory_mib * 3 / 4, memory_mib / 16);
+    create(name, memory_mib, None).await?;
+    run(
+        name,
+        &format!(
+            "head -c {most}M /dev/urandom > /root/files; head -c {noise}M /dev/urandom > /run/noise
+             md5sum < /run/noise > /run/noise.sum; sync"
+        ),
+    )
+    .await?;
+    let boot = run(name, BOOT).await?;
+    let most_saved = u64::from(memory_mib) / 2;
+    for round in 1..=3 {
+        run(name, "cat /root/files > /dev/null").await?;
+        let held = held_mib()?;
+        let started = Instant::now();
+        asleep(name).await?;
+        let took = started.elapsed().as_secs_f64();
+        let saved = saved_mib(name)?;
+        println!("sleep {round}: held {held} MB, saved {saved} MB, asleep in {took:.2}s");
+        ensure!(saved < most_saved, "it saved what its files took");
+        awake(name).await?;
+        run(name, "md5sum < /run/noise | cmp - /run/noise.sum").await?;
+        ensure!(run(name, BOOT).await? == boot, "it started again");
+    }
+
+    let before = held_mib()?;
+    run(
+        name,
+        &format!("head -c {}M /dev/zero | tail -c {0}M | wc -c", most / 2),
+    )
+    .await?;
+    let used = held_mib()?;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let after = held_mib()?;
+    println!("awake: held {before} MB, then {used} MB, and 20 s later {after} MB");
+    ensure!(
+        after + u64::from(most) / 4 < used,
+        "it kept what it stopped using"
+    );
+
+    run(name, "cat /root/files > /dev/null").await?;
+    let last = saved_at(name)?;
+    stop(name).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let started = Instant::now();
+    start(name).await?;
+    awake(name).await?;
+    let took = started.elapsed().as_secs_f64();
+    println!("wanted a second into its sleep: up in {took:.2}s");
+    ensure!(saved_at(name)? == last, "it slept first");
+    makes_room(name, memory_mib).await?;
+    delete(name).await
+}
+
+/// How long one waits for the room `name` has, which falls asleep full of
+/// files.
+async fn makes_room(name: &str, memory_mib: u32) -> Result<()> {
+    let told = client()
+        .describe_machines(DescribeMachinesRequest {})
+        .await?;
+    let limits = told.into_inner().limits.unwrap_or_default();
+    if limits.memory_mib >= 2 * u64::from(memory_mib) {
+        println!("there is room for two: nothing to wait for");
+        return Ok(());
+    }
+    let other = "needs-room";
+    asleep(name).await?;
+    create(other, memory_mib, None).await?;
+    asleep(other).await?;
+    awake(name).await?;
+    run(name, "cat /root/files > /dev/null").await?;
+    stop(name).await?;
+    let started = Instant::now();
+    awake(other).await?;
+    let took = started.elapsed().as_secs_f64();
+    println!("another took its room {took:.2}s after it was to sleep");
+    delete(other).await
+}
+
+const BOOT: &str = "cat /proc/sys/kernel/random/boot_id";
+
+fn memory_file(name: &str) -> Result<std::fs::Metadata> {
+    let machine = Path::new(vm_core::ROOT).join("store/machines").join(name);
+    Ok(std::fs::metadata(machine.join("memory/memory"))?)
+}
+
+fn saved_mib(name: &str) -> Result<u64> {
+    Ok(memory_file(name)?.blocks() / 2048)
+}
+
+fn saved_at(name: &str) -> Result<SystemTime> {
+    Ok(memory_file(name)?.modified()?)
+}
+
+/// What all machines hold of the server's memory.
+fn held_mib() -> Result<u64> {
+    let told = std::fs::read_to_string("/sys/fs/cgroup/amuxvm.slice/memory.stat")?;
+    let held = told.lines().find_map(|line| line.strip_prefix("anon "));
+    Ok(held.context("what they hold")?.parse::<u64>()? >> 20)
 }
 
 /// Cuts the power at a random moment of a sleep or a wake: every process

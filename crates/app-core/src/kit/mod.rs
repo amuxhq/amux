@@ -35,7 +35,7 @@ pub use device::{
     PaywallFrom, PushDevice, PushTransport, SignedPurchase, StoreNews, StorePlan, SystemPage,
     UsageEvent,
 };
-pub use failure::{Failure, NotSent};
+pub use failure::{AGAIN_MS, Failure, NotSent, RECONNECT_MS};
 pub use field::{Edit, FILE, Field, FileId, Given, Words, making};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
 pub use keys::{Keyboard, KeysTarget, KeysWanted};

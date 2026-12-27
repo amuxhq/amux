@@ -2,14 +2,15 @@
 //! call added there is carried or this does not compile.
 
 use app_core::approvals::{Answer, Answered, Given, GivenKey};
-use app_core::kit::{Request, Response};
+use app_core::kit::{AGAIN_MS, RECONNECT_MS, Request, Response};
 use app_core::secrets::Typed;
 use app_core::with_calls;
 use client::secrets::{self, Key, NotDone, Opened, VaultName};
-use client::{Conn, RpcError};
+use client::{Conn, NotSent, RpcError};
 use futures_util::{StreamExt as _, future, stream};
 use tokio::sync::mpsc;
-use tonic::{Code, Streaming};
+use tokio::time::{Duration, Instant, sleep};
+use tonic::Streaming;
 use wire::answer_approval_request::Answer as Said;
 
 /// What more the core says on a stream that goes both ways.
@@ -94,51 +95,74 @@ pub(crate) async fn answer_with(
 /// Answers each request in turn. Allowing one may do others that wait for the
 /// same site, and one answered already counts as it was answered: that it is
 /// gone is only said where all of them are.
+///
+/// One that never left, because its host is out of reach, is sent again for a
+/// while. That is done here, with the keys open already: opening them asks the
+/// person, and may have saved something.
 async fn answers(
     to: &mut Approvals,
     answer: Answer,
     opened: &[Opened],
 ) -> Result<wire::AnswerApprovalResponse, RpcError> {
-    let requests = answer.requests.into_iter();
-    let requests = requests.map(|one| written(one, opened));
-    let requests = requests.collect::<Result<Vec<_>, _>>()?;
+    let requests = answer.requests;
+    for one in &requests {
+        // None is sent where one can't be.
+        written(one, opened)?;
+    }
+    let again = Duration::from_millis(AGAIN_MS.unsigned_abs());
+    let until = Instant::now() + Duration::from_millis(RECONNECT_MS.unsigned_abs());
     let (mut taken, mut gone) = (None, None);
-    for request in requests {
-        match to.answer_approval(request).await {
+    for one in &requests {
+        let answered = loop {
+            // Written anew each time, so that no key waits in it.
+            let sent = to.answer_approval(written(one, opened)?).await;
+            match sent.map_err(RpcError::from) {
+                Err(why)
+                    if why.not_sent() == Some(NotSent::Unreachable)
+                        && Instant::now() + again <= until =>
+                {
+                    sleep(again).await;
+                }
+                answered => break answered,
+            }
+        };
+        match answered {
             Ok(answer) => taken = Some(answer.into_inner()),
-            Err(why) if why.code() == Code::NotFound => gone = Some(why),
-            Err(why) => return Err(why.into()),
+            Err(why) if why.code() == Some(wire::ErrorCode::NotFound) => gone = Some(why),
+            Err(why) => return Err(why),
         }
     }
     match (taken, gone) {
-        (None, Some(why)) => Err(why.into()),
+        (None, Some(why)) => Err(why),
         (taken, _) => Ok(taken.unwrap_or_default()),
     }
 }
 
 /// An answer as its host takes it, with the keys in it.
-fn written(answer: Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalRequest, RpcError> {
-    let given = |given: Given| {
-        let (name, note, key) = match given.key {
-            GivenKey::Typed { name, key } => (name, String::new(), key.into_bytes()),
+fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalRequest, RpcError> {
+    let given = |given: &Given| {
+        let (name, note, key) = match &given.key {
+            GivenKey::Typed { name, key } => {
+                (name.clone(), String::new(), key.clone().into_bytes())
+            }
             GivenKey::Saved(id) => {
-                let one = opened.iter().find(|one| one.id == id);
+                let one = opened.iter().find(|one| one.id == *id);
                 let one = one.ok_or_else(|| cannot_open(NotDone::CannotOpen))?;
                 let about = one.about.clone();
                 (about.name, about.note, one.key.as_bytes().to_vec())
             }
         };
         Ok(wire::GivenSecret {
-            placeholder: given.placeholder,
+            placeholder: given.placeholder.clone(),
             name,
             note,
             key,
         })
     };
-    let given = answer.allowed.map(|all| all.into_iter().map(given));
+    let given = answer.allowed.as_ref().map(|all| all.iter().map(given));
     let allowed = given.map(|all| all.collect::<Result<_, RpcError>>());
     Ok(wire::AnswerApprovalRequest {
-        request_id: answer.request_id,
+        request_id: answer.request_id.clone(),
         answer: Some(match allowed.transpose()? {
             Some(given) => Said::Allowed(wire::Allowed { given }),
             None => Said::Refused(wire::Empty {}),
@@ -211,6 +235,12 @@ with_calls!(dispatch);
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use client::{Installation, Surface};
+    use tonic::Status;
+    use wire::approval_service_server::ApprovalService;
+
     use super::*;
 
     fn allows(key: GivenKey) -> Answered {
@@ -222,7 +252,7 @@ mod tests {
     }
 
     fn given(answer: Answered, opened: &[Opened]) -> Option<wire::GivenSecret> {
-        let written = written(answer, opened).ok()?;
+        let written = written(&answer, opened).ok()?;
         let Some(Said::Allowed(allowed)) = written.answer else {
             panic!("it is allowed");
         };
@@ -251,7 +281,115 @@ mod tests {
             request_id: vec![1; 16],
             allowed: None,
         };
-        let written = written(refused, &[]).expect("there is none to open");
+        let written = written(&refused, &[]).expect("there is none to open");
         assert!(matches!(written.answer, Some(Said::Refused(_))));
+    }
+
+    /// How long a host takes, and what it says then.
+    type Says = (Duration, Result<(), wire::Error>);
+
+    /// A host that answers as it is told to, oldest first, and then takes
+    /// everything.
+    #[derive(Clone, Default)]
+    struct There {
+        says: Arc<Mutex<Vec<Says>>>,
+        asked: Arc<Mutex<Vec<u8>>>,
+    }
+
+    #[tonic::async_trait]
+    impl ApprovalService for There {
+        async fn ask_approval(
+            &self,
+            _: tonic::Request<wire::AskApprovalRequest>,
+        ) -> Result<tonic::Response<wire::AskApprovalResponse>, Status> {
+            unreachable!("nobody asks")
+        }
+
+        async fn answer_approval(
+            &self,
+            request: tonic::Request<wire::AnswerApprovalRequest>,
+        ) -> Result<tonic::Response<wire::AnswerApprovalResponse>, Status> {
+            let id = request.into_inner().request_id[0];
+            self.asked.lock().unwrap().push(id);
+            let says = {
+                let mut says = self.says.lock().unwrap();
+                (!says.is_empty()).then(|| says.remove(0))
+            };
+            if let Some((after, said)) = says {
+                sleep(after).await;
+                said.map_err(|why| RpcError::Refused(why).into_status())?;
+            }
+            Ok(tonic::Response::new(wire::AnswerApprovalResponse {}))
+        }
+
+        async fn stop_approvals(
+            &self,
+            _: tonic::Request<wire::StopApprovalsRequest>,
+        ) -> Result<tonic::Response<wire::StopApprovalsResponse>, Status> {
+            unreachable!("nobody stops it")
+        }
+    }
+
+    /// Refuses two requests of an agent whose host answers so, and says how
+    /// that went, which were sent, and how long it took.
+    async fn refused(says: Vec<Says>) -> (Option<RpcError>, Vec<u8>, Duration) {
+        let there = There::default();
+        *there.says.lock().unwrap() = says;
+        let service = wire::approval_service_server(there.clone());
+        let nothing = |_: &[u8]| unreachable!("no profile is opened");
+        let door = Installation::in_memory(service, Surface::Ios, nothing).door();
+        let answer = Answer {
+            requests: [1, 2].map(|id| no(vec![id])).into(),
+            ..Answer::default()
+        };
+        let began = Instant::now();
+        let went = answer_with(door, answer, &[]).await.err();
+        let asked = there.asked.lock().unwrap().clone();
+        (went, asked, began.elapsed())
+    }
+
+    fn no(request_id: Vec<u8>) -> Answered {
+        Answered {
+            request_id,
+            allowed: None,
+        }
+    }
+
+    const SOON: Duration = Duration::from_millis(1);
+
+    fn unreachable() -> Says {
+        let reason = wire::ErrorReason::HostUnreachable;
+        (SOON, Err(wire::Error::because(reason, "desk is away")))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_never_left_is_sent_again_and_no_other_is() {
+        // The first is taken, and the second is sent until it leaves.
+        let (went, asked, _) = refused(vec![(SOON, Ok(())), unreachable(), unreachable()]).await;
+        assert!(went.is_none(), "{went:?}");
+        assert_eq!(asked, [1, 2, 2, 2]);
+
+        let away = std::iter::repeat_with(unreachable).take(100).collect();
+        let (went, asked, took) = refused(away).await;
+        assert_eq!(went.unwrap().not_sent(), Some(NotSent::Unreachable));
+        assert!(asked.iter().all(|id| *id == 1), "{asked:?}");
+        let within = Duration::from_secs(9)..Duration::from_secs(11);
+        assert!(within.contains(&took), "{took:?}");
+
+        // It may have been taken.
+        let lost = wire::Error::new(wire::ErrorCode::Aborted, "desk went quiet");
+        let (went, asked, _) = refused(vec![(SOON, Err(lost))]).await;
+        assert!(went.unwrap().uncertain());
+        assert_eq!(asked, [1]);
+    }
+
+    /// A call to a sandbox that sleeps is held until it is up.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_on_its_way_is_waited_for_however_long_that_takes() {
+        let minute = Duration::from_secs(60);
+        let (went, asked, took) = refused(vec![(minute, Ok(()))]).await;
+        assert!(went.is_none(), "{went:?}");
+        assert_eq!(asked, [1, 2]);
+        assert!(took >= minute);
     }
 }

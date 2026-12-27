@@ -1435,7 +1435,9 @@ pub(crate) async fn until_said<T>(
         }
         panic!("it ended before {what}");
     };
-    let waited = tokio::time::timeout(Duration::from_secs(30), waits).await;
+    // A link whose other end is gone without a word is noticed within forty
+    // seconds, and a machine no longer listed is taken for gone ten later.
+    let waited = tokio::time::timeout(Duration::from_secs(60), waits).await;
     waited.unwrap_or_else(|_| panic!("never {what}: {last:?}"))
 }
 

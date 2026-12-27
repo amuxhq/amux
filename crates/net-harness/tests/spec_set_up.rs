@@ -239,11 +239,11 @@ impl Story {
         let id = self.tasks[task].0.simple().to_string();
         let machines = self.world.machines().await;
         let machine = machines.iter().find(|machine| machine.name.0.contains(&id));
-        let home = self.folders().folder(&machine.unwrap().id).join("home");
+        let disk = self.folders().folder(&machine.unwrap().id);
         let ran = std::process::Command::new("sh")
             .args(["-c", script])
-            .current_dir(home.join("work/shop"))
-            .env("HOME", &home)
+            .current_dir(disk.join("work/shop"))
+            .env("HOME", disk.join("home"))
             .output();
         String::from_utf8(ran.unwrap().stdout).unwrap()
     }
@@ -539,7 +539,7 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
 
     let copy = MachineRef(story.until_copied("").await);
     let disk = story.folders().folder(&copy);
-    assert!(disk.join("home/work/shop/node_modules").exists());
+    assert!(disk.join("work/shop/node_modules").exists());
     for secret in [SECRET, "gho_Pretend"] {
         assert_eq!(having(&disk, secret), Vec::<PathBuf>::new());
     }
@@ -580,7 +580,7 @@ async fn other_files_reach_a_sandbox_and_a_key_from_one_is_on_no_kept_disk() {
     story.answer(0, 2, SetUpAnswer::Use).await;
     let copy = MachineRef(story.until_copied("").await);
     let disk = story.folders().folder(&copy);
-    assert!(disk.join("home/work/shop/node_modules.yml").exists());
+    assert!(disk.join("work/shop/node_modules.yml").exists());
     assert_eq!(having(&disk, KEY), Vec::<PathBuf>::new());
 
     story.start(opens()).await;

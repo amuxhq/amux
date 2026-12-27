@@ -5,16 +5,16 @@
 //! sandbox was told, which is moved aside first, so that a machine that stops
 //! halfway is no sandbox any more and is cleaned on from there.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use prost::Message as _;
-use sandbox_guest::disk::{self, Secret};
+use sandbox_guest::disk::{Secret, search};
 use sandbox_guest::{files, scripts, sign_ins};
 use wire::SandboxConfig;
 
 use super::setup::{IS_SET_UP, secrets};
 use super::work::{checkout, work_folder};
-use super::{SANDBOX, blank_machine_id, forget_but, places};
+use super::{SANDBOX, blank_machine_id, disk, forget_but, places};
 use crate::HostId;
 
 /// What the sandbox was told, in the root, while it is taken off the disk.
@@ -65,9 +65,9 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     files::apply(&places, &[], &repository.address, &folder, is_tracked)?;
     sign_ins::apply(&places, &[])?;
     forget_but(root, &["bin", IS_SET_UP, CLEANING])?;
-    blank_machine_id();
+    blank_machine_id()?;
 
-    let found = disk::search(&whole()?, &secrets, std::slice::from_ref(&kept))?;
+    let found = search(&disk(), &secrets, std::slice::from_ref(&kept))?;
     if found.is_empty() {
         os::fs::write_durably(&root.join(CLEANED), b"")?;
         std::fs::remove_file(kept)?;
@@ -76,17 +76,4 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     Ok(told
         .map(|found| format!("{} is in {}", found.name, found.at.display()))
         .collect())
-}
-
-/// Where this machine's whole disk is.
-pub(super) fn whole() -> std::io::Result<PathBuf> {
-    // A pretend machine is a folder of somebody's computer.
-    #[cfg(any(test, feature = "testing"))]
-    if let Some(told) = std::env::var_os("AMUX_TEST_DISK") {
-        return Ok(PathBuf::from(told));
-    }
-    match cfg!(target_os = "linux") {
-        true => Ok(PathBuf::from("/")),
-        false => Err(std::io::Error::other("only a sandbox's disk is cleaned")),
-    }
 }

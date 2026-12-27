@@ -110,18 +110,24 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
 /// machine, whose id [`make`] replaces. Its programs stay.
 pub fn forget(root: &Path) -> std::io::Result<()> {
     forget_but(root, &["bin", IS_SET_UP])?;
-    blank_machine_id();
-    Ok(())
+    blank_machine_id()
 }
 
 /// Two machines with one id are taken for one by what runs on them. The next
 /// that starts with this disk gets its own ([`make`]).
-fn blank_machine_id() {
-    // out of scope on Windows: holding sandboxes
-    if cfg!(target_os = "linux") {
-        // Only root may.
-        let _ = std::fs::write("/etc/machine-id", "");
-    }
+fn blank_machine_id() -> std::io::Result<()> {
+    std::fs::write(disk().join("etc/machine-id"), "")
+}
+
+/// Where this machine's whole disk is.
+fn disk() -> PathBuf {
+    // A pretend machine is a folder of somebody's computer, whose own disk
+    // is nothing to write to or search.
+    #[cfg(any(test, feature = "testing"))]
+    let disk = std::env::var_os("AMUX_TEST_DISK").expect("AMUX_TEST_DISK names the disk");
+    #[cfg(not(any(test, feature = "testing")))]
+    let disk = "/";
+    PathBuf::from(disk)
 }
 
 /// Clears `root` of everything not in `keep`.
@@ -196,19 +202,8 @@ pub(crate) fn of_whom(said: &[u8]) -> Option<wire::SharedSandbox> {
 /// Where this machine's programs find their sign-ins.
 pub fn places(root: &Path) -> Places {
     let home = std::env::home_dir().unwrap_or_else(|| root.to_owned());
-    // The machine's own settings, which only its root may write; elsewhere
-    // (a test, on somebody's computer) those of the home it was given.
-    let machine = Path::new("/etc/gitconfig");
-    let writable = std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(machine)
-        .is_ok();
     Places {
-        git_settings: match writable {
-            true => machine.to_owned(),
-            false => home.join(".gitconfig"),
-        },
+        git_settings: disk().join("etc/gitconfig"),
         private: root.join("sign-ins"),
         home,
     }

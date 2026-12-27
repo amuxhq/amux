@@ -456,9 +456,9 @@ impl ProfileRuntime {
                 Ok(Err(ProviderError::Gone)) => {
                     return Err(Seen::Lost(ProviderError::Gone.to_string()));
                 }
-                Ok(Err(
-                    error @ (ProviderError::Refused { .. } | ProviderError::Plan { .. }),
-                )) => return Err(Seen::Unkept(error.to_string())),
+                Ok(Err(error @ (ProviderError::Refused { .. } | ProviderError::Plan { .. }))) => {
+                    return Err(Seen::Unkept(error.to_string()));
+                }
                 Ok(Err(error)) => error,
                 Err(_) => failed("it did not answer"),
             };

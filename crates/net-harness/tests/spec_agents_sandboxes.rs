@@ -118,6 +118,20 @@ async fn until_works(world: &mut World, name: &str) -> AgentRow {
     row
 }
 
+/// Waits for the subagent's report to lie in its sandbox, for when no device is
+/// on to say so.
+async fn until_report_waits(world: &World) {
+    let look = r#"python3 -I -c '
+import sqlite3, sys
+owed = sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM deliveries")
+print(owed.fetchone()[0])' "$(find "${PRETEND_MACHINE:-$HOME}" -name store.sqlite)""#;
+    let waits = world.until("the report to wait", || async {
+        let owed = world.on_machine(look).await;
+        (owed.trim() == "1").then_some(()).ok_or(owed)
+    });
+    waits.await.unwrap();
+}
+
 async fn lead_items(world: &World) -> Vec<wire::Item> {
     items(world, world.net.agent("lead").unwrap().key()).await
 }
@@ -280,7 +294,7 @@ async fn a_report_waits_on_a_machine_its_provider_stopped() {
     })
     .await;
     world.net.stop_daemon("desk").await.unwrap();
-    tokio::time::sleep(Duration::from_secs(8)).await;
+    until_report_waits(&world).await;
     let machine = world.machines().await.remove(0);
     let provider = world.ground.provider();
     provider.stop(&machine.id).await.unwrap();
@@ -333,7 +347,7 @@ async fn a_report_waits_for_a_computer_that_was_shut_down() {
 async fn a_report_is_collected_from_a_machine_that_is_still_up() {
     let mut patient = quick();
     patient.facts.idle = Duration::from_secs(20);
-    for away in [Duration::from_secs(8), Duration::from_secs(1)] {
+    for is_done in [true, false] {
         let mut world = World::new(&["desk"], patient.clone(), opens_after(5_000)).await;
         lead(&mut world, vec![starts("scout")]).await;
         until_works(&mut world, "scout").await;
@@ -342,7 +356,9 @@ async fn a_report_is_collected_from_a_machine_that_is_still_up() {
         })
         .await;
         world.net.stop_daemon("desk").await.unwrap();
-        tokio::time::sleep(away).await;
+        if is_done {
+            until_report_waits(&world).await;
+        }
         assert_eq!(world.machines().await[0].power, Power::Running);
         world.net.restart_daemon("desk").await.unwrap();
         until_heard(&world, OPENED).await;

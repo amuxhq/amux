@@ -405,7 +405,7 @@ pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Held {
     pub(crate) name: String,
-    pub(crate) detail: &'static str,
+    pub(crate) detail: String,
     pub(crate) url: Option<&'static str>,
 }
 
@@ -420,7 +420,7 @@ pub(crate) fn held_program(id: &str) -> Held {
     };
     Held {
         name: format!("{} sign-in", program(id)),
-        detail,
+        detail: detail.to_owned(),
         url,
     }
 }
@@ -434,7 +434,7 @@ pub(crate) fn held_key(kind: ProviderKind) -> Held {
     };
     Held {
         name: format!("{} key", kind.name()),
-        detail: "Delete the old key there, make another, and connect again here.",
+        detail: "Delete the old key there, make another, and connect again here.".to_owned(),
         url,
     }
 }
@@ -442,7 +442,23 @@ pub(crate) fn held_key(kind: ProviderKind) -> Held {
 pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
-        detail: "Replace the secrets in it where each came from.",
+        detail: "Replace the secrets in it where each came from.".to_owned(),
+        url: None,
+    }
+}
+
+/// It is still locked there, unlike the rest.
+pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
+    let at = match about.websites.first() {
+        Some(website) => format!("make a new key at {website}"),
+        None => "make a new one where it came from".to_owned(),
+    };
+    Held {
+        name: about.name,
+        detail: format!(
+            "Still locked behind that device’s face, finger or passcode. If somebody may know \
+             the passcode, {at} and replace it in Secrets."
+        ),
         url: None,
     }
 }

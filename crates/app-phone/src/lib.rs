@@ -102,6 +102,8 @@ pub enum PhonePage {
     Settled,
     /// What sandboxes run on and share, over the Agents tab.
     Sandboxes,
+    /// The keys and passwords agents may ask for, over the Agents tab.
+    Secrets,
     Usage,
     /// The provider account open in Usage, over it.
     UsageAccount,
@@ -121,6 +123,7 @@ impl PhonePage {
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
+            | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount
             | PhonePage::Pro

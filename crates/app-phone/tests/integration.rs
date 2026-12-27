@@ -6,6 +6,7 @@ mod files;
 mod notices;
 mod previews;
 mod sandboxes;
+mod secrets;
 mod services;
 mod stack;
 mod starting;

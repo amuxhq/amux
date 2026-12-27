@@ -18,6 +18,7 @@ use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::sandboxes::Sandboxes;
+use crate::secrets::Secrets;
 use crate::shell::Shell;
 use crate::{Place, gits, install};
 
@@ -218,6 +219,23 @@ impl Machine {
         self.here().shell.sandboxes.borrow_mut().change(change);
         self.place.work();
         self.place.settle();
+    }
+
+    /// Changes what its daemon says of its secrets.
+    pub fn secrets(&self, change: impl FnOnce(&mut Secrets)) {
+        {
+            let here = self.here();
+            let mut kept = here.shell.secrets.borrow_mut();
+            change(&mut kept);
+            kept.version += 1;
+        }
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// Its secrets, looked at.
+    pub fn of_secrets<R>(&self, look: impl FnOnce(&Secrets) -> R) -> R {
+        look(&self.here().shell.secrets.borrow())
     }
 
     /// Has the device say this of being a server for sandboxes.

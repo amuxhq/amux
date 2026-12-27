@@ -28,6 +28,7 @@ application channels on separate native streams.
 | `sandbox.proto` | what a sandbox is told as it starts or wakes, and what it says of itself |
 | `sandbox_control_service.proto` | `SandboxControlService`, served on links by a sandbox to the devices that control it |
 | `sandbox_service.proto` | `SandboxService`, a local service: the providers sandboxes run on, starting work in one, and what a person decides about one |
+| `secret_service.proto` | `SecretService`, a local service: the keys and passwords a person saves for their agents to ask for |
 | `shared_values.proto` | the named values a person's devices share with each other, and what each name holds |
 | `caller.proto` | `Caller`: who a call carried to another host is for, in the `amux-caller-bin` header |
 | `session.proto` | What a conversation is streamed and driven with: session events, input and its verdict, the composer's draft |

@@ -34,6 +34,7 @@ mod report;
 mod ruler;
 mod sandboxes;
 mod screen;
+mod secrets;
 mod settings;
 mod setup;
 mod shortcuts;

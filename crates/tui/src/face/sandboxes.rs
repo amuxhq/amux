@@ -19,12 +19,12 @@ use crate::theme::Theme;
 const UNDER: usize = MARGIN + 2;
 
 /// A button's words as a row's action, which the footer says in lower case.
-fn verb(button: &SandboxButton) -> String {
+pub(super) fn verb(button: &SandboxButton) -> String {
     button.label.to_lowercase()
 }
 
 /// The buttons of one thing, on as many lines as they need.
-fn buttons<'a>(doc: &mut Doc, all: impl IntoIterator<Item = &'a SandboxButton>) {
+pub(super) fn buttons<'a>(doc: &mut Doc, all: impl IntoIterator<Item = &'a SandboxButton>) {
     let theme = doc.theme;
     let mut begun = false;
     for one in all {
@@ -54,7 +54,7 @@ fn press(doc: &mut Doc, words: &str, act: &Offer) {
     }
 }
 
-fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
+pub(super) fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
     let theme = doc.theme;
     let ink = match it.waits {
         true => theme.muted(),
@@ -83,7 +83,7 @@ fn tick(doc: &mut Doc, it: &FileTick) {
 
 /// A name and what is said of it, wrapped under its own column, with what
 /// `does` puts on the first line.
-fn named(
+pub(super) fn named(
     doc: &mut Doc,
     name: (&str, Style),
     column: usize,

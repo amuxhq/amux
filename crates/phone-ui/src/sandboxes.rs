@@ -133,7 +133,7 @@ fn boxed_mark(look: &Look) -> El<Do> {
     mark(icons::BOX, look.grown(LEAD).min(32.0), MUTED)
 }
 
-fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
+pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
     let under = Some(under).filter(|under| !under.is_empty());
     [
         words(span(name.to_owned(), look.body, INK)),
@@ -473,7 +473,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
     asking(app, "about sandboxes", content, foot)
 }
 
-fn title(look: &Look, said: &str) -> El<Do> {
+pub fn title(look: &Look, said: &str) -> El<Do> {
     words(span(said.to_owned(), look.title, INK)).role(Role::Heading)
 }
 

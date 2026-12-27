@@ -240,7 +240,7 @@ impl Place {
     pub(crate) fn pages(&self, body: &Body) -> std::collections::BTreeSet<Page> {
         let mut pages = std::collections::BTreeSet::new();
         if self.settings {
-            pages.insert(Page::Settings);
+            pages.extend([Page::Settings, Page::Secrets]);
         }
         // Setting up takes the main window while it runs, and home offers
         // what was put off once it is over.

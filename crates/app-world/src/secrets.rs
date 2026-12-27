@@ -1,0 +1,159 @@
+//! A daemon's secrets as a test scripts them: what it says of them is what the
+//! test makes it say, and what is saved or deleted changes that, as a real
+//! one's would.
+
+use std::task::Poll;
+
+use app_core::kit::{Request, Response};
+use futures_util::stream::poll_fn;
+use prost::Message as _;
+use wire::shared_secret::About;
+use wire::{HeldSecret, SecretDevice, SharedSecret, SubscribeSecretsResponse};
+
+use crate::answer::one;
+use crate::carry::Answering;
+use crate::here::Here;
+use crate::sandboxes::{no_such_service, refused};
+
+/// The vault of the pretend devices that share one.
+pub const VAULT: &[u8] = &[7; 32];
+
+/// What a test makes of one device's secrets.
+#[derive(Default)]
+pub struct Secrets {
+    /// Whether the daemon keeps any at all.
+    pub on: bool,
+    pub said: SubscribeSecretsResponse,
+    /// Why the next change is not made, once.
+    pub refuses: Option<String>,
+    /// Every key saved, which no part of the app keeps.
+    pub keys: Vec<String>,
+    pub(crate) version: u64,
+}
+
+impl Secrets {
+    /// These secrets, which each of these devices, by its host's id, can open.
+    pub fn of(&mut self, secrets: Vec<HeldSecret>, opens: &[&[u8]]) {
+        self.on = true;
+        self.said.secrets = secrets;
+        self.saves_to(VAULT, opens);
+    }
+
+    /// Each of these devices can open `vault` and no other, and it is what
+    /// secrets are saved to from now on; none are where no device can.
+    pub fn saves_to(&mut self, vault: &[u8], opens: &[&[u8]]) {
+        let opens = opens.iter().map(|host| SecretDevice {
+            host_id: host.to_vec(),
+            opens_vaults: vec![vault.to_vec()],
+        });
+        self.said.devices = opens.collect();
+        self.said.save_to = (!self.said.devices.is_empty()).then(|| vault.to_vec());
+    }
+
+    /// One that was locked to a vault nothing opens any more, by devices that
+    /// have another now.
+    pub fn stranded(&mut self, opens: &[&[u8]]) {
+        let old = secret("Hetzner", "Read-only", &["api.hetzner.cloud"], &[8; 32]);
+        self.of(vec![old], opens);
+    }
+
+    /// Two that go to a website and one that only commands use.
+    pub fn in_use(&mut self, opens: &[&[u8]]) {
+        let secrets = [
+            ("Hetzner", "Read-only", &["api.hetzner.cloud"][..]),
+            ("Sentry", "The shop’s errors", &["sentry.io"]),
+            ("Release key", "Signs the Android app", &[]),
+        ];
+        let secrets = secrets.map(|(name, note, websites)| secret(name, note, websites, VAULT));
+        self.of(secrets.into(), opens);
+    }
+}
+
+/// A secret of the made-up kind, locked to `vault`.
+pub fn secret(name: &str, note: &str, websites: &[&str], vault: &[u8]) -> HeldSecret {
+    let about = About {
+        name: name.to_owned(),
+        note: note.to_owned(),
+        websites: websites.iter().map(|&at| at.to_owned()).collect(),
+        key_saved_at_ms: 1,
+    };
+    HeldSecret {
+        secret_id: id_of(name),
+        secret: Some(SharedSecret {
+            vault: vault.to_vec(),
+            about: about.encode_to_vec(),
+            locked: b"locked".to_vec(),
+        }),
+    }
+}
+
+/// What the devices' shared list calls this one.
+pub fn in_the_list(held: &HeldSecret) -> String {
+    let id = held.secret_id.iter().map(|byte| format!("{byte:02x}"));
+    format!("secret/{}", id.collect::<String>())
+}
+
+fn id_of(name: &str) -> Vec<u8> {
+    let mut id = name.as_bytes().to_vec();
+    id.resize(16, 0);
+    id
+}
+
+/// Answers a call about secrets; None for any other.
+pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request> {
+    if !matches!(
+        request,
+        Request::Secrets(_) | Request::SaveSecret(_) | Request::DeleteSecret(_)
+    ) {
+        return Err(request);
+    }
+    let kept = here.shell.secrets.clone();
+    if !kept.borrow().on {
+        return Ok(one(async { Err(no_such_service()) }));
+    }
+    let refuses = match request {
+        Request::Secrets(_) => None,
+        _ => kept.borrow_mut().refuses.take(),
+    };
+    if let Some(words) = refuses {
+        return Ok(one(async move { Err(refused(words)) }));
+    }
+    Ok(match request {
+        Request::Secrets(_) => {
+            let mut told = None;
+            Box::pin(poll_fn(move |_| {
+                let kept = kept.borrow();
+                if told == Some(kept.version) {
+                    return Poll::Pending;
+                }
+                told = Some(kept.version);
+                let said = Response::Secrets(Box::new(kept.said.clone()));
+                Poll::Ready(Some(Ok(said)))
+            }))
+        }
+        Request::SaveSecret(save) => {
+            let websites: Vec<_> = save.websites.iter().map(String::as_str).collect();
+            let mut held = secret(&save.name, &save.note, &websites, &save.vault);
+            let mut kept = kept.borrow_mut();
+            kept.version += 1;
+            // Another one, even where it has the name of the one it replaces.
+            held.secret_id[15] = kept.version as u8;
+            let secret_id = held.secret_id.clone();
+            let replaced = save.replaces.clone();
+            let secrets = &mut kept.said.secrets;
+            secrets.retain(|one| Some(&one.secret_id) != replaced.as_ref());
+            secrets.push(held);
+            kept.keys.push(save.key);
+            let said = wire::SaveSecretResponse { secret_id };
+            one(async move { Ok(Response::SaveSecret(Box::new(said))) })
+        }
+        Request::DeleteSecret(delete) => {
+            let mut kept = kept.borrow_mut();
+            kept.version += 1;
+            let secrets = &mut kept.said.secrets;
+            secrets.retain(|one| one.secret_id != delete.secret_id);
+            one(async move { Ok(Response::DeleteSecret(Box::default())) })
+        }
+        other => unreachable!("{:?} is not about secrets", other.kind()),
+    })
+}

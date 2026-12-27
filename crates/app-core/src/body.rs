@@ -32,6 +32,7 @@ use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
 use crate::sandboxes::chat::{Waking, in_sandbox};
 use crate::sandboxes::{Sandboxes, SandboxesAct};
+use crate::secrets::Secrets;
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::{Beside, Setup};
@@ -211,6 +212,7 @@ pub struct Profile {
     pub setup: Setup,
     pub usage: Usage,
     pub sandboxes: Sandboxes,
+    pub secrets: Secrets,
     /// Of the devices whose files are looked through, by host.
     files: BTreeMap<Vec<u8>, Files>,
 }
@@ -380,6 +382,7 @@ impl Body {
                 let news = self.profile(&id.0).usage.act(&id.0, act, cx);
                 self.news.extend(news);
             }
+            Act::Secrets(id, act) => self.profile(&id.0).secrets.act(&id.0, act, cx),
             Act::Sandboxes(id, act) => {
                 if let SandboxesAct::SetUpServer(_) = act {
                     // Offered where adding it ended, which is done with.
@@ -685,6 +688,7 @@ impl Body {
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
             self.news.extend(profile.sandboxes.settle(id, in_front, cx));
+            (profile.secrets).settle(id, in_front, shown(Page::Secrets), cx);
         }
     }
 
@@ -894,6 +898,8 @@ impl Body {
             }),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             sandboxes: of(Page::Sandboxes).map(|(id, at)| at.sandboxes.page(id, told)),
+            secrets: of(Page::Secrets).map(|(id, at)| at.secrets.page(id, told)),
+            secrets_offered: current.is_some_and(|(id, _)| crate::secrets::offered(id, told)),
             sandboxes_around: current
                 .map(|(id, at)| at.sandboxes.around(id, told))
                 .unwrap_or_default(),

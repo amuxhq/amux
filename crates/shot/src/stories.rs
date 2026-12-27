@@ -157,6 +157,7 @@ pub use chats::big_review;
 mod homes;
 mod pages;
 mod sandboxes;
+mod secrets;
 mod setup;
 mod world;
 
@@ -267,6 +268,14 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.server-change", sandboxes::server_change),
         story("sandboxes.server-turn-off", sandboxes::server_turn_off),
         story("sandboxes.new-server", sandboxes::new_server),
+        story("secrets.page", secrets::page),
+        story("secrets.none", secrets::none),
+        story("secrets.stranded", secrets::stranded),
+        story("secrets.no-vault", secrets::no_vault),
+        story("secrets.add", secrets::add),
+        story("secrets.add-refused", secrets::add_refused),
+        story("secrets.replace", secrets::replace),
+        story("secrets.delete", secrets::delete),
         // Pairing.
         story("pair.compare", homes::pair_compare),
         story("pair.nobody", homes::pair_nobody),

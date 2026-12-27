@@ -140,6 +140,10 @@ struct CloudConnectionContext {
     core: CoreLinks,
     /// An attempt ended in a way only signing in again mends.
     finished: AtomicBool,
+    /// The relay the kept token names was not reached the last time. It may
+    /// have moved, which only the account service knows, so that is asked
+    /// next, and the kept one is tried again after.
+    kept_missed: AtomicBool,
 }
 
 impl CloudLink {
@@ -218,6 +222,7 @@ pub(crate) fn establish_cloud_link(
         transport,
         core,
         finished: AtomicBool::new(false),
+        kept_missed: AtomicBool::new(false),
     });
     CloudLink {
         stop_tx,
@@ -329,14 +334,15 @@ fn now(clock: &dyn Clock) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_millis(clock.now_ms().max(0) as u64)
 }
 
-/// The kept token while it is valid, so a launch dials the relay without
-/// waiting on the account service; otherwise a fresh one, kept for the
-/// next launch.
+/// The kept token while it is valid and its relay is reached, so a launch
+/// dials the relay without waiting on the account service; otherwise a fresh
+/// one, kept for the next launch.
 async fn prepare_cloud_connection(
     ctx: &CloudConnectionContext,
 ) -> std::result::Result<Prepared, RelayOutcome> {
+    let missed = ctx.kept_missed.swap(false, Ordering::SeqCst);
     match load_token(&ctx.profile) {
-        Ok(Some(kept)) if kept.usable_at(now(ctx.clock.as_ref())) => {
+        Ok(Some(kept)) if !missed && kept.usable_at(now(ctx.clock.as_ref())) => {
             tracing::info!("presenting the kept relay token");
             return Ok(Prepared {
                 token: kept.connector_token(),
@@ -653,6 +659,10 @@ async fn run_cloud_connection_with_details(
             ),
         ) => selected,
     };
+    ctx.kept_missed.store(
+        details.kept && !matches!(selected, Ok(Ok(_))),
+        Ordering::SeqCst,
+    );
     let (carrier, relay_carrier) = selected
         .map_err(|_| RelayOutcome::Lost("cloud routing transport dial timed out".to_string()))?
         .map_err(|error| RelayOutcome::Lost(format!("Connection failed: {error}")))?;

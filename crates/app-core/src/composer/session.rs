@@ -151,9 +151,9 @@ pub enum Underway {
     /// Sent; `waiting` while the link to the agent's host is down, which
     /// is what the prompt waits for.
     Sending { waiting: bool },
-    /// The connection dropped before a reply, and catching up found it
-    /// neither queued nor in the transcript: only the person can say
-    /// whether to send it again or discard it.
+    /// Its answer was lost, and catching up found it neither queued nor in
+    /// the transcript: only the person can say whether to send it again or
+    /// discard it.
     MayNotHaveArrived,
 }
 
@@ -174,6 +174,12 @@ pub struct SentPrompt {
 pub struct RefusedPrompt {
     pub input_id: wire::ByteKey,
     pub reason: Refusal,
+}
+
+/// A message whose answer was lost is looked for in the chat once that is
+/// current, which it soon is by itself, but for one in a sandbox that sleeps.
+pub(super) fn looked_for(state: &SessionState) -> bool {
+    !state.caught_up() && !state.wakes()
 }
 
 /// This client's prompts on their way, in the order they will land: those
@@ -217,7 +223,7 @@ pub fn prompts_underway(state: &SessionState) -> Vec<SentPrompt> {
             // Accepted into the queue before a snapshot lists it.
             InputState::Queued => sending.push(prompt(Lands::Queue, waiting)),
             InputState::Sent => sending.push(prompt(place, waiting)),
-            InputState::Uncertain if !caught_up => sending.push(prompt(place, waiting)),
+            InputState::Uncertain if looked_for(state) => sending.push(prompt(place, waiting)),
             InputState::Uncertain => {
                 unconfirmed.push(prompt(Lands::Queue, Underway::MayNotHaveArrived))
             }

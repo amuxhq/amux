@@ -8,13 +8,12 @@ use std::time::Duration;
 
 use app_core::asks::{AnswerOffer, AskField, AsksView};
 use app_core::fleet::AgentsView;
-use app_core::kit::{ChatId, Effect, Handed, Words};
+use app_core::kit::{ChatId, Handed, Words};
 use app_core::secrets::SecretLine;
 use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
-use app_driver::{Changes, Chip, Driver, GuardFailed, Plain, Runner, Wake, Woken};
+use app_driver::{Chip, GuardFailed, Plain};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
-use client::{Installation, Surface, SystemClock};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
 use net_harness::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, RouterKind, Topology, until};
@@ -26,6 +25,7 @@ use zeroize::Zeroizing;
 
 use crate::spec_key_requests::{KEY, asks_saved, asks_to, has_no_key};
 use crate::spec_secrets::yours;
+use crate::support::app::Running;
 use crate::support::*;
 
 const NEW: &str = "Needs an Example key";
@@ -108,9 +108,7 @@ struct App<A: app_core::kit::App>
 where
     A::Screen: Handed,
 {
-    profile: Vec<u8>,
-    runner: Arc<Runner<A>>,
-    core: std::thread::JoinHandle<()>,
+    app: Running<A>,
     chip: Arc<Pretend>,
     look: fn(&A::Screen, &ChatId) -> Seen,
     opens: fn(ChatId) -> A::Intent,
@@ -130,69 +128,32 @@ where
         look: fn(&A::Screen, &ChatId) -> Seen,
         opens: fn(ChatId) -> A::Intent,
     ) -> Self {
-        let info = net.host(host).unwrap();
-        let installation = Installation::connect(&info.front_door, Surface::Ios);
-        let driver = Driver::new(
-            installation.await.unwrap(),
-            tokio::runtime::Handle::current(),
-            Arc::new(SystemClock),
-            Wake::new(),
-        );
         let chip = Arc::new(Pretend::default());
         let vaults = net.root().join(format!("{host}-vaults"));
-        let driver = driver.guarding(chip.clone(), vaults);
-        let runner = Arc::new(Runner::<A>::start([0; 32], config, driver));
-        let steps = runner.clone();
-        let core = std::thread::spawn(move || {
-            while steps.wait_wake(-1) != Woken::Stopped {
-                steps.pump();
-            }
-        });
+        let guarded = chip.clone();
+        let app = Running::open(net, host, config, |driver| driver.guarding(guarded, vaults));
         Self {
-            profile: info.profile.as_bytes().to_vec(),
-            runner,
-            core,
+            app: app.await,
             chip,
             look,
             opens,
         }
     }
 
-    fn chat(&self, agent: &AgentKey) -> ChatId {
-        ChatId {
-            profile: self.profile.clone(),
-            agent: agent.clone(),
-        }
-    }
-
-    fn hears(&self, changes: Changes<<A::Screen as Handed>::Change>) {
-        for effect in changes.effects {
-            if let Effect::ReadKept { name } = effect {
-                self.runner.kept(name, None);
-            }
-        }
-    }
-
-    fn does(&self, intent: impl Into<A::Intent>) {
-        self.hears(self.runner.send(intent.into()));
-    }
-
     /// What it shows now of the chat of `agent`.
     fn sees(&self, agent: &AgentKey) -> Option<Seen> {
-        self.hears(self.runner.take());
-        let screen = self.runner.shown()?;
-        Some((self.look)(&screen, &self.chat(agent)))
+        let screen = self.app.screen()?;
+        Some((self.look)(&screen, &self.app.chat(agent)))
     }
 
     /// Until this app shows that, with the chat of `agent` open.
     async fn until(&self, what: &str, agent: &AgentKey, is: impl Fn(&Seen) -> bool) -> Seen {
-        let chat = self.chat(agent);
+        let chat = self.app.chat(agent);
         let seen = until(what, || async {
-            self.hears(self.runner.take());
-            let screen = self.runner.shown().ok_or("there is no screen")?;
+            let screen = self.app.screen().ok_or("there is no screen")?;
             let seen = (self.look)(&screen, &chat);
             if !seen.open {
-                self.does((self.opens)(chat.clone()));
+                self.app.does((self.opens)(chat.clone()));
             }
             match seen.open && is(&seen) {
                 true => Ok(seen),
@@ -221,11 +182,11 @@ where
         assert!(key.tick.as_ref().expect("it can be kept").on);
         let empty = &key.slots[0].lines.first().expect("a key is pasted").given;
         let field = FieldId::Ask(
-            self.chat(agent),
+            self.app.chat(agent),
             card.card.key.clone(),
             AskField::Key(0, SecretLine::Key),
         );
-        self.does(field.typed(empty.edit(&Words::plain(KEY))));
+        self.app.does(field.typed(empty.edit(&Words::plain(KEY))));
         let seen = self.until("the key to be there", agent, Seen::ready);
         seen.await.asks.unwrap()
     }
@@ -240,13 +201,13 @@ where
     }
 
     fn ends(self) {
-        self.runner.stop();
-        self.core.join().unwrap();
+        self.app.ends();
     }
 
     fn allows(&self, card: &AsksView) {
         let yes = yes(card).expect("it can be allowed");
-        self.does(yes.press.ready().expect("it can be pressed").clone());
+        self.app
+            .does(yes.press.ready().expect("it can be pressed").clone());
     }
 }
 
@@ -492,7 +453,7 @@ async fn an_answer_pressed_before_the_phone_is_linked_again_goes_once_it_is() {
     let card = phone.until("the other site's card", &lead, at_other).await;
     let key = card.asks.unwrap().key.unwrap();
     let tick = key.tick.unwrap().turn.ready().unwrap().clone();
-    phone.does(tick);
+    phone.app.does(tick);
     let kept = |seen: &Seen| {
         let key = seen.asks.as_ref().and_then(|asks| asks.key.as_ref());
         key.is_some_and(|key| key.tick.as_ref().is_some_and(|tick| tick.on))

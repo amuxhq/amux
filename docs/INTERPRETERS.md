@@ -253,6 +253,14 @@ begins with included, waits in `Shared` as its whole envelope, and is handed
 over and drawn when the provider starts. A provider that ends without having
 been given it leaves it for the next incarnation; one that ends having been
 given it took it, and it is never given again.
+An input is taken once, by its id. `Shared` keeps the ids of the last 256
+inputs and agent messages it accepted, and one that comes again is accepted
+again, saying so (`Accepted.repeated`), and does nothing more, wherever its
+prompt is by then: running, queued, answered or taken back. A provider that
+ends without having taken a prompt it was given (Claude and Codex name the
+prompt they take; an ACP agent has taken it once it says anything) leaves that
+prompt as if never sent, so it can be sent again. Each kind asks
+`Shared::input_repeated` before it reads an input.
 An item drawn from an input says whether a person sent it
 (`ItemDraft.from_person`, from `Shared::from_person`): a prompt, a command or
 a steer whose sender is not an agent, and an agent message whose sender is a

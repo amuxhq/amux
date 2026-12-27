@@ -416,7 +416,20 @@ pub mod reply {
 
     pub fn accepted(queued: bool) -> SendInputResponse {
         SendInputResponse {
-            of: Some(send_input_response::Of::Accepted(Accepted { queued })),
+            of: Some(send_input_response::Of::Accepted(Accepted {
+                queued,
+                repeated: false,
+            })),
+        }
+    }
+
+    /// An input accepted before, which came again.
+    pub fn repeated(queued: bool) -> SendInputResponse {
+        SendInputResponse {
+            of: Some(send_input_response::Of::Accepted(Accepted {
+                queued,
+                repeated: true,
+            })),
         }
     }
 

@@ -672,7 +672,7 @@
     },
     {
       "input": {
-        "id": "a9",
+        "id": "a10",
         "answer": {
           "ask": "34",
           "answer": {
@@ -685,7 +685,7 @@
         "asks": [],
         "effects": [
           "write \"{\\\"id\\\":34,\\\"result\\\":{\\\"decision\\\":\\\"decline\\\"}}\"",
-          "reply a9 accepted"
+          "reply a10 accepted"
         ]
       }
     },

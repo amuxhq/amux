@@ -713,6 +713,9 @@ impl State {
 
     fn input(&mut self, emit: &mut Emit, input: Input) {
         let id = input.input_id.clone();
+        if self.shared.input_repeated(emit, &id) {
+            return;
+        }
         // Another kind's input, or an arm a newer client sends that this
         // version cannot read.
         let arm = match input.decode_body() {

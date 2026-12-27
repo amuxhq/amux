@@ -201,6 +201,7 @@ impl Agent {
             agent_id: self.id_owned(),
             input: Some(input),
         };
+        let request = wire::repeatable(request);
         Ok(self.agents()?.send_input(request).await?.into_inner())
     }
 

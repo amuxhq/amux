@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod app;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 pub mod ground;
 

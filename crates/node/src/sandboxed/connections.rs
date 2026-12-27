@@ -26,7 +26,10 @@ pub(super) async fn close() {
     if ports.is_empty() {
         return;
     }
-    let ports: Vec<_> = ports.iter().map(|port| format!("sport = :{port}")).collect();
+    let ports: Vec<_> = ports
+        .iter()
+        .map(|port| format!("sport = :{port}"))
+        .collect();
     let which = format!("( {} )", ports.join(" or "));
     // It lists those it closed, and none where the kernel can't.
     let closed = ss(&["-HtnK", "state", "established", &which]).await;

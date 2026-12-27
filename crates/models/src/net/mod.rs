@@ -168,6 +168,9 @@ pub struct ComposedNet {
     pub advances: u8,
     /// Prompts a person sends the agent.
     pub sends: u8,
+    /// Times a prompt already sent is sent again under its id, as one whose
+    /// answer was lost is.
+    pub repeats: u8,
     /// Stops a person asks of the agent.
     pub stops: u8,
 }
@@ -206,6 +209,7 @@ impl ComposedNet {
             reboots: 0,
             advances: 0,
             sends: 0,
+            repeats: 0,
             stops: 0,
         }
     }
@@ -266,9 +270,19 @@ impl ComposedNet {
         }
     }
 
+    /// A person's prompt is sent again, at any moment after it was sent.
+    pub fn sent_again() -> Self {
+        Self {
+            sends: 1,
+            repeats: 1,
+            ..Self::quiet()
+        }
+    }
+
     /// The configurations `just test` explores exhaustively.
-    pub fn ci() -> [(&'static str, Self); 4] {
+    pub fn ci() -> [(&'static str, Self); 5] {
         [
+            ("a prompt sent again", Self::sent_again()),
             ("a reset while presence flips", Self::reset_while_flipping()),
             (
                 "a subagent through a crash",
@@ -286,8 +300,15 @@ impl ComposedNet {
     /// kill with a reordering (953,190 states in 55 s on 12 threads), and
     /// the person's calls through a crash with a lost message (1,393,830
     /// states in 124 s).
-    pub fn nightly() -> [(&'static str, Self); 2] {
+    pub fn nightly() -> [(&'static str, Self); 3] {
         [
+            (
+                "a prompt sent again through a crash",
+                Self {
+                    kills: 1,
+                    ..Self::sent_again()
+                },
+            ),
             (
                 "every fault but a kill",
                 Self {
@@ -346,6 +367,7 @@ pub struct Used {
     reboots: u8,
     advances: u8,
     sends: u8,
+    repeats: u8,
     stops: u8,
 }
 
@@ -475,6 +497,18 @@ impl State {
             && (0..self.net.links()).all(|l| !self.net.is_severed(l))
     }
 
+    /// The agent answered an input as one it had taken before.
+    fn answered_a_repeat(&self) -> bool {
+        use wire::send_input_response::Of;
+        (0..self.net.processes().len()).any(|p| {
+            self.net.relayed(p).any(|(_, verdict)| {
+                verdict.is_some_and(
+                    |verdict| matches!(&verdict.of, Some(Of::Accepted(took)) if took.repeated),
+                )
+            })
+        })
+    }
+
     /// The person's inputs the agent accepted.
     fn accepted(&self) -> Vec<Vec<u8>> {
         (0..self.net.processes().len())
@@ -508,6 +542,8 @@ pub enum Action {
     Advance,
     /// A person sends the agent a prompt.
     Send,
+    /// The newest prompt is sent again under its id.
+    SendAgain,
     /// A person asks the agent's host to stop it.
     Stop,
 }
@@ -620,6 +656,9 @@ impl Machine for ComposedNet {
         if s.used.sends < self.sends && connected {
             out.push(Action::Send);
         }
+        if s.used.repeats < self.repeats && s.used.sends > 0 && connected {
+            out.push(Action::SendAgain);
+        }
         if s.used.stops < self.stops && s.net.is_up(self.origin()) {
             out.push(Action::Stop);
         }
@@ -663,8 +702,11 @@ impl Machine for ComposedNet {
                 let due = next.net.next_due()?;
                 next.net.advance(due.saturating_sub(next.net.now_ms()));
             }
-            Action::Send => {
-                next.used.sends += 1;
+            Action::Send | Action::SendAgain => {
+                match action {
+                    Action::Send => next.used.sends += 1,
+                    _ => next.used.repeats += 1,
+                }
                 let p = next.net.process_of(agent)?;
                 let id = format!("send-{}", next.used.sends).into_bytes();
                 next.net.relay(p, prompt(&id, "more")).ok()?;
@@ -766,6 +808,15 @@ impl Machine for ComposedNet {
                         || !s.judged.unrowed_input
                 },
             ),
+            Property::always(
+                "a message runs at most once, however often it is sent",
+                |model: &Self, s: &State| {
+                    let first = usize::from(model.topology.agents[0].prompt.is_some());
+                    let processes = 0..s.net.processes().len();
+                    let handed: usize = processes.map(|p| s.net.prompts_handed(p)).sum();
+                    handed <= first + usize::from(s.used.sends)
+                },
+            ),
             Property::sometimes("the replica is current", |_, s: &State| s.judged.current),
         ];
         // What each configuration's faults and calls should reach, so no
@@ -804,6 +855,12 @@ impl Machine for ComposedNet {
             properties.push(Property::sometimes(
                 "a person's prompt is accepted and has its row once the world rests",
                 |_, s: &State| s.judged.accepted > 0 && !s.judged.unrowed_input && s.at_rest(),
+            ));
+        }
+        if self.repeats > 0 {
+            properties.push(Property::sometimes(
+                "a prompt sent again reaches the agent, which says it had taken it",
+                |_, s: &State| s.answered_a_repeat(),
             ));
         }
         if self.stops > 0 {

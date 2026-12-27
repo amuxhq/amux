@@ -285,7 +285,7 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
                 let said = [it.title.clone(), it.detail.clone().unwrap_or_default()];
                 let act = (&*only.label, offer(&only.act));
                 let away = cross(look, "Dismiss", away);
-                note(look, icons::BOX, MUTED, said, act, away)
+                note(look, icons::SANDBOX, MUTED, said, act, away)
             }
             _ => column([notice_panel(look, it)]).pad_xy(FLOATS_IN, 4.0),
         },

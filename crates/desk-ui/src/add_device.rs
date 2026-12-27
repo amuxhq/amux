@@ -293,7 +293,7 @@ pub fn adding_page(desk: &DeskScreen, adding: &AddingView, profile: &ByteKey) ->
                         "Give an agent a machine of its own there",
                     );
                     let set_up = small_button(&set_up.label, Tone::Quiet, offer(&set_up.act));
-                    card([pictured(device_tile(icons::BOX, 28.0), can, set_up)])
+                    card([pictured(device_tile(icons::SANDBOX, 28.0), can, set_up)])
                 }),
                 button("Done", Tone::Primary, offer(&adding.put_away))
                     .key(Key::Enter)

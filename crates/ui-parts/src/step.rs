@@ -703,7 +703,7 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             })
         }
         RowKind::SetUpReady { repository } => Line::new(
-            icons::BOX,
+            icons::SANDBOX,
             format!("New sandboxes for {repository} start ready"),
         ),
         RowKind::Unrecognized { what, summary } => Line {

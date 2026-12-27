@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use prost::Message as _;
 use sandbox_guest::files::file_name;
-use sandbox_guest::scripts::is_tracked;
+use sandbox_guest::scripts::{asked_for, is_tracked, submodule_of};
 use shared_values::List;
 use wire::{ErrorCode, FindFilesResponse, FoundFile, SharedFile};
 
@@ -73,12 +73,34 @@ fn inside(path: &str) -> Result<&str, wire::Error> {
     })
 }
 
+/// Why the file at `path` of the checkout at `root` is none to share. One a
+/// sandbox could not use would hold up every sandbox of the repository, on
+/// whichever device starts it.
+fn refuses(root: &Path, path: &str) -> std::io::Result<Option<String>> {
+    if is_tracked(root, path)? {
+        let said = format!("Git has {path}, so sandboxes have it already");
+        return Ok(Some(said));
+    }
+    if let Some(submodule) = submodule_of(root, path)? {
+        return Ok(Some(format!(
+            "{path} is in the submodule {submodule}, and sandboxes don't fetch submodules"
+        )));
+    }
+    let asked = asked_for(root, path)?;
+    Ok(asked.map(|(line, from)| {
+        format!(
+            "Git takes {path}, because {from} says `{line}`. An agent's next commit would \
+             publish it"
+        )
+    }))
+}
+
 /// What is in the file at `path` of the checkout at `root`, when it may be
 /// shared.
 fn read(root: &Path, path: &str) -> Result<Vec<u8>, wire::Error> {
-    let is_in_git = is_tracked(root, path);
-    if is_in_git.map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))? {
-        let said = format!("Git has {path}, so sandboxes have it already");
+    let refused = refuses(root, path);
+    let refused = refused.map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+    if let Some(said) = refused {
         return Err(wire_error(ErrorCode::FailedPrecondition, said));
     }
     let contents = std::fs::read(root.join(path))
@@ -133,6 +155,8 @@ fn find(root: &Path) -> Vec<FoundFile> {
         .flat_map(|paths| paths.split_terminator('\0'))
         .filter_map(|path| Some((path, offered(path)?)))
         .filter(|(path, _)| root.join(path).is_file())
+        // One picked from the start would have all the others refused with it.
+        .filter(|(path, _)| matches!(refuses(root, path), Ok(None)))
         .map(|(path, because)| FoundFile {
             path: path.to_owned(),
             unpicked_because: because.to_owned(),

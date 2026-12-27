@@ -204,7 +204,9 @@ person's own values, and says so (`SandboxState.files_in_git`). So it does with
 one whose folder is a link on that branch, which may lead to a file in Git.
 Any other is named in `.git/info/exclude` before it is written, and is not
 written if Git would take it all the same, as when a `.gitignore` asks for it:
-the sandbox says which file and why.
+the sandbox says which file and why. Sharing such a file is refused already
+(`node::shared::files`), as is one in a submodule, which a sandbox does not
+fetch; a branch may differ from the checkout it was shared from.
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if

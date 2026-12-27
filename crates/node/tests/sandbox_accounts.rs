@@ -200,12 +200,18 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    let ignored = ".env*\n!.env.example\nnode_modules/\n.dev.vars\nconfig/*.key\nbig\n";
+    // `.env.staging` would be offered, but for this having Git take it.
+    let ignored = ".env*\n!.env.example\n!.env.staging\nnode_modules/\n.dev.vars\n\
+                   config/*.key\n!config/taken.key\nbig\n";
     write(".gitignore", ignored);
     for path in [
         ".dev.vars",
         "config/master.key",
         "config/other.key",
+        "config/taken.key",
+        "vendor/lib/.env",
+        ".env.staging",
+        "plain.txt",
         "app.json",
     ] {
         write(path, "A=1");
@@ -240,6 +246,9 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
             .collect::<Vec<_>>()
     };
     git(&shop, &["add", "app.json"]);
+    let submodule = format!("160000,{},vendor/lib", "1".repeat(40));
+    let adds = ["update-index", "--add", "--cacheinfo", &submodule];
+    git(&shop, &adds);
     // The host looks its folders over in the background as it starts.
     let found = tokio::time::timeout(PATIENCE, async {
         loop {
@@ -280,8 +289,15 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     assert_eq!(other.unwrap(), "config/other.key");
     let typed = named("config/other.key".into()).await;
     assert_eq!(typed.unwrap(), "config/other.key");
+    // Nothing ignores this one, which a sandbox sees to itself.
+    assert_eq!(named(at("plain.txt")).await.unwrap(), "plain.txt");
     for (path, why) in [
         (at("app.json"), "Git has app.json"),
+        (
+            at("config/taken.key"),
+            "because .gitignore says `!config/taken.key`",
+        ),
+        (at("vendor/lib/.env"), "in the submodule vendor/lib"),
         (at("big"), "too large"),
         (at("missing"), "there is no file"),
         (at("config"), "there is no file"),
@@ -299,6 +315,10 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     };
     let outside = service.share_files(share(&[".env", "../.env"])).await;
     assert_eq!(outside.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert!(kept().is_empty());
+    let taken = service.share_files(share(&[".env", "config/taken.key"]));
+    let taken = taken.await.unwrap_err();
+    assert_eq!(taken.code(), tonic::Code::FailedPrecondition);
     assert!(kept().is_empty());
     service
         .share_files(share(&[".env", "web/.env.local"]))

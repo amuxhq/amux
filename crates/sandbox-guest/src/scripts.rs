@@ -2,7 +2,7 @@
 //! and running it.
 
 use std::fmt::Write as _;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -263,6 +263,60 @@ pub fn keep_out(folder: &Path, path: &str) -> io::Result<()> {
     }
 }
 
+/// The line of a `.gitignore` in the checkout at `folder` that has Git take
+/// the file at `path`, and that file. A sandbox could not keep it out of Git.
+/// A person's own settings may ask for it too, which no clone has.
+pub fn asked_for(folder: &Path, path: &str) -> io::Result<Option<(String, String)>> {
+    let mut look = Command::new("git")
+        .args(["check-ignore", "--verbose", "-z", "--stdin"])
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut asks) = look.stdin.take() {
+        // As in `keep_out`.
+        asks.write_all(format!("./{path}\0").as_bytes())?;
+    }
+    let looked = look.wait_with_output()?;
+    if !matches!(looked.status.code(), Some(0 | 1)) {
+        let why = String::from_utf8_lossy(&looked.stderr);
+        return Err(io::Error::other(format!("Git: {}", why.trim())));
+    }
+    // Which file, which line of it and what that says; nothing where no
+    // pattern is about it.
+    let said = String::from_utf8_lossy(&looked.stdout);
+    let mut said = said.split('\0');
+    let (from, line) = (said.next().unwrap_or_default(), said.nth(1));
+    let line = line.filter(|line| line.starts_with('!'));
+    let is_shared = Path::new(from).is_relative() && from.ends_with(".gitignore");
+    Ok(line
+        .filter(|_| is_shared)
+        .map(|line| (line.to_owned(), from.to_owned())))
+}
+
+/// The submodule of the repository in `folder` that `path` is in.
+pub fn submodule_of(folder: &Path, path: &str) -> io::Result<Option<String>> {
+    let Some((top, _)) = path.split_once('/') else {
+        return Ok(None);
+    };
+    let look = [
+        "--literal-pathspecs",
+        "ls-files",
+        "--stage",
+        "-z",
+        "--",
+        top,
+    ];
+    let listed = said(folder, &look)?;
+    let submodules = listed
+        .split_terminator('\0')
+        .filter(|entry| entry.starts_with("160000 "))
+        .filter_map(|entry| Some(entry.split_once('\t')?.1));
+    let mut around = submodules.filter(|submodule| Path::new(path).starts_with(submodule));
+    Ok(around.next().map(str::to_owned))
+}
+
 /// Runs things in a checkout, one after another, within a time for all of
 /// them.
 pub struct Runs {
@@ -439,6 +493,42 @@ pub(crate) mod tests {
         // Nothing else of a like name is kept out.
         std::fs::write(folder.join("star.key"), "").unwrap();
         assert_eq!(status(), "?? star.key\n");
+    }
+
+    /// Only a `.gitignore` is in every clone: what this person's own settings
+    /// ask for is nothing to a sandbox.
+    #[test]
+    fn a_file_is_asked_for_by_a_line_every_clone_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let files = [
+            (".gitignore", ".env\n!keys.json\n"),
+            ("web/.gitignore", "!deep.key\n"),
+        ];
+        repository(folder, &files);
+        std::fs::write(folder.join(".git/info/exclude"), "!mine.key\n").unwrap();
+        let asked = |path: &str| asked_for(folder, path).unwrap();
+        let by = |line: &str, file: &str| Some((line.to_owned(), file.to_owned()));
+        assert_eq!(asked("keys.json"), by("!keys.json", ".gitignore"));
+        assert_eq!(asked("web/deep.key"), by("!deep.key", "web/.gitignore"));
+        for path in [".env", "plain.txt", "mine.key", "deep.key"] {
+            assert_eq!(asked(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_file_in_a_submodule_is_told_from_one_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        repository(folder, &[("vendor/ours/a", "1"), ("a", "1")]);
+        let submodule = format!("160000,{},vendor/lib", "1".repeat(40));
+        let adds = ["update-index", "--add", "--cacheinfo", &submodule];
+        git(folder, &adds).unwrap().unwrap();
+        let of = |path: &str| submodule_of(folder, path).unwrap();
+        assert_eq!(of("vendor/lib/.env").as_deref(), Some("vendor/lib"));
+        for path in ["vendor/library/.env", "vendor/ours/.env", ".env"] {
+            assert_eq!(of(path), None, "{path}");
+        }
     }
 
     /// No answer is not a no.

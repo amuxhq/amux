@@ -99,7 +99,10 @@ hears it at its next wake.
 **Waking.** Whatever needs the sandbox holds a `Want`. While one is held the
 machine is started, told and waited for. When the last is dropped the device
 does nothing more: the sandbox decides when to sleep. A message sent to a
-sleeping sandbox is held by the device and delivered once it is up.
+sleeping sandbox waits in the app it was written in, which holds a `Want`
+meanwhile and hands it over once the sandbox is up ([client](CLIENT.md#inputs)).
+Any other call, such as an answer or one from `amux send`, is held by the
+device until then.
 
 A device also wakes a sandbox nobody asked for if the last it heard of a chat
 there was that it was at work, or if it never heard from it at all. When a

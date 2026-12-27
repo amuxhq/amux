@@ -271,6 +271,17 @@ impl Machine {
         });
     }
 
+    /// The same, and it says of the sandbox that it is asleep or awake.
+    pub fn has_its_sandbox(&self, machine: Machine, power: wire::SandboxPower) {
+        self.has_as_a_sandbox(machine, power != wire::SandboxPower::Awake);
+        self.sandboxes(|at| {
+            at.said.sandboxes = vec![wire::SandboxStatus {
+                power: power as i32,
+                ..crate::shown::one(machine.host_id())
+            }];
+        });
+    }
+
     /// Changes what the agent, which runs on this device, asked its person to
     /// allow and what came of it, as its row says to every device.
     pub fn approvals(&self, agent: &AgentKey, change: impl FnOnce(&mut wire::AgentApprovals)) {

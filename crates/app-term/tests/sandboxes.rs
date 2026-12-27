@@ -1,14 +1,14 @@
 //! Sandboxes from the keyboard: where a new agent runs, their page, what is
 //! asked about them, and the things to press over the message box.
 
-use app_core::kit::Request;
+use app_core::kit::{Kind, Request};
 use app_core::new_agent::{NewAgentView, RunsIn};
 use app_core::sandboxes::{SandboxSheet, SandboxesAct};
 use app_core::{Act, FieldId, Page};
-use app_term::{At, Code, Go, Keys, SANDBOXES_KEY, Setting, What};
+use app_term::{At, Code, Go, Key, Keys, SANDBOXES_KEY, Setting, TermIntent, What};
 use app_world::shown::{self, SHOP};
 use app_world::{Machine, Sandboxes, World};
-use wire::SandboxTrouble;
+use wire::{SandboxPower, SandboxTrouble};
 
 use crate::support::{Term, at_home};
 
@@ -232,4 +232,41 @@ fn tab_reaches_what_a_chat_says_of_its_sandbox_and_letters_the_message() {
     term.code(Code::Enter);
     assert!(term.frame().needs.is_empty(), "it was put aside");
     assert_eq!(term.typing(), Some(term.message()));
+}
+
+/// Closing the terminal's window ends amux where it stands: nothing asks it
+/// to quit, and nothing it had begun is waited for.
+#[test]
+fn a_message_that_waits_for_its_sandbox_outlives_the_terminal() {
+    let mut w = World::new(1);
+    let (here, sandbox) = (w.machine("studio"), w.machine("boat"));
+    w.pair(here, sandbox);
+    here.sandboxes(Sandboxes::all_well);
+    here.has_its_sandbox(sandbox, SandboxPower::Asleep);
+    let mut term = Term::start(w, here);
+    let agent = sandbox.agent("brisk-otter");
+    term.w.settle();
+    term.open(&agent);
+    let field = FieldId::Message(term.chat_of(&agent));
+
+    let keeps = term.w.hold_reply(&term.app, Kind::UpdateDraft, &agent);
+    term.app.type_into(&field, "Now the footer");
+    let enter = TermIntent::Key(Key::plain(Code::Enter));
+    term.app.press_stale(enter);
+    term.w.until_held(&keeps);
+    assert_eq!(term.written(&field), "");
+    assert!(sandbox.prompts_of(&agent).is_empty());
+
+    let mut term = term.again();
+    term.open(&agent);
+    assert_eq!(term.written(&field), "Now the footer");
+    here.has_its_sandbox(sandbox, SandboxPower::Awake);
+    term.w.settle();
+    assert!(
+        sandbox.prompts_of(&agent).is_empty(),
+        "nobody sent it again"
+    );
+    term.code(Code::Enter);
+    assert_eq!(sandbox.prompts_of(&agent), ["Now the footer"]);
+    assert_eq!(term.written(&field), "");
 }

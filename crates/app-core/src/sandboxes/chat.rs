@@ -11,7 +11,7 @@ use wire::{
 
 use super::{Known, ProviderKind, SandboxNotice, Sandboxes, SandboxesAct, words};
 use crate::accounts::AccountsAct;
-use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, Told};
+use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, SessionFollow, Told};
 use crate::sandboxes::SandboxButton;
 use crate::{Act, ActivityNotice, Offer};
 
@@ -21,15 +21,22 @@ const TYPING_MS: Ms = 2 * 60 * 1000;
 const SLOW_MS: Ms = 10 * 1000;
 /// How long one is starting before that is said to take long.
 const LONG_MS: Ms = 60 * 1000;
-/// How long until a sandbox that would not stay awake is asked again.
+/// How long until a sandbox is wanted again, once the daemon that was asked
+/// has gone: while it is only typed to, and while a message waits.
 const AGAIN_MS: Ms = 30 * 1000;
+const SOON_MS: Ms = 1000;
 
 /// One chat's sandbox: kept awake while the person writes to it or uses
-/// what is in it, so that what they do next is quick.
+/// what is in it, so that what they do next is quick, and while a message
+/// waits for it.
 #[derive(Debug, Default)]
 pub(crate) struct Waking {
     typed: Option<Ms>,
     wanted: Option<Listening<wire::WantAwakeResponse>>,
+    /// How it stands, as the daemon said since it is wanted.
+    said: Option<wire::WantAwakeResponse>,
+    /// The daemon knows of no such sandbox.
+    unknown: bool,
     /// When it last ended by itself.
     ended: Option<Ms>,
     held: Held,
@@ -69,14 +76,21 @@ impl Waking {
         let typing = until.filter(|until| *until > now);
         if let Some(wanted) = &mut self.wanted {
             // What is wrong with it is said by the list of them.
-            while cx.next(wanted).is_some() {}
-            if cx.ended(wanted).is_some() {
+            while let Some(said) = cx.next(wanted) {
+                self.said = Some(said);
+            }
+            if let Some(why) = cx.ended(wanted) {
+                self.unknown = why.is_some_and(|why| !why.may_pass());
                 self.wanted = None;
+                self.said = None;
                 self.ended = Some(now);
             }
         }
-        if typing.is_some() || uses {
-            let again = self.ended.map(|ended| ended + AGAIN_MS);
+        cx.hold(chat, self.holds(chat, cx.told()));
+        let waits = cx.told().session(chat).is_some_and(SessionFollow::waits);
+        if typing.is_some() || uses || waits {
+            let after = if waits { SOON_MS } else { AGAIN_MS };
+            let again = self.ended.map(|ended| ended + after);
             match again.filter(|again| *again > now) {
                 Some(again) => cx.wake(again),
                 None if self.wanted.is_none() => {
@@ -92,9 +106,23 @@ impl Waking {
             }
         } else {
             self.wanted = None;
+            self.said = None;
             self.ended = None;
         }
         self.settle_waiting(chat, cx);
+    }
+
+    /// Whether what is sent waits here. Not where waiting gets nowhere: the
+    /// daemon then refuses it at once, and says why.
+    fn holds(&self, chat: &ChatId, told: &Told) -> bool {
+        let known = Known::of(&chat.profile, told);
+        let Some(listed) = known.and_then(|known| known.sandbox(&chat.agent.host)) else {
+            return false;
+        };
+        let said = self.said.as_ref();
+        let up = listed.power() == SandboxPower::Awake
+            || said.is_some_and(|said| said.power() == SandboxPower::Awake);
+        !up && !self.unknown && !said.is_some_and(|said| hopeless(said.trouble()))
     }
 
     fn settle_waiting(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
@@ -160,6 +188,12 @@ impl Held {
             words: words::starting(step, repository),
         })
     }
+}
+
+/// Whether the person has to do something before it can be up.
+fn hopeless(trouble: SandboxTrouble) -> bool {
+    use SandboxTrouble::{Gone, NeedsPro, NeverAnswered, Plan, SignIn};
+    matches!(trouble, Gone | SignIn | Plan | NeedsPro | NeverAnswered)
 }
 
 /// Whether it is up and being made ready for its agent.

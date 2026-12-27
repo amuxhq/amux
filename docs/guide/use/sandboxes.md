@@ -231,6 +231,10 @@ you write to it. You don't have to do either. After a long sleep, the first
 answer can take 10 seconds or more. Files are always kept. A program the agent
 left running, such as a dev server, may need starting again.
 
+A message you send while it sleeps goes once it's awake. Keep amux open until
+then. If you close it sooner, the message isn't sent, and its words are in the
+box when you open the chat again.
+
 `amux sandbox list` shows how many each repository has, awake and asleep.
 
 ## Give a repository more memory

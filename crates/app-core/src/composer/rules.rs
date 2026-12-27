@@ -464,6 +464,12 @@ impl Composer {
         for unsent in cx.unsent(chat).into_iter().rev() {
             (self.message).put_back(&unsent.text, &unsent.attachments);
         }
+        let session = cx.told().session(chat);
+        let waiting: Vec<_> = session.map_or_else(Vec::new, |session| session.waiting().collect());
+        if self.waiting != waiting {
+            self.waiting = waiting;
+            self.draft.save_at = Some(cx.now);
+        }
         self.hear_refused(chat, cx);
         self.hear_withdrawn(chat, cx);
         self.hear_restart(chat, cx);
@@ -844,7 +850,7 @@ impl Composer {
         if self.draft.saving.is_some() {
             return;
         }
-        let written = self.message.kept();
+        let written = self.kept();
         if written == *kept {
             self.draft.save_at = None;
             self.draft.failed = false;
@@ -886,9 +892,24 @@ impl Composer {
 
     fn unkept(&self) -> bool {
         match &self.draft.kept {
-            Some(kept) => self.message.kept() != *kept,
-            None => !self.message.is_blank(),
+            Some(kept) => self.kept() != *kept,
+            None => !self.message.is_blank() || !self.waiting.is_empty(),
         }
+    }
+
+    /// What this device keeps: what is written, behind the messages that
+    /// have not gone yet.
+    fn kept(&self) -> wire::Draft {
+        let written = self.message.kept();
+        if self.waiting.is_empty() {
+            return written;
+        }
+        let mut all = Message::default();
+        all.put_back(&written.text, &written.attachments);
+        for waiting in self.waiting.iter().rev() {
+            all.put_back(&waiting.text, &waiting.attachments);
+        }
+        all.kept()
     }
 
     /// Whether forgetting this chat now would lose something.
@@ -897,6 +918,7 @@ impl Composer {
             || self.draft.saving.is_some()
             || self.message.holds_files()
             || self.message.storing()
+            || !self.waiting.is_empty()
             || !self.parcels.is_empty()
             || self.restarting.is_some()
             || self.commanding.is_some()

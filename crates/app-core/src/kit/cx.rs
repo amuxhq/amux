@@ -218,6 +218,7 @@ impl Kit {
             Input::Host(HostNews::Update(version)) => self.facts.update = version,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
             Input::Host(HostNews::Quitting) => self.facts.quitting = true,
+            Input::Host(HostNews::Suspending) => self.told.recall(now, &mut self.flight),
             Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
             Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
@@ -307,6 +308,11 @@ impl Kit {
         self.copied.clear();
         self.proxied.clear();
         out.extend(self.flight.drain());
+    }
+
+    /// Whether anything the person sent is still to be answered or to go.
+    pub fn sends(&self) -> bool {
+        self.told.sends()
     }
 
     /// Whether anything that may change a host is still on its way.
@@ -651,6 +657,12 @@ impl Cx<'_> {
     /// Sends an input already drawn as on its way.
     pub fn carry(&mut self, chat: &ChatId, input: AgentInput) {
         self.on_session(chat, |session, _, flight| session.carry(flight, input));
+    }
+
+    /// Whether messages and settings to the agent wait in this app, as its
+    /// sandbox is not up. What waited goes once it is.
+    pub fn hold(&mut self, chat: &ChatId, held: bool) {
+        self.on_session(chat, |session, _, flight| session.hold(flight, held));
     }
 
     /// The agent as a call just answered, ahead of its row saying so.

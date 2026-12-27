@@ -79,7 +79,10 @@ refuses while an account other than root can write to one of them, as after
 swap the program. It looks each time: setting up, updating and turning off.
 
 Setting up isn't done before the service answers. One that fails takes away all
-it made but `state.json`.
+it made but `state.json`. Only a first setup can: where `config.json` can't be
+read, or is missing beside the disk sandboxes have, setting up ends there and
+touches nothing, since those may be somebody's work. A first setup that was cut
+off is known by its `state.json`, and gone on with.
 
 The rest takes minutes and goes on by itself, in a systemd scope of its own:
 the amux that asked may be updated meanwhile. It isn't a service, because

@@ -75,11 +75,8 @@ fn try_machines() -> Result<()> {
 }
 
 /// Writes what everybody on the server may read of its sandboxes.
-pub fn say(state: &State) -> Result<()> {
-    let (to, new) = (
-        Path::new(ROOT).join(vm_core::STATE),
-        Path::new(ROOT).join("state.new"),
-    );
+pub fn say(root: &Path, state: &State) -> Result<()> {
+    let (to, new) = (root.join(vm_core::STATE), root.join("state.new"));
     fs::write(&new, serde_json::to_vec_pretty(state)?)?;
     set_mode(&new, 0o644)?;
     File::open(&new)?.sync_all()?;
@@ -108,9 +105,12 @@ pub struct Choices {
 /// One of these is at work at a time, and holds [`vm_core::AT_WORK`] while it
 /// is, so that everybody can tell a setup under way from one cut off.
 pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
-    let root = Path::new(ROOT);
+    turn_on_in(Path::new(ROOT), choices, said).await
+}
+
+async fn turn_on_in(root: &Path, choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     let _at_work = alone(root)?;
-    let before = Config::read(root).ok();
+    let before = decided(root)?;
     if let Some(config) = before.as_ref().filter(|at| at.owner != choices.owner) {
         bail!(
             "Sandboxes on this server are {}’s, and it can’t have them for two accounts.",
@@ -131,7 +131,7 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
         Ok(installed) => installed,
         Err(error) => {
             if before.is_none() {
-                say(&state(Stage::Failed(format!("{error:#}"))))?;
+                say(root, &state(Stage::Failed(format!("{error:#}"))))?;
             }
             return Err(error);
         }
@@ -156,10 +156,11 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     }
     // What is on stays on, whatever comes of changing it.
     if before.is_none() {
-        say(&state(Stage::SettingUp))?;
+        say(root, &state(Stage::SettingUp))?;
     }
-    let mut done = install(choices, said).await;
-    if before.is_none() {
+    let first = before.is_none();
+    let mut done = install(root, before, choices, said).await;
+    if first {
         if done.is_ok() && !answers(&choices.version).await {
             done = Err(anyhow::anyhow!(
                 "amux {} was started there and doesn’t answer",
@@ -169,13 +170,43 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
         if let Err(error) = &done {
             // The disk it took with it: there may be too little left to try
             // again, which is what would be said in place of what went wrong.
-            if let Err(error) = take_away() {
+            // All there is came with this setup, as there was nothing before.
+            if let Err(error) = take_away(root) {
                 tracing::warn!("a setup that failed isn't all gone: {error:#}");
             }
-            say(&state(Stage::Failed(format!("{error:#}"))))?;
+            say(root, &state(Stage::Failed(format!("{error:#}"))))?;
         }
     }
     done.map(|()| true)
+}
+
+/// What was decided for the sandboxes here; none where there never were any.
+///
+/// None is what a first setup starts from, and one that fails takes away all
+/// it finds. So what can't be read is not none, and neither is what is missing
+/// beside the disk that sandboxes have.
+fn decided(root: &Path) -> Result<Option<Config>> {
+    if root.join("config.json").try_exists()? {
+        let config = Config::read(root);
+        let config = config.context("what was decided for the sandboxes here can’t be read")?;
+        return Ok(Some(config));
+    }
+    // A first setup that was cut off or failed left what nobody used: it
+    // writes down what was decided before any sandbox is made.
+    let state = fs::read(root.join(vm_core::STATE)).ok();
+    let state = state.and_then(|state| serde_json::from_slice::<State>(&state).ok());
+    if state.is_none_or(|state| state.stage == Stage::On) {
+        for disk in ["pool", "store/machines"] {
+            if root.join(disk).try_exists()? {
+                bail!(
+                    "what was decided for the sandboxes here is gone, and their disk is not. To \
+                     delete them all and begin again, run this first: sudo amux setup sandboxes \
+                     --off"
+                );
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Refuses to go near the programs root runs from the folder `programs` while
@@ -302,15 +333,15 @@ pub async fn update(version: Version) -> Result<()> {
     )?;
     let choices = Choices {
         amounts: config.amounts(),
-        image: vm_core::image().map_or(config.image, str::to_owned),
+        image: vm_core::image().map_or_else(|| config.image.clone(), str::to_owned),
         owner: config.owner,
-        account: config.account,
+        account: config.account.clone(),
         by_administrator: config.by_administrator,
         amux: newer(),
         version: version.clone(),
         channel: None,
     };
-    let mut updated = install(&choices, |_| {}).await;
+    let mut updated = install(root, Some(config), &choices, |_| {}).await;
     if updated.is_ok() && !answers(&version).await {
         fs::write(rejected(), version.to_string())?;
         updated = Err(anyhow::anyhow!("amux {version} didn’t start"));
@@ -391,8 +422,14 @@ fn is_as_chosen(config: &Config, choices: &Choices) -> Result<bool> {
         && fs::read(running)? == fs::read(&choices.amux)?)
 }
 
-async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
-    let root = Path::new(ROOT);
+/// Makes what is here what was chosen. `before` is what was decided before,
+/// and none of a first setup.
+async fn install(
+    root: &Path,
+    before: Option<Config>,
+    choices: &Choices,
+    said: impl Fn(&str),
+) -> Result<()> {
     let disk_bytes = u64::from(choices.amounts.disk_gb) << 30;
     let memory_mib = u64::from(choices.amounts.memory_gb) << 10;
     try_machines()?;
@@ -424,31 +461,8 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     place(&choices.amux, &running())?;
     let _ = command("restorecon", &["-R", PROGRAMS]);
 
-    if !root.join("config.json").exists() {
-        said("Setting room aside");
-        let leave_free = if clones {
-            fs::create_dir_all(root.join("store"))?;
-            free_space(root)?.saturating_sub(disk_bytes)
-        } else {
-            clear(&root.join("pool"))?;
-            make_pool(root, disk_bytes)?;
-            0
-        };
-        let config = Config {
-            memory_mib,
-            disk_bytes,
-            leave_free,
-            network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
-            image: choices.image.clone(),
-            owner: choices.owner,
-            account: choices.account.clone(),
-            by_administrator: choices.by_administrator,
-            channel: choices.channel.clone().unwrap_or_else(|| STABLE.to_owned()),
-        };
-        config.write(root)?;
-    } else {
+    let config = if let Some(mut config) = before {
         mount_pool(root)?;
-        let mut config = Config::read(root)?;
         config
             .resize(root, memory_mib, disk_bytes)
             .map_err(|failed| match failed {
@@ -461,8 +475,30 @@ async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
         if let Some(channel) = &choices.channel {
             config.channel.clone_from(channel);
         }
-        config.write(root)?;
-    }
+        config
+    } else {
+        said("Setting room aside");
+        let leave_free = if clones {
+            fs::create_dir_all(root.join("store"))?;
+            free_space(root)?.saturating_sub(disk_bytes)
+        } else {
+            clear(&root.join("pool"))?;
+            make_pool(root, disk_bytes)?;
+            0
+        };
+        Config {
+            memory_mib,
+            disk_bytes,
+            leave_free,
+            network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
+            image: choices.image.clone(),
+            owner: choices.owner,
+            account: choices.account.clone(),
+            by_administrator: choices.by_administrator,
+            channel: choices.channel.clone().unwrap_or_else(|| STABLE.to_owned()),
+        }
+    };
+    config.write(root)?;
     said("Starting");
     let unit = format!(
         "[Unit]
@@ -521,17 +557,18 @@ fn begin(unit: &str, amux: &Path, what: &str) -> Result<()> {
 
 /// Turns it off and removes everything it made: every sandbox here with it.
 pub fn turn_off() -> Result<()> {
-    let _at_work = alone(Path::new(ROOT))?;
+    let root = Path::new(ROOT);
+    let _at_work = alone(root)?;
     // First, so that nobody takes them for being on while they go.
-    clear(&Path::new(ROOT).join(vm_core::STATE))?;
-    take_away()?;
-    Ok(clear(Path::new(ROOT))?)
+    clear(&root.join(vm_core::STATE))?;
+    take_away(root)?;
+    Ok(clear(root)?)
 }
 
 /// Removes everything a setup makes but what is written down of it, and the
 /// lock whoever does this holds: those who wait for that then ask what the
 /// disk has free.
-fn take_away() -> Result<()> {
+fn take_away(root: &Path) -> Result<()> {
     let _ = command("systemctl", &["disable", "--now", "--quiet", SERVICE]);
     let _ = command("systemctl", &["stop", host::SLICE]);
     host::remove_rules();
@@ -541,13 +578,14 @@ fn take_away() -> Result<()> {
             command("ip", &["link", "delete", &name])?;
         }
     }
-    let store = format!("{ROOT}/store");
-    if let Ok(device) = command("findmnt", &["-n", "-o", "SOURCE", &store]) {
-        command("umount", &[&store])?;
+    let store = root.join("store");
+    let store = store.to_str().context("a path isn't text")?;
+    if let Ok(device) = command("findmnt", &["-n", "-o", "SOURCE", store]) {
+        command("umount", &[store])?;
         // The kernel lets go of the file with the mount on some systems.
         let _ = command("losetup", &["--detach", device.trim()]);
     }
-    for entry in fs::read_dir(ROOT)? {
+    for entry in fs::read_dir(root)? {
         let entry = entry?;
         if entry.file_name() != vm_core::STATE && entry.file_name() != vm_core::AT_WORK {
             clear(&entry.path())?;
@@ -780,6 +818,59 @@ mod tests {
         let found = sandboxes_in(&root);
         clear(&root).unwrap();
         found.unwrap_err();
+    }
+
+    /// Setting up again beside the disk of sandboxes whose settings are torn or
+    /// gone ends there, and the disk stays. It would be a first setup
+    /// otherwise, which fails here and takes everything away.
+    #[tokio::test]
+    async fn setting_up_without_the_settings_there_were_deletes_no_sandbox() {
+        let root = std::env::temp_dir().join(format!("vmd-decided-{}", std::process::id()));
+        let choices = Choices {
+            amounts: Amounts {
+                memory_gb: 4,
+                disk_gb: 40,
+            },
+            image: "image".to_owned(),
+            owner: 1000,
+            account: "ada".to_owned(),
+            by_administrator: false,
+            amux: PathBuf::new(),
+            version: Version::new(0, 11, 0),
+            channel: None,
+        };
+        let state = |stage| State {
+            owner: 1000,
+            account: "ada".to_owned(),
+            by_administrator: false,
+            amounts: choices.amounts,
+            stage,
+        };
+        for (torn, disk) in [(true, "pool"), (false, "pool"), (false, "store/machines")] {
+            fs::create_dir_all(root.join("store")).unwrap();
+            fs::write(root.join(disk), "every sandbox").unwrap();
+            say(&root, &state(Stage::On)).unwrap();
+            if torn {
+                fs::write(root.join("config.json"), "{").unwrap();
+            }
+            let done = turn_on_in(&root, &choices, |_| {}).await;
+            let kept = fs::read_to_string(root.join(disk));
+            let says = fs::read(root.join(vm_core::STATE)).unwrap();
+            clear(&root).unwrap();
+            assert_eq!(kept.unwrap(), "every sandbox");
+            done.unwrap_err();
+            let says: State = serde_json::from_slice(&says).unwrap();
+            assert_eq!(says.stage, Stage::On, "they are as they were");
+        }
+
+        // A first setup that was cut off is gone on with.
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("pool"), "half made").unwrap();
+        for stage in [Stage::SettingUp, Stage::Failed("no power".to_owned())] {
+            say(&root, &state(stage)).unwrap();
+            assert_eq!(decided(&root).unwrap(), None);
+        }
+        clear(&root).unwrap();
     }
 
     #[test]

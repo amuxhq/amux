@@ -8,6 +8,7 @@ publish = false
 autotests = false
 
 [dependencies]
+base64 = { workspace = true }
 exe-resource = { workspace = true }
 source-tree = { workspace = true }
 os = { workspace = true }

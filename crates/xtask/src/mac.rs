@@ -13,6 +13,11 @@
 //! Its symbols are packed beside them as `Amux-<version>.dSYM.zip`: a crash
 //! names only addresses, which `just crash` reads back through them.
 //!
+//! The app is signed for a keychain group of its own, which holds the key that
+//! locks the person's secrets, and macOS lets it be only with a provisioning
+//! profile that allows that ([`Profile`]). It kills an app that claims one
+//! without at its start, so the signed app is started here once.
+//!
 //! Neither carries amux: the app downloads its channel's amux on its first
 //! launch when the Mac has none, as any client does.
 //!
@@ -26,8 +31,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD as STANDARD;
+
 use crate::credentials;
 use crate::release::{buck2_json, find_output, pack_symbols, repository_root, run};
+use crate::signing::output;
 
 /// The app as Buck2 builds it to ship: Release, with the keys it is to trust,
 /// signed only ad hoc, since a Developer ID signature names this Mac's
@@ -40,6 +49,10 @@ pub const PROGRAM: &str = "amux-mac";
 /// app looks it up.
 pub const DISK_IMAGE: &str = "amux-mac-dmg";
 const BUNDLE: &str = "Amux.app";
+/// The app's identifier, which is its keychain group's too, after the team's.
+const IDENTIFIER: &str = "sh.amux.desktop";
+/// The Developer ID provisioning profile for [`IDENTIFIER`].
+const PROFILE: &str = "macapp/provisioning-profile";
 /// The App Store Connect key's credentials, named as the iPhone release
 /// names them.
 const CONNECT_KEY_ID: &str = "appstoreconnect/key-id";
@@ -70,6 +83,7 @@ pub fn pack(
     notarize: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let connect = if notarize { Some(connect_key()?) } else { None };
+    let profile = Profile::read(identity)?;
     let Built {
         app: built,
         symbols,
@@ -87,7 +101,15 @@ pub fn pack(
     let app = image.join(BUNDLE);
     copy_bundle(root, &built, &app)?;
     stamp_version(&app, version)?;
-    crate::signing::sign(&app, identity, None)?;
+    std::fs::copy(
+        profile.file.path(),
+        app.join("Contents/embedded.provisionprofile"),
+    )?;
+    let entitled = out.join("entitlements.plist");
+    std::fs::write(&entitled, entitlements(&profile.team))?;
+    crate::signing::sign(&app, identity, None, Some(&entitled))?;
+    std::fs::remove_file(&entitled)?;
+    starts(&app, version)?;
     let zip = out.join(zip_name(version));
     run(
         root,
@@ -130,7 +152,7 @@ pub fn pack(
         ],
     )?;
     std::fs::remove_dir_all(&image)?;
-    crate::signing::sign(&image_file, identity, None)?;
+    crate::signing::sign(&image_file, identity, None, None)?;
     match &connect {
         Some(key) => {
             notarize_file(&image_file, key)?;
@@ -240,6 +262,92 @@ pub fn tree_digest(dir: &Path) -> Result<String, Box<dyn std::error::Error>> {
     Ok(release::sha256_of((listing.join("\n") + "\n").as_bytes()))
 }
 
+/// What lets the app have a keychain group of its own.
+struct Profile {
+    file: credentials::File,
+    team: String,
+}
+
+impl Profile {
+    /// Read ahead of the build, and refused where macOS would not start the app
+    /// with it, signed with `identity`.
+    fn read(identity: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let file = credentials::file(PROFILE, "amux.provisionprofile")?;
+        let said = output(
+            "security",
+            &["cms", "-D", "-i", &file.path().to_string_lossy()],
+        )?;
+        let plist = file.path().with_extension("plist");
+        std::fs::write(&plist, said)?;
+        let value = |key: &str| {
+            let plist = plist.to_string_lossy();
+            let said = output("plutil", &["-extract", key, "raw", "-o", "-", &plist]);
+            said.map(|value| value.trim().to_owned())
+        };
+        let team = value("TeamIdentifier.0")?;
+        // A dot in a key's own name is written with a backslash.
+        let allowed = value(r"Entitlements.com\.apple\.application-identifier")?;
+        if !allows(&allowed, &team) {
+            return Err(format!("{PROFILE} is for {allowed}, and not for {IDENTIFIER}").into());
+        }
+        let certificates: usize = value("DeveloperCertificates")?.parse()?;
+        for at in 0..certificates {
+            let certificate = value(&format!("DeveloperCertificates.{at}"))?;
+            let der = file.path().with_extension("cer");
+            std::fs::write(&der, STANDARD.decode(&certificate)?)?;
+            let digest = output("shasum", &["-a", "1", &der.to_string_lossy()])?;
+            let digest = digest.split_whitespace().next().unwrap_or_default();
+            if digest.eq_ignore_ascii_case(identity) {
+                return Ok(Self { file, team });
+            }
+        }
+        Err(format!(
+            "{PROFILE} is for another certificate than the one that signs here; \
+             docs/RELEASE.md says how to make one for it"
+        )
+        .into())
+    }
+}
+
+/// Whether a profile for the identifier `allowed`, which may end in a star,
+/// takes the app.
+fn allows(allowed: &str, team: &str) -> bool {
+    let its = format!("{team}.{IDENTIFIER}");
+    match allowed.strip_suffix('*') {
+        Some(start) => its.starts_with(start),
+        None => its == allowed,
+    }
+}
+
+/// What the app is signed to do, naming the app itself even where the profile
+/// has a star.
+fn entitlements(team: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.application-identifier</key>
+	<string>{team}.{IDENTIFIER}</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>{team}</string>
+</dict>
+</plist>
+"#
+    )
+}
+
+/// Starts the signed app, which says its version and ends.
+fn starts(app: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let program = app.join("Contents/MacOS/Amux");
+    let said = output(&program.to_string_lossy(), &["--version"])
+        .map_err(|error| format!("macOS doesn't start the app as it is signed: {error}"))?;
+    if said.trim() != version {
+        return Err(format!("the signed app says it is {}", said.trim()).into());
+    }
+    Ok(())
+}
+
 /// The App Store Connect key notarization signs in with: its identifiers,
 /// with the private key fetched only while notarytool runs.
 struct ConnectKey {
@@ -327,6 +435,16 @@ mod tests {
             before != executable(),
             digest != tree_digest(&first).unwrap()
         );
+    }
+
+    #[test]
+    fn a_profile_is_taken_for_this_app_alone_or_for_all_of_the_teams() {
+        assert!(allows("ABCDE12345.sh.amux.desktop", "ABCDE12345"));
+        assert!(allows("ABCDE12345.*", "ABCDE12345"));
+        assert!(!allows("ABCDE12345.sh.amux.cli", "ABCDE12345"));
+        assert!(!allows("ABCDE12345.sh.other.*", "ABCDE12345"));
+        assert!(!allows("ZYXWV54321.*", "ABCDE12345"));
+        assert!(entitlements("ABCDE12345").contains("<string>ABCDE12345.sh.amux.desktop</string>"));
     }
 
     #[test]

@@ -48,6 +48,12 @@ pub fn main() -> ! {
     system::run(Rc::new(Desk::new(start)))
 }
 
+/// The version this build of the app is.
+#[cfg(target_os = "macos")]
+pub fn version() -> String {
+    system::version()
+}
+
 fn given(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }

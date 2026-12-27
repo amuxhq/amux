@@ -239,6 +239,7 @@ jobs:
           APPSTORECONNECT_KEY_ID: ${{ secrets.APPSTORECONNECT_KEY_ID }}
           APPSTORECONNECT_ISSUER_ID: ${{ secrets.APPSTORECONNECT_ISSUER_ID }}
           APPSTORECONNECT_PRIVATE_KEY: ${{ secrets.APPSTORECONNECT_PRIVATE_KEY }}
+          MACAPP_PROVISIONING_PROFILE: ${{ secrets.MACAPP_PROVISIONING_PROFILE }}
         run: |
           git config --local amux.credentials "$PWD/scripts/ci-credential"
           "$XTASK_BIN" release build-macos "$VERSION" --out "$RUNNER_TEMP/nightly"

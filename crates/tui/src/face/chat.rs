@@ -1755,7 +1755,9 @@ fn ask_hint(
     leader: char,
 ) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
-    if asks.by_return.ready().is_some() {
+    if face.page.as_ref().is_some_and(|page| page.part.unread) {
+        pairs.push(("↓", "read on"));
+    } else if asks.by_return.ready().is_some() {
         // In a reply or a form's field, Enter sends what was written.
         let typing = face.walked_field().is_some();
         let enter = if typing { "send" } else { "choose" };
@@ -1799,6 +1801,11 @@ fn draw_ask(
             walk: None,
             walked: false,
             top: 0,
+            // Whoever gives a key sees first what it is for.
+            part: super::Part {
+                reads: asks.key.is_some(),
+                ..super::Part::default()
+            },
             keys: Vec::new(),
         });
     }
@@ -1935,12 +1942,20 @@ fn ask_box(
     let (mut lines, mut spots, mut caret) = drawn.doc.into_parts();
     // A box taller than the room left shows the part with the caret or the
     // line walked to, so the header above and the keys below stay in sight.
+    // One that is read shows the part it was read to, until that is in it.
     let mut top = 0;
+    let mut part = face.page.as_ref().map(|page| page.part).unwrap_or_default();
+    (part.rows, part.unread) = (0, false);
     if lines.len() > room {
         let kept = face.page.as_ref().map_or(0, |page| page.top);
         top = kept.min(lines.len() - room);
+        part.rows = room;
         if let Some(row) = caret.map(|(row, _)| row).or(walked_row) {
-            top = top.min(row).max((row + 1).saturating_sub(room));
+            part.unread = part.reads && row >= top + room;
+            part.reads = part.unread;
+            if !part.unread {
+                top = top.min(row).max((row + 1).saturating_sub(room));
+            }
         }
         lines = lines.drain(top..top + room).collect();
         spots.retain(|(row, _, _)| (top..top + room).contains(row));
@@ -1948,9 +1963,10 @@ fn ask_box(
             *row -= top;
         }
         caret = caret.and_then(|(row, col)| Some((row.checked_sub(top)?, col)));
+        caret = caret.filter(|(row, _)| *row < room);
     }
     if let Some(page) = face.page.as_mut() {
-        page.top = top;
+        (page.top, page.part) = (top, part);
     }
     let walked_row = walked_row.and_then(|row| row.checked_sub(top));
     // The line walked to is marked where it starts, or, among offers on

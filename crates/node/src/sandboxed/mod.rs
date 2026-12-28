@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -31,7 +31,7 @@ use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use wire::{
     ErrorCode, ErrorReason, ListedSecret, SandboxConfig, SandboxState, SandboxStep, SetUpKept,
     sandbox_config,
@@ -590,6 +590,10 @@ impl Sandboxed {
         // Nothing has been started or deleted yet.
         let alone = self.chats.clone().try_write_owned();
         tokio::spawn(async move {
+            // Beside everything below, which may take longer than a machine
+            // has to stand still for it to count.
+            let mut watching = JoinSet::new();
+            watching.spawn(sandboxed.clone().watches_the_clock(runtime.clone()));
             sandboxed.hears_whether_it_is_over(&at_first).await;
             drop(alone);
             // Before its agent starts, which may write to its person at once.
@@ -612,6 +616,15 @@ impl Sandboxed {
                 sandboxed.look(&runtime).await;
             }
         })
+    }
+
+    /// Asks every second whether the machine stood still.
+    async fn watches_the_clock(self: Arc<Self>, runtime: Weak<ProfileRuntime>) {
+        while let Some(runtime) = runtime.upgrade() {
+            self.dials_after_standing_still(&runtime);
+            drop(runtime);
+            tokio::time::sleep(LOOK).await;
+        }
     }
 
     /// Dials again where the machine stood still since this was last asked:

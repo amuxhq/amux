@@ -1010,6 +1010,44 @@ async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
     world.end().await;
 }
 
+/// A Claude slow to begin holds the sandbox's first work up for longer than a
+/// machine has to stand still for it to count. It did not stand still, and its
+/// links stay as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_first_start_keeps_the_sandboxs_links() {
+    let quick = quick();
+    let stays_up = Traits {
+        facts: Facts {
+            idle: Duration::from_secs(60),
+            ..quick.facts
+        },
+        ..quick
+    };
+    let world = World::new(&["desk"], stays_up, many_turns()).await;
+    let programs = world.net.host("desk").unwrap().dir.join("bin");
+    let aside = programs.join("aside");
+    std::fs::create_dir(&aside).unwrap();
+    for file in ["claude", "claude.plan.json"] {
+        std::fs::rename(programs.join(file), aside.join(file)).unwrap();
+    }
+    let slow = format!(
+        "#!/bin/sh\n[ -e \"$HOME/began\" ] || sleep 7\ntouch \"$HOME/began\"\nexec '{}' \"$@\"\n",
+        aside.join("claude").display()
+    );
+    std::fs::write(programs.join("claude"), slow).unwrap();
+    os::fs::make_executable(&programs.join("claude")).unwrap();
+
+    let asked = Instant::now();
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    assert!(asked.elapsed() > Duration::from_secs(7), "it was not slow");
+    // It looks at itself every second.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let closed = "grep -hE 'closing every link|closed the programs' $(find \"${PRETEND_MACHINE:-$HOME}\" -name daemon.log) || true";
+    assert_eq!(world.on_machine(closed).await.trim(), "");
+    world.end().await;
+}
+
 /// Replies that tell themselves apart.
 pub(crate) fn many_turns() -> Vec<Step> {
     vec![Step::Repeat {

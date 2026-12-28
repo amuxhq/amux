@@ -112,6 +112,19 @@ impl Story {
         ask(&self.agent.dir, wants, secret).await
     }
 
+    /// The person stops the job `job`.
+    async fn stops(&mut self, job: &str) {
+        let stop = wire::Input::new(
+            b"stop".to_vec(),
+            wire::KindInput::Claude(wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::StopJob(wire::StopJob {
+                    key: job.to_owned(),
+                })),
+            }),
+        );
+        assert_eq!(self.daemon.input(stop).await, Verdict::Accepted);
+    }
+
     fn row(&self) -> AgentApprovals {
         let snapshot = self.agent.log().snapshot_envelope();
         snapshot.approvals.unwrap_or_default()
@@ -686,15 +699,7 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     story.daemon.stops_requests().await;
     assert_eq!(story.row().doing.len(), 1);
 
-    let stop = wire::Input::new(
-        b"stop".to_vec(),
-        wire::KindInput::Claude(wire::ClaudeInput {
-            of: Some(wire::claude_input::Of::StopJob(wire::StopJob {
-                key: job.key.clone(),
-            })),
-        }),
-    );
-    assert_eq!(story.daemon.input(stop).await, Verdict::Accepted);
+    story.stops(&job.key).await;
     let told = story.is_told(2).await;
     assert!(told.contains("Your person stopped it"), "{told}");
     assert!(told.contains("\n\nstarted\n"), "{told}");
@@ -702,6 +707,51 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     let process = os::process::ProcessRef::open(pid.trim().parse().unwrap());
     assert!(!process.is_ok_and(|process| process.alive()));
     assert_eq!(story.row(), AgentApprovals::default());
+    story.ends().await;
+}
+
+/// npm's programs are batch files on Windows, which a shell runs. One takes
+/// its key and its arguments as any program does, and stopping it ends what it
+/// started.
+#[cfg(windows)] // Windows only by nature: batch files
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allowed_batch_file_runs_and_is_stopped_with_what_it_started() {
+    let mut story = Story::new(|_| ok("", "unused")).await;
+    let asks = async |story: &Story, name: &str, lines: &[&str]| {
+        let program = story.agent.work().join(name);
+        std::fs::write(&program, lines.join("\r\n")).unwrap();
+        let run = wire::RunCommand {
+            command: vec![program.display().to_string(), "to the shop".to_owned()],
+            ..Default::default()
+        };
+        let asked = story.asks_for(asked::Wants::Run(run), a_new("TOKEN"));
+        asked.await.unwrap();
+    };
+    let deploys = ["@echo off", "echo with %TOKEN% %~1", "exit 3"];
+    asks(&story, "deploy.cmd", &deploys).await;
+    assert_eq!(story.allows().await, Verdict::Accepted);
+    let told = story.is_told(1).await;
+    assert!(told.contains("It ended with exit code 3"), "{told}");
+    assert!(told.contains("with •••• to the shop"), "{told}");
+
+    let runs_on = [
+        "@echo off",
+        "echo started",
+        "powershell -NoProfile -Command \"Set-Content pid $PID; Start-Sleep 100\"",
+    ];
+    asks(&story, "watch.cmd", &runs_on).await;
+    assert_eq!(story.allows().await, Verdict::Accepted);
+    let pid = story.agent.work().join("pid");
+    let written = || std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n'));
+    story.agent.until("the command to run", written).await;
+    let jobs = story.agent.log().snapshot_envelope().jobs.unwrap().jobs;
+    story.stops(&jobs[0].key).await;
+    let told = story.is_told(2).await;
+    assert!(told.contains("Your person stopped it"), "{told}");
+    assert!(told.contains("started"), "{told}");
+    let pid = std::fs::read_to_string(pid).unwrap();
+    let process = os::process::ProcessRef::open(pid.trim().parse().unwrap());
+    assert!(!process.is_ok_and(|process| process.alive()));
     story.ends().await;
 }
 

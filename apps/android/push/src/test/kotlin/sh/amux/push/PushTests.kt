@@ -105,6 +105,10 @@ class SealedPushTests {
             "an agent asks to read with a key" to "Wants to use your Hetzner key",
             "an agent asks to change something with a key" to "Wants to change something at api.hetzner.cloud",
             "an agent asks to run a command with a key" to "Wants to run fly deploy --app shop with your Fly token",
+            "what a sandbox runs on refuses its key" to "boat needs you to reconnect it",
+            "what a sandbox runs on starts no more" to "boat won’t start another sandbox",
+            "a sandbox never answered" to "Its sandbox didn’t start",
+            "a sandbox is gone" to "boat no longer has its sandbox",
         )
         assertEquals(expected.keys, fixture.cases.map { it.name }.toSet())
         for (sample in fixture.cases) {

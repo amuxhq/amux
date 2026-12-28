@@ -10,7 +10,7 @@ uniffi::setup_scaffolding!("amux_wire");
 pub const RECENT_CHATS_BROUGHT_IN: u32 = 10;
 
 mod uniffi_bridge;
-pub use uniffi_bridge::{BlobRefView, ByteKey, SaidData, WantsData};
+pub use uniffi_bridge::{BlobRefView, ByteKey, SaidData, SandboxStopData, WantsData};
 
 /// A sized client and server constructor for each service that carries
 /// large payloads (attachments, dumps, reports): every message may be as
@@ -267,7 +267,7 @@ pub use rpc::Code as ErrorCode;
 /// amux's error, a `google.rpc.Status`: named apart so it never reads as
 /// tonic's `Status`, the transport's carrier for it.
 pub use rpc::Status as Error;
-pub use said::{Said, Wants, key_called};
+pub use said::{Said, SandboxStop, Wants, key_called};
 
 /// Bound for link-control messages.
 pub const MESSAGE_SIZE_LIMIT: usize = 16 * 1024 * 1024;

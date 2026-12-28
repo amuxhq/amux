@@ -1168,15 +1168,19 @@ async fn a_long_command_nobody_watched_is_pushed() {
     assert_eq!(push.name, "builder");
     assert_eq!(push.recipients.len(), 1);
     assert_eq!(push.recipients[0].host_id, PHONE.to_vec());
-    let finished = push.terminal.as_ref().expect("a terminal's push");
-    assert_eq!(finished.terminal, wire::format_uuid(&terminal.id).unwrap());
-    assert_eq!(finished.command, "sleep 3; false");
-    assert_eq!(finished.exit_code, Some(1));
-    assert!(
-        (2_000..10_000).contains(&finished.duration_ms),
-        "{}",
-        finished.duration_ms
-    );
+    let node::Pushed::Said(wire::Said::TerminalFinished {
+        terminal: of,
+        command,
+        exit_code,
+        duration_ms,
+    }) = &push.what
+    else {
+        panic!("a terminal's push: {push:?}");
+    };
+    assert_eq!(*of, wire::format_uuid(&terminal.id).unwrap());
+    assert_eq!(command, "sleep 3; false");
+    assert_eq!(*exit_code, Some(1));
+    assert!((2_000..10_000).contains(duration_ms), "{duration_ms}");
 
     run_and_leave(
         &mut client,

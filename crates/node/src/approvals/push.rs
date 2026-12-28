@@ -1,6 +1,6 @@
 //! Telling a person's phones that something waits to be allowed.
 
-use daemon_core::payload::{KeyWanted, Push};
+use daemon_core::payload::{Push, Pushed};
 use wire::{ApprovalRequest, Said};
 
 use crate::runtime::{AgentId, ProfileRuntime};
@@ -9,14 +9,6 @@ use crate::terminals;
 /// Says on the phones paired with this host that this agent of its own asks
 /// for a key. It is for when the request begins to wait, and once.
 pub(crate) async fn wanted(runtime: &ProfileRuntime, agent: AgentId, request: &ApprovalRequest) {
-    let Said::KeyWanted {
-        key,
-        changes,
-        command,
-    } = Said::key_wanted(request)
-    else {
-        return;
-    };
     let agent_id = agent.as_bytes().to_vec();
     let of = agent_id.clone();
     let row = runtime
@@ -30,14 +22,7 @@ pub(crate) async fn wanted(runtime: &ProfileRuntime, agent: AgentId, request: &A
         agent_id,
         revision: u64::try_from(request.asked_at_ms).unwrap_or_default(),
         name: row.name,
-        notice: Vec::new(),
-        terminal: None,
-        set_up: None,
-        key: Some(KeyWanted {
-            key,
-            changes,
-            command,
-        }),
+        what: Pushed::Said(Said::key_wanted(request)),
         recipients: terminals::phones(runtime).await,
     };
     terminals::send_push(runtime, push);

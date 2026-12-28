@@ -128,6 +128,7 @@ pub use link_layer::trust::{Role, Starter};
 pub use offers::{CatalogueError, HostCatalogue, Offers, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,
+    Pushed,
 };
 pub use profile_admin::ProfileAdmin;
 pub use profiles::{PROFILE_SOCKET, ProfileId, create_profile, create_profile_as, profile_dir};

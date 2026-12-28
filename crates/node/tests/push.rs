@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use agent_dir::{Clock as _, ManualClock};
 use node::{
     Daemon, NoopSender, ProfileRuntime, Push, PushCloud, PushFuture, PushRecipient, PushSender,
-    StartOptions,
+    Pushed, StartOptions,
 };
 use prost::Message as _;
 use support::synthetic::*;
@@ -210,7 +210,8 @@ async fn a_push_is_sent_once_due_to_who_wants_it_and_an_answer_or_delete_cancels
         ("deployer", 2),
         "the row's own fields"
     );
-    assert_eq!(push.notice, ask_notice(1).encode_to_vec(), "held unread");
+    let held = Pushed::Notice(ask_notice(1).encode_to_vec());
+    assert_eq!(push.what, held, "held unread");
     assert_eq!(
         push.recipients,
         vec![PushRecipient {
@@ -278,7 +279,11 @@ async fn a_push_is_sent_once_due_to_who_wants_it_and_an_answer_or_delete_cancels
     })
     .await
     .unwrap();
-    let died = Notice::decode(rig.pushes.sent()[1].notice.as_slice()).unwrap();
+    let sent = rig.pushes.sent();
+    let Pushed::Notice(died) = &sent[1].what else {
+        panic!("a notice: {sent:?}");
+    };
+    let died = Notice::decode(died.as_slice()).unwrap();
     assert!(matches!(died.of, Some(notice::Of::Died(_))), "{died:?}");
     until("the sent row to go", || async {
         let rows = rig.rows().await;

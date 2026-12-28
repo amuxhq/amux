@@ -280,6 +280,8 @@ A notification names the agent and says what it needs:
 - It can't go on: it reached a usage limit, with the time it resets, it needs
   signing in on its device, or its turn failed.
 - It stopped unexpectedly.
+- Its [sandbox](sandboxes.md#when-something-goes-wrong) can't start until you do
+  something: "boat needs you to reconnect it".
 
 It also tells you when a long command you left running in one of your
 [terminals](terminals.md#hear-when-a-command-finishes) finishes.

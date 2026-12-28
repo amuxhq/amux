@@ -3,9 +3,9 @@
 //! The fleet row and a push say the same thing, so they read one type. A
 //! protobuf `Notice` is what travels; this is what a reader words, on any
 //! client and in a notification extension with no protobuf in it, whose
-//! mirror is generated from this definition.
+//! mirror in Swift or Kotlin is written by hand.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     ApprovalRequest, ExitCause, IncarnationEnd, Notice, RequestEffect, approval_request,
@@ -77,7 +77,7 @@ impl IncarnationEnd {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Said {
     /// The head ask.
     Ask {
@@ -126,9 +126,41 @@ pub enum Said {
         /// What it would run. Empty for a website.
         command: String,
     },
+    /// Its sandbox can't start until its person does something: pushed, never
+    /// on a row, which says why in fewer words.
+    SandboxStopped {
+        /// What the sandbox runs on, as its person knows it: `boat`.
+        runs_on: String,
+        why: SandboxStop,
+    },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// What only the person can put right about a sandbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SandboxStop {
+    /// What it runs on takes the account's key no more.
+    Key,
+    /// The account's plan starts no more.
+    Plan,
+    /// It started and never answered.
+    NeverAnswered,
+    /// Its machine is there no more.
+    Gone,
+}
+
+impl SandboxStop {
+    /// Said of an agent whose sandbox runs on `runs_on`.
+    pub fn words(self, runs_on: &str) -> String {
+        match self {
+            Self::Key => format!("{runs_on} needs you to reconnect it"),
+            Self::Plan => format!("{runs_on} won’t start another sandbox"),
+            Self::NeverAnswered => "Its sandbox didn’t start".to_owned(),
+            Self::Gone => format!("{runs_on} no longer has its sandbox"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Wants {
     Run {
         command: String,

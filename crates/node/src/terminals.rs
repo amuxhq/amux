@@ -24,11 +24,12 @@ use std::time::Duration;
 
 use agent_dir::local_socket::{self, LocalStream};
 use agent_dir::{read_message, write_message};
+use daemon_core::payload::{Push, Pushed};
 use store::AgentRow;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::{
-    Attachment, ErrorCode, InlineText, PutBlobRequest, TerminalClosed, TerminalConnect,
+    Attachment, ErrorCode, InlineText, PutBlobRequest, Said, TerminalClosed, TerminalConnect,
     TerminalControlAnswer, TerminalControlEvent, TerminalControlHello, TerminalControlRequest,
     TerminalOpen, TerminalSize, TerminalSpec, TerminalState, TerminalSummary, attachment,
     terminal_connect, terminal_control_event, terminal_control_request,
@@ -328,7 +329,7 @@ impl Opener {
 #[derive(Clone, Debug)]
 pub(crate) struct Finished {
     pub opener: Opener,
-    pub push: daemon_core::payload::TerminalFinished,
+    pub said: Said,
     /// When it started, which tells one command's push from another's.
     pub started_at_ms: u64,
 }
@@ -521,7 +522,7 @@ impl Terminals {
         };
         let _ = self.finished.send(Finished {
             opener,
-            push: daemon_core::payload::TerminalFinished {
+            said: Said::TerminalFinished {
                 terminal: terminal.id.to_string(),
                 command: before.command.clone(),
                 exit_code,
@@ -886,15 +887,12 @@ pub(crate) async fn push_finished(
             return;
         };
         let recipients = phones(&runtime).await;
-        let push = daemon_core::payload::Push {
+        let push = Push {
             host_id: finished.opener.host_id,
             agent_id: finished.opener.agent_id,
             revision: finished.started_at_ms,
             name: finished.opener.name,
-            notice: Vec::new(),
-            terminal: Some(finished.push),
-            set_up: None,
-            key: None,
+            what: Pushed::Said(finished.said),
             recipients,
         };
         send_push(&runtime, push);

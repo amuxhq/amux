@@ -41,6 +41,13 @@ public enum PushWords {
             return named.isEmpty
                 ? String(localized: "Wants to use your \(key)")
                 : String(localized: "Wants to run \(named) with your \(key)")
+        case .sandboxStopped(let runsOn, let why):
+            return switch why {
+            case .key: String(localized: "\(runsOn) needs you to reconnect it")
+            case .plan: String(localized: "\(runsOn) won’t start another sandbox")
+            case .neverAnswered: String(localized: "Its sandbox didn’t start")
+            case .gone: String(localized: "\(runsOn) no longer has its sandbox")
+            }
         }
     }
 

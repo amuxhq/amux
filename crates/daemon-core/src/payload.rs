@@ -28,55 +28,30 @@ pub type AgentSpec = wire::AgentSpec;
 /// Why a forwarder will not carry a link's packets to a destination.
 pub type ForwardRefusal = wire::ForwardRefusal;
 
-/// What a push carries: the notice as the outbox holds it, so producing it
-/// interprets nothing, and who gets it.
+/// What a push carries, and who gets it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Push {
     pub host_id: Vec<u8>,
     pub agent_id: Vec<u8>,
-    /// The revision that raised it.
+    /// The revision that raised it, or when what the node says itself began.
     pub revision: u64,
     pub name: String,
-    /// An encoded `amux.v1.Notice`; empty for a push of the node's own.
-    pub notice: Vec<u8>,
-    /// A finished terminal command, which a push says in place of a
-    /// notice: under the terminals experiment, raised by the node rather
-    /// than the core.
-    pub terminal: Option<TerminalFinished>,
-    /// The setup an agent in a sandbox proposes to its person, also in place
-    /// of a notice.
-    pub set_up: Option<SetUpProposed>,
-    /// What an agent asks its person to allow because it takes a key, in
-    /// place of a notice too.
-    pub key: Option<KeyWanted>,
+    pub what: Pushed,
     pub recipients: Vec<PushRecipient>,
 }
 
-/// A setup that waits for its person's answer.
+/// What a push says of its agent.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct SetUpProposed {
-    /// As its person calls it: `shop`.
-    pub repository: String,
-    /// It changes the setup there is.
-    pub changes: bool,
-}
-
-/// A key that waits to be allowed: what whoever asks calls it, and the website
-/// it would change something at or the command it would run, where it would.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct KeyWanted {
-    pub key: String,
-    pub changes: String,
-    pub command: String,
-}
-
-/// A long command that finished in a terminal nobody watched.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct TerminalFinished {
-    pub terminal: String,
-    pub command: String,
-    pub exit_code: Option<i32>,
-    pub duration_ms: u64,
+pub enum Pushed {
+    /// An encoded `amux.v1.Notice` as the outbox holds it, so producing it
+    /// interprets nothing.
+    Notice(Vec<u8>),
+    /// The node's own word, raised by it rather than the core.
+    Said(wire::Said),
+    /// That its sandbox can't start. `about` is the sandbox, or its account
+    /// where it is the same for all of them there: the next push about that
+    /// takes this one's place on the phone, whichever device sends it.
+    Sandbox { about: Vec<u8>, said: wire::Said },
 }
 
 /// A paired host that wants notifications.

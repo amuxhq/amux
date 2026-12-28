@@ -6,7 +6,7 @@
 //! public key, and the sealed form is the encapsulated key, then the ciphertext.
 
 use base64::Engine as _;
-use daemon_core::payload::Push;
+use daemon_core::payload::{Push, Pushed};
 use hpke::aead::ChaCha20Poly1305;
 use hpke::kdf::HkdfSha256;
 use hpke::kem::X25519HkdfSha256;
@@ -81,24 +81,10 @@ fn uuid(bytes: &[u8]) -> Result<String, SealError> {
 
 /// `push`, sealed to one recipient's public key, as base64.
 pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealError> {
-    let said = match (&push.key, &push.set_up, &push.terminal) {
-        (Some(wanted), ..) => Said::KeyWanted {
-            key: wanted.key.clone(),
-            changes: wanted.changes.clone(),
-            command: wanted.command.clone(),
-        },
-        (None, Some(proposed), _) => Said::SetUpProposed {
-            repository: proposed.repository.clone(),
-            changes: proposed.changes,
-        },
-        (None, None, Some(finished)) => Said::TerminalFinished {
-            terminal: finished.terminal.clone(),
-            command: finished.command.clone(),
-            exit_code: finished.exit_code,
-            duration_ms: finished.duration_ms,
-        },
-        (None, None, None) => {
-            let notice = wire::Notice::decode(push.notice.as_slice())
+    let said = match &push.what {
+        Pushed::Said(said) | Pushed::Sandbox { said, .. } => said.clone(),
+        Pushed::Notice(notice) => {
+            let notice = wire::Notice::decode(notice.as_slice())
                 .map_err(|error| SealError::Notice(error.to_string()))?;
             Said::of(notice).ok_or_else(|| SealError::Notice("it says nothing".to_owned()))?
         }
@@ -128,7 +114,7 @@ pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealErro
 #[cfg(test)]
 mod tests {
     use hpke::{Kem as _, OpModeR};
-    use wire::{AskNotice, Notice, RunWant, ask_notice, blocked_notice, notice};
+    use wire::{AskNotice, Notice, RunWant, SandboxStop, ask_notice, blocked_notice, notice};
 
     use super::*;
 
@@ -154,26 +140,24 @@ mod tests {
         serde_json::from_slice(&plain).unwrap()
     }
 
+    fn noticed(of: notice::Of) -> Pushed {
+        Pushed::Notice(Notice { of: Some(of) }.encode_to_vec())
+    }
+
     fn push(command: &str, why: &str) -> Push {
         Push {
             host_id: vec![1; 16],
             agent_id: vec![2; 16],
             revision: 7,
             name: "asker".to_owned(),
-            notice: Notice {
-                of: Some(notice::Of::Ask(AskNotice {
-                    key: "ask:1".to_owned(),
-                    wants: Some(ask_notice::Wants::Run(RunWant {
-                        command: command.to_owned(),
-                    })),
-                    why: why.to_owned(),
-                    more: 1,
+            what: noticed(notice::Of::Ask(AskNotice {
+                key: "ask:1".to_owned(),
+                wants: Some(ask_notice::Wants::Run(RunWant {
+                    command: command.to_owned(),
                 })),
-            }
-            .encode_to_vec(),
-            terminal: None,
-            set_up: None,
-            key: None,
+                why: why.to_owned(),
+                more: 1,
+            })),
             recipients: Vec::new(),
         }
     }
@@ -235,16 +219,10 @@ mod tests {
     /// Every shape a notice takes, by the name the phone's tests know it by.
     fn fixture_pushes() -> Vec<(&'static str, Push)> {
         use ask_notice::Wants;
-        let of = |of: notice::Of| Push {
-            host_id: vec![0x11; 16],
-            agent_id: vec![0x22; 16],
-            revision: 1,
-            name: "refactor-auth".to_owned(),
-            notice: Notice { of: Some(of) }.encode_to_vec(),
-            terminal: None,
-            set_up: None,
-            key: None,
-            recipients: Vec::new(),
+        let of = |of: notice::Of| push_of(noticed(of));
+        let stopped = |why| {
+            let runs_on = "boat".to_owned();
+            said(Said::SandboxStopped { runs_on, why })
         };
         let run = |command: &str| {
             Wants::Run(RunWant {
@@ -357,14 +335,10 @@ mod tests {
             ),
             (
                 "an agent proposes a setup",
-                Push {
-                    terminal: None,
-                    set_up: Some(daemon_core::payload::SetUpProposed {
-                        repository: "shop".to_owned(),
-                        changes: false,
-                    }),
-                    ..terminal("", None, 0)
-                },
+                said(Said::SetUpProposed {
+                    repository: "shop".to_owned(),
+                    changes: false,
+                }),
             ),
             (
                 "an agent asks to read with a key",
@@ -378,38 +352,52 @@ mod tests {
                 "an agent asks to run a command with a key",
                 wanted("Fly token", "", "fly deploy --app shop"),
             ),
+            (
+                "what a sandbox runs on refuses its key",
+                stopped(SandboxStop::Key),
+            ),
+            (
+                "what a sandbox runs on starts no more",
+                stopped(SandboxStop::Plan),
+            ),
+            (
+                "a sandbox never answered",
+                stopped(SandboxStop::NeverAnswered),
+            ),
+            ("a sandbox is gone", stopped(SandboxStop::Gone)),
         ]
     }
 
-    fn wanted(key: &str, changes: &str, command: &str) -> Push {
-        Push {
-            terminal: None,
-            key: Some(daemon_core::payload::KeyWanted {
-                key: key.to_owned(),
-                changes: changes.to_owned(),
-                command: command.to_owned(),
-            }),
-            ..terminal("", None, 0)
-        }
-    }
-
-    fn terminal(command: &str, exit_code: Option<i32>, duration_ms: u64) -> Push {
+    fn push_of(what: Pushed) -> Push {
         Push {
             host_id: vec![0x11; 16],
             agent_id: vec![0x22; 16],
             revision: 1,
             name: "refactor-auth".to_owned(),
-            notice: Vec::new(),
-            terminal: Some(daemon_core::payload::TerminalFinished {
-                terminal: "0123456789ab".to_owned(),
-                command: command.to_owned(),
-                exit_code,
-                duration_ms,
-            }),
-            set_up: None,
-            key: None,
+            what,
             recipients: Vec::new(),
         }
+    }
+
+    fn said(said: Said) -> Push {
+        push_of(Pushed::Said(said))
+    }
+
+    fn wanted(key: &str, changes: &str, command: &str) -> Push {
+        said(Said::KeyWanted {
+            key: key.to_owned(),
+            changes: changes.to_owned(),
+            command: command.to_owned(),
+        })
+    }
+
+    fn terminal(command: &str, exit_code: Option<i32>, duration_ms: u64) -> Push {
+        said(Said::TerminalFinished {
+            terminal: "0123456789ab".to_owned(),
+            command: command.to_owned(),
+            exit_code,
+            duration_ms,
+        })
     }
 
     /// The committed fixture still opens, and what this code seals now still

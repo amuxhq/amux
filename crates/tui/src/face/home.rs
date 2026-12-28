@@ -1092,7 +1092,8 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
             ("", "") => format!("wants to use your {key}"),
             ("", command) => format!("wants to run {command} with your {key}"),
             (site, _) => format!("wants to change something at {site}"),
-        },
+        }, // Told in a notification, never on a row.
+        Said::SandboxStopped { runs_on, why } => why.words(runs_on),
     }
 }
 

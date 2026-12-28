@@ -22,6 +22,7 @@ use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::Heard;
 use sandbox_core::places::Places;
+use sandbox_core::tell::Tells;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use tokio::sync::{Notify, watch};
@@ -47,6 +48,7 @@ mod sign_in;
 mod size;
 mod status;
 mod task;
+mod tells;
 mod tend;
 
 pub(crate) use asked::preview_delete;
@@ -188,6 +190,8 @@ pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     /// Those that wait for a place, by the account that has none.
     places: Mutex<BTreeMap<Vec<u8>, Places<HostId>>>,
+    /// What the person's phones are told of them, by account.
+    tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
     strangers: watch::Sender<chores::Strangers>,
     /// The repositories whose copy is being made from step to step here.
     carried: Mutex<BTreeSet<String>>,
@@ -205,6 +209,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             places: Mutex::default(),
+            tells: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -230,6 +235,12 @@ impl Sandboxes {
             first.ring.notify_one();
         }
         answer
+    }
+
+    /// What `does` comes to with what is told of the account `provider_id`.
+    fn of_tells<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Tells<HostId>) -> T) -> T {
+        let mut all = self.tells.lock().unwrap();
+        does(all.entry(provider_id.to_vec()).or_default())
     }
 
     fn all(&self) -> Vec<Arc<Unit>> {

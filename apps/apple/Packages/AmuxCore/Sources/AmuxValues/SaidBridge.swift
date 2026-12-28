@@ -19,6 +19,8 @@ public func amuxLiftSaid(_ data: SaidData) -> AmuxPush.Said {
         return .setUpProposed(repository: repository, changes: changes)
     case .keyWanted(let key, let changes, let command):
         return .keyWanted(key: key, changes: changes, command: command)
+    case .sandboxStopped(let runsOn, let why):
+        return .sandboxStopped(runsOn: runsOn, why: amuxLiftSandboxStop(why))
     case .terminalFinished(let terminal, let command, let exitCode, let durationMs):
         return .terminalFinished(
             terminal: terminal, command: command, exitCode: exitCode, durationMs: durationMs)
@@ -41,9 +43,29 @@ public func amuxLowerSaid(_ said: AmuxPush.Said) -> SaidData {
         return .setUpProposed(repository: repository, changes: changes)
     case .keyWanted(let key, let changes, let command):
         return .keyWanted(key: key, changes: changes, command: command)
+    case .sandboxStopped(let runsOn, let why):
+        return .sandboxStopped(runsOn: runsOn, why: amuxLowerSandboxStop(why))
     case .terminalFinished(let terminal, let command, let exitCode, let durationMs):
         return .terminalFinished(
             terminal: terminal, command: command, exitCode: exitCode, durationMs: durationMs)
+    }
+}
+
+private func amuxLiftSandboxStop(_ why: SandboxStopData) -> AmuxPush.SandboxStop {
+    switch why {
+    case .key: .key
+    case .plan: .plan
+    case .neverAnswered: .neverAnswered
+    case .gone: .gone
+    }
+}
+
+private func amuxLowerSandboxStop(_ why: AmuxPush.SandboxStop) -> SandboxStopData {
+    switch why {
+    case .key: .key
+    case .plan: .plan
+    case .neverAnswered: .neverAnswered
+    case .gone: .gone
     }
 }
 

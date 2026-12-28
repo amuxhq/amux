@@ -9,7 +9,7 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlobRef, Said, Wants};
+use crate::{BlobRef, Said, SandboxStop, Wants};
 
 /// A binary identifier or content hash (UUID bytes, SHA-256 hash, pairing token).
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -214,6 +214,41 @@ pub enum SaidData {
         changes: String,
         command: String,
     },
+    SandboxStopped {
+        runs_on: String,
+        why: SandboxStopData,
+    },
+}
+
+/// UniFFI enum projection of [`SandboxStop`], as [`SaidData`] is of [`Said`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SandboxStopData {
+    Key,
+    Plan,
+    NeverAnswered,
+    Gone,
+}
+
+impl From<SandboxStop> for SandboxStopData {
+    fn from(why: SandboxStop) -> Self {
+        match why {
+            SandboxStop::Key => Self::Key,
+            SandboxStop::Plan => Self::Plan,
+            SandboxStop::NeverAnswered => Self::NeverAnswered,
+            SandboxStop::Gone => Self::Gone,
+        }
+    }
+}
+
+impl From<SandboxStopData> for SandboxStop {
+    fn from(why: SandboxStopData) -> Self {
+        match why {
+            SandboxStopData::Key => Self::Key,
+            SandboxStopData::Plan => Self::Plan,
+            SandboxStopData::NeverAnswered => Self::NeverAnswered,
+            SandboxStopData::Gone => Self::Gone,
+        }
+    }
 }
 
 impl From<Wants> for WantsData {
@@ -288,6 +323,10 @@ uniffi::custom_type!(Said, SaidData, {
             changes,
             command,
         },
+        Said::SandboxStopped { runs_on, why } => SaidData::SandboxStopped {
+            runs_on,
+            why: why.into(),
+        },
         Said::TerminalFinished {
             terminal,
             command,
@@ -326,6 +365,10 @@ uniffi::custom_type!(Said, SaidData, {
             key,
             changes,
             command,
+        },
+        SaidData::SandboxStopped { runs_on, why } => Said::SandboxStopped {
+            runs_on,
+            why: why.into(),
         },
         SaidData::TerminalFinished {
             terminal,

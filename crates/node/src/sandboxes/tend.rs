@@ -7,6 +7,7 @@ use std::time::Duration;
 use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, told};
 use sandbox_core::places::{Places, Turn};
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
+use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
@@ -14,7 +15,7 @@ use wire::{
 };
 
 use super::status::wire_size;
-use super::{Runtime, Standing, Unit};
+use super::{Runtime, Standing, Unit, tells};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
@@ -181,6 +182,21 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 stands
             }
         };
+        // One with no chat yet is still being started, where its person looks.
+        let stop = tells::stop(standing.trouble)
+            .filter(|_| !is_deleted && sandbox.chat.is_some() && device.wants(&seen));
+        let changed_at = me.account_changed_at(&sandbox.provider_id);
+        let wait = me.launch().core.notify_delay_ms.max(0) as u64;
+        let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {
+            tells.account_is_of(changed_at);
+            if standing.up {
+                tells.is_up(unit.id);
+            }
+            tells.stands(unit.id, stop, wait, now)
+        });
+        if let (Tell::Now, Some(stop)) = (tell, stop) {
+            me.tell_stopped(unit.id, sandbox.clone(), stop).await;
+        }
         let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
             *held = standing;
@@ -197,7 +213,11 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         unit.heard_asking.send_replace(asked);
         let clock = me.clock().clone();
         let tells_at = device.tells_at().filter(|at| *at > now);
-        let tells_at = tells_at.unwrap_or(u64::MAX).min(i64::MAX as u64) as i64;
+        let tells_at = match tell {
+            Tell::At(at) => at.min(tells_at.unwrap_or(at)),
+            Tell::Now | Tell::Nothing => tells_at.unwrap_or(u64::MAX),
+        };
+        let tells_at = tells_at.min(i64::MAX as u64) as i64;
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
                 me.has_its_task(unit.id);
@@ -240,6 +260,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                     Err(_) if starts => line.steps_back(unit.id),
                     _ => {}
                 });
+                if starts && matches!(done, Ok(Done::Done)) {
+                    me.sandboxes
+                        .of_tells(&sandbox.provider_id, |tells| tells.started());
+                }
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
                     Ok(done) => {

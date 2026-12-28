@@ -207,8 +207,9 @@ pub struct AgentRow {
     /// ([`reviews::ReviewWriter::set_row`]), and a registry write leaves it.
     pub review: Option<wire::AgentReview>,
     /// What the agent asked its person to allow. A replica's is its
-    /// origin's; an own row's is written with [`Sqlite::set_approvals`], and
-    /// a registry write leaves it.
+    /// origin's; an own row's is what its process last said, less what
+    /// [`Sqlite::set_approvals`] took away once that was gone, and a registry
+    /// write leaves it.
     pub approvals: Option<wire::AgentApprovals>,
     /// Which agent program the agent runs, by its provider id (`claude`,
     /// `codex`, an ACP agent's). The registry owns it; a replica copies its

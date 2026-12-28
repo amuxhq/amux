@@ -111,6 +111,7 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         ChoiceOutcome::AllowKey => "Allow",
         ChoiceOutcome::AllowKeyToRead => "Allow Only Reading",
         ChoiceOutcome::SendWithKey => "Send",
+        ChoiceOutcome::RunWithKey => "Run",
         ChoiceOutcome::NotNow => "Not Now",
     };
     said.to_owned()

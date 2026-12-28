@@ -21,6 +21,7 @@ fn the_strings_outside_protobuf_have_not_changed() {
     assert_eq!(crate::PROPOSE_SETUP_TOOL, "propose_setup");
     assert_eq!(crate::LIST_SECRETS_TOOL, "list_secrets");
     assert_eq!(crate::REQUEST_WITH_SECRET_TOOL, "request_with_secret");
+    assert_eq!(crate::RUN_WITH_SECRET_TOOL, "run_with_secret");
     assert_eq!(crate::ATTACH_TOOL, "attach_file");
     assert_eq!(crate::START_TOOL, "start_subagent");
     assert_eq!(crate::START_TOP_LEVEL_TOOL, "start_agent");

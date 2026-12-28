@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::header::{CONTENT_ENCODING, HeaderName, HeaderValue};
@@ -16,13 +17,14 @@ const SHOWN: usize = 20 * 1024;
 /// The most that is taken of an answer.
 const MOST: usize = 20 * 1024 * 1024;
 
-/// Where requests go: the internet, but in a test.
-#[derive(Clone, Debug)]
-pub struct Websites(pub Client);
+/// Where requests go: the internet, but in a test. Made for the first of
+/// them, which most agents never make.
+#[derive(Clone, Debug, Default)]
+pub struct Websites(Arc<OnceLock<Client>>);
 
-impl Default for Websites {
-    fn default() -> Self {
-        Self(client(tls::https()))
+impl From<Client> for Websites {
+    fn from(client: Client) -> Self {
+        Self(Arc::new(client.into()))
     }
 }
 
@@ -39,20 +41,21 @@ pub fn client(on: reqwest::ClientBuilder) -> Client {
 impl Websites {
     /// Makes `asked`, which `secret_core::website` took, with `keys`, and says
     /// what came of it, for its agent. None of the keys is in that, or in the
-    /// file in `blobs` that a long answer is put in.
+    /// file of the agent's in `dir` that a long answer is put in.
     pub(super) async fn ask(
         &self,
         asked: &UseWebsite,
         keys: &BTreeMap<String, Key>,
         within: Duration,
-        blobs: &Path,
+        dir: &Path,
     ) -> String {
         let filled = match secret_core::fill(asked, keys) {
             Ok(filled) => filled,
             Err(why) => return format!("It was not sent. {why}"),
         };
         let method = Method::from_bytes(asked.method.as_bytes()).expect("one of six methods");
-        let mut request = self.0.request(method, &asked.url).timeout(within);
+        let client = self.0.get_or_init(|| client(tls::https()));
+        let mut request = client.request(method, &asked.url).timeout(within);
         for (name, value) in &filled.headers {
             let name = HeaderName::from_bytes(name.as_bytes());
             let value = HeaderValue::from_bytes(value.as_bytes());
@@ -79,7 +82,7 @@ impl Websites {
                 );
             }
         };
-        told(answered, &filled.hidden, blobs).await
+        told(answered, &filled.hidden, dir).await
     }
 }
 
@@ -99,7 +102,7 @@ fn hidden(hidden: &Hidden, text: &str) -> String {
     String::from_utf8_lossy(&hidden.hide(text.as_bytes(), false)).into_owned()
 }
 
-async fn told(mut answered: Response, keys: &Hidden, blobs: &Path) -> String {
+async fn told(mut answered: Response, keys: &Hidden, dir: &Path) -> String {
     let status = answered.status();
     let mut head = format!("HTTP {status}\n").into_bytes();
     for (name, value) in answered.headers() {
@@ -139,7 +142,7 @@ async fn told(mut answered: Response, keys: &Hidden, blobs: &Path) -> String {
     match std::str::from_utf8(&body) {
         Ok(text) if body.len() <= SHOWN => told.push_str(text),
         text => {
-            let kept = in_a_file(&body, blobs).await;
+            let kept = in_a_file(&body, dir).await;
             if let Ok(text) = text {
                 told.push_str(&text[..text.floor_char_boundary(SHOWN)]);
                 told.push_str("\n\n[The rest was left out here. ");
@@ -160,14 +163,15 @@ async fn told(mut answered: Response, keys: &Hidden, blobs: &Path) -> String {
     told
 }
 
-/// Keeps `body` with the agent's other files, which it may read and which go
-/// when it does.
-async fn in_a_file(body: &[u8], blobs: &Path) -> std::io::Result<String> {
-    let (body, blobs) = (body.to_vec(), blobs.to_owned());
+/// Keeps `body` with the other files of the agent in `dir`, which it may read
+/// and which go when it does.
+pub(super) async fn in_a_file(body: &[u8], dir: &Path) -> std::io::Result<String> {
+    let (body, dir) = (body.to_vec(), dir.to_owned());
     let kept = tokio::task::spawn_blocking(move || {
         let hash = Sha256::digest(&body);
-        crate::blobs::write_blob(&blobs, &hash, &body)?;
-        Ok(blobs.join(crate::blobs::hex(&hash)).display().to_string())
+        crate::dir::write_blob(&dir, &hash, &body)?;
+        let kept = dir.join(crate::dir::BLOBS).join(interpret::to_hex(&hash));
+        Ok(kept.display().to_string())
     });
     kept.await.map_err(std::io::Error::other)?
 }

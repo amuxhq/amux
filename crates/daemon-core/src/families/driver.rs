@@ -98,9 +98,12 @@ impl Daemon {
         }
         let process = self.families.processes.remove(&agent).unwrap_or_default();
         let gone = self.gone(&ended, &process, row.as_ref());
-        let continued = matches!(gone, Gone::Continued);
+        let continued = matches!(gone, Gone::Continued | Gone::CutOff);
+        let had_a_turn = matches!(gone, Gone::Continued);
         let marked = match gone {
-            Gone::Suspended | Gone::Continued => self.mark_suspended(agent, &ended, out),
+            Gone::Suspended | Gone::Continued | Gone::CutOff => {
+                self.mark_suspended(agent, &ended, out)
+            }
             Gone::Stopped => self.mark_stopped(agent, out),
             Gone::Exited { fallback, if_live } => self.mark_exited(agent, fallback, if_live, out),
         };
@@ -120,7 +123,7 @@ impl Daemon {
             // still being read has left it exited, and it stays so.
             let resume = Resume {
                 agent,
-                bootstrap: Some(continue_after_restart(row)),
+                bootstrap: had_a_turn.then(|| continue_after_restart(row)),
                 starts: Startable::Suspended,
             };
             self.registry_call(Caller::Family, agent, Op::Resume(Box::new(resume)), out);
@@ -164,6 +167,7 @@ impl Daemon {
             self.publish_turns(ended, out)?;
             self.subagents_ended_with_host(&key, &subagents, out)?;
         }
+        self.asks_on(&mut row, true)?;
         if row.phase() != wire::Phase::Idle {
             self.store
                 .set_phase(&key, wire::Phase::Idle, self.timers.now_ms as i64)?;
@@ -211,6 +215,7 @@ impl Daemon {
             Startable::Any => true,
             Startable::Suspended => self.suspended(agent, row),
             Startable::LeftBehind => self.suspended(agent, row) || was_left_behind(row),
+            Startable::Asking => row.approvals.iter().any(|asked| !asked.waiting.is_empty()),
         }
     }
 
@@ -305,10 +310,12 @@ impl Daemon {
                 rows.iter()
                     .any(|sub| sub.native.is_some() && sub.lifecycle == Lifecycle::Live as i32)
             });
-            return if row.phase() == wire::Phase::Idle && !runs_subagents {
-                Gone::Suspended
-            } else {
-                Gone::Continued
+            let has_a_turn = row.phase() != wire::Phase::Idle || runs_subagents;
+            let does = row.approvals.iter().any(|asked| !asked.doing.is_empty());
+            return match (has_a_turn, does) {
+                (true, _) => Gone::Continued,
+                (false, true) => Gone::CutOff,
+                (false, false) => Gone::Suspended,
             };
         }
         // Unless the journal, now read to its end, said why.

@@ -1288,6 +1288,7 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         ChoiceOutcome::AllowKey => "Allow".to_owned(),
         ChoiceOutcome::AllowKeyToRead => "Allow only reading".to_owned(),
         ChoiceOutcome::SendWithKey => "Send".to_owned(),
+        ChoiceOutcome::RunWithKey => "Run".to_owned(),
         ChoiceOutcome::NotNow => "Not now".to_owned(),
     };
     if choice.takes_note {
@@ -1336,6 +1337,7 @@ fn box_label(choice: &Choice) -> String {
         | ChoiceOutcome::AllowKey
         | ChoiceOutcome::AllowKeyToRead
         | ChoiceOutcome::SendWithKey
+        | ChoiceOutcome::RunWithKey
         | ChoiceOutcome::NotNow => choice_label(choice),
         _ => {
             let words = choice_label(choice);

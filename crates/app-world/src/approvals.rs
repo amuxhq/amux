@@ -24,8 +24,8 @@ pub mod shown {
     use ui_state::AgentKey;
     use wire::approval_request::{From, Wants};
     use wire::{
-        ApprovalEnd, ApprovalRequest, FromAgent, HttpHeader, NewSecret, RequestEffect, UseWebsite,
-        WantedSecret,
+        ApprovalEnd, ApprovalRequest, FromAgent, GiveSecret, HttpHeader, NewSecret, RequestEffect,
+        RunCommand, UseWebsite, WantedSecret,
     };
 
     use crate::{Machine, Step};
@@ -86,6 +86,7 @@ pub mod shown {
                 name: "Hetzner".to_owned(),
                 description: "Read-only key for the shop’s servers".to_owned(),
                 new: None,
+                ..WantedSecret::default()
             }],
             why: "To see why the server has been slow since 9:00".to_owned(),
             asked_at_ms: 1,
@@ -131,6 +132,51 @@ pub mod shown {
         }
     }
 
+    /// A command that takes the key of the same service, run as it always is.
+    pub fn deploys(number: u8) -> ApprovalRequest {
+        let words = ["hcloud", "server", "change-type", "shop-1", "cpx31"];
+        ApprovalRequest {
+            wants: Some(Wants::Run(RunCommand {
+                command: words.map(str::to_owned).to_vec(),
+                folder: "/home/jo/shop".to_owned(),
+                ..RunCommand::default()
+            })),
+            secrets: vec![WantedSecret {
+                placeholder: "HCLOUD_TOKEN".to_owned(),
+                give: GiveSecret::Variable.into(),
+                ..servers(number).secrets.remove(0)
+            }],
+            why: "To give the shop twice the memory".to_owned(),
+            ..servers(number)
+        }
+    }
+
+    /// One whose every line there is something to look at in: a script of the
+    /// project's, started by a program that isn't the usual one.
+    pub fn runs_a_script(number: u8) -> ApprovalRequest {
+        let mut asks = deploys(number);
+        if let Some(Wants::Run(run)) = &mut asks.wants {
+            run.command = ["npm", "run", "deploy", "--", "--note", "It's quicker"]
+                .map(str::to_owned)
+                .to_vec();
+            run.env = [("REGION".to_owned(), "fsn1".to_owned())].into();
+            run.program = "/home/jo/shop/.tools/bin/npm".to_owned();
+            run.runs_project_code = true;
+        }
+        asks.secrets[0].give = GiveSecret::File.into();
+        asks.why = "To put the backup fix on the server".to_owned();
+        asks
+    }
+
+    /// How that command ended, as its agent is told it.
+    pub const RAN: &str =
+        "It ended with exit code 0, after 41 s.\n\nServer 4711 changed to type cpx31";
+
+    /// The same with what comes before it.
+    pub fn ran(number: u8) -> String {
+        format!("Your person allowed request {number}. amux ran it once:\n\n{RAN}")
+    }
+
     /// What such a host says.
     pub const ANSWER: &str = "HTTP 200 OK\ncontent-type: application/json\n\n{\n  \"servers\": [\n    \
                               { \"id\": 4711, \"name\": \"shop-1\", \"status\": \"running\" }\n  ]\n}";
@@ -165,6 +211,7 @@ pub mod shown {
                 get_it_at: "https://app.datadoghq.eu/organization-settings".to_owned(),
                 ..NewSecret::default()
             }),
+            ..WantedSecret::default()
         };
         ApprovalRequest {
             secrets: vec![
@@ -193,17 +240,11 @@ fn nothing_waits() -> wire::Error {
     wire::Error::new(wire::ErrorCode::NotFound, words)
 }
 
-/// Writes what the agent asked for on its row.
-pub(crate) async fn write(
-    here: &Here,
-    agent: &[u8],
-    approvals: AgentApprovals,
-) -> Result<(), wire::Error> {
+/// Has the agent say that this is what it asked for.
+fn says(here: &Here, agent: &[u8], approvals: &AgentApprovals) {
     let agent = daemon_core::AgentId::from_slice(agent).expect("an agent's id");
-    let request = ClientRequest::SetApprovals { agent, approvals };
-    let written = here.ask(request).await;
-    let failed = |error| wire::Error::new(wire::ErrorCode::Internal, format!("{error:?}"));
-    written.map(drop).map_err(failed)
+    let fact = json!({ "type": "approvals", "approvals": crate::says::hex(approvals) });
+    here.act(|inside| inside.net.provider_says(agent, &fact));
 }
 
 /// What this device's own agents asked for, by agent.
@@ -225,11 +266,18 @@ pub(crate) async fn answer(
         return Err(wire::Error::new(wire::ErrorCode::Unavailable, words));
     }
     let (mut taken, mut gone) = (false, None);
+    let mut asked = asked(here);
+    let before = asked.clone();
     for one in &answer.requests {
-        match answer_one(here, one).await {
+        match answer_one(here, &mut asked, one) {
             Ok(()) => taken = true,
             Err(why) if why.code() == wire::ErrorCode::NotFound => gone = Some(why),
             Err(why) => return Err(why),
+        }
+    }
+    for ((agent, asked), (_, before)) in asked.iter().zip(&before) {
+        if asked != before {
+            says(here, agent, asked);
         }
     }
     if let Some(why) = gone.filter(|_| !taken) {
@@ -239,7 +287,11 @@ pub(crate) async fn answer(
     Ok(AnswerApprovalResponse {})
 }
 
-async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
+fn answer_one(
+    here: &Here,
+    asked: &mut [(Vec<u8>, AgentApprovals)],
+    answer: &Answered,
+) -> Result<(), wire::Error> {
     let is_it = |one: &ApprovalRequest| one.request_id == answer.request_id;
     let in_terminal = {
         let mut kept = here.shell.approvals.borrow_mut();
@@ -252,9 +304,9 @@ async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
         here.act(|inside| inside.say_entries());
         return Ok(());
     }
-    let mut asked = asked(here).into_iter();
-    let found = asked.find(|(_, asked)| asked.waiting.iter().any(is_it));
-    let (agent, mut asked) = found.ok_or_else(nothing_waits)?;
+    let mut asked = asked.iter_mut().map(|(_, asked)| asked);
+    let found = asked.find(|asked| asked.waiting.iter().any(is_it));
+    let asked = found.ok_or_else(nothing_waits)?;
     let at = asked.waiting.iter().position(is_it);
     let request = asked.waiting.remove(at.expect("it was just found"));
     if answer.allowed.is_some()
@@ -266,7 +318,7 @@ async fn answer_one(here: &Here, answer: &Answered) -> Result<(), wire::Error> {
             secrets: request.secrets.into_iter().map(|one| one.name).collect(),
         });
     }
-    write(here, &agent, asked).await
+    Ok(())
 }
 
 pub(crate) async fn stop(
@@ -282,7 +334,7 @@ pub(crate) async fn stop(
             reading: Vec::new(),
             ..asked
         };
-        write(here, &agent, left).await?;
+        says(here, &agent, &left);
     }
     Ok(StopApprovalsResponse {})
 }
@@ -299,26 +351,41 @@ impl Machine {
     /// The agent makes `request`, which takes a key, and its tool answers
     /// this.
     pub fn asks_with_a_key(&self, agent: &AgentKey, request: &ApprovalRequest, answer: &str) {
-        let Some(Wants::Website(website)) = &request.wants else {
-            panic!("a web request");
-        };
         let secrets = request.secrets.iter();
         let secrets = secrets.map(|one| (one.placeholder.clone(), named(one)));
-        let headers = website.headers.iter();
-        let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
-        let input = json!({
-            "secrets": secrets.collect::<serde_json::Map<_, _>>(),
-            "method": website.method,
-            "url": website.url,
-            "headers": headers.collect::<serde_json::Map<_, _>>(),
-            "why": request.why,
-        });
+        let mut secrets: serde_json::Map<_, _> = secrets.collect();
+        let (tool, input) = match request.wants.as_ref().expect("it wants something") {
+            Wants::Website(website) => {
+                let headers = website.headers.iter();
+                let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
+                let input = json!({
+                    "secrets": secrets,
+                    "method": website.method,
+                    "url": website.url,
+                    "headers": headers.collect::<serde_json::Map<_, _>>(),
+                    "why": request.why,
+                });
+                (wire::REQUEST_WITH_SECRET_TOOL, input)
+            }
+            Wants::Run(run) => {
+                for (variable, secret) in &mut secrets {
+                    secret["env"] = json!(variable);
+                }
+                let input = json!({
+                    "secrets": secrets,
+                    "command": run.command,
+                    "env": run.env,
+                    "why": request.why,
+                });
+                (wire::RUN_WITH_SECRET_TOOL, input)
+            }
+        };
         let other = wire::OtherToolInput {
             json: input.to_string().into_bytes(),
         };
         let call = wire::ClaudeToolCall {
             server: wire::AMUX_TOOL_SERVER.to_owned(),
-            name: wire::REQUEST_WITH_SECRET_TOOL.to_owned(),
+            name: tool.to_owned(),
             state: wire::ToolState::Succeeded as i32,
             input: Some(wire::ClaudeToolInput {
                 of: Some(wire::claude_tool_input::Of::Other(other)),
@@ -327,7 +394,8 @@ impl Machine {
             outcome_text: answer.to_owned(),
             ..Default::default()
         };
-        self.agent_called(agent, &format!("key-{}", website.url), &call);
+        let key = format!("key-{}", crate::says::hex(request));
+        self.agent_called(agent, &key, &call);
     }
 
     /// amux tells the agent what came of a request that waited. One that
@@ -340,10 +408,11 @@ impl Machine {
         opens: bool,
         text: &str,
     ) {
-        let Some(Wants::Website(website)) = &request.wants else {
-            panic!("a web request");
+        let website = match &request.wants {
+            Some(Wants::Website(website)) if opens => Some(website),
+            _ => None,
         };
-        let opened = opens.then(|| OpenWebsite {
+        let opened = website.map(|website| OpenWebsite {
             host: website.host.clone(),
             secrets: request.secrets.iter().map(|one| one.name.clone()).collect(),
         });

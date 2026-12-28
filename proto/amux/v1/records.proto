@@ -311,6 +311,9 @@ message Snapshot {
   // The provider's tool servers and how each stands, where it reports
   // them; empty where it does not.
   repeated ToolServer tool_servers = 15;
+  // What the agent asked its person to allow, and what it may do with a key
+  // now. The daemon copies it onto the row. Absent when there is nothing.
+  optional AgentApprovals approvals = 16;
   // What experiments say about the agent's session, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
@@ -365,6 +368,9 @@ message AgentStatus {
   // can hold and send it without decoding a body. Never an exit: a process
   // that has gone says nothing, and its daemon writes that notice itself.
   optional Notice notice = 10;
+  // When the newest of the background jobs began, zero with none: a machine
+  // that sleeps when nothing is going on stays up for a while after it.
+  int64 newest_job_at_ms = 11;
 }
 
 // A step an agent took, named in one line.
@@ -683,6 +689,9 @@ message TurnReport {
   // left to do, or an agent already on its way out. Its report is its
   // incarnation's last. Marked by the agent process, which alone knows.
   bool last = 2;
+  // The agent waits for its person to allow what it asked for, and goes on
+  // once they have answered. Marked by the agent process too.
+  bool waits = 3;
 }
 
 // How a turn ended: on its Turn record, and on a child's finished report to

@@ -4,6 +4,7 @@ DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/source-tree:source-tree",
+    "//crates/fake-website:fake-website",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
     "//third-party/rust:futures-util",

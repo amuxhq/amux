@@ -58,6 +58,10 @@ pub enum Entry {
         item: String,
         bytes: Option<Vec<u8>>,
     },
+    /// The encoded `wire::RequestNews`.
+    Request {
+        bytes: Vec<u8>,
+    },
 }
 
 impl Entry {
@@ -84,6 +88,12 @@ impl Entry {
             },
             Event::AgentMessage(envelope) => Entry::AgentMessage {
                 bytes: envelope.encode_to_vec(),
+            },
+            Event::Request(news) => Entry::Request {
+                bytes: wire::RequestNews {
+                    of: Some(news.clone()),
+                }
+                .encode_to_vec(),
             },
             Event::Rename { name } => Entry::Rename { name: name.clone() },
             Event::Tick { at_ms } => Entry::Tick { at_ms: *at_ms },
@@ -124,6 +134,9 @@ impl Entry {
             }
             Entry::AgentMessage { bytes } => {
                 Event::AgentMessage(wire::Envelope::decode(bytes.as_slice()).ok()?)
+            }
+            Entry::Request { bytes } => {
+                Event::Request(wire::RequestNews::decode(bytes.as_slice()).ok()?.of?)
             }
             Entry::Rename { name } => Event::Rename { name },
             Entry::Tick { at_ms } => Event::Tick { at_ms },
@@ -224,6 +237,11 @@ mod tests {
                 input_id: b"i3".to_vec(),
                 of: wire::child_input::Of::StopJob(wire::StopJob { key: "job".into() }),
             },
+            Event::Request(wire::request_news::Of::Done(wire::RequestDone {
+                request_id: vec![9; 16],
+                end: wire::ApprovalEnd::Allowed as i32,
+                text: "HTTP 200 OK".into(),
+            })),
             Event::Tick { at_ms: 5 },
             Event::ProviderExit {
                 code: Some(3),

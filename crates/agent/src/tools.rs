@@ -61,6 +61,13 @@ pub const NOT_RUNNING: &str = "amux daemon isn't running";
 /// socket its tool server asks through.
 pub const NOT_TAKING_SPAWNS: &str = "this agent's process is not taking spawn requests";
 
+/// An update replaces the tool server of an agent that runs before it replaces
+/// the agent's process.
+const TOO_OLD_TO_ASK: &str = "amux was updated since this agent started, and it can ask for this \
+                              only after this agent's next start. Nobody was asked. Tell your \
+                              person to stop this agent and send it a message, and go on with \
+                              what doesn't need the key.";
+
 /// How long a fleet call keeps redialling a daemon that is not answering:
 /// long enough to cover an update's restart.
 pub const RETRY_WINDOW: Duration = Duration::from_secs(5);
@@ -86,16 +93,16 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// sees the call before the file is read, as for any read.
 ///
 /// Claude defers a tool server's tools behind its tool search, so a model
-/// knows a deferred tool by its name alone until it searches. Six are
+/// knows a deferred tool by its name alone until it searches. Seven are
 /// always loaded: an agent that never loads attach_file names a picture
 /// or a document where it should show it, one that never loads list_secrets
-/// and request_with_secret asks for a key in the chat or looks for one in
+/// and the two that use one asks for a key in the chat or looks for one in
 /// files, and starting, messaging and finding agents is what the server is
 /// for. stop_subagent is wanted only after a start, when the agent already has the tools; set_working_on has the
 /// provider's own title to fall back on; list_hosts is named in
 /// start_subagent's description, and so is start_agent, which is wanted only
 /// when the person asks for an agent of their own.
-pub(crate) const TOOLS: [Tool; 10] = [
+pub(crate) const TOOLS: [Tool; 11] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),
     Tool::new(wire::AGENTS_TOOL, true, true),
@@ -103,6 +110,7 @@ pub(crate) const TOOLS: [Tool; 10] = [
     Tool::new(wire::LIST_SECRETS_TOOL, true, true),
     // The person is asked by amux itself.
     Tool::new(wire::REQUEST_WITH_SECRET_TOOL, true, true),
+    Tool::new(wire::RUN_WITH_SECRET_TOOL, true, true),
     Tool::new(wire::START_TOP_LEVEL_TOOL, true, false),
     Tool::new(wire::STOP_TOOL, true, false),
     Tool::new(wire::HOSTS_TOOL, true, false),
@@ -200,6 +208,10 @@ person is asked to allow it, amux puts their key in, and you get the answer with
 key. Once they allow reading from a site, more GET requests there answer straight away until you \
 finish. Anything that changes something is asked about each time.";
 
+const RUN_WITH_SECRET: &str = "Runs a command that needs a key you don't have, such as a deploy. \
+The person sees the exact command and allows it, amux gives the program their key, and you get its \
+output with the key hidden. Use request_with_secret instead when a web request would do.";
+
 const PROPOSE_SETUP: &str = "Propose the `.agents/setup` and `.agents/resume` in your checkout to \
 your person, as what new sandboxes of this repository are set up with. They see both files whole, \
 or what changed, and answer when they like. It answers at once: carry on without waiting. With no \
@@ -216,9 +228,10 @@ model, effort, permission and workspace the task needs (start_subagent); start a
 the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
-(attach_file).\n\nWhen a site answers 401 or 403, or a key's variable is empty, look in \
-list_secrets, then use request_with_secret. amux does the request with the person's key once they \
-allow it, so you never see the key. Ask even if the key isn't in the list: they can add it as they \
+(attach_file).\n\nWhen a site answers 401 or 403, a program says it isn't signed in, or \
+a key's variable is empty, look in list_secrets, then use request_with_secret or run_with_secret. \
+amux does the request or runs the command with the person's key once they allow it, so you never \
+see the key. Ask even if the key isn't in the list: they can add it as they \
 answer. Don't ask for keys in the chat, and don't look for them in files. A detail that isn't \
 secret, such as an account ID, you can ask for in the chat.";
 
@@ -383,7 +396,8 @@ impl Server {
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
             wire::LIST_SECRETS_TOOL => self.list_secrets().await,
-            wire::REQUEST_WITH_SECRET_TOOL => self.request_with_secret(arguments).await,
+            wire::REQUEST_WITH_SECRET_TOOL => self.asks_with_secret(website_of(arguments)).await,
+            wire::RUN_WITH_SECRET_TOOL => self.asks_with_secret(command_of(arguments)).await,
             wire::PROPOSE_SETUP_TOOL if self.in_sandbox => self.propose_setup(arguments).await,
             _ => return None,
         })
@@ -612,29 +626,29 @@ impl Server {
     }
 
     async fn list_secrets(&self) -> Answer {
-        let listed = self.daemon(|mut stubs| async move {
-            let asked = wire::ListSecretsRequest {};
-            stubs.approvals.list_secrets(asked).await
-        });
-        let listed = listed.await.map_err(|status| Refusal(plain(&status)))?;
-        let each = listed.secrets.into_iter().map(|one| {
+        let listed = listed_secrets(&self.dir).await?;
+        let each = listed.into_iter().map(|one| {
             json!({ "name": one.name, "description": one.description, "websites": one.websites })
         });
         Ok(Value::Array(each.collect()).to_string())
     }
 
-    /// The daemon asks the person, or makes the request where they allowed it
-    /// already.
-    async fn request_with_secret(&self, arguments: &Value) -> Answer {
-        let asked = with_secret(arguments)?;
-        let what = "the request".to_owned();
-        let answered = once(&self.dir, To::Here, what, |mut stubs| {
-            let asked = asked.clone();
-            async move { stubs.approvals.ask_approval(asked).await }
-        })
-        .await
-        .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
-        Ok(answered.text)
+    /// The agent process asks the person, or makes the request where they
+    /// allowed it already.
+    async fn asks_with_secret(&self, asked: Result<wire::AskApprovalRequest, Refusal>) -> Answer {
+        match agent_sock::approval(&self.dir, asked?).await {
+            Ok(said) => said.map_err(|why| match why.as_str() {
+                agent_sock::UNKNOWN_ASK => Refusal(TOO_OLD_TO_ASK.into()),
+                _ => Refusal(why),
+            }),
+            Err(agent_sock::AskError::NotListening(_)) => Err(Refusal(
+                "this agent's process takes no requests now, so nobody was asked".into(),
+            )),
+            Err(agent_sock::AskError::Lost(error)) => Err(Refusal(format!(
+                "this agent's process went away before it answered ({error}); the request may \
+                 have been made, so it was not sent again"
+            ))),
+        }
     }
 
     /// A child's create is asked of the agent process, which asks the
@@ -1149,6 +1163,18 @@ pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Sp
     }
 }
 
+/// What the agent in `dir` may know of its person's secrets, as its daemon
+/// has them now, or why not, in the words the model reads.
+pub(crate) async fn listed_secrets(dir: &Path) -> Result<Vec<wire::ListedSecret>, String> {
+    let listed = |mut stubs: Stubs| async move {
+        let asked = wire::ListSecretsRequest {};
+        stubs.approvals.list_secrets(asked).await
+    };
+    let listed = dial(dir, To::Here, listed, true).await;
+    let listed = listed.map_err(|(status, _)| plain(&status))?;
+    Ok(listed.secrets)
+}
+
 /// The host an id names, as a call to it is addressed.
 fn host_of(host_id: &[u8]) -> Result<Uuid, Refusal> {
     Uuid::from_slice(host_id).map_err(|_| NO_HOST.into())
@@ -1496,35 +1522,9 @@ fn place(arguments: &Value) -> Result<Place, Refusal> {
 }
 
 /// The web request a request_with_secret asks for.
-fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
-    let object = |name: &str| match &arguments[name] {
-        Value::Null => Ok(serde_json::Map::new()),
-        Value::Object(object) => Ok(object.clone()),
-        _ => Err(Refusal(format!("{name} is an object"))),
-    };
-    let secrets = object("secrets")?.into_iter().map(|(placeholder, secret)| {
-        let new = &secret["new"];
-        match (optional(&secret, "saved"), new.is_object()) {
-            (Some(name), false) => Ok(wire::WantedSecret {
-                placeholder,
-                name,
-                ..wire::WantedSecret::default()
-            }),
-            (None, true) => Ok(wire::WantedSecret {
-                placeholder,
-                name: required(new, "name")?,
-                description: required(new, "description")?,
-                new: Some(wire::NewSecret {
-                    get_it_at: optional(new, "get_it_at").unwrap_or_default(),
-                    advice: optional(new, "advice").unwrap_or_default(),
-                }),
-            }),
-            _ => Err(Refusal(format!(
-                "`{placeholder}` has to be either `saved` or `new`, and not both."
-            ))),
-        }
-    });
-    let headers = object("headers")?.into_iter().map(|(name, value)| {
+fn website_of(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
+    let headers = object(arguments, "headers")?.into_iter();
+    let headers = headers.map(|(name, value)| {
         let value = value.as_str().map(str::to_owned);
         let value = value.ok_or_else(|| Refusal(format!("the header {name} is text")))?;
         Ok(wire::HttpHeader { name, value })
@@ -1546,11 +1546,97 @@ fn with_secret(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
         },
         ..wire::UseWebsite::default()
     };
+    let secrets = object(arguments, "secrets")?.into_iter();
+    let secrets = secrets.map(|(name, secret)| wanted(name, &secret));
     Ok(wire::AskApprovalRequest {
         wants: Some(wire::ask_approval_request::Wants::Website(website)),
         secrets: secrets.collect::<Result<_, Refusal>>()?,
         why: required(arguments, "why")?,
     })
+}
+
+/// The command a run_with_secret asks for.
+fn command_of(arguments: &Value) -> Result<wire::AskApprovalRequest, Refusal> {
+    let text = |what: &str, value: &Value| {
+        let value = value.as_str().map(str::to_owned);
+        value.ok_or_else(|| Refusal(format!("{what} is text")))
+    };
+    let words = arguments["command"].as_array().ok_or_else(|| {
+        let shape = "command is a list: the program, then each of its arguments";
+        Refusal(shape.to_owned())
+    })?;
+    let words = words.iter().map(|word| text("each word of command", word));
+    let env = object(arguments, "env")?.into_iter().map(|(name, value)| {
+        let value = text(&name, &value)?;
+        Ok((name, value))
+    });
+    let run = wire::RunCommand {
+        command: words.collect::<Result<_, Refusal>>()?,
+        folder: optional(arguments, "folder").unwrap_or_default(),
+        env: env.collect::<Result<_, Refusal>>()?,
+        ..wire::RunCommand::default()
+    };
+    let secrets = object(arguments, "secrets")?.into_iter();
+    let secrets = secrets.map(|(name, secret)| {
+        let give = match optional(&secret, "give").as_deref() {
+            None | Some("variable") => wire::GiveSecret::Variable,
+            Some("file") => wire::GiveSecret::File,
+            Some("input") => wire::GiveSecret::Input,
+            Some(_) => return Err(Refusal("give is variable, file or input".to_owned())),
+        };
+        // A key that is read from a variable is known by that from here on.
+        let placeholder = match (give, optional(&secret, "env")) {
+            (wire::GiveSecret::Input, _) => name,
+            (_, Some(env)) => env,
+            (_, None) => {
+                return Err(Refusal(format!(
+                    "Say which environment variable `{name}` goes in, as `env`."
+                )));
+            }
+        };
+        Ok(wire::WantedSecret {
+            give: give.into(),
+            ..wanted(placeholder, &secret)?
+        })
+    });
+    Ok(wire::AskApprovalRequest {
+        wants: Some(wire::ask_approval_request::Wants::Run(run)),
+        secrets: secrets.collect::<Result<_, Refusal>>()?,
+        why: required(arguments, "why")?,
+    })
+}
+
+/// The secret a call asks for under `placeholder`.
+fn wanted(placeholder: String, secret: &Value) -> Result<wire::WantedSecret, Refusal> {
+    let new = &secret["new"];
+    match (optional(secret, "saved"), new.is_object()) {
+        (Some(name), false) => Ok(wire::WantedSecret {
+            placeholder,
+            name,
+            ..wire::WantedSecret::default()
+        }),
+        (None, true) => Ok(wire::WantedSecret {
+            placeholder,
+            name: required(new, "name")?,
+            description: required(new, "description")?,
+            new: Some(wire::NewSecret {
+                get_it_at: optional(new, "get_it_at").unwrap_or_default(),
+                advice: optional(new, "advice").unwrap_or_default(),
+            }),
+            ..wire::WantedSecret::default()
+        }),
+        _ => Err(Refusal(format!(
+            "`{placeholder}` has to be either `saved` or `new`, and not both."
+        ))),
+    }
+}
+
+fn object(arguments: &Value, name: &str) -> Result<serde_json::Map<String, Value>, Refusal> {
+    match &arguments[name] {
+        Value::Null => Ok(serde_json::Map::new()),
+        Value::Object(object) => Ok(object.clone()),
+        _ => Err(Refusal(format!("{name} is an object"))),
+    }
 }
 
 fn required(arguments: &Value, name: &str) -> Result<String, Refusal> {
@@ -1635,36 +1721,52 @@ fn definitions() -> Value {
     child["task"]["description"] =
         json!("What it is to do: its first message, or with fork its next one.");
     child["fork"] = json!({ "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." });
-    let with_secret = json!({
-        "secrets": {
-            "type": "object",
-            "description": "The keys it needs, under short names you choose and write as {{name}} below. Each is either `saved` or `new`.",
-            "additionalProperties": {
+    // How a call names the keys it needs, with what each tool says of where
+    // they go.
+    let secrets = |words: &str, more: Value| {
+        let mut one = json!({
+            "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
+            "new": {
                 "type": "object",
+                "description": "For one that isn't in list_secrets. The person adds it as they answer.",
                 "properties": {
-                    "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
-                    "new": {
-                        "type": "object",
-                        "description": "For one that isn't in list_secrets. The person adds it as they answer.",
-                        "properties": {
-                            "name": { "type": "string", "description": "A short name to save it under: \"Hetzner\", \"Crash reports bucket\"." },
-                            "description": { "type": "string", "description": "What the key is and can do, for whoever needs one next: \"Read-only key for the crash reports bucket\". Not what you want it for now: that goes in `why`." },
-                            "get_it_at": { "type": "string", "description": "A link to where they can make one." },
-                            "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
-                        },
-                        "required": ["name", "description"],
-                        "additionalProperties": false,
-                    },
+                    "name": { "type": "string", "description": "A short name to save it under: \"Hetzner\", \"Crash reports bucket\"." },
+                    "description": { "type": "string", "description": "What the key is and can do, for whoever needs one next: \"Read-only key for the crash reports bucket\". Not what you want it for now: that goes in `why`." },
+                    "get_it_at": { "type": "string", "description": "A link to where they can make one." },
+                    "advice": { "type": "string", "description": "What to pick there, in a few words: \"Security, API tokens. Read is enough\"." },
                 },
+                "required": ["name", "description"],
                 "additionalProperties": false,
             },
-        },
+        });
+        if let (Value::Object(one), Value::Object(more)) = (&mut one, more) {
+            one.extend(more);
+        }
+        json!({
+            "type": "object",
+            "description": format!("{words} Each is either `saved` or `new`."),
+            "additionalProperties": { "type": "object", "properties": one, "additionalProperties": false },
+        })
+    };
+    let why = json!({ "type": "string", "description": "For the person, in one short sentence: what you want to find out or do." });
+    let with_secret = json!({
+        "secrets": secrets("The keys it needs, under short names you choose and write as {{name}} below.", json!({})),
         "method": { "type": "string" },
         "url": { "type": "string", "description": "https only" },
         "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Write {{key}} where the secret called `key` goes: {\"Authorization\": \"Bearer {{key}}\"}." },
         "basic": { "type": "object", "properties": { "username": { "type": "string" }, "password": { "type": "string" } }, "description": "For services that take a user name and password. Either may be a placeholder." },
         "body": { "type": "string" },
-        "why": { "type": "string", "description": "For the person, in one short sentence: what you want to find out or do." },
+        "why": why,
+    });
+    let run_with_secret = json!({
+        "secrets": secrets("The keys it needs, under short names you choose.", json!({
+            "env": { "type": "string", "description": "The environment variable the program reads it from." },
+            "give": { "type": "string", "enum": ["variable", "file", "input"], "description": "How the program takes it. \"variable\" (the usual): in `env`. \"file\": in a temporary file, with its path in `env`, for programs that want a key file. \"input\": typed to its standard input, for programs that store a secret somewhere, such as `gh secret set NAME`. So you never need a shell for this." },
+        })),
+        "command": { "type": "array", "items": { "type": "string" }, "description": "The program and its arguments, not a shell line." },
+        "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other variables it needs. No secrets." },
+        "folder": { "type": "string", "description": "Yours, unless you say another." },
+        "why": why,
     });
     let mut tools = json!([
         { "name": wire::START_TOOL, "description": SPAWN,
@@ -1683,6 +1785,8 @@ fn definitions() -> Value {
           "inputSchema": object(json!({}), &[]), "annotations": read_only },
         { "name": wire::REQUEST_WITH_SECRET_TOOL, "description": REQUEST_WITH_SECRET,
           "inputSchema": object(with_secret, &["secrets", "method", "url", "why"]) },
+        { "name": wire::RUN_WITH_SECRET_TOOL, "description": RUN_WITH_SECRET,
+          "inputSchema": object(run_with_secret, &["secrets", "command", "why"]) },
         { "name": wire::START_TOP_LEVEL_TOOL, "description": START_TOP_LEVEL,
           "inputSchema": object(start, &["agent", "task"]) },
         { "name": wire::STOP_TOOL, "description": STOP, "inputSchema": object(json!({
@@ -1751,7 +1855,8 @@ mod tests {
                 wire::AGENTS_TOOL,
                 wire::ATTACH_TOOL,
                 wire::LIST_SECRETS_TOOL,
-                wire::REQUEST_WITH_SECRET_TOOL
+                wire::REQUEST_WITH_SECRET_TOOL,
+                wire::RUN_WITH_SECRET_TOOL
             ]
         );
     }

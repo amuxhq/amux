@@ -611,6 +611,7 @@ pub fn acp_input(body: &[u8]) -> InputShape {
         Some(Of::Effort(_)) => plain("effort"),
         Some(Of::Mode(_)) => plain("mode"),
         Some(Of::Permission(_)) => plain("permission"),
+        Some(Of::StopJob(_)) => plain("stop_job"),
         Some(Of::Withdraw(withdraw)) => targeting("withdraw", &withdraw.queued_input_id),
         Some(Of::SendNow(send)) => targeting("send_now", &send.queued_input_id),
     }

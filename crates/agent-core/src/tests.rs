@@ -266,6 +266,15 @@ fn marked_last(out: &[Output]) -> Option<bool> {
     })
 }
 
+/// What the step's report says of waiting for its person, as
+/// [`marked_last`].
+fn marked_waiting(out: &[Output]) -> Option<bool> {
+    out.iter().find_map(|output| match output {
+        Output::AppendJournal(step) => step.report.as_ref().map(|report| report.waits),
+        _ => None,
+    })
+}
+
 /// A one-shot agent's turn ends after it spawned a child and before its
 /// daemon has said a word of that child: it stays, because it asked for the
 /// child itself, and exits once the child's last report has had its turn.
@@ -413,6 +422,193 @@ fn an_agent_without_a_parent_never_exits_over_its_spawns() {
     run.next_daemon();
     assert!(!closes(&run.children(false)));
     assert_eq!(run.agent.exiting(), None);
+}
+
+const ASK: [u8; 16] = *b"a request's name";
+
+/// A request to read `path` with the secret saved as Hetzner.
+fn wants(id: [u8; 16], path: &str) -> request_news::Of {
+    request_news::Of::Made(wire::RequestMade {
+        request: Some(wire::ApprovalRequest {
+            request_id: id.to_vec(),
+            wants: Some(wire::approval_request::Wants::Website(wire::UseWebsite {
+                host: "api.example.com".into(),
+                method: "GET".into(),
+                url: format!("https://api.example.com{path}"),
+                effect: wire::RequestEffect::Reads.into(),
+                headers: vec![wire::HttpHeader {
+                    name: "Authorization".into(),
+                    value: "Bearer {{KEY}}".into(),
+                }],
+                ..Default::default()
+            })),
+            secrets: vec![wire::WantedSecret {
+                placeholder: "KEY".into(),
+                name: "Hetzner".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        unknown: String::new(),
+    })
+}
+
+/// Its person's yes, as the driver hands it on: the key's own bytes gone.
+fn allows(id: [u8; 16]) -> ctl_frame::Of {
+    ctl_frame::Of::AnswerApproval(wire::AnswerApprovalRequest {
+        request_id: id.to_vec(),
+        answer: Some(wire::answer_approval_request::Answer::Allowed(
+            wire::Allowed {
+                given: vec![wire::GivenSecret {
+                    placeholder: "KEY".into(),
+                    name: "Hetzner".into(),
+                    ..Default::default()
+                }],
+            },
+        )),
+    })
+}
+
+fn done(id: [u8; 16]) -> Input {
+    Input::Request(request_news::Of::Done(wire::RequestDone {
+        request_id: id.to_vec(),
+        end: wire::ApprovalEnd::Allowed.into(),
+        text: "HTTP 200".into(),
+    }))
+}
+
+fn keys(out: &[Output]) -> Vec<&KeyUse> {
+    let keys = out.iter().filter_map(|output| match output {
+        Output::Key(does) => Some(does),
+        _ => None,
+    });
+    keys.collect()
+}
+
+impl Run {
+    /// The provider runs a turn on what came of the request, which ends.
+    fn a_turn_on_the_outcome(&mut self) -> Vec<Output> {
+        let envelope = std::str::from_utf8(&ASK).expect("its name is words");
+        self.fact(json!({"type": "user", "envelope": envelope}));
+        self.fact(json!({"type": "turn_start"}));
+        self.turn_end()
+    }
+}
+
+/// An agent with a parent that asked its person for something is not done at
+/// its turn's end, nor while what was asked for is being done: it stays, and
+/// is done after the turn on what came of it. The keys go with that turn.
+#[test]
+fn a_one_shot_agent_stays_for_what_it_asked_its_person() {
+    let mut run = one_shot_working();
+    let out = run.on(Input::Request(wants(ASK, "/v1/servers")));
+    assert!(matches!(keys(&out)[..], [KeyUse::Tell { said: Ok(_), .. }]));
+    let out = run.turn_end();
+    assert_eq!(marked_last(&out), Some(false));
+    assert_eq!(marked_waiting(&out), Some(true), "and its parent hears why");
+    assert!(!closes(&out), "its person hasn't answered");
+
+    let out = run.frame(allows(ASK));
+    let [
+        KeyUse::Do {
+            keys: given,
+            tool_waits: false,
+            ..
+        },
+    ] = &keys(&out)[..]
+    else {
+        panic!("not made: {out:?}");
+    };
+    assert_eq!(given["KEY"].answer, ASK);
+    assert_eq!(verdicts(&out).len(), 1, "the daemon hears it was taken");
+    assert_eq!(run.agent.keys_in_use(), [ASK]);
+    assert!(!closes(&out), "what came of it is on its way");
+
+    let out = run.on(done(ASK));
+    assert!(!closes(&out), "the model has yet to read it");
+    let out = run.a_turn_on_the_outcome();
+    assert_eq!(marked_last(&out), Some(true));
+    assert_eq!(marked_waiting(&out), Some(false));
+    assert!(closes(&out));
+    assert!(run.agent.keys_in_use().is_empty());
+    assert_eq!(provider_exits(&mut run), Some(ExitCause::Finished));
+}
+
+/// Its daemon is gone for longer than the grace. An agent that waits for its
+/// person leaves suspended, with a parent or without, so that the answer
+/// starts it again; one with nothing asked leaves as it always did.
+#[test]
+fn an_agent_that_waits_for_its_person_leaves_a_lost_daemon_suspended() {
+    for one_shot in [true, false] {
+        let mut run = if one_shot {
+            one_shot_working()
+        } else {
+            let mut run = Run::start(&spec(false, None));
+            run.on(Input::DaemonDials { connection: DAEMON });
+            run.fact(json!({"type": "ready"}));
+            run
+        };
+        run.on(Input::Request(wants(ASK, "/v1/servers")));
+        if one_shot {
+            run.turn_end();
+        }
+        run.on(Input::DaemonGone { connection: DAEMON });
+        let out = run.at(run.now_ms + GRACE_MS, Input::Timer(TimerId::Grace));
+        assert!(closes(&out), "one_shot {one_shot}: {out:?}");
+        assert!(dumps(&out).is_empty(), "{:?}", dumps(&out));
+        assert_eq!(provider_exits(&mut run), Some(ExitCause::Suspended));
+    }
+
+    let mut run = Run::start(&spec(false, None));
+    run.on(Input::DaemonDials { connection: DAEMON });
+    run.fact(json!({"type": "ready"}));
+    run.on(Input::DaemonGone { connection: DAEMON });
+    run.at(run.now_ms + GRACE_MS, Input::Timer(TimerId::Grace));
+    assert_eq!(provider_exits(&mut run), Some(ExitCause::DaemonLost));
+}
+
+/// Nothing is asked of a person for an agent on its way out: its tool hears
+/// so at once.
+#[test]
+fn an_agent_on_its_way_out_asks_nothing() {
+    let mut run = one_shot_working();
+    run.on(Input::Control {
+        connection: DAEMON,
+        frame: CtlFrame {
+            of: Some(ctl_frame::Of::Stop(wire::Stop::default())),
+        },
+    });
+    let out = run.on(Input::Request(wants(ASK, "/v1/servers")));
+    assert!(
+        matches!(keys(&out)[..], [KeyUse::Tell { said: Err(_), .. }]),
+        "{out:?}"
+    );
+    assert_eq!(run.agent.summary()["requests_waiting"], 0);
+}
+
+/// An open request holds up no suspension, and is there again in the next
+/// process, which the answer reaches.
+#[test]
+fn a_suspended_agents_request_is_answered_in_its_next_process() {
+    let mut run = idle_suspending();
+    run.on(Input::Request(wants(ASK, "/v1/servers")));
+    let due = run.agent.life.suspend.expect("it still suspends");
+    run.at(due, Input::Timer(TimerId::Suspend));
+    assert_eq!(provider_exits(&mut run), Some(ExitCause::Suspended));
+
+    let state = run.agent.checkpoint();
+    let state = interpret::decode_checkpoint(&state).expect("its own checkpoint");
+    let mut next = suspending_spec(false);
+    next.incarnation = 2;
+    next.open_requests = vec![ASK.to_vec()];
+    let resumed = Some(Resumed {
+        state,
+        inputs: Vec::new(),
+    });
+    let mut run = Run::resume(&next, resumed);
+    run.on(Input::DaemonDials { connection: DAEMON });
+    let out = run.frame(allows(ASK));
+    assert!(matches!(keys(&out)[..], [KeyUse::Do { .. }]), "{out:?}");
 }
 
 /// A spec that names no budget runs under the agent's own.
@@ -638,6 +834,7 @@ fn a_lifecycle_exit_decided_mid_turn_is_a_violation() {
         turn_running: true,
         deadline_passed: false,
         suspension_due: false,
+        waits_without_daemon: false,
         housekeeping_settled: false,
     });
     assert_eq!(
@@ -934,6 +1131,7 @@ fn a_suspension_armed_while_busy_or_decided_early_is_a_violation() {
         turn_running: false,
         deadline_passed: false,
         suspension_due: false,
+        waits_without_daemon: false,
         housekeeping_settled: true,
     });
     assert_eq!(
@@ -1085,6 +1283,7 @@ fn a_suspension_armed_or_decided_before_housekeeping_settles_is_a_violation() {
         turn_running: false,
         deadline_passed: false,
         suspension_due: true,
+        waits_without_daemon: false,
         housekeeping_settled: false,
     });
     assert_eq!(
@@ -1861,6 +2060,14 @@ mod hosting {
 
         fn housekeeping(state: &Self::State) -> interpret::Housekeeping {
             Kind::housekeeping(state)
+        }
+
+        fn keys_in_use(state: &Self::State) -> Vec<RequestId> {
+            Kind::keys_in_use(state)
+        }
+
+        fn open_requests(state: &Self::State) -> interpret::OpenRequests {
+            Kind::open_requests(state)
         }
 
         fn describe_item(body: &[u8]) -> ItemView {

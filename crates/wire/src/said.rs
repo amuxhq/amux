@@ -205,6 +205,41 @@ pub fn key_called(name: &str) -> String {
     }
 }
 
+/// A command in one line, as a shell would read the same words: a word is in
+/// quotes where it wouldn't be one without, and what can't be seen is spelled
+/// out.
+pub fn command_line(command: &[String]) -> String {
+    let words: Vec<_> = command.iter().map(|word| command_word(word)).collect();
+    words.join(" ")
+}
+
+/// One word of such a line.
+pub fn command_word(word: &str) -> String {
+    let unseen = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{feff}'
+            )
+            || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+    };
+    let is_plain = |c: char| c.is_alphanumeric() || "_-./:=@%+,".contains(c);
+    if word.contains(unseen) {
+        let each = word.chars().map(|c| match c {
+            '\n' => "\\n".to_owned(),
+            '\t' => "\\t".to_owned(),
+            '\'' | '\\' => format!("\\{c}"),
+            c if unseen(c) => format!("\\u{:04x}", u32::from(c)),
+            c => c.to_string(),
+        });
+        return format!("$'{}'", each.collect::<String>());
+    }
+    match !word.is_empty() && word.chars().all(is_plain) {
+        true => word.to_owned(),
+        false => format!("'{}'", word.replace('\'', "'\\''")),
+    }
+}
+
 impl Said {
     /// What asks to be allowed because it takes a key.
     pub fn key_wanted(request: &ApprovalRequest) -> Self {
@@ -215,7 +250,7 @@ impl Said {
                 RequestEffect::Reads | RequestEffect::Queries => (String::new(), String::new()),
                 _ => (website.host.clone(), String::new()),
             },
-            Some(approval_request::Wants::Run(run)) => (String::new(), run.command.join(" ")),
+            Some(approval_request::Wants::Run(run)) => (String::new(), command_line(&run.command)),
             None => (String::new(), String::new()),
         };
         Self::KeyWanted {

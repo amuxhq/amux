@@ -267,7 +267,7 @@ async fn undecodable_input_is_still_delivered() {
         .into_iter()
         .filter_map(|handed| match handed {
             Handed::Input(input) => Some(input),
-            Handed::Message(_) => None,
+            _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(handed, unreadable, "each reached the agent byte for byte");

@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities resumable sends_now passes_unknown_commands
+snapshot capabilities stops_job resumable sends_now passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
 effect write "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"method\":\"session/fork\",\"params\":{\"cwd\":\"\",\"mcpServers\":[],\"sessionId\":\"42432c4a-5229-405c-95e0-7047c5a980b3\"}}"
-snapshot capabilities resumable sends_now images passes_unknown_commands forks
+snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
 snapshot STARTING queue=[] working_on=- at=97 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "723b41c9-5de2-4c51-9ea2-139d68c9ef40"

@@ -11,6 +11,7 @@ use models::net::Step;
 use node::handle::Host as _;
 use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, pairing, relay};
 use prost::Message as _;
+use serde_json::json;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
@@ -20,7 +21,7 @@ use crate::inside::{Device, Inside};
 use crate::sandboxes::Sandboxes;
 use crate::secrets::Secrets;
 use crate::shell::Shell;
-use crate::{Place, approvals, gits, install};
+use crate::{Place, gits, install, says};
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -287,12 +288,11 @@ impl Machine {
     pub fn approvals(&self, agent: &AgentKey, change: impl FnOnce(&mut wire::AgentApprovals)) {
         let mut approvals = self.row_of(agent).approvals.unwrap_or_default();
         change(&mut approvals);
-        let here = self.here();
-        let written = approvals::write(&here, &agent.agent, approvals);
-        let written = self.place.finish(written);
-        written.unwrap_or_else(|error| panic!("the row is written: {}", error.message));
-        self.place.work();
-        self.place.settle();
+        let approvals = says::hex(&approvals);
+        self.says(
+            agent,
+            json!({ "type": "approvals", "approvals": approvals }),
+        );
     }
 
     /// Has commands in the device's terminals wait to be allowed these.

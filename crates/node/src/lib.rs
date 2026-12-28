@@ -145,9 +145,6 @@ pub use spec::{Picked, path as spec_path};
 pub use telemetry::Telemetry;
 pub use workspaces::{WORKTREES, Workspaces};
 
-#[cfg(any(test, feature = "testing"))]
-mod website;
-
 /// Internals the testnet harness assembles topologies from. Hidden and
 /// unstable: reachable only for test infrastructure, never for products.
 #[cfg(any(test, feature = "testing"))]
@@ -171,7 +168,6 @@ pub mod harness {
     pub use crate::api::testing::{Calling, InMemory, Served, served_as};
     pub use crate::relay_host::RelayHost;
     pub use crate::reviews::files::files_highlighted;
-    pub use crate::website::{Reply, Website, ok};
 
     /// Writes the account file of a profile that signed in at `service` as
     /// `subject` and has signed out since, as this build writes one: a

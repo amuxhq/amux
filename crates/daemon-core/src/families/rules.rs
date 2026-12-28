@@ -26,9 +26,7 @@ impl Daemon {
         };
         for child in self.store.agents_of_parent(parent)? {
             if child.agent.host != self.store.own_host()
-                || (says == ParentSays::Exited
-                    && child.lifecycle != Lifecycle::Live as i32
-                    && !self.store.waits_for_its_person(&child)?)
+                || (says == ParentSays::Exited && child.lifecycle != Lifecycle::Live as i32)
                 || said_at.is_some_and(|said| child.parent_incarnation > said)
                 || (says == ParentSays::Closed && child.is_closed())
             {
@@ -226,11 +224,17 @@ impl Daemon {
             row.exit_cause = fallback.cause;
             row.exit_detail = fallback.detail;
         }
+        // The answer starts an agent of the person's own again that nobody
+        // meant to end. A child's end is its parent's to hear, and the end of
+        // what it asked.
+        let meant = [ExitCause::Finished, ExitCause::Stopped, ExitCause::Killed]
+            .into_iter()
+            .any(|cause| row.exit_cause == cause as i32);
+        let goes_on = row.parent.is_none() && !row.is_closed() && !meant;
+        self.asks_on(&mut row, goes_on)?;
         // A one-shot child that did its work is done with, as its parent
-        // closing it would make it. One that asked its person for something
-        // is told to end its turn, and goes on once it is answered.
-        let waits = self.store.waits_for_its_person(&row)?;
-        if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() && !waits {
+        // closing it would make it.
+        if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() {
             row.filing = wire::Filing::Closed as i32;
             row.filed_at_ms = self.timers.now_ms as i64;
         }
@@ -248,10 +252,6 @@ impl Daemon {
         let mut rows = vec![row.clone()];
         rows.extend(subagents.iter().cloned());
         let ended = self.store.put_agents(&rows)?;
-        if waits && row.parent.is_some() && row.exit_cause == ExitCause::Stopped as i32 {
-            // Nobody is asked any more for a child its parent stopped.
-            self.store.set_approvals(&row.agent, None)?;
-        }
         self.deliveries_due();
         self.publish_turns(ended, out)?;
         self.publish_row(&row.agent, out)?;
@@ -273,32 +273,17 @@ impl Daemon {
         if !held.owes_report || held.native.is_some() {
             return Ok(());
         }
-        // Its parent has heard that it waits, and hears the rest when it has
-        // gone on, or when it is settled before that.
-        if cause.cause == ExitCause::Finished as i32 && waits {
-            return Ok(());
-        }
-        self.report_exit(&held, cause)
-    }
-
-    /// Owes the child's parent the word that this incarnation of it ended for
-    /// `cause`, its last report.
-    pub(super) fn report_exit(
-        &mut self,
-        child: &AgentRow,
-        cause: wire::IncarnationEnd,
-    ) -> Result<(), StoreError> {
-        let Some(parent) = child.parent.clone() else {
+        let Some(parent) = held.parent.clone() else {
             return Ok(());
         };
         // For the parent incarnation the child last heard from, as a turn
         // end's report is.
         self.store.put_delivery(&Delivery {
-            child_id: child.agent.agent.clone(),
-            incarnation: child.incarnation,
+            child_id: held.agent.agent.clone(),
+            incarnation: held.incarnation,
             turn_id: 0,
             parent,
-            parent_incarnation: child.parent_incarnation,
+            parent_incarnation: held.parent_incarnation,
             end: wire::child_report::End::Exited(wire::Exited { ended: Some(cause) }),
         })?;
         self.deliveries_due();

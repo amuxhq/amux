@@ -247,8 +247,8 @@ impl Daemon {
                 self.mark_seen(call, agent, turn, out);
                 Ok(())
             }
-            ClientRequest::SetApprovals { agent, approvals } => {
-                self.set_approvals(call, agent, approvals, out);
+            ClientRequest::TakeBackRequests { agent } => {
+                self.take_back_requests(call, agent, out);
                 Ok(())
             }
             ClientRequest::KillAgent { agent } => {

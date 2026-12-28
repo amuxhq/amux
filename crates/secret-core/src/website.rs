@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 use crate::{Hidden, Key, Need, graphql};
 
 /// The longest request that is kept for a person to read, in bytes.
-const LONGEST: usize = 32 * 1024;
+pub(crate) const LONGEST: usize = 32 * 1024;
 
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
@@ -36,7 +36,7 @@ const AMUX_SAYS: [&str; 9] = [
 #[error("{0}")]
 pub struct Unusable(String);
 
-fn unusable<T>(why: impl Into<String>) -> Result<T, Unusable> {
+pub(crate) fn unusable<T>(why: impl Into<String>) -> Result<T, Unusable> {
     Err(Unusable(why.into()))
 }
 
@@ -90,11 +90,7 @@ pub fn website(
         }
     }
     let texts = [asked.url.len(), asked.body.len(), why.len()];
-    let secrets = secrets.iter().map(|one| {
-        let new = one.new.as_ref();
-        let new = new.map_or(0, |new| new.get_it_at.len() + new.advice.len());
-        one.placeholder.len() + one.name.len() + one.description.len() + new
-    });
+    let secrets = secrets.iter().map(length);
     let headers = asked
         .headers
         .iter()
@@ -110,6 +106,13 @@ pub fn website(
     }
     asked.effect = effect(&need(&asked)).into();
     Ok(asked)
+}
+
+/// How much there is to read of a secret that is asked for, in bytes.
+pub(crate) fn length(one: &WantedSecret) -> usize {
+    let new = one.new.as_ref();
+    let new = new.map_or(0, |new| new.get_it_at.len() + new.advice.len());
+    one.placeholder.len() + one.name.len() + one.description.len() + new
 }
 
 /// Every key is used, and only where amux puts one.

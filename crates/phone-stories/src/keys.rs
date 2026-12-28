@@ -5,7 +5,7 @@ use app_core::secrets::SecretLine;
 use app_core::{AgentKey, ChoiceOutcome, FieldId};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Machine, Secrets, World, asked};
-use wire::{ApprovalRequest, SecretDevice};
+use wire::{ApprovalEnd, ApprovalRequest, SecretDevice};
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens, finishes, repositories, titled};
 
@@ -15,6 +15,7 @@ pub const SCENES: &[Scene] = &[
     choosing_a_saved_one,
     asked_with_it,
     changing,
+    running,
     at_a_new_site,
     opened_elsewhere,
 ];
@@ -164,6 +165,25 @@ fn changing(screens: &Screens) {
         asked::restarts(3),
     ]);
     at.p.write(screens, "keys.several");
+}
+
+/// The first only does what it says. The second is a script of the project's.
+fn running(screens: &Screens) {
+    let mut at = asking(Secrets::in_use);
+    at.waits(vec![asked::deploys(1)]);
+    at.opens();
+    at.p.write(screens, "keys.command");
+    at.waits(vec![asked::runs_a_script(2)]);
+    at.p.write(screens, "keys.script");
+    at.waits(Vec::new());
+    let request = asked::deploys(1);
+    at.mac
+        .asks_with_a_key(&at.agent, &request, "Asked: this is request 1.");
+    let told = asked::ran(1);
+    at.mac
+        .tells_what_came(&at.agent, &request, ApprovalEnd::Allowed, false, &told);
+    at.p.w.settle();
+    at.p.write(screens, "keys.ran");
 }
 
 fn at_a_new_site(screens: &Screens) {

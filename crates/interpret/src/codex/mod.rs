@@ -2370,6 +2370,13 @@ impl Interpreter for Codex {
                 of,
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
+            Event::Request(news) => {
+                for envelope in state.shared.request_news(&mut emit, news) {
+                    let from = emit.effects().len();
+                    state.agent_message(&mut emit, envelope);
+                    emit.answers_nobody(from);
+                }
+            }
             Event::Rename { name } => state.rename(&mut emit, name),
             Event::ProviderExit { code, signal } => state.exited(
                 &mut emit,
@@ -2437,6 +2444,14 @@ impl Interpreter for Codex {
     /// run on past its turn counts until its own `item/completed`, even
     /// before Codex lists its background terminals or if that fails, and
     /// every subagent thread still running.
+    fn keys_in_use(state: &Self::State) -> Vec<crate::RequestId> {
+        state.shared.keys_in_use()
+    }
+
+    fn open_requests(state: &Self::State) -> crate::OpenRequests {
+        state.shared.open_requests()
+    }
+
     fn holds(state: &Self::State) -> crate::Holds {
         let mut holds = state.shared.holds();
         let mut running: BTreeSet<String> = state

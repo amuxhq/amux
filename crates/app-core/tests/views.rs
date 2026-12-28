@@ -3494,6 +3494,7 @@ fn a_request_with_a_key_reads_the_same_from_every_provider() {
         })));
         state.update(caught_up());
         let asked = RowKind::Asked {
+            runs: false,
             keys: "Datadog and Hetzner".into(),
             request: "POST /v1/query?x=1".into(),
             sent: "POST https://api.example.com:8443/v1/query?x=1\nApi-Key: {{a}}\n\

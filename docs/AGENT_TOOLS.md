@@ -75,9 +75,9 @@ addressed to another host there as from this agent. Every rule about an
 agent caller is applied by the host that answers, against its own row;
 [the protocol](PROTOCOL.md#the-tools-socket) describes them.
 
-Six tools are fleet tools; two never reach the daemon, and two are about keys:
-`list_secrets` asks it which there are, and `request_with_secret` for the use of
-one. Five of the six
+Six tools are fleet tools; two never reach the daemon, and three are about keys:
+`list_secrets` asks it which there are, and `request_with_secret` and
+`run_with_secret` ask the agent's own process for the use of one. Five of the six
 (`list_agents`, `list_hosts`, `message_agent`, `start_agent`,
 `stop_subagent`) dial the daemon themselves. The sixth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
 process listens on `<dir>/private/agent.sock` for its tool server alone,
@@ -111,11 +111,12 @@ A fleet call that cannot connect redials with backoff (50 ms doubling to
 update. With no daemon after that, the call answers `amux daemon isn't
 running`. Reads (`list_agents`, `list_hosts`, the catalogues they read,
 `list_secrets`, and resolving a name) also redial when the connection drops under them. A call
-the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_subagent`,
-`request_with_secret`) is made at most once: if the daemon goes away after the call went
+the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_subagent`) is made at most once: if the daemon goes away after the call went
 out, the tool answers that the daemon went away before confirming, that it
 may have taken the call, and that the call was not made again. The agent
-process makes a spawn's call under the same rule.
+process makes a spawn's call under the same rule, and what the tool server
+asks of the agent process itself, a spawn, `request_with_secret` or
+`run_with_secret`, is asked once too.
 
 ## The tools
 
@@ -128,7 +129,8 @@ process makes a spawn's call under the same rule.
 | `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `list_secrets` | none | the name, description and websites of every secret the person saved | `ApprovalService.ListSecrets` on its own host |
-| `request_with_secret` | `secrets`, `method`, `url`, `headers?`, `basic?`, `body?`, `why` | the website's answer, or that the person has to allow it | `ApprovalService.AskApproval` on its own host |
+| `request_with_secret` | `secrets`, `method`, `url`, `headers?`, `basic?`, `body?`, `why` | the website's answer, or that the person has to allow it | its own agent process |
+| `run_with_secret` | `secrets`, `command`, `folder?`, `env?`, `why` | that the person has to allow it | its own agent process |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
 | `attach_file` | `path`, `name?` | the attachment element | nothing |
 | `propose_setup` | `summary` | a line that says to carry on | `SandboxService.ProposeSetUp` on its own host |
@@ -533,15 +535,24 @@ The rules are [`secret-core`](../crates/secret-core/README.md)'s:
 
 What an answer opens stays open until the turn in which the agent took up the
 result has ended. It ends at once when the person stops it, when the agent's
-process ends, before a sandbox sleeps and with the daemon. A provider's own
-subagents share their parent's tools, and so what it may do.
+process ends and before a sandbox sleeps. A provider's own subagents share
+their parent's tools, and so what it may do.
 
-The daemon (`node/src/approvals`) keeps the request on the agent's row until it
-is answered, makes it once when it is allowed, and sends the agent what came of
-it as an [outcome](WIRE.md#messages) from amux. A request the person
-refused stays on the row until the agent has heard. The answer is used up before the request goes out. A
-connection that ends without an answer, or a daemon that stopped meanwhile, is
-told as "may have gone through", and the request is never made again. A chat
+**The request is the agent's, as a question it asks is.** Its process takes it
+from the tool server, its interpreter (`interpret/src/requests.rs`) keeps what
+waits, what is being done and what is open, and its driver
+(`agent/src/requests.rs`) makes the request and holds the keys. The interpreter
+names the answer that brought a key and never has the key, and the driver keeps
+exactly the keys it names. All of it is on the agent's snapshot, from which the
+daemon copies it to the agent's row.
+
+The daemon only carries. It hands a person's answer to the process of the agent
+whose row says that it waits, starting one where there is none, and forgets it
+(`node/src/approvals.rs`). A daemon that restarts costs nothing. What came of a
+request that waited reaches the model as an [outcome](WIRE.md#messages) from
+amux. The answer is used up before the request goes out. A connection that ends
+without an answer, or an agent process that ended meanwhile, is told as "may
+have gone through", and the request is never made again. A chat
 draws the call and the outcome as rows of their own (`app-core`'s
 `approvals/past.rs`), from what the provider was handed and from the outcome's
 fields, never from the words the agent is told. It goes
@@ -554,16 +565,50 @@ is in a file among the agent's own, hidden the same way before it is written. A
 body that comes compressed although nobody asked for that is left out, because a
 key in it couldn't be seen.
 
-A subagent finishes when its turn ends, unless it still waits for its person.
-Then its process ends and it stays open, and its parent hears that it waits, not
-that it is done. The answer starts it again, a refusal and a Stop as well as a
-yes, and it reports when it has finished. A subagent that is settled while it
-waits, or whose parent ends, is asked about no longer.
+A subagent finishes when its turn ends, unless something it asked for is not
+over. Then it stays, and its parent hears that it waits, not that it is done. A
+refusal and a Stop let it go on as well as a yes, and it reports when it has
+finished.
 
-A key is in memory only, in the daemon on the agent's host. A provider that
-pauses a sandbox by itself in the middle of a turn, as E2B does after an hour or
+An agent whose process ends keeps what waits where the answer may start it
+again: one that was suspended, and one of the person's own that nobody meant to
+end. A stop, a kill, a settling and a subagent's end drop it in the write that
+says the agent is over, so a late answer finds nothing and starts nothing.
+
+An agent process from before an update doesn't know the ask. The tool then says
+that the agent can ask after its next start.
+
+A key is in memory only, in the agent's process. Before a sandbox sleeps, its
+daemon has every agent drop its keys (`DropKeys`) and end what runs with one,
+and it sleeps once none has any. A provider that pauses a sandbox by itself in the middle of a turn, as E2B does after an hour or
 a day, saves that memory in the person's own account with it, with any key that
 is held for reading then.
+
+### run_with_secret
+
+A command that takes a key the agent never sees, such as a deploy. The agent
+names the program and its arguments, never a line for a shell, and for each key
+how the program takes it (`give`): in the variable `env`, in a file whose path
+is in that variable, or typed to its standard input. Each run is asked for by
+itself. It is the agent's request as a web request is, and the same process
+keeps it and carries it out (`agent/src/requests/commands.rs`).
+
+It runs in the agent's folder with the agent's environment, and starts the
+program the agent would start by that name. The person is shown that program's
+path where a terminal of their own would start another, and is told where what it
+does is up to files of the project.
+
+It is one of the agent's background jobs. The job's stop ends it with all it
+started, and so does the agent's end. The chat's Stop leaves it running, as it
+leaves every command. How it ended and what it printed reach the model as an
+outcome, with `••••` for each key as in a website's answer; long output is in a
+file among the agent's own. A file with a key is
+readable by its owner alone and is deleted as the command ends. The agent's next
+process deletes one that a kill left.
+
+What gets past this: a program that prints only a part of a key, such as one
+line of a key file. A program that prints it in base64. A program that leaves
+its process group on Unix, which a stop doesn't reach.
 
 ### propose_setup
 

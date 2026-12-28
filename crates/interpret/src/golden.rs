@@ -71,7 +71,8 @@ use wire::{
 pub use self::turns::TurnCoverage;
 use crate::serde_pb::{from_hex, to_hex};
 use crate::{
-    Channel, Checkpoint, Effect, Event, Fact, Interpreter, decode_checkpoint, encode_checkpoint,
+    Channel, Checkpoint, Effect, Event, Fact, Interpreter, KeyUse, decode_checkpoint,
+    encode_checkpoint,
 };
 
 /// The label prefix of an event read from a recording.
@@ -2496,6 +2497,27 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
         }
         Effect::Exit { cause } => format!("exit {}", Value::String(cause.clone())),
         Effect::Unstarted { why } => format!("unstarted {}", Value::String(why.clone())),
+        Effect::Key(KeyUse::Do { request, keys, .. }) => format!(
+            "key do {} keys=[{}]",
+            display_id(&request.request_id),
+            keys.keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Effect::Key(KeyUse::Tell { request_id, said }) => {
+            let (Ok(text) | Err(text)) = said;
+            format!(
+                "key tell {} {}{}",
+                display_id(request_id),
+                if said.is_ok() { "" } else { "error " },
+                Value::String(text.clone())
+            )
+        }
+        Effect::Key(KeyUse::End { request_id, .. }) => {
+            format!("key end {}", display_id(request_id))
+        }
+        Effect::Key(KeyUse::EndForTools) => "key end_for_tools".into(),
         Effect::Log { line } => format!("log {}", Value::String(line.clone())),
         Effect::ProviderSession { id } => format!("session {}", Value::String(id.clone())),
         Effect::UserMessage {
@@ -2549,6 +2571,22 @@ fn event_label(event: &Event) -> String {
             display_id(input_id)
         ),
         Event::AgentMessage(envelope) => format!("agent_message {}", display_id(&envelope.id)),
+        Event::Request(news) => {
+            use wire::request_news::Of;
+            let (what, id) = match news {
+                Of::Made(made) => (
+                    "made",
+                    made.request
+                        .as_ref()
+                        .map_or(&[][..], |request| &request.request_id),
+                ),
+                Of::Answered(answered) => ("answered", &answered.request_id[..]),
+                Of::Stopped(stopped) => ("stopped", &stopped.id[..]),
+                Of::Done(done) => ("done", &done.request_id[..]),
+                Of::Dropped(dropped) => ("dropped", &dropped.id[..]),
+            };
+            format!("request {what} {}", display_id(id))
+        }
         Event::Rename { name } => format!("rename {name:?}"),
         Event::Tick { at_ms } => format!("tick {at_ms}"),
         Event::ProviderExit { code, signal } => match signal {

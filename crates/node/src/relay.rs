@@ -229,30 +229,60 @@ async fn relay_input(
     if row.lifecycle == Lifecycle::Exited as i32 {
         let refused = rejected(Refusal::Exited);
         if host.is_sandbox() && row.native.is_none() {
-            return wake_with(host, id, input, refused, Startable::LeftBehind).await;
+            return wake_with(host, id, input.into(), refused, Startable::LeftBehind).await;
         }
         return Ok(refused);
     }
     if row.native.is_some() {
         return send_subagent_input(host, &row, input).await;
     }
+    relay_or_wake(host, id, &row, input.into(), Startable::Suspended).await
+}
+
+/// What a person says to an agent's process, and the id its verdict comes
+/// back under.
+#[derive(Clone)]
+pub(crate) struct Said {
+    pub id: Vec<u8>,
+    pub of: ctl_frame::Of,
+}
+
+impl From<wire::Input> for Said {
+    fn from(input: wire::Input) -> Self {
+        Self {
+            id: input.input_id.clone(),
+            of: ctl_frame::Of::Input(input),
+        }
+    }
+}
+
+/// Hands it to the agent's process, or to the one it wakes where the agent has
+/// none and is one of `starts`.
+pub(crate) async fn relay_or_wake(
+    host: &impl Relays,
+    id: AgentId,
+    row: &store::AgentRow,
+    said: Said,
+    starts: Startable,
+) -> Result<SendInputResponse, RelayError> {
     // A row that says suspended has no process to relay to: asked first, the
     // wake does not write to a connection its process left behind for a
     // moment, which would lose the input.
-    let verdict = if row.exit_cause == wire::ExitCause::Suspended as i32 {
+    let gone = row.lifecycle == Lifecycle::Exited as i32
+        || row.exit_cause == wire::ExitCause::Suspended as i32;
+    let verdict = if gone {
         rejected(Refusal::Exited)
     } else {
-        let of = ctl_frame::Of::Input(input.clone());
-        host.relay(id, input.input_id.clone(), of).await?
+        host.relay(id, said.id.clone(), said.of.clone()).await?
     };
     match rejection(&verdict).map(Rejected::refusal) {
-        Some(Refusal::Exited) => wake_with(host, id, input, verdict, Startable::Suspended).await,
+        Some(Refusal::Exited) => wake_with(host, id, said, verdict, starts).await,
         // On its way out: as it suspends the input waits for the exit and
         // wakes it. One the daemon is stopping is answered at once, not
         // after the stop's deadline.
         Some(Refusal::Exiting) => {
             host.mark_exiting(id);
-            wake_with(host, id, input, verdict, Startable::Suspended).await
+            wake_with(host, id, said, verdict, starts).await
         }
         _ => Ok(verdict),
     }
@@ -270,7 +300,7 @@ async fn relay_input(
 async fn wake_with(
     host: &impl Relays,
     id: AgentId,
-    input: wire::Input,
+    said: Said,
     mut refused: SendInputResponse,
     starts: Startable,
 ) -> Result<SendInputResponse, RelayError> {
@@ -289,8 +319,7 @@ async fn wake_with(
             // process on its way out is not one: the wake waits for it to
             // go.
             Ok(_) | Err(RegistryError::Live(_)) => {
-                let of = ctl_frame::Of::Input(input.clone());
-                let verdict = host.relay(id, input.input_id.clone(), of).await?;
+                let verdict = host.relay(id, said.id.clone(), said.of.clone()).await?;
                 match rejection(&verdict).map(Rejected::refusal) {
                     Some(Refusal::Exiting) => host.mark_exiting(id),
                     // Gone between the two: the wake decides again.

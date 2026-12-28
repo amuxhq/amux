@@ -8,7 +8,7 @@
 //! before that ask existed reads one it does not know and refuses it in
 //! words.
 //!
-//! The one ask today is a spawn: the child the tool server wants, with the
+//! One ask is a spawn: the child the tool server wants, with the
 //! host it is to run on named by id (the tool server resolved the name a
 //! model gave), or none for the agent's own host, which also starts one that
 //! is to have a sandbox of its own. The agent process makes
@@ -16,6 +16,9 @@
 //! call for another host on to it, and hands the answer back. So it knows
 //! of every child it asked for from before any daemon does, wherever the
 //! child runs.
+//!
+//! The other is for something that takes a key of the person's, which the
+//! agent process alone is given.
 //!
 //! Nothing richer is needed: an ask has one answer, and the tool server
 //! turns any refusal into words for the model anyway, so no status code
@@ -26,8 +29,8 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use wire::{
-    AgentAnswer, AgentAsk, AgentRefused, CreateAgentResponse, SpawnAsk, StartTaskResponse,
-    agent_answer, agent_ask,
+    AgentAnswer, AgentAsk, AgentRefused, AskApprovalRequest, CreateAgentResponse, SpawnAsk,
+    StartTaskResponse, agent_answer, agent_ask,
 };
 
 use crate::ctl::{read_message, write_message};
@@ -100,9 +103,28 @@ pub async fn spawn(dir: &Path, spawn: SpawnAsk) -> Result<Spawned, AskError> {
         Some(agent_answer::Of::Spawned(response)) => Ok(Spawned::Created(Box::new(response))),
         Some(agent_answer::Of::Started(response)) => Ok(Spawned::Started(Box::new(response))),
         Some(agent_answer::Of::Refused(refused)) => Ok(Spawned::Refused(refused.message)),
-        None => Err(AskError::Lost(io::Error::new(
+        Some(agent_answer::Of::Approval(_)) | None => Err(AskError::Lost(io::Error::new(
             io::ErrorKind::InvalidData,
             "an answer to a spawn of no kind this build knows",
+        ))),
+    }
+}
+
+/// Asks the agent process in `dir` for what takes a key: words for the model,
+/// or why nothing is done, in words too.
+pub async fn approval(
+    dir: &Path,
+    asked: AskApprovalRequest,
+) -> Result<Result<String, String>, AskError> {
+    let asked = AgentAsk {
+        of: Some(agent_ask::Of::Approval(asked)),
+    };
+    match ask(dir, &asked).await?.of {
+        Some(agent_answer::Of::Approval(answer)) => Ok(Ok(answer.text)),
+        Some(agent_answer::Of::Refused(refused)) => Ok(Err(refused.message)),
+        _ => Err(AskError::Lost(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "an answer to a request of no kind this build knows",
         ))),
     }
 }

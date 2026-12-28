@@ -174,6 +174,21 @@ pub mod msg_map {
     }
 }
 
+/// A protobuf message.
+pub mod msg {
+    use super::*;
+
+    pub fn serialize<T: Message + Name, S: Serializer>(value: &T, s: S) -> Result<S::Ok, S::Error> {
+        encode_msg(value).serialize(s)
+    }
+
+    pub fn deserialize<'de, T: Message + Default, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<T, D::Error> {
+        decode_msg(&String::deserialize(d)?)
+    }
+}
+
 /// An optional protobuf message.
 pub mod opt_msg {
     use super::*;

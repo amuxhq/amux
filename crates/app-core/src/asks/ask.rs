@@ -293,6 +293,8 @@ pub enum ChoiceOutcome {
     AllowKeyToRead,
     /// What the card shows is sent with the key.
     SendWithKey,
+    /// The command that the card shows is run with the key.
+    RunWithKey,
     /// No key is used. The agent may ask again.
     NotNow,
 }
@@ -325,7 +327,8 @@ impl ChoiceOutcome {
             | Self::UseSetUpAndOpenPullRequest { .. }
             | Self::AllowKey
             | Self::AllowKeyToRead
-            | Self::SendWithKey => false,
+            | Self::SendWithKey
+            | Self::RunWithKey => false,
         }
     }
 }

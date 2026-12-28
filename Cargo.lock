@@ -113,6 +113,7 @@ dependencies = [
  "claude-protocol",
  "codex-protocol",
  "core-ring",
+ "fake-website",
  "futures-util",
  "git-facts",
  "hyper-util",
@@ -125,6 +126,8 @@ dependencies = [
  "portable-pty",
  "prost",
  "provider-fakes",
+ "reqwest",
+ "secret-core",
  "serde",
  "serde_json",
  "sha2",
@@ -133,6 +136,7 @@ dependencies = [
  "tempfile",
  "terminal",
  "thiserror 2.0.20",
+ "tls",
  "tokio",
  "tonic",
  "tonic-prost",
@@ -140,6 +144,7 @@ dependencies = [
  "url",
  "uuid",
  "wire",
+ "zeroize",
  "zstd",
 ]
 
@@ -1700,6 +1705,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fake-website"
+version = "0.1.0"
+dependencies = [
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2701,6 +2718,7 @@ dependencies = [
  "prost",
  "prost-types",
  "redaction",
+ "secret-core",
  "serde",
  "serde_json",
  "sha2",
@@ -3218,6 +3236,7 @@ dependencies = [
  "bytes",
  "client",
  "daemon-core",
+ "fake-website",
  "futures-util",
  "http-body-util",
  "hyper",
@@ -3343,7 +3362,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "wire",
  "wt",
- "zeroize",
  "zstd",
 ]
 

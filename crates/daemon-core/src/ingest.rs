@@ -111,6 +111,7 @@ impl Daemon {
                     picked: None,
                     acp_sign_in: None,
                     acp_catalogue: None,
+                    asked: Vec::new(),
                     end: IngestEnd::Failed("the agent's journal was closed".to_owned()),
                     seen: 0,
                     skipped: 0,
@@ -140,6 +141,7 @@ impl Daemon {
                     picked: None,
                     acp_sign_in: None,
                     acp_catalogue: None,
+                    asked: Vec::new(),
                     end: IngestEnd::Failed(IngestError::Store(error).to_string()),
                     seen: 0,
                     skipped: 0,
@@ -200,6 +202,7 @@ impl Daemon {
                 picked: None,
                 acp_sign_in: None,
                 acp_catalogue: None,
+                asked: Vec::new(),
                 end: IngestEnd::Failed(error.to_string()),
                 seen,
                 skipped: 0,
@@ -271,6 +274,7 @@ impl Daemon {
                 picked: None,
                 acp_sign_in: None,
                 acp_catalogue: None,
+                asked: Vec::new(),
                 end: IngestEnd::Read,
                 seen: read.seen,
                 skipped: 0,
@@ -284,6 +288,7 @@ impl Daemon {
             picked: None,
             acp_sign_in: None,
             acp_catalogue: None,
+            asked: Vec::new(),
             end: if read.more {
                 IngestEnd::More
             } else {
@@ -301,6 +306,7 @@ impl Daemon {
                 now_ms: self.timers.now_ms as i64,
                 notify_delay_ms: self.settings.notify_delay_ms,
             };
+            report.asked = self.newly_asked(&key, &read.frames)?;
             // The rounds the prompts and messages the agent took send close
             // in the commit that takes them.
             let (committed, reviewed) =
@@ -414,6 +420,29 @@ impl Daemon {
             self.lane_committed(agent, &accepted, out);
         }
         Ok(report)
+    }
+
+    /// The requests that wait for the agent's person after `frames`, and
+    /// don't yet by its row.
+    fn newly_asked(
+        &self,
+        key: &AgentKey,
+        frames: &[(u64, wire::Step)],
+    ) -> Result<Vec<wire::ApprovalRequest>, IngestError> {
+        let mut newest = frames.iter().rev();
+        let newest = newest.find_map(|(_, step)| step.snapshot.as_ref());
+        let asked = newest.and_then(|snapshot| snapshot.approvals.as_ref());
+        let Some(asked) = asked.filter(|asked| !asked.waiting.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let row = self.store.agent(key)?;
+        let said = row.and_then(|row| row.approvals).unwrap_or_default();
+        let known = |one: &&wire::ApprovalRequest| {
+            let mut said = said.waiting.iter();
+            said.any(|known| known.request_id == one.request_id)
+        };
+        let new = asked.waiting.iter().filter(|one| !known(one));
+        Ok(new.cloned().collect())
     }
 
     /// A turn record with the items it draws above its work, each in full:
@@ -792,6 +821,7 @@ mod tests {
                 picked: None,
                 acp_sign_in: None,
                 acp_catalogue: None,
+                asked: Vec::new(),
                 end: IngestEnd::More,
                 seen: end,
                 skipped: 0,

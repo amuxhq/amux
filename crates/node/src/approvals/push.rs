@@ -1,5 +1,7 @@
 //! Telling a person's phones that something waits to be allowed.
 
+use std::sync::Arc;
+
 use daemon_core::payload::{KeyWanted, Push};
 use wire::{ApprovalRequest, Said};
 
@@ -8,7 +10,21 @@ use crate::terminals;
 
 /// Says on the phones paired with this host that this agent of its own asks
 /// for a key. It is for when the request begins to wait, and once.
-pub(crate) async fn wanted(runtime: &ProfileRuntime, agent: AgentId, request: &ApprovalRequest) {
+pub(crate) fn wanted(runtime: &Arc<ProfileRuntime>, agent: AgentId, request: &ApprovalRequest) {
+    // With no runtime there is no phone to tell either.
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let runtime = Arc::downgrade(runtime);
+    let request = request.clone();
+    handle.spawn(async move {
+        if let Some(runtime) = runtime.upgrade() {
+            send(&runtime, agent, &request).await;
+        }
+    });
+}
+
+async fn send(runtime: &ProfileRuntime, agent: AgentId, request: &ApprovalRequest) {
     let Said::KeyWanted {
         key,
         changes,

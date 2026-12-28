@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities resumable passes_unknown_commands
+snapshot capabilities stops_job resumable passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 1 tick 1800000000000
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED

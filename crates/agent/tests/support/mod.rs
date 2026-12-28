@@ -83,6 +83,8 @@ pub struct Setup {
     pub acp: provider_fakes::AcpAgent,
     /// The provider is signed out of its account.
     pub signed_out: bool,
+    /// Where what it asks for with a key goes.
+    pub websites: agent::Websites,
 }
 
 impl Setup {
@@ -105,6 +107,7 @@ impl Setup {
             effort: None,
             acp: provider_fakes::AcpAgent::default(),
             signed_out: false,
+            websites: agent::Websites::default(),
         }
     }
 }
@@ -116,6 +119,7 @@ pub struct Agent {
     pub clock: ManualClock,
     /// The size every incarnation cuts its journal's segments at.
     segment_bytes: u64,
+    websites: agent::Websites,
     release: PathBuf,
     task: Mutex<Option<JoinHandle<Result<ExitCause, AgentError>>>>,
     reader: Mutex<(journal::Reader, Log)>,
@@ -322,11 +326,12 @@ impl Agent {
             0 => agent::JOURNAL_SEGMENT_BYTES,
             bytes => bytes,
         };
-        let task = tokio::spawn(agent::run_cutting_segments_at(
+        let task = tokio::spawn(agent::run(
             dir.clone(),
             clock.clone(),
             segment_bytes,
             family(),
+            setup.websites.clone(),
         ));
         let reader = journal::Reader::new(dir.join(agent::JOURNAL), 0);
         Self {
@@ -335,6 +340,7 @@ impl Agent {
             dir,
             clock,
             segment_bytes,
+            websites: setup.websites,
             release,
             task: Mutex::new(Some(task)),
             reader: Mutex::new((reader, Log::default())),
@@ -344,6 +350,11 @@ impl Agent {
     /// Starts the next incarnation from the newest spec with its number
     /// bumped, after this one has exited.
     pub fn resume(&self) {
+        self.resume_with(|_| ());
+    }
+
+    /// [`Self::resume`], with what its daemon says differently this time.
+    pub fn resume_with(&self, change: impl FnOnce(&mut AgentSpec)) {
         let (n, mut spec) = (1..)
             .map_while(|n| {
                 std::fs::read(self.dir.join(format!("spec.{n}")))
@@ -354,6 +365,7 @@ impl Agent {
             .expect("a spec");
         spec.incarnation = n + 1;
         spec.bootstrap = None;
+        change(&mut spec);
         std::fs::write(
             self.dir.join(format!("spec.{}", n + 1)),
             spec.encode_to_vec(),
@@ -363,6 +375,7 @@ impl Agent {
             self.dir.clone(),
             self.clock.clone(),
             self.segment_bytes,
+            self.websites.clone(),
         ));
         *self.task.lock().unwrap() = Some(task);
     }
@@ -529,12 +542,12 @@ async fn run_when_unlocked(
     dir: PathBuf,
     clock: ManualClock,
     segment_bytes: u64,
+    websites: agent::Websites,
 ) -> Result<ExitCause, AgentError> {
     let started = std::time::Instant::now();
     loop {
-        match agent::run_cutting_segments_at(dir.clone(), clock.clone(), segment_bytes, family())
-            .await
-        {
+        let (dir, clock, websites) = (dir.clone(), clock.clone(), websites.clone());
+        match agent::run(dir, clock, segment_bytes, family(), websites).await {
             Err(AgentError::Locked(_)) if started.elapsed() < PATIENCE => {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -715,6 +728,27 @@ impl Daemon {
                 };
             }
         }
+    }
+
+    /// A person's answer to a request of the agent's.
+    pub async fn answers(&mut self, answer: wire::AnswerApprovalRequest) -> Verdict {
+        let id = answer.request_id.clone();
+        self.verdict(id, ctl_frame::Of::AnswerApproval(answer))
+            .await
+    }
+
+    /// Its person takes every request of the agent's back.
+    pub async fn stops_requests(&mut self) -> Verdict {
+        let id = b"a stop".to_vec();
+        let stop = wire::StopRequests { id: id.clone() };
+        self.verdict(id, ctl_frame::Of::StopRequests(stop)).await
+    }
+
+    /// The machine is to sleep.
+    pub async fn drops_keys(&mut self) -> Verdict {
+        let id = b"a sleep".to_vec();
+        let drop = wire::DropKeys { id: id.clone() };
+        self.verdict(id, ctl_frame::Of::DropKeys(drop)).await
     }
 
     /// Asks for the agent's part of a dump and waits for it.

@@ -76,7 +76,6 @@ CREATE TABLE agents (
   unseen_failed       INTEGER NOT NULL DEFAULT 0, -- 1: that turn failed or was cut short
   native              BLOB,              -- amux.v1.NativeChild: set on a provider subagent; NULL on an agent amux started
   review              BLOB,              -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
-  approvals           BLOB,              -- amux.v1.AgentApprovals: what it asked its person to allow; NULL for nothing
   creating            INTEGER NOT NULL DEFAULT 0, -- own rows: workspace is still being made
   run_incarnation     INTEGER,           -- own rows: the incarnation the current run began at
   -- What the row says to everyone under each experiment, version to encoded
@@ -104,7 +103,6 @@ CREATE TABLE deliveries (
   exit_signal         INTEGER,           -- exit: the signal that ended the provider, when one did
   outcome             INTEGER,           -- turn: amux.v1.TurnOutcome, how the turn ended
   last                INTEGER NOT NULL DEFAULT 0, -- turn: it was the incarnation's last (an exit report always is)
-  waits               INTEGER NOT NULL DEFAULT 0, -- turn: the child waits for its person, and reports again
   PRIMARY KEY (child_id, incarnation, exited, turn_id)
 ) STRICT;
 
@@ -442,10 +440,13 @@ END;
     r#"
 ALTER TABLE turns ADD COLUMN presented BLOB; -- item keys, length-delimited, oldest first
 "#,
-    // 3: what a trusted host is to this one. 0, as in every row from
-    // before, is another of the person's own devices.
+    // 3: what a trusted host is to this one, where 0, as in every row from
+    // before, is another of the person's own devices; and what an agent waits
+    // for its person to allow, which no agent from before does.
     r#"
 ALTER TABLE trusted_hosts ADD COLUMN role INTEGER NOT NULL DEFAULT 0; -- 0 a device of the person's, 1 a sandbox, 2 a controller of this one
 ALTER TABLE trusted_hosts ADD COLUMN started_for BLOB; -- a sandbox: the host and the id of the agent that asked for it, when one did
+ALTER TABLE agents ADD COLUMN approvals BLOB; -- amux.v1.AgentApprovals: what it asked its person to allow; NULL for nothing
+ALTER TABLE deliveries ADD COLUMN waits INTEGER NOT NULL DEFAULT 0; -- turn: the child waits for its person, and reports again
 "#,
 ];

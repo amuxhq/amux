@@ -253,6 +253,37 @@ pub(crate) fn push(line: &mut Line<'static>, text: impl AsRef<str>, style: Style
     }
 }
 
+pub(crate) fn runs_width(runs: &[(String, Style)]) -> usize {
+    runs.iter().map(|(text, _)| str_width(text)).sum()
+}
+
+/// `runs` on as many lines `width` columns wide as they take, broken wherever
+/// one is full: code has no better place.
+pub(crate) fn wrap_runs(runs: &[(String, Style)], width: usize) -> Vec<Vec<(String, Style)>> {
+    let mut lines = vec![Vec::new()];
+    let mut left = width;
+    for (text, style) in runs {
+        let mut rest = &**text;
+        while !rest.is_empty() {
+            let mut part = clip_to_width(rest, left);
+            if part.is_empty() {
+                if left < width {
+                    lines.push(Vec::new());
+                    left = width;
+                    continue;
+                }
+                // One wider than a whole line is on a line all the same.
+                part = &rest[..rest.chars().next().map_or(0, char::len_utf8)];
+            }
+            left = left.saturating_sub(str_width(part));
+            let line = lines.last_mut().expect("it has one from the start");
+            line.push((part.to_owned(), *style));
+            rest = &rest[part.len()..];
+        }
+    }
+    lines
+}
+
 /// Appends styled runs to `line`, clipped so the line stays within `width`
 /// with an ellipsis where anything was cut, as [`push`] clips one.
 pub(crate) fn push_runs(line: &mut Line<'static>, runs: &[(String, Style)], width: usize) {

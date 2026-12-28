@@ -7,6 +7,8 @@
 //! Enter presses the one walked to, and a field walked to takes what is
 //! typed. None of it decides anything; each press is the core's offer.
 
+use std::ops::Range;
+
 use app_core::{FieldId, Offer};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
@@ -105,6 +107,62 @@ pub(crate) struct Doc {
     /// The first stop that asks something waiting for an answer, walked to
     /// when nothing else is, so its keys are in the footer.
     pub(crate) asking: Option<usize>,
+    /// Runs of stops of which one is in force: up and down pass each as one,
+    /// and begin on that.
+    choices: Vec<Choices>,
+}
+
+/// Several things to press of which one is in force.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Choices {
+    stops: Range<usize>,
+    chosen: usize,
+}
+
+/// Where the arrows go from a stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Up,
+    Down,
+    /// Only among what stands side by side.
+    Left,
+    Right,
+}
+
+/// What the arrows walk on a page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Walks {
+    /// Whether each stop is one of several on its line.
+    beside: Vec<bool>,
+    choices: Vec<Choices>,
+}
+
+impl Walks {
+    fn among(&self, at: usize) -> Option<&Choices> {
+        self.choices.iter().find(|all| all.stops.contains(&at))
+    }
+
+    /// The stop reached from `at`, which stays where there is none that way.
+    pub(crate) fn go(&self, at: usize, way: Way) -> usize {
+        let last = self.beside.len().saturating_sub(1);
+        let among = self.among(at);
+        let next = match (way, among) {
+            (Way::Up, Some(all)) => all.stops.start.checked_sub(1),
+            (Way::Down, Some(all)) => Some(all.stops.end),
+            (Way::Up | Way::Left, _) => at.checked_sub(1),
+            (Way::Down | Way::Right, _) => Some(at + 1),
+        };
+        let Some(next) = next.filter(|next| *next <= last) else {
+            return at;
+        };
+        match way {
+            Way::Up | Way::Down => self.among(next).map_or(next, |all| all.chosen),
+            Way::Left | Way::Right => {
+                let with_it = self.among(next) == among && self.beside[at] && self.beside[next];
+                if with_it { next } else { at }
+            }
+        }
+    }
 }
 
 impl Doc {
@@ -404,6 +462,22 @@ impl Doc {
         self.stops.push((row, None, Stop::Press(intent.clone())));
         let width = self.width;
         self.spot(0, width, Click::Do(intent))
+    }
+
+    /// Everything pressed since the stop `from` is one choice, of which the
+    /// one at `chosen` is in force.
+    pub(crate) fn choice(&mut self, from: usize, chosen: usize) {
+        let stops = from..self.stops.len();
+        if stops.contains(&chosen) {
+            self.choices.push(Choices { stops, chosen });
+        }
+    }
+
+    pub(crate) fn walks(&self) -> Walks {
+        Walks {
+            beside: self.stops.iter().map(|(_, at, _)| at.is_some()).collect(),
+            choices: self.choices.clone(),
+        }
     }
 
     pub(crate) fn stops(&self) -> Vec<Stop> {

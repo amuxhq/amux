@@ -386,6 +386,8 @@ impl Shape for Desk {
             // Nothing on screen belongs to another account: the place follows
             // the profile in front as it settles.
             News::Switched | News::SandboxesConnected { .. } => {}
+            // The page they were shared from lists them.
+            News::FilesShared(_) => {}
             News::OpenSandboxes => place.show(Rail::Sandboxes),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),

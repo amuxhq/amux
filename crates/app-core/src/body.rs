@@ -172,6 +172,9 @@ pub enum News {
         profile: ProfileId,
         provider: Vec<u8>,
     },
+    /// Files were shared with a repository's sandboxes from here, just now,
+    /// in words.
+    FilesShared(String),
     /// Another profile is in front.
     Switched,
     /// A device was paired with this profile from here, just now.

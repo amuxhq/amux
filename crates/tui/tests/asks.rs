@@ -70,13 +70,7 @@ fn walked(seen: &mut Seen) -> String {
 fn a_command_asked_for_draws_its_answers_and_the_way_to_refuse() {
     let (mut seen, _) = asking(Ask::Permission(to_run("rm -r build")));
     let text = seen.text();
-    for words in [
-        "Wants to run",
-        "rm -r build",
-        "1. Yes",
-        "esc",
-        "ctrl+x interrupt",
-    ] {
+    for words in ["Wants to run", "rm -r build", "1. Yes", "ctrl+x interrupt"] {
         assert!(text.contains(words), "{words:?}:\n{text}");
     }
     assert!(
@@ -100,6 +94,13 @@ fn the_arrows_walk_the_answers_and_enter_gives_the_one_walked_to() {
         "the ask is gone:\n{}",
         seen.text()
     );
+}
+
+#[test]
+fn esc_answers_nothing() {
+    let (mut seen, agent) = asking(Ask::Permission(to_run("rm -r build")));
+    seen.code(KeyCode::Esc);
+    assert!(!answered(&seen, &agent));
 }
 
 #[test]

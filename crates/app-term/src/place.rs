@@ -209,7 +209,7 @@ impl Place {
         }
     }
 
-    fn say(&mut self, notice: Notice, now: Ms) {
+    pub(crate) fn say(&mut self, notice: Notice, now: Ms) {
         self.notice = Some((notice, now));
     }
 
@@ -999,13 +999,16 @@ impl Place {
                     return;
                 }
             } else {
-                let answer = match key.code {
-                    Code::Enter => Some(AnswerKey::Return),
-                    Code::Esc => Some(AnswerKey::Escape),
-                    _ => None,
-                };
-                if let Some(key) = answer {
-                    body.act(Act::Asks(chat, AsksAct::Key { ask, key }), cx);
+                match key.code {
+                    Code::Enter => {
+                        let key = AnswerKey::Return;
+                        body.act(Act::Asks(chat, AsksAct::Key { ask, key }), cx);
+                    }
+                    // It goes back a step of the ask, or in the chat, and
+                    // never answers.
+                    Code::Esc if asks.back.ready().is_some() => press(body, &asks.back, cx),
+                    Code::Esc => self.back(body, cx),
+                    _ => {}
                 }
                 return;
             }

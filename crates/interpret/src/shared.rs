@@ -1032,7 +1032,7 @@ pub struct Shared<A: OpenAsk> {
     /// and at most [`REMEMBERED`]. Whoever sent one and lost the answer
     /// sends it again under its id: it is accepted again, and nothing more
     /// is done for it.
-    #[serde(with = "serde_pb::bytes_vec")]
+    #[serde(default, with = "serde_pb::bytes_vec")]
     accepted_ids: Vec<Vec<u8>>,
     /// Agent messages accepted and not yet given to the provider, oldest
     /// first: one that came before the provider took input, the one the
@@ -1353,6 +1353,7 @@ impl<A: OpenAsk> Shared<A> {
         }
         self.now_ms = self.now_ms.max(spec.created_at_ms);
         self.fresh = true;
+        self.has_parent = spec.parent.is_some();
         for envelope in self.requests.process_starts(&spec.open_requests) {
             self.message_accepted(envelope);
         }

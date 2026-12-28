@@ -131,34 +131,40 @@ pub(super) fn page(url: &str) -> Option<&str> {
     (!site.is_empty() && !site.contains('@') && crate::feed::opens(url)).then_some(site)
 }
 
-/// `text` with each key named where it goes, and whether anything stands
-/// beside them.
-fn with_names(text: &str, secrets: &[WantedSecret]) -> (String, bool) {
+/// `text` with each of `keys` named where it goes, and whether anything stands
+/// beside them. A key is its placeholder, and what it is called.
+fn with_names(text: &str, keys: &[(String, &str)]) -> (String, bool) {
     let mut said = text.to_owned();
     let mut rest = text.to_owned();
-    for one in secrets {
-        let written = format!("{{{{{}}}}}", one.placeholder);
-        said = said.replace(&written, &format!("({})", wire::key_called(&one.name)));
-        rest = rest.replace(&written, "");
+    for (written, name) in keys {
+        said = said.replace(written, &format!("({})", wire::key_called(name)));
+        rest = rest.replace(written, "");
     }
     (said, !rest.trim().is_empty())
 }
 
 /// What a request has beside its address and its body: some sites do another
-/// thing for a header that says so. `whole` where nothing is to be left out
-/// but the usual way to send a key.
-fn besides(website: &UseWebsite, secrets: &[WantedSecret], whole: bool) -> Vec<KeyLine> {
+/// thing for a header that says so. Left out are JSON said to be JSON, and a
+/// key sent as most are, after one word. `whole` where nothing else is; a read
+/// at the key's own site leaves out what is as good as always there.
+fn besides(website: &UseWebsite, keys: &[(String, &str)], whole: bool) -> Vec<KeyLine> {
     let header = |header: &wire::HttpHeader| {
-        let (said, more) = with_names(&header.value, secrets);
+        let (said, more) = with_names(&header.value, keys);
         let has_key = said != header.value;
-        let is_shown = match &*header.name.to_lowercase() {
-            // One word before the key says how it is sent.
-            "authorization" => !has_key || header.value.split_whitespace().count() > 2,
-            "content-type" => whole && !header.value.to_lowercase().starts_with("application/json"),
-            "accept" | "user-agent" => has_key,
-            _ => !has_key || more || whole,
+        let name = header.name.to_lowercase();
+        let is_usual = match &*name {
+            "content-type" => header.value == "application/json",
+            "authorization" => header.value.split_once(' ').is_some_and(|(word, key)| {
+                word.chars().all(|it| it.is_ascii_alphanumeric())
+                    && keys.iter().any(|(written, _)| key == written)
+            }),
+            _ => false,
         };
-        is_shown.then(|| {
+        let is_plain = match has_key {
+            true => !more,
+            false => matches!(&*name, "accept" | "content-type" | "user-agent"),
+        };
+        (!is_usual && (whole || !is_plain)).then(|| {
             line(
                 "With",
                 format!("{}: {said}", header.name),
@@ -169,7 +175,7 @@ fn besides(website: &UseWebsite, secrets: &[WantedSecret], whole: bool) -> Vec<K
     let (mut user, mut password) = (None, None);
     if let Some(basic) = &website.basic {
         let shown = |text: &str| {
-            let (said, more) = with_names(text, secrets);
+            let (said, more) = with_names(text, keys);
             more.then_some(said)
         };
         user = shown(&basic.username);
@@ -190,6 +196,15 @@ impl Answering {
             Comes::Unchosen => None,
             Comes::Pasted => slot.elsewhere.first(),
         }
+    }
+
+    /// What the key that goes where `wanted` is asked for is called: the one
+    /// the person chose may be another.
+    fn called<'a>(&self, asked: &'a Asked<'a>, wanted: &'a WantedSecret) -> &'a str {
+        let mut slots = (0..).zip(&asked.slots);
+        let slot = slots.find(|(_, slot)| alike(slot.wanted, wanted));
+        let chosen = slot.and_then(|(at, slot)| self.of(at, slot));
+        chosen.map_or(&wanted.name, |one| &one.about.name)
     }
 
     /// Whether a saved key would go to a site it isn't saved for.
@@ -267,10 +282,8 @@ impl Answering {
 
     fn title(&self, asked: &Asked<'_>) -> String {
         let slots = || (0..).zip(&asked.slots);
-        let saved = slots().map(|(at, slot)| {
-            let one = self.of(at, slot);
-            one.map_or_else(|| slot.wanted.name.clone(), |one| one.about.name.clone())
-        });
+        let saved = asked.slots.iter();
+        let saved = saved.map(|slot| self.called(asked, slot.wanted).to_owned());
         let saved: Vec<_> = saved.collect();
         if self.new_site(asked) {
             return words::sends(&saved);
@@ -486,10 +499,7 @@ impl Answering {
             });
         }
         for wanted in asked.requests.iter().flat_map(|request| &request.secrets) {
-            let mut slots = (0..).zip(&asked.slots);
-            let slot = slots.find(|(_, slot)| alike(slot.wanted, wanted));
-            let chosen = slot.and_then(|(at, slot)| self.of(at, slot));
-            let name = chosen.map_or(&wanted.name, |one| &one.about.name);
+            let name = self.called(asked, wanted);
             lines.push(line("Key", words::given(name, wanted), Words));
         }
         lines
@@ -536,7 +546,12 @@ impl Answering {
                 sent: website.body.clone(),
                 ..line(label, said, Code)
             });
-            lines.extend(besides(website, &request.secrets, changes || new_site));
+            let keys = request.secrets.iter().map(|one| {
+                let written = format!("{{{{{}}}}}", one.placeholder);
+                (written, self.called(asked, one))
+            });
+            let keys: Vec<_> = keys.collect();
+            lines.extend(besides(website, &keys, changes || new_site));
         }
         let has = |effect| {
             asked
@@ -567,7 +582,7 @@ impl Answering {
         });
         let new_site = self.new_site(asked).then(|| {
             let slots = asked.slots.iter();
-            let names = slots.map(|slot| slot.wanted.name.clone());
+            let names = slots.map(|slot| self.called(asked, slot.wanted).to_owned());
             words::chose_this_site(&names.collect::<Vec<_>>())
         });
         let project = asked.command().filter(|run| run.runs_project_code);

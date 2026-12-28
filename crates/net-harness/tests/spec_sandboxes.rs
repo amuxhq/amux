@@ -1399,7 +1399,16 @@ async fn a_phone_is_told_once_of_a_key_that_is_refused() {
             let account = world.account;
             assert_eq!(push.what, stopped(account, wire::SandboxStop::Key));
         }
+        // Its person connects it again, as the notification asks them to.
+        let desk = world.net.runtime("desk").unwrap();
+        let name = format!("sandbox-provider/{}", world.account);
+        let account = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
+        let mut account = wire::SharedSandboxProvider::decode(&*account).unwrap();
+        account.label = format!("pretend {told}");
+        desk.shared().set(&name, account.encode_to_vec()).unwrap();
+        drop(desk);
         folders.rules().refuse(None);
+        world.told(told).await;
         world.send("desk", "Go on.").await.unwrap();
         world.until_turns("desk", told + 1).await;
     }

@@ -128,6 +128,8 @@ pub struct Seen {
     pub busy: bool,
     /// Whatever may be refused a sandbox for want of it is paid for.
     pub paid: bool,
+    /// When its account's entry was last written, as by a new key.
+    pub account_at: i64,
     /// Its disk is being kept as a copy: nothing is done with its machine.
     pub being_kept: bool,
     /// Why the person's own server that it is on cannot be asked.
@@ -309,10 +311,12 @@ pub struct Device {
     given_up: bool,
     /// Why it was given nothing to link with, the last that was asked for.
     no_token: Option<NoToken>,
-    /// How often it was asked for, what was paid for and what its server was
-    /// held by when this device last decided.
+    /// How often it was asked for, what was paid for, when its account's entry
+    /// was written and what its server was held by when this device last
+    /// decided.
     asked: u64,
     paid: bool,
+    account_at: i64,
     server: Option<Held>,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
@@ -635,7 +639,16 @@ impl Device {
         if self.is_asked_again(seen.asked) || is_paid_now && self.no_token.is_some() {
             self.try_now();
         }
+        // What it refused was of the key it had then.
+        let is_of_account = matches!(
+            self.trouble,
+            Some(ProviderError::SignIn { .. } | ProviderError::Plan { .. })
+        );
+        if seen.account_at != self.account_at && is_of_account && self.no_token.is_none() {
+            self.try_now();
+        }
         (self.asked, self.paid) = (seen.asked, seen.paid);
+        self.account_at = seen.account_at;
         let held = seen.server.filter(|_| !entry.deleted);
         match (self.server, held) {
             (Some(Held::GettingReady), None) => self.try_now(),

@@ -1391,6 +1391,10 @@ impl Place {
         self.at == At::NewAgent
     }
 
+    pub(crate) fn new_agent(&mut self) {
+        self.at = At::NewAgent;
+    }
+
     /// An agent was not started: whoever waits in its chat goes back to
     /// what they wrote, which says why. Keys held meanwhile are taken by
     /// nothing, so an Enter meant for the chat never starts it again.

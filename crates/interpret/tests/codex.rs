@@ -4611,7 +4611,7 @@ fn a_plan_holds_its_turn_open_until_it_is_decided() {
         let stepped = Codex::step(&mut state, event);
         assert!(stepped.broken.is_none(), "{:?}", stepped.broken);
         if asked.is_none() && state.shared().asks().get("plan:turn-1-plan").is_some() {
-            asked = Some(stepped.step.report);
+            asked = Some(stepped.step.report.clone());
         }
         if answers {
             decided = Some(stepped);

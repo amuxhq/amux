@@ -314,8 +314,6 @@ Enter on a row opens its chat. From top to bottom:
   header says where the chat stands only when that is a problem: `ended`, `finished` or `stopped` once it exited (why
   one failed is at the end of the feed), `catching up` before the first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
   current, this device signed out, or the host unpaired this device).
-- **The family line**, for an agent with a parent or children: the parent, the number of subagents and how many
-  others in the whole family need you, grandchildren and the parent's side included.
 - **The feed**, the shared feed of the chat (`app_core::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
   row or from wherever the reader scrolled; the chat reads its history by outline entries and draws only the rows
   the feed holds, each placed in its run:
@@ -539,8 +537,8 @@ running, its command with how long it has run, which opens the step that started
 asks about the one marked. A command amux runs with a person's key is one of them, and this is its only stop. While
 the question stands every key but the leader's is an answer to it, so what the agent asks meanwhile is not allowed
 unseen. A job asked to stop reads `Stopping…` in place of its age until it ends, and a stop that was refused shows
-why under the job, which can be stopped again. Then the changed files the header counts, with what they are counted
-against (`Changes 6 since main`), root files first and then each folder with its files and their lines added and
+why under the job, which can be stopped again. The agents it started are listed by name, those that are over last, and
+a click on one opens its chat. Then the changed files the header counts, with what they are counted against (`Changes 6 since main`), root files first and then each folder with its files and their lines added and
 removed, each opening the review page at that file; and its tool servers that need signing in or failed. The changed
 files are asked for (`GetChanges`) while the overview shows, again when the row's totals move. Each chat keeps its
 own: open or closed as it was left there, with its folds.
@@ -867,7 +865,7 @@ writing, answering, and moving between screens.
 ## Command-line verbs
 
 Every verb takes `--profile <label or id>`; without it, the first profile. An agent is named by its name,
-`name@host` where agents on two hosts share a name, its id, or the short id `amux ls` prints. `amux --help` lists
+`name@host`, or `host/name` as `amux ls` prints it, where agents on two hosts share a name, its id, or the short id `amux ls` prints. `amux --help` lists
 these; the entries amux and service managers run are hidden from it and listed after the table.
 
 | Verb | What it does |

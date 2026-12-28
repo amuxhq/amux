@@ -1,6 +1,6 @@
 //! What of the list a sandbox is given.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
 use sandbox_guest::files::file_name;
@@ -67,10 +67,12 @@ pub fn passing(list: &List) -> BTreeSet<HostId> {
     passing.map(|(id, _)| id).collect()
 }
 
-/// The others: each has a chat, or is about to.
-pub fn with_a_chat(list: &List) -> BTreeSet<HostId> {
+/// The others: each has a chat, or is about to, and what its agent is called.
+pub fn with_a_chat(list: &List) -> BTreeMap<HostId, Option<String>> {
     let chats = sandboxes(list).filter(|(_, one)| !is_passing(one));
-    chats.map(|(id, _)| id).collect()
+    chats
+        .map(|(id, one)| (id, one.chat.map(|chat| chat.name)))
+        .collect()
 }
 
 fn is_passing(sandbox: &SharedSandbox) -> bool {

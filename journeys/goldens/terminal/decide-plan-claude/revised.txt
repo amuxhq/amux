@@ -28,7 +28,7 @@
   │                                                                                                        │
   │ › 1. Yes, implement this plan                                                                          │
   │   2. Yes, and switch to accept edits                                                                   │
-  │   3. No, keep planning  esc                                                                            │
+  │   3. No, keep planning                                                                                 │
   ╰──────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) · plan ─╯
 
-  enter choose   esc back   ctrl+x interrupt                                                     ctrl+a more
+  enter choose   ctrl+x interrupt                                                                ctrl+a more

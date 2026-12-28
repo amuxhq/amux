@@ -1778,7 +1778,8 @@ impl Writing {
 
     /// The text a parent's report of the turn carries, and how the turn
     /// ended: from its ended record, which the interpreter writes in the
-    /// same step as the report, its answer's items' text in order. A report
+    /// same step as the report, its answer's items' text in order, and then
+    /// why it failed. A report
     /// with no such record still reaches the parent, with no words and no
     /// outcome, so the parent is never left waiting on it.
     fn report_of(
@@ -1798,6 +1799,10 @@ impl Writing {
         let mut texts = Vec::new();
         for key in &turn.answer {
             texts.push(rows.item_text(&agent, key)?);
+        }
+        // A provider may have said why in its reply already.
+        if !texts.iter().any(|text| text.contains(&report.failure)) {
+            texts.push(report.failure.clone());
         }
         Ok((texts.join("\n\n"), turn.outcome))
     }

@@ -433,6 +433,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
             turn_id: 3,
             last: true,
             waits: false,
+            failure: "the model is gone".into(),
         }),
         ..Default::default()
     }]);
@@ -444,6 +445,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
             turn_id: 4,
             last: false,
             waits: false,
+            failure: String::new(),
         }),
         ..Default::default()
     }]);
@@ -463,7 +465,12 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
     assert_eq!(
         fresh.store.deliveries().unwrap(),
         [
-            report(3, "text of a\n\ntext of b", TurnOutcome::Failed, true),
+            report(
+                3,
+                "text of a\n\ntext of b\n\nthe model is gone",
+                TurnOutcome::Failed,
+                true
+            ),
             report(4, "", TurnOutcome::Unspecified, false),
         ]
     );
@@ -484,6 +491,7 @@ fn a_child_that_waits_for_its_person_says_so_in_its_report() {
                 turn_id: turn,
                 last,
                 waits,
+                failure: String::new(),
             }),
             ..Default::default()
         }]);
@@ -809,6 +817,7 @@ fn reported(id: u64, outcome: TurnOutcome) -> Step {
             turn_id: id,
             last: false,
             waits: false,
+            failure: String::new(),
         }),
         ..Default::default()
     }

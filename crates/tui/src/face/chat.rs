@@ -1281,7 +1281,7 @@ fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'st
         exit => exit.and_then(words::exit_words),
     };
     if let Some(words) = ended {
-        tail.push(crate::chat::rows::rule(words, width, theme));
+        tail.extend(crate::chat::rows::ended(words, width, theme));
         tail.push(Line::default());
     }
     tail

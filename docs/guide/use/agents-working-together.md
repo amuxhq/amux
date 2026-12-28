@@ -49,8 +49,9 @@ and it can't reach anything you couldn't.
 ## Subagents
 
 An agent started by another agent is its subagent. Your agent list shows only
-the agent that started it; that agent's chat shows its family above the
-messages, and you open a subagent from there. A subagent is an ordinary agent
+the agent that started it. That agent's overview lists its subagents, and you
+open one from there: in the terminal, press Ctrl+O in the chat and click the
+subagent's name. A subagent is an ordinary agent
 in every other way. You can open its chat, read what it's doing, and message it
 yourself.
 
@@ -60,10 +61,10 @@ on its row.
 
 A subagent does one job. When it finishes its task and has nothing left to do,
 it exits, and its last message goes back to the agent that started it, which
-carries on from there. If that agent sends it more work later, the subagent
-starts again where it left off, with everything it knew. Only the agent that
-started a subagent can wake it this way, though you can always resume it
-yourself.
+carries on from there. If it fails, that agent is told so, and why. If that
+agent sends it more work later, the subagent starts again where it left off,
+with everything it knew. Only the agent that started a subagent can wake it
+this way, though you can always resume it yourself.
 
 To start a subagent on another device, the agent needs a folder on that
 device. If it doesn't know one, it asks you.

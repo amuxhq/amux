@@ -210,8 +210,10 @@ impl ProfileRuntime {
     /// The one agent a reference names, across the fleet the store knows.
     /// A reference is any form amux prints: the agent's id with or without
     /// dashes, the eight-character short id `amux ls` shows (any prefix of
-    /// the id at least that long), its name, or `name@host` where names on
-    /// two hosts meet. Names are unique on a host, so `name@host` picks one.
+    /// the id at least that long), its name, or, where names on two hosts
+    /// meet, `host/name` as `amux ls` has it or `name@host`. Names are unique
+    /// on a host; that several hosts are called the same matters only where
+    /// each has an agent of that name.
     pub async fn resolve_agent(&self, reference: &str) -> Result<Agent, ServeError> {
         if let Ok(id) = uuid::Uuid::parse_str(reference) {
             return self
@@ -220,25 +222,20 @@ impl ProfileRuntime {
                 .map(|row| to_wire(&row))
                 .ok_or_else(|| ServeError::NoAgentNamed(reference.to_owned()));
         }
-        let (name, host) = match reference.rsplit_once('@') {
-            Some((name, host)) => (name, Some(host)),
-            None => (reference, None),
+        // No agent's name has either sign in it.
+        let (name, host) = match (reference.split_once('@'), reference.rsplit_once('/')) {
+            (Some((name, host)), _) | (None, Some((host, name))) => (name, Some(host)),
+            (None, None) => (reference, None),
         };
-        let host = match host {
-            Some(host) => Some(
-                self.resolve_host(host)
-                    .map_err(|_| ServeError::NoAgentNamed(reference.to_owned()))?,
-            ),
-            None => None,
-        };
+        let hosts = host.map(|host| self.hosts_named(host));
         let short =
-            (host.is_none() && is_short_id(reference)).then(|| reference.to_ascii_lowercase());
+            (hosts.is_none() && is_short_id(reference)).then(|| reference.to_ascii_lowercase());
         let name = name.to_owned();
         let rows = self
             .read_rows(move |store| {
                 let mut rows = store.agent_by_name(&name)?;
-                if let Some(host) = host {
-                    rows.retain(|row| row.agent.host == host.as_bytes());
+                if let Some(hosts) = hosts {
+                    rows.retain(|row| hosts.contains(&row.agent.host));
                 } else if let Some(prefix) = short.filter(|_| rows.is_empty()) {
                     rows = store.agents_by_id_prefix(&prefix)?;
                 }

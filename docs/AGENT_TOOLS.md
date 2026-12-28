@@ -451,7 +451,7 @@ its name and description, and the two are wanted in different situations.
 
 Sends `text` to the agent named `to`, with an optional `context`, a thread
 label the recipient sees with the message. `to` is resolved as `ResolveAgent`
-resolves a reference (a name, `name@host`, or an id in any form amux prints),
+resolves a reference (a name, `host/name`, `name@host`, or an id in any form amux prints),
 across the fleet, own and replica rows alike; an unknown name is refused
 before anything is sent, and a name agents on two hosts share is refused
 offering the `name@host` forms that pick each. An attachment element in
@@ -983,8 +983,10 @@ ended, `was stopped before it finished`, `was interrupted before it finished
 its turn` or `failed before it finished its turn`) or
 `[agent <name> stopped: <cause>]` for every kind of agent, so its model can
 tell a child's words from its person's. A turn a stop cuts short ends
-stopped, whatever the provider calls its end. The item in the parent's
-transcript keeps the words alone; its sender is on the item.
+stopped, whatever the provider calls its end. A failed turn's report ends with
+why, in the provider's words. The item in the parent's transcript keeps the
+words alone; its sender, and whether the child finished, failed or was stopped,
+are on the item.
 
 ## Across hosts
 

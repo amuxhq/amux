@@ -77,7 +77,8 @@ message ChildReport {
 
 // A child's turn ended.
 message TurnEnded {
-  // The child's last message; empty when the turn ended with no text.
+  // The child's last message, and after it why the turn failed, if it did;
+  // empty when the turn ended with neither.
   string text = 1;
   // How the turn ended, so the parent hears a stopped or interrupted turn
   // as that, not as finished.
@@ -692,6 +693,8 @@ message TurnReport {
   // The agent waits for its person to allow what it asked for, and goes on
   // once they have answered. Marked by the agent process too.
   bool waits = 3;
+  // Why the turn failed, in the provider's words; empty for any other.
+  string failure = 4;
 }
 
 // How a turn ended: on its Turn record, and on a child's finished report to

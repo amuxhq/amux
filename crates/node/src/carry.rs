@@ -37,8 +37,10 @@
 //! A call is sent again from here for two reasons: it never began, which a
 //! sandbox falling asleep says as it refuses it, or its answer was lost and
 //! its caller marked it ([`wire::REPEATABLE_HEADER`]) as one that does no more
-//! when it arrives twice than once. Any other whose answer is lost is left to
-//! its caller, who is told that it may have arrived.
+//! when it arrives twice than once. Lost is an answer whose link failed under
+//! it; from a sandbox, which may be stopped with its link still up, also one
+//! that has not begun within the limit. Any other is left to its caller, who
+//! is told that it may have arrived.
 //!
 //! It deals only in plain HTTP requests and responses with streaming
 //! bodies: a link failure is told by the response body ending in an error,
@@ -279,9 +281,15 @@ impl Carrier {
             let answer = answer_begun(channel.oneshot(request), &sent).await;
             let again = match &answer {
                 Some(Ok(response)) => again_if_not_begun && fell_asleep(response.headers()),
-                Some(Err(_)) | None => {
+                Some(Err(_)) => {
                     lost += 1;
                     again_if_lost
+                }
+                // Its link stands, so it has the call. A sandbox may have been
+                // stopped all the same, which its link says nothing of yet.
+                None => {
+                    lost += 1;
+                    again_if_lost && want.is_some()
                 }
             };
             if !again {

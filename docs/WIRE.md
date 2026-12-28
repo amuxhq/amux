@@ -113,9 +113,10 @@ on the way is under [errors](#errors).
 
 A client marks a call that does no more when it arrives twice than once with
 an `amux-repeatable` header, as every client marks `SendInput`, whose agent
-knows an input by its id. When the answer to a marked call is lost, the node
+knows an input by its id. When the link fails under a marked call, the node
 that carried it sends it again, three times at most, before it answers
-`ABORTED`. It sends any call again that a sandbox falling asleep refused,
+`ABORTED`; to a sandbox, which may be stopped with its link still up, also when
+no answer begins in time. It sends any call again that a sandbox falling asleep refused,
 since that one never began.
 
 ### The caller
@@ -210,8 +211,8 @@ holds one event. The tables name what a response holds.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `SubscribeInventory` | stream of `InventoryEvent` | Every host this node trusts or could pair with, and every agent row it holds, its own and its copies: the current set, `CaughtUp`, then changes |
-| `ResolveAgent` | `Agent` | Fleet-wide reference to row: an id in any form amux prints (with or without dashes, or the short id's eight or more leading hex digits), a name, or `name@host`. Names are unique on a host, so `name@host` picks one; a bare name matching agents on two hosts is ambiguous, and the message offers those forms. Every other call takes an agent id. |
-| `ResolveHost` | `HostEntry` | A host by the name a person uses for it, among this host and the hosts it trusts: an exact match first, then one ignoring case. `NOT_FOUND` names the hosts it knows, and `FAILED_PRECONDITION` says more than one answers. The entry's id is the address a host service there is called with |
+| `ResolveAgent` | `Agent` | Fleet-wide reference to row: an id in any form amux prints (with or without dashes, or the short id's eight or more leading hex digits), a name, `host/name` as `amux ls` has it, or `name@host`. Names are unique on a host, so those pick one unless several hosts share a name; a bare name matching agents on two hosts is ambiguous, and the message offers those forms. Every other call takes an agent id. |
+| `ResolveHost` | `HostEntry` | A host by the name a person uses for it, among this host and the hosts it trusts: an exact match first, then one ignoring case, then the one whose id starts so. Sandboxes on one provider share its name, so each answers to `provider/agent` too, by its agent. `NOT_FOUND` names the hosts it knows, and `FAILED_PRECONDITION` says more than one answers. The entry's id is the address a host service there is called with |
 
 `service SessionService` in [`session_service.proto`](../proto/amux/v1/session_service.proto):
 
@@ -976,7 +977,8 @@ person or agent there that the caller header names.
 A received envelope becomes an `AgentMessage` item in the recipient's
 transcript, whose `EnvelopeKind` says what its body was: `MESSAGE`, `FINISHED`
 for a turn report, `WAITS` for that of a child that waits for its person,
-`FAILED` for an exit report and `OUTCOME` for what came of a request, whose
+`STOPPED` for that of a turn stopped or interrupted, `FAILED` for that of a turn
+that failed and for an exit report, and `OUTCOME` for what came of a request, whose
 item holds the outcome without its text, which is the item's.
 
 ## Inputs

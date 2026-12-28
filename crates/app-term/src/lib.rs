@@ -234,8 +234,9 @@ impl Shape for Term {
             | News::OpenFiles(_)
             | News::Terminals(..)
             | News::Previews(..) => {}
+            News::NewAgentLike(_) => place.new_agent(),
             // It lists no devices to start one from.
-            News::NewAgentOn { .. } | News::NewAgentLike(_) => {}
+            News::NewAgentOn { .. } => {}
             News::OpenSandboxes => place.page(Page::Sandboxes),
             // A new agent runs on it by the body's doing.
             News::SandboxesConnected { .. } => {}

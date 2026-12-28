@@ -286,8 +286,9 @@ the items it is settled; this holds at CaughtUp and for each snapshot or item th
 CaughtUp does not wait for the host to read all the agent wrote. Until one is found it stays uncertain and the
 person decides to resend or discard it. In the chat of a sandbox that sleeps they are asked at once, since the
 chat is current only when something wakes it.
-By then the device's own node has sent it again three times (every input is marked as harmless to repeat,
-[wire](WIRE.md)). Resend sends the same input under the same id: an agent that has it does nothing more.
+By then the device's own node has sent it again, three times at most, wherever a link failed under it (every
+input is marked as harmless to repeat, [wire](WIRE.md)). A host that has it and says nothing for 30 seconds
+isn't asked again. Resend sends the same input under the same id: an agent that has it does nothing more.
 
 Nothing is sent later on the client's own initiative, with the one exception below: a message to a sandbox
 that is not up. While the chat is not current a client sends

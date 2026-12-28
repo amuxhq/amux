@@ -793,6 +793,7 @@ fn retention_of_a_replica_keeps_its_agents_row_for_the_children_here() {
             turn_id: 9,
             last: false,
             waits: false,
+            failure: String::new(),
         }),
         ..Default::default()
     };

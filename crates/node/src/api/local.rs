@@ -349,8 +349,7 @@ impl ProfileRuntime {
     }
 
     /// A host by the name a person uses for it, among this host and the
-    /// hosts this profile trusts: an exact match, else one ignoring case,
-    /// else the one whose id starts so.
+    /// hosts this profile trusts ([`Self::hosts_named`]).
     pub fn resolve_host(&self, name: &str) -> Result<HostId, HostNameError> {
         let host = self.resolve_host_entry(name)?;
         Uuid::from_slice(host.host_id()).map_err(|_| HostNameError::NotFound {
@@ -362,55 +361,12 @@ impl ProfileRuntime {
     /// The entry of the host [`ProfileRuntime::resolve_host`] finds, as
     /// this host holds it.
     pub(crate) fn resolve_host_entry(&self, name: &str) -> Result<HostEntry, HostNameError> {
-        // Trust as it stands now, not as last published: a host paired a
-        // moment ago is a host a spawn may name.
-        let published = self.published_hosts();
-        let mut hosts = vec![self.host_entry()];
-        let trusted = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
-        // Of the sandboxes only those with a chat are anybody's to name. The
-        // list says which, read after the trust: one is trusted a moment
-        // before it is in the list, and until a moment after it was deleted.
-        let named = self.shared().read(crate::shared::sandboxes::with_a_chat);
-        let is_sandbox = |id| matches!(self.driver().role(id), Some(Role::Sandbox { .. }));
-        let trusted = trusted
-            .into_iter()
-            .filter(|(id, ..)| named.contains(id) || !is_sandbox(*id));
-        for (host, name, _) in trusted {
-            let id = host.as_bytes().to_vec();
-            hosts.push(
-                published
-                    .iter()
-                    .find(|entry| entry.host_id() == id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        HostEntry::trusted_host(
-                            id,
-                            name,
-                            wire::trusted::Reach::Offline(wire::Offline::default()),
-                        )
-                    }),
-            );
-        }
-        let mut matching: Vec<&HostEntry> =
-            hosts.iter().filter(|host| host.name() == name).collect();
-        if matching.is_empty() {
-            matching = hosts
-                .iter()
-                .filter(|host| host.name().eq_ignore_ascii_case(name))
-                .collect();
-        }
-        let start = name.replace('-', "").to_ascii_lowercase();
-        if matching.is_empty() && start.len() >= SHORT_ID {
-            matching = hosts
-                .iter()
-                .filter(|host| blobs::hex(host.host_id()).starts_with(&start))
-                .collect();
-        }
-        match matching.as_slice() {
+        let hosts = self.hosts_to_name();
+        match named(&hosts, name).as_slice() {
             [host] => Ok(HostEntry::clone(host)),
             [] => Err(HostNameError::NotFound {
                 name: name.to_owned(),
-                known: hosts.iter().map(|host| host.name().to_owned()).collect(),
+                known: hosts.into_iter().map(|(_, called)| called).collect(),
             }),
             several => Err(HostNameError::Ambiguous {
                 name: name.to_owned(),
@@ -423,6 +379,75 @@ impl ProfileRuntime {
             }),
         }
     }
+
+    /// The ids of every host `name` may mean: those called so, else those
+    /// ignoring case, else those whose id starts so.
+    pub(crate) fn hosts_named(&self, name: &str) -> Vec<Vec<u8>> {
+        let hosts = self.hosts_to_name();
+        let named = named(&hosts, name).into_iter();
+        named.map(|host| host.host_id().to_vec()).collect()
+    }
+
+    /// This host and those it trusts, each with the one name that tells it
+    /// from the others: a sandbox is named after what it runs on, as are all
+    /// of them there, so its agent's name goes with that, as a listing of
+    /// agents has it.
+    fn hosts_to_name(&self) -> Vec<(HostEntry, String)> {
+        // Trust as it stands now, not as last published: a host paired a
+        // moment ago is a host a spawn may name.
+        let published = self.published_hosts();
+        let own = self.host_entry();
+        let called = own.name().to_owned();
+        let mut hosts = vec![(own, called)];
+        let trusted = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
+        // Of the sandboxes only those with a chat are anybody's to name. The
+        // list says which, read after the trust: one is trusted a moment
+        // before it is in the list, and until a moment after it was deleted.
+        let agents = self.shared().read(crate::shared::sandboxes::with_a_chat);
+        let is_sandbox = |id| matches!(self.driver().role(id), Some(Role::Sandbox { .. }));
+        let trusted = trusted
+            .into_iter()
+            .filter(|(id, ..)| agents.contains_key(id) || !is_sandbox(*id));
+        for (host, name, _) in trusted {
+            let id = host.as_bytes().to_vec();
+            let entry = published
+                .iter()
+                .find(|entry| entry.host_id() == id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    HostEntry::trusted_host(
+                        id,
+                        name,
+                        wire::trusted::Reach::Offline(wire::Offline::default()),
+                    )
+                });
+            let called = match agents.get(&host).and_then(Option::as_ref) {
+                Some(agent) => format!("{}/{agent}", entry.name()),
+                None => entry.name().to_owned(),
+            };
+            hosts.push((entry, called));
+        }
+        hosts
+    }
+}
+
+/// The hosts `name` may mean, of `hosts` and what each is called.
+fn named<'a>(hosts: &'a [(HostEntry, String)], name: &str) -> Vec<&'a HostEntry> {
+    let those = |fits: &dyn Fn(&HostEntry, &str) -> bool| -> Vec<&'a HostEntry> {
+        let hosts = hosts.iter().filter(|(host, called)| fits(host, called));
+        hosts.map(|(host, _)| host).collect()
+    };
+    let start = name.replace('-', "").to_ascii_lowercase();
+    let mut matching = those(&|host, called| host.name() == name || called == name);
+    if matching.is_empty() {
+        matching = those(&|host, called| {
+            host.name().eq_ignore_ascii_case(name) || called.eq_ignore_ascii_case(name)
+        });
+    }
+    if matching.is_empty() && start.len() >= SHORT_ID {
+        matching = those(&|host, _| blobs::hex(host.host_id()).starts_with(&start));
+    }
+    matching
 }
 
 #[cfg(test)]

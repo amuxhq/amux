@@ -26,9 +26,9 @@
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
   │   2. Always allow                                                                                      │
-  │   3. No  esc                                                                                           │
+  │   3. No                                                                                                │
   │                                                                                                        │
   │ w reply instead                                                                                        │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  enter choose   esc back   ctrl+x interrupt                                                     ctrl+a more
+  enter choose   ctrl+x interrupt                                                                ctrl+a more

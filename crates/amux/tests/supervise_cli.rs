@@ -264,7 +264,7 @@ async fn stop_goes_to_the_supervisor_first_where_the_install_has_one() {
 /// amux runs from the one that was there. Its setup has the locks and sockets
 /// elsewhere, with a link to each: whoever looks for amux still finds it, and
 /// nothing starts a second one.
-#[cfg(unix)] // out of scope on Windows: being a sandbox
+#[cfg(unix)] // Unix only by nature: a running program's folder is renamed under it
 #[tokio::test(flavor = "multi_thread")]
 async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
     let install = Install::new(true, "");
@@ -277,7 +277,7 @@ async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
         node::supervisor::SUPERVISOR_SOCKET,
     ];
     for name in links {
-        std::os::unix::fs::symlink(memory.join(name), install.data.join(name)).unwrap();
+        os::fs::create_symlink(&memory.join(name), &install.data.join(name)).unwrap();
     }
     install.amux(&["server", "start"]);
     let supervisor = install.supervisor_pid().unwrap();

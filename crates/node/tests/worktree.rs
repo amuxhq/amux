@@ -162,13 +162,14 @@ async fn an_agent_starts_in_a_worktree_on_its_own_branch_from_what_was_checked_o
         "feature",
         "the chosen folder keeps its own checkout"
     );
+    let reported = reported_git(&runtime, &agent).await;
+    assert_eq!(reported.branch.as_deref(), Some("checkout-fix"));
+    assert_eq!(reported.base_branch.as_deref(), Some("feature"));
+    // Its process is started once the worktree is there.
     assert_eq!(
         spec(&install, &agent).base_branch.as_deref(),
         Some("feature")
     );
-    let reported = reported_git(&runtime, &agent).await;
-    assert_eq!(reported.branch.as_deref(), Some("checkout-fix"));
-    assert_eq!(reported.base_branch.as_deref(), Some("feature"));
     println!(
         "{} in {} on {:?} from {:?}",
         agent.name, agent.folder, reported.branch, reported.base_branch

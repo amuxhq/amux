@@ -285,6 +285,46 @@ pub(super) fn check_out_alone(
     Ok(folder)
 }
 
+/// Git's own reason among what it `said`, which names its command and every
+/// step before the one that failed.
+fn gits_line(said: &str) -> &str {
+    let fatal = |line| str::find(line, "fatal: ").map(|at| &line[at..]);
+    let last = || said.lines().last().unwrap_or_default();
+    said.lines().rev().find_map(fatal).unwrap_or_else(last)
+}
+
+/// A repository that cannot be cloned. GitHub answers for one that is not
+/// there as it does for one that is nobody's business.
+fn not_cloned(address: &str, said: &str) -> String {
+    const NOT_THERE: [&str; 3] = [
+        "not found",
+        "could not read Username",
+        "Authentication failed",
+    ];
+    let ours = match NOT_THERE.iter().any(|it| said.contains(it)) {
+        true => format!(
+            "There is no repository {address}, or the GitHub sign-in shared with sandboxes \
+             can’t see it."
+        ),
+        false => format!("{address} couldn’t be cloned."),
+    };
+    format!("{ours}\n{}", gits_line(said))
+}
+
+/// Why nothing starts `from` there.
+fn not_started_from(address: &str, from: &StartFrom, said: &str) -> String {
+    let named = match from {
+        StartFrom::Branch(name) => format!("branch {name}"),
+        StartFrom::PullRequest(number) => format!("pull request {number}"),
+        StartFrom::Checkout | StartFrom::DefaultBranch => return said.to_owned(),
+    };
+    let ours = match said.contains("couldn't find remote ref") {
+        true => format!("There is no {named} in {address}."),
+        false => format!("The {named} of {address} couldn’t be fetched."),
+    };
+    format!("{ours}\n{}", gits_line(said))
+}
+
 /// The repository, cloned if it is not there.
 fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
     let address = &repository.address;
@@ -302,7 +342,8 @@ fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String>
         git(
             work,
             &["clone", "--quiet", "--no-checkout", filter, &url, &into],
-        )?;
+        )
+        .map_err(|said| not_cloned(address, &said))?;
         std::fs::rename(&partial, &folder)
             .map_err(|error| format!("putting the clone in place: {error}"))?;
     }
@@ -333,7 +374,8 @@ fn check_out(
         // By an earlier try: whatever was done since stays as it is.
         return Ok(folder);
     }
-    let commit = crate::workspaces::start_commit(&folder, from)?;
+    let commit = crate::workspaces::start_commit(&folder, from)
+        .map_err(|said| not_started_from(&repository.address, from, &said))?;
     // What setting it up changed on a disk that was copied is nobody's work,
     // and a branch of that name is the clone's own.
     let switch = [
@@ -645,6 +687,50 @@ mod tests {
         );
         let text = std::fs::read_to_string(folder.join("shop.js")).unwrap();
         assert_eq!(text, "not yet");
+    }
+
+    /// What cannot be started from is said in words of our own, with Git's
+    /// reason under them and not the command that failed.
+    #[test]
+    fn what_is_not_there_is_said_before_gits_own_line() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("work/shop");
+        std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+        let from = origin(home.path()).display().to_string();
+        let to = folder.display().to_string();
+        git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
+        let repository = SandboxRepository {
+            address: "github.com/acme/shop".into(),
+            ..SandboxRepository::default()
+        };
+        let missing = |from| check_out(&home.path().join("work"), &repository, "fix", &from);
+        assert_eq!(
+            missing(StartFrom::Branch("sale".into())).unwrap_err(),
+            "There is no branch sale in github.com/acme/shop.\n\
+             fatal: couldn't find remote ref refs/heads/sale"
+        );
+        assert_eq!(
+            missing(StartFrom::PullRequest(12)).unwrap_err(),
+            "There is no pull request 12 in github.com/acme/shop.\n\
+             fatal: couldn't find remote ref refs/pull/12/head"
+        );
+
+        let cloned = "git clone --quiet https://github.com/acme/none.git .partial: remote: \
+                      Repository not found.\n\
+                      fatal: repository 'https://github.com/acme/none.git/' not found";
+        assert_eq!(
+            not_cloned("github.com/acme/none", cloned),
+            "There is no repository github.com/acme/none, or the GitHub sign-in shared with \
+             sandboxes can’t see it.\n\
+             fatal: repository 'https://github.com/acme/none.git/' not found"
+        );
+        let offline = "git clone --quiet x .partial: fatal: unable to access 'x': Could not \
+                       resolve host: github.com";
+        assert_eq!(
+            not_cloned("github.com/acme/shop", offline),
+            "github.com/acme/shop couldn’t be cloned.\n\
+             fatal: unable to access 'x': Could not resolve host: github.com"
+        );
     }
 
     /// A clone comes with the default branch, which a task may be named as.

@@ -74,7 +74,7 @@ impl Listener {
     /// [`Listener::unbind`], running `between` after the check and before
     /// the removal: a test's way in.
     fn unbind_between(&self, path: &Path, between: impl FnOnce()) {
-        let path = &fs::read_link(path).unwrap_or_else(|_| path.to_owned());
+        let path = &os::fs::points_to(path);
         // A socket that can't be locked (its directory has gone) has
         // nothing to keep.
         let Ok(_locked) = lock_socket(path) else {

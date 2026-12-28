@@ -84,12 +84,21 @@ pub fn private_open_options() -> OpenOptions {
     imp::private_open_options()
 }
 
+/// What `path` points at where it is a link, and else `path` itself.
+pub fn points_to(path: &Path) -> PathBuf {
+    match (std::fs::read_link(path), path.parent()) {
+        (Ok(to), Some(dir)) => dir.join(to),
+        _ => path.to_owned(),
+    }
+}
+
 /// Where what is made at `path` goes: to what it points at where it is a
 /// link, whose folder is made, and else to `path` itself.
 pub fn made_at(path: &Path) -> io::Result<PathBuf> {
-    let Ok(to) = std::fs::read_link(path) else {
-        return Ok(path.to_owned());
-    };
+    let to = points_to(path);
+    if to == path {
+        return Ok(to);
+    }
     if let Some(dir) = to.parent()
         && !dir.is_dir()
     {

@@ -678,6 +678,9 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     let [job] = &jobs.unwrap().jobs[..] else {
         panic!("not one job");
     };
+    // A sandbox counts its hour from then, however long ago the turn ended.
+    let status = story.agent.log().snapshot_envelope().status.unwrap();
+    assert_eq!(status.newest_job_at_ms, job.started_at_ms);
     assert_eq!(job.command, format!("/bin/sh -c '{runs_on}'"));
     // The chat's own stop leaves it running.
     story.daemon.stops_requests().await;

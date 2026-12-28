@@ -639,7 +639,7 @@ impl World {
     }
 
     /// Asks again for as long as it says that it is only just starting.
-    async fn sleep_now(&self, device: &str) {
+    pub(crate) async fn sleep_now(&self, device: &str) {
         self.until("it to be told to sleep", || async {
             let asked = wire::SleepNowRequest {
                 sandbox_id: self.sandbox.as_bytes().to_vec(),

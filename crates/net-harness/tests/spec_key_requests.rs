@@ -54,6 +54,25 @@ pub(crate) fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> S
     })
 }
 
+/// The agent asks to run `line` with a key.
+#[cfg(unix)] // Unix only by nature: lines for sh
+fn asks_to_run(line: &str) -> Step {
+    Step::Tool(Tool {
+        name: Some("mcp__amux__run_with_secret".into()),
+        class: ToolClass::Consequential,
+        input: Some(serde_json::json!({
+            "secrets": { "example": {
+                "new": { "name": "Example", "description": "Read-only" },
+                "env": "TOKEN",
+            } },
+            "command": ["sh", "-c", line],
+            "why": "To put the fix on the server",
+        })),
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
 /// A net whose agents find `site`, made up on this machine.
 pub(crate) fn near(site: &Website) -> NetOptions {
     let stand_in = provider_fakes::binaries::path("examples/amux_stand_in");
@@ -142,7 +161,7 @@ async fn until_settled(net: &Net, host: &str, agent: &AgentRef) {
 
 fn allowed(asked: &AgentApprovals) -> wire::AnswerApprovalRequest {
     let given = wire::GivenSecret {
-        placeholder: "key".to_owned(),
+        placeholder: asked.waiting[0].secrets[0].placeholder.clone(),
         name: "Example".to_owned(),
         description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
@@ -560,26 +579,10 @@ async fn an_answer_reaches_an_agent_that_left_while_its_daemon_was_away() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_runs_once_and_is_told_of_once_however_often_its_daemon_dies() {
     let site = Website::new(|_| ok("", "unused")).await;
-    let asks = Step::Tool(Tool {
-        name: Some("mcp__amux__run_with_secret".into()),
-        class: ToolClass::Consequential,
-        input: Some(serde_json::json!({
-            "secrets": { "example": {
-                "new": { "name": "Example", "description": "Read-only" },
-                "env": "TOKEN",
-            } },
-            "command": [
-                "sh",
-                "-c",
-                "echo \"$$\" >> ../ran; until test -e ../go; do sleep 0.1; done; echo \"has $TOKEN\"",
-            ],
-            "why": "To put the fix on the server",
-        })),
-        outcome: Default::default(),
-        wait_for: None,
-    });
+    let runs =
+        "echo \"$$\" >> ../ran; until test -e ../go; do sleep 0.1; done; echo \"has $TOKEN\"";
     let steps = vec![
-        asks,
+        asks_to_run(runs),
         text("I asked for it."),
         Step::TurnEnd,
         text("The fix is there."),
@@ -612,14 +615,10 @@ async fn a_command_runs_once_and_is_told_of_once_however_often_its_daemon_dies()
     net.kill_daemon("desk").await.unwrap();
     net.restart_daemon("desk").await.unwrap();
     let asked = until_waiting(&net, "phone", &lead, 1).await;
-    let mut answer = allowed(&asked);
-    if let Some(answers::Answer::Allowed(allowed)) = &mut answer.answer {
-        allowed.given[0].placeholder = "TOKEN".to_owned();
-    }
     until("the answer to be taken", || async {
         let mut there = approvals(&net, "phone", &lead).await;
         // The phone may have yet to find its way back.
-        let answered = there.answer_approval(answer.clone()).await;
+        let answered = there.answer_approval(allowed(&asked)).await;
         answered.map(drop).map_err(|status| status.to_string())
     })
     .await
@@ -697,6 +696,49 @@ async fn a_sandbox_sleeps_while_its_person_is_asked_and_wakes_with_the_answer() 
     has_no_key(world.net.root(), nowhere);
     if let Ground::Pretend(folders) = &world.ground {
         has_no_key(&folders.folder(&world.machines().await[0].id), nowhere);
+    }
+    world.end().await;
+}
+
+/// A sandbox is put to sleep while a command runs that won't be asked to end.
+/// It is ended all the same, and its agent hears so, before the machine and
+/// what its provider keeps of it go to sleep without the key.
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_to_sleep_without_a_command_that_will_not_end() {
+    use sandbox_core::provider::Power;
+
+    use crate::spec_sandboxes::{World, quick};
+    use crate::support::ground::Ground;
+
+    let steps = vec![
+        asks_to_run("trap '' TERM; echo \"begun with $TOKEN\"; while :; do sleep 0.2; done"),
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("It was cut short."),
+        Step::TurnEnd,
+    ];
+    let world = World::with(&["desk", "laptop"], quick(), steps, &[]).await;
+    world.start("desk").await;
+    let asked = until_waiting(&world.net, "laptop", &world.chat(), 1).await;
+    allows(&world.net, "laptop", &world.chat(), &asked).await;
+    until("the command to run", || async {
+        let id = world.chat().agent_id;
+        let runtime = world.net.runtime("laptop").unwrap();
+        let row = runtime.read_store(move |store| store.agent_by_id(&id).unwrap());
+        let row = row.await.unwrap().ok_or("no row")?;
+        let jobs = row.status.background_jobs;
+        (jobs == 1).then_some(()).ok_or("no job")
+    })
+    .await
+    .unwrap();
+    world.sleep_now("desk").await;
+    world.until_says("laptop", "It was cut short.").await;
+    world.until_power(Power::Asleep).await;
+    let why = "To put the fix on the server";
+    has_no_key(world.net.root(), why);
+    if let Ground::Pretend(folders) = &world.ground {
+        has_no_key(&folders.folder(&world.machines().await[0].id), why);
     }
     world.end().await;
 }

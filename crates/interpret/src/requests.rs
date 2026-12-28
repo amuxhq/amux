@@ -139,11 +139,15 @@ impl Requests {
         self.uses.awaited().into_iter().collect()
     }
 
+    pub(crate) fn is_doing(&self, id: &[u8]) -> bool {
+        self.doing.iter().any(|doing| doing.id == id)
+    }
+
     /// A turn is over, and with it what each request opened, but for one that
     /// isn't done, or whose outcome the model has yet to read.
     pub(crate) fn turn_ended(&mut self, unread: impl Fn(&[u8]) -> bool) {
         for id in self.uses.awaited() {
-            if !self.doing.iter().any(|doing| doing.id == id) && !unread(&id) {
+            if !self.is_doing(&id) && !unread(&id) {
                 self.uses.finished(id);
             }
         }

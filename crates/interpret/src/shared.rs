@@ -1437,6 +1437,9 @@ impl<A: OpenAsk> Shared<A> {
         for effect in &emit.effects {
             if let Effect::Reply { input_id, verdict } = effect
                 && matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+                // An answer to a request goes by the request's id, and so does
+                // the message that says what came of it, which is yet to come.
+                && !self.requests.is_doing(input_id)
             {
                 self.remember(input_id);
             }

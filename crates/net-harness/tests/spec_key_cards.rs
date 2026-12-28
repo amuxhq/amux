@@ -14,7 +14,6 @@ use app_core::{Act, AskBody, CardState, ChatPane, FieldId};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_driver::{Chip, GuardFailed, Plain};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
-use client::{Installation, Surface, SystemClock};
 use fake_website::{Website, ok};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;

@@ -97,6 +97,9 @@ enum class SandboxStop {
     /** The account's plan starts no more. */
     Plan,
 
+    /** What it runs on won't have this one, at the size it is. */
+    Refused,
+
     /** It started and never answered. */
     NeverAnswered,
 

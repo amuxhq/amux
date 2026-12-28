@@ -122,10 +122,12 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             true => Standing::deleted(),
             false => device.stands(&seen, facts.is_some(), now).into(),
         };
-        // One with no chat yet is still being started, where its person looks.
+        // One with no chat makes a copy or signs a program in, whose own page
+        // says what stops it.
         let is_open = !is_deleted && sandbox.chat.is_some() && !is_settled(&sandbox);
         let stop = tells::stop(standing.trouble).filter(|_| is_open);
-        let wanted = device.wants(&seen);
+        // Its first message waits for it as any other does.
+        let wanted = device.wants(&seen) || seen.has_task;
         let changed_at = me.account_changed_at(&sandbox.provider_id);
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
         let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {

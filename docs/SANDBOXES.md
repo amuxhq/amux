@@ -97,21 +97,21 @@ the list while nobody wants the sandbox: a key that ended would otherwise make
 every agent that ever ran there ask for the person at once.
 **Try Now** is one try: it doesn't change whose turn it is.
 
-**What the phones are told of it** is decided in `sandbox-core`'s `tell`. Four
-troubles need the person: a key or a plan the provider refuses, a sandbox that
-never answered, and a machine that is gone. A device where it was wanted
-sends a [push](CLOUD.md#push-notifications) once one has stood for as long as an
-agent's question does (`notify_delay_ms`), and nothing if it is over by then or
-the chat was settled or deleted. Only what was wanted as the trouble was met
-counts, but it need not be wanted any longer: a message is refused at once where
-waiting gets nowhere. A key or a plan stops every sandbox on the account
-and is told once for all of them, naming the agent whose sandbox was wanted
-first. A device remembers what it told, only in memory, until a start works, the
-account's entry changes, or for the last two that sandbox is up. Two devices may
-each tell, and one may again after a restart: the push's id is made of the
-account or the sandbox and the trouble, so the later one takes the place of the
-first. A phone runs no agents and sends none, and a device on no account has
-nothing to send with.
+**What the phones are told of it** is decided in `sandbox-core`'s `tell`. Five
+troubles need the person: a key or a plan the provider refuses, a sandbox it
+won't have at its size, one that never answered, and a machine that is gone. A
+device where it was wanted sends a [push](CLOUD.md#push-notifications) once one
+has stood for as long as an agent's question does (`notify_delay_ms`), and
+nothing if it is over by then or the chat was settled or deleted. Only what was
+wanted as the trouble was met counts, a task with its first message too, but it
+need not be wanted any longer: a message is refused at once where waiting gets
+nowhere. A key or a plan stops every sandbox on the account and is told once for
+all of them, naming the agent whose sandbox was wanted first. A device remembers
+what it told, only in memory, until a start works, the account's entry changes,
+or for the last three that sandbox is up. Two devices may each tell, and one may
+again after a restart: the push's id is made of the account or the sandbox and
+the trouble, so the later one takes the place of the first. A phone runs no
+agents and sends none, and a device on no account has nothing to send with.
 
 **Once `seen`, a machine is never made again.** If it is not in the listing
 after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same

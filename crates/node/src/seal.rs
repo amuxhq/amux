@@ -361,6 +361,10 @@ mod tests {
                 stopped(SandboxStop::Plan),
             ),
             (
+                "what a sandbox runs on won't have this one",
+                stopped(SandboxStop::Refused),
+            ),
+            (
                 "a sandbox never answered",
                 stopped(SandboxStop::NeverAnswered),
             ),

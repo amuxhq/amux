@@ -28,6 +28,7 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
         why = when (data.why) {
             SandboxStopData.KEY -> SandboxStop.Key
             SandboxStopData.PLAN -> SandboxStop.Plan
+            SandboxStopData.REFUSED -> SandboxStop.Refused
             SandboxStopData.NEVER_ANSWERED -> SandboxStop.NeverAnswered
             SandboxStopData.GONE -> SandboxStop.Gone
         },
@@ -60,6 +61,7 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
         why = when (said.why) {
             SandboxStop.Key -> SandboxStopData.KEY
             SandboxStop.Plan -> SandboxStopData.PLAN
+            SandboxStop.Refused -> SandboxStopData.REFUSED
             SandboxStop.NeverAnswered -> SandboxStopData.NEVER_ANSWERED
             SandboxStop.Gone -> SandboxStopData.GONE
         },

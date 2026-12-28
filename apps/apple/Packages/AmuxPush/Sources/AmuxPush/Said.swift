@@ -217,6 +217,8 @@ public enum SandboxStop: String, Codable, Hashable, Sendable {
     case key = "Key"
     /// The account's plan starts no more.
     case plan = "Plan"
+    /// What it runs on won't have this one, at the size it is.
+    case refused = "Refused"
     /// It started and never answered.
     case neverAnswered = "NeverAnswered"
     /// Its machine is there no more.

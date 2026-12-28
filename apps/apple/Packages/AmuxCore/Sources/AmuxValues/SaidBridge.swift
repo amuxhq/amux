@@ -55,6 +55,7 @@ private func amuxLiftSandboxStop(_ why: SandboxStopData) -> AmuxPush.SandboxStop
     switch why {
     case .key: .key
     case .plan: .plan
+    case .refused: .refused
     case .neverAnswered: .neverAnswered
     case .gone: .gone
     }
@@ -64,6 +65,7 @@ private func amuxLowerSandboxStop(_ why: AmuxPush.SandboxStop) -> SandboxStopDat
     switch why {
     case .key: .key
     case .plan: .plan
+    case .refused: .refused
     case .neverAnswered: .neverAnswered
     case .gone: .gone
     }

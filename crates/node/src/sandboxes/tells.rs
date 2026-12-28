@@ -18,6 +18,7 @@ pub(super) fn stop(trouble: SandboxTrouble) -> Option<Stop> {
     match trouble {
         SandboxTrouble::SignIn => Some(Stop::Key),
         SandboxTrouble::Plan => Some(Stop::Plan),
+        SandboxTrouble::Refused => Some(Stop::Refused),
         SandboxTrouble::NeverAnswered => Some(Stop::NeverAnswered),
         SandboxTrouble::Gone => Some(Stop::Gone),
         _ => None,
@@ -45,6 +46,7 @@ impl ProfileRuntime {
         let why = match stop {
             Stop::Key => SandboxStop::Key,
             Stop::Plan => SandboxStop::Plan,
+            Stop::Refused => SandboxStop::Refused,
             Stop::NeverAnswered => SandboxStop::NeverAnswered,
             Stop::Gone => SandboxStop::Gone,
         };

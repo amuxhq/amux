@@ -92,6 +92,7 @@ final class SealedPushTests: XCTestCase {
             "an agent asks to run a command with a key": "Wants to run fly deploy --app shop with your Fly token",
             "what a sandbox runs on refuses its key": "boat needs you to reconnect it",
             "what a sandbox runs on starts no more": "boat won’t start another sandbox",
+            "what a sandbox runs on won't have this one": "boat won’t start this sandbox",
             "a sandbox never answered": "Its sandbox didn’t start",
             "a sandbox is gone": "boat no longer has its sandbox",
         ]

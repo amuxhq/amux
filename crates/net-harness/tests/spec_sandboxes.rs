@@ -1822,11 +1822,12 @@ async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
 }
 
 /// A task asks for more memory than the account may have. That is its own
-/// trouble and not the account's. It starts once its person chose less, and one
-/// they are done with before that is settled or deleted with nothing woken.
+/// trouble and not the account's, and their phone says so of each. It starts
+/// once its person chose less, and one they are done with before that is settled
+/// or deleted with nothing woken.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
-    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let mut world = World::new(&["desk", PHONE], quick(), two_turns()).await;
     let Ground::Pretend(folders) = world.ground.clone() else {
         // What a real provider does with a size its own checks say.
         return world.end().await;
@@ -1860,11 +1861,14 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
         .await
     };
     let desk = world.net.person("desk").await.unwrap();
+    world.phone_wants_to_be_told().await;
 
     choose(large).await;
     world.start("desk").await;
     let why = is_refused(&world).await;
     assert!(why.starts_with("memory can't be higher"), "{why}");
+    let refused = stopped(world.sandbox, wire::SandboxStop::Refused);
+    assert_eq!(world.told(1).await.what, refused);
     let chat = desk.agent(&world.chat());
     let settled = chat.set_filing(wire::Filing::Closed).await.unwrap();
     assert_eq!(settled.filing(), wire::Filing::Closed);
@@ -1882,6 +1886,8 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     let mut starts = world.service("desk").await;
     starts.start_task(task).await.unwrap();
     is_refused(&world).await;
+    let refused = stopped(world.sandbox, wire::SandboxStop::Refused);
+    assert_eq!(world.told(2).await.what, refused);
     let chat = desk.agent(&world.chat());
     chat.delete(false).await.unwrap();
     let mut said = world.sandboxes("desk").await;

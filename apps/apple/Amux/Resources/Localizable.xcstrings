@@ -2725,6 +2725,18 @@
         }
       }
     },
+    "%@ won’t start this sandbox": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ won’t start this sandbox"
+          }
+        }
+      }
+    },
     "Its sandbox didn’t start": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
       "extractionState": "manual",

@@ -107,6 +107,7 @@ class SealedPushTests {
             "an agent asks to run a command with a key" to "Wants to run fly deploy --app shop with your Fly token",
             "what a sandbox runs on refuses its key" to "boat needs you to reconnect it",
             "what a sandbox runs on starts no more" to "boat won’t start another sandbox",
+            "what a sandbox runs on won't have this one" to "boat won’t start this sandbox",
             "a sandbox never answered" to "Its sandbox didn’t start",
             "a sandbox is gone" to "boat no longer has its sandbox",
         )

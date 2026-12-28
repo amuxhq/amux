@@ -225,6 +225,7 @@ pub enum SaidData {
 pub enum SandboxStopData {
     Key,
     Plan,
+    Refused,
     NeverAnswered,
     Gone,
 }
@@ -234,6 +235,7 @@ impl From<SandboxStop> for SandboxStopData {
         match why {
             SandboxStop::Key => Self::Key,
             SandboxStop::Plan => Self::Plan,
+            SandboxStop::Refused => Self::Refused,
             SandboxStop::NeverAnswered => Self::NeverAnswered,
             SandboxStop::Gone => Self::Gone,
         }
@@ -245,6 +247,7 @@ impl From<SandboxStopData> for SandboxStop {
         match why {
             SandboxStopData::Key => Self::Key,
             SandboxStopData::Plan => Self::Plan,
+            SandboxStopData::Refused => Self::Refused,
             SandboxStopData::NeverAnswered => Self::NeverAnswered,
             SandboxStopData::Gone => Self::Gone,
         }

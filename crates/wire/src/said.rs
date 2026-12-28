@@ -142,6 +142,8 @@ pub enum SandboxStop {
     Key,
     /// The account's plan starts no more.
     Plan,
+    /// What it runs on won't have this one, at the size it is.
+    Refused,
     /// It started and never answered.
     NeverAnswered,
     /// Its machine is there no more.
@@ -154,6 +156,7 @@ impl SandboxStop {
         match self {
             Self::Key => format!("{runs_on} needs you to reconnect it"),
             Self::Plan => format!("{runs_on} won’t start another sandbox"),
+            Self::Refused => format!("{runs_on} won’t start this sandbox"),
             Self::NeverAnswered => "Its sandbox didn’t start".to_owned(),
             Self::Gone => format!("{runs_on} no longer has its sandbox"),
         }

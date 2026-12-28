@@ -2,7 +2,7 @@
 //! something about it.
 //!
 //! An ended key or a used-up plan stops every sandbox on the account, so it is
-//! told once for all of them. The other two are about one machine. Nothing is
+//! told once for all of them. The others are about one sandbox. Nothing is
 //! told of a sandbox nobody wanted when the trouble was met, nor of a trouble
 //! that is over before the wait is. Whoever wanted it may be gone by then:
 //! a call is refused at once where waiting gets nowhere.
@@ -24,6 +24,8 @@ pub enum Stop {
     Key,
     /// The account's plan allows no more, or has to be paid.
     Plan,
+    /// The provider won't have this one, at the size it is.
+    Refused,
     NeverAnswered,
     Gone,
 }
@@ -125,7 +127,13 @@ mod tests {
     #[test]
     fn a_trouble_is_told_once_after_the_wait_though_whoever_waited_was_refused() {
         let mut tells = Tells::default();
-        for stop in [Stop::Key, Stop::Plan, Stop::NeverAnswered, Stop::Gone] {
+        for stop in [
+            Stop::Key,
+            Stop::Plan,
+            Stop::Refused,
+            Stop::NeverAnswered,
+            Stop::Gone,
+        ] {
             assert_eq!(wanted(&mut tells, 1, stop, 5_000), Tell::At(35_000));
             assert_eq!(left(&mut tells, 1, stop, 5_001), Tell::At(35_000));
             assert_eq!(left(&mut tells, 1, stop, 34_999), Tell::At(35_000));
@@ -164,11 +172,13 @@ mod tests {
     }
 
     #[test]
-    fn what_is_wrong_with_one_machine_is_told_of_each() {
-        let mut tells = Tells::default();
-        for who in [1, 2] {
-            wanted(&mut tells, who, Stop::Gone, 0);
-            assert_eq!(left(&mut tells, who, Stop::Gone, WAIT), Tell::Now);
+    fn what_is_wrong_with_one_sandbox_is_told_of_each() {
+        for stop in [Stop::Refused, Stop::NeverAnswered, Stop::Gone] {
+            let mut tells = Tells::default();
+            for who in [1, 2] {
+                wanted(&mut tells, who, stop, 0);
+                assert_eq!(left(&mut tells, who, stop, WAIT), Tell::Now);
+            }
         }
     }
 

@@ -507,6 +507,10 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
 - **Wider access** (Codex): what it wants and why, `Allow for this turn`, `Allow for this session`, `No`.
 - **An ACP agent's permission**: the command, edit or tool, then exactly the choices the agent sent, in its
   order: `Yes`, any it names itself (`Always allow`), and `No`, where Tab adds what to do instead.
+- **A request that takes a key** (`● Run a command with your Hetzner key?`): what it does and where, then a field for
+  a key that is missing, and the answers. Where the screen is too short for all of it, it opens at its top; Enter, ↓
+  and Page Down read on and answer nothing until the answers are in sight, and ↑ reads back. Typing or pasting goes
+  to the field at once.
 - **An ask this build cannot read** (one a newer amux added): `Can't answer this here` and why; ctrl+x stops
   the turn.
 

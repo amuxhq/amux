@@ -202,8 +202,21 @@ struct PageAt {
     /// page may be drawn before what it is for is known.
     walked: bool,
     top: usize,
+    part: Part,
     /// What a letter or digit presses there.
     keys: Vec<(char, TermIntent)>,
+}
+
+/// What is shown of an ask that is taller than its room.
+#[derive(Clone, Copy, Debug, Default)]
+struct Part {
+    /// How many rows of it are; none where all of it is.
+    rows: usize,
+    /// It is read from where it stands, and doesn't yet follow what is walked
+    /// to.
+    reads: bool,
+    /// What is walked to is further down.
+    unread: bool,
 }
 
 /// Which page: another one starts at its top with nothing walked to.
@@ -817,6 +830,27 @@ impl Face {
         if key.code == Code::Esc || (key.ctrl && key.code != Code::Char('c')) {
             return None;
         }
+        let types = matches!(walked, Some(doc::Stop::Field(..)))
+            && matches!(key.code, Code::Char(_) | Code::Backspace);
+        let page = self.page.as_mut()?;
+        let up = matches!(
+            key.code,
+            Code::Up | Code::BackTab | Code::PageUp | Code::Char('k')
+        );
+        let first = page.walk.is_none_or(|at| at == 0);
+        if types {
+            page.part.reads = false;
+        } else if page.part.unread || up && first && page.part.rows > 0 && page.top > 0 {
+            // No answer is given before it is in sight. A line of what was
+            // shown stays.
+            let by = page.part.rows.saturating_sub(1).max(1);
+            page.part.reads = true;
+            page.top = match up {
+                true => page.top.saturating_sub(by),
+                false => page.top + by,
+            };
+            return Some(Vec::new());
+        }
         if let Some(doc::Stop::Field(id, enter)) = &walked {
             match key.code {
                 Code::Enter if !event.modifiers.contains(KeyModifiers::SHIFT) => {
@@ -1077,7 +1111,11 @@ impl Face {
             return vec![act.into()];
         }
         held.editor.paste(&text);
-        vec![held.typed(&id)]
+        let typed = held.typed(&id);
+        if let Some(page) = self.page.as_mut() {
+            page.part.reads = false;
+        }
+        vec![typed]
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Out> {
@@ -1549,6 +1587,7 @@ impl Face {
                 walk: None,
                 walked: false,
                 top: 0,
+                part: Part::default(),
                 keys: Vec::new(),
             });
         }

@@ -809,6 +809,18 @@ pub(crate) fn rule(words: &str, width: usize, theme: Theme) -> Line<'static> {
     line
 }
 
+/// Why something came to its end, in full: over as many lines as it takes,
+/// the last of which goes on as [`rule`] does.
+pub(crate) fn ended(words: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    let mut lines = text::wrap(words, width.saturating_sub(4));
+    let last = lines.pop().unwrap_or_default();
+    let over = lines.into_iter().map(|line| {
+        let words = Span::styled(line, theme.faint());
+        Line::from(vec![Span::raw("  "), words])
+    });
+    over.chain([rule(&last, width, theme)]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use app_core::PatchHead;
@@ -826,6 +838,19 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn why_it_ended_is_read_whole_and_a_line_of_its_own_stays_one() {
+        let said = "could not start: There is no branch sale in shop.\nfatal: no ref";
+        let lines = words(&ended(said, 34, Theme::default()));
+        assert_eq!(
+            lines[..2],
+            ["  could not start: There is no", "  branch sale in shop."]
+        );
+        assert!(lines[2].starts_with("  fatal: no ref ──"), "{lines:?}");
+        assert_eq!(lines.len(), 3);
+        assert_eq!(ended("finished", 34, Theme::default()).len(), 1);
     }
 
     /// A change amux cut because it was too long to send whole says so

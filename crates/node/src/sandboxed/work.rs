@@ -199,7 +199,8 @@ impl Maker for Sandboxed {
             .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
         if let Err(why) = &made {
             tracing::warn!(why, "the sandbox could not get ready");
-            self.at_step(SandboxStep::Failed, why.clone());
+            // Its agent ends with why, which its chat then says.
+            self.at_step(SandboxStep::Ready, String::new());
         }
         made
     }
@@ -301,14 +302,13 @@ fn not_cloned(address: &str, said: &str) -> String {
         "could not read Username",
         "Authentication failed",
     ];
-    let ours = match NOT_THERE.iter().any(|it| said.contains(it)) {
+    match NOT_THERE.iter().any(|it| said.contains(it)) {
         true => format!(
             "There is no repository {address}, or the GitHub sign-in shared with sandboxes \
              can’t see it."
         ),
-        false => format!("{address} couldn’t be cloned."),
-    };
-    format!("{ours}\n{}", gits_line(said))
+        false => format!("{address} couldn’t be cloned.\n{}", gits_line(said)),
+    }
 }
 
 /// Why nothing starts `from` there.
@@ -318,11 +318,13 @@ fn not_started_from(address: &str, from: &StartFrom, said: &str) -> String {
         StartFrom::PullRequest(number) => format!("pull request {number}"),
         StartFrom::Checkout | StartFrom::DefaultBranch => return said.to_owned(),
     };
-    let ours = match said.contains("couldn't find remote ref") {
+    match said.contains("couldn't find remote ref") {
         true => format!("There is no {named} in {address}."),
-        false => format!("The {named} of {address} couldn’t be fetched."),
-    };
-    format!("{ours}\n{}", gits_line(said))
+        false => format!(
+            "The {named} of {address} couldn’t be fetched.\n{}",
+            gits_line(said)
+        ),
+    }
 }
 
 /// The repository, cloned if it is not there.
@@ -689,10 +691,10 @@ mod tests {
         assert_eq!(text, "not yet");
     }
 
-    /// What cannot be started from is said in words of our own, with Git's
-    /// reason under them and not the command that failed.
+    /// What is not there is said in words of our own alone. Of anything else
+    /// Git's reason is under them, and not the command that failed.
     #[test]
-    fn what_is_not_there_is_said_before_gits_own_line() {
+    fn what_is_not_there_is_said_without_gits_own_line() {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("work/shop");
         std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
@@ -706,13 +708,11 @@ mod tests {
         let missing = |from| check_out(&home.path().join("work"), &repository, "fix", &from);
         assert_eq!(
             missing(StartFrom::Branch("sale".into())).unwrap_err(),
-            "There is no branch sale in github.com/acme/shop.\n\
-             fatal: couldn't find remote ref refs/heads/sale"
+            "There is no branch sale in github.com/acme/shop."
         );
         assert_eq!(
             missing(StartFrom::PullRequest(12)).unwrap_err(),
-            "There is no pull request 12 in github.com/acme/shop.\n\
-             fatal: couldn't find remote ref refs/pull/12/head"
+            "There is no pull request 12 in github.com/acme/shop."
         );
 
         let cloned = "git clone --quiet https://github.com/acme/none.git .partial: remote: \
@@ -721,8 +721,7 @@ mod tests {
         assert_eq!(
             not_cloned("github.com/acme/none", cloned),
             "There is no repository github.com/acme/none, or the GitHub sign-in shared with \
-             sandboxes can’t see it.\n\
-             fatal: repository 'https://github.com/acme/none.git/' not found"
+             sandboxes can’t see it."
         );
         let offline = "git clone --quiet x .partial: fatal: unable to access 'x': Could not \
                        resolve host: github.com";

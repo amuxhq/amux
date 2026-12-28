@@ -1480,6 +1480,38 @@ async fn a_sandbox_is_known_by_the_name_it_is_listed_under() {
     world.end().await;
 }
 
+/// The agent ends with why, and nothing else says it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_that_is_not_there_is_said_once() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
+    let from = wire::start_from::At::Branch("no-such-branch".into());
+    let task = wire::StartTaskRequest {
+        start_from: Some(wire::StartFrom { at: Some(from) }),
+        ..world.task("open-the-shop", Some(first))
+    };
+    let mut service = world.service("desk").await;
+    service.start_task(task).await.unwrap();
+    let mut said = world.sandboxes("desk").await;
+    let desk = world.net.runtime("desk").unwrap();
+    let why = world.until("the agent to end", || async {
+        let agent = desk.resolve_agent("open-the-shop").await;
+        let agent = agent.map_err(|error| error.to_string())?;
+        agent.exit_words().ok_or("it has not ended".to_owned())
+    });
+    let why = why.await.unwrap();
+    assert_eq!(why, format!("There is no branch no-such-branch in {SHOP}."));
+    until_said(&mut said, "nothing more to be said of it", |now| {
+        let one = now.sandboxes.first()?;
+        (one.step() == wire::SandboxStep::Ready).then(|| {
+            assert_eq!(one.trouble(), wire::SandboxTrouble::Unspecified);
+        })
+    })
+    .await;
+    drop(desk);
+    world.end().await;
+}
+
 /// Its agent ended with it, which a device that was off has not heard. The
 /// first message starts the agent again and is answered, and is there once.
 #[tokio::test(flavor = "multi_thread")]

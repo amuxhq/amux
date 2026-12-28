@@ -94,11 +94,18 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     net.restart_daemon("nova").await.unwrap();
     until_holds(&net, "nova", "sign-in/github", Some("new")).await;
     until_holds(&net, "nova", "file/shop//.env", None).await;
-    let lists = ["mac", "nova"].map(|host| {
-        let runtime = net.runtime(host).unwrap();
-        runtime.shared().read(Clone::clone)
-    });
-    assert_eq!(lists[0], lists[1]);
+    // One that restarted writes its own entry again, which has yet to cross.
+    until("both to have the same list", || async {
+        let [mac, nova] = ["mac", "nova"].map(|host| {
+            let runtime = net.runtime(host).unwrap();
+            runtime.shared().read(Clone::clone)
+        });
+        (mac == nova)
+            .then_some(())
+            .ok_or_else(|| format!("{mac:?} and {nova:?}"))
+    })
+    .await
+    .unwrap();
     net.shutdown().await.unwrap();
 }
 

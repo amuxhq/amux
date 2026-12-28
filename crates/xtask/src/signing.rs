@@ -47,16 +47,22 @@ pub fn identity() -> Result<String, Box<dyn std::error::Error>> {
 
 /// Signs `path` (a binary, an app bundle or a disk image) in place with
 /// `identity` under the hardened runtime and a secure timestamp, as
-/// `identifier` when one is given, and verifies the signature.
+/// `identifier` and with the entitlements in the file `entitled` when they are
+/// given, and verifies the signature.
 pub fn sign(
     path: &Path,
     identity: &str,
     identifier: Option<&str>,
+    entitled: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = path.to_string_lossy();
+    let entitled = entitled.map(Path::to_string_lossy);
     let mut args = vec!["--force", "--options", "runtime", "--timestamp"];
     if let Some(identifier) = identifier {
         args.extend(["--identifier", identifier]);
+    }
+    if let Some(entitled) = &entitled {
+        args.extend(["--entitlements", entitled]);
     }
     args.extend(["--sign", identity, &path]);
     output("codesign", &args)?;
@@ -64,7 +70,8 @@ pub fn sign(
     Ok(())
 }
 
-fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+/// What a program that did well printed.
+pub fn output(program: &str, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     let ran = Command::new(program).args(args).output()?;
     if !ran.status.success() {
         return Err(format!(

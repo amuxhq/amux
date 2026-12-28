@@ -7398,6 +7398,7 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "exe-resource",
  "os",
  "proc-macro2",

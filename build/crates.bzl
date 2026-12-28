@@ -2046,6 +2046,7 @@ CRATES = {
             "//crates/os:os",
             "//crates/release:release",
             "//crates/source-tree:source-tree",
+            "//third-party/rust:base64",
             "//third-party/rust:proc-macro2",
             "//third-party/rust:protoc-bin-vendored",
             "//third-party/rust:semver",

@@ -52,6 +52,7 @@ operator can read, removed when the tool is done
 | `appstoreconnect/key-id` | The App Store Connect API key's Key ID | `just ios`, `just amux release` |
 | `appstoreconnect/issuer-id` | The team's Issuer ID | `just ios`, `just amux release` |
 | `appstoreconnect/private-key` | The key's `.p8` file | `just ios`, `just amux release` |
+| `macapp/provisioning-profile` | The Mac app's Developer ID provisioning profile, for `sh.amux.desktop` ([Signing for macOS](#signing-the-macos-binary)) | `just amux release` |
 | `googleplay/upload-keystore` | The Android upload keystore (`.jks`) | `just android release` |
 | `googleplay/key-alias` | Its key alias | `just android release` |
 | `googleplay/store-password` | Its store password | `just android release` |
@@ -1083,6 +1084,7 @@ release key. The environment holds:
 | Secret | What it is |
 | --- | --- |
 | `NIGHTLY_SEED` | The nightly key's seed, 64 hex digits |
+| `MACAPP_PROVISIONING_PROFILE` | The Mac app's Developer ID provisioning profile, base64, made for the certificate below |
 | `MACOS_CERTIFICATE_P12` | The Developer ID Application certificate and its private key, exported as `.p12` with its chain, base64 |
 | `MACOS_CERTIFICATE_PASSWORD` | The `.p12`'s password |
 
@@ -1398,6 +1400,20 @@ The release Mac needs, beside the release key, a Developer ID Application
 certificate with its private key in the login keychain. It is chosen by its
 type, never by its full name, which carries the Team ID. The first
 `codesign` use asks for the key; answer Allow, never Always Allow.
+
+The Mac app is signed with that certificate and a provisioning profile, which
+gives it a keychain group no other program is in. The key that locks a person's
+secrets is there ([Secrets](SECRETS.md)). Packing stops before it builds when
+there is no profile, or one that is not for `sh.amux.desktop` or not for the
+certificate that signs. macOS ends an app signed for more than its profile
+allows as it starts, so the signed app is started once, to say its version. The
+amux binary and the disk image have no entitlements.
+
+To make the profile, at developer.apple.com under **Certificates, Identifiers &
+Profiles**: register the App ID `sh.amux.desktop` for macOS, then **Profiles →
++ → Developer ID**, with that App ID and the certificate. A profile names
+certificates, so another certificate needs another profile, and the nightly's
+secret holds one for the certificate CI signs with.
 
 ### What amux.sh serves
 

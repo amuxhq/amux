@@ -1038,6 +1038,34 @@ async fn a_sandbox_that_forgets_and_wakes_before_its_disk_does_keeps_its_chat() 
     world.end().await;
 }
 
+/// What was installed since amux started there is found as in a terminal, by
+/// an agent whose process starts after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_in_a_sandbox_finds_what_a_terminal_there_would() {
+    // One that starts again does these again.
+    let looks = "echo \"$PATH\" > \"$HOME/seen\"".to_owned();
+    let steps = vec![Step::Spawn { command: looks }, text(OPENED), Step::TurnEnd];
+    let world = World::new(&["desk"], forgetful(), steps).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let installs = "for file in .profile .zprofile; do \
+                    echo 'PATH=\"$HOME/.new-tool/bin:$PATH\"' >> \"$HOME/$file\"; done";
+    world.on_machine(installs).await;
+    world.until_power(Power::Asleep).await;
+    world.send("desk", "Is it there?").await.unwrap();
+    world.until_turns("desk", 2).await;
+    let seen = world.until("the agent to look", || async {
+        let seen = world.on_machine("cat \"$HOME/seen\" 2>&1 || true").await;
+        match seen.contains("/.new-tool/bin:") {
+            true => Ok(seen),
+            false => Err(seen),
+        }
+    });
+    let seen = seen.await.unwrap();
+    assert!(seen.contains("/usr/bin"), "{seen}");
+    world.end().await;
+}
+
 /// The device that starts a task is shut before the task is done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_is_done_with_every_device_off() {

@@ -166,6 +166,11 @@ settles, its agents drop every key and end what runs with one, so that no key is
 in a memory a provider saves. The agent is told, and a request that waits goes on
 waiting.
 
+**What is installed there.** An agent starts with the `PATH` of a login shell in
+its sandbox, asked at each start, and after it what the daemon's own has besides.
+So it finds what a setup or an earlier agent installed, once its process starts
+again.
+
 **Out of memory.** A machine without swap that runs out can stand still for
 minutes: Linux keeps throwing out and reading back the pages programs run from,
 and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)

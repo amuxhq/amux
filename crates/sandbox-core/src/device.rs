@@ -300,7 +300,8 @@ pub struct Device {
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
     /// When it was first started without linking since, and how often it has
-    /// been, whatever it did between. It counts for as long as it is wanted.
+    /// been, whatever it did between. It counts for as long as it is wanted or
+    /// has more to say, which it still has while it runs.
     unlinked: Option<(Ms, u8)>,
     /// It did not take what it was told for so long that it is let go, or
     /// went to sleep over and over and never linked, or there is nothing to
@@ -550,8 +551,13 @@ impl Device {
     /// Whether it is to be up, as this device sees it: somebody asks for it,
     /// or it may have more to say of what it was at.
     pub fn wants(&self, seen: &Seen) -> bool {
-        let behind = self.behind(seen);
-        seen.wanted || behind.is_some() && behind != self.caught_up
+        seen.wanted || self.behind(seen).is_some() && self.has_more(seen)
+    }
+
+    /// Whether it was at work when it was last heard, and was not started for
+    /// that before. Up or not: a machine that never links has said no more.
+    fn has_more(&self, seen: &Seen) -> bool {
+        seen.at_work.is_some() && seen.at_work != self.caught_up
     }
 
     /// Whether the link to it was cut and nobody has wanted it since. Where
@@ -674,7 +680,7 @@ impl Device {
         }
         self.rests = rests.then(|| self.rests.unwrap_or(now));
         let is_asked_for = self.wants(seen) || seen.has_task;
-        if seen.linked || !is_asked_for {
+        if seen.linked || !(is_asked_for || self.has_more(seen)) {
             self.unlinked = None;
         }
         let is_stuck = is_asked_for

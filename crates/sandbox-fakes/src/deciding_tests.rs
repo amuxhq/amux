@@ -591,6 +591,47 @@ fn a_machine_that_falls_asleep_without_ever_linking_is_let_go() {
     assert_eq!(device.trouble(), None);
 }
 
+/// Nobody waits for it, but it was at work when it was last heard: it is
+/// started to say more, never links and sleeps again. That it runs in between
+/// does not begin its count anew, or it would be started for ever.
+#[test]
+fn a_machine_started_to_say_more_that_never_links_is_let_go() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    let linked = world.run(&mut device, true, PATIENCE, World::linked);
+    linked.unwrap();
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    let id = id.unwrap();
+    world.at_work = Some((1, 5));
+    world.mute = true;
+    world.links_at = None;
+    world.call(Call::Stop { id: id.clone() }).unwrap();
+    world.done.clear();
+    // Its machine goes to sleep by itself, two minutes after it was told.
+    let hours = |world: &mut World, device: &mut Device, hours: Ms| {
+        let until = world.now + hours * 60 * 60_000;
+        while world.now < until {
+            let _ = world.run(device, false, 2 * 60_000, |_| false);
+            if world.power() == Some(Power::Running) {
+                world.call(Call::Stop { id: id.clone() }).unwrap();
+            }
+        }
+        let starts = world.done.iter();
+        starts.filter(|did| matches!(did, Do::Start(..))).count()
+    };
+    let before = hours(&mut world, &mut device, 1);
+    assert!(before > 1, "it was started again at first");
+    assert_eq!(hours(&mut world, &mut device, 5), before);
+    assert!(device.given_up());
+    assert_eq!(world.power(), Some(Power::Asleep));
+
+    world.mute = false;
+    device.try_now();
+    let linked = world.run(&mut device, false, 60_000, World::linked);
+    linked.expect("asked again, it is tried again");
+    assert!(!device.given_up());
+}
+
 /// A machine that was started and then has no token to link with, its account
 /// having lapsed, is stopped at once and costs nothing for as long as that is
 /// so, whoever waits for it. It is up again once that has changed.

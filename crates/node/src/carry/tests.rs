@@ -641,9 +641,10 @@ async fn only_a_marked_call_goes_again_when_its_link_fails() {
     }
 }
 
-/// A host that goes on not answering is asked so many times and no more.
+/// A host that has a call and goes on not answering while its link stands is
+/// not asked again: it would only have it twice.
 #[tokio::test(start_paused = true)]
-async fn a_marked_call_nobody_answers_is_aborted_in_the_end() {
+async fn a_marked_call_nobody_answers_is_not_repeated_while_the_link_stands() {
     let far = Far::new();
     let entrance = near(reaching(&far));
     let started = tokio::time::Instant::now();
@@ -657,8 +658,7 @@ async fn a_marked_call_nobody_answers_is_aborted_in_the_end() {
         .await
         .unwrap_err();
     assert_eq!(answer.code(), tonic::Code::Aborted, "{answer:?}");
-    let tries = REPEATS + 1;
-    assert_eq!(started.elapsed(), ANSWER_PATIENCE * tries + APART * REPEATS);
+    assert_eq!(started.elapsed(), ANSWER_PATIENCE);
 }
 
 /// What the owner does not have it answers for itself, and the answer

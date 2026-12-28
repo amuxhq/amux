@@ -113,9 +113,10 @@ on the way is under [errors](#errors).
 
 A client marks a call that does no more when it arrives twice than once with
 an `amux-repeatable` header, as every client marks `SendInput`, whose agent
-knows an input by its id. When the answer to a marked call is lost, the node
+knows an input by its id. When the link fails under a marked call, the node
 that carried it sends it again, three times at most, before it answers
-`ABORTED`. It sends any call again that a sandbox falling asleep refused,
+`ABORTED`; to a sandbox, which may be stopped with its link still up, also when
+no answer begins in time. It sends any call again that a sandbox falling asleep refused,
 since that one never began.
 
 ### The caller

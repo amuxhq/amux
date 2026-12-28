@@ -9,6 +9,7 @@ use sandbox_core::device::{
 };
 use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
+use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
@@ -17,7 +18,7 @@ use wire::{
 
 use super::status::wire_size;
 use super::unmade::is_settled;
-use super::{Runtime, Standing, Unit};
+use super::{Runtime, Standing, Unit, tells};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
@@ -123,6 +124,24 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             true => Standing::deleted(),
             false => device.stands(&seen, facts.is_some(), now).into(),
         };
+        // One with no chat makes a copy or signs a program in, whose own page
+        // says what stops it.
+        let is_open = !is_deleted && sandbox.chat.is_some() && !is_settled(&sandbox);
+        let stop = tells::stop(standing.trouble).filter(|_| is_open);
+        // Its first message waits for it as any other does.
+        let wanted = device.wants(&seen) || seen.has_task;
+        let changed_at = me.account_changed_at(&sandbox.provider_id);
+        let wait = me.launch().core.notify_delay_ms.max(0) as u64;
+        let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {
+            tells.account_is_of(changed_at);
+            if standing.up {
+                tells.is_up(unit.id);
+            }
+            tells.stands(unit.id, stop, wanted, wait, now)
+        });
+        if let (Tell::Now, Some(stop)) = (tell, stop) {
+            me.tell_stopped(unit.id, sandbox.clone(), stop).await;
+        }
         let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
             *held = standing;
@@ -138,6 +157,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         }
         unit.heard_asking.send_replace(asked);
         let clock = me.clock().clone();
+        let tells_at = match tell {
+            Tell::At(at) => at.min(i64::MAX as u64) as i64,
+            Tell::Now | Tell::Nothing => i64::MAX,
+        };
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
                 me.has_its_task(unit.id);
@@ -179,6 +202,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                     Err(_) if starts => line.steps_back(unit.id),
                     _ => {}
                 });
+                if starts && matches!(done, Ok(Done::Done)) {
+                    me.sandboxes
+                        .of_tells(&sandbox.provider_id, |tells| tells.started());
+                }
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
                     Ok(done) => {
@@ -209,12 +236,15 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 drop(me);
                 tokio::select! {
                     () = unit.ring.notified() => {}
-                    () = clock.sleep_until(until.min(i64::MAX as u64) as i64) => {}
+                    () = clock.sleep_until(tells_at.min(until.min(i64::MAX as u64) as i64)) => {}
                 }
             }
             (Next::Rest, _) => {
                 drop(me);
-                unit.ring.notified().await;
+                tokio::select! {
+                    () = unit.ring.notified() => {}
+                    () = clock.sleep_until(tells_at) => {}
+                }
             }
         }
     }

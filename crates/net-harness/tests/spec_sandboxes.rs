@@ -9,6 +9,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::own_server::pretend::PretendServer;
+use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
 use provider_fakes::sign_in::{
@@ -163,11 +164,23 @@ async fn sign_in(net: &Net, device: &str, real: &Real) {
 /// task's sandbox.
 pub(crate) struct World {
     pub(crate) ground: Ground,
+    /// What the phones were sent.
+    pushes: Arc<Pushes>,
     ends: Ends,
     pub(crate) net: Net,
     pub(crate) account: Uuid,
     pub(crate) sandbox: Uuid,
     pub(crate) agent: Uuid,
+}
+
+#[derive(Default)]
+struct Pushes(Mutex<Vec<Push>>);
+
+impl PushSender for Pushes {
+    fn send<'a>(&'a self, push: &'a Push, _: Option<PushCloud>) -> PushFuture<'a> {
+        self.0.lock().unwrap().push(push.clone());
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Ends the provider's machines however a story ends: the devices hold the
@@ -265,10 +278,13 @@ impl World {
             Some(real) if real.record.is_none() => None,
             _ => Some(github().await),
         };
+        let pushes = Arc::new(Pushes::default());
         let options = NetOptions {
             clock: ClockMode::Wall,
+            push: Some(pushes.clone()),
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                launch.core.notify_delay_ms = 1_000;
                 launch.runs_programs = name != PHONE;
                 if let Some(github) = &github {
                     launch.github_api.clone_from(github);
@@ -340,6 +356,7 @@ impl World {
         Self {
             ends: Ends(ground.clone()),
             ground,
+            pushes,
             net,
             account: account_id,
             sandbox: Uuid::new_v4(),
@@ -395,6 +412,7 @@ impl World {
         let world = Self {
             ends: Ends(ground.clone()),
             ground,
+            pushes: Arc::default(),
             account: host_id(&net, SERVER),
             net,
             sandbox: Uuid::new_v4(),
@@ -519,6 +537,41 @@ impl World {
         chat.observe_until(|events| says(events, text), self.ground.patience())
             .await
             .unwrap();
+    }
+
+    /// The phone wants notifications, and the desk knows where to send them.
+    async fn phone_wants_to_be_told(&self) {
+        let phone = self.net.runtime(PHONE).unwrap();
+        phone.want_notifications(Some(vec![5; 32]));
+        let desk = self.net.runtime("desk").unwrap();
+        self.until("the desk to know where to send", || async {
+            let hosts = desk.read_store(|store| store.trusted_hosts().unwrap());
+            let mut hosts = hosts.await.unwrap().into_iter();
+            hosts
+                .any(|host| host.push_key.is_some())
+                .then_some(())
+                .ok_or("no phone wants them")
+        })
+        .await
+        .unwrap();
+    }
+
+    /// The last thing the phone was sent about this chat, once that is `count`
+    /// and stays so for a few times as long as the wait before it.
+    async fn told(&self, count: usize) -> Push {
+        self.until("the phone to be told", || async {
+            let sent = self.pushes.0.lock().unwrap().len();
+            (sent >= count).then_some(()).ok_or(sent)
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let sent = self.pushes.0.lock().unwrap().clone();
+        assert_eq!(sent.len(), count, "{sent:?}");
+        let push = sent.last().unwrap().clone();
+        assert_eq!(push.host_id, self.sandbox.as_bytes());
+        assert_eq!(push.agent_id, self.agent.as_bytes());
+        push
     }
 
     pub(crate) async fn machines(&self) -> Vec<Machine> {
@@ -1320,6 +1373,68 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.end().await;
 }
 
+/// Its person is told on their phone, though their message is refused at once:
+/// once for as long as the key is, and again after one that worked. A tap there
+/// opens the chat they wrote in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_once_of_a_key_that_is_refused() {
+    let world = World::new(&["desk", PHONE], quick(), many_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        return world.end().await;
+    };
+    world.phone_wants_to_be_told().await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    for told in 1..=2 {
+        world.until_power(Power::Asleep).await;
+        folders.rules().refuse(Some(ProviderError::SignIn {
+            said: "This key has ended.".into(),
+        }));
+        for _ in 0..2 {
+            world.send("desk", "Go on.").await.unwrap_err();
+            let push = world.told(told).await;
+            assert_eq!(push.name, "open-the-shop");
+            let phone = host_id(&world.net, PHONE);
+            assert_eq!(push.recipients[0].host_id, phone.as_bytes());
+            let account = world.account;
+            assert_eq!(push.what, stopped(account, wire::SandboxStop::Key));
+        }
+        folders.rules().refuse(None);
+        world.send("desk", "Go on.").await.unwrap();
+        world.until_turns("desk", told + 1).await;
+    }
+    world.end().await;
+}
+
+/// The same of a machine somebody deleted in the provider's console.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_once_of_a_machine_that_is_gone() {
+    let world = World::new(&["desk", PHONE], quick(), two_turns()).await;
+    world.phone_wants_to_be_told().await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    world.until_power(Power::Asleep).await;
+    let machine = world.machines().await.remove(0);
+    world.ground.vanish(&machine.id).await;
+    for _ in 0..2 {
+        world.send("desk", "Close it.").await.unwrap_err();
+        let push = world.told(1).await;
+        let sandbox = world.sandbox;
+        assert_eq!(push.what, stopped(sandbox, wire::SandboxStop::Gone));
+    }
+    world.end().await;
+}
+
+fn stopped(about: Uuid, why: wire::SandboxStop) -> Pushed {
+    Pushed::Sandbox {
+        about: about.as_bytes().to_vec(),
+        said: wire::Said::SandboxStopped {
+            runs_on: "boat".into(),
+            why,
+        },
+    }
+}
+
 /// Its agent ended with it, which a device that was off has not heard. The
 /// first message starts the agent again and is answered, and is there once.
 #[tokio::test(flavor = "multi_thread")]
@@ -1831,11 +1946,12 @@ async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
 }
 
 /// A task asks for more memory than the account may have. That is its own
-/// trouble and not the account's. It starts once its person chose less, and one
-/// they are done with before that is settled or deleted with nothing woken.
+/// trouble and not the account's, and their phone says so of each. It starts
+/// once its person chose less, and one they are done with before that is settled
+/// or deleted with nothing woken.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
-    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let mut world = World::new(&["desk", PHONE], quick(), two_turns()).await;
     let Ground::Pretend(folders) = world.ground.clone() else {
         // What a real provider does with a size its own checks say.
         return world.end().await;
@@ -1869,11 +1985,14 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
         .await
     };
     let desk = world.net.person("desk").await.unwrap();
+    world.phone_wants_to_be_told().await;
 
     choose(large).await;
     world.start("desk").await;
     let why = is_refused(&world).await;
     assert!(why.starts_with("memory can't be higher"), "{why}");
+    let refused = stopped(world.sandbox, wire::SandboxStop::Refused);
+    assert_eq!(world.told(1).await.what, refused);
     let chat = desk.agent(&world.chat());
     let settled = chat.set_filing(wire::Filing::Closed).await.unwrap();
     assert_eq!(settled.filing(), wire::Filing::Closed);
@@ -1891,6 +2010,8 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     let mut starts = world.service("desk").await;
     starts.start_task(task).await.unwrap();
     is_refused(&world).await;
+    let refused = stopped(world.sandbox, wire::SandboxStop::Refused);
+    assert_eq!(world.told(2).await.what, refused);
     let chat = desk.agent(&world.chat());
     chat.delete(false).await.unwrap();
     let mut said = world.sandboxes("desk").await;

@@ -399,7 +399,7 @@ impl Net {
             boot_id: Some(format!("boot-{}", host.boot)),
             launch: self.launch(&host.info, None),
             clock: self.clock.clone(),
-            push: Arc::new(node::NoopSender),
+            push: (self.push.clone()).unwrap_or_else(|| Arc::new(node::NoopSender)),
             daemon_log: None,
             supervisor_log: None,
             front_door: Some(host.info.front_door.clone()),

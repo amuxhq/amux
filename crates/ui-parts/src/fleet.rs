@@ -166,7 +166,8 @@ fn wants(said: &Said, provider: &str) -> String {
             ("", "") => format!("Wants to use your {key}"),
             ("", command) => format!("Wants to run {command} with your {key}"),
             (site, _) => format!("Wants to change something at {site}"),
-        },
+        }, // Told in a notification, never on a row.
+        Said::SandboxStopped { runs_on, why } => why.words(runs_on),
     }
 }
 

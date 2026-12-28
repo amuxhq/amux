@@ -2700,6 +2700,66 @@
           }
         }
       }
+    },
+    "%@ needs you to reconnect it": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ needs you to reconnect it"
+          }
+        }
+      }
+    },
+    "%@ won’t start another sandbox": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ won’t start another sandbox"
+          }
+        }
+      }
+    },
+    "%@ won’t start this sandbox": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ won’t start this sandbox"
+          }
+        }
+      }
+    },
+    "Its sandbox didn’t start": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its sandbox didn’t start"
+          }
+        }
+      }
+    },
+    "%@ no longer has its sandbox": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no longer has its sandbox"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

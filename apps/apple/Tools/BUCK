@@ -1,8 +1,6 @@
 # The iPhone app's writing lints and the unit tests of their recipe scripts,
 # as repository checks (build/checks.bzl): each over the files it reads, so
-# `just premerge` gets it from the cache until one of them changes. The
-# Swift mirror of the push values is held to its Rust by ios-tools' own unit
-# tests.
+# `just premerge` gets it from the cache until one of them changes.
 load("//build:checks.bzl", "amux_check", "amux_script_tests")
 
 _PACKAGES = "//apps/apple/Packages/"

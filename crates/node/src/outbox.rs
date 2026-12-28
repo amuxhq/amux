@@ -10,8 +10,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use daemon_core::DrainReport;
-pub use daemon_core::payload::{Push, PushRecipient};
+pub use daemon_core::payload::{Push, PushRecipient, Pushed};
 use uuid::Uuid;
+use wire::Said;
 
 use crate::runtime::ProfileRuntime;
 use crate::seal;
@@ -85,6 +86,14 @@ impl Default for HttpSender {
 fn push_id(push: &Push) -> String {
     let mut named = push.agent_id.clone();
     named.extend_from_slice(&push.revision.to_be_bytes());
+    if let Pushed::Sandbox {
+        about,
+        said: Said::SandboxStopped { why, .. },
+    } = &push.what
+    {
+        named.clone_from(about);
+        named.push(*why as u8);
+    }
     let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &named);
     digest.as_ref()[..16]
         .iter()
@@ -151,9 +160,9 @@ impl ProfileRuntime {
 
 #[cfg(test)]
 mod tests {
-    use prost::Message as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
+    use wire::SandboxStop;
 
     use super::*;
 
@@ -198,22 +207,33 @@ mod tests {
             agent_id: vec![2; 16],
             revision: 3,
             name: "asker".to_owned(),
-            notice: wire::Notice {
-                of: Some(wire::notice::Of::Blocked(wire::BlockedNotice {
-                    why: Some(wire::blocked_notice::Why::Failed(wire::BlockedFailed {
-                        message: "stopped".to_owned(),
-                    })),
-                })),
-            }
-            .encode_to_vec(),
-            terminal: None,
-            set_up: None,
-            key: None,
+            what: Pushed::Said(Said::Failed {
+                message: "stopped".to_owned(),
+            }),
             recipients: vec![PushRecipient {
                 host_id: vec![4; 16],
                 push_key: push_key(),
             }],
         }
+    }
+
+    #[test]
+    fn two_devices_name_a_stopped_sandbox_alike_whichever_agent_waited() {
+        let stopped = |agent: u8, about: u8, why| {
+            let runs_on = "boat".to_owned();
+            push_id(&Push {
+                agent_id: vec![agent; 16],
+                what: Pushed::Sandbox {
+                    about: vec![about; 16],
+                    said: Said::SandboxStopped { runs_on, why },
+                },
+                ..push()
+            })
+        };
+        let one = stopped(1, 9, SandboxStop::Key);
+        assert_eq!(one, stopped(2, 9, SandboxStop::Key));
+        assert_ne!(one, stopped(1, 8, SandboxStop::Key));
+        assert_ne!(one, stopped(1, 9, SandboxStop::Plan));
     }
 
     fn push_key() -> Vec<u8> {

@@ -64,6 +64,13 @@ object PushWords {
                 else -> "Wants to use your ${said.key}"
             }
         }
+        is Said.SandboxStopped -> when (said.why) {
+            SandboxStop.Key -> "${said.runsOn} needs you to reconnect it"
+            SandboxStop.Plan -> "${said.runsOn} won’t start another sandbox"
+            SandboxStop.Refused -> "${said.runsOn} won’t start this sandbox"
+            SandboxStop.NeverAnswered -> "Its sandbox didn’t start"
+            SandboxStop.Gone -> "${said.runsOn} no longer has its sandbox"
+        }
     }
 
     /** A terminal's command that finished: "cargo test failed · exit 101 · 3m 12s". */

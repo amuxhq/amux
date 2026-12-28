@@ -549,7 +549,7 @@ impl Device {
 
     /// Whether it is to be up, as this device sees it: somebody asks for it,
     /// or it may have more to say of what it was at.
-    fn wants(&self, seen: &Seen) -> bool {
+    pub fn wants(&self, seen: &Seen) -> bool {
         let behind = self.behind(seen);
         seen.wanted || behind.is_some() && behind != self.caught_up
     }

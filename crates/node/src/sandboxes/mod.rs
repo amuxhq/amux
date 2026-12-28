@@ -22,6 +22,7 @@ use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::Heard;
 use sandbox_core::places::Places;
+use sandbox_core::tell::Tells;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use tokio::sync::{Notify, watch};
@@ -47,6 +48,7 @@ mod sign_in;
 mod size;
 mod status;
 mod task;
+mod tells;
 mod tend;
 mod unmade;
 
@@ -191,6 +193,8 @@ pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     /// Those that wait for a place, by the account that has none.
     places: Mutex<BTreeMap<Vec<u8>, Places<HostId>>>,
+    /// What the person's phones are told of them, by account.
+    tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
     strangers: watch::Sender<chores::Strangers>,
     /// The repositories whose copy is being made from step to step here.
     carried: Mutex<BTreeSet<String>>,
@@ -208,6 +212,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             places: Mutex::default(),
+            tells: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -235,6 +240,12 @@ impl Sandboxes {
         answer
     }
 
+    /// What `does` comes to with what is told of the account `provider_id`.
+    fn of_tells<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Tells<HostId>) -> T) -> T {
+        let mut all = self.tells.lock().unwrap();
+        does(all.entry(provider_id.to_vec()).or_default())
+    }
+
     fn all(&self) -> Vec<Arc<Unit>> {
         self.units.lock().unwrap().values().cloned().collect()
     }
@@ -248,6 +259,9 @@ impl ProfileRuntime {
         let mut changes = self.shared().changes();
         // Where the account begins to pay.
         let mut relay = self.edge().map(|edge| edge.subscribe_relay());
+        // At once, so no call is served before: one to a sandbox not taken on
+        // yet is refused, where it is to wait until that is awake.
+        let mut new = self.find_sandboxes();
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.
             let mut tasks = JoinSet::new();
@@ -260,7 +274,8 @@ impl ProfileRuntime {
                 changes.borrow_and_update();
                 me.trust_sandboxes().await;
                 me.list_chats().await;
-                for unit in me.find_sandboxes() {
+                new.extend(me.find_sandboxes());
+                for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit));

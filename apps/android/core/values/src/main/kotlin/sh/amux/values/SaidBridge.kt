@@ -1,6 +1,7 @@
 package sh.amux.wire
 
 import sh.amux.push.Said as PushSaid
+import sh.amux.push.SandboxStop
 import sh.amux.push.Wants
 
 /** Re-exports pure-Kotlin [PushSaid] into `sh.amux.wire` for UniFFI cross-crate imports. */
@@ -22,6 +23,16 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
         PushSaid.SetUpProposed(repository = data.repository, changes = data.changes)
     is SaidData.KeyWanted ->
         PushSaid.KeyWanted(key = data.key, changes = data.changes, command = data.command)
+    is SaidData.SandboxStopped -> PushSaid.SandboxStopped(
+        runsOn = data.runsOn,
+        why = when (data.why) {
+            SandboxStopData.KEY -> SandboxStop.Key
+            SandboxStopData.PLAN -> SandboxStop.Plan
+            SandboxStopData.REFUSED -> SandboxStop.Refused
+            SandboxStopData.NEVER_ANSWERED -> SandboxStop.NeverAnswered
+            SandboxStopData.GONE -> SandboxStop.Gone
+        },
+    )
     is SaidData.TerminalFinished -> PushSaid.TerminalFinished(
         terminal = data.terminal,
         command = data.command,
@@ -45,6 +56,16 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
         SaidData.SetUpProposed(repository = said.repository, changes = said.changes)
     is PushSaid.KeyWanted ->
         SaidData.KeyWanted(key = said.key, changes = said.changes, command = said.command)
+    is PushSaid.SandboxStopped -> SaidData.SandboxStopped(
+        runsOn = said.runsOn,
+        why = when (said.why) {
+            SandboxStop.Key -> SandboxStopData.KEY
+            SandboxStop.Plan -> SandboxStopData.PLAN
+            SandboxStop.Refused -> SandboxStopData.REFUSED
+            SandboxStop.NeverAnswered -> SandboxStopData.NEVER_ANSWERED
+            SandboxStop.Gone -> SandboxStopData.GONE
+        },
+    )
     is PushSaid.TerminalFinished -> SaidData.TerminalFinished(
         terminal = said.terminal,
         command = said.command,

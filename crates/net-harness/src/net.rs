@@ -98,6 +98,9 @@ pub struct NetOptions {
     /// What every host does with product analytics: nothing, unless a
     /// test hands a sink to record into.
     pub analytics: Option<node::Telemetry>,
+    /// What every host hands its pushes to: nobody, unless a test records
+    /// them.
+    pub push: Option<Arc<dyn node::PushSender>>,
     /// Whether every host sends the reports amux makes by itself.
     pub auto_reports: bool,
     /// The size of each agent's facts ring, where it differs from the
@@ -404,6 +407,7 @@ pub struct Net {
     edge_hook: Option<EdgeHook>,
     launch_hook: Option<LaunchHook>,
     analytics: Option<node::Telemetry>,
+    push: Option<Arc<dyn node::PushSender>>,
     auto_reports: bool,
     hosts: BTreeMap<String, Host>,
     links: BTreeMap<(String, String), Link>,
@@ -492,6 +496,7 @@ impl Net {
             edge_hook: options.edge,
             launch_hook: options.launch,
             analytics: options.analytics,
+            push: options.push,
             auto_reports: options.auto_reports,
             hosts: BTreeMap::new(),
             links: BTreeMap::new(),

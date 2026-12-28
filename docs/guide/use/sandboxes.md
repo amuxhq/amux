@@ -343,6 +343,11 @@ asleep and use it. Then work through the rest of the list.
 The chat says what happened, with a button that puts it right. Where this says
 boat, yours names the provider you use.
 
+If it needs something from you, such as a new key, your phone
+[tells you](iphone.md#notifications) too, once. A key or a plan is one
+notification for all your sandboxes with that provider. It comes from a device
+that's on, where you or an agent wanted the sandbox.
+
 The list of agents gives the same reason in a few words when it stops the
 agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 "Reconnect boat" does, and the agent counts among those that need you.

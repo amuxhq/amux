@@ -393,7 +393,10 @@ that account, skipping any it has none for, and sends each one through the
 device's platform: an alert saying only "An agent needs you", with `sealed`
 beside it under `amux`. `id` is the same on a retry, and is the push's collapse
 id, so a retry replaces rather than repeats. The daemon retries a `5xx` or an
-unanswered request, and takes any other refusal as final.
+unanswered request, and takes any other refusal as final. One that says a
+sandbox can't start has an id made of what it is about instead of the agent, so
+two devices that say it leave one notification
+([when](SANDBOXES.md#how-a-device-looks-after-one)).
 
 `sealed` is HPKE (X25519, HKDF-SHA256, ChaCha20-Poly1305, base mode, info `amux
 push 1`): the 32-byte encapsulated key, then the ciphertext, then base64. Inside

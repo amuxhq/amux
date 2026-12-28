@@ -21,7 +21,7 @@ use store::Notification;
 use crate::Daemon;
 use crate::ids::{JobId, TimerId};
 use crate::io::{Job, Output};
-use crate::payload::{JobResult, Push, PushRecipient};
+use crate::payload::{JobResult, Push, PushRecipient, Pushed};
 
 /// The pushes handed to the driver and not yet done.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -176,10 +176,7 @@ impl Daemon {
             agent_id: row.agent_id,
             revision: row.revision,
             name: row.name,
-            notice: row.notice,
-            terminal: None,
-            set_up: None,
-            key: None,
+            what: Pushed::Notice(row.notice),
             recipients,
         }
     }

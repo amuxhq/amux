@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use daemon_core::payload::{Push, SetUpProposed};
+use daemon_core::payload::{Push, Pushed};
 use daemon_core::workspaces::StartFrom;
 use prost::Message as _;
 use sandbox_guest::disk::{self, Secret};
@@ -20,8 +20,8 @@ use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    ErrorCode, SandboxConfig, SandboxState, SandboxStep, SetUpKept, SetUpOutcome, SetUpProposal,
-    SetUpScript, SharedSetUpScript, TellSetUpRequest,
+    ErrorCode, Said, SandboxConfig, SandboxState, SandboxStep, SetUpKept, SetUpOutcome,
+    SetUpProposal, SetUpScript, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::instructions::{self, Stands};
@@ -395,13 +395,10 @@ impl Sandboxed {
             agent_id: agent,
             revision: self.now_ms(),
             name: row.name,
-            notice: Vec::new(),
-            terminal: None,
-            set_up: Some(SetUpProposed {
+            what: Pushed::Said(Said::SetUpProposed {
                 repository: name,
                 changes: saved.is_some(),
             }),
-            key: None,
             recipients: crate::terminals::phones(runtime).await,
         };
         crate::terminals::send_push(runtime, push);

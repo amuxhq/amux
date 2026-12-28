@@ -90,6 +90,11 @@ final class SealedPushTests: XCTestCase {
             "an agent asks to read with a key": "Wants to use your Hetzner key",
             "an agent asks to change something with a key": "Wants to change something at api.hetzner.cloud",
             "an agent asks to run a command with a key": "Wants to run fly deploy --app shop with your Fly token",
+            "what a sandbox runs on refuses its key": "boat needs you to reconnect it",
+            "what a sandbox runs on starts no more": "boat won’t start another sandbox",
+            "what a sandbox runs on won't have this one": "boat won’t start this sandbox",
+            "a sandbox never answered": "Its sandbox didn’t start",
+            "a sandbox is gone": "boat no longer has its sandbox",
         ]
         XCTAssertEqual(Set(expected.keys), Set(fixture.cases.map(\.name)))
         for sample in fixture.cases {

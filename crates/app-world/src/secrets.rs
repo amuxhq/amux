@@ -103,6 +103,13 @@ impl Secrets {
         self.said.secrets.push(other);
     }
 
+    /// Those in [`Secrets::in_use`], the first of which can do more than read.
+    pub fn can_change(&mut self, opens: &[SecretDevice]) {
+        self.in_use(opens);
+        let site = "api.hetzner.cloud";
+        self.said.secrets[0] = secret("Hetzner", "Can change servers", &[site], VAULT);
+    }
+
     /// Two that go to a website and one that only commands use.
     pub fn in_use(&mut self, opens: &[SecretDevice]) {
         let secrets = [

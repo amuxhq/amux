@@ -80,7 +80,7 @@ pub fn paste_two(theme: Theme) -> Shown {
 
 pub fn change(theme: Theme) -> Shown {
     let requests = vec![asked::resizes(1)];
-    in_chat(theme, requests, Secrets::in_use).seen.into()
+    in_chat(theme, requests, Secrets::can_change).seen.into()
 }
 
 pub fn several(theme: Theme) -> Shown {
@@ -95,12 +95,12 @@ pub fn several(theme: Theme) -> Shown {
 
 pub fn command(theme: Theme) -> Shown {
     let requests = vec![asked::runs_a_script(1)];
-    in_chat(theme, requests, Secrets::in_use).seen.into()
+    in_chat(theme, requests, Secrets::can_change).seen.into()
 }
 
 /// One typed in a terminal of this device, in the list of agents.
 pub fn typed(theme: Theme) -> Shown {
-    let mut at = asking(theme, Vec::new(), Secrets::in_use);
+    let mut at = asking(theme, Vec::new(), Secrets::can_change);
     let mut request = asked::deploys(1);
     request.from = Some(From::Command(FromCommand {}));
     at.here.waits_in_terminals(vec![request]);

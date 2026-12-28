@@ -155,7 +155,7 @@ fn asked_with_it(screens: &Screens) {
 }
 
 fn changing(screens: &Screens) {
-    let mut at = asking(Secrets::in_use);
+    let mut at = asking(Secrets::can_change);
     at.waits(vec![asked::resizes(1)]);
     at.opens();
     at.p.write(screens, "keys.change");
@@ -170,7 +170,7 @@ fn changing(screens: &Screens) {
 
 /// The first only does what it says. The second is a script of the project's.
 fn running(screens: &Screens) {
-    let mut at = asking(Secrets::in_use);
+    let mut at = asking(Secrets::can_change);
     at.waits(vec![asked::deploys(1)]);
     at.opens();
     at.p.write(screens, "keys.command");

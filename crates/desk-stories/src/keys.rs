@@ -184,7 +184,7 @@ fn asked_with_it(screens: &Screens) {
 }
 
 fn changing(screens: &Screens) {
-    let mut at = asking(Secrets::in_use);
+    let mut at = asking(Secrets::can_change);
     at.waits(vec![asked::resizes(1)]);
     at.show(screens, "keys.change");
     let metrics = "https://api.hetzner.cloud/v1/servers/4711/metrics?type=cpu";
@@ -198,7 +198,7 @@ fn changing(screens: &Screens) {
 
 /// The first only does what it says. The second is a script of the project's.
 fn running(screens: &Screens) {
-    let mut at = asking(Secrets::in_use);
+    let mut at = asking(Secrets::can_change);
     at.waits(vec![asked::deploys(1)]);
     at.show(screens, "keys.command");
     at.waits(vec![asked::runs_a_script(2)]);

@@ -235,7 +235,7 @@ pub(super) fn stopped(
         SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
         SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
-        SandboxTrouble::Plan => format!("{provider} won’t start this"),
+        SandboxTrouble::Plan | SandboxTrouble::Refused => format!("{provider} won’t start this"),
         SandboxTrouble::NeedsPro => format!("{provider} needs amux Pro"),
         SandboxTrouble::NeverAnswered => "Its sandbox didn’t start".to_owned(),
         SandboxTrouble::Gone => gone(provider).trim_end_matches('.').to_owned(),
@@ -245,6 +245,15 @@ pub(super) fn stopped(
         | SandboxTrouble::DiskNearlyFull => return None,
     };
     Some((by, words))
+}
+
+pub(super) fn refused(provider: &str) -> String {
+    format!("{provider} won’t start this sandbox.")
+}
+
+/// The size to have instead of one that was refused.
+pub(super) fn smaller(size: &wire::SandboxSize) -> String {
+    format!("Use {} GB Instead", size.memory_gb)
 }
 
 pub(super) const NEVER_ANSWERED: &str =
@@ -448,6 +457,7 @@ pub(super) fn needs_them(trouble: SandboxTrouble) -> bool {
         SandboxTrouble::SignIn
             | SandboxTrouble::Plan
             | SandboxTrouble::NeedsPro
+            | SandboxTrouble::Refused
             | SandboxTrouble::NeverAnswered
             | SandboxTrouble::Gone
     )

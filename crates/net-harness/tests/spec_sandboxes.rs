@@ -1706,6 +1706,79 @@ async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
     }
 }
 
+/// A task asks for more memory than the account may have. That is its own
+/// trouble and not the account's. It starts once its person chose less, and one
+/// they are done with before that is settled or deleted with nothing woken.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
+    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        // What a real provider does with a size its own checks say.
+        return world.end().await;
+    };
+    let [_, usual, large] = *folders.facts().sizes else {
+        panic!("three sizes");
+    };
+    folders.rules().allows_memory(usual.memory_gb);
+    let mut service = world.service("desk").await;
+    let mut choose = async |size: sandbox_core::provider::Size| {
+        let asked = wire::SetRepositorySizeRequest {
+            repository: SHOP.into(),
+            size: Some(wire::SandboxSize {
+                cpus: size.cpus,
+                memory_gb: size.memory_gb,
+            }),
+        };
+        service.set_repository_size(asked).await.unwrap();
+    };
+    let is_refused = async |world: &World| {
+        let mut said = world.sandboxes("desk").await;
+        until_said(&mut said, "its size to be refused", |now| {
+            let one = now.sandboxes.iter();
+            let one = one
+                .clone()
+                .find(|one| one.sandbox_id == world.sandbox.as_bytes())?;
+            let account = now.providers.first()?;
+            assert_eq!(account.trouble(), wire::SandboxTrouble::Unspecified);
+            (one.trouble() == wire::SandboxTrouble::Refused).then(|| one.said.clone())
+        })
+        .await
+    };
+    let desk = world.net.person("desk").await.unwrap();
+
+    choose(large).await;
+    world.start("desk").await;
+    let why = is_refused(&world).await;
+    assert!(why.starts_with("memory can't be higher"), "{why}");
+    let chat = desk.agent(&world.chat());
+    let settled = chat.set_filing(wire::Filing::Closed).await.unwrap();
+    assert_eq!(settled.filing(), wire::Filing::Closed);
+    choose(usual).await;
+    assert_eq!(folders.rules().created, []);
+    chat.set_filing(wire::Filing::Open).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    let machine = world.machines().await.remove(0).name;
+    assert_eq!(folders.rules().size(&machine), Some(usual));
+
+    choose(large).await;
+    (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = net_harness::submission(b"open-the-shop-02", "Open it again.");
+    let task = world.task("another", Some(first));
+    let mut starts = world.service("desk").await;
+    starts.start_task(task).await.unwrap();
+    is_refused(&world).await;
+    let chat = desk.agent(&world.chat());
+    chat.delete(false).await.unwrap();
+    let mut said = world.sandboxes("desk").await;
+    until_said(&mut said, "it to be gone", |now| {
+        let mut all = now.sandboxes.iter();
+        (!all.any(|one| one.sandbox_id == world.sandbox.as_bytes())).then_some(())
+    })
+    .await;
+    assert_eq!(folders.rules().created.len(), 1);
+    world.end().await;
+}
+
 fn asks() -> Vec<Step> {
     vec![
         Step::Ask(Ask::Question {

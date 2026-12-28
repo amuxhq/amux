@@ -6,9 +6,11 @@
 //! outlives a call is in the sandbox's shared entry ([`Entry`]): what was
 //! asked for, kept before it was asked, and whether it was ever there.
 //!
-//! Every wait is here too. [`Device::next`] answers one thing to do, or
-//! when to ask it again.
+//! Every wait is here too, and what the person is told. [`Device::next`]
+//! answers one thing to do, or when to ask it again, and
+//! [`Device::stands`] how the sandbox stands then.
 
+use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -36,7 +38,12 @@ const TELL_AGAIN: Ms = 60_000;
 const UNTOLD: Ms = 3 * 60_000;
 /// How long before it is stopped, and left until the person asks again. One
 /// whose disk came back empty never takes it, and would be paid for for good.
+/// One that takes it, never links and falls asleep is let go after as long,
+/// and would else be started for good.
 const GIVE_UP: Ms = 15 * 60_000;
+/// How often that one is started at least. A phone put away for that long
+/// right after a start has not tried.
+const STARTS: u8 = 3;
 /// The longest between tries of that.
 const TRY_TELLING: Ms = 8_000;
 /// How long a machine may run and never link before it is restarted, once.
@@ -45,6 +52,11 @@ const RESTART: Ms = 3 * 60_000;
 /// that does not want it stops it. One another device has just started is at
 /// rest too, until that device has told it what it is.
 const RESTED: Ms = 30_000;
+/// How long a machine that runs, by its provider's last answer, has to link
+/// and say how its work ended before it is looked at again. It may have gone
+/// to sleep before it linked, and a provider may say for a moment that one it
+/// has just stopped still runs.
+const UNHEARD: Ms = 10_000;
 /// The waits after a provider that was busy.
 const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
@@ -97,13 +109,15 @@ pub struct Entry {
 }
 
 /// What this device sees of the sandbox apart from its provider.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Seen {
     /// Something here is waiting for it, or using it.
     pub wanted: bool,
-    /// It was last heard of as at work, and may have gone to sleep since. It
-    /// says how far this device has heard it: another value is news.
-    pub behind: Option<Heard>,
+    /// How often something here has begun to.
+    pub asked: u64,
+    /// It was last heard of as at work. It says how far this device has heard
+    /// it: another value is news.
+    pub at_work: Option<Heard>,
     /// It was started on this device, which has what it is to be handed.
     pub has_task: bool,
     /// There is a link to it.
@@ -112,9 +126,83 @@ pub struct Seen {
     pub resting: bool,
     /// It says it is at work.
     pub busy: bool,
+    /// Whatever may be refused a sandbox for want of it is paid for.
+    pub paid: bool,
+    /// Its disk is being kept as a copy: nothing is done with its machine.
+    pub being_kept: bool,
+    /// Why the person's own server that it is on cannot be asked.
+    pub server: Option<Held>,
+    /// How big it would be, were it made now.
+    pub size: Option<Size>,
     /// Whether it may ask to be started, where its account had no place for
     /// one more.
     pub turn: Turn,
+}
+
+/// What keeps a person's own server from being asked for anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Held {
+    Offline,
+    GettingReady,
+}
+
+/// Why the account service gives a sandbox nothing to link with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NoToken {
+    NeedsPro,
+    SignedOut,
+}
+
+/// Where a sandbox is, as its person is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    Awake,
+    Starting,
+    Asleep,
+    Gone,
+}
+
+/// What is in its way, by what there is to do about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Gone,
+    SignIn,
+    Plan,
+    NeedsPro,
+    /// The provider will not have it as it is asked for, whatever else it
+    /// takes.
+    Refused,
+    /// It never took what it was told, or never linked, and is left until it
+    /// is asked for again.
+    NeverAnswered,
+    TooManyAwake,
+    StartsUsed,
+    Busy,
+    ServerOffline,
+    ServerGettingReady,
+}
+
+/// How a sandbox stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stands {
+    pub at: At,
+    pub trouble: Option<Trouble>,
+    /// What there is to say of the trouble.
+    pub said: String,
+    /// Those are the provider's own words.
+    pub quoted: bool,
+    /// When a start is to be had again, where they are used up.
+    pub starts_from: Option<Ms>,
+    /// Since when it has been starting with nothing known to be in its way.
+    pub starting_since: Option<Ms>,
+}
+
+/// What is to become of its place among those that wait for one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InLine {
+    Stays,
+    Joins,
+    Leaves,
 }
 
 /// How far a device has heard a sandbox's chats: the generation of what it
@@ -125,8 +213,8 @@ pub type Heard = (u64, u64);
 /// [`Device::failed`], and asks again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Do {
-    /// Pick a machine's name and what it is to be, and keep them in the
-    /// sandbox's entry.
+    /// Pick a machine's name, if it has none, and what it is to be now, and
+    /// keep them in the sandbox's entry.
     Name,
     /// Keep in the entry that the provider has had it.
     KeepSeen,
@@ -211,9 +299,20 @@ pub struct Device {
     used: bool,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
+    /// When it was first started without linking since, and how often it has
+    /// been, whatever it did between. It counts for as long as it is wanted.
+    unlinked: Option<(Ms, u8)>,
     /// It did not take what it was told for so long that it is let go, or
-    /// there is nothing to tell it that would have it linked.
+    /// went to sleep over and over and never linked, or there is nothing to
+    /// tell it that would have it linked.
     given_up: bool,
+    /// Why it was given nothing to link with, the last that was asked for.
+    no_token: Option<NoToken>,
+    /// How often it was asked for, what was paid for and what its server was
+    /// held by when this device last decided.
+    asked: u64,
+    paid: bool,
+    server: Option<Held>,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
     /// It has linked since it last came up.
@@ -244,6 +343,27 @@ pub struct Device {
     stuck_since: Option<Ms>,
     /// Since when its provider has been busy.
     busy_since: Option<Ms>,
+    /// Since when it has been starting with nothing in its way.
+    starting_since: Told,
+    /// Since when it runs and has not said how its work ended.
+    unheard_since: Option<Ms>,
+}
+
+/// A time that is only told, and decides nothing: two devices that differ in
+/// it alone do the same from then on, so they count as equal.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+struct Told(Option<Ms>);
+
+impl PartialEq for Told {
+    fn eq(&self, _: &Told) -> bool {
+        true
+    }
+}
+
+impl Eq for Told {}
+
+impl Hash for Told {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
 impl Device {
@@ -253,13 +373,13 @@ impl Device {
     }
 
     /// The same, as far as its person is to hear of it by now.
-    pub fn trouble_to_tell(&self, now: Ms) -> Option<&ProviderError> {
+    fn trouble_to_tell(&self, now: Ms) -> Option<&ProviderError> {
         let passes = self.tells_at().is_some_and(|at| now < at);
         self.trouble.as_ref().filter(|_| !passes)
     }
 
     /// From when a trouble that may pass by itself is told.
-    pub fn tells_at(&self) -> Option<Ms> {
+    fn tells_at(&self) -> Option<Ms> {
         match (&self.trouble, self.given_up) {
             (Some(ProviderError::Busy { .. }), false) => {
                 self.busy_since.map(|since| since + TELL_AFTER)
@@ -268,9 +388,116 @@ impl Device {
         }
     }
 
-    /// When a start is to be had again, where they are used up.
-    pub fn starts_from(&self) -> Option<Ms> {
-        self.starts_from
+    /// How it stands, by what was seen as [`Self::next`] was last asked.
+    /// `connected`, its account is one of the person's still.
+    pub fn stands(&self, seen: &Seen, connected: bool, now: Ms) -> Stands {
+        let up = seen.linked && !seen.resting;
+        let told = self.trouble_to_tell(now);
+        // With nothing to do when it was last heard of, it is on its way to
+        // sleep, or nobody could say.
+        let left = self.is_cut_off() && seen.at_work.is_none();
+        let at = match () {
+            () if matches!(told, Some(ProviderError::Gone)) => At::Gone,
+            () if up => At::Awake,
+            () if self.given_up => At::Asleep,
+            () if self.wants(seen)
+                || seen.has_task
+                || self.power() == Some(Power::Running) && !left =>
+            {
+                At::Starting
+            }
+            () => At::Asleep,
+        };
+        let mut stands = Stands {
+            at,
+            trouble: None,
+            said: String::new(),
+            quoted: false,
+            starts_from: None,
+            starting_since: self.starting_since.0,
+        };
+        // What only has to be waited out is nobody's trouble while nobody
+        // waits for it.
+        let is_waited_for = self.given_up || at == At::Starting;
+        let (trouble, said) = match told {
+            _ if up => return stands,
+            _ if !connected => (
+                Trouble::SignIn,
+                "its account is no longer connected".to_owned(),
+            ),
+            _ if at == At::Starting && seen.server.is_some() => match seen.server {
+                Some(Held::Offline) => (
+                    Trouble::ServerOffline,
+                    "the server it is on is offline".to_owned(),
+                ),
+                _ => (
+                    Trouble::ServerGettingReady,
+                    "the server it is on is still getting ready".to_owned(),
+                ),
+            },
+            None => return stands,
+            Some(error) => {
+                let trouble = match error {
+                    ProviderError::Gone => Trouble::Gone,
+                    ProviderError::SignIn { .. } => Trouble::SignIn,
+                    ProviderError::Plan { .. } if self.no_token == Some(NoToken::NeedsPro) => {
+                        Trouble::NeedsPro
+                    }
+                    ProviderError::Plan { .. } => Trouble::Plan,
+                    ProviderError::Refused { .. } => Trouble::Refused,
+                    _ if !is_waited_for => return stands,
+                    _ if self.given_up => Trouble::NeverAnswered,
+                    ProviderError::TooManyAwake { .. } => Trouble::TooManyAwake,
+                    ProviderError::StartsUsed { .. } => Trouble::StartsUsed,
+                    ProviderError::Busy { .. } => Trouble::Busy,
+                };
+                stands.quoted = error.quote().is_some();
+                if trouble == Trouble::StartsUsed {
+                    stands.starts_from = self.starts_from;
+                }
+                (trouble, error.to_string())
+            }
+        };
+        stands.trouble = Some(trouble);
+        stands.said = said;
+        stands
+    }
+
+    /// What becomes of its place in the line for one, by what was seen as
+    /// [`Self::next`] was last asked.
+    pub fn in_line(&self, entry: &Entry, seen: &Seen, facts: Option<&Facts>, now: Ms) -> InLine {
+        let Some(facts) = facts else {
+            return InLine::Leaves;
+        };
+        if self.is_held_up(entry, seen) {
+            return InLine::Stays;
+        }
+        match self.is_to_start(entry, seen, facts, now) {
+            Some(true) if seen.turn != Turn::Ask => InLine::Joins,
+            Some(false) => InLine::Leaves,
+            _ => InLine::Stays,
+        }
+    }
+
+    /// Whether nothing is asked of its provider for now, whatever is wanted.
+    /// Its machine goes with it all the same once it is deleted.
+    fn is_held_up(&self, entry: &Entry, seen: &Seen) -> bool {
+        !entry.deleted && (seen.server.is_some() || seen.being_kept)
+    }
+
+    /// Whether it was asked for again since this device last decided.
+    pub fn is_asked_again(&self, asked: u64) -> bool {
+        asked > self.asked
+    }
+
+    /// Whether what it was last given to link with was refused, so that it is
+    /// to get another before it is started.
+    pub fn needs_fresh_token(&self) -> bool {
+        self.no_token.is_some()
+    }
+
+    fn is_refused(&self) -> bool {
+        matches!(self.trouble, Some(ProviderError::Refused { .. }))
     }
 
     fn in_trouble(&mut self, why: ProviderError, now: Ms) {
@@ -298,8 +525,9 @@ impl Device {
         self.busy_since = None;
     }
 
-    /// It never took what it was told, or was refused what it links with, and
-    /// is stopped and left until [`Self::try_now`].
+    /// It never took what it was told, or never linked however often it was
+    /// started, or was refused what it links with, and is stopped and left
+    /// until [`Self::try_now`].
     pub fn given_up(&self) -> bool {
         self.given_up
     }
@@ -312,15 +540,23 @@ impl Device {
         }
     }
 
+    /// How far this device heard it as at work, where it may have more to say
+    /// of that: it was cut off by its provider, or has gone to sleep since.
+    fn behind(&self, seen: &Seen) -> Option<Heard> {
+        let may = !seen.linked && self.power() != Some(Power::Running);
+        seen.at_work.filter(|_| may)
+    }
+
     /// Whether it is to be up, as this device sees it: somebody asks for it,
     /// or it may have more to say of what it was at.
-    pub fn wants(&self, seen: &Seen) -> bool {
-        seen.wanted || seen.behind.is_some() && seen.behind != self.caught_up
+    fn wants(&self, seen: &Seen) -> bool {
+        let behind = self.behind(seen);
+        seen.wanted || behind.is_some() && behind != self.caught_up
     }
 
     /// Whether the link to it was cut and nobody has wanted it since. Where
     /// its provider still has it running, it is not coming up.
-    pub fn is_cut_off(&self) -> bool {
+    fn is_cut_off(&self) -> bool {
         self.cut != Cut::No
     }
 
@@ -331,7 +567,7 @@ impl Device {
 
     /// Whether all it needs next is its provider's yes to one more machine;
     /// none while it has yet to look.
-    pub fn is_to_start(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Option<bool> {
+    fn is_to_start(&self, entry: &Entry, seen: &Seen, facts: &Facts, now: Ms) -> Option<bool> {
         match self.decide(entry, seen, facts, now) {
             Next::Do(Do::Create(_) | Do::Start(..)) => Some(true),
             Next::Do(Do::List | Do::Name | Do::KeepSeen) => None,
@@ -340,7 +576,7 @@ impl Device {
     }
 
     /// It waits for its turn, and this is why there is a line.
-    pub fn waits_behind(&mut self, why: ProviderError) {
+    fn waits_behind(&mut self, why: ProviderError) {
         self.no_trouble();
         self.trouble = Some(why);
         self.of_start = true;
@@ -358,21 +594,53 @@ impl Device {
         if self.trouble != Some(ProviderError::Gone) {
             self.no_trouble();
         }
+        self.waits_no_more();
+        self.given_up = false;
+        self.unlinked = None;
+    }
+
+    fn waits_no_more(&mut self) {
         self.not_before = 0;
         self.wait = 0;
-        self.given_up = false;
     }
 
-    /// Where the machine was may no longer be so: it is looked for again
-    /// before anything else is done with it.
-    pub fn look_again(&mut self) {
-        self.view = View::Unknown;
-    }
-
-    /// What to do now. Doing nothing changes nothing, so it may be asked at
-    /// any time.
-    pub fn next(&mut self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+    /// What to do now, with the `facts` of its provider, or none once its
+    /// account was disconnected. Doing nothing changes nothing, so it may be
+    /// asked at any time.
+    pub fn next(&mut self, entry: &Entry, seen: &Seen, facts: Option<&Facts>, now: Ms) -> Next {
         if self.doing.is_some() {
+            return Next::Rest;
+        }
+        let next = facts.map_or(Next::Rest, |facts| self.step(entry, seen, facts, now));
+        let stands = self.stands(seen, facts.is_some(), now);
+        let is_starting = stands.at == At::Starting && stands.trouble.is_none();
+        self.starting_since.0 = is_starting.then(|| self.starting_since.0.unwrap_or(now));
+        // How it stands is another thing from then on.
+        match (next, self.tells_at().filter(|at| *at > now)) {
+            (Next::Rest, Some(at)) => Next::Wait(at),
+            (Next::Wait(until), Some(at)) => Next::Wait(until.min(at)),
+            (next, _) => next,
+        }
+    }
+
+    fn step(&mut self, entry: &Entry, seen: &Seen, facts: &Facts, now: Ms) -> Next {
+        let unheard_since = self.unheard_since.take();
+        let is_paid_now = seen.paid && !self.paid;
+        if self.is_asked_again(seen.asked) || is_paid_now && self.no_token.is_some() {
+            self.try_now();
+        }
+        (self.asked, self.paid) = (seen.asked, seen.paid);
+        let held = seen.server.filter(|_| !entry.deleted);
+        match (self.server, held) {
+            (Some(Held::GettingReady), None) => self.try_now(),
+            (Some(Held::Offline), None) => {
+                self.waits_no_more();
+                self.view = View::Unknown;
+            }
+            _ => {}
+        }
+        self.server = held;
+        if self.is_held_up(entry, seen) {
             return Next::Rest;
         }
         if seen.linked {
@@ -405,16 +673,40 @@ impl Device {
             self.view = View::Unknown;
         }
         self.rests = rests.then(|| self.rests.unwrap_or(now));
-        let is_stuck = (self.wants(&seen) || seen.has_task)
+        let is_asked_for = self.wants(seen) || seen.has_task;
+        if seen.linked || !is_asked_for {
+            self.unlinked = None;
+        }
+        let is_stuck = is_asked_for
             && !(seen.linked || self.started || self.told_at.is_some() || self.given_up);
         self.stuck_since = is_stuck.then(|| self.stuck_since.unwrap_or(now));
+        if self.is_refused() && is_resized(entry, seen) {
+            self.waits_no_more();
+        }
         let mut next = self.decide(entry, seen, facts, now);
+        if let Next::Do(Do::Start(..)) = next
+            && let Some((since, starts)) = self.unlinked
+            && now - since >= GIVE_UP
+            && starts >= STARTS
+        {
+            self.in_trouble(ProviderError::busy("it started and never linked"), now);
+            self.given_up = true;
+            next = self.decide(entry, seen, facts, now);
+        }
         match self.is_to_start(entry, seen, facts, now) {
-            Some(true) => match seen.turn {
+            Some(true) => match &seen.turn {
                 Turn::Ask => {}
-                Turn::Look(from) if now < from => return Next::Wait(from),
-                Turn::Look(_) => next = Next::Do(Do::List),
-                Turn::Wait => return Next::Rest,
+                Turn::Look { from, why } => {
+                    self.waits_behind(why.clone());
+                    if now < *from {
+                        return Next::Wait(*from);
+                    }
+                    next = Next::Do(Do::List);
+                }
+                Turn::Wait { why } => {
+                    self.waits_behind(why.clone());
+                    return Next::Rest;
+                }
             },
             // It is up, or nobody asks for it now: what it waited for is no
             // matter any more.
@@ -440,7 +732,7 @@ impl Device {
             if let Do::Start(..) = what
                 && !seen.wanted
             {
-                self.catching_up = seen.behind;
+                self.catching_up = self.behind(seen);
             }
             if let Do::Tell { .. } = what {
                 self.used = seen.wanted;
@@ -448,16 +740,29 @@ impl Device {
             self.doing = Some(what.clone());
             return Next::Do(what);
         }
-        next
+        let is_unheard = next == Next::Rest
+            && self.power() == Some(Power::Running)
+            && !seen.linked
+            && seen.at_work.is_some();
+        if !is_unheard {
+            return next;
+        }
+        let since = unheard_since.unwrap_or(now);
+        if now < since + UNHEARD {
+            self.unheard_since = Some(since);
+            return Next::Wait(since + UNHEARD);
+        }
+        self.view = View::Unknown;
+        self.step(entry, seen, facts, now)
     }
 
-    fn decide(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+    fn decide(&self, entry: &Entry, seen: &Seen, facts: &Facts, now: Ms) -> Next {
         // Until it has its work only the device it was started on can hand it
         // that. Another that has heard of it, and whose person already writes
         // to it, would make a second machine with nothing to put on it, and
         // the list would keep whichever was written last.
         let wanted = match entry.told {
-            true => self.wants(&seen),
+            true => self.wants(seen),
             false => seen.has_task,
         };
         // One that was started is told what it is whatever becomes of the
@@ -515,6 +820,15 @@ impl Device {
                 _ => Do::List,
             });
         }
+        // One that was never made, or is not had at the size it was asked for
+        // at, gets what its person has chosen since.
+        let is_down = !matches!(
+            self.view,
+            View::Unknown | View::There(_, Power::Starting | Power::Running)
+        );
+        if is_down && is_resized(entry, seen) && (self.is_refused() || !asked.seen) {
+            return Next::Do(Do::Name);
+        }
         match &self.view {
             View::Unknown => Next::Do(Do::List),
             View::Absent if asked.seen => Next::Rest,
@@ -548,7 +862,7 @@ impl Device {
     }
 
     /// What a machine that is linked and up still needs from here.
-    fn look_after(&self, seen: Seen, facts: &Facts, now: Ms) -> Next {
+    fn look_after(&self, seen: &Seen, facts: &Facts, now: Ms) -> Next {
         // A device moves the deadline only where the sandbox cannot.
         let deadline = facts
             .deadline
@@ -576,8 +890,8 @@ impl Device {
         let Some(what) = self.doing.take() else {
             return;
         };
-        self.wait = 0;
-        self.not_before = 0;
+        self.waits_no_more();
+        self.has_token(&what);
         // That it is there does not mean that it takes what it is told, nor
         // a list with it still down that it may come up now.
         let is_down = |listing: &Listing| {
@@ -606,6 +920,8 @@ impl Device {
             (Do::Create(_) | Do::Start(..), _) => {
                 self.came_up();
                 self.restarting = false;
+                let (since, starts) = self.unlinked.unwrap_or((now, 0));
+                self.unlinked = Some((since, STARTS.min(starts + 1)));
                 self.owes = true;
                 self.started = true;
                 self.deadline_at = facts.deadline.map(|ahead| now + ahead.as_millis() as Ms);
@@ -634,6 +950,9 @@ impl Device {
     /// What was asked for with [`Next::Do`] did not work, or no answer came.
     pub fn failed(&mut self, error: ProviderError, now: Ms) {
         let what = self.doing.take();
+        if let Some(what) = &what {
+            self.has_token(what);
+        }
         // Whatever was tried may have been done: what is there is looked at
         // before anything else is.
         self.view = View::Unknown;
@@ -694,11 +1013,22 @@ impl Device {
     /// What it links with was refused, and is until its person does something
     /// about their account. A machine up meanwhile would be paid for and
     /// reached by nobody.
-    pub fn refused(&mut self, error: ProviderError, now: Ms) {
+    pub fn refused(&mut self, why: NoToken, said: String, now: Ms) {
+        let error = match why {
+            NoToken::NeedsPro => ProviderError::Plan { said },
+            NoToken::SignedOut => ProviderError::SignIn { said },
+        };
         self.failed(error, now);
+        self.no_token = Some(why);
         self.given_up = true;
-        self.wait = 0;
-        self.not_before = now;
+        self.waits_no_more();
+    }
+
+    /// It got what it links with before `what` was tried.
+    fn has_token(&mut self, what: &Do) {
+        if matches!(what, Do::Create(_) | Do::Start(..) | Do::Tell { .. }) {
+            self.no_token = None;
+        }
     }
 
     fn listed(&mut self, entry: &Entry, listing: &Listing, now: Ms) {
@@ -767,6 +1097,12 @@ impl Device {
     }
 }
 
+/// Whether it would be of another size, were it made now.
+fn is_resized(entry: &Entry, seen: &Seen) -> bool {
+    let sizes = entry.asked.as_ref().zip(seen.size);
+    sizes.is_some_and(|(asked, size)| asked.size != size)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -826,24 +1162,27 @@ mod tests {
             view: View::There(MachineRef("one".into()), Power::Running),
             ..Device::default()
         };
-        assert_eq!(device.next(&entry, up, &facts, 0), Next::Rest);
+        assert_eq!(device.next(&entry, &up, Some(&facts), 0), Next::Rest);
         let gone = Seen::default();
-        assert_eq!(device.next(&entry, gone, &facts, 1_000), Next::Do(Do::List));
+        assert_eq!(
+            device.next(&entry, &gone, Some(&facts), 1_000),
+            Next::Do(Do::List)
+        );
         device.did(&entry, &facts, list(Power::Running), 1_000);
-        assert_eq!(device.next(&entry, gone, &facts, 60_000), Next::Rest);
+        assert_eq!(device.next(&entry, &gone, Some(&facts), 60_000), Next::Rest);
         assert!(device.is_cut_off());
         // Somebody writes to it: it is not taken to run still.
         let wanted = Seen {
             wanted: true,
-            ..gone
+            ..Seen::default()
         };
         assert_eq!(
-            device.next(&entry, wanted, &facts, 90_000),
+            device.next(&entry, &wanted, Some(&facts), 90_000),
             Next::Do(Do::List)
         );
         device.did(&entry, &facts, list(Power::Asleep), 90_000);
         assert!(!device.is_cut_off());
         let start = Next::Do(Do::Start(MachineRef("one".into()), SIZE));
-        assert_eq!(device.next(&entry, wanted, &facts, 90_000), start);
+        assert_eq!(device.next(&entry, &wanted, Some(&facts), 90_000), start);
     }
 }

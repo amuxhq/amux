@@ -28,7 +28,7 @@
   │   1. Open the link                                                                                     │
   │                                                                                                        │
   │   2. Done                                                                                              │
-  │   3. Decline  esc                                                                                      │
+  │   3. Decline                                                                                           │
   ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (Medium) ─╯
 
-  enter choose   esc back   ctrl+x interrupt                                                     ctrl+a more
+  enter choose   ctrl+x interrupt                                                                ctrl+a more

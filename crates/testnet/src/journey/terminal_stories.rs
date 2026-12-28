@@ -1121,8 +1121,8 @@ fn decide_plan(journey: &mut TerminalJourney) -> Proved {
         ],
     )?)?;
     journey.frame(&pane, "plan")?;
-    // Esc takes the way out, which asks for the note it carries.
-    journey.keys(&pane, &["Escape"])?;
+    // Esc answers nothing. No asks for the note it carries.
+    journey.keys(&pane, &["Escape", "3"])?;
     journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, PLAN_NOTE)?;
     journey.wait_terms(&pane, &[PLAN_NOTE])?;
@@ -1224,7 +1224,7 @@ fn decide_plan_codex(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, ROTATE_PROMPT)?;
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(&pane, &["Plan ready", "2. Delete logs older than a week."])?;
-    journey.keys(&pane, &["Escape"])?;
+    journey.keys(&pane, &["2"])?;
     journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, ROTATE_NOTE)?;
     journey.wait_terms(&pane, &[ROTATE_NOTE])?;

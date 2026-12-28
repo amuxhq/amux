@@ -28,7 +28,7 @@
   │   ▎                                                                                                    │
   │                                                                                                        │
   │   1. Submit                                                                                            │
-  │   2. Decline  esc                                                                                      │
+  │   2. Decline                                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  esc back   ctrl+x interrupt                                                                    ctrl+a more
+  ctrl+x interrupt                                                                               ctrl+a more

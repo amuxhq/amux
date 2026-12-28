@@ -28,7 +28,7 @@
   │ ● Plan ready                                                                                           │
   │                                                                                                        │
   │ › 1. Yes, implement this plan                                                                          │
-  │   2. No, keep planning  esc                                                                            │
+  │   2. No, keep planning                                                                                 │
   ╰──────────────────────────────────────────────────────────────────── gpt-fake (Medium) · custom · plan ─╯
 
-  enter choose   esc back                                                                        ctrl+a more
+  enter choose                                                                                   ctrl+a more

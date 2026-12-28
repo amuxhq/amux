@@ -256,6 +256,9 @@ impl ProfileRuntime {
         let mut changes = self.shared().changes();
         // Where the account begins to pay.
         let mut relay = self.edge().map(|edge| edge.subscribe_relay());
+        // At once, so no call is served before: one to a sandbox not taken on
+        // yet is refused, where it is to wait until that is awake.
+        let mut new = self.find_sandboxes();
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.
             let mut tasks = JoinSet::new();
@@ -268,7 +271,8 @@ impl ProfileRuntime {
                 changes.borrow_and_update();
                 me.trust_sandboxes().await;
                 me.list_chats().await;
-                for unit in me.find_sandboxes() {
+                new.extend(me.find_sandboxes());
+                for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit));

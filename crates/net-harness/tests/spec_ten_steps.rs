@@ -1716,8 +1716,12 @@ async fn deletes_everything(day: &mut Day) -> Step {
 }
 
 /// Waits for the next day, and for whoever runs this to say that it has come.
+/// Somebody who uses the desk by hand turns its devices off with a file `off`
+/// beside the one that ends it, and on again by taking that away.
 async fn the_night(day: &mut Day) {
-    let Some(real) = &day.real else { return };
+    let Some(real) = day.real.clone() else {
+        return;
+    };
     let since = match day.asleep_since {
         Some(since) => since,
         None if real.by_hand => Instant::now(),
@@ -1726,8 +1730,27 @@ async fn the_night(day: &mut Day) {
     let most = Duration::from_secs(24 * 3600);
     let least = Duration::from_secs(real.next_day_secs);
     let has_come = || real.next_day.as_ref().is_none_or(|path| path.exists());
-    while since.elapsed() < most && (since.elapsed() < least || !has_come()) {
-        tokio::time::sleep(Duration::from_secs(10)).await;
+    let off = real.next_day.as_ref().filter(|_| real.by_hand);
+    let off = off.map(|path| path.with_file_name("off"));
+    let mut are_off = false;
+    loop {
+        let is_over = since.elapsed() >= most || since.elapsed() >= least && has_come();
+        let to_be_off = !is_over && off.as_ref().is_some_and(|path| path.exists());
+        if to_be_off != are_off {
+            for device in [DESK, PHONE] {
+                let turned = match to_be_off {
+                    true => day.world.net.stop_daemon(device).await,
+                    false => day.world.net.restart_daemon(device).await,
+                };
+                turned.unwrap();
+            }
+            are_off = to_be_off;
+            println!("the devices are {}", if are_off { "off" } else { "on" });
+        }
+        if is_over {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 

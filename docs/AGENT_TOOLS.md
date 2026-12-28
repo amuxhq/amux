@@ -513,6 +513,10 @@ websites, never a key. An agent asks for one by exactly its name. In a sandbox
 the list is what the devices that control it told it, a value for each secret
 with those three things and nothing else.
 
+With none to list it answers in words: that the key is asked for with either
+tool below, as a new one. Told only `[]`, a small model went on to search the
+person's configuration folders for the key, and then asked for it in the chat.
+
 ### request_with_secret
 
 A web request that takes a key the agent never sees. The agent

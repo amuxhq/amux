@@ -378,27 +378,7 @@ fn make_executable(path: &Path) -> Result<(), Error> {
 /// None on Windows, which has no login shell: amux reads the logged-on
 /// PATH there itself (`os::paths::current_path`).
 async fn login_path() -> Option<String> {
-    path_of(&os::paths::login_shell()?).await
-}
-
-/// The PATH a terminal has in which `shell` was started.
-pub async fn path_of(shell: &Path) -> Option<String> {
-    const MARK: &str = "__amux_path__";
-    let output = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::process::Command::new(shell)
-            .args(["-ilc", &format!("printf '\\n{MARK}%s' \"$PATH\"")])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let path = text.rsplit_once(MARK)?.1.trim();
-    (!path.is_empty()).then(|| path.to_owned())
+    os::paths::path_in(&os::paths::login_shell()?).await
 }
 
 /// Runs the installed amux with `args` to completion, within

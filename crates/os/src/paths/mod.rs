@@ -61,6 +61,28 @@ pub fn interactive_shell() -> PathBuf {
     imp::interactive_shell()
 }
 
+/// The `PATH` a terminal has in which `shell` was started. `None` where the
+/// shell says none within ten seconds.
+#[cfg(feature = "async")]
+pub async fn path_in(shell: &Path) -> Option<String> {
+    const MARK: &str = "__amux_path__";
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(shell)
+            .args(["-ilc", &format!("printf '\\n{MARK}%s' \"$PATH\"")])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let path = text.rsplit_once(MARK)?.1.trim();
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
 /// The `LANG` a terminal starts a shell with when nothing set a locale, as
 /// for a process the system starts at login: without one a shell counts and
 /// draws text outside ASCII byte by byte. Windows: `None`, as its programs

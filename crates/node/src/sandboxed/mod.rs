@@ -974,7 +974,7 @@ fn made_with_a_key(agent: &store::AgentRow) -> bool {
 /// The PATH of a terminal here, and after it what else this daemon's has: a
 /// login shell of an image may leave out what the image itself put there.
 pub(crate) async fn path_of_a_terminal() -> Option<String> {
-    let terminal = installer::path_of(&os::paths::interactive_shell()).await?;
+    let terminal = os::paths::path_in(&os::paths::interactive_shell()).await?;
     let own = std::env::var("PATH").unwrap_or_default();
     Some(one_after_the_other(&terminal, &own))
 }

@@ -9,7 +9,7 @@ publish = false
 [features]
 # The parts that take tokio: spawning a tokio Command into a family, a
 # ProcessRef of a tokio Child and waiting on it, running one to its end,
-# os::task and os::signal.
+# os::task and os::signal, and asking a shell for its PATH.
 async = ["dep:tokio"]
 # Hooks that let a test deliver each stop event in-process (os::signal::testing).
 testing = []

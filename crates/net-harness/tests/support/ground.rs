@@ -88,6 +88,10 @@ pub struct Real {
     /// its agent starts no seven.
     #[serde(default)]
     pub more: Option<usize>,
+    /// Its eighth step stops the machine itself, through the provider, rather
+    /// than leave it to run until the provider's time limit.
+    #[serde(default)]
+    pub limit_now: bool,
     /// How often its eleventh step, which is done only where `only` names it,
     /// puts a sandbox to sleep and writes to it: first after the night, and
     /// then after two minutes each.

@@ -397,6 +397,9 @@ machine to pay for (`crates/node/src/sandboxes/by_agent.rs`):
 - **The permission** has no ceiling. The parent's says what may be done to the
   person's computer without asking, and a sandbox is another machine. Left
   out, the agent works unattended, as one a person starts there does.
+- **The model and effort** are checked against what the caller's host lists for
+  the provider, but a model it does not list goes through as asked, as any does
+  where it has no list: the sandbox's own copy of the program may be newer.
 
 The answer is the new agent's row, with the branch named after it. From then on
 it is a subagent like any other: it reports, a message to it wakes its sandbox,

@@ -294,12 +294,22 @@ async fn boat_says_when_it_takes_the_next_start() {
         let size = boat.facts().default_size;
         boat.start(&MachineRef("one".into()), size).await
     };
-    let said = "You used all 60 starts an hour.";
+    // As boat answered a trial account, without its tables of what plans allow.
+    let said = "You used all 75 sandbox starts included in the last 24 hours.\n\
+        Your running sandboxes keep running. New ones can start again at 12:19 UTC.";
     let used = json!({
-        "ok": false, "code": "rate_limited", "message": said, "window": "hour", "limit": 60,
-        "cause": "plan", "nextStartAt": "2026-12-27T14:53:00Z", "retryAfterSeconds": 1_800,
+        "ok": false, "type": "sandbox.error", "status": 429,
+        "code": "rate_limited", "message": said,
+        "error": {
+            "code": "rate_limited", "message": said, "status": 429,
+            "details": {
+                "accessTier": "trial", "blockedReason": null, "startBlockedReason": null,
+                "window": "day", "limit": 75, "cause": "trial",
+                "nextStartAt": "2026-12-28T12:19:25.987Z", "retryAfterSeconds": 23_472,
+            },
+        },
     });
-    let retry_after = Duration::from_secs(1_800);
+    let retry_after = Duration::from_secs(23_472);
     let said = said.to_owned();
     assert_eq!(
         refusal(used).await,

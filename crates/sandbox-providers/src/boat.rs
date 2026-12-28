@@ -267,14 +267,12 @@ fn error(refused: Refused) -> ProviderError {
         (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
         (400 | 422, _) => ProviderError::Refused { said },
         _ => {
-            let within = [
-                &refused.body["error"]["details"]["retryAfter"],
-                &refused.body["retryAfterSeconds"],
-            ];
+            let details = &refused.body["error"]["details"];
+            let within = [&details["retryAfterSeconds"], &details["retryAfter"]];
             let seconds = within.iter().find_map(|seconds| seconds.as_u64());
             let retry_after = refused.retry_after.or(seconds.map(Duration::from_secs));
             // Of its refusals only that of a start says which window is full.
-            match retry_after.filter(|_| !refused.text("window").is_empty()) {
+            match retry_after.filter(|_| details["window"].is_string()) {
                 Some(retry_after) => ProviderError::StartsUsed { retry_after, said },
                 None => ProviderError::Busy {
                     retry_after,

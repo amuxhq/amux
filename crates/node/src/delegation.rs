@@ -365,6 +365,12 @@ pub(crate) struct Fitted {
     pub(crate) settings: AgentSettings,
 }
 
+/// The model `catalogue` lists as `name`, or by the model an alias stands for.
+fn model_named<'a>(catalogue: &'a Catalogue, name: &str) -> Option<&'a wire::OfferedModel> {
+    let mut models = catalogue.models.iter();
+    models.find(|offered| offered.value == name || offered.resolved_model == name)
+}
+
 /// Fits a subagent's model, effort and permission onto what its provider
 /// offers on this host, `catalogue`, writing the permission it starts on
 /// into `settings` ([`permission`]). A model or effort the catalogue does
@@ -396,11 +402,7 @@ pub(crate) fn fit(
     let entry = match model.as_deref() {
         Some(asked) => {
             let catalogue = catalogue.ok_or_else(|| listed("model"))?;
-            let found = catalogue
-                .models
-                .iter()
-                .find(|offered| offered.value == asked || offered.resolved_model == asked);
-            match found {
+            match model_named(catalogue, asked) {
                 Some(found) => Some(found),
                 None => {
                     let names: Vec<&str> = catalogue
@@ -421,11 +423,7 @@ pub(crate) fn fit(
         None => {
             let starting = catalogue.and_then(|catalogue| {
                 let starting = catalogue.new_agent.as_ref()?.model.as_deref()?;
-                catalogue
-                    .models
-                    .iter()
-                    .find(|offered| offered.value == starting || offered.resolved_model == starting)
-                    .map(|entry| (starting.to_owned(), entry))
+                model_named(catalogue, starting).map(|entry| (starting.to_owned(), entry))
             });
             starting.map(|(starting, entry)| {
                 *model = Some(starting);
@@ -670,8 +668,9 @@ pub(crate) async fn delegate(
 
 /// Settles what an agent on this host asked for one in a sandbox of its
 /// own, by what the provider offers here: the sandbox runs the same program.
-/// Where this host has not got it, its model and effort are the sandbox's to
-/// find out about.
+/// Where this host has not got it, or has an older one that does not list the
+/// model, model and effort are the sandbox's to find out about, as they are for
+/// a person who starts one with no computer.
 pub(crate) async fn in_sandbox(
     host: &impl Starts,
     request: &mut CreateAgentRequest,
@@ -690,7 +689,12 @@ pub(crate) async fn in_sandbox(
         None => host.ask_offered(&provider).await,
     };
     let here = host.name_of(host.id());
-    if catalogue.is_none() && (settings.model.is_some() || settings.effort.is_some()) {
+    let is_unknown = match (&catalogue, settings.model.as_deref()) {
+        (Some(catalogue), Some(model)) => model_named(catalogue, model).is_none(),
+        (Some(_), None) => false,
+        (None, model) => model.is_some() || settings.effort.is_some(),
+    };
+    if is_unknown {
         return Ok(settings.clone());
     }
     fit(&provider, settings, None, catalogue.as_ref(), &here).map(|fitted| fitted.settings)

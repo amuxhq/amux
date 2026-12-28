@@ -334,9 +334,15 @@ mod tests {
         use SandboxPower::{Asleep, Awake, Gone, Starting};
         let mut said = said();
         let shop = "github.com/acme/shop";
+        let starts = SandboxStatus {
+            starting_since_ms: Some(1),
+            ..sandbox(shop, 1, Starting)
+        };
+        // The second of these waits until boat takes it.
         said.sandboxes = [Awake, Starting, Gone]
             .map(|power| sandbox(shop, 1, power))
             .into_iter()
+            .chain([starts])
             .chain((0..11).map(|_| sandbox(shop, 1, Asleep)))
             .chain([
                 sandbox(shop, 3, Asleep),

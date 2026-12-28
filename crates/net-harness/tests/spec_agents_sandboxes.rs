@@ -200,14 +200,15 @@ async fn starts_now(world: &World, name: &str) -> wire::StartTaskResponse {
 }
 
 /// It works on a machine of its own with more freedom than the agent that
-/// started it, reports, and sleeps. A message from that agent wakes it. Every
-/// one of the person's devices shows whose it is.
+/// started it and on a model that agent's device does not list, reports, and
+/// sleeps. A message from that agent wakes it. Every one of the person's devices
+/// shows whose it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message() {
     let mut world = World::new(&["desk", "laptop"], quick(), opens_after(0)).await;
     let steps = vec![starts_with(
         "scout",
-        json!({ "permission": "bypassPermissions" }),
+        json!({ "permission": "bypassPermissions", "model": "claude-newer" }),
     )];
     lead(&mut world, steps).await;
     let scout = until_works(&mut world, "scout").await;
@@ -218,8 +219,9 @@ async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message
         row.status.settings().permission.is_some()
     });
     let settled = settled.await;
-    let permission = settled.status.settings().permission.clone();
-    assert_eq!(permission.as_deref(), Some("bypassPermissions"));
+    let settings = settled.status.settings();
+    assert_eq!(settings.permission.as_deref(), Some("bypassPermissions"));
+    assert_eq!(settings.model.as_deref(), Some("claude-newer"));
 
     let shared = world.shared("desk").unwrap();
     let parent = shared.parent.unwrap();

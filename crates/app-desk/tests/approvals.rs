@@ -509,6 +509,7 @@ fn what_is_sent_beside_a_key_in_a_header_is_shown() {
         ("Cookie", "session={{key}}; account=production"),
         ("X-Key", "{{key}}"),
         ("Content-Type", "application/merge-patch+json"),
+        ("Accept", "application/vnd.hetzner.preview+json"),
     ];
     let cookie = "Cookie: session=(Hetzner key); account=production";
     desk.waits(&[with(asked::servers(1), &headers)]);
@@ -521,6 +522,7 @@ fn what_is_sent_beside_a_key_in_a_header_is_shown() {
         cookie,
         "X-Key: (Hetzner key)",
         "Content-Type: application/merge-patch+json",
+        "Accept: application/vnd.hetzner.preview+json",
     ];
     desk.waits(&[with(asked::resizes(2), &headers)]);
     assert_eq!(shown(&desk), whole);
@@ -531,6 +533,46 @@ fn what_is_sent_beside_a_key_in_a_header_is_shown() {
     assert_eq!(
         shown(&desk),
         ["Authorization: Bearer (Hetzner key) as=root"]
+    );
+    // Nothing is left out of a change but the two that say nothing.
+    let usual = [
+        ("authorization", "Token {{key}}"),
+        ("content-type", "application/json"),
+    ];
+    desk.waits(&[with(asked::resizes(5), &usual)]);
+    assert_eq!(shown(&desk), Vec::<String>::new());
+    let nearly = [
+        ("Authorization", "{{key}}"),
+        ("Content-Type", "application/json; v=2"),
+    ];
+    desk.waits(&[with(asked::resizes(6), &nearly)]);
+    assert_eq!(
+        shown(&desk),
+        [
+            "Authorization: (Hetzner key)",
+            "Content-Type: application/json; v=2"
+        ]
+    );
+}
+
+#[test]
+fn a_card_names_the_key_that_was_chosen_wherever_it_goes() {
+    let mut desk = desk(Secrets::in_use);
+    let mut asks = asked::servers(1);
+    if let Some(wire::approval_request::Wants::Website(website)) = &mut asks.wants {
+        website.headers[0].value = "Bearer {{key}} as=root".to_owned();
+    }
+    desk.waits(&[asks]);
+    desk.turns_to(0, "Choose Another…");
+    desk.picks_one(0, 2);
+    assert_eq!(desk.title(), "Send your Sentry key to a new site?");
+    let lines = desk.lines();
+    let sent = "With: Authorization: Bearer (Sentry key) as=root";
+    assert!(lines.iter().any(|line| line == sent), "{lines:?}");
+    let warning = desk.key().warning.as_deref();
+    assert!(
+        warning.unwrap().ends_with("belongs to Sentry."),
+        "{warning:?}"
     );
 }
 

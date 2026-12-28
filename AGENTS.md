@@ -1,13 +1,23 @@
 # Operating Rules
 
-amux is pre-release (clean cut — no released users yet). Embrace breaking
-changes cleanly and do **not** add backwards-compatibility cruft: no `reserved`
-tags for removed pre-release fields, no legacy migration or format shims, and
-no dual framing for unpublished protocols. `just proto-compat` still runs
-`buf lint`, while its breaking check and `just store-check` remain dormant
-until the first public release cut (`0.11.0`+, once tagged).
+Work as if amux 0.11.0 were out, though it isn't tagged yet: people's devices
+and profiles are in use, and a change reaches them without a reset.
 
-Once the public release is cut, five things become promises (`proto/amux/v1/README.md`,
+- **A person's profile always opens.** Change the store with a new migration,
+  never by editing one that is on main (`just store-check` holds this against
+  the newest release), and give every new field in an agent's saved state a
+  default.
+- **Devices on the last release still connect,** pair, list agents and chat
+  with one on this build. Be careful with anything that would stop that.
+- **Any other breaking change has to be worth its weight.** Say in the commit
+  message what breaks and why.
+- **What no release has shipped owes nothing.** Change it freely, and leave no
+  shim, `reserved` tag or second form behind for it.
+
+`just proto-compat` runs `buf lint`; its breaking check stays off until 0.11.0
+is tagged.
+
+From 0.11.0 on, five things are promises (`proto/amux/v1/README.md`,
 `docs/WIRE.md`, `docs/JOURNAL_AND_STORE.md`, `crates/node/tests/upgrade.rs`,
 and `crates/amux/src/main.rs`'s command-line test): `amux.v1` wire schemas,
 store migrations, on-disk profile files, config keys, and self-invoked CLI
@@ -15,7 +25,7 @@ commands (`amux supervise`, `amux daemon`, `amux relay`, `amux vmd`, `--config`,
 `amux internal mcp`/`ssh-add`/`ssh-link`/`browser`, and `amux-launch` with
 `AMUX_LAUNCH_LINEAGE`/`AMUX_LAUNCH_RESTART`). Experiments (`amux.experimental`,
 `exp_*` store tables, `[experiments.<name>]`, registry in
-`crates/settings/src/experiments.rs`) remain exempt even after release.
+`crates/settings/src/experiments.rs`) stay exempt.
 
 Nothing else is promised. Crate APIs, internals and test formats change
 freely, and nothing gets a shim for a shape no release shipped.

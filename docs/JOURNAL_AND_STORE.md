@@ -644,9 +644,8 @@ Two rules keep every build able to open every store:
 - **A released migration never changes.** A store that ran it is never given
   it again, so an edit would reach fresh stores only.
 
-`just store-check`, which CI runs, holds both against the latest release from
-0.11.0 on. The first migration is the store as 0.11.0 made it, and nothing
-carries a store from an earlier build forward.
+`just store-check`, which CI runs, holds both against the latest release.
+Nothing carries a store from before 0.10.44 forward.
 
 To change the schema:
 

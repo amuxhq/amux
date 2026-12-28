@@ -150,7 +150,7 @@ The checks, by the recipe that runs each alone:
 | `fmt-check` | Formatting with the pinned nightly |
 | `codegen-check` | Committed protobuf output matches the schemas (`//:codegen-check`) |
 | `proto-compat` | Schemas pass `buf lint` and compatibility rules from 0.11.0+ ([`buf.yaml`](../buf.yaml)) |
-| `store-check` | Append-only store migrations from 0.11.0+ ([`scripts/store-check.py`](../scripts/store-check.py)) |
+| `store-check` | Append-only store migrations, against the newest release ([`scripts/store-check.py`](../scripts/store-check.py)) |
 | `dependency-policy` | Crate boundary rules and no tokio in state-machine cores ([`scripts/check-dependency-policy.py`](../scripts/check-dependency-policy.py)) |
 | `deny` | Security advisories, yanked crates, licences, and allowed sources (`//:deny`) |
 | `shear` | No unused dependencies in any `Cargo.toml` (`//:shear`) |

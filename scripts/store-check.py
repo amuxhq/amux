@@ -16,8 +16,8 @@ migrations in schema.rs, so:
 The baseline is the newest release tag behind HEAD, stable (`v<version>`)
 or nightly (`nightly-v<version>`), or a ref named on the command line: a
 machine on the nightly channel has run a nightly's migrations, and moving
-to stable or rolling back must not change them under it. Releases before 0.11.0 predate the rules and are not checked
-against: 0.11.0 starts the store afresh, as one migration.
+to stable or rolling back must not change them under it. Releases before 0.10.44 predate
+the rules and are not checked against.
 
     store-check.py [REF]
     store-check.py --baseline DIR
@@ -35,7 +35,7 @@ import subprocess
 import sys
 
 SCHEMA_FILE = "crates/store/src/schema.rs"
-FROZEN_SINCE = (0, 11, 0)
+FROZEN_SINCE = (0, 10, 44)
 RELEASE_TAGS = ("v[0-9]*", "nightly-v[0-9]*")
 
 
@@ -237,7 +237,7 @@ def under_rule(tag):
     version = tag_version(tag)
     prerelease = "-" in raw
     if version < FROZEN_SINCE or (version == FROZEN_SINCE and prerelease):
-        print(f"the newest release, {tag}, predates the rule from 0.11.0; nothing to check against")
+        print(f"the newest release, {tag}, predates the rule from 0.10.44; nothing to check against")
         return False
     return True
 

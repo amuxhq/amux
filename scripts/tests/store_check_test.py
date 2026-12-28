@@ -214,9 +214,9 @@ class BaselineTest(unittest.TestCase):
         self.assertEqual(check.tag_version("v0.11.0"), (0, 11, 0))
         self.assertEqual(check.tag_version("v0.11.0-rc.1"), (0, 11, 0))
         self.assertTrue(check.under_rule("nightly-v0.11.1"))
-        self.assertTrue(check.under_rule("v0.11.0"))
-        self.assertFalse(check.under_rule("v0.11.0-rc.1"))
-        self.assertFalse(check.under_rule("nightly-v0.10.9"))
+        self.assertTrue(check.under_rule("v0.10.44"))
+        self.assertFalse(check.under_rule("v0.10.44-rc.1"))
+        self.assertFalse(check.under_rule("nightly-v0.10.43"))
 
     def test_the_newest_release_behind_head_may_be_a_nightly(self):
         # A machine on the nightly channel has run the nightly's migrations,

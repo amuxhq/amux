@@ -98,10 +98,10 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// or a document where it should show it, one that never loads list_secrets
 /// and the two that use one asks for a key in the chat or looks for one in
 /// files, and starting, messaging and finding agents is what the server is
-/// for. stop_subagent is wanted only after a start, when the agent already has the tools; set_working_on has the
-/// provider's own title to fall back on; list_hosts is named in
-/// start_subagent's description, and so is start_agent, which is wanted only
-/// when the person asks for an agent of their own.
+/// for. stop_subagent is wanted only after a start, when the agent already has
+/// the tools; set_working_on has the provider's own title to fall back on;
+/// list_hosts is named in start_subagent's description, and so is start_agent,
+/// which is wanted only when the person asks for an agent of their own.
 pub(crate) const TOOLS: [Tool; 11] = [
     Tool::new(wire::START_TOOL, true, true),
     Tool::new(wire::MESSAGE_TOOL, true, true),

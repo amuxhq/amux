@@ -44,12 +44,13 @@ impl Listener {
         })
     }
 
-    pub async fn accept(&mut self) -> Stream {
+    pub async fn accept(&mut self) -> (Stream, Option<u32>) {
         loop {
             match self.socket.accept().await {
                 Ok((stream, _)) => {
                     self.backoff.reset();
-                    return stream;
+                    let process = process(&stream);
+                    return (stream, process);
                 }
                 // Out of descriptors, a connection reset before it was
                 // taken: nothing waiting can't mend.
@@ -140,12 +141,14 @@ pub async fn connect(path: &Path, patience: Duration) -> io::Result<(Stream, Opt
             ),
             _ => error,
         })?;
-    let pid = stream
-        .peer_cred()
-        .ok()
-        .and_then(|cred| cred.pid())
-        .and_then(|pid| u32::try_from(pid).ok());
+    let pid = process(&stream);
     Ok((stream, pid))
+}
+
+/// The process on the other end.
+fn process(stream: &Stream) -> Option<u32> {
+    let of = stream.peer_cred().ok()?;
+    u32::try_from(of.pid()?).ok()
 }
 
 /// `shutdown(Both)`, so the peer reads end of file even if another copy of

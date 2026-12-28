@@ -559,6 +559,10 @@ pub struct ProfileRuntime {
     workspaces: Arc<crate::workspaces::Workspaces>,
     sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     pub(crate) sandboxes: crate::sandboxes::Sandboxes,
+    /// The commands in this host's terminals that wait for their person.
+    pub(crate) commands: crate::approvals::commands::Commands,
+    /// Every profile's runtime in this daemon, this one among them.
+    pub(crate) together: Arc<Together>,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
@@ -589,6 +593,33 @@ pub struct ProfileRuntime {
     folders: crate::repositories::Offered,
     /// The recent chats the installed agents hold from outside amux.
     pub(crate) outside: Arc<crate::outside::Outside>,
+}
+
+/// The runtimes of a daemon's profiles.
+#[derive(Default)]
+pub struct Together(Mutex<Vec<Weak<ProfileRuntime>>>);
+
+impl Together {
+    /// The processes of every agent of any of them.
+    pub(crate) fn agents(&self) -> Vec<os::Pid> {
+        let mut all = self.0.lock().unwrap();
+        all.retain(|one| one.strong_count() > 0);
+        let running: Vec<_> = all.iter().filter_map(Weak::upgrade).collect();
+        drop(all);
+        let pids = running.iter().flat_map(|runtime| {
+            let agents = runtime.agents.lock().unwrap();
+            let pinned = |agent: &Arc<AgentHandle>| {
+                let both = [&agent.spawned, &agent.peer];
+                both.map(|one| one.lock().unwrap().as_ref().map(ProcessRef::pid))
+            };
+            agents
+                .values()
+                .flat_map(pinned)
+                .flatten()
+                .collect::<Vec<_>>()
+        });
+        pids.collect()
+    }
 }
 
 /// A write waiting for its verdict: its number, and where the verdict
@@ -821,6 +852,8 @@ pub struct Profile {
     pub(crate) sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     /// The installation's onboarding state.
     pub(crate) onboarding: Arc<crate::onboarding::Onboarding>,
+    /// The runtimes of the daemon this one joins.
+    pub together: Arc<Together>,
     /// Where a person's model and effort picks are kept.
     pub(crate) remember_pick: spec::PickKeeper,
     /// The person's home and the repository list.
@@ -851,6 +884,7 @@ impl ProfileRuntime {
             onboarding,
             remember_pick,
             pins,
+            together,
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
         let vaults = Arc::<crate::shared::vaults::Vaults>::default();
@@ -905,6 +939,8 @@ impl ProfileRuntime {
             workspaces,
             sandboxed,
             sandboxes: crate::sandboxes::Sandboxes::new(),
+            commands: Default::default(),
+            together,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
             terminals: std::sync::OnceLock::new(),
@@ -922,6 +958,12 @@ impl ProfileRuntime {
             folders: crate::repositories::Offered::default(),
             outside: Default::default(),
         });
+        runtime
+            .together
+            .0
+            .lock()
+            .unwrap()
+            .push(Arc::downgrade(&runtime));
         core.expect("built with the runtime").start(&runtime.driver);
         runtime.tell_own_host();
         runtime.refresh_folders();

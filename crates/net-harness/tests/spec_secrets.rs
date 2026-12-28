@@ -11,8 +11,10 @@ use client::Client;
 use client::secrets::{
     Guard, GuardFailed, Guarding, Key, NotDone, Said, Vault, VaultName, vault_to_save_to,
 };
-use net_harness::{ClockMode, Net, NetOptions, Topology, until};
+use futures_util::StreamExt as _;
+use net_harness::{ClockMode, HostDecl, Net, NetOptions, Topology, until};
 use prost::Message as _;
+use wire::approval_service_client::ApprovalServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::secret_service_client::SecretServiceClient;
 use wire::shared_secret::About;
@@ -808,5 +810,86 @@ async fn the_id_of_a_deleted_secret_is_not_used_again() {
     mac.client.secrets().delete(&saved.id).await.unwrap();
     let refused = calls.save_secret(again(saved.secret.clone())).await;
     assert_eq!(refused.unwrap_err().code(), tonic::Code::AlreadyExists);
+    net.shutdown().await.unwrap();
+}
+
+/// A command typed on the desk asks on the phone, whose answer gives it the
+/// key. It asks only where it is typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_in_a_terminal_is_allowed_from_another_device() {
+    let lan = |name: &str, process| HostDecl {
+        process,
+        discovery: false,
+        ..lan_host(name, "home")
+    };
+    let topology = Topology::new()
+        .host_decl(lan("desk", true))
+        .host_decl(lan("phone", false))
+        .link("desk", "phone");
+    let options = NetOptions {
+        clock: ClockMode::Wall,
+        ..NetOptions::default()
+    };
+    let net = Net::start_with(topology, options).await.unwrap();
+    let desk = App::open(&net, "desk", &Pretend::new()).await;
+    desk.save("Fly", PLANTED).await;
+
+    let run = wire::RunCommand {
+        command: vec!["fly".to_owned(), "deploy".to_owned()],
+        folder: "/shop".to_owned(),
+        ..wire::RunCommand::default()
+    };
+    let takes = wire::WantedSecret {
+        placeholder: "TOKEN".to_owned(),
+        name: "Fly".to_owned(),
+        give: wire::GiveSecret::Variable.into(),
+        ..wire::WantedSecret::default()
+    };
+    let phone = net.person("phone").await.unwrap();
+    let there = phone.carried_to(&desk.host).unwrap();
+    let origin = there.origin();
+    let mut there = ApprovalServiceClient::with_origin(there, origin);
+    let asks = wire::AskForCommandRequest {
+        run: Some(run.clone()),
+        secrets: vec![takes.clone()],
+    };
+    let refused = there.ask_for_command(asks).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+
+    let typed = desk.client.secrets();
+    let command = tokio::spawn(async move { typed.for_command(run, vec![takes]).await });
+    let asked = until("the phone to be asked", || async {
+        let mut events = phone.inventory().subscribe().await.unwrap();
+        // It is told of every host before anything else happens.
+        for _ in 0..1000 {
+            let event = events.next().await.ok_or("it ended")?.unwrap();
+            if let Some(wire::inventory_event::Of::Host(host)) = event.of
+                && host.host_id() == desk.host
+            {
+                return host.approvals.first().cloned().ok_or("nothing waits");
+            }
+        }
+        Err("the desk is not there")
+    });
+    let asked = asked.await.unwrap();
+    let Some(wire::approval_request::Wants::Run(run)) = &asked.wants else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(run.command, ["fly", "deploy"]);
+    assert_eq!(asked.secrets[0].description, "restricted");
+    let given = wire::GivenSecret {
+        placeholder: "TOKEN".to_owned(),
+        name: "Fly".to_owned(),
+        key: PLANTED.as_bytes().to_vec(),
+        ..wire::GivenSecret::default()
+    };
+    let allowed = wire::Allowed { given: vec![given] };
+    let answer = wire::AnswerApprovalRequest {
+        request_id: asked.request_id,
+        answer: Some(wire::answer_approval_request::Answer::Allowed(allowed)),
+    };
+    there.answer_approval(answer).await.unwrap();
+    let given = command.await.unwrap().unwrap();
+    assert_eq!(given[0].key, PLANTED.as_bytes());
     net.shutdown().await.unwrap();
 }

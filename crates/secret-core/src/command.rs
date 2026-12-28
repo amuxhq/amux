@@ -9,18 +9,28 @@ use wire::{GiveSecret, RunCommand, WantedSecret};
 use crate::website::{LONGEST, Unusable, unusable};
 
 /// Programs that run what a file of the project tells them to.
-const RUNNERS: [&str; 36] = [
+const RUNNERS: [&str; 49] = [
+    "ansible-playbook",
     "bash",
     "bun",
     "bundle",
     "cargo",
     "cmake",
+    "cmd",
     "composer",
+    "dash",
     "deno",
     "docker",
+    "dotnet",
+    "env",
+    "fastlane",
+    "fish",
+    "go",
     "gradle",
     "gradlew",
+    "java",
     "just",
+    "ksh",
     "make",
     "mise",
     "mvn",
@@ -40,7 +50,10 @@ const RUNNERS: [&str; 36] = [
     "rake",
     "ruby",
     "sh",
+    "swift",
     "task",
+    "terraform",
+    "tofu",
     "tox",
     "tsx",
     "uv",
@@ -50,15 +63,16 @@ const RUNNERS: [&str; 36] = [
 
 /// `asked` as a person is shown it and as it will be run. `program` is the
 /// file its first word starts, and `usual` the one that same word starts in a
-/// terminal of the person's; either is None where there is none.
+/// terminal of the person's; either is None where there is none. `why` is an
+/// agent's, and None for one typed in a terminal.
 pub fn command(
     asked: RunCommand,
     secrets: &[WantedSecret],
-    why: &str,
+    why: Option<&str>,
     program: Option<&Path>,
     usual: Option<&Path>,
 ) -> Result<RunCommand, Unusable> {
-    if why.trim().is_empty() {
+    if why.is_some_and(|why| why.trim().is_empty()) {
         return unusable("Say why, for the person who has to allow it.");
     }
     let mut asked = asked;
@@ -115,7 +129,10 @@ pub fn command(
         .iter()
         .map(|(name, value)| name.len() + value.len());
     let secrets = secrets.iter().map(crate::website::length);
-    let all = words.chain(set).chain(secrets).chain([why.len()]);
+    let all = words
+        .chain(set)
+        .chain(secrets)
+        .chain([why.map_or(0, str::len)]);
     if all.sum::<usize>() > LONGEST {
         return unusable("That's too long to ask a person about: the most is 32 KB.");
     }
@@ -173,12 +190,13 @@ mod tests {
             ("/work/shop/fly", None, "/work/shop/fly", true),
             ("/usr/bin/npm", Some("/usr/bin/npm"), "", true),
             ("/usr/bin/NPM.cmd", Some("/usr/bin/NPM.cmd"), "", true),
+            ("/usr/bin/env", Some("/usr/bin/env"), "", true),
         ] {
             let secrets = [wanted("FLY_API_TOKEN", GiveSecret::Unspecified)];
             let asked = command(
                 run(&["fly", "deploy"]),
                 &secrets,
-                "To deploy",
+                Some("To deploy"),
                 Some(Path::new(program)),
                 usual.map(Path::new),
             )
@@ -196,7 +214,7 @@ mod tests {
         use GiveSecret::{File, Input, Variable};
         let program = Path::new("/usr/bin/fly");
         let refused = |asked: RunCommand, secrets: &[WantedSecret]| {
-            let made = command(asked, secrets, "To deploy", Some(program), None);
+            let made = command(asked, secrets, Some("To deploy"), Some(program), None);
             made.unwrap_err().to_string()
         };
         let token = || wanted("TOKEN", Variable);
@@ -219,7 +237,7 @@ mod tests {
         let mut twice = run(&["fly"]);
         twice.env.insert("TOKEN".to_owned(), "x".to_owned());
         assert!(refused(twice, &[token()]).contains("in env already"));
-        let none = command(run(&["flyy"]), &[token()], "To deploy", None, None);
+        let none = command(run(&["flyy"]), &[token()], Some("To deploy"), None, None);
         assert_eq!(
             none.unwrap_err().to_string(),
             "There is no program flyy here."

@@ -122,6 +122,7 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/sandbox-core:sandbox-core",
+            "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
             "//crates/ui-state:ui-state",

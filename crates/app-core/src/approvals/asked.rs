@@ -4,7 +4,8 @@ use wire::approval_request::Wants;
 use wire::shared_secret::About;
 use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, WantedSecret};
 
-use crate::kit::{ChatId, Have, Told};
+use crate::AgentKey;
+use crate::kit::{ChatId, Have, ProfileId, Told};
 use crate::secrets::once::{about, opened_by};
 use crate::secrets::opens_here;
 
@@ -105,13 +106,46 @@ impl Site {
     }
 }
 
-/// What the agent's row says it waits for.
+/// What the agent's row says it waits for, or what a command in a terminal
+/// does where `chat` stands for that.
 pub(crate) fn waiting<'a>(chat: &ChatId, told: &'a Told) -> &'a [ApprovalRequest] {
     let agent = told
         .fleet_so_far(&chat.profile)
         .and_then(|fleet| fleet.agent(&chat.agent));
-    let asked = agent.and_then(|agent| agent.approvals.as_ref());
-    asked.map_or(&[], |asked| &asked.waiting)
+    match agent {
+        Some(agent) => agent.approvals.as_ref().map_or(&[], |asked| &asked.waiting),
+        None => typed(chat, told).map_or(&[], |(_, request)| std::slice::from_ref(request)),
+    }
+}
+
+/// Every request of a command in a terminal of the profile's devices, oldest
+/// first. Each stands in a chat's place: with its own id for the agent's, that
+/// it is answered and written on as an agent's is.
+pub(crate) fn all_typed(profile: &ProfileId, told: &Told) -> Vec<ChatId> {
+    let hosts = told.fleet_so_far(profile).into_iter();
+    let hosts = hosts.flat_map(|fleet| fleet.hosts());
+    let mut all: Vec<_> = hosts
+        .flat_map(|host| host.approvals.iter().map(move |one| (host, one)))
+        .collect();
+    all.sort_by_key(|(_, one)| one.asked_at_ms);
+    let place = |(host, one): (&wire::HostEntry, &ApprovalRequest)| ChatId {
+        profile: profile.clone(),
+        agent: AgentKey {
+            host: host.host_id().to_vec(),
+            agent: one.request_id.clone(),
+        },
+    };
+    all.into_iter().map(place).collect()
+}
+
+/// The request that `place` stands for, with the name of its device; none for
+/// a chat.
+pub(crate) fn typed<'a>(place: &ChatId, told: &'a Told) -> Option<(String, &'a ApprovalRequest)> {
+    let fleet = told.fleet_so_far(&place.profile)?;
+    let host = fleet.host(&place.agent.host)?;
+    let mut asked = host.approvals.iter();
+    let request = asked.find(|one| one.request_id == place.agent.agent)?;
+    Some((fleet.device_name(host), request))
 }
 
 /// Whether they ask for one secret: the saved one of a name, or a new one that

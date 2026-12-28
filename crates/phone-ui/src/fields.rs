@@ -3,7 +3,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use app_core::asks::AskField;
+use app_core::asks::{AskField, AsksView};
 use app_core::composer::SendOrStop;
 use app_core::kit::{ChatId, Given};
 use app_core::secrets::SecretLine;
@@ -93,16 +93,21 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
     let Some(chat) = screen.chats.get(id) else {
         return Vec::new();
     };
-    let one = |field, given, hint: String| Written::new(field, given, &hint);
     let asks = chat.asks.as_ref();
     let Some(asks) = asks.filter(|asks| asks.card.state != CardState::Dismissed) else {
         let field = chat.composer.field.as_ref();
         let message = field.map(|given| {
             let field = FieldId::Message(id.clone());
-            one(field, given.clone(), hint(chat, now))
+            Written::new(field, given.clone(), &hint(chat, now))
         });
         return message.into_iter().collect();
     };
+    asked(id, asks)
+}
+
+/// Every field on what is asked.
+pub fn asked(id: &ChatId, asks: &AsksView) -> Vec<Written> {
+    let one = |field, given, hint: String| Written::new(field, given, &hint);
     let card = &asks.card;
     let fields = asks.fields().into_iter().map(|(which, given)| {
         let field = FieldId::Ask(id.clone(), card.key.clone(), which);

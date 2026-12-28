@@ -32,7 +32,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_WRITE, FileDispositionInfo, FileDispositionInfoEx, SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::IO::CancelIoEx;
-use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 
 use super::Backoff;
 
@@ -189,11 +189,16 @@ impl Listener {
         })
     }
 
-    pub async fn accept(&mut self) -> Stream {
-        std::future::poll_fn(|cx| self.poll_accept(cx)).await
+    pub async fn accept(&mut self) -> (Stream, Option<u32>) {
+        let server = std::future::poll_fn(|cx| self.poll_accept(cx)).await;
+        let mut pid = 0u32;
+        // SAFETY: the handle is the open pipe's, and `pid` outlives the call.
+        let known =
+            unsafe { GetNamedPipeClientProcessId(server.as_raw_handle() as _, &mut pid) } != 0;
+        (Stream::Server(server), known.then_some(pid))
     }
 
-    fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<Stream> {
+    fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<NamedPipeServer> {
         loop {
             self.refill(cx);
             let instances = listening(&mut self.listening);
@@ -216,7 +221,7 @@ impl Listener {
             // accept finds an instance listening, not every one taken.
             self.refill(cx);
             match connected {
-                Ok(()) => return Poll::Ready(Stream::Server(server)),
+                Ok(()) => return Poll::Ready(server),
                 // The client came and went before it was accepted: an
                 // instance used up, nothing more.
                 Err(error) if error.raw_os_error() == Some(ERROR_NO_DATA as i32) => {}

@@ -177,6 +177,10 @@ pub(super) fn exec_or_spawn(
     with_files(files, || Err(cmd.exec()))
 }
 
+pub(super) fn run_in_place(mut cmd: std::process::Command) -> io::Error {
+    cmd.exec()
+}
+
 pub(super) fn background_id(child: &Background) -> Pid {
     child.id()
 }
@@ -383,6 +387,23 @@ pub(super) fn descendants(root: Pid) -> Vec<Descendant> {
         return Vec::new();
     };
     below(root, &table::table())
+}
+
+/// More than any process is deep, so that a parent that changes meanwhile
+/// ends this too.
+const DEEPEST: usize = 1024;
+
+pub(super) fn ancestors(pid: Pid) -> Option<Vec<Pid>> {
+    let mut at = i32::try_from(pid).ok()?;
+    let mut all = Vec::new();
+    while at > 1 {
+        if all.len() == DEEPEST {
+            return None;
+        }
+        all.push(at as Pid);
+        at = table::parent(at)?;
+    }
+    Some(all)
 }
 
 fn below(root: i32, table: &[table::Row]) -> Vec<Descendant> {

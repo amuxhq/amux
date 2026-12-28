@@ -1629,6 +1629,9 @@ for an agent here and for one of a paired host.
 - `ApprovalService` keeps the two sides apart: only one of the host's own
   agents makes `ListSecrets`, and only a person `AnswerApproval` and
   `StopApprovals`, each refused to the other with `PERMISSION_DENIED`.
+  `AskForCommand` is for a person at that host: the node refuses a caller
+  whose process, by the socket's word, is an agent of any of its profiles or
+  descends from one, and one it can't tell.
   [Agent tools](AGENT_TOOLS.md#request_with_secret) says what an answer covers.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every
   `FileService` call refuse an agent with `PERMISSION_DENIED`, even for its own

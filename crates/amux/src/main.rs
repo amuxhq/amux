@@ -388,6 +388,21 @@ enum SecretCommand {
     /// What is saved, and which of your devices can open each.
     #[command(visible_alias = "ls")]
     List,
+    /// Run a command with your keys, once you allow it on one of your devices.
+    ///
+    /// Your devices show the exact command. The program gets each key in the
+    /// environment variable you name, and nothing hides it in what the
+    /// program prints.
+    #[command(after_help = "Example: amux secret run --env FLY_API_TOKEN=Fly -- fly deploy")]
+    Run {
+        /// A variable the program reads, and the secret that goes in it. Give
+        /// it again for another.
+        #[arg(long, value_name = "VARIABLE=SECRET", required = true)]
+        env: Vec<String>,
+        /// The program, and what it is started with.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// Delete a secret, by name or id.
     Rm {
         secret: String,
@@ -978,6 +993,9 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                             website,
                         } => secrets::add(&client, &name, description, &website).await,
                         SecretCommand::List => secrets::list(&client).await,
+                        SecretCommand::Run { env, command } => {
+                            secrets::run(&client, &env, command).await
+                        }
                         SecretCommand::Rm { secret, force } => {
                             secrets::rm(&client, &secret, force).await
                         }

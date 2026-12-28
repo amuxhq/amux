@@ -81,6 +81,18 @@ pub(super) fn row(pid: i32) -> Option<Row> {
     }
 }
 
+/// The parent of `pid`, another user's too: a terminal's shell is started by
+/// root's `login`.
+#[cfg(target_os = "macos")]
+pub(super) fn parent(pid: i32) -> Option<i32> {
+    unreaped_row(pid).map(|row| row.ppid)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn parent(pid: i32) -> Option<i32> {
+    row(pid).map(|row| row.ppid)
+}
+
 /// `proc_bsdinfo.pbi_status` and `extern_proc.p_stat` of a process
 /// waiting to be reaped.
 #[cfg(target_os = "macos")]

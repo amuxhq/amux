@@ -259,7 +259,8 @@ it and answers from its copy, so the caller's call is never passed on.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `ListSecrets` | the name, description and websites of each secret | What an agent may ask to use, by name: never a key, its vault or what is locked. In a sandbox it is what the sandbox was told. Refused to a person, and to another host's agent |
-| `AnswerApproval` | nothing | Allows or refuses what waits on an agent's row (`Agent.approvals`), by its id alone. The agent's process takes it, and is started for it where there is none. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
+| `AskForCommand` | a key for each secret | What `amux secret run` asks on its own host. The request is on the host's entry (`HostEntry.approvals`) for as long as the call lasts, and the caller runs the command with what the person allowed. A no is `PERMISSION_DENIED` |
+| `AnswerApproval` | nothing | Allows or refuses what waits on an agent's row (`Agent.approvals`) or in a terminal of the host, by its id alone. An agent's process takes it, and is started for it where there is none. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
 | `StopApprovals` | nothing | Ends what an agent may read with a key and takes back what it waits for. Refused to an agent |
 
 `service HostService` in [`host_service.proto`](../proto/amux/v1/host_service.proto):

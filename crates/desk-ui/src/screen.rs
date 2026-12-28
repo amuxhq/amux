@@ -15,7 +15,7 @@ use crate::devices::{Nearby, device_middle, devices};
 use crate::does::Do;
 use crate::drawn::Drawn;
 use crate::open_chat;
-use crate::over::{not_made, over};
+use crate::over::{not_made, over, typed};
 use crate::rail::rail;
 use crate::sandboxes::sandboxes_middle;
 use crate::settings::settings;
@@ -197,6 +197,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
             .pads([0.0, GAP, GAP, 0.0]),
         ]),
         crate::tools::over(desk, around.command),
+        layers([typed(desk, app)]).pads([52.0, 16.0, 16.0, 16.0]),
         layers([not_made(desk)]).pad(16.0),
     ])
 }

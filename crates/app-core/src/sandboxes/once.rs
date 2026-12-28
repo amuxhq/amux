@@ -67,17 +67,28 @@ pub struct Counted {
     pub on: String,
 }
 
+/// Whether it is up or on its way up. One that waits for its provider to take
+/// it is neither: it may have no machine yet, and wait for hours.
+pub(super) fn is_awake(sandbox: &wire::SandboxStatus) -> bool {
+    match sandbox.power() {
+        SandboxPower::Awake => true,
+        SandboxPower::Starting => sandbox.starting_since_ms.is_some(),
+        _ => false,
+    }
+}
+
 /// How many sandboxes each repository has, and where. One whose machine is
-/// gone is not counted, and one that is starting is awake.
+/// gone is not counted.
 pub fn counted(said: &Said, fleet: Option<&FleetState>) -> Vec<Counted> {
     let known = Known { said, fleet };
     let mut rows: Vec<((&str, &[u8]), Counted)> = Vec::new();
     for sandbox in &said.sandboxes {
-        let (awake, asleep) = match sandbox.power() {
-            SandboxPower::Starting | SandboxPower::Awake => (1, 0),
-            SandboxPower::Asleep => (0, 1),
-            SandboxPower::Gone | SandboxPower::Unspecified => continue,
-        };
+        let power = sandbox.power();
+        if matches!(power, SandboxPower::Gone | SandboxPower::Unspecified) {
+            continue;
+        }
+        let awake = usize::from(is_awake(sandbox));
+        let asleep = usize::from(power == SandboxPower::Asleep);
         let of = (sandbox.repository.as_str(), &sandbox.provider_id[..]);
         match rows.iter_mut().find(|(at, _)| *at == of) {
             Some((_, row)) => {

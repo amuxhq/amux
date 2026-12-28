@@ -414,13 +414,11 @@ impl Sandboxes {
             .collect();
         let default = || providers.clone().find_map(|at| at.default_size.as_ref());
         let chosen = at.size.as_ref().or_else(default).map(MachineSize::from);
-        let of = |power: fn(SandboxPower) -> bool| {
-            let all = known.said.sandboxes.iter();
-            let of = all.filter(|one| one.repository == at.address);
-            of.filter(|one| power(one.power())).count()
-        };
-        let awake = of(|power| matches!(power, SandboxPower::Awake | SandboxPower::Starting));
-        let asleep = of(|power| power == SandboxPower::Asleep);
+        let all = known.said.sandboxes.iter();
+        let sandboxes = || all.clone().filter(|one| one.repository == at.address);
+        let awake = sandboxes().filter(|one| super::once::is_awake(one)).count();
+        let asleep = sandboxes().filter(|one| one.power() == SandboxPower::Asleep);
+        let asleep = asleep.count();
         RepositoryRow {
             count: words::counted_awake(awake, asleep)
                 .filter(|_| changed.is_none() && at.not_set_up.is_empty()),

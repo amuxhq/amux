@@ -49,8 +49,9 @@ row goes quiet everywhere. `⋯` means it's working, a red `●` that it
 failed, and `~` that you began a message to it and didn't send it. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
-Subagents aren't listed on home; open the agent that started them to see
-them ([Agents working together](agents-working-together.md)). When one of
+Subagents aren't listed on home; open the agent that started them and press
+Ctrl+O to see them, and click one to open its chat
+([Agents working together](agents-working-together.md)). When one of
 them needs you, its agent's row says so, with the question underneath.
 
 On home:
@@ -152,8 +153,8 @@ its folder and device, and `[Diff +42 −7]`: the lines it has changed.
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.
 - **Ctrl+O** opens the overview beside the chat: the agent's tasks, its
-  background jobs, the files it changed, and how close it is to its usage
-  limits. Each chat remembers whether you left its overview open.
+  background jobs, its subagents, the files it changed, and how close it is to
+  its usage limits. Each chat remembers whether you left its overview open.
 - **/** at the start of a message lists the agent's commands, such as
   `/compact` or `/review`, with what each does. Keep typing to narrow the
   list, move with ↑ and ↓, and press Enter to run one or Tab to fill it in

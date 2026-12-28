@@ -104,10 +104,10 @@ fn exit_words(agent: &Agent) -> Option<String> {
 }
 
 fn state(agent: &Agent) -> String {
-    let exited = Lifecycle::try_from(agent.lifecycle) == Ok(Lifecycle::Exited);
-    if exited && agent.filing() == Filing::Closed {
+    if agent.filing() == Filing::Closed {
         return "settled".to_owned();
     }
+    let exited = Lifecycle::try_from(agent.lifecycle) == Ok(Lifecycle::Exited);
     if exited {
         return match exit_words(agent) {
             Some(cause) => format!("exited: {cause}"),
@@ -225,7 +225,8 @@ fn ls_table(hosts: &[HostEntry], agents: &[Agent]) -> String {
 /// is out of reach reads as that, as the clients' rows do: the phase last
 /// heard from the host is not what the agent is doing now.
 fn listed_state(agent: &Agent, hosts: &[HostEntry], host_name: &str) -> String {
-    let live = Lifecycle::try_from(agent.lifecycle) != Ok(Lifecycle::Exited);
+    let live = Lifecycle::try_from(agent.lifecycle) != Ok(Lifecycle::Exited)
+        && agent.filing() != Filing::Closed;
     match hosts.iter().find(|host| host.host_id() == agent.host_id) {
         Some(host) if live && host.revoked() => {
             format!("{host_name} unpaired this device")
@@ -777,6 +778,29 @@ mod tests {
             "{table}"
         );
         assert!(line("plap/c1").ends_with("plap is away"), "{table}");
+    }
+
+    /// One settled before its sandbox had a machine never ran, and nothing
+    /// there says that it ended.
+    #[test]
+    fn ls_says_a_settled_agent_is_settled_whatever_it_was_at() {
+        let agent = Agent {
+            agent_id: vec![1; 16],
+            host_id: vec![2; 16],
+            name: "big".into(),
+            lifecycle: Lifecycle::Live as i32,
+            filing: Filing::Closed as i32,
+            status: wire::AgentStatus::in_phase(Phase::Starting),
+            ..Agent::default()
+        };
+        for reach in [
+            wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
+            wire::trusted::Reach::Away(wire::Away {}),
+        ] {
+            let host = HostEntry::trusted_host(vec![2; 16], "E2B", reach);
+            let table = ls_table(&[host], std::slice::from_ref(&agent));
+            assert!(table.trim_end().ends_with("settled"), "{table}");
+        }
     }
 
     /// The listing names each agent's program as `amux new` takes it: an

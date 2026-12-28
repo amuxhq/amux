@@ -52,7 +52,7 @@ wakes it.
 An agent is done when the turn in which it gets the answer has ended. After that
 it has to ask again. While it can read a site, its chat says so above the
 message, with **Stop** beside it. Stop also takes back whatever still waits for
-you.
+you, and so does stopping the agent in its chat.
 
 The chat keeps what came of it: "You allowed Hetzner", each request the agent
 made with your key, and "Hetzner is locked again" once it's done. Open a request

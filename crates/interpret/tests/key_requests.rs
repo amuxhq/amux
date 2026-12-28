@@ -1,8 +1,10 @@
 //! What an agent does with the person's keys, where its provider has a say in
-//! it.
+//! it: how its turns end, what stops it, and what keeps it from suspending.
 
+use interpret::acp::Acp;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
-use interpret::{Channel, Effect, Event, Interpreter};
+use interpret::{Channel, Effect, Event, Interpreter, KeyUse};
 use serde_json::{Value, json};
 use wire::approval_request::Wants;
 use wire::request_news::Of;
@@ -39,6 +41,13 @@ fn reads() -> Wants {
         method: "GET".into(),
         url: "https://api.example.com/v1/servers".into(),
         effect: wire::RequestEffect::Reads.into(),
+        ..Default::default()
+    })
+}
+
+fn runs() -> Wants {
+    Wants::Run(wire::RunCommand {
+        command: vec!["fly".into(), "deploy".into()],
         ..Default::default()
     })
 }
@@ -80,6 +89,23 @@ fn done() -> Event {
         end: wire::ApprovalEnd::Allowed.into(),
         text: "HTTP 200".into(),
     }))
+}
+
+/// The chat's own Stop.
+fn stops(kind: wire::Kind) -> Event {
+    let stop = wire::Interrupt {};
+    let input = match kind {
+        wire::Kind::Claude => wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Interrupt(stop)),
+        }),
+        wire::Kind::Codex => wire::KindInput::Codex(wire::CodexInput {
+            of: Some(wire::codex_input::Of::Interrupt(stop)),
+        }),
+        _ => wire::KindInput::Acp(wire::AcpInput {
+            of: Some(wire::acp_input::Of::Interrupt(stop)),
+        }),
+    };
+    Event::Input(wire::Input::new(b"stop".to_vec(), input))
 }
 
 /// The request of this method among what Codex was written, by its id.
@@ -131,4 +157,65 @@ fn a_message_codex_could_not_take_leaves_no_key_for_the_next_turn() {
     let error = json!({"code": -32600, "message": "no such thread"});
     run.step(frame(Channel::Rpc, json!({"id": given, "error": error})));
     assert_eq!(Codex::keys_in_use(&run.state), [[0; 16]; 0]);
+}
+
+/// The chat's Stop takes back what waits for the person, and ends what a tool
+/// waits for.
+#[test]
+fn the_chats_stop_takes_back_what_waits() {
+    fn holds<I: Interpreter>() {
+        let mut run = idle::<I>(false);
+        run.step(asks(reads()));
+        assert_eq!(I::open_requests(&run.state).waiting, 1, "{:?}", I::KIND);
+        let told = run.told().len();
+        run.step(stops(I::KIND));
+        assert_eq!(I::open_requests(&run.state).waiting, 0, "{:?}", I::KIND);
+        assert_eq!(run.told().len(), told, "it is left alone: {:?}", I::KIND);
+
+        // What it was allowed is open for its tools until it is stopped.
+        let mut run = idle::<I>(false);
+        run.step(asks(reads()));
+        run.step(allows());
+        let stopped = I::step(&mut run.state, stops(I::KIND));
+        let ends = Effect::Key(KeyUse::EndForTools);
+        assert!(stopped.effects.contains(&ends), "{:?}", stopped.effects);
+        assert_eq!(I::keys_in_use(&run.state), [[0; 16]; 0], "{:?}", I::KIND);
+    }
+    holds::<Claude>();
+    holds::<Codex>();
+    holds::<Acp>();
+}
+
+/// A command has a stop of its own, among the agent's jobs.
+#[test]
+fn a_command_runs_on_past_the_chats_stop() {
+    fn holds<I: Interpreter>() {
+        let mut run = idle::<I>(false);
+        run.step(asks(runs()));
+        run.step(allows());
+        let stopped = I::step(&mut run.state, stops(I::KIND));
+        let ends = |effect: &Effect| matches!(effect, Effect::Key(KeyUse::End { .. }));
+        assert!(!stopped.effects.iter().any(ends), "{:?}", stopped.effects);
+        assert_eq!(I::open_requests(&run.state).doing, 1, "{:?}", I::KIND);
+    }
+    holds::<Claude>();
+    holds::<Codex>();
+    holds::<Acp>();
+}
+
+/// Its parent waits for a child to finish, so one that ended its turn to wait
+/// for the person is told that it waits for nothing any more.
+#[test]
+fn a_subagent_stopped_while_its_person_is_asked_is_told_to_finish() {
+    fn holds<I: Interpreter>() {
+        let mut run = idle::<I>(true);
+        run.step(asks(reads()));
+        run.step(stops(I::KIND));
+        assert_eq!(I::open_requests(&run.state).waiting, 0, "{:?}", I::KIND);
+        let told = run.told();
+        assert!(told.contains("Finish with what you have"), "{told}");
+    }
+    holds::<Claude>();
+    holds::<Codex>();
+    holds::<Acp>();
 }

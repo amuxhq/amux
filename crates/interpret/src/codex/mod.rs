@@ -1407,7 +1407,8 @@ impl State {
             }
             codex_input::Of::Interrupt(_) => {
                 self.interrupt(emit);
-                self.shared.accept(emit, &id, false);
+                let told = self.shared.stop_asking(emit, &id);
+                self.tell(emit, told);
             }
             codex_input::Of::Permission(set) => {
                 let Some(named) = permission(&set.value) else {
@@ -1714,6 +1715,15 @@ impl State {
                 attachments: entry.attachments,
             }
         });
+    }
+
+    /// Gives the model what amux itself has to say.
+    fn tell(&mut self, emit: &mut Emit, said: Vec<Envelope>) {
+        for envelope in said {
+            let from = emit.effects().len();
+            self.agent_message(emit, envelope);
+            emit.answers_nobody(from);
+        }
     }
 
     /// An agent message: the inject, with its item, since Codex reports
@@ -2371,11 +2381,8 @@ impl Interpreter for Codex {
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Request(news) => {
-                for envelope in state.shared.request_news(&mut emit, news) {
-                    let from = emit.effects().len();
-                    state.agent_message(&mut emit, envelope);
-                    emit.answers_nobody(from);
-                }
+                let told = state.shared.request_news(&mut emit, news);
+                state.tell(&mut emit, told);
             }
             Event::Rename { name } => state.rename(&mut emit, name),
             Event::ProviderExit { code, signal } => state.exited(

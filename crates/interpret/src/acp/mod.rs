@@ -2008,6 +2008,15 @@ impl State {
         key
     }
 
+    /// Gives the model what amux itself has to say.
+    fn tell(&mut self, emit: &mut Emit, said: Vec<Envelope>) {
+        for envelope in said {
+            let from = emit.effects().len();
+            self.agent_message(emit, envelope);
+            emit.answers_nobody(from);
+        }
+    }
+
     /// An agent message arrives as a prompt: it waits in the queue like a
     /// person's prompt, its row drawn when it is given to the agent, and is
     /// consumed when its prompt is answered.
@@ -2111,7 +2120,8 @@ impl State {
             }
             acp_input::Of::Interrupt(_) => {
                 self.interrupt(emit);
-                self.shared.accept(emit, &id, false);
+                let told = self.shared.stop_asking(emit, &id);
+                self.tell(emit, told);
             }
             acp_input::Of::Model(set) => {
                 let value = set
@@ -2568,11 +2578,8 @@ impl Interpreter for Acp {
             }
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Request(news) => {
-                for envelope in state.shared.request_news(&mut emit, news) {
-                    let from = emit.effects().len();
-                    state.agent_message(&mut emit, envelope);
-                    emit.answers_nobody(from);
-                }
+                let told = state.shared.request_news(&mut emit, news);
+                state.tell(&mut emit, told);
             }
             // ACP has no way to name a session, so the name stays amux's.
             Event::Rename { .. } => state.shared.renamed(),

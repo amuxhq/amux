@@ -119,6 +119,11 @@ impl<I: Interpreter> Run<I> {
         }
     }
 
+    /// All that its provider was given.
+    pub(crate) fn told(&self) -> &str {
+        &self.given
+    }
+
     pub(crate) fn ends(&mut self, cause: wire::ExitCause) {
         self.step(Event::Exiting(wire::IncarnationEnd {
             cause: cause as i32,

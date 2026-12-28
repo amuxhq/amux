@@ -125,7 +125,7 @@ use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::sandboxes::SandboxSheet;
 use app_core::secrets::{SecretSheet, SecretsPage};
 use app_core::usage::RedeemQuestion;
-use app_core::{Act, ByteKey, ChatPane, FieldId, Offer as Offered, Tool};
+use app_core::{Act, ByteKey, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use composer::message_box;
@@ -516,7 +516,7 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
         InSheet::Ask(ask) => pairing::ask(ask, app),
         InSheet::Typed(it) => {
             let leads = leads(&it.place, &None);
-            let card = asks::asks(app, &it.place, &it.asks, &Offered::Hidden, leads);
+            let card = asks::in_sheet(app, &it.place, &it.asks, leads);
             return (card, fields::asked(&it.place, &it.asks));
         }
         InSheet::Pairing(pairing) => pairing::pairing(pairing, app),

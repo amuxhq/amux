@@ -457,6 +457,9 @@ impl Answering {
         let descriptions = used.iter().map(|one| &*one.about.description);
         let descriptions = descriptions.filter(|said| !said.is_empty());
         lines.extend(descriptions.map(|said| line("Description", said, Words)));
+        if let Some(To::Command(_)) = &asked.to {
+            lines.push(line("Gets the key", words::PROGRAM_GETS_IT, Words));
+        }
         // A label is said once for the lines it goes on over.
         let mut last = String::new();
         for one in &mut lines {
@@ -489,7 +492,6 @@ impl Answering {
             let name = chosen.map_or(&wanted.name, |one| &one.about.name);
             lines.push(line("Key", words::given(name, wanted), Words));
         }
-        lines.push(line("Gets the key", words::PROGRAM_GETS_IT, Words));
         lines
     }
 

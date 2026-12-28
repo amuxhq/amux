@@ -202,6 +202,9 @@ it. You see only what changes. New sandboxes use it from then on, and the ones
 you have stay as they are. **Sandboxes** says which chat changed the setup, and
 shows the script under **View Script**.
 
+Once you accept a setup, one that another chat proposed before it is no longer
+offered: accepting it would undo the newer one.
+
 Read a setup before you accept it, above all when the chat works on somebody
 else's pull request. Every later sandbox runs it, with your sign-ins there.
 

@@ -126,7 +126,7 @@ pub(crate) struct Requests {
 }
 
 impl Requests {
-    fn open(&self) -> OpenRequests {
+    pub(crate) fn open(&self) -> OpenRequests {
         let calls = self.uses.calls();
         OpenRequests {
             waiting: calls.waiting.len(),

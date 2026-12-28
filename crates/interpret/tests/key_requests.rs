@@ -219,3 +219,26 @@ fn a_subagent_stopped_while_its_person_is_asked_is_told_to_finish() {
     holds::<Codex>();
     holds::<Acp>();
 }
+
+/// Suspending an agent ends its process, and what that is doing with the
+/// person's keys with it. One that only waits for its person is woken by the
+/// answer.
+#[test]
+fn an_agent_is_held_by_what_it_was_allowed_and_not_by_what_it_asked() {
+    fn holds<I: Interpreter>() {
+        for wants in [reads(), runs()] {
+            let mut run = idle::<I>(false);
+            let is_held = |run: &Run<I>| !I::holds(&run.state).nothing();
+            let of = format!("{:?}, {wants:?}", I::KIND);
+            run.step(asks(wants));
+            assert!(!is_held(&run), "waits: {of}");
+            run.step(allows());
+            assert!(is_held(&run), "is carried out: {of}");
+            run.step(done());
+            assert!(!is_held(&run), "is over: {of}");
+        }
+    }
+    holds::<Claude>();
+    holds::<Codex>();
+    holds::<Acp>();
+}

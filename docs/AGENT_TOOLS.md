@@ -580,7 +580,8 @@ request that a tool waits for ends. A command runs on, with a stop of its own.
 
 An agent whose process ends keeps what waits where the answer may start it
 again: one that was suspended, and one of the person's own that nobody meant to
-end. A stop, a kill, a settling and a subagent's end drop it in the write that
+end. An idle agent is suspended while something waits for its person, and never
+while something they allowed is being done. A stop, a kill, a settling and a subagent's end drop it in the write that
 says the agent is over, so a late answer finds nothing and starts nothing.
 
 An agent process from before an update doesn't know the ask. The tool then says

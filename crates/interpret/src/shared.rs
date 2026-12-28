@@ -1901,7 +1901,8 @@ impl<A: OpenAsk> Shared<A> {
     /// short. Jobs not yet known count as none.
     pub fn holds(&self) -> crate::Holds {
         crate::Holds {
-            background_jobs: self.job_count(),
+            background_jobs: self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len()),
+            requests: self.requests.open().doing,
             subagents: 0,
             turn_owed: self.held.turn_owed,
             wakeups: self.held.wakeups.len(),

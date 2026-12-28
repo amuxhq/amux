@@ -977,7 +977,8 @@ person or agent there that the caller header names.
 A received envelope becomes an `AgentMessage` item in the recipient's
 transcript, whose `EnvelopeKind` says what its body was: `MESSAGE`, `FINISHED`
 for a turn report, `WAITS` for that of a child that waits for its person,
-`FAILED` for an exit report and `OUTCOME` for what came of a request, whose
+`STOPPED` for that of a turn stopped or interrupted, `FAILED` for that of a turn
+that failed and for an exit report, and `OUTCOME` for what came of a request, whose
 item holds the outcome without its text, which is the item's.
 
 ## Inputs

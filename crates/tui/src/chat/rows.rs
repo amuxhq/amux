@@ -652,6 +652,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
             let meta = match (kind, sent) {
                 (EnvelopeKind::Finished, _) => "finished".to_owned(),
                 (EnvelopeKind::Failed, _) => "failed".to_owned(),
+                (EnvelopeKind::Stopped, _) => "stopped".to_owned(),
                 (EnvelopeKind::Waits, _) => "waiting for you".to_owned(),
                 (_, SendState::Sending) => "sending".to_owned(),
                 (_, SendState::Rejected) => format!("not delivered · {rejection}"),

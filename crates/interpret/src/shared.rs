@@ -2644,13 +2644,17 @@ impl<A: OpenAsk> Shared<A> {
             _ if stopping => wire::TurnOutcome::Stopped,
             _ => outcome,
         };
+        let why = detail.clone();
         let turn = self.close_turn(outcome, detail, None)?;
+        let failed = turn.outcome() == wire::TurnOutcome::Failed;
+        let failure = why.filter(|_| failed).unwrap_or_default();
         emit.step.report = Some(TurnReport {
             turn_id: turn.id,
             // Marked by the agent process, which alone knows whether the
             // incarnation exits after this turn.
             last: false,
             waits: false,
+            failure,
         });
         Some(turn)
     }
@@ -3343,7 +3347,13 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
         Some(envelope::Body::Message(_)) => wire::EnvelopeKind::Message,
         Some(envelope::Body::Report(report)) => match &report.end {
             Some(child_report::End::TurnEnded(turn)) if turn.waits => wire::EnvelopeKind::Waits,
-            Some(child_report::End::TurnEnded(_)) => wire::EnvelopeKind::Finished,
+            Some(child_report::End::TurnEnded(turn)) => match turn.outcome() {
+                wire::TurnOutcome::Failed => wire::EnvelopeKind::Failed,
+                wire::TurnOutcome::Stopped | wire::TurnOutcome::Interrupted => {
+                    wire::EnvelopeKind::Stopped
+                }
+                _ => wire::EnvelopeKind::Finished,
+            },
             Some(child_report::End::Exited(_)) => wire::EnvelopeKind::Failed,
             None => wire::EnvelopeKind::Unspecified,
         },
@@ -4089,6 +4099,38 @@ mod tests {
             2,
             "a new process's turn is a new one"
         );
+    }
+
+    /// What a parent is told of a turn, and what its chat calls it.
+    #[test]
+    fn only_a_turn_that_completed_is_reported_as_finished() {
+        use wire::{EnvelopeKind, TurnOutcome};
+        for (outcome, kind, failure) in [
+            (TurnOutcome::Completed, EnvelopeKind::Finished, ""),
+            (TurnOutcome::Failed, EnvelopeKind::Failed, "no such model"),
+            (TurnOutcome::Interrupted, EnvelopeKind::Stopped, ""),
+            (TurnOutcome::Stopped, EnvelopeKind::Stopped, ""),
+        ] {
+            let mut shared = shared();
+            shared.provider_started();
+            shared.turn_started();
+            let mut emit = Emit::default();
+            let turn = shared.turn_ended(&mut emit, outcome, Some("no such model".into()));
+            let report = emit.step.report.unwrap();
+            assert_eq!(report.failure, failure, "{outcome:?}");
+            let end = child_report::End::TurnEnded(wire::TurnEnded {
+                outcome: turn.unwrap().outcome,
+                ..Default::default()
+            });
+            let envelope = Envelope {
+                body: Some(envelope::Body::Report(wire::ChildReport {
+                    end: Some(end),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            assert_eq!(agent_message_body(&envelope).kind(), kind, "{outcome:?}");
+        }
     }
 
     #[test]

@@ -610,6 +610,7 @@ pub fn turn_end(turn_id: u64, key: &str) -> Step {
             turn_id,
             last: true,
             waits: false,
+            failure: String::new(),
         }),
         ..snapshot(Phase::Idle, &[], 4_000)
     }

@@ -1155,6 +1155,51 @@ async fn a_child_deleted_mid_turn_tells_its_parent_it_was_stopped() {
     );
 }
 
+/// A child whose turn fails is not one that finished: its parent hears that
+/// it failed and why, and the parent's chat says so too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_whose_turn_fails_tells_its_parent_why() {
+    use prost::Message as _;
+    let mut net = Net::start(Topology::new().host("desk").agent(lead()))
+        .await
+        .unwrap();
+    net.settle("lead").await.unwrap();
+    let message = "There's an issue with the selected model.".to_owned();
+    let fails = vec![Step::AuthFailed { message }];
+    net.spawn_child("lead", child("tester", "desk", fails))
+        .await
+        .unwrap();
+    let got = until("tester's report to reach lead", || {
+        let net = &net;
+        async move {
+            let got = received(net, "lead").await;
+            (!got.is_empty())
+                .then_some(got)
+                .ok_or_else(|| "nothing yet".to_owned())
+        }
+    });
+    let got = got.await.unwrap();
+    taken(&net, "lead", "").await;
+    let read = net.provider_input("lead").unwrap();
+    net.shutdown().await.unwrap();
+    let [report] = got.as_slice() else {
+        panic!("not one report: {got:?}");
+    };
+    let kind = wire::ClaudeItem::decode(report.body.as_slice())
+        .unwrap()
+        .kind;
+    let Some(wire::claude_item::Kind::AgentMessage(body)) = kind else {
+        panic!("no agent's message: {kind:?}");
+    };
+    assert_eq!(body.kind(), wire::EnvelopeKind::Failed);
+    assert!(
+        report.text.contains("issue with the selected model"),
+        "{report:?}"
+    );
+    let told = "[agent tester failed before it finished its turn]";
+    assert!(read.iter().any(|line| line.contains(told)), "{read:?}");
+}
+
 /// The fleet's agent row counts what a stop would cut: live descendants
 /// on every host the agent's host knows, and background jobs. Both
 /// clients' stop and delete confirms name them ("lead is working and has

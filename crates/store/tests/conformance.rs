@@ -414,6 +414,7 @@ fn an_incarnation_owes_its_last_report_until_a_turn_end_marked_last() {
             turn_id: 1,
             last,
             waits: false,
+            failure: String::new(),
         }),
         ..phase_step(phase)
     };
@@ -493,6 +494,7 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
             turn_id: 7,
             last: true,
             waits: false,
+            failure: String::new(),
         }),
         ..Default::default()
     };
@@ -714,6 +716,7 @@ fn delete_removes_an_agent_whole() {
             turn_id: 1,
             last: false,
             waits: false,
+            failure: String::new(),
         }),
         ..Default::default()
     };

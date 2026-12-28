@@ -1812,7 +1812,8 @@ impl ::prost::Name for ChildReport {
 /// A child's turn ended.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnEnded {
-    /// The child's last message; empty when the turn ended with no text.
+    /// The child's last message, and after it why the turn failed, if it did;
+    /// empty when the turn ended with neither.
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// How the turn ended, so the parent hears a stopped or interrupted turn
@@ -2877,7 +2878,7 @@ impl ::prost::Name for ChangeTotals {
 }
 /// A model turn's end, as a parent hears of it: never a local command's, nor
 /// one the provider's exit cut short, which the incarnation's end reports.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnReport {
     /// The turn's id: its record is in the same step.
     #[prost(uint64, tag = "1")]
@@ -2891,6 +2892,9 @@ pub struct TurnReport {
     /// once they have answered. Marked by the agent process too.
     #[prost(bool, tag = "3")]
     pub waits: bool,
+    /// Why the turn failed, in the provider's words; empty for any other.
+    #[prost(string, tag = "4")]
+    pub failure: ::prost::alloc::string::String,
 }
 impl ::prost::Name for TurnReport {
     const NAME: &'static str = "TurnReport";
@@ -5077,15 +5081,18 @@ pub enum EnvelopeKind {
     Unspecified = 0,
     /// A message from an agent or a person.
     Message = 1,
-    /// A child's turn ended; the text is its last message.
+    /// A child finished its turn; the text is its last message.
     Finished = 2,
-    /// A child's incarnation ended without a turn end; the text says how.
+    /// A child's turn failed; the text is its last message, then why. Or its
+    /// incarnation ended without a turn end; the text says how.
     Failed = 3,
     /// A child's turn ended, and it waits for its person to allow what it asked
     /// for; the text is its last message.
     Waits = 4,
     /// What came of something the agent asked its person to allow.
     Outcome = 5,
+    /// A child's turn was stopped or interrupted; the text is its last message.
+    Stopped = 6,
 }
 impl EnvelopeKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5100,6 +5107,7 @@ impl EnvelopeKind {
             Self::Failed => "ENVELOPE_KIND_FAILED",
             Self::Waits => "ENVELOPE_KIND_WAITS",
             Self::Outcome => "ENVELOPE_KIND_OUTCOME",
+            Self::Stopped => "ENVELOPE_KIND_STOPPED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5111,6 +5119,7 @@ impl EnvelopeKind {
             "ENVELOPE_KIND_FAILED" => Some(Self::Failed),
             "ENVELOPE_KIND_WAITS" => Some(Self::Waits),
             "ENVELOPE_KIND_OUTCOME" => Some(Self::Outcome),
+            "ENVELOPE_KIND_STOPPED" => Some(Self::Stopped),
             _ => None,
         }
     }

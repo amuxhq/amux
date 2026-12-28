@@ -234,6 +234,16 @@ fn tab_reaches_what_a_chat_says_of_its_sandbox_and_letters_the_message() {
     assert_eq!(term.typing(), Some(term.message()));
 }
 
+#[test]
+fn a_sandbox_that_is_gone_is_begun_again_from_its_chat() {
+    let (mut term, _) = in_trouble(SandboxTrouble::Gone);
+    term.code(Code::Tab);
+    term.code(Code::Enter);
+    assert!(term.frame().at == At::NewAgent);
+    assert_eq!(page(&term).place, RunsIn::NewSandbox);
+    assert!(matches!(term.typing(), Some(FieldId::NewAgent(_))));
+}
+
 /// Closing the terminal's window ends amux where it stands: nothing asks it
 /// to quit, and nothing it had begun is waited for.
 #[test]

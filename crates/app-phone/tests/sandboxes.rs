@@ -6,7 +6,7 @@ use app_core::{Act, FieldId};
 use app_phone::{PhoneCore, PhoneIntent, PhonePage};
 use app_world::Sandboxes;
 use app_world::shown::SHOP;
-use wire::SandboxPower;
+use wire::{SandboxPower, SandboxTrouble};
 
 use crate::support::{Pocket, on_each_phone};
 
@@ -120,5 +120,24 @@ fn a_phone_goes_on_while_a_message_is_yet_to_be_taken() {
         p.w.settle();
         assert!(!p.app.beside(PhoneCore::sends));
         assert_eq!(p.studio.prompts_of(&agent), ["go on"]);
+    });
+}
+
+#[test]
+fn a_sandbox_that_is_gone_is_begun_again_from_its_chat() {
+    on_each_phone(|p| {
+        let mut p = with_sandboxes(p);
+        p.phone.has_its_sandbox(p.studio, SandboxPower::Gone);
+        p.phone
+            .sandboxes(|at| at.said.sandboxes[0].trouble = SandboxTrouble::Gone as i32);
+        let agent = p.agent("brisk-otter");
+        p.open(&agent);
+        let says = p.app.screen().chats[&p.chat(&agent)].sandbox.clone();
+        let says = says.expect("it says that it is gone");
+        p.app.press(&says.buttons[0].act);
+        p.w.settle();
+        assert!(p.on_new_agent());
+        let page = p.app.screen().pages.new_agent.as_ref().unwrap();
+        assert_eq!(page.place, RunsIn::NewSandbox);
     });
 }

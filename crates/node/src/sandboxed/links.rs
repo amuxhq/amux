@@ -16,9 +16,8 @@ use settings::FRONT_DOOR;
 
 use crate::HostId;
 use crate::edge::LINK_SOCKET;
-use crate::install::{INSTALLATION_LOCK, private_dir};
+use crate::install::{INSTALLATION_LOCK, SUPERVISOR_LOCK, SUPERVISOR_SOCKET, private_dir};
 use crate::profiles::PROFILE_SOCKET;
-use crate::supervisor::{SUPERVISOR_LOCK, SUPERVISOR_SOCKET};
 
 fn memory() -> PathBuf {
     super::disk().join("run/amux")

@@ -275,8 +275,10 @@ sandboxes don't fetch. It also refuses one your `.gitignore` tells Git to take
 If a branch does have one of the files in Git, a sandbox on that branch works
 with the branch's file and not yours. The **Sandboxes** page says so beside it.
 
-Do this on a computer that has the repository checked out. A phone has no
-checkout to take the files from. A repository with `//` in its address can't
+Do this on a computer that has the repository checked out. amux knows the
+folders your agents worked in and those you started a sandbox from; add
+another in **Settings**, under **Repositories**. A phone has no checkout to take
+the files from. A repository with `//` in its address can't
 have files shared for it.
 
 ## What an agent can read

@@ -360,6 +360,55 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     daemon.shutdown().await.unwrap();
 }
 
+/// A task started from a folder no agent was in, and that nobody added: its
+/// checkout has the files the task's sandboxes may want, so they are found.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_a_task_is_started_from_is_one_files_are_found_in() {
+    let install = Install::new();
+    let shop = install.path("shop");
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::write(shop.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(shop.join(".env"), "A=1").unwrap();
+    git(&shop, &["init", "-q"]);
+    let origin = "https://github.com/acme/shop.git";
+    git(&shop, &["remote", "add", "origin", origin]);
+    let daemon = node::start(install.serving("boot-1", quiet_launch()), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let repository = "github.com/acme/shop".to_owned();
+    let agent = wire::CreateAgentRequest {
+        agent_id: vec![7; 16],
+        provider: wire::agents::CLAUDE.into(),
+        folder: shop.display().to_string(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let task = wire::StartTaskRequest {
+        sandbox_id: vec![8; 16],
+        repository: repository.clone(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    // Nothing is connected for it to run on, and it was asked for from there
+    // all the same.
+    service.start_task(task).await.unwrap_err();
+    let found = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let repository = repository.clone();
+            let found = service.find_files(FindFilesRequest { repository }).await;
+            let files = found.unwrap().into_inner().files;
+            if let [file] = &files[..] {
+                return file.path.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    assert_eq!(found.await.unwrap(), ".env");
+    drop((service, runtime));
+    daemon.shutdown().await.unwrap();
+}
+
 /// What a sandbox is to be handed is kept on the drive before anything is
 /// said to have started: where it cannot be, there is no chat to open that
 /// nothing would ever answer.

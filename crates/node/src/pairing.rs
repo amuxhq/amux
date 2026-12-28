@@ -25,7 +25,7 @@ use daemon_core::pairing::{
 use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::reach::PairingDial;
 use daemon_core::trust::{
-    Reachability, TrustChange, TrustChanged, TrustEntry, TrustError, TrustStore,
+    Reachability, Role, TrustChange, TrustChanged, TrustEntry, TrustError, TrustStore,
 };
 use daemon_core::{CallId, HostId};
 use futures_util::future::MaybeDone;
@@ -223,11 +223,17 @@ fn peer_entry(here: &impl Pairs, host_id: &[u8]) -> Result<(Uuid, wire::Peer), w
         .ok_or_else(|| not_trusted(host))
 }
 
+/// What a person paired, or was paired by. A sandbox is trusted as well, but
+/// nobody pairs or unpairs one, and it has the name of what it runs on.
+fn paired(store: &TrustStore) -> impl Iterator<Item = (Uuid, &TrustEntry)> {
+    let entries = store.entries();
+    entries.filter(|(_, entry)| !matches!(entry.role, Role::Sandbox { .. }))
+}
+
 /// Paired hosts, by name.
 pub fn list_peers(here: &impl Pairs) -> Vec<wire::Peer> {
     let mut peers: Vec<wire::Peer> = here.trusted(|store| {
-        store
-            .entries()
+        paired(store)
             .map(|(host, entry)| peer(host, entry))
             .collect()
     });
@@ -379,7 +385,7 @@ pub async fn ssh_machines(here: &impl Pairs) -> wire::ListSshMachinesResponse {
     };
     let others = here.trusted(|store| {
         let mut others = Vec::new();
-        for (host, entry) in store.entries() {
+        for (host, entry) in paired(store) {
             others.extend(store.device_name(host, &own.name, own.platform()));
             known.names.push(entry.name.clone());
             known.names.extend(entry.ssh.clone());

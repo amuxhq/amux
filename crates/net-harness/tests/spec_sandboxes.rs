@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use net_harness::pairing::{YES, YES_OTHERS_TOO};
 use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
@@ -1007,6 +1008,101 @@ async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
     world.until_says("desk", "Reply 2.").await;
     let dialled = "grep -ch 'resuming: dialling every host' $(find \"${PRETEND_MACHINE:-$HOME}\" -name daemon.log)";
     assert_eq!(world.on_machine(dialled).await.trim(), "1");
+    world.end().await;
+}
+
+/// A Claude slow to begin holds the sandbox's first work up for longer than a
+/// machine has to stand still for it to count. It did not stand still, and its
+/// links stay as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_first_start_keeps_the_sandboxs_links() {
+    let quick = quick();
+    let stays_up = Traits {
+        facts: Facts {
+            idle: Duration::from_secs(60),
+            ..quick.facts
+        },
+        ..quick
+    };
+    let world = World::new(&["desk"], stays_up, many_turns()).await;
+    let programs = world.net.host("desk").unwrap().dir.join("bin");
+    let aside = programs.join("aside");
+    std::fs::create_dir(&aside).unwrap();
+    for file in ["claude", "claude.plan.json"] {
+        std::fs::rename(programs.join(file), aside.join(file)).unwrap();
+    }
+    let slow = format!(
+        "#!/bin/sh\n[ -e \"$HOME/began\" ] || sleep 7\ntouch \"$HOME/began\"\nexec '{}' \"$@\"\n",
+        aside.join("claude").display()
+    );
+    std::fs::write(programs.join("claude"), slow).unwrap();
+    os::fs::make_executable(&programs.join("claude")).unwrap();
+
+    let asked = Instant::now();
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    assert!(asked.elapsed() > Duration::from_secs(7), "it was not slow");
+    // It looks at itself every second.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let closed = "grep -hE 'closing every link|closed the programs' $(find \"${PRETEND_MACHINE:-$HOME}\" -name daemon.log) || true";
+    assert_eq!(world.on_machine(closed).await.trim(), "");
+    world.end().await;
+}
+
+/// The devices a person is told of as they pair another are their devices, and
+/// no sandbox, however it stands: nobody pairs one, and it has its server's
+/// name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
+    let devices = [SERVER, "laptop", STRANGER];
+    let on = On::OwnServer(None);
+    let mut world = World::on(on, &devices, quick(), two_turns(), &[]).await;
+    world.start(SERVER).await;
+    world.until_says(SERVER, OPENED).await;
+    for stands in [Some(Power::Running), Some(Power::Asleep), None] {
+        match stands {
+            Some(power) => {
+                world.until_power(power).await;
+            }
+            None => world.ground.vanish(&world.machines().await[0].id).await,
+        }
+        let mut server = pairer(&world.net, SERVER).await;
+        let mut stranger = pairer(&world.net, STRANGER).await;
+        let paired = async |of: &mut net_harness::pairing::Pairer| {
+            let listed = of.admin.list_peers(wire::ListPeersRequest {}).await;
+            let peers = listed.unwrap().into_inner().peers.into_iter();
+            peers.map(|peer| peer.name).collect::<Vec<_>>()
+        };
+        assert_eq!(paired(&mut server).await, ["laptop"], "{stands:?}");
+        let asked = wire::ListSshMachinesRequest {};
+        let over_ssh = server.admin.list_ssh_machines(asked).await.unwrap();
+        assert_eq!(over_ssh.into_inner().others, ["laptop"], "{stands:?}");
+
+        let mut asking = server.ask(row_of(&world.net, STRANGER)).await.unwrap();
+        let compare = asking.compare().await.unwrap();
+        assert_eq!(compare.others.unwrap().names, ["laptop"], "{stands:?}");
+        let waiting = stranger.asked().await.unwrap();
+        let (said, answered) = tokio::join!(
+            server.answer(&compare.token, YES_OTHERS_TOO),
+            stranger.answer(&waiting.token, YES)
+        );
+        said.unwrap();
+        answered.unwrap();
+        asking.paired().await.unwrap();
+        world
+            .until("the laptop to be paired with it too", || async {
+                let now = paired(&mut stranger.clone()).await;
+                (now == ["laptop", SERVER])
+                    .then_some(())
+                    .ok_or(now.join(", "))
+            })
+            .await
+            .unwrap();
+        for other in [SERVER, "laptop"] {
+            world.net.untrust(STRANGER, other).await.unwrap();
+            world.net.untrust(other, STRANGER).await.unwrap();
+        }
+    }
     world.end().await;
 }
 

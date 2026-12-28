@@ -193,7 +193,6 @@ pub fn overview(state: &SessionState) -> Overview {
             entries,
         }
     });
-    // Claude and Codex stop one job on request; an ACP agent has no way to.
     let stops_one = state.capabilities().stops_job;
     // A provider subagent's own job is the subagent itself, which its
     // composer stops; the overview lists only what it started.

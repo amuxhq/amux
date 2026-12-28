@@ -688,7 +688,16 @@ pub(super) fn draw(
             }
             (Keys::Overview(_), _) => {
                 label = Some("Overview");
-                more(&[("esc", "back to the message")], leader)
+                let mut pairs = Vec::new();
+                if at.job_picked.is_some() {
+                    pairs.push(("x", "stop"));
+                    let jobs = pane.card.iter().flat_map(|card| &card.jobs);
+                    if jobs.filter(|job| job.stop.ready().is_some()).count() > 1 {
+                        pairs.push(("↑↓", "move"));
+                    }
+                }
+                pairs.push(("esc", "back to the message"));
+                more(&pairs, leader)
             }
             _ => more(&[], leader),
         };

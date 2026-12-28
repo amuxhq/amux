@@ -223,6 +223,11 @@ counted on the line above the message box while it runs, such as
 `1 background job · ctrl+o`. When it finishes, the agent usually starts a
 turn of its own to report on it.
 
+To stop one, press **ctrl+o** to open the overview, then **x**, or click
+`[Stop]` beside it. **↑** and **↓** move between several. amux asks before it
+stops anything, and the agent itself keeps running. **ctrl+x** only interrupts
+the agent and leaves its background work alone.
+
 ### Subagents
 
 When Claude or Codex hands part of the work to a subagent of its own, such as

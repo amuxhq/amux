@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use app_core::asks::{AnswerKey, AsksAct};
-use app_core::card::CardAct;
+use app_core::card::{CardAct, CardView, Section};
 use app_core::composer::ComposerAct;
 use app_core::fleet::{AgentQuestion, FleetAct, Walk};
 use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
@@ -117,6 +117,8 @@ struct Panes {
     marking: bool,
     /// The review's search takes what is typed.
     finding: bool,
+    /// Asks to stop the background job the arrows moved to in the overview.
+    job: Option<Act>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,6 +127,24 @@ enum Pane {
     Composer,
     Overview,
     Tool,
+}
+
+impl Panes {
+    /// The job picked in the overview, by its place among them all: the one
+    /// the arrows moved to while it can be stopped, else the first that can.
+    fn job_picked(&self, card: &CardView) -> Option<usize> {
+        let moved_to = stoppable(card).find(|(_, stop)| Some(*stop) == self.job.as_ref());
+        Some(moved_to.or_else(|| stoppable(card).next())?.0)
+    }
+}
+
+/// The background jobs in sight that can be stopped, each by its place among
+/// them all and with what asks to stop it.
+fn stoppable(card: &CardView) -> impl Iterator<Item = (usize, &Act)> {
+    let mut sections = card.sections.iter();
+    let shown = sections.any(|one| one.section == Section::Background && !one.folded);
+    let jobs = card.jobs.iter().enumerate().filter(move |_| shown);
+    jobs.filter_map(|(at, job)| Some((at, job.stop.ready()?)))
 }
 
 impl Place {
@@ -980,6 +1000,8 @@ impl Place {
             (_, Pane::Overview) => {
                 if key.is(Code::Esc) || key.bare() == Some('q') {
                     self.give(Pane::Composer);
+                } else if let Some(card) = &pane.card {
+                    self.job_key(body, &chat, card, key, cx);
                 }
                 return;
             }
@@ -1018,6 +1040,40 @@ impl Place {
             return;
         }
         self.composer_key(body, &chat, &pane, key, cx);
+    }
+
+    /// A key on the overview's background jobs: the arrows move among those
+    /// that can be stopped, and `x` asks whether to stop the one picked.
+    fn job_key(
+        &mut self,
+        body: &mut Body,
+        chat: &ChatId,
+        card: &CardView,
+        key: Key,
+        cx: &mut Cx<'_>,
+    ) {
+        let panes = self.panes.entry(chat.clone()).or_default();
+        let jobs: Vec<_> = stoppable(card).collect();
+        let Some(at) = jobs
+            .iter()
+            .position(|(job, _)| Some(*job) == panes.job_picked(card))
+        else {
+            return;
+        };
+        let to = match key.code {
+            Code::Up => at.saturating_sub(1),
+            Code::Down => at + 1,
+            _ => match key.bare() {
+                Some('k') => at.saturating_sub(1),
+                Some('j') => at + 1,
+                Some('x') => return body.act(jobs[at].1.clone(), cx),
+                _ => return,
+            },
+        };
+        panes.job = jobs
+            .get(to)
+            .or(jobs.last())
+            .map(|(_, stop)| (*stop).clone());
     }
 
     /// A key while a waiting message is picked: the arrows move among them,
@@ -1523,6 +1579,7 @@ impl Place {
                     ),
                     review_row,
                     review_marking,
+                    job_picked: self.job_picked(body, told, chat),
                 })
             }
         };
@@ -1658,6 +1715,15 @@ impl Place {
             }
             At::Home(_) | At::Page(..) => None,
         }
+    }
+
+    /// The job `x` asks to stop, while the overview has the keys.
+    fn job_picked(&self, body: &Body, told: &Told, chat: &ChatId) -> Option<usize> {
+        let panes = self.panes.get(chat)?;
+        if panes.tool.is_some() || panes.keys != Pane::Overview {
+            return None;
+        }
+        panes.job_picked(body.pane(chat, told)?.card.as_ref()?)
     }
 
     fn keys(&self, body: &Body, told: &Told, field: Option<FieldId>) -> Keys {

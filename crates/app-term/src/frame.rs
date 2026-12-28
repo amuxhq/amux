@@ -93,6 +93,9 @@ pub struct ChatAt {
     pub review_row: Option<String>,
     /// The arrows stretch the lines picked in the review.
     pub review_marking: bool,
+    /// The background job the overview's keys are on, by its place among
+    /// them.
+    pub job_picked: Option<usize>,
 }
 
 /// What Shift+Tab steps in a chat, as the agent's own key does: through

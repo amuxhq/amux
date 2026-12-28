@@ -519,6 +519,10 @@ impl Face {
 
     fn unselected_key(&mut self, event: KeyEvent, key: Key) -> Vec<Out> {
         let frame = self.screen.frame.clone();
+        let leads = key.ctrl && key.code == Code::Char(self.leader);
+        if frame.leader == Leader::Off && !leads && self.asks_to_stop() {
+            return vec![TermIntent::Key(key).into()];
+        }
         if key == Key::ctrl('v')
             && frame.leader == Leader::Off
             && let Keys::Field(id @ (FieldId::Message(_) | FieldId::NewAgent(_))) = &frame.keys
@@ -534,8 +538,7 @@ impl Face {
         {
             return vec![held.typed(id)];
         }
-        let leader = key.ctrl && key.code == Code::Char(self.leader);
-        if frame.leader != Leader::Off || leader {
+        if frame.leader != Leader::Off || leads {
             return vec![TermIntent::Key(key).into()];
         }
         // A waiting message picked: typing goes back to the message, and
@@ -667,6 +670,21 @@ impl Face {
             return out;
         }
         vec![TermIntent::Key(key).into()]
+    }
+
+    /// Whether the chat's keys answer whether to stop something, which stands
+    /// where its message or what its agent asks would be.
+    fn asks_to_stop(&self) -> bool {
+        let chat = match &self.screen.frame.keys {
+            Keys::Field(FieldId::Message(chat))
+            | Keys::Ask(chat)
+            | Keys::Chat(chat)
+            | Keys::Overview(chat)
+            | Keys::Waiting(chat) => chat,
+            _ => return false,
+        };
+        let card = self.screen.chats.get(chat).and_then(|at| at.card.as_ref());
+        card.is_some_and(|card| card.stopping.is_some())
     }
 
     /// A key the field with the keys takes: what edits its words, and what

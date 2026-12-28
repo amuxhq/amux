@@ -605,9 +605,8 @@ pub fn overview(theme: Theme) -> Shown {
 
 pub fn overview_stop(theme: Theme) -> Shown {
     let mut seen = overview_open(theme);
-    if seen.find("cargo watch").is_some() {
-        seen.click_on("cargo watch");
-    }
+    seen.code(KeyCode::Down);
+    seen.press('x');
     seen.into()
 }
 

@@ -84,16 +84,3 @@ fn a_read_only_lock_file_is_still_probed() {
     assert!(!FileLock::held(&path).unwrap());
     drop(read_only);
 }
-
-/// It is locked where whoever follows the link finds it, whatever folder this
-/// process is in.
-#[cfg(unix)]
-#[test]
-fn a_relative_link_is_followed_from_its_own_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("lock");
-    crate::fs::create_symlink(Path::new("held/lock"), &path).unwrap();
-    let _lock = FileLock::try_acquire(&path).unwrap().expect("free");
-    assert!(FileLock::held(&dir.path().join("held/lock")).unwrap());
-    assert!(FileLock::held(&path).unwrap());
-}

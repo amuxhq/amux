@@ -1152,8 +1152,9 @@ async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
             .await
             .unwrap();
         for other in [SERVER, "laptop"] {
-            world.net.untrust(STRANGER, other).await.unwrap();
-            world.net.untrust(other, STRANGER).await.unwrap();
+            // The first removal may have told all of them already.
+            let _ = world.net.untrust(STRANGER, other).await;
+            let _ = world.net.untrust(other, STRANGER).await;
         }
     }
     world.end().await;

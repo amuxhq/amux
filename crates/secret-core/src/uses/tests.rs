@@ -50,7 +50,9 @@ enum Event {
     Refuse(usize),
     Done(usize),
     Finished(usize),
-    Stop(bool),
+    Stop,
+    /// Its machine is to sleep.
+    Sleeps,
     Restarts,
 }
 
@@ -104,7 +106,8 @@ fn event() -> impl Strategy<Value = Event> {
         1 => at.clone().prop_map(Event::Refuse),
         4 => at.clone().prop_map(Event::Done),
         5 => at.prop_map(Event::Finished),
-        1 => any::<bool>().prop_map(Event::Stop),
+        1 => Just(Event::Stop),
+        1 => Just(Event::Sleeps),
         1 => Just(Event::Restarts),
     ]
 }
@@ -253,8 +256,7 @@ impl World {
             }
             Event::Refuse(at) => {
                 if let Some((id, call)) = self.waits(at) {
-                    assert_eq!(self.uses.refuse(id), Ok(call.clone()));
-                    assert_eq!(self.uses.calls().refused.last(), Some(&(id, call)));
+                    assert_eq!(self.uses.refuse(id), Ok(call));
                     assert!(
                         !self
                             .uses
@@ -270,10 +272,6 @@ impl World {
                 if let Some((id, _)) = calls.doing.get(at) {
                     self.uses.done(*id);
                     self.told.push(*id);
-                } else if let Some((id, _)) = calls.refused.get(at) {
-                    self.uses.done(*id);
-                    let left = &self.uses.calls().refused;
-                    assert!(!left.iter().any(|(refused, _)| refused == id));
                 }
             }
             Event::Finished(at) => {
@@ -285,20 +283,24 @@ impl World {
                     }
                 }
             }
-            Event::Stop(told) => {
+            Event::Stop => {
                 let before = self.uses.calls().clone();
-                self.uses.stop(told);
+                assert_eq!(self.uses.take_back(), before.waiting);
                 let after = self.uses.calls();
                 assert_eq!((after.waiting.len(), &after.doing), (0, &before.doing));
-                let told = usize::from(told);
-                let waited = before.waiting.into_iter().take(told).collect();
-                assert_eq!(after.refused, [before.refused, waited].concat());
+                self.end_all();
+            }
+            Event::Sleeps => {
+                let before = self.uses.calls().clone();
+                self.uses.close();
+                assert_eq!(*self.uses.calls(), before);
                 self.end_all();
             }
             Event::Restarts => {
-                let calls = self.uses.calls().clone();
-                self.uses = Uses::default();
-                self.uses.restore(calls);
+                let before = self.uses.calls().clone();
+                assert_eq!(self.uses.lose_keys(), before.doing);
+                let after = self.uses.calls();
+                assert_eq!((&after.waiting, after.doing.len()), (&before.waiting, 0));
                 self.end_all();
             }
         }

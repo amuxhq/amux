@@ -15,13 +15,21 @@ use client::tunnels::{Observer, Opened, Tunnels, Watch};
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
-/// Tunnels to the device named `device`, as this profile knows it.
+/// Tunnels to the device named `device`, as this profile knows it, or to the
+/// one the agent of that name is on: a sandbox is its agent's, and several
+/// have one name.
 async fn tunnels_to(client: &client::Client, device: &str) -> Result<(Tunnels, String)> {
-    let host = client
-        .inventory()
-        .resolve_host(device)
-        .await
-        .map_err(|error| anyhow!("{error}"))?;
+    let inventory = client.inventory();
+    let host = match inventory.resolve_host(device).await {
+        Ok(host) => host,
+        Err(error) => {
+            let agent = inventory.resolve_agent(device).await.ok();
+            let agent = agent.ok_or_else(|| anyhow!("{error}"))?;
+            let id = uuid::Uuid::from_slice(&agent.host_id)?.to_string();
+            let host = inventory.resolve_host(&id).await;
+            host.map_err(|error| anyhow!("{error}"))?
+        }
+    };
     let name = host
         .host
         .as_ref()

@@ -358,7 +358,7 @@ fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
 }
 
 /// Every tool of amux's own server.
-const AMUX_TOOLS: [&str; 11] = [
+const AMUX_TOOLS: [&str; 12] = [
     wire::AGENTS_TOOL,
     wire::ATTACH_TOOL,
     wire::HOSTS_TOOL,
@@ -366,6 +366,7 @@ const AMUX_TOOLS: [&str; 11] = [
     wire::MESSAGE_TOOL,
     wire::PROPOSE_SETUP_TOOL,
     wire::REQUEST_WITH_SECRET_TOOL,
+    wire::RUN_WITH_SECRET_TOOL,
     wire::START_TOOL,
     wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,
@@ -376,13 +377,14 @@ const AMUX_TOOLS: [&str; 11] = [
 /// Claude: it copies any file the agent names into the agent's blob folder,
 /// which the agent then reads unasked, so a read the agent's own settings
 /// would ask about goes through them first.
-const AMUX_TOOLS_UNASKED: [&str; 10] = [
+const AMUX_TOOLS_UNASKED: [&str; 11] = [
     wire::AGENTS_TOOL,
     wire::HOSTS_TOOL,
     wire::LIST_SECRETS_TOOL,
     wire::MESSAGE_TOOL,
     wire::PROPOSE_SETUP_TOOL,
     wire::REQUEST_WITH_SECRET_TOOL,
+    wire::RUN_WITH_SECRET_TOOL,
     wire::START_TOOL,
     wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,
@@ -2173,6 +2175,11 @@ impl State {
                     self.setting(emit, &id, Category::Mode, Some(value), false);
                 }
             }
+            acp_input::Of::StopJob(stop) => {
+                if !self.shared.stop_command(emit, &id, &stop.key) {
+                    self.shared.reject(emit, &id, Refusal::Unsupported);
+                }
+            }
             acp_input::Of::Answer(answer) => self.answer(emit, &id, answer),
         }
     }
@@ -2560,6 +2567,13 @@ impl Interpreter for Acp {
                     .reject(&mut emit, &input_id, Refusal::Unsupported)
             }
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
+            Event::Request(news) => {
+                for envelope in state.shared.request_news(&mut emit, news) {
+                    let from = emit.effects().len();
+                    state.agent_message(&mut emit, envelope);
+                    emit.answers_nobody(from);
+                }
+            }
             // ACP has no way to name a session, so the name stays amux's.
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => state.exited(
@@ -2610,6 +2624,14 @@ impl Interpreter for Acp {
 
     /// The shared holds, and one of ACP's own: a session the agent cannot
     /// reopen in a new process ends with this one.
+    fn keys_in_use(state: &State) -> Vec<crate::RequestId> {
+        state.shared.keys_in_use()
+    }
+
+    fn open_requests(state: &State) -> crate::OpenRequests {
+        state.shared.open_requests()
+    }
+
     fn holds(state: &State) -> crate::Holds {
         let mut holds = state.shared.holds();
         holds.unresumable = state.session_id.is_some()

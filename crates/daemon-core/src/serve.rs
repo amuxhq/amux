@@ -247,8 +247,8 @@ impl Daemon {
                 self.mark_seen(call, agent, turn, out);
                 Ok(())
             }
-            ClientRequest::SetApprovals { agent, approvals } => {
-                self.set_approvals(call, agent, approvals, out);
+            ClientRequest::TakeBackRequests { agent } => {
+                self.take_back_requests(call, agent, out);
                 Ok(())
             }
             ClientRequest::KillAgent { agent } => {
@@ -285,6 +285,14 @@ impl Daemon {
             }
             ClientRequest::ListDrafts => {
                 self.list_drafts(call, out);
+                Ok(())
+            }
+            ClientRequest::KeepFolder { path } => {
+                self.keep_folder(&path, out);
+                out.push(Output::EndCall {
+                    call,
+                    status: Status::Ok,
+                });
                 Ok(())
             }
             ClientRequest::RemoveFolder { path } => {

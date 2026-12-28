@@ -5,7 +5,7 @@
 //! it is to be handed, in a private file here. So the chat opens at once,
 //! and a device that restarts carries on.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use daemon_core::payload::ClientRequest;
 use link_layer::identity::DeviceIdentity;
@@ -22,6 +22,7 @@ use super::chat::row_of;
 use super::setup::sets_up_first;
 use crate::api::Caller;
 use crate::grpc::wire_error;
+use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{REPOSITORY, repository, sandboxes};
@@ -36,10 +37,25 @@ pub(super) fn invalid(said: impl Into<String>) -> wire::Error {
 }
 
 impl ProfileRuntime {
+    /// Offers the folder a person started a task from as it does one an agent
+    /// was started in: its checkout has the files the task may want.
+    async fn keep_checkout(&self, folder: String) {
+        if folder.is_empty() {
+            return;
+        }
+        let kept = os::task::aside(move || {
+            let path = crate::plain_paths::canonical(Path::new(&folder)).ok()?;
+            path.into_os_string().into_string().ok()
+        });
+        if let Ok(Some(path)) = kept.await {
+            let _ = self.ask(ClientRequest::KeepFolder { path }).await;
+        }
+    }
+
     pub(crate) async fn start_task(
         &self,
         caller: &Caller,
-        asked: StartTaskRequest,
+        mut asked: StartTaskRequest,
     ) -> Result<StartTaskResponse, wire::Error> {
         let id = HostId::from_slice(&asked.sandbox_id)
             .map_err(|_| invalid("the sandbox's id is not sixteen bytes"))?;
@@ -72,7 +88,11 @@ impl ProfileRuntime {
                 self.make_room(starter.agent, false).await?;
                 (asked, Some(one))
             }
-            None => (asked, None),
+            None => {
+                let agent = asked.agent.get_or_insert_default();
+                self.keep_checkout(std::mem::take(&mut agent.folder)).await;
+                (asked, None)
+            }
         };
         let mut agent = asked.agent.ok_or_else(|| invalid("a task has an agent"))?;
         let agent_id = uuid::Uuid::from_slice(&agent.agent_id)

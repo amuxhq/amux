@@ -16,8 +16,7 @@ use agent_dir::local_socket::{self, LocalListener};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
-/// The control socket in the data directory.
-pub const SUPERVISOR_SOCKET: &str = "supervisor.sock";
+use crate::install::SUPERVISOR_SOCKET;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {

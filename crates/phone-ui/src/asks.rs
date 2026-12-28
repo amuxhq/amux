@@ -381,7 +381,8 @@ impl Ask<'_> {
                 ChoiceOutcome::UseSetUpAndOpenPullRequest { .. } => icons::GIT_BRANCH,
                 ChoiceOutcome::AllowKey
                 | ChoiceOutcome::AllowKeyToRead
-                | ChoiceOutcome::SendWithKey => icons::KEY,
+                | ChoiceOutcome::SendWithKey
+                | ChoiceOutcome::RunWithKey => icons::KEY,
                 _ => icons::REPEAT,
             };
             self.offered(icon, said, detail, offer(&it.press))

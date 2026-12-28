@@ -220,6 +220,8 @@ message AcpInput {
     SendQueuedNow send_now = 8;
     // One of the agent's modes that its catalogue lists as a permission.
     SetPermission permission = 9;
+    // Only a command amux runs for the agent: ACP names no jobs of its own.
+    StopJob stop_job = 10;
   }
 }
 

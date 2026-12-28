@@ -342,6 +342,8 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
             0
         },
         in_sandbox: launch.in_sandbox,
+        // The daemon's too, from the row.
+        open_requests: Vec::new(),
         experimental: BTreeMap::new(),
     })
 }

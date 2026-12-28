@@ -31,8 +31,8 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
 use crate::shared::devices::devices;
 use crate::shared::sandboxes::{
-    ANSWERED, PROPOSAL, SCRIPT, answered, has_no, no_name, proposal, proposals, sandboxes, script,
-    set_up, set_ups,
+    ANSWERED, PROPOSAL, SCRIPT, answered, has_no, is_older, no_name, proposal, proposals,
+    sandboxes, script, set_up, set_ups,
 };
 
 /// How long before what failed is tried again.
@@ -678,6 +678,12 @@ impl ProfileRuntime {
                 "it was answered, or its agent has proposed another since",
             ));
         };
+        if self.shared().read(|list| is_older(list, id)) {
+            return Err(wire_error(
+                ErrorCode::FailedPrecondition,
+                "a newer setup is in use since it was proposed",
+            ));
+        }
         let failed = |error: SharedError| error.to_wire();
         let at = self.clock_now();
         match answer {

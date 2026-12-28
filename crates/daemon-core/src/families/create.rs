@@ -287,9 +287,12 @@ impl Daemon {
     /// failed write is logged: an agent that was made is not a failed
     /// create for want of history.
     pub(super) fn remember_directory(&mut self, create: &Create, out: &mut Vec<Output>) {
-        let Some(path) = &create.recent else {
-            return;
-        };
+        if let Some(path) = &create.recent {
+            self.keep_folder(path, out);
+        }
+    }
+
+    pub(crate) fn keep_folder(&mut self, path: &str, out: &mut Vec<Output>) {
         let at_ms = self.timers.now_ms as i64;
         match self.store.record_recent_directory(path, at_ms) {
             Ok(()) => out.push(Output::Shell(ShellWork::RecentDirectory)),
@@ -513,6 +516,8 @@ impl Daemon {
         spec.name = row.name.clone();
         spec.name_given = row.name_given;
         spec.title = row.title.clone();
+        let asked = row.approvals.iter().flat_map(|asked| &asked.waiting);
+        spec.open_requests = asked.map(|one| one.request_id.clone()).collect();
         spec.created_at_ms = self.timers.now_ms as i64;
         row.lifecycle = Lifecycle::Live as i32;
         row.clear_exit();

@@ -432,6 +432,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
         report: Some(TurnReport {
             turn_id: 3,
             last: true,
+            waits: false,
         }),
         ..Default::default()
     }]);
@@ -442,6 +443,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
         report: Some(TurnReport {
             turn_id: 4,
             last: false,
+            waits: false,
         }),
         ..Default::default()
     }]);
@@ -467,37 +469,25 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
     );
 }
 
-/// A child asked its person for something, and its turn ends before it has
-/// heard, and then again after: its row says a moment later that it has.
+/// What a child's process says of a turn's end is what its parent is told.
 #[test]
-fn a_child_waits_for_its_person_until_its_chat_has_the_outcome() {
+fn a_child_that_waits_for_its_person_says_so_in_its_report() {
     let mut fresh = fresh();
     let mut row = fresh.store.agent(&fresh.agent).unwrap().unwrap();
     row.parent = Some(AgentKey::new(PEER, b"parent".as_slice()));
     fresh.store.put_agent(&row).unwrap();
-    let asked = wire::ApprovalRequest {
-        request_id: b"asked".to_vec(),
-        ..Default::default()
-    };
-    let asked = wire::AgentApprovals {
-        refused: vec![asked],
-        ..Default::default()
-    };
-    let agent = fresh.agent.clone();
-    fresh.store.set_approvals(&agent, Some(&asked)).unwrap();
-    let step = |turn: u64, items: Vec<Item>| Step {
-        items,
-        turns: vec![ended(turn, 1, 2, &[], &[])],
-        report: Some(TurnReport {
-            turn_id: turn,
-            last: true,
-        }),
-        ..Default::default()
-    };
-    fresh.commit(vec![step(1, vec![item("a", 1, 1)])]);
-    let mut told = item("told", 2, 2);
-    told.input_id = b"asked".to_vec();
-    fresh.commit(vec![step(2, vec![told])]);
+    for (turn, last, waits) in [(1, false, true), (2, true, false)] {
+        fresh.commit(vec![Step {
+            items: vec![item(&format!("a{turn}"), turn, 1)],
+            turns: vec![ended(turn, 1, 2, &[], &[])],
+            report: Some(TurnReport {
+                turn_id: turn,
+                last,
+                waits,
+            }),
+            ..Default::default()
+        }]);
+    }
     let reports = fresh.store.deliveries().unwrap().into_iter();
     let reports = reports.map(|one| match one.end {
         wire::child_report::End::TurnEnded(turn) => (turn.waits, turn.last),
@@ -818,6 +808,7 @@ fn reported(id: u64, outcome: TurnOutcome) -> Step {
         report: Some(TurnReport {
             turn_id: id,
             last: false,
+            waits: false,
         }),
         ..Default::default()
     }
@@ -904,4 +895,30 @@ fn a_turn_its_process_cut_short_is_unseen() {
     fresh.store.put_agents(&[row]).unwrap();
     let row = fresh.store.agent(&agent).unwrap().unwrap();
     assert_eq!(row.unseen_turn, 2);
+}
+
+/// What an agent asks its person for is on its row, and a step that changes
+/// that alone has the row told again.
+#[test]
+fn what_an_agent_asks_its_person_for_has_its_row_told_again() {
+    let mut fresh = fresh();
+    let agent = fresh.agent.clone();
+    let said = |waiting: Vec<wire::ApprovalRequest>| Step {
+        snapshot: Some(wire::Snapshot {
+            approvals: Some(wire::AgentApprovals {
+                waiting,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    fresh.commit(vec![said(Vec::new())]);
+    let asks = wire::ApprovalRequest::default();
+    let committed = fresh.commit(vec![said(vec![asks.clone()])]);
+    assert_eq!(committed.listed, std::slice::from_ref(&agent));
+    let row = fresh.store.agent(&agent).unwrap().unwrap();
+    assert_eq!(row.approvals.unwrap().waiting, std::slice::from_ref(&asks));
+    let committed = fresh.commit(vec![said(vec![asks])]);
+    assert_eq!(committed.listed, [], "it says the same");
 }

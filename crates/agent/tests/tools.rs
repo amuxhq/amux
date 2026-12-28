@@ -495,9 +495,15 @@ impl tower::Service<http::Request<tonic::body::Body>> for Tasks {
 
 /// A connection the stand-in daemon accepted, which fails its reads and
 /// writes once the daemon severs its connections.
-struct Conn(LocalStream, Pin<Box<tokio::sync::futures::OwnedNotified>>);
+pub(crate) struct Conn(LocalStream, Pin<Box<tokio::sync::futures::OwnedNotified>>);
 
 impl Conn {
+    /// One that is never severed.
+    pub(crate) fn whole(stream: LocalStream) -> Self {
+        let never = Arc::new(tokio::sync::Notify::new());
+        Self(stream, Box::pin(never.notified_owned()))
+    }
+
     fn severed(&mut self, cx: &mut std::task::Context<'_>) -> bool {
         self.1.as_mut().poll(cx).is_ready()
     }
@@ -726,10 +732,15 @@ impl Mcp {
         if agent_listens {
             let listener = LocalListener::bind(&agent_dir::agent_sock::path(&dir)).unwrap();
             let (heard, mut told) = tokio::sync::mpsc::unbounded_channel();
-            tokio::spawn(agent::spawns::serve(listener, dir.clone(), heard));
+            tokio::spawn(agent::asks::serve(
+                listener,
+                dir.clone(),
+                AgentSpec::default(),
+                heard,
+            ));
             let spawns = spawns.clone();
             tokio::spawn(async move {
-                while let Some(agent::spawns::Heard { heard, taken, .. }) = told.recv().await {
+                while let Some(agent::asks::Heard::Spawn { heard, taken, .. }) = told.recv().await {
                     spawns.lock().unwrap().push(heard);
                     let _ = taken.send(());
                 }
@@ -836,6 +847,7 @@ async fn the_server_lists_its_tools() {
             "attach_file",
             "list_secrets",
             "request_with_secret",
+            "run_with_secret",
             "start_agent",
             "stop_subagent",
             "list_hosts",
@@ -1465,6 +1477,99 @@ async fn an_ask_the_agent_process_does_not_know_is_refused_in_words() {
     }
     assert!(mcp.spawns.lock().unwrap().is_empty());
     assert!(fleet.calls().is_empty(), "{:?}", fleet.calls());
+}
+
+/// So is a request for a key, by an agent process from before those: the model
+/// is told at once when it can ask, and that nobody was.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_from_before_requests_is_told_when_it_can_make_one() {
+    let mut mcp = Mcp::start_with(false).await;
+    let mut listener = LocalListener::bind(&agent_dir::agent_sock::path(&mcp.dir)).unwrap();
+    let older = tokio::spawn(async move {
+        let mut stream = listener.accept().await.unwrap();
+        agent_dir::agent_sock::read_ask(&mut stream).await.unwrap();
+        let message = agent_dir::agent_sock::UNKNOWN_ASK.to_owned();
+        let refused = wire::agent_answer::Of::Refused(wire::AgentRefused { message });
+        let answer = wire::AgentAnswer { of: Some(refused) };
+        let written = agent_dir::agent_sock::write_answer(&mut stream, &answer);
+        written.await.unwrap();
+    });
+    let asked = json!({
+        "secrets": { "key": { "saved": "Hetzner" } },
+        "method": "GET",
+        "url": "https://api.hetzner.cloud/v1/servers",
+        "headers": { "Authorization": "Bearer {{key}}" },
+        "why": "To see which servers run",
+    });
+    let said = mcp.refused("request_with_secret", asked).await;
+    assert!(said.contains("after this agent's next start"), "{said}");
+    assert!(said.contains("Nobody was asked"), "{said}");
+    older.await.unwrap();
+}
+
+/// A command is asked for as its program and arguments, each key under what
+/// the program reads it from. A call that leaves that out, or asks for a
+/// secret that is saved and new at once, reaches nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_is_asked_for_with_where_each_key_goes() {
+    let mut mcp = Mcp::start_with(false).await;
+    let mut listener = LocalListener::bind(&agent_dir::agent_sock::path(&mcp.dir)).unwrap();
+    let agent = tokio::spawn(async move {
+        let mut stream = listener.accept().await.unwrap();
+        let ask = agent_dir::agent_sock::read_ask(&mut stream).await.unwrap();
+        let text = "Asked.".to_owned();
+        let said = wire::agent_answer::Of::Approval(wire::AskApprovalResponse { text });
+        let answer = wire::AgentAnswer { of: Some(said) };
+        let written = agent_dir::agent_sock::write_answer(&mut stream, &answer);
+        written.await.unwrap();
+        ask
+    });
+    let asks = |secrets: serde_json::Value| {
+        json!({
+            "secrets": secrets,
+            "command": ["fly", "deploy"],
+            "env": { "FLY_REGION": "lhr" },
+            "why": "To put the fix up",
+        })
+    };
+    let nowhere = asks(json!({ "fly": { "saved": "Fly" } }));
+    let said = mcp.refused("run_with_secret", nowhere).await;
+    assert!(said.contains("as `env`"), "{said}");
+    let both = asks(json!({ "fly": { "saved": "Fly", "new": {}, "env": "TOKEN" } }));
+    let said = mcp.refused("run_with_secret", both).await;
+    assert!(said.contains("either `saved` or `new`"), "{said}");
+
+    let new = json!({ "name": "Release key", "description": "Signs the app" });
+    let all = asks(json!({
+        "fly": { "saved": "Fly", "env": "FLY_API_TOKEN" },
+        "sign": { "new": new, "env": "KEY_FILE", "give": "file" },
+        "typed": { "saved": "Other", "give": "input" },
+    }));
+    assert_eq!(mcp.call("run_with_secret", all).await.0, "Asked.");
+    let Some(wire::agent_ask::Of::Approval(asked)) = agent.await.unwrap().unwrap().of else {
+        panic!("no request");
+    };
+    let Some(wire::ask_approval_request::Wants::Run(run)) = asked.wants else {
+        panic!("no command");
+    };
+    assert_eq!(run.command, ["fly", "deploy"]);
+    assert_eq!(
+        (run.env["FLY_REGION"].as_str(), run.folder.as_str()),
+        ("lhr", "")
+    );
+    let mut secrets: Vec<_> = (asked.secrets.iter())
+        .map(|one| (&*one.placeholder, &*one.name, one.new.is_some(), one.give()))
+        .collect();
+    secrets.sort_unstable_by_key(|one| one.0);
+    use wire::GiveSecret::{File, Input, Variable};
+    assert_eq!(
+        secrets,
+        [
+            ("FLY_API_TOKEN", "Fly", false, Variable),
+            ("KEY_FILE", "Release key", true, File),
+            ("typed", "Other", false, Input),
+        ]
+    );
 }
 
 /// The stop tool stops, as a person's stop does: the child's host ends it

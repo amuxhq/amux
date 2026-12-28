@@ -92,6 +92,11 @@ pub fn several(theme: Theme) -> Shown {
     in_chat(theme, requests, Secrets::in_use).seen.into()
 }
 
+pub fn command(theme: Theme) -> Shown {
+    let requests = vec![asked::runs_a_script(1)];
+    in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
 pub fn new_site(theme: Theme) -> Shown {
     let requests = vec![asked::elsewhere(1)];
     in_chat(theme, requests, Secrets::in_use).seen.into()

@@ -626,6 +626,7 @@ fn event_kind(event: &Event) -> String {
         Event::StopRequested => "a stop".to_owned(),
         Event::Exiting(_) => "the agent exiting".to_owned(),
         Event::Git(_) => "a git fact".to_owned(),
+        Event::Request(_) => "news of a request for a key".to_owned(),
     }
 }
 

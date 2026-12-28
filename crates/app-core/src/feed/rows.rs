@@ -335,11 +335,14 @@ pub enum RowKind {
     /// A web request the agent made that takes a key of the person's: "Asked
     /// Hetzner". It has the answer where the person had allowed reading
     /// there; else that it waits for them, and what comes of it is
-    /// [`RowKind::KeyAnswer`].
+    /// [`RowKind::KeyAnswer`]. Or a command, which always waits: "Asked to use
+    /// Fly".
     Asked {
+        /// It is a command.
+        runs: bool,
         /// What the keys are called: "Hetzner".
         keys: String,
-        /// `GET /v1/servers`.
+        /// `GET /v1/servers`, or `fly deploy`.
         request: String,
         /// The whole of it, with a name where each key goes.
         sent: String,
@@ -356,7 +359,8 @@ pub enum RowKind {
         /// that was allowed, whatever was read first.
         request: String,
         sent: String,
-        /// What the website answered; empty where it was not asked.
+        /// What the website answered, or how the command ended and what it
+        /// printed; empty where nothing was done.
         answer: String,
     },
     /// The agent is done, and with it what it was allowed to read: "Hetzner
@@ -1185,7 +1189,7 @@ fn settle(kind: &mut RowKind, held: &Held) {
             ..
         } => {
             *answered = KeyAnswered::WasOpen;
-            *said = words::answered(*answered, names);
+            *said = words::answered(*answered, names, false);
         }
         RowKind::Ask(ask) => settle_ask(ask, held),
         _ => {}
@@ -1666,37 +1670,37 @@ fn continued() -> RowKind {
 pub const CONTINUED_WORDS: &str = "after the device restarted";
 
 /// What the agent handed amux's tool that makes a web request with a key of
-/// the person's, where the item is a call of it.
-fn key_request(held: &Held) -> Option<&[u8]> {
-    let asks = |server: &str, tool: &str| {
-        server == wire::AMUX_TOOL_SERVER && tool == wire::REQUEST_WITH_SECRET_TOOL
-    };
-    match &held.body {
-        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) if asks(&tool.server, &tool.name) => {
-            match read_input(tool).1 {
-                Some(claude_tool_input::Of::Other(other)) => Some(other.json.as_ref()),
-                _ => None,
-            }
-        }
-        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
-            Some(wire::work::Of::Mcp(call)) if asks(&call.server, &call.tool) => {
-                Some(&call.arguments_json)
-            }
-            _ => None,
+/// the person's, or the one that runs a command, and whether it is that;
+/// where the item is a call of either.
+fn key_request(held: &Held) -> Option<(bool, &[u8])> {
+    let (server, tool, input) = match &held.body {
+        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => match read_input(tool).1 {
+            Some(claude_tool_input::Of::Other(other)) => (&*tool.server, &*tool.name, &other.json),
+            _ => return None,
         },
-        ItemBody::Acp(wire::acp_item::Kind::Tool(tool))
-            if tool.amux_tool == wire::REQUEST_WITH_SECRET_TOOL =>
-        {
-            Some(&tool.input_json)
+        ItemBody::Codex(wire::codex_item::Kind::Work(work)) => match &work.of {
+            Some(wire::work::Of::Mcp(call)) => (&*call.server, &*call.tool, &call.arguments_json),
+            _ => return None,
+        },
+        ItemBody::Acp(wire::acp_item::Kind::Tool(tool)) => {
+            (wire::AMUX_TOOL_SERVER, &*tool.amux_tool, &tool.input_json)
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    let runs = match tool {
+        _ if server != wire::AMUX_TOOL_SERVER => return None,
+        wire::REQUEST_WITH_SECRET_TOOL => false,
+        wire::RUN_WITH_SECRET_TOOL => true,
+        _ => return None,
+    };
+    Some((runs, input))
 }
 
-/// The row of a web request made with a key of the person's, which its
-/// provider reports as a call like any other: `kind`.
+/// The row of what the agent asked to do with a key of the person's, which
+/// its provider reports as a call like any other: `kind`.
 fn asked_with_a_key(held: &Held, kind: &RowKind) -> Option<RowKind> {
-    let input = std::str::from_utf8(key_request(held)?).ok()?;
+    let (runs, input) = key_request(held)?;
+    let input = std::str::from_utf8(input).ok()?;
     let result = match kind {
         RowKind::ToolCall { result, .. } | RowKind::Explore { result, .. } => result,
         _ => return None,
@@ -1705,7 +1709,7 @@ fn asked_with_a_key(held: &Held, kind: &RowKind) -> Option<RowKind> {
         ItemBody::Codex(_) => mcp_text(result),
         _ => result.clone(),
     };
-    past::call(input, phase_of(kind)?, result)
+    past::call(runs, input, phase_of(kind)?, result)
 }
 
 /// The words of a tool server's answer, which Codex keeps as it came.

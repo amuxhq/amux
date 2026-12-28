@@ -54,9 +54,9 @@ use agent_dir::Clock;
 pub use child::Inherited;
 use child::{Child, Lineage};
 use control::Asked;
-pub use control::{Request, SUPERVISOR_SOCKET, ask};
+pub use control::{Request, ask};
 use core_ring::DumpLimit;
-pub use files::{FileId, Files, SUPERVISOR_LOCK};
+pub use files::{FileId, Files};
 pub use keep_awake::{KeepAwake, REASON as KEEP_AWAKE_REASON};
 use os::lock::FileLock;
 use semver::Version;
@@ -67,6 +67,7 @@ use supervisor_core::{
 pub use supervisor_core::{RESTARTING, StepBudget};
 use tokio::sync::{mpsc, oneshot};
 
+pub use crate::install::{SUPERVISOR_LOCK, SUPERVISOR_SOCKET};
 use crate::install::{private_dir, sync_dir};
 use crate::release::{self, Manifest, Release};
 use crate::{profiles, window};

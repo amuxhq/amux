@@ -22,7 +22,7 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::file_paths;
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -140,8 +140,9 @@ impl ProfileRuntime {
             (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
             other => other,
         };
-        let (proposed, answered, saved) = self.shared().read(|list| {
+        let (is_older, proposed, answered, saved) = self.shared().read(|list| {
             (
+                is_older(list, id),
                 proposal(list, id).and_then(|held| held.proposal),
                 answered(list, id),
                 script(list, &sandbox.repository),
@@ -162,7 +163,7 @@ impl ProfileRuntime {
                         .read(|list| said_no(list, &sandbox.repository, script))
             })
         };
-        let open = proposed.filter(|it| it.number > answered.number && is_new(it));
+        let open = proposed.filter(|it| !is_older && it.number > answered.number && is_new(it));
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -237,13 +238,8 @@ impl ProfileRuntime {
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
             )
         });
-        // A clean machine has no chat and is gone in minutes. Of one for a
-        // sign-in, the sign-in says how it stands.
-        let unlisted: Vec<Vec<u8>> = held
-            .iter()
-            .filter(|(_, one)| one.for_copy || one.for_sign_in)
-            .map(|(id, _)| id.as_bytes().to_vec())
-            .collect();
+        // Of one for a sign-in, the sign-in says how it stands.
+        let passing = self.shared().read(passing);
         for repository in &mut repositories {
             let of = held
                 .iter()
@@ -268,7 +264,7 @@ impl ProfileRuntime {
             .into_iter()
             .map(|(id, account)| self.provider_status(id, account, &all))
             .collect();
-        sandboxes.retain(|one| !unlisted.contains(&one.sandbox_id));
+        sandboxes.retain(|one| !passing.iter().any(|id| id.as_bytes()[..] == one.sandbox_id));
         SubscribeSandboxesResponse {
             providers,
             repositories,

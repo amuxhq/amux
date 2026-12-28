@@ -16,9 +16,8 @@ use settings::FRONT_DOOR;
 
 use crate::HostId;
 use crate::edge::LINK_SOCKET;
-use crate::install::{INSTALLATION_LOCK, private_dir};
+use crate::install::{INSTALLATION_LOCK, SUPERVISOR_LOCK, SUPERVISOR_SOCKET, private_dir};
 use crate::profiles::PROFILE_SOCKET;
-use crate::supervisor::{SUPERVISOR_LOCK, SUPERVISOR_SOCKET};
 
 fn memory() -> PathBuf {
     super::disk().join("run/amux")
@@ -56,7 +55,6 @@ pub(crate) fn for_terminal(dir: &Path) -> io::Result<()> {
     link(dir, &to, &[agent_dir::LOCK, terminal::SOCK])
 }
 
-#[cfg(unix)] // out of scope on Windows: being a sandbox
 fn link(from: &Path, to: &Path, names: &[&str]) -> io::Result<()> {
     for name in names {
         let (at, to) = (from.join(name), to.join(name));
@@ -66,13 +64,8 @@ fn link(from: &Path, to: &Path, names: &[&str]) -> io::Result<()> {
         }
         match std::fs::remove_file(&at) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => std::os::unix::fs::symlink(&to, &at)?,
+            _ => os::fs::create_symlink(&to, &at)?,
         }
     }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn link(_: &Path, _: &Path, _: &[&str]) -> io::Result<()> {
     Ok(())
 }

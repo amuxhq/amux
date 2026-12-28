@@ -17,7 +17,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
 | [`secret_service.proto`](../proto/amux/v1/secret_service.proto) | `SecretService`: the keys a person saved for their agents, already locked, and what an app that opens them says and is handed |
 | [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
-| [`approval_service.proto`](../proto/amux/v1/approval_service.proto) | `ApprovalService`: an agent asking for the use of a key it does not see, and a person allowing it |
+| [`approval_service.proto`](../proto/amux/v1/approval_service.proto) | `ApprovalService`: which keys an agent may ask to use, and a person's answer to what one asked |
 | [`approval.proto`](../proto/amux/v1/approval.proto) | What an agent's row and a host's entry say waits to be allowed |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
 | [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base, and a person's review of them |
@@ -259,8 +259,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `ListSecrets` | the name, description and websites of each secret | What an agent may ask to use, by name: never a key, its vault or what is locked. In a sandbox it is what the sandbox was told. Refused to a person, and to another host's agent |
-| `AskApproval` | words for the agent | One of the host's own agents asks for a web request or a command that takes a key, saying where the key goes and why. What it asks for waits on its row (`Agent.approvals`), with no key in it. Refused to a person, and to another host's agent |
-| `AnswerApproval` | nothing | Allows or refuses what waits, by its id alone. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
+| `AnswerApproval` | nothing | Allows or refuses what waits on an agent's row (`Agent.approvals`), by its id alone. The agent's process takes it, and is started for it where there is none. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
 | `StopApprovals` | nothing | Ends what an agent may read with a key and takes back what it waits for. Refused to an agent |
 
 `service HostService` in [`host_service.proto`](../proto/amux/v1/host_service.proto):

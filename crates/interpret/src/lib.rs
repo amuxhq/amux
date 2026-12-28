@@ -24,6 +24,7 @@ mod launch;
 mod line;
 mod notice;
 pub mod record;
+mod requests;
 pub mod ring;
 mod serde_pb;
 pub mod shape;
@@ -44,6 +45,8 @@ pub use golden::{
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
 pub use launch::{Launch, PastTurn};
+pub use requests::{EndWhy, KeyRef, KeyUse, OpenRequests};
+pub use secret_core::RequestId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use serde_pb::{from_hex, to_hex};
@@ -90,6 +93,12 @@ pub trait Interpreter {
     /// What the provider process holds that ending it now would lose or
     /// cut short: an agent suspends only while it holds nothing.
     fn holds(state: &Self::State) -> Holds;
+    /// The answers of its person whose keys the agent may still use: the
+    /// agent's process keeps no other key.
+    fn keys_in_use(state: &Self::State) -> Vec<RequestId>;
+    /// The agent's requests for a key that are not over. One with a parent
+    /// isn't done while there is one.
+    fn open_requests(state: &Self::State) -> OpenRequests;
     /// When the interpreter next wants a [`Event::Tick`] that no other
     /// event would bring: the agent process arms a timer for it and feeds
     /// the tick when it fires. None asks for nothing.
@@ -230,6 +239,9 @@ pub enum Event {
     /// is the daemon's word, never a client's. The reply is keyed by the
     /// envelope id.
     AgentMessage(Envelope),
+    /// News of what the agent asks its person to allow. An answer's reply is
+    /// keyed by the request's id.
+    Request(wire::request_news::Of),
     /// The daemon's word that the agent was renamed, which ends its title.
     /// Codex's thread takes the name, so Codex's own app shows what amux
     /// does.
@@ -321,6 +333,8 @@ pub enum Effect {
         text: String,
         attachments: Vec<wire::Attachment>,
     },
+    /// What the agent's process does with its person's keys.
+    Key(KeyUse),
     /// The agent process should exit with this cause.
     Exit { cause: String },
     /// The provider runs but never got going, in these words: it did not

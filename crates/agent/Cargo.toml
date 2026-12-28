@@ -25,12 +25,15 @@ jiff = { workspace = true }
 journal = { workspace = true }
 os = { workspace = true, features = ["async"] }
 prost = { workspace = true }
+reqwest = { workspace = true }
+secret-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sign-ins = { workspace = true }
 tempfile = { workspace = true }
 terminal = { workspace = true }
+tls = { workspace = true }
 portable-pty = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -39,9 +42,11 @@ tower = { workspace = true }
 url = "2"
 uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
+zeroize = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+fake-website = { workspace = true }
 source-tree = { workspace = true }
 futures-util = { workspace = true }
 interpret = { workspace = true, features = ["golden"] }

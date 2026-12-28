@@ -116,7 +116,7 @@ fn messages(agent: &SyntheticAgent) -> Vec<(Is, String)> {
         .into_iter()
         .filter_map(|handed| match handed {
             Handed::Message(envelope) => Some(told(&envelope)),
-            Handed::Input(_) => None,
+            _ => None,
         })
         .collect()
 }
@@ -917,7 +917,7 @@ async fn a_childs_report_is_for_the_parent_incarnation_it_last_heard_from() {
                 Some(wire::envelope::Body::Report(report)) => Some(report.to_incarnation),
                 _ => None,
             },
-            Handed::Input(_) => None,
+            _ => None,
         })
         .collect();
     assert_eq!(stamped, vec![3], "for the incarnation the child heard from");

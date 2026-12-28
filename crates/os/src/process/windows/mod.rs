@@ -689,6 +689,11 @@ pub(super) unsafe fn file_from_inherited(raw: u64) -> io::Result<File> {
 }
 
 #[cfg(feature = "async")]
+pub(super) fn async_reader(read: File) -> io::Result<tokio::fs::File> {
+    Ok(tokio::fs::File::from_std(read))
+}
+
+#[cfg(feature = "async")]
 pub(super) fn async_pipe(
     read: File,
     write: File,

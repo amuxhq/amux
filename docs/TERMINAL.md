@@ -484,7 +484,8 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
   and always allow cargo test in this project`, `3. Yes, and don't ask again this session`) and the way out last
   (`No`). Where the agent takes a reason with a refusal, Claude's, Tab on `No` adds a note that goes back with it;
   Codex's refusal carries no reason, so its `No` offers no note. A long diff or command is cut,
-  with `[Full Diff]` or `[Show All]` (or `f`) opening the whole of it inside the box.
+  with `[Full Diff]` or `[Show All]` (or `f`) opening the whole of it inside the box, its long lines wrapped. What
+  is shown is as tall as leaves every answer in sight.
 - **A plan** (`● Plan ready`): `Yes, implement this plan`, `Yes, and switch to <permission>` where the agent
   offers it (Claude's moves to auto mode where Claude offers it, to accept edits otherwise; Codex offers no switch), and `No, keep planning`, which takes a note.
 - **Questions**: one at a time; several get a row of tabs (`‹ Layout   Entry   Review ›`), answered ones ticked,
@@ -777,7 +778,7 @@ may not have arrived, resend or discard it. Esc or typing returns to the compose
 | ← →, Tab, Shift+Tab | The next or previous question or field, moving on without answering |
 | Tab on a question | Add a note to it, where the agent takes notes; ← → still move between questions |
 | Tab on a refusal | Add a note to it |
-| Esc | To the way out (`No`, `Decline`); in an open field, clear and close it |
+| Esc | In an open field, clear and close it; within a card's steps, a step back. It never answers |
 | `f` | Open or close the whole diff or command inside the box |
 | Ctrl+X | Stop the turn, from anywhere |
 
@@ -882,7 +883,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux devices` | Lists every device the window above does, with its id, how it stands with this one and the day it was paired, or the command that pairs it. |
 | `amux ignore <device>` | Stops offering to pair with a device, on every client of this machine; `--undo` offers it again. |
 | `amux unpair <host>` | Stops trusting a paired host, asking first unless `--force`, and has your other paired devices forget it too, as each is next on, unless `--alone`. |
-| `amux tunnel <device> <port>` | Joins stdin and stdout to one TCP connection to `port` on the device's own loopback, through the link, for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. The device is named by name or id. See [tunnels](TUNNELS.md). |
+| `amux tunnel <device> <port>` | Joins stdin and stdout to one TCP connection to `port` on the device's own loopback, through the link, for `ssh -o ProxyCommand='amux tunnel desk 22' desk`. The device is named by its name, by its id or the first four or more characters of it, or by an agent that is on it, as sandboxes of one provider share a name. See [tunnels](TUNNELS.md). |
 | `amux forward <device> <port>` | Forwards a port on this machine's `127.0.0.1` to `port` on the device's loopback until interrupted: `--local-port N` (an error when it is taken), or else the same number when it is free, or else one the system picks, printed as `http://localhost:<local> forwards to localhost:<port> on <device>`. Each connection is printed on stderr as it opens or is refused, with the device's reason. |
 | `amux forward <device> --socks` | Runs a SOCKS5 proxy on this machine's `127.0.0.1` (at `--local-port N`, else a port the system picks, printed) that opens every connection it is asked for on the device, every port included; the device refuses a name that is not itself. For a browser told to proxy names under `.localhost` through it. No `port` with `--socks`. |
 | `amux login` | Signs the profile in to an amux account so its hosts reach each other through the relay. |

@@ -237,6 +237,11 @@ pub(super) fn harden_start() {
 }
 
 #[cfg(feature = "async")]
+pub(super) fn async_reader(read: File) -> io::Result<tokio::net::unix::pipe::Receiver> {
+    tokio::net::unix::pipe::Receiver::from_file(read)
+}
+
+#[cfg(feature = "async")]
 pub(super) fn async_pipe(
     read: File,
     write: File,

@@ -754,7 +754,7 @@ fn reports(agent: &SyntheticAgent) -> Vec<(Vec<u8>, String)> {
                 }
                 _ => None,
             },
-            Handed::Input(_) => None,
+            _ => None,
         })
         .collect()
 }

@@ -410,7 +410,11 @@ fn an_incarnation_owes_its_last_report_until_a_turn_end_marked_last() {
     let owes = |store: &Sqlite| store.agent(&agent).unwrap().unwrap().owes_report;
     assert!(owes(&store), "a new incarnation owes its last report");
     let ended = |phase: Phase, last: bool| Step {
-        report: Some(TurnReport { turn_id: 1, last }),
+        report: Some(TurnReport {
+            turn_id: 1,
+            last,
+            waits: false,
+        }),
         ..phase_step(phase)
     };
     store
@@ -488,6 +492,7 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
         report: Some(TurnReport {
             turn_id: 7,
             last: true,
+            waits: false,
         }),
         ..Default::default()
     };
@@ -708,6 +713,7 @@ fn delete_removes_an_agent_whole() {
         report: Some(TurnReport {
             turn_id: 1,
             last: false,
+            waits: false,
         }),
         ..Default::default()
     };

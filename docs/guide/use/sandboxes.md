@@ -204,6 +204,9 @@ it. You see only what changes. New sandboxes use it from then on, and the ones
 you have stay as they are. **Sandboxes** says which chat changed the setup, and
 shows the script under **View Script**.
 
+Once you accept a setup, one that another chat proposed before it is no longer
+offered: accepting it would undo the newer one.
+
 Read a setup before you accept it, above all when the chat works on somebody
 else's pull request. Every later sandbox runs it, with your sign-ins there.
 
@@ -281,8 +284,10 @@ sandboxes don't fetch. It also refuses one your `.gitignore` tells Git to take
 If a branch does have one of the files in Git, a sandbox on that branch works
 with the branch's file and not yours. The **Sandboxes** page says so beside it.
 
-Do this on a computer that has the repository checked out. A phone has no
-checkout to take the files from. A repository with `//` in its address can't
+Do this on a computer that has the repository checked out. amux knows the
+folders your agents worked in and those you started a sandbox from; add
+another in **Settings**, under **Repositories**. A phone has no checkout to take
+the files from. A repository with `//` in its address can't
 have files shared for it.
 
 ## What an agent can read

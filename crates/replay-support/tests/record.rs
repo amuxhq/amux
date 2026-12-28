@@ -394,6 +394,7 @@ fn marked_history() -> ClientSessionHistory {
                 permission: Some(marked()),
                 ..Default::default()
             }),
+            newest_job_at_ms: 0,
         })),
         at_ms: 5,
         catalogue: Some(b"catalogue".to_vec()),

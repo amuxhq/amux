@@ -394,6 +394,22 @@ fn after_a_reboot_an_idle_agent_is_suspended_one_in_a_turn_continued_and_one_end
     }
 }
 
+/// An idle agent may have had something its person allowed under way. Its next
+/// process says that this was cut off, and what to do then is the model's: it
+/// is started with no prompt of amux's.
+#[test]
+fn after_a_reboot_an_idle_agent_whose_command_was_cut_off_is_started_to_hear_it() {
+    let mut rig = suspension_rig(true);
+    rig.left(PARENT, wire::Phase::Idle, ExitCause::Unspecified);
+    rig.asks(PARENT);
+    let out = rig.step(Input::ControlClosed {
+        agent: PARENT,
+        ended: Ended::Away,
+    });
+    assert_eq!(rig.resume_through(&out, 2), None);
+    assert_eq!(rig.waiting(PARENT), 1, "and still asks");
+}
+
 /// A provider that journals the shutdown's SIGTERM leaves its row
 /// suspended after the reboot, and a stop then marks it stopped: neither
 /// end keeps the signal, so the stop never reads "killed by signal 15"

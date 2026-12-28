@@ -2,25 +2,22 @@ syntax = "proto3";
 
 package amux.v1;
 
-import "amux/v1/approval.proto";
 import "amux/v1/records.proto";
 import "amux/v1/shared_values.proto";
 
-// Using a key without seeing it: an agent asks for what takes one, and a
-// person allows it from any of their devices, whose answer brings the key.
+// Using a key without seeing it: an agent asks its own process for what takes
+// one (AgentAsk), and a person allows it from any of their devices, whose
+// answer brings the key.
 //
-// A host service, answered by the host whose agent or command it is about.
-// Who may make each call is settled by its caller: an agent only asks, and
-// only its own host; a person only answers and stops. Nothing an agent can
-// call allows anything, and since an answer that allows always brings the
+// A host service, answered by the host whose agent or command it is about,
+// which hands an answer to the agent's process and keeps nothing of it. Who
+// may make each call is settled by its caller: an agent only reads the list,
+// and only its own host's; a person only answers and stops. Nothing an agent
+// can call allows anything, and since an answer that allows always brings the
 // keys, nothing is allowed by whoever has none.
 service ApprovalService {
   // An agent's call: the secrets it can ask for, by name.
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
-  // An agent's call. What it may do already is done, and answered with what
-  // came of it. Anything else waits for its person and is answered at once
-  // with that; the agent is sent what came of it as a message.
-  rpc AskApproval(AskApprovalRequest) returns (AskApprovalResponse);
   // A person's call. The first answer to a request counts: one that was
   // answered, or taken back, is NOT_FOUND. Allowed, it is under way once this
   // is answered.
@@ -34,23 +31,6 @@ message ListSecretsRequest {}
 
 message ListSecretsResponse {
   repeated ListedSecret secrets = 1;
-}
-
-message AskApprovalRequest {
-  // The host works out for itself what an ApprovalRequest says beyond what the
-  // agent asked for: `UseWebsite.host` and `effect`, `RunCommand.program` and
-  // `runs_project_code`.
-  oneof wants {
-    UseWebsite website = 1;
-    RunCommand run = 2;
-  }
-  repeated WantedSecret secrets = 3;
-  string why = 4;
-}
-
-message AskApprovalResponse {
-  // For the agent to read: what came of it, or that a person has to allow it.
-  string text = 1;
 }
 
 message AnswerApprovalRequest {

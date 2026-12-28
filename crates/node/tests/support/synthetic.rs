@@ -63,6 +63,10 @@ pub enum Answer {
 pub enum Handed {
     Input(Input),
     Message(Box<Envelope>),
+    /// A person's answer to a request for a key.
+    Answer(wire::AnswerApprovalRequest),
+    /// Its person takes back what it asked them.
+    Stop(wire::StopRequests),
 }
 
 impl Handed {
@@ -71,6 +75,8 @@ impl Handed {
         match self {
             Self::Input(input) => &input.input_id,
             Self::Message(envelope) => &envelope.id,
+            Self::Answer(answer) => &answer.request_id,
+            Self::Stop(stop) => &stop.id,
         }
     }
 }
@@ -406,6 +412,10 @@ impl SyntheticAgent {
                                 Some(ctl_frame::Of::AgentMessage(envelope)) => {
                                     Handed::Message(Box::new(envelope))
                                 }
+                                Some(ctl_frame::Of::AnswerApproval(answer)) => {
+                                    Handed::Answer(answer)
+                                }
+                                Some(ctl_frame::Of::StopRequests(stop)) => Handed::Stop(stop),
                                 _ => continue,
                             };
                             inputs.lock().unwrap().push(input.clone());
@@ -519,7 +529,7 @@ async fn answer_input(
 ) {
     let message = match input {
         Handed::Message(envelope) => Some(&**envelope),
-        Handed::Input(_) => None,
+        _ => None,
     };
     let verdict = match answer {
         Answer::Reject(refusal) => send_input_response::Of::Rejected(Rejected {
@@ -599,6 +609,7 @@ pub fn turn_end(turn_id: u64, key: &str) -> Step {
         report: Some(TurnReport {
             turn_id,
             last: true,
+            waits: false,
         }),
         ..snapshot(Phase::Idle, &[], 4_000)
     }

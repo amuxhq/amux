@@ -21,6 +21,10 @@ use std::time::Duration;
 use std::{fs, io};
 
 pub const INSTALLATION_LOCK: &str = "installation.lock";
+/// The supervisor's lock; it holds the pid.
+pub const SUPERVISOR_LOCK: &str = "supervisor.lock";
+/// Where the supervisor is asked for things.
+pub const SUPERVISOR_SOCKET: &str = "supervisor.sock";
 pub const GENERATION: &str = "generation";
 pub const REPORTS: &str = "reports";
 pub const PROFILES: &str = "profiles";

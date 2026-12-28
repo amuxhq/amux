@@ -184,6 +184,9 @@ amux forward desk 5173
 `localhost:5173` on this machine now reaches port 5173 on `desk`, until
 you stop it. Add `--local-port 8080` to use another local port.
 
+For an agent in a sandbox, give the agent's name: `amux forward fix-cart 3000`.
+The start of a device's id, as `amux devices` lists it, works too.
+
 To reach every port at once, run a SOCKS proxy and point a browser
 profile at it for names under `.localhost`:
 

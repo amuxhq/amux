@@ -33,9 +33,6 @@ use semver::Version;
 use super::sync_parent;
 use crate::install::write_durably;
 
-/// The supervisor's lock file in the data directory; it holds the pid.
-pub const SUPERVISOR_LOCK: &str = "supervisor.lock";
-
 /// What a binary moved aside is named after: `<binary>.old.<n>`.
 const ASIDE: &str = ".old.";
 

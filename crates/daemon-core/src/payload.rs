@@ -124,12 +124,11 @@ pub enum ClientRequest {
         agent: AgentId,
         turn: u64,
     },
-    /// What the agent asked its person to allow, whole, in place of what its
-    /// row says of that; answered with nothing.
-    SetApprovals {
+    /// The person takes back what an agent with no process asked them;
+    /// answered with nothing, or refused where it has one, which has to hear
+    /// it.
+    TakeBackRequests {
         agent: AgentId,
-        #[serde(with = "codec::message")]
-        approvals: wire::AgentApprovals,
     },
     /// Kills the agent's process at once, as the stop deadline does.
     KillAgent {
@@ -180,6 +179,10 @@ pub enum ClientRequest {
         agent_id: Vec<u8>,
     },
     ListDrafts,
+    /// A person started something from a folder that is no agent's here.
+    KeepFolder {
+        path: String,
+    },
     /// Take a folder off the recent ones this host offers, until an agent
     /// starts there again.
     RemoveFolder {

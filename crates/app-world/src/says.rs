@@ -155,6 +155,6 @@ fn id(agent: &AgentKey) -> AgentId {
     AgentId::from_slice(&agent.agent).expect("an agent's id")
 }
 
-fn hex(message: &impl Message) -> String {
+pub(crate) fn hex(message: &impl Message) -> String {
     interpret::to_hex(&message.encode_to_vec())
 }

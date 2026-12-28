@@ -37,7 +37,8 @@
 //! [`ClaudeAsk`] it holds, `tool_result` with one is that whole
 //! [`ClaudeToolCall`], `stands` says everything a provider reports of
 //! its session in one [`Snapshot`] (with a `child`, of a subagent it runs),
-//! and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
+//! `approvals` is what it asked its person to allow, in place of what it did
+//! ([`wire::AgentApprovals`]), and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
 //! stop is written as `input`, and what comes of it is the provider's to
 //! say.
 
@@ -380,6 +381,10 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         ..said
                     });
                 }
+            }
+            "approvals" => {
+                let said = message(&value, "approvals").unwrap_or_default();
+                shared.shows_approvals(said);
             }
             "offers" => {
                 let offered = message(&value, "catalogue").unwrap_or_default();
@@ -825,6 +830,13 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                 of,
             } => Self::child_input(state, &mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => Self::agent_message(state, &mut emit, envelope),
+            Event::Request(news) => {
+                for envelope in state.shared.request_news(&mut emit, news) {
+                    let from = emit.effects().len();
+                    Self::agent_message(state, &mut emit, envelope);
+                    emit.answers_nobody(from);
+                }
+            }
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => {
                 // A session end closes every open ask, outcome unknown.
@@ -862,6 +874,14 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
         let body = state.body();
         let notice = state.shared.notice(crate::notice::claude_ask);
         state.shared.finish(emit, body, notice)
+    }
+
+    fn keys_in_use(state: &Self::State) -> Vec<crate::RequestId> {
+        state.shared.keys_in_use()
+    }
+
+    fn open_requests(state: &Self::State) -> crate::OpenRequests {
+        state.shared.open_requests()
     }
 
     fn pending_messages(state: &Self::State) -> Vec<Vec<u8>> {

@@ -1,7 +1,7 @@
-use wire::{ByteKey, RequestEffect, UseWebsite, WantedSecret};
+use wire::{ByteKey, RequestEffect, RunCommand, UseWebsite, WantedSecret};
 
 use super::answering::{Answering, Comes};
-use super::asked::{Asked, Saved, Slot, reads, website};
+use super::asked::{Asked, Saved, Site, Slot, To, alike, reads, website};
 use super::words;
 use crate::asks::AsksAct;
 use crate::kit::{ChatId, Told};
@@ -84,7 +84,8 @@ pub struct KeyTick {
 /// What a chat's agent is allowed just now, over the message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyUse {
-    /// What is being done for it, each in a line.
+    /// The web requests being made for it, each in a line. A command that
+    /// runs is among its background jobs.
     pub doing: Vec<String>,
     /// What it can go on reading, until it is done or the person stops it.
     pub reading: Option<String>,
@@ -193,7 +194,7 @@ impl Answering {
 
     /// Whether a saved key would go to a site it isn't saved for.
     pub(super) fn new_site(&self, asked: &Asked<'_>) -> bool {
-        let Some(site) = &asked.at else {
+        let Some(site) = asked.site() else {
             return false;
         };
         let mut slots = (0..).zip(&asked.slots);
@@ -277,17 +278,25 @@ impl Answering {
         let missing = slots().filter(|(at, slot)| self.is_new(*at, slot));
         let missing: Vec<_> = missing.map(|(_, slot)| slot.wanted.name.clone()).collect();
         if !missing.is_empty() {
-            let site = asked.at.as_ref().map_or("", |at| &at.shown);
-            return words::needs(&missing, site);
+            let to = asked.site().map_or("this command", |at| &at.shown);
+            return words::needs(&missing, to);
+        }
+        let unchosen = match &asked.slots[..] {
+            [one] => matches!(self.comes(0, one), Comes::Unchosen).then_some(&one.wanted.name),
+            _ => None,
+        };
+        if asked.command().is_some() {
+            return match unchosen {
+                Some(name) => words::runs_with_one_of(name),
+                None => words::runs(&saved),
+            };
         }
         if asked.websites().any(|(_, website)| !reads(website)) {
-            return words::changes(asked.at.as_ref().map_or("", |at| &at.shown));
+            return words::changes(asked.site().map_or("", |at| &at.shown));
         }
-        match &asked.slots[..] {
-            [one] if matches!(self.comes(0, one), Comes::Unchosen) => {
-                words::uses_one_of(&one.wanted.name)
-            }
-            _ => words::uses(&saved),
+        match unchosen {
+            Some(name) => words::uses_one_of(name),
+            None => words::uses(&saved),
         }
     }
 
@@ -306,12 +315,13 @@ impl Answering {
         let some_read = asked.websites().any(|(_, website)| reads(website));
         let choice = |outcome| Choice::new(outcome, crate::asks::ask::Answer::Key);
         let mut choices = Vec::new();
-        if asked.at.is_some() {
+        if let Some(to) = &asked.to {
             choices.push(Choice {
                 primary: true,
-                ..choice(match changes || self.new_site(&asked) {
-                    true => ChoiceOutcome::SendWithKey,
-                    false => ChoiceOutcome::AllowKey,
+                ..choice(match to {
+                    To::Command(_) => ChoiceOutcome::RunWithKey,
+                    To::Site(_) if changes || self.new_site(&asked) => ChoiceOutcome::SendWithKey,
+                    To::Site(_) => ChoiceOutcome::AllowKey,
                 })
             });
             if changes && some_read {
@@ -330,11 +340,11 @@ impl Answering {
             position: 1,
             count: asked.cards as u32,
             body: AskBody::Key {
-                title: match asked.at {
+                title: match asked.to {
                     Some(_) => self.title(&asked),
                     None => words::NEEDS_UPDATE.to_owned(),
                 },
-                why: match asked.at {
+                why: match asked.to {
                     Some(_) => asked.requests[0].why.clone(),
                     None => words::CANNOT_SHOW.to_owned(),
                 },
@@ -358,7 +368,7 @@ impl Answering {
         if let Some(sent) = self.sending(&ask) {
             return Some(sent.view.clone());
         }
-        asked.at.as_ref()?;
+        asked.to.as_ref()?;
         let several = asked.slots.len() > 1;
         let slots = (0..).zip(&asked.slots).filter_map(|(at, slot)| {
             let chosen = match self.comes(at, slot) {
@@ -409,18 +419,77 @@ impl Answering {
     }
 
     fn lines(&self, asked: &Asked<'_>, does: &impl Fn(AsksAct) -> Offer) -> Vec<KeyLine> {
-        use KeyLineKind::{Code, Good, Words};
-        let Some(site) = &asked.at else {
-            return Vec::new();
-        };
-        let changes = asked.websites().any(|(_, website)| !reads(website));
-        let several = asked.slots.len() > 1;
-        let mut lines = vec![line("Agents see it", "No", Good)];
-        let new_site = self.new_site(asked);
+        use KeyLineKind::{Code, Words};
         // Those that are not among the ones to choose from, which say it all.
         let used = (0..).zip(&asked.slots);
         let used = used.filter(|(at, slot)| self.picks(*at, slot).is_empty());
         let used: Vec<_> = used.filter_map(|(at, slot)| self.of(at, slot)).collect();
+        let mut lines = match &asked.to {
+            Some(To::Site(site)) => self.to_a_site(asked, site, &used),
+            Some(To::Command(run)) => self.to_a_command(asked, run),
+            None => return Vec::new(),
+        };
+        let mut pages: Vec<&wire::NewSecret> = Vec::new();
+        for (at, slot) in (0..).zip(&asked.slots) {
+            let new = slot.wanted.new.as_ref();
+            let Some(new) = new.filter(|new| self.is_new(at, slot) && !pages.contains(new)) else {
+                continue;
+            };
+            pages.push(new);
+            lines.extend(page(&new.get_it_at).map(|host| KeyLine {
+                aside: new.advice.clone(),
+                open: does(AsksAct::GetKey {
+                    ask: asked.key(),
+                    slot: at,
+                }),
+                ..line("Get one", host, Code)
+            }));
+        }
+        let descriptions = used.iter().map(|one| &*one.about.description);
+        let descriptions = descriptions.filter(|said| !said.is_empty());
+        lines.extend(descriptions.map(|said| line("Description", said, Words)));
+        // A label is said once for the lines it goes on over.
+        let mut last = String::new();
+        for one in &mut lines {
+            match one.label == last {
+                true => one.label.clear(),
+                false => last.clone_from(&one.label),
+            }
+        }
+        lines
+    }
+
+    /// What a command is run with, and what it may do with the key.
+    fn to_a_command(&self, asked: &Asked<'_>, run: &RunCommand) -> Vec<KeyLine> {
+        use KeyLineKind::{Code, Words};
+        let mut lines = vec![
+            line("Runs", words::command(run), Code),
+            line("In", wire::command_word(&run.folder), Code),
+        ];
+        lines.extend(words::set(run).map(|set| line("With", set, Code)));
+        if !run.program.is_empty() {
+            lines.push(KeyLine {
+                aside: words::NOT_THE_USUAL.to_owned(),
+                ..line("Starts", wire::command_word(&run.program), Code)
+            });
+        }
+        for wanted in asked.requests.iter().flat_map(|request| &request.secrets) {
+            let mut slots = (0..).zip(&asked.slots);
+            let slot = slots.find(|(_, slot)| alike(slot.wanted, wanted));
+            let chosen = slot.and_then(|(at, slot)| self.of(at, slot));
+            let name = chosen.map_or(&wanted.name, |one| &one.about.name);
+            lines.push(line("Key", words::given(name, wanted), Words));
+        }
+        lines.push(line("Gets the key", words::PROGRAM_GETS_IT, Words));
+        lines
+    }
+
+    fn to_a_site(&self, asked: &Asked<'_>, site: &Site, used: &[&Saved<'_>]) -> Vec<KeyLine> {
+        use KeyLineKind::{Code, Good, Words};
+        let changes = asked.websites().any(|(_, website)| !reads(website));
+        let several = asked.slots.len() > 1;
+        let mut lines = vec![line("Agents see it", "No", Good)];
+        let new_site = self.new_site(asked);
         // The title says it of the only one there is.
         if (changes || several) && !new_site {
             let names = used.iter().map(|one| &*one.about.name);
@@ -473,33 +542,6 @@ impl Answering {
                 lines.push(line("It can", words::QUERIES_UNTIL_DONE, Words));
             }
         }
-        let mut pages: Vec<&wire::NewSecret> = Vec::new();
-        for (at, slot) in (0..).zip(&asked.slots) {
-            let new = slot.wanted.new.as_ref();
-            let Some(new) = new.filter(|new| self.is_new(at, slot) && !pages.contains(new)) else {
-                continue;
-            };
-            pages.push(new);
-            lines.extend(page(&new.get_it_at).map(|host| KeyLine {
-                aside: new.advice.clone(),
-                open: does(AsksAct::GetKey {
-                    ask: asked.key(),
-                    slot: at,
-                }),
-                ..line("Get one", host, Code)
-            }));
-        }
-        let descriptions = used.iter().map(|one| &*one.about.description);
-        let descriptions = descriptions.filter(|said| !said.is_empty());
-        lines.extend(descriptions.map(|said| line("Description", said, Words)));
-        // A label is said once for the lines it goes on over.
-        let mut last = String::new();
-        for one in &mut lines {
-            match one.label == last {
-                true => one.label.clear(),
-                false => last.clone_from(&one.label),
-            }
-        }
         lines
     }
 
@@ -517,7 +559,13 @@ impl Answering {
             let names = slots.map(|slot| slot.wanted.name.clone());
             words::chose_this_site(&names.collect::<Vec<_>>())
         });
-        let all: Vec<_> = new_site.into_iter().chain(elsewhere).collect();
+        let project = asked.command().filter(|run| run.runs_project_code);
+        let project = project.map(|_| words::PROJECT_CODE.to_owned());
+        let all: Vec<_> = new_site
+            .into_iter()
+            .chain(project)
+            .chain(elsewhere)
+            .collect();
         (!all.is_empty()).then(|| all.join(" "))
     }
 

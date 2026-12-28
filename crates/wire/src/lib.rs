@@ -267,7 +267,7 @@ pub use rpc::Code as ErrorCode;
 /// amux's error, a `google.rpc.Status`: named apart so it never reads as
 /// tonic's `Status`, the transport's carrier for it.
 pub use rpc::Status as Error;
-pub use said::{Said, SandboxStop, Wants, key_called};
+pub use said::{Said, SandboxStop, Wants, command_line, command_word, key_called};
 
 /// Bound for link-control messages.
 pub const MESSAGE_SIZE_LIMIT: usize = 16 * 1024 * 1024;
@@ -461,6 +461,7 @@ impl AgentStatus {
         background_jobs: 0,
         title: None,
         settings: None,
+        newest_job_at_ms: 0,
         notice: None,
         line: None,
     };
@@ -895,6 +896,8 @@ pub const PROPOSE_SETUP_TOOL: &str = "propose_setup";
 pub const LIST_SECRETS_TOOL: &str = "list_secrets";
 /// amux's tool that makes a web request with a key the caller never sees.
 pub const REQUEST_WITH_SECRET_TOOL: &str = "request_with_secret";
+/// amux's tool that runs a command with a key the caller never sees.
+pub const RUN_WITH_SECRET_TOOL: &str = "run_with_secret";
 /// amux's tool that attaches a file to the caller's reply.
 pub const ATTACH_TOOL: &str = "attach_file";
 /// amux's tool that starts a child agent.
@@ -1059,6 +1062,8 @@ mod tests {
         "ProviderOffer",
         "OutsideChats",
         "Step",
+        // What an agent's own record keeps of a request's news.
+        "RequestNews",
         "LinkMessage",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",

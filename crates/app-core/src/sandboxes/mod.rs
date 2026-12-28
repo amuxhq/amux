@@ -248,6 +248,8 @@ struct Doing {
     act: SandboxesAct,
     /// Said when it is not done.
     not_done: String,
+    /// Said when it is, where nothing on screen shows that by itself.
+    done: Option<String>,
     sent: Sent,
 }
 

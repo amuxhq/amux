@@ -537,6 +537,13 @@ pub fn async_pipe(
     imp::async_pipe(read, write)
 }
 
+/// The read end of a [`pipe`] as a stream on the current tokio runtime, read
+/// as [`async_pipe`]'s is.
+#[cfg(feature = "async")]
+pub fn async_reader(read: File) -> io::Result<impl tokio::io::AsyncRead + Send + Unpin + 'static> {
+    imp::async_reader(read)
+}
+
 /// The number a successor is told for an inherited `file`, which it turns
 /// back into a file with [`file_from_inherited`]: the descriptor on Unix,
 /// the handle's value on Windows.

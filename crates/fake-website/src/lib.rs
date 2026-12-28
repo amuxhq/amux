@@ -1,6 +1,10 @@
 //! A website at a made-up address that speaks HTTPS on this machine: it
 //! keeps what it was asked and answers as its test says.
 
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -25,10 +29,70 @@ pub fn ok(headers: &str, body: &str) -> Reply {
     )
 }
 
+/// The name of the file with the way to a website.
+const WAY: &str = "way-to-the-website";
+
+/// How a client gets to it: where it is, and the certificate it has. As text
+/// where that client is in a process of its own.
+#[derive(Clone, Debug)]
+pub struct Way {
+    at: SocketAddr,
+    certificate: Vec<u8>,
+}
+
+impl Way {
+    /// The one that [`Website::program`] left beside `program`.
+    pub fn beside(program: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(program.with_file_name(WAY)).ok()?;
+        Some(text.parse().unwrap())
+    }
+
+    /// A client to build on that gets there, and nowhere else.
+    pub fn client(&self) -> reqwest::ClientBuilder {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(self.certificate.clone().into()).unwrap();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let trusts = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        reqwest::Client::builder()
+            .use_preconfigured_tls(trusts)
+            .no_proxy()
+            .resolve(Website::HOST, self.at)
+            .resolve(Website::OTHER, self.at)
+    }
+}
+
+impl fmt::Display for Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ", self.at)?;
+        self.certificate
+            .iter()
+            .try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+impl FromStr for Way {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let said = || format!("no way to a website: {text}");
+        let (at, certificate) = text.split_once(' ').ok_or_else(said)?;
+        let byte = |at: usize| u8::from_str_radix(certificate.get(at..at + 2)?, 16).ok();
+        let bytes = (0..certificate.len()).step_by(2).map(byte);
+        Ok(Self {
+            at: at.parse().map_err(|_| said())?,
+            certificate: bytes.collect::<Option<_>>().ok_or_else(said)?,
+        })
+    }
+}
+
 pub struct Website {
-    pub port: u16,
     asked: Arc<Mutex<Vec<String>>>,
-    client: crate::approvals::Websites,
+    way: Way,
+    folder: tempfile::TempDir,
     serving: tokio::task::JoinHandle<()>,
 }
 
@@ -42,27 +106,17 @@ impl Website {
             .unwrap();
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let key = rustls::pki_types::PrivateKeyDer::try_from(made.signing_key.serialize_der());
-        let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        let server = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![made.cert.der().clone()], key.unwrap())
             .unwrap();
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(made.cert.der().clone()).unwrap();
-        let trusts = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let here = listener.local_addr().unwrap();
-        let client = reqwest::Client::builder()
-            .use_preconfigured_tls(trusts)
-            .no_proxy()
-            .resolve(Self::HOST, here)
-            .resolve(Self::OTHER, here);
+        let way = Way {
+            at: listener.local_addr().unwrap(),
+            certificate: made.cert.der().to_vec(),
+        };
         let asked = Arc::new(Mutex::new(Vec::new()));
         let (acceptor, answer) = (TlsAcceptor::from(Arc::new(server)), Arc::new(answer));
         let serving = tokio::spawn({
@@ -92,20 +146,38 @@ impl Website {
             }
         });
         Self {
-            port: here.port(),
             asked,
-            client: crate::approvals::Websites(crate::approvals::client(client)),
+            way,
+            folder: tempfile::tempdir().unwrap(),
             serving,
         }
     }
 
-    pub fn url(&self, path: &str) -> String {
-        format!("https://{}:{}{path}", Self::HOST, self.port)
+    /// Its host, as an address of it names that.
+    pub fn host(&self) -> String {
+        format!("{}:{}", Self::HOST, self.way.at.port())
     }
 
-    /// What reaches it, and nothing else.
-    pub fn client(&self) -> crate::approvals::Websites {
-        self.client.clone()
+    pub fn url(&self, path: &str) -> String {
+        format!("https://{}{path}", self.host())
+    }
+
+    pub fn way(&self) -> &Way {
+        &self.way
+    }
+
+    /// `program` in a folder of its own, where it finds the way here
+    /// ([`Way::beside`]).
+    pub fn program(&self, program: &Path) -> PathBuf {
+        let there = self.folder.path().join(program.file_name().unwrap());
+        // What it links to, if it is a link: that may be relative.
+        let program = program.canonicalize().unwrap();
+        // Two disks share no file.
+        if std::fs::hard_link(&program, &there).is_err() {
+            std::fs::copy(&program, &there).unwrap();
+        }
+        std::fs::write(there.with_file_name(WAY), self.way.to_string()).unwrap();
+        there
     }
 
     /// Every request it was sent, whole.

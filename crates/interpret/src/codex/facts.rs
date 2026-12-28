@@ -1074,6 +1074,9 @@ impl State {
     /// The person stops one background command by its process id: it
     /// reads stopping until its item completes.
     pub(super) fn stop_job(&mut self, emit: &mut Emit, id: &[u8], key: String) {
+        if self.shared.stop_command(emit, id, &key) {
+            return;
+        }
         let mut jobs = self.shared.jobs().jobs;
         let Some(job) = jobs
             .iter_mut()

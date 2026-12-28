@@ -34,8 +34,10 @@ CRATES = {
             "//crates/journal:journal",
             "//crates/log-file:log-file",
             "//crates/os:os",
+            "//crates/secret-core:secret-core",
             "//crates/sign-ins:sign-ins",
             "//crates/terminal:terminal",
+            "//crates/tls:tls",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
@@ -43,6 +45,7 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
+            "//third-party/rust:reqwest",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
@@ -53,11 +56,13 @@ CRATES = {
             "//third-party/rust:tower",
             "//third-party/rust:url",
             "//third-party/rust:uuid",
+            "//third-party/rust:zeroize",
             "//third-party/rust:zstd"
         ],
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/fake-website:fake-website",
             "//crates/interpret:interpret",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
@@ -671,6 +676,20 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "fake-website": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:rcgen",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:rustls",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-rustls"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "forge": {
         "version": "0.1.0",
         "deps": [
@@ -902,6 +921,7 @@ CRATES = {
             "//crates/core-ring:core-ring",
             "//crates/preview:preview",
             "//crates/redaction:redaction",
+            "//crates/secret-core:secret-core",
             "//crates/wire:wire",
             "//third-party/rust:base64",
             "//third-party/rust:jiff",
@@ -1135,6 +1155,7 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-phone:app-phone",
+            "//crates/fake-website:fake-website",
             "//crates/interpret:interpret",
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
@@ -1199,7 +1220,6 @@ CRATES = {
             "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:uuid",
-            "//third-party/rust:zeroize",
             "//third-party/rust:zstd"
         ],
         "when": {

@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use net_harness::{AgentDecl, ClockMode, Net, NetOptions, Topology, until};
-use node::harness::{Website, ok};
+use fake_website::{Website, ok};
+use net_harness::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, Topology, until};
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use ui_state::ItemBody;
 use wire::approval_service_client::ApprovalServiceClient;
@@ -52,6 +52,19 @@ pub(crate) fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> S
         outcome: Default::default(),
         wait_for: None,
     })
+}
+
+/// A net whose agents find `site`, made up on this machine.
+pub(crate) fn near(site: &Website) -> NetOptions {
+    let stand_in = provider_fakes::binaries::path("examples/amux_stand_in");
+    let program = site.program(&stand_in);
+    NetOptions {
+        clock: ClockMode::Wall,
+        launch: Some(Arc::new(move |_, launch| {
+            launch.install_path = program.clone();
+        })),
+        ..NetOptions::default()
+    }
 }
 
 /// The approvals of the host of `agent`, as the person at `device` reaches
@@ -112,21 +125,39 @@ fn reports(events: &[SessionEvent], child: &AgentRef) -> Vec<EnvelopeKind> {
     all.into_values().collect()
 }
 
-async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApprovals) {
+/// Waits until `agent` is over and filed so.
+async fn until_settled(net: &Net, host: &str, agent: &AgentRef) {
+    let id = uuid::Uuid::from_slice(&agent.agent_id).unwrap();
+    let runtime = net.runtime(host).unwrap();
+    until("it to be settled", || async {
+        let row = runtime.agent(id).await.unwrap();
+        let is = (row.lifecycle(), row.filing());
+        (is == (Lifecycle::Exited, Filing::Closed))
+            .then_some(())
+            .ok_or(format!("{is:?}"))
+    })
+    .await
+    .unwrap();
+}
+
+fn allowed(asked: &AgentApprovals) -> wire::AnswerApprovalRequest {
     let given = wire::GivenSecret {
         placeholder: "key".to_owned(),
         name: "Example".to_owned(),
         description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
     };
-    let answer = wire::AnswerApprovalRequest {
+    wire::AnswerApprovalRequest {
         request_id: asked.waiting[0].request_id.clone(),
         answer: Some(answers::Answer::Allowed(wire::Allowed {
             given: vec![given],
         })),
-    };
+    }
+}
+
+async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApprovals) {
     let mut there = approvals(net, device, agent).await;
-    there.answer_approval(answer).await.unwrap();
+    there.answer_approval(allowed(asked)).await.unwrap();
 }
 
 /// No file under `folder` has the key, packed or not, and `asked`, which was
@@ -152,12 +183,6 @@ pub(crate) fn has_no_key(folder: &std::path::Path, asked: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_and_its_subagent_use_a_key_allowed_from_the_phone() {
     let site = Website::new(|request| ok("", &format!("You sent:\n{request}"))).await;
-    let client = site.client();
-    let options = NetOptions {
-        clock: ClockMode::Wall,
-        launch: Some(Arc::new(move |_, launch| launch.websites = client.clone())),
-        ..NetOptions::default()
-    };
     let steps = vec![
         asks(&site.url("/graphs")),
         text("I asked for it."),
@@ -177,7 +202,7 @@ async fn an_agent_and_its_subagent_use_a_key_allowed_from_the_phone() {
         .host("desk")
         .host("phone")
         .link("desk", "phone");
-    let mut net = Net::start_with(topology.agent(lead), options)
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
         .await
         .unwrap();
 
@@ -199,12 +224,14 @@ async fn an_agent_and_its_subagent_use_a_key_allowed_from_the_phone() {
     assert_eq!(site.lines(), ["GET /graphs", "GET /graphs/cpu"]);
     assert!(site.asked().iter().all(|sent| sent.contains(KEY)));
 
-    // A subagent finishes with its turn, but not while it waits.
+    // A subagent is over with its turn, but not while it waits.
     let helper = AgentDecl::new("helper", "desk")
         .prompt("Look at the memory.")
         .steps(vec![
             asks(&site.url("/memory")),
             text("I asked for it."),
+            Step::TurnEnd,
+            text("The memory is fine."),
             Step::TurnEnd,
         ]);
     let helper = net.spawn_child("lead", helper).await.unwrap();
@@ -213,28 +240,14 @@ async fn an_agent_and_its_subagent_use_a_key_allowed_from_the_phone() {
         agent_id: helper.agent_id,
     };
     let asked = until_waiting(&net, "phone", &helper, 1).await;
-    let runtime = net.runtime("desk").unwrap();
-    let id = uuid::Uuid::from_slice(&helper.agent_id).unwrap();
-    let is = |lifecycle: Lifecycle, filing: Filing| {
-        let runtime = runtime.clone();
-        async move {
-            let row = runtime.agent(id).await.unwrap();
-            let is = (row.lifecycle(), row.filing());
-            (is == (lifecycle, filing))
-                .then_some(())
-                .ok_or(format!("{is:?}"))
-        }
-    };
-    let exited = || is(Lifecycle::Exited, Filing::Open);
-    until("the helper's turn to be over", exited).await.unwrap();
-    let goes_on = Script {
-        steps: vec![text("The memory is fine."), Step::TurnEnd],
-        ..Script::default()
-    };
-    net.next_start("helper", goes_on).unwrap();
+    chat.observe_until(
+        |events| reports(events, &helper) == [EnvelopeKind::Waits],
+        net_harness::PATIENCE,
+    )
+    .await
+    .unwrap();
     allows(&net, "phone", &helper, &asked).await;
-    let settled = || is(Lifecycle::Exited, Filing::Closed);
-    until("the helper to be done", settled).await.unwrap();
+    until_settled(&net, "desk", &helper).await;
     chat.observe_until(
         |events| says(events, "The memory is fine."),
         net_harness::PATIENCE,
@@ -259,13 +272,13 @@ async fn an_agent_and_its_subagent_use_a_key_allowed_from_the_phone() {
         runtime.dump(dump).await.unwrap();
     }
     has_no_key(net.root(), "/graphs/cpu");
-    drop(runtime);
     net.shutdown().await.unwrap();
 }
 
 /// A subagent that waits for its person ends that with their no, with their
-/// Stop, or when it is settled. Its parent hears the end of each, and no
-/// device goes on asking.
+/// Stop, or when it is settled. Its parent hears the end of each, no device
+/// goes on asking, and an answer that comes after is told so and starts
+/// nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
     let mut steps = Vec::new();
@@ -286,20 +299,21 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
     let mut net = Net::start_with(topology.agent(lead), options)
         .await
         .unwrap();
-    let runtime = net.runtime("desk").unwrap();
     let mut chat = net.observe("phone", "lead", 50).await.unwrap();
     for (name, last) in [
         ("refused", EnvelopeKind::Finished),
         ("stopped", EnvelopeKind::Finished),
         ("settled", EnvelopeKind::Failed),
     ] {
+        let without = format!("{name}, so I did without.");
         let decl = AgentDecl::new(name, "desk").prompt("Look.").steps(vec![
             asks("https://nowhere.invalid/graphs"),
             text("I asked for it."),
             Step::TurnEnd,
+            text(&without),
+            Step::TurnEnd,
         ]);
         let child = net.spawn_child("lead", decl).await.unwrap();
-        let id = uuid::Uuid::from_slice(&child.agent_id).unwrap();
         let child = AgentRef {
             host_id: child.host_id,
             agent_id: child.agent_id,
@@ -311,28 +325,9 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
         )
         .await
         .unwrap();
-        let is = |filing: Filing| {
-            let runtime = runtime.clone();
-            async move {
-                let row = runtime.agent(id).await.unwrap();
-                let is = (row.lifecycle(), row.filing());
-                (is == (Lifecycle::Exited, filing))
-                    .then_some(())
-                    .ok_or(format!("{is:?}"))
-            }
-        };
-        until("its turn to be over", || is(Filing::Open))
-            .await
-            .unwrap();
-        let without = format!("{name}, so I did without.");
-        let goes_on = Script {
-            steps: vec![text(&without), Step::TurnEnd],
-            ..Script::default()
-        };
         let mut there = approvals(&net, "phone", &child).await;
         match name {
             "refused" => {
-                net.next_start(name, goes_on).unwrap();
                 let answer = wire::AnswerApprovalRequest {
                     request_id: asked.waiting[0].request_id.clone(),
                     answer: Some(answers::Answer::Refused(wire::Empty {})),
@@ -340,7 +335,6 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
                 there.answer_approval(answer).await.unwrap();
             }
             "stopped" => {
-                net.next_start(name, goes_on).unwrap();
                 let agent_id = child.agent_id.clone();
                 let stop = wire::StopApprovalsRequest { agent_id };
                 there.stop_approvals(stop).await.unwrap();
@@ -349,10 +343,11 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
                 net.close_agent(name).await.unwrap();
             }
         }
-        until("it to be settled", || is(Filing::Closed))
-            .await
-            .unwrap();
+        until_settled(&net, "desk", &child).await;
         until_waiting(&net, "phone", &child, 0).await;
+        let late = there.answer_approval(allowed(&asked)).await.unwrap_err();
+        assert_eq!(late.code(), tonic::Code::NotFound);
+        until_settled(&net, "desk", &child).await;
         chat.observe_until(
             |events| {
                 reports(events, &child) == [EnvelopeKind::Waits, last]
@@ -363,7 +358,180 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
         .await
         .unwrap();
     }
-    drop((chat, runtime));
+    drop(chat);
+    net.shutdown().await.unwrap();
+}
+
+/// A subagent is settled while the request its person allowed is being made.
+/// The website's answer comes to nobody, and starts nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
+    let (lets_go, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let site = Website::new(move |_| {
+        let held = held.lock().unwrap();
+        // Until it is let go, or the test is over.
+        let _ = tokio::task::block_in_place(|| held.recv_timeout(net_harness::PATIENCE));
+        ok("", "All is well.")
+    })
+    .await;
+    let mut steps = vec![text("I look after it."), Step::TurnEnd];
+    for _ in 0..3 {
+        steps.extend([text("Noted."), Step::TurnEnd]);
+    }
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Look after it.")
+        .steps(steps);
+    let topology = Topology::new().host("desk");
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
+        .await
+        .unwrap();
+    let helper = AgentDecl::new("helper", "desk")
+        .prompt("Look at the memory.")
+        .steps(vec![
+            asks(&site.url("/memory")),
+            text("I asked for it."),
+            Step::TurnEnd,
+        ]);
+    let helper = net.spawn_child("lead", helper).await.unwrap();
+    let helper = AgentRef {
+        host_id: helper.host_id,
+        agent_id: helper.agent_id,
+    };
+    let asked = until_waiting(&net, "desk", &helper, 1).await;
+    net.settle("lead").await.unwrap();
+    allows(&net, "desk", &helper, &asked).await;
+    until("the website to be asked", || async {
+        let asked = site.asked().len();
+        (asked == 1).then_some(()).ok_or(format!("{asked} times"))
+    })
+    .await
+    .unwrap();
+    net.close_agent("helper").await.unwrap();
+    until_settled(&net, "desk", &helper).await;
+    let runtime = net.runtime("desk").unwrap();
+    let id = uuid::Uuid::from_slice(&helper.agent_id).unwrap();
+    let incarnation = runtime.agent(id).await.unwrap().incarnation;
+    lets_go.send(()).unwrap();
+    // Long enough for a start that would be a mistake to show.
+    let window = std::time::Duration::from_secs(2);
+    net_harness::holds_for("the helper to stay settled", window, || async {
+        let row = runtime.agent(id).await.unwrap();
+        let is = (row.lifecycle(), row.incarnation, row.approvals);
+        is == (Lifecycle::Exited, incarnation, None)
+    })
+    .await
+    .unwrap();
+    drop(runtime);
+    net.shutdown().await.unwrap();
+}
+
+/// The daemon is away for longer than its agents wait for it. One with nothing
+/// to do but wait for its person leaves, and so does a subagent, whose parent
+/// goes on waiting for it. The answer, given once the daemon is back, starts
+/// each where it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_reaches_an_agent_that_left_while_its_daemon_was_away() {
+    let site = Website::new(|_| ok("", "All is well.")).await;
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Is it well?")
+        .steps(vec![
+            asks(&site.url("/graphs")),
+            text("I asked for it."),
+            Step::TurnEnd,
+            text("My helper waits."),
+            Step::TurnEnd,
+        ]);
+    let desk = HostDecl {
+        name: "desk".to_owned(),
+        agent_grace_secs: Some(1),
+        ..HostDecl::default()
+    };
+    let topology = Topology::new()
+        .host_decl(desk)
+        .host("phone")
+        .link("desk", "phone");
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
+        .await
+        .unwrap();
+    let helper = AgentDecl::new("helper", "desk")
+        .prompt("Look at the memory.")
+        .steps(vec![
+            asks(&site.url("/memory")),
+            text("I asked for it."),
+            Step::TurnEnd,
+        ]);
+    let helper = net.spawn_child("lead", helper).await.unwrap();
+    let helper = AgentRef {
+        host_id: helper.host_id,
+        agent_id: helper.agent_id,
+    };
+    let lead = net.agent("lead").unwrap();
+    let lead = AgentRef {
+        host_id: lead.host_id.as_bytes().to_vec(),
+        agent_id: lead.id.as_bytes().to_vec(),
+    };
+    let mut chat = net.observe("phone", "lead", 50).await.unwrap();
+    chat.observe_until(
+        |events| {
+            says(events, "My helper waits.") && reports(events, &helper) == [EnvelopeKind::Waits]
+        },
+        net_harness::PATIENCE,
+    )
+    .await
+    .unwrap();
+    net.settle("lead").await.unwrap();
+    let processes = ["lead", "helper"].map(|name| net.agent_process(name).unwrap());
+
+    net.stop_daemon("desk").await.unwrap();
+    until("both to leave", || async {
+        let left = processes.iter().filter(|process| process.alive()).count();
+        (left == 0).then_some(()).ok_or(format!("{left} run"))
+    })
+    .await
+    .unwrap();
+    net.restart_daemon("desk").await.unwrap();
+
+    let says_well = vec![
+        text("It is well."),
+        Step::TurnEnd,
+        text("My helper is done."),
+        Step::TurnEnd,
+    ];
+    let says_fine = vec![text("The memory is fine."), Step::TurnEnd];
+    for (name, agent, steps, words) in [
+        ("lead", &lead, says_well, "It is well."),
+        ("helper", &helper, says_fine, "My helper is done."),
+    ] {
+        let asked = until_waiting(&net, "phone", agent, 1).await;
+        let script = Script {
+            steps,
+            ..Script::default()
+        };
+        net.next_start(name, script).unwrap();
+        until("the answer to be taken", || async {
+            let mut there = approvals(&net, "phone", agent).await;
+            let answered = there.answer_approval(allowed(&asked)).await;
+            // The phone may have yet to find its way back.
+            answered.map(drop).map_err(|status| status.to_string())
+        })
+        .await
+        .unwrap();
+        chat.observe_until(|events| says(events, words), net_harness::PATIENCE)
+            .await
+            .unwrap();
+    }
+    assert_eq!(site.lines(), ["GET /graphs", "GET /memory"]);
+    until_settled(&net, "desk", &helper).await;
+    let kinds = [EnvelopeKind::Waits, EnvelopeKind::Finished];
+    chat.observe_until(
+        |events| reports(events, &helper) == kinds,
+        net_harness::PATIENCE,
+    )
+    .await
+    .unwrap();
+    drop(chat);
+    has_no_key(net.root(), "/graphs");
     net.shutdown().await.unwrap();
 }
 

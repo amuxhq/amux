@@ -11,18 +11,21 @@
 //!
 //! What is open stays so until the agent is done: the turn in which it took up
 //! what came of the call has ended. It ends at once when the person stops it,
-//! when the machine is to sleep and when the daemon stops, as keys are held in
-//! memory alone. What waits for an answer outlives all but the person's stop.
+//! when the machine is to sleep and when the agent's process ends, as keys are
+//! held in memory alone. What waits for an answer outlives all but the
+//! person's stop.
 //!
 //! [`Uses`] is all of this for one agent. [`website`] says what a request
 //! does, [`fill`] puts the keys in it, and [`Hidden`] takes them out of
 //! whatever comes back.
 
+mod command;
 mod graphql;
 mod hidden;
 mod uses;
 mod website;
 
+pub use command::command;
 pub use hidden::{Hidden, Hiding, Key};
 pub use uses::{
     Asked, Call, Calls, Do, Given, MOST_WAITING, Need, NotAllowed, RequestId, Uses, Which,

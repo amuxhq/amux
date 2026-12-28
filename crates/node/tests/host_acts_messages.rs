@@ -32,7 +32,7 @@ async fn a_messages_sender_is_its_caller() {
         .into_iter()
         .map(|handed| match handed {
             Handed::Message(envelope) => *envelope,
-            Handed::Input(input) => panic!("an agent message, not {input:?}"),
+            other => panic!("an agent message, not {other:?}"),
         })
         .collect();
     assert_eq!(handed.len(), EVERYONE.len());

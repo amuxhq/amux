@@ -65,6 +65,23 @@ does those that read, and goes on asking about the rest.
 amux can't check it. GraphQL queries count as reading, and mutations as changes.
 When a service lets you choose, make a key that can only read.
 
+### A command
+
+Some work takes a program with a key, such as a deploy. The card then shows the
+exact command, the folder it runs in and why. Allow it and amux runs it once,
+with your key. The agent gets what it printed, with `••••` where your key was.
+Running it again asks you again.
+
+While it runs, it's in the chat's list of what runs in the background, where you
+can stop it. **Stop** in the chat leaves it running.
+
+You allow what you see, so look at what the command is. A script of the project,
+or a program that runs the project's scripts, such as `npm` or `make`, can do
+whatever those say, and the agent may have changed them. The card says so.
+
+Hiding has limits. A program that prints only a part of your key, or encodes it
+first, puts that in the chat.
+
 ### A new site
 
 An agent can ask to send a key you saved to a site you didn't save it for. The

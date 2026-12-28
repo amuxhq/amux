@@ -1882,6 +1882,7 @@ mod tests {
                 "list_agents",
                 "list_secrets",
                 "request_with_secret",
+                "run_with_secret",
                 "start_agent",
                 "stop_subagent",
                 "list_hosts",

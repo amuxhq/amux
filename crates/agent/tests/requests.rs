@@ -678,7 +678,7 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
     let [job] = &jobs.unwrap().jobs[..] else {
         panic!("not one job");
     };
-    assert_eq!(job.command, format!("/bin/sh -c {runs_on}"));
+    assert_eq!(job.command, format!("/bin/sh -c '{runs_on}'"));
     // The chat's own stop leaves it running.
     story.daemon.stops_requests().await;
     assert_eq!(story.row().doing.len(), 1);
@@ -713,8 +713,17 @@ async fn a_machine_that_is_to_sleep_leaves_its_agent_no_key() {
     story.asks("GET", "/one", "").await.unwrap();
     story.allows().await;
     story.is_told(1).await;
-    story.asks_to_run("echo started; sleep 100").await.unwrap();
+    // It doesn't finish when it is asked to.
+    let stays = "trap '' TERM; echo $$ > pid; while :; do sleep 1; done";
+    story.asks_to_run(stays).await.unwrap();
     story.allows().await;
+    let pid = story.agent.work().join("pid");
+    story
+        .agent
+        .until("the command to run", || {
+            std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n'))
+        })
+        .await;
     story.asks("POST", "/two", "").await.unwrap();
     let before = story.row();
     assert_eq!((before.reading.len(), before.doing.len()), (1, 1));
@@ -727,6 +736,9 @@ async fn a_machine_that_is_to_sleep_leaves_its_agent_no_key() {
         told.contains("This sandbox was about to go to sleep"),
         "{told}"
     );
+    let pid = std::fs::read_to_string(pid).unwrap();
+    let process = os::process::ProcessRef::open(pid.trim().parse().unwrap());
+    assert!(!process.is_ok_and(|process| process.alive()));
     story
         .until_row("only what waits to be left", |row| {
             row.doing.is_empty() && row.waiting == before.waiting

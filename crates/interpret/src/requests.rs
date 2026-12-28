@@ -200,7 +200,7 @@ impl Requests {
                 return None;
             };
             Some(wire::BackgroundJob {
-                command: run.command.join(" "),
+                command: wire::command_line(&run.command),
                 started_at_ms: doing.began_ms,
                 kind: wire::BackgroundKind::Shell.into(),
                 key: job_key(&doing.id),
@@ -541,7 +541,7 @@ fn in_words(request: &ApprovalRequest) -> String {
     let number = number(request);
     match &request.wants {
         Some(Wants::Website(asked)) => format!("{number}, {} {}", asked.method, asked.url),
-        Some(Wants::Run(run)) => format!("{number}, {}", run.command.join(" ")),
+        Some(Wants::Run(run)) => format!("{number}, {}", wire::command_line(&run.command)),
         None => number.to_string(),
     }
 }

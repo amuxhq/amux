@@ -102,8 +102,10 @@ pub(crate) async fn answer_with(
 /// gone is only said where all of them are.
 ///
 /// One that never left, because its host is out of reach, is sent again for a
-/// while. That is done here, with the keys open already: opening them asks the
-/// person, and may have saved something.
+/// while. So is one whose reply was lost: its host takes an answer once, and
+/// one it has taken already is what the person wanted. That is done here, with
+/// the keys open already: opening them asks the person, and may have saved
+/// something.
 async fn answers(
     to: &mut Approvals,
     answer: Answer,
@@ -115,24 +117,39 @@ async fn answers(
         written(one, opened)?;
     }
     let again = Duration::from_millis(AGAIN_MS.unsigned_abs());
-    let until = Instant::now() + Duration::from_millis(RECONNECT_MS.unsigned_abs());
+    let a_while = Duration::from_millis(RECONNECT_MS.unsigned_abs());
+    let mut until = Instant::now() + a_while;
     let (mut taken, mut gone) = (None, None);
     for one in &requests {
+        let mut lost = None;
         let answered = loop {
             // Written anew each time, so that no key waits in it.
             let sent = to.answer_approval(written(one, opened)?).await;
-            match sent.map_err(RpcError::from) {
+            match sent
+                .map(tonic::Response::into_inner)
+                .map_err(RpcError::from)
+            {
                 Err(why)
                     if why.not_sent() == Some(NotSent::Unreachable)
                         && Instant::now() + again <= until =>
                 {
                     sleep(again).await;
                 }
+                Err(why) if why.uncertain() && lost.is_none() => {
+                    lost = Some(why);
+                    until = Instant::now() + a_while;
+                    sleep(again).await;
+                }
+                Err(why) if lost.is_some() && why.code() == Some(wire::ErrorCode::NotFound) => {
+                    break Ok(wire::AnswerApprovalResponse::default());
+                }
+                // Out of reach now, but the one before may have been taken.
+                Err(why) => break Err(lost.unwrap_or(why)),
                 answered => break answered,
             }
         };
         match answered {
-            Ok(answer) => taken = Some(answer.into_inner()),
+            Ok(answer) => taken = Some(answer),
             Err(why) if why.code() == Some(wire::ErrorCode::NotFound) => gone = Some(why),
             Err(why) => return Err(why),
         }
@@ -374,7 +391,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_answer_that_never_left_is_sent_again_and_no_other_is() {
+    async fn an_answer_that_never_left_is_sent_again() {
         // The first is taken, and the second is sent until it leaves.
         let (went, asked, _) = refused(vec![(SOON, Ok(())), unreachable(), unreachable()]).await;
         assert!(went.is_none(), "{went:?}");
@@ -386,12 +403,41 @@ mod tests {
         assert!(asked.iter().all(|id| *id == 1), "{asked:?}");
         let within = Duration::from_secs(9)..Duration::from_secs(11);
         assert!(within.contains(&took), "{took:?}");
+    }
 
-        // It may have been taken.
-        let lost = wire::Error::new(wire::ErrorCode::Aborted, "desk went quiet");
-        let (went, asked, _) = refused(vec![(SOON, Err(lost))]).await;
-        assert!(went.unwrap().uncertain());
-        assert_eq!(asked, [1]);
+    fn lost() -> Says {
+        let words = "desk went quiet";
+        (SOON, Err(wire::Error::new(wire::ErrorCode::Aborted, words)))
+    }
+
+    /// The host had taken the first, which is what it says of the next: that
+    /// nothing waits. The person's answer counts all the same.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_whose_reply_was_lost_counts_as_it_was_given() {
+        let gone = || {
+            let words = "it was answered or taken back already";
+            (
+                SOON,
+                Err(wire::Error::new(wire::ErrorCode::NotFound, words)),
+            )
+        };
+        let (went, asked, _) = refused(vec![lost(), gone(), lost(), gone()]).await;
+        assert!(went.is_none(), "{went:?}");
+        assert_eq!(asked, [1, 1, 2, 2]);
+        // It had not taken this one.
+        let (went, asked, _) = refused(vec![lost()]).await;
+        assert!(went.is_none(), "{went:?}");
+        assert_eq!(asked, [1, 1, 2]);
+        // Nothing was lost: somebody else answered both.
+        let (went, ..) = refused(vec![gone(), gone()]).await;
+        assert_eq!(went.unwrap().code(), Some(wire::ErrorCode::NotFound));
+
+        let away = std::iter::repeat_with(unreachable).take(100);
+        let (went, ..) = refused([lost()].into_iter().chain(away).collect()).await;
+        assert!(
+            went.unwrap().uncertain(),
+            "nobody knows whether it was taken"
+        );
     }
 
     /// A call to a sandbox that sleeps is held until it is up.

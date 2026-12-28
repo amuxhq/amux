@@ -75,9 +75,9 @@ addressed to another host there as from this agent. Every rule about an
 agent caller is applied by the host that answers, against its own row;
 [the protocol](PROTOCOL.md#the-tools-socket) describes them.
 
-Six tools are fleet tools; two never reach the daemon, and two are about keys:
-`list_secrets` asks it which there are, and `request_with_secret` for the use of
-one. Five of the six
+Six tools are fleet tools; two never reach the daemon, and three are about keys:
+`list_secrets` asks it which there are, and `request_with_secret` and
+`run_with_secret` ask the agent's own process for the use of one. Five of the six
 (`list_agents`, `list_hosts`, `message_agent`, `start_agent`,
 `stop_subagent`) dial the daemon themselves. The sixth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
 process listens on `<dir>/private/agent.sock` for its tool server alone,
@@ -115,8 +115,8 @@ the daemon acts on (`message_agent`, `start_subagent`, `start_agent`, `stop_suba
 out, the tool answers that the daemon went away before confirming, that it
 may have taken the call, and that the call was not made again. The agent
 process makes a spawn's call under the same rule, and what the tool server
-asks of the agent process itself, a spawn or `request_with_secret`, is asked
-once too.
+asks of the agent process itself, a spawn, `request_with_secret` or
+`run_with_secret`, is asked once too.
 
 ## The tools
 
@@ -130,6 +130,7 @@ once too.
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `list_secrets` | none | the name, description and websites of every secret the person saved | `ApprovalService.ListSecrets` on its own host |
 | `request_with_secret` | `secrets`, `method`, `url`, `headers?`, `basic?`, `body?`, `why` | the website's answer, or that the person has to allow it | its own agent process |
+| `run_with_secret` | `secrets`, `command`, `folder?`, `env?`, `why` | that the person has to allow it | its own agent process |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
 | `attach_file` | `path`, `name?` | the attachment element | nothing |
 | `propose_setup` | `summary` | a line that says to carry on | `SandboxService.ProposeSetUp` on its own host |
@@ -574,10 +575,6 @@ again: one that was suspended, and one of the person's own that nobody meant to
 end. A stop, a kill, a settling and a subagent's end drop it in the write that
 says the agent is over, so a late answer finds nothing and starts nothing.
 
-A command that takes a key runs in the agent's process too, as one of the
-agent's background jobs. The job's stop ends it with all it started, and so does
-the agent's end. The chat's Stop leaves it running, as it leaves every command.
-
 An agent process from before an update doesn't know the ask. The tool then says
 that the agent can ask after its next start.
 
@@ -586,6 +583,32 @@ daemon has every agent drop its keys (`DropKeys`) and end what runs with one,
 and it sleeps once none has any. A provider that pauses a sandbox by itself in the middle of a turn, as E2B does after an hour or
 a day, saves that memory in the person's own account with it, with any key that
 is held for reading then.
+
+### run_with_secret
+
+A command that takes a key the agent never sees, such as a deploy. The agent
+names the program and its arguments, never a line for a shell, and for each key
+how the program takes it (`give`): in the variable `env`, in a file whose path
+is in that variable, or typed to its standard input. Each run is asked for by
+itself. It is the agent's request as a web request is, and the same process
+keeps it and carries it out (`agent/src/requests/commands.rs`).
+
+It runs in the agent's folder with the agent's environment, and starts the
+program the agent would start by that name. The person is shown that program's
+path where a terminal of their own would start another, and is told where what it
+does is up to files of the project.
+
+It is one of the agent's background jobs. The job's stop ends it with all it
+started, and so does the agent's end. The chat's Stop leaves it running, as it
+leaves every command. How it ended and what it printed reach the model as an
+outcome, with `••••` for each key as in a website's answer; long output is in a
+file among the agent's own. A file with a key is
+readable by its owner alone and is deleted as the command ends. The agent's next
+process deletes one that a kill left.
+
+What gets past this: a program that prints only a part of a key, such as one
+line of a key file. A program that prints it in base64. A program that leaves
+its process group on Unix, which a stop doesn't reach.
 
 ### propose_setup
 

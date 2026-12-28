@@ -145,7 +145,8 @@ const TABS_LEAST: f32 = 180.0;
 /// About what the button that restarts the app takes.
 const RESTART: f32 = 135.0;
 
-/// The widest the device's name is beside the agent's.
+/// The widest the device's name is beside the agent's, where a quarter of the
+/// room is no more than that.
 const DEVICE_MOST: f32 = 100.0;
 
 /// `covered` while the chat is behind its tools, where only the name can say
@@ -159,7 +160,8 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &Open
     let device = card.filter(|card| !card.host.is_empty() && room >= 260.0);
     let placed = card.filter(|_| room >= 160.0);
     let slashes = placed.map_or(0.0, |_| 50.0) + agent.parent.as_ref().map_or(0.0, |_| 35.0);
-    let most = room - slashes - device.map_or(0.0, |_| DEVICE_MOST);
+    let device_most = DEVICE_MOST.max(room / 4.0);
+    let most = room - slashes - device.map_or(0.0, |_| device_most);
     let waits = card.filter(|_| covered).and_then(stands);
     let waits = waits.filter(|stands| *stands == Stands::NeedsYou);
     let place = |card: &FleetCard| {
@@ -218,7 +220,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &Open
             let tag = row([tag.lines(1)]).height(18.0).pad_xy(6.0, 0.0);
             row([tag.fill(WELL).round(TAG)])
                 .pads([0.0, 0.0, 0.0, 10.0])
-                .most_width(DEVICE_MOST)
+                .most_width(device_most)
                 .stiff()
         }),
     ])

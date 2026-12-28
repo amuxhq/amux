@@ -553,6 +553,119 @@ async fn an_answer_reaches_an_agent_that_left_while_its_daemon_was_away() {
     net.shutdown().await.unwrap();
 }
 
+/// The daemon is killed while a command waits for its person, while it runs,
+/// and once its agent has heard of it. The command runs once, and is told of
+/// once.
+#[cfg(unix)] // Unix only by nature: lines for sh
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_runs_once_and_is_told_of_once_however_often_its_daemon_dies() {
+    let site = Website::new(|_| ok("", "unused")).await;
+    let asks = Step::Tool(Tool {
+        name: Some("mcp__amux__run_with_secret".into()),
+        class: ToolClass::Consequential,
+        input: Some(serde_json::json!({
+            "secrets": { "example": {
+                "new": { "name": "Example", "description": "Read-only" },
+                "env": "TOKEN",
+            } },
+            "command": [
+                "sh",
+                "-c",
+                "echo \"$$\" >> ../ran; until test -e ../go; do sleep 0.1; done; echo \"has $TOKEN\"",
+            ],
+            "why": "To put the fix on the server",
+        })),
+        outcome: Default::default(),
+        wait_for: None,
+    });
+    let steps = vec![
+        asks,
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("The fix is there."),
+        Step::TurnEnd,
+        text("I was told again."),
+        Step::TurnEnd,
+    ];
+    let work = tempfile::tempdir().unwrap();
+    let folder = work.path().join("shop");
+    std::fs::create_dir(&folder).unwrap();
+    let lead = AgentDecl::new("lead", "desk")
+        .cwd(folder.to_str().unwrap())
+        .prompt("Put the fix there.")
+        .steps(steps);
+    let topology = Topology::new()
+        .host("desk")
+        .host("phone")
+        .link("desk", "phone");
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
+        .await
+        .unwrap();
+    let lead = net.agent("lead").unwrap();
+    let lead = AgentRef {
+        host_id: lead.host_id.as_bytes().to_vec(),
+        agent_id: lead.id.as_bytes().to_vec(),
+    };
+    until_waiting(&net, "phone", &lead, 1).await;
+    net.settle("lead").await.unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let asked = until_waiting(&net, "phone", &lead, 1).await;
+    let mut answer = allowed(&asked);
+    if let Some(answers::Answer::Allowed(allowed)) = &mut answer.answer {
+        allowed.given[0].placeholder = "TOKEN".to_owned();
+    }
+    until("the answer to be taken", || async {
+        let mut there = approvals(&net, "phone", &lead).await;
+        // The phone may have yet to find its way back.
+        let answered = there.answer_approval(answer.clone()).await;
+        answered.map(drop).map_err(|status| status.to_string())
+    })
+    .await
+    .unwrap();
+    let ran = || std::fs::read_to_string(work.path().join("ran")).unwrap_or_default();
+    until("the command to run", || async {
+        ran().ends_with('\n').then_some(()).ok_or("it doesn't")
+    })
+    .await
+    .unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    std::fs::write(work.path().join("go"), "").unwrap();
+    let pid = ran().trim().parse().unwrap();
+    until("the command to end", || async {
+        let process = os::process::ProcessRef::open(pid);
+        let runs = process.is_ok_and(|process| process.alive());
+        (!runs).then_some(()).ok_or("it runs")
+    })
+    .await
+    .unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let hears = async |net: &Net| {
+        let mut chat = net.observe("desk", "lead", 50).await.unwrap();
+        let heard = |events: &[SessionEvent]| says(events, "The fix is there.");
+        chat.observe_until(heard, net_harness::PATIENCE)
+            .await
+            .unwrap();
+        chat
+    };
+    drop(hears(&net).await);
+    net.settle("lead").await.unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let mut chat = hears(&net).await;
+    let window = std::time::Duration::from_secs(2);
+    let again = chat.observe_until(|events| says(events, "I was told again."), window);
+    assert!(again.await.is_err(), "it was told twice");
+    assert_eq!(ran().lines().count(), 1);
+    drop(chat);
+    until_waiting(&net, "desk", &lead, 0).await;
+    has_no_key(net.root(), "To put the fix on the server");
+    net.shutdown().await.unwrap();
+}
+
 /// A sandbox goes to sleep on a request that waits, and wakes with the
 /// answer, from whichever device it comes.
 #[cfg(unix)] // out of scope on Windows: holding sandboxes

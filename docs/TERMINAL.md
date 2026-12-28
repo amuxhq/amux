@@ -863,7 +863,7 @@ writing, answering, and moving between screens.
 ## Command-line verbs
 
 Every verb takes `--profile <label or id>`; without it, the first profile. An agent is named by its name,
-`name@host` where agents on two hosts share a name, its id, or the short id `amux ls` prints. `amux --help` lists
+`name@host`, or `host/name` as `amux ls` prints it, where agents on two hosts share a name, its id, or the short id `amux ls` prints. `amux --help` lists
 these; the entries amux and service managers run are hidden from it and listed after the table.
 
 | Verb | What it does |

@@ -448,7 +448,7 @@ its name and description, and the two are wanted in different situations.
 
 Sends `text` to the agent named `to`, with an optional `context`, a thread
 label the recipient sees with the message. `to` is resolved as `ResolveAgent`
-resolves a reference (a name, `name@host`, or an id in any form amux prints),
+resolves a reference (a name, `host/name`, `name@host`, or an id in any form amux prints),
 across the fleet, own and replica rows alike; an unknown name is refused
 before anything is sent, and a name agents on two hosts share is refused
 offering the `name@host` forms that pick each. An attachment element in

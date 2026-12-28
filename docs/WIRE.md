@@ -211,8 +211,8 @@ holds one event. The tables name what a response holds.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `SubscribeInventory` | stream of `InventoryEvent` | Every host this node trusts or could pair with, and every agent row it holds, its own and its copies: the current set, `CaughtUp`, then changes |
-| `ResolveAgent` | `Agent` | Fleet-wide reference to row: an id in any form amux prints (with or without dashes, or the short id's eight or more leading hex digits), a name, or `name@host`. Names are unique on a host, so `name@host` picks one; a bare name matching agents on two hosts is ambiguous, and the message offers those forms. Every other call takes an agent id. |
-| `ResolveHost` | `HostEntry` | A host by the name a person uses for it, among this host and the hosts it trusts: an exact match first, then one ignoring case. `NOT_FOUND` names the hosts it knows, and `FAILED_PRECONDITION` says more than one answers. The entry's id is the address a host service there is called with |
+| `ResolveAgent` | `Agent` | Fleet-wide reference to row: an id in any form amux prints (with or without dashes, or the short id's eight or more leading hex digits), a name, `host/name` as `amux ls` has it, or `name@host`. Names are unique on a host, so those pick one unless several hosts share a name; a bare name matching agents on two hosts is ambiguous, and the message offers those forms. Every other call takes an agent id. |
+| `ResolveHost` | `HostEntry` | A host by the name a person uses for it, among this host and the hosts it trusts: an exact match first, then one ignoring case, then the one whose id starts so. Sandboxes on one provider share its name, so each answers to `provider/agent` too, by its agent. `NOT_FOUND` names the hosts it knows, and `FAILED_PRECONDITION` says more than one answers. The entry's id is the address a host service there is called with |
 
 `service SessionService` in [`session_service.proto`](../proto/amux/v1/session_service.proto):
 

@@ -1445,6 +1445,41 @@ fn stopped(about: Uuid, why: wire::SandboxStop) -> Pushed {
     }
 }
 
+/// Every sandbox is called as what it runs on, so a list tells them apart by
+/// their agents. What it prints is a name anywhere, and what there is is
+/// listed by names that are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_is_known_by_the_name_it_is_listed_under() {
+    let world = World::new(&["desk"], quick(), many_turns()).await;
+    world.start("desk").await;
+    let other = Uuid::new_v4();
+    let task = wire::StartTaskRequest {
+        sandbox_id: other.as_bytes().to_vec(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: Uuid::new_v4().as_bytes().to_vec(),
+            ..world.task("mend-the-till", None).agent.unwrap()
+        }),
+        ..world.task("mend-the-till", None)
+    };
+    let mut service = world.service("desk").await;
+    service.start_task(task).await.unwrap();
+    world.until_says("desk", "Reply 1.").await;
+    let desk = world.net.runtime("desk").unwrap();
+    let agent = desk.resolve_agent("boat/open-the-shop").await.unwrap();
+    assert_eq!(agent.agent_id, world.agent.as_bytes());
+    let agent = desk.resolve_agent("mend-the-till@boat").await.unwrap();
+    assert_eq!(agent.host_id, other.as_bytes());
+    assert_eq!(desk.resolve_host("boat/mend-the-till").unwrap(), other);
+    assert!(desk.resolve_agent("desk/open-the-shop").await.is_err());
+    let unknown = desk.resolve_host("nowhere").unwrap_err().to_string();
+    let (_, known) = unknown.rsplit_once(": ").unwrap();
+    let mut known: Vec<_> = known.split(", ").collect();
+    known.sort_unstable();
+    assert_eq!(known, ["boat/mend-the-till", "boat/open-the-shop", "desk"]);
+    drop(desk);
+    world.end().await;
+}
+
 /// Its agent ended with it, which a device that was off has not heard. The
 /// first message starts the agent again and is answered, and is there once.
 #[tokio::test(flavor = "multi_thread")]

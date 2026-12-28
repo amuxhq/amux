@@ -10,6 +10,7 @@
 
 use std::sync::{Arc, Weak};
 
+use daemon_core::trust::Role;
 use store::{AgentRow, StoreError};
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
@@ -366,9 +367,14 @@ impl ProfileRuntime {
         let published = self.published_hosts();
         let mut hosts = vec![self.host_entry()];
         let trusted = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
-        // Nobody sees those for a minute's work, and nobody means one.
-        let passing = self.shared().read(crate::shared::sandboxes::passing);
-        let trusted = trusted.into_iter().filter(|(id, ..)| !passing.contains(id));
+        // Of the sandboxes only those with a chat are anybody's to name. The
+        // list says which, read after the trust: one is trusted a moment
+        // before it is in the list, and until a moment after it was deleted.
+        let named = self.shared().read(crate::shared::sandboxes::with_a_chat);
+        let is_sandbox = |id| matches!(self.driver().role(id), Some(Role::Sandbox { .. }));
+        let trusted = trusted
+            .into_iter()
+            .filter(|(id, ..)| named.contains(id) || !is_sandbox(*id));
         for (host, name, _) in trusted {
             let id = host.as_bytes().to_vec();
             hosts.push(

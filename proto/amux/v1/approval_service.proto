@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/approval.proto";
 import "amux/v1/records.proto";
 import "amux/v1/shared_values.proto";
 
@@ -18,6 +19,11 @@ import "amux/v1/shared_values.proto";
 service ApprovalService {
   // An agent's call: the secrets it can ask for, by name.
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
+  // `amux secret run`'s call, on its own host: what its command takes, for
+  // the caller to run it with. It is answered once its person has, and the
+  // request is taken back when the call ends before that. An agent's is
+  // refused, wherever it calls from.
+  rpc AskForCommand(AskForCommandRequest) returns (AskForCommandResponse);
   // A person's call. The first answer to a request counts: one that was
   // answered, or taken back, is NOT_FOUND. Allowed, it is under way once this
   // is answered.
@@ -31,6 +37,17 @@ message ListSecretsRequest {}
 
 message ListSecretsResponse {
   repeated ListedSecret secrets = 1;
+}
+
+message AskForCommandRequest {
+  RunCommand run = 1;
+  // Saved ones, by their exact names.
+  repeated WantedSecret secrets = 2;
+}
+
+message AskForCommandResponse {
+  // One for each secret, with its key.
+  repeated GivenSecret given = 1;
 }
 
 message AnswerApprovalRequest {

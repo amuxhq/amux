@@ -21,6 +21,7 @@ pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
 pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
 pub(super) const ADD_NEW: &str = "Add a New One…";
 pub(super) const PASTE_IT: &str = "Paste the Key…";
+pub(super) const IF_YOU_RAN_IT: &str = "Allow it if you just ran this.";
 pub(super) const PROGRAM_GETS_IT: &str = "The program, which could keep it or send it on";
 pub(super) const NOT_THE_USUAL: &str = "Not the one your own terminal would start";
 pub(super) const PROJECT_CODE: &str =
@@ -61,6 +62,12 @@ pub(super) fn runs(names: &[String]) -> String {
         [one] => format!("Run a command with your {}?", key(one)),
         all => format!("Run a command with your keys for {}?", listed(all)),
     }
+}
+
+/// Of one typed in a terminal, which says who asks: nothing proves that it was
+/// the person.
+pub(super) fn typed_on(device: &str) -> String {
+    format!("A command on {device}")
 }
 
 /// With one still to be chosen.

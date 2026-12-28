@@ -828,6 +828,11 @@
       "why": "The terminal draws them as it does those of a web request."
     },
     {
+      "name": "keys.typed",
+      "shows": "A command typed in a terminal that waits to be given a key, wherever the person is.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "keys.new-site",
       "shows": "An agent asks to send a saved key to a site it is not saved for.",
       "clients": ["phone", "terminal", "desktop"]

@@ -117,6 +117,8 @@ enum Item<'a> {
     Started(&'a app_core::setup::SetupStarted),
     /// A device asking to pair.
     PairAsk(&'a app_core::devices::AskView),
+    /// A command in a terminal that waits to be given a key.
+    Typed(&'a app_core::approvals::Typed),
     /// A pairing answer that did not pair.
     PairFailed(&'a app_core::devices::AskFailed),
     /// What stopped working of the sandboxes.
@@ -240,6 +242,41 @@ pub(super) fn draw(
                 let words = format!("Your first agent was started from {}", started.device);
                 push(&mut line, words, theme.muted(), width);
                 rows.push(Laid::plain(line));
+            }
+            // A terminal opens no secret, so all it can do is to refuse.
+            Item::Typed(it) => {
+                let app_core::AskBody::Key { title, .. } = &it.asks.card.body else {
+                    continue;
+                };
+                let mut line = control_lead(false, theme);
+                pad_to(&mut line, HEAD_COL);
+                push(&mut line, "●", theme.attention(), width);
+                pad_to(&mut line, MARK_COL);
+                push(
+                    &mut line,
+                    format!("{title} asks for a key"),
+                    theme.text(),
+                    width,
+                );
+                let mut spots = Vec::new();
+                let refuses = it.asks.refusals.first();
+                if let Some(act) = refuses.and_then(|no| no.press.ready()) {
+                    push(&mut line, "  ", theme.muted(), width);
+                    let from = text::line_width(&line);
+                    push(&mut line, "[not now]", theme.attention(), width);
+                    let to = text::line_width(&line);
+                    spots.push((Some((from, to)), Click::Do(act.clone().into())));
+                }
+                rows.push(Laid { line, spots });
+                let shown = it.asks.key.iter().flat_map(|key| &key.lines).take(2);
+                let shown = shown.map(|line| format!("{} {}", line.label, line.said));
+                let allow = "Allow it in the amux app on another device".to_owned();
+                for said in shown.chain([allow]) {
+                    let mut line = Line::default();
+                    pad_to(&mut line, MARK_COL);
+                    push(&mut line, said, theme.muted(), width);
+                    rows.push(Laid::plain(line));
+                }
             }
             Item::PairAsk(ask) => {
                 let mut line = control_lead(false, theme);
@@ -446,6 +483,7 @@ fn items(screen: &TermScreen) -> Vec<Item<'_>> {
     let around = &screen.pages.devices_around;
     items.extend(around.asks.iter().map(Item::PairAsk));
     items.extend(around.failed.iter().map(Item::PairFailed));
+    items.extend(screen.pages.typed.iter().map(Item::Typed));
     let needs = &screen.frame.needs;
     if !needs.is_empty() {
         items.push(Item::Gap);

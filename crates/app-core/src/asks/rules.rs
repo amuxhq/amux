@@ -328,6 +328,11 @@ impl Asks {
         self.entered.as_ref().is_some_and(Entered::begun) || self.using.begun()
     }
 
+    /// Whether an answer about a key is on its way.
+    pub(crate) fn key_under_way(&self) -> bool {
+        self.using.under_way()
+    }
+
     /// Keys the agent uses now.
     pub(crate) fn keys_in_use(&self, chat: &ChatId, told: &Told) -> Option<KeyUse> {
         approvals::in_use(chat, self.using.stopping(), told)
@@ -337,6 +342,9 @@ impl Asks {
     /// asks for and a setup it proposes, which it does not wait for, and those
     /// before a record of what nobody can answer any more.
     pub(super) fn card(&self, chat: &ChatId, told: &Told) -> Option<Shared<AskCard>> {
+        if asked::typed(chat, told).is_some() {
+            return self.using.card(chat, told).map(Shared::new);
+        }
         let state = told.session(chat)?.state();
         let card = self
             .card

@@ -131,6 +131,7 @@ pub(crate) struct Installation {
     pub(crate) awake: Arc<crate::awake::Awake>,
     pub(crate) settings: crate::host_settings::HostSettings,
     pub(crate) onboarding: Arc<crate::onboarding::Onboarding>,
+    together: Arc<crate::runtime::Together>,
     pub(crate) hosted: Mutex<BTreeMap<ProfileId, Hosted>>,
     /// One change to the profile set at a time: create, rename, delete.
     pub(crate) profile_changes: tokio::sync::Mutex<()>,
@@ -431,6 +432,7 @@ impl Installation {
             reporting: self.reporting.clone(),
             workspaces,
             onboarding: self.onboarding.clone(),
+            together: self.together.clone(),
             remember_pick: self.pick_keeper.get().cloned().unwrap_or_default(),
             pins: self.pins.get().cloned().unwrap_or_default(),
         }))
@@ -781,6 +783,7 @@ pub async fn start(
         awake: Arc::new(crate::awake::Awake::new(settings.initial.keep_awake)),
         settings: crate::host_settings::HostSettings::new(settings),
         onboarding,
+        together: Default::default(),
         hosted: Mutex::new(BTreeMap::new()),
         profile_changes: tokio::sync::Mutex::new(()),
         moved: watch::Sender::new(()),

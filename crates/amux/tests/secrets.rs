@@ -9,6 +9,8 @@ use support::desk::{Desk, LONG_GRACE_SECS};
 #[cfg(unix)] // out of scope on Windows: tui, a real terminal driven through a pty
 use support::term::Term;
 use tokio::io::AsyncWriteExt as _;
+use wire::approval_service_client::ApprovalServiceClient;
+use wire::{ApprovalRequest, ErrorCode, answer_approval_request as answers};
 
 use crate::support;
 
@@ -147,4 +149,211 @@ async fn a_key_that_is_typed_is_not_shown() {
     let said = term.exits().await;
     assert!(said.contains("Saved Fly"), "{said}");
     assert!(!said.contains(PLANTED), "the key was shown");
+}
+
+/// A desk with one secret, `Fly`, and its person's client. Its agents do
+/// `steps`.
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+async fn with_a_secret(steps: Vec<provider_fakes::Step>) -> (Desk, client::Client) {
+    let desk = Desk::new(
+        false,
+        LONG_GRACE_SECS,
+        node::version(),
+        "http://127.0.0.1:9/",
+        steps,
+    );
+    desk.run(&["server", "start"]).await;
+    let client = support::client(&desk.socket).await;
+    let own = client.admin().get_device_identity().await.unwrap();
+    let guard = Arc::new(Pretend::default());
+    vault_to_save_to(&*guard).await.unwrap();
+    let own = own.host_id[..].try_into().unwrap();
+    drop(client.secrets().guard(own, guard).await.unwrap());
+    let added = with(&desk, &["secret", "add", "Fly"], "another-key\n").await;
+    assert!(added.status.success(), "{added:?}");
+    (desk, client)
+}
+
+/// What the commands in this desk's terminals ask for, once there are `count`.
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+async fn typed(client: &client::Client, count: usize) -> Vec<ApprovalRequest> {
+    let own = client.admin().get_device_identity().await.unwrap().host_id;
+    let asked = support::until("what the terminals ask for", || async {
+        let mut events = client.inventory().subscribe().await.unwrap();
+        // Every host is told of before the stream has caught up.
+        for _ in 0..1000 {
+            let Some(event) = futures_util::StreamExt::next(&mut events).await else {
+                break;
+            };
+            if let Some(wire::inventory_event::Of::Host(entry)) = event.unwrap().of
+                && entry.host_id() == own
+            {
+                let asked = entry.approvals;
+                return match asked.len() == count {
+                    true => Ok(asked),
+                    false => Err(format!("{asked:?}")),
+                };
+            }
+        }
+        Err("no entry".to_owned())
+    });
+    asked.await.unwrap()
+}
+
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+async fn answers(
+    client: &client::Client,
+    request: &ApprovalRequest,
+    allows: bool,
+) -> Result<(), wire::ErrorCode> {
+    let given = request.secrets.iter().map(|one| wire::GivenSecret {
+        placeholder: one.placeholder.clone(),
+        name: one.name.clone(),
+        description: String::new(),
+        key: PLANTED.as_bytes().to_vec(),
+    });
+    let answer = match allows {
+        true => answers::Answer::Allowed(wire::Allowed {
+            given: given.collect(),
+        }),
+        false => answers::Answer::Refused(wire::Empty {}),
+    };
+    let own = client.admin().get_device_identity().await.unwrap().host_id;
+    let there = client.carried_to(&own).unwrap();
+    let origin = there.origin();
+    let mut person = ApprovalServiceClient::with_origin(there, origin);
+    let answer = wire::AnswerApprovalRequest {
+        request_id: request.request_id.clone(),
+        answer: Some(answer),
+    };
+    let went = person.answer_approval(answer).await;
+    went.map(drop)
+        .map_err(|why| client::RpcError::from(why).code().unwrap())
+}
+
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+fn runs(desk: &Desk, line: &str) -> Term {
+    let args = [
+        "secret",
+        "run",
+        "--env",
+        "TOKEN=Fly",
+        "--",
+        "sh",
+        "-c",
+        line,
+    ];
+    Term::run(desk, &desk.amux_path(), &args, 24, 100)
+}
+
+/// It is the program that the person types to, with the key in its
+/// environment and in nothing that amux keeps.
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_runs_in_its_terminal_once_it_is_allowed() {
+    let (desk, client) = with_a_secret(Vec::new()).await;
+    let mut term = runs(
+        &desk,
+        "read line; echo \"$line: ${#TOKEN} letters\"; exit 3",
+    );
+    term.shows("Waiting for you to allow this").await;
+    let asked = typed(&client, 1).await.remove(0);
+    let Some(wire::approval_request::Wants::Run(run)) = &asked.wants else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(run.command[..2], ["sh", "-c"]);
+    assert!(run.runs_project_code, "what a shell does is up to its line");
+    assert!(
+        run.folder
+            .ends_with(desk.work.file_name().unwrap().to_str().unwrap())
+    );
+    assert_eq!((&*asked.secrets[0].placeholder, &*asked.why), ("TOKEN", ""));
+
+    answers(&client, &asked, true).await.unwrap();
+    let again = answers(&client, &asked, false).await;
+    assert_eq!(again, Err(ErrorCode::NotFound), "the first answer counts");
+    typed(&client, 0).await;
+    term.type_keys(b"hello\r").await;
+    let (status, said) = term.ends().await;
+    assert_eq!(status.exit_code(), 3, "it ends as the program does");
+    let letters = PLANTED.len();
+    assert!(
+        said.contains(&format!("hello: {letters} letters")),
+        "{said}"
+    );
+    let mut folders = vec![desk.root.path().to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let (entry, path) = entry
+                .map(|it| (it.file_type().unwrap(), it.path()))
+                .unwrap();
+            if entry.is_dir() {
+                folders.push(path);
+            } else if entry.is_file() {
+                let kept = std::fs::read(&path).unwrap();
+                let mut parts = kept.windows(PLANTED.len());
+                assert!(
+                    !parts.any(|it| it == PLANTED.as_bytes()),
+                    "it is in {path:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Each way that nothing is run: a no, one that is ended while it waits, and
+/// amux going away.
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_that_is_not_allowed_runs_nothing() {
+    let (desk, client) = with_a_secret(Vec::new()).await;
+    let missing = ["secret", "run", "--env", "TOKEN=Flyy", "--", "true"];
+    let said = refused(&desk, &missing).await;
+    assert!(said.contains("no secret is called Flyy"), "{said}");
+
+    let term = runs(&desk, "touch ran");
+    let asked = typed(&client, 1).await.remove(0);
+    answers(&client, &asked, false).await.unwrap();
+    let (_, said) = term.ends().await;
+    assert!(said.contains("you said no"), "{said}");
+
+    let term = runs(&desk, "touch ran");
+    let asked = typed(&client, 1).await.remove(0);
+    term.type_keys(b"\x03").await;
+    assert!(!term.ends().await.0.success());
+    typed(&client, 0).await;
+    let late = answers(&client, &asked, true).await;
+    assert_eq!(late, Err(ErrorCode::NotFound));
+
+    let term = runs(&desk, "touch ran");
+    typed(&client, 1).await;
+    desk.run(&["server", "stop"]).await;
+    let (_, said) = term.ends().await;
+    assert!(said.contains("nothing was run"), "{said}");
+    assert!(!desk.work.join("ran").exists());
+}
+
+/// What the program prints would be in the agent's chat, with the key in it.
+#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_own_shell_is_asked_for_by_nobody() {
+    // Even from a session of its own.
+    let line = "AMUX_CONFIG=../config.toml ../bin/amux secret run --env TOKEN=Fly -- touch ran \
+                > said 2>&1; touch over";
+    let runs = provider_fakes::Step::Spawn {
+        command: line.to_owned(),
+    };
+    let (desk, client) = with_a_secret(vec![runs, provider_fakes::Step::TurnEnd]).await;
+    let work = desk.work.to_str().unwrap();
+    desk.run(&["new", "claude", "--cwd", work, "--prompt", "go"])
+        .await;
+    let over = support::until("the command to end", || async {
+        let over = desk.work.join("over").exists();
+        over.then_some(()).ok_or("it runs")
+    });
+    over.await.unwrap();
+    let said = std::fs::read_to_string(desk.work.join("said")).unwrap();
+    assert!(said.contains("run_with_secret"), "{said}");
+    typed(&client, 0).await;
+    assert!(!desk.work.join("ran").exists());
 }

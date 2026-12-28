@@ -7,7 +7,8 @@ use app_core::{Act, ChoiceOutcome, FieldId, Offer, Row, RowKind};
 use app_desk::{DeskConfig, DeskIntent};
 use app_world::{Machine, Secrets, World, asked};
 use ui_state::AgentKey;
-use wire::{ApprovalEnd, ApprovalRequest, SecretDevice};
+use wire::approval_request::From;
+use wire::{ApprovalEnd, ApprovalRequest, FromCommand, SecretDevice};
 
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
@@ -211,6 +212,12 @@ fn running(screens: &Screens) {
         .tells_what_came(&at.agent, &request, ApprovalEnd::Allowed, false, &told);
     at.window.w.settle();
     at.show(screens, "keys.ran");
+    let mut request = asked::deploys(2);
+    request.from = Some(From::Command(FromCommand {}));
+    request.why.clear();
+    at.mac.waits_in_terminals(vec![request]);
+    at.window.w.settle();
+    at.show(screens, "keys.typed");
 }
 
 fn at_a_new_site(screens: &Screens) {

@@ -335,8 +335,14 @@ fn runs(
         0 | 1 => (lookup.find(name.as_ref()), usual(name)),
         _ => (lookup.find(folder.join(name).as_os_str()), None),
     };
-    secret_core::command(run, secrets, why, program.as_deref(), usual.as_deref())
-        .map_err(|why| why.to_string())
+    secret_core::command(
+        run,
+        secrets,
+        Some(why),
+        program.as_deref(),
+        usual.as_deref(),
+    )
+    .map_err(|why| why.to_string())
 }
 
 /// Puts what is said of each saved secret beside its name, for a person who

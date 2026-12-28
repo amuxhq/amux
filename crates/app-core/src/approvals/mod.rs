@@ -17,6 +17,9 @@
 //! about it, and `view` what is shown, in `words`. The card itself is one of
 //! [`crate::asks`].
 
+use crate::asks::AsksView;
+use crate::kit::ChatId;
+
 pub(crate) mod answering;
 pub(crate) mod asked;
 pub(crate) mod past;
@@ -25,6 +28,15 @@ pub(crate) mod words;
 
 pub(crate) use view::in_use;
 pub use view::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyTick, KeyUse, KeyView};
+
+/// A command typed in a terminal of one of the person's devices, which waits
+/// for them wherever they are.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typed {
+    /// Stands for it where an agent's chat would, which its acts name.
+    pub place: ChatId,
+    pub asks: AsksView,
+}
 
 /// One press of the person's. A saved key is named here and never held: the
 /// driver, which can open it, puts it in as the answer leaves, and opens it

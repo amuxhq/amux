@@ -8,6 +8,7 @@ use super::{
     Walk, Word,
 };
 use crate::News;
+use crate::approvals::asked;
 use crate::kit::{
     ChatId, Cx, Effect, Failure, Field, Follow, Have, NotSent, ProfileId, Told, Words,
 };
@@ -134,6 +135,10 @@ impl Fleet {
             }
             FleetAct::Notice { agent, terminal } => {
                 let chat = chat(profile, &agent);
+                // Its card is over whatever is on screen.
+                if asked::typed(&chat, cx.told()).is_some() {
+                    return None;
+                }
                 return Some(match terminal {
                     Some(terminal) => News::OpenTerminal(chat, terminal),
                     None => News::OpenChat(chat),

@@ -113,6 +113,12 @@ impl Answering {
         sent.filter(|sent| !matches!(sent.came, Came::NotTaken(_)))
     }
 
+    /// Whether an answer is on its way.
+    pub(crate) fn under_way(&self) -> bool {
+        let came = self.sent.as_ref().map(|sent| &sent.came);
+        matches!(came, Some(Came::Saving(..) | Came::Sending(_)))
+    }
+
     /// Why the last answer to this was not taken.
     pub(super) fn failed(&self, asked: &Asked<'_>) -> Option<&str> {
         match self.sent.as_ref() {

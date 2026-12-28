@@ -7,14 +7,14 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::approval_service_server::ApprovalService;
 use wire::{
-    AnswerApprovalRequest, AnswerApprovalResponse, ListSecretsRequest, ListSecretsResponse,
-    StopApprovalsRequest, StopApprovalsResponse,
+    AnswerApprovalRequest, AnswerApprovalResponse, AskForCommandRequest, AskForCommandResponse,
+    ListSecretsRequest, ListSecretsResponse, StopApprovalsRequest, StopApprovalsResponse,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
 use crate::approvals;
 use crate::changes::named_agent;
-use crate::grpc::{status, upgrade};
+use crate::grpc::{CalledBy, status, upgrade};
 use crate::runtime::ProfileRuntime;
 
 pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
@@ -42,6 +42,18 @@ impl ApprovalService for Approvals {
         approvals::asking(runtime.host(), &Caller::of(&request)?).map_err(status)?;
         let secrets = runtime.listed_secrets();
         Ok(Response::new(ListSecretsResponse { secrets }))
+    }
+
+    async fn ask_for_command(
+        &self,
+        request: Request<AskForCommandRequest>,
+    ) -> Result<Response<AskForCommandResponse>, Status> {
+        approvals::types(&Caller::of(&request)?).map_err(status)?;
+        let from = request.extensions().get::<CalledBy>().and_then(|by| by.0);
+        let runtime = upgrade(&self.runtime)?;
+        let given = runtime.ask_for_command(from, request.into_inner()).await;
+        let given = given.map_err(status)?;
+        Ok(Response::new(AskForCommandResponse { given }))
     }
 
     async fn answer_approval(

@@ -26,6 +26,7 @@ git-facts = { workspace = true }
 installer = { workspace = true }
 node = { workspace = true }
 os = { workspace = true }
+secret-core = { workspace = true }
 qrcode = { workspace = true }
 semver = { workspace = true }
 sandbox-core = { workspace = true }

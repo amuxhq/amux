@@ -74,10 +74,17 @@ pub(crate) fn streamed<T: Send + 'static>(
 /// A connection accepted on a local socket, as tonic serves it.
 pub(crate) struct Connection(LocalStream);
 
-impl tonic::transport::server::Connected for Connection {
-    type ConnectInfo = ();
+/// The process that made the connection a call came on, among the call's
+/// extensions; none where the system doesn't say.
+#[derive(Clone, Copy)]
+pub(crate) struct CalledBy(pub Option<os::Pid>);
 
-    fn connect_info(&self) -> Self::ConnectInfo {}
+impl tonic::transport::server::Connected for Connection {
+    type ConnectInfo = CalledBy;
+
+    fn connect_info(&self) -> Self::ConnectInfo {
+        CalledBy(self.0.process())
+    }
 }
 
 impl AsyncRead for Connection {

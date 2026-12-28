@@ -2,14 +2,16 @@
 //! ask for. A key is typed or piped in, never an argument, which other
 //! programs could read; it is locked here and nothing prints it again.
 
+use std::collections::BTreeMap;
 use std::io::{IsTerminal as _, Read as _};
+use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
 use app_core::secrets::once::{about, opened_by, websites};
 use client::Client;
 use client::secrets::{Key, NotDone, Said, VaultName};
 use uuid::Uuid;
-use wire::{SavedSecret, SubscribeSecretsResponse};
+use wire::{GiveSecret, RunCommand, SavedSecret, SubscribeSecretsResponse, WantedSecret};
 
 use crate::pairing::Typed;
 
@@ -121,6 +123,63 @@ fn table(now: &SubscribeSecretsResponse) -> String {
         format!("{}\n", line.trim_end())
     };
     rows.iter().map(line).collect()
+}
+
+/// `amux secret run`. It becomes the program, so whoever typed it sees what
+/// that prints and can type to it. Before that, ending it takes the request
+/// back from every device.
+pub async fn run(client: &Client, env: &[String], command: Vec<String>) -> Result<()> {
+    let secrets = env
+        .iter()
+        .map(|one| wanted(one))
+        .collect::<Result<Vec<_>>>()?;
+    let folder = std::env::current_dir()?;
+    let name = &command[0];
+    let here = os::paths::Lookup::new(&BTreeMap::new());
+    let program = match Path::new(name).components().count() {
+        0 | 1 => here.find(name.as_ref()),
+        _ => here.find(folder.join(name).as_os_str()),
+    };
+    let asked = RunCommand {
+        command,
+        folder: folder.display().to_string(),
+        ..RunCommand::default()
+    };
+    // This is a terminal of the person's: whatever starts here is the usual.
+    let program = program.as_deref();
+    let asked = secret_core::command(asked, &secrets, None, program, program)?;
+    let program =
+        program.ok_or_else(|| anyhow!("there is no program {} here", asked.command[0]))?;
+    // Beside what the program prints, which may be read by another.
+    eprintln!("Waiting for you to allow this on one of your devices. ⌃C to cancel.");
+    let given = client.secrets().for_command(asked.clone(), secrets).await;
+    let given = given.map_err(|why| {
+        match why.uncertain() || why.code() == Some(wire::ErrorCode::Unavailable) {
+            true => anyhow!("amux stopped before this was allowed, so nothing was run"),
+            false => crate::refused(why),
+        }
+    })?;
+    let mut starts = std::process::Command::new(program);
+    starts.args(&asked.command[1..]);
+    for one in given {
+        let key = String::from_utf8(one.key).map_err(|_| anyhow!("{} isn’t text", one.name))?;
+        starts.env(one.placeholder, key);
+    }
+    let why = os::process::run_in_place(starts);
+    Err(anyhow!("{} did not start: {why}", asked.command[0]))
+}
+
+/// `VARIABLE=SECRET`.
+fn wanted(given: &str) -> Result<WantedSecret> {
+    let (variable, name) = given.split_once('=').ok_or_else(|| {
+        anyhow!("{given} names no secret. It is written as VARIABLE=SECRET, such as TOKEN=Fly")
+    })?;
+    Ok(WantedSecret {
+        placeholder: variable.trim().to_owned(),
+        name: name.trim().to_owned(),
+        give: GiveSecret::Variable.into(),
+        ..WantedSecret::default()
+    })
 }
 
 /// `amux secret rm`.

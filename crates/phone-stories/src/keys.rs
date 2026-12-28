@@ -5,7 +5,8 @@ use app_core::secrets::SecretLine;
 use app_core::{AgentKey, ChoiceOutcome, FieldId};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Machine, Secrets, World, asked};
-use wire::{ApprovalEnd, ApprovalRequest, SecretDevice};
+use wire::approval_request::From;
+use wire::{ApprovalEnd, ApprovalRequest, FromCommand, SecretDevice};
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens, finishes, repositories, titled};
 
@@ -184,6 +185,12 @@ fn running(screens: &Screens) {
         .tells_what_came(&at.agent, &request, ApprovalEnd::Allowed, false, &told);
     at.p.w.settle();
     at.p.write(screens, "keys.ran");
+    let mut request = asked::deploys(2);
+    request.from = Some(From::Command(FromCommand {}));
+    request.why.clear();
+    at.mac.waits_in_terminals(vec![request]);
+    at.p.w.settle();
+    at.p.write(screens, "keys.typed");
 }
 
 fn at_a_new_site(screens: &Screens) {

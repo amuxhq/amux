@@ -4,7 +4,8 @@ use app_world::{Machine, Secrets, World, asked};
 use crossterm::event::KeyCode;
 use tui::Theme;
 use ui_state::AgentKey;
-use wire::{ApprovalRequest, SecretDevice};
+use wire::approval_request::From;
+use wire::{ApprovalRequest, FromCommand, SecretDevice};
 
 use super::Shown;
 use super::world::term;
@@ -95,6 +96,17 @@ pub fn several(theme: Theme) -> Shown {
 pub fn command(theme: Theme) -> Shown {
     let requests = vec![asked::runs_a_script(1)];
     in_chat(theme, requests, Secrets::in_use).seen.into()
+}
+
+/// One typed in a terminal of this device, in the list of agents.
+pub fn typed(theme: Theme) -> Shown {
+    let mut at = asking(theme, Vec::new(), Secrets::in_use);
+    let mut request = asked::deploys(1);
+    request.from = Some(From::Command(FromCommand {}));
+    at.here.waits_in_terminals(vec![request]);
+    at.seen.w.settle();
+    at.seen.draw();
+    at.seen.into()
 }
 
 pub fn new_site(theme: Theme) -> Shown {

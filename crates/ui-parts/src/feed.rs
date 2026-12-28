@@ -447,13 +447,14 @@ fn value<A: Does, X: Clone + 'static>(
 }
 
 /// A step stands close to the step under it. What is read rather than looked
-/// over, and what closes a turn, stands apart.
+/// over, what the person did, and what closes a turn, stand apart.
 fn goes_on(row: &Row, next: Option<&Item>) -> bool {
     let step = |row: &Row| {
         !matches!(
             row.kind,
             RowKind::Prompt { .. }
                 | RowKind::Prose { .. }
+                | RowKind::KeyAnswer { .. }
                 | RowKind::TurnLine(_)
                 | RowKind::EarlierWork { .. }
                 | RowKind::Compaction { .. }

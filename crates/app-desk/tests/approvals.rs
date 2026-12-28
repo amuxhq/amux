@@ -677,8 +677,8 @@ fn a_command_is_read_whole_before_it_is_run() {
             "Runs: hcloud server change-type shop-1 cpx31",
             "In: /home/jo/shop",
             "Key: Hetzner, as HCLOUD_TOKEN",
-            "Gets the key: The program, which could keep it or send it on",
             "Description: Read-only",
+            "Gets the key: The program, which could keep it or send it on",
         ]
     );
     assert_eq!(desk.key().warning, None);
@@ -697,8 +697,8 @@ fn a_command_is_read_whole_before_it_is_run() {
             "With: REGION=fsn1",
             "Starts: /home/jo/shop/.tools/bin/npm",
             "Key: Hetzner, in a file whose path is in HCLOUD_TOKEN",
-            "Gets the key: The program, which could keep it or send it on",
             "Description: Read-only",
+            "Gets the key: The program, which could keep it or send it on",
         ]
     );
     let warning = "This can run code from the project, which an agent may have changed.";

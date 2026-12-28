@@ -1404,6 +1404,15 @@ impl ProfileRuntime {
         workspace: Option<daemon_core::workspaces::Key>,
         handle: &Arc<AgentHandle>,
     ) -> io::Result<()> {
+        // What was installed there since this daemon started may be on no other.
+        let path = match self.sandboxed() {
+            Some(_) => crate::sandboxed::path_of_a_terminal().await,
+            None => None,
+        };
+        if let Some(path) = &path {
+            let set = spec.provider_env.entry("PATH".to_owned());
+            set.or_insert_with(|| path.clone());
+        }
         if let Some(workspace) = workspace
             && workspace.kind == daemon_core::workspaces::Kind::Wt
         {
@@ -1436,7 +1445,7 @@ impl ProfileRuntime {
         spec::write(dir, &spec)?;
         let tools = self.bind_tools(id, dir)?;
         handle.tasks.lock().unwrap().push(tools);
-        let child = spawn_agent(&self.launch().install_path, dir)?;
+        let child = spawn_agent(&self.launch().install_path, dir, path)?;
         match child.pin() {
             Ok(process) => *handle.spawned.lock().unwrap() = Some(process),
             // Known later from the socket, or from the lock, if at all.
@@ -2220,8 +2229,13 @@ async fn dial(dir: &Path) -> Option<Connected> {
 /// Starts `amux agent <dir>` detached from the daemon, in its folder: its
 /// own process group (on Windows its own console, with no window), so the
 /// daemon's terminal and death do not reach it, and no pipe to the daemon,
-/// which would break when the daemon goes.
-fn spawn_agent(install_path: &Path, dir: &Path) -> io::Result<os::process::AsyncBackground> {
+/// which would break when the daemon goes. `path` is its PATH where that isn't
+/// the daemon's.
+fn spawn_agent(
+    install_path: &Path,
+    dir: &Path,
+    path: Option<String>,
+) -> io::Result<os::process::AsyncBackground> {
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -2231,6 +2245,7 @@ fn spawn_agent(install_path: &Path, dir: &Path) -> io::Result<os::process::Async
     command
         .args(["internal", "agent"])
         .arg(dir)
+        .envs(path.map(|path| ("PATH", path)))
         .kill_on_drop(false);
     let given = os::process::Given {
         stderr: os::process::Stream::File(log),

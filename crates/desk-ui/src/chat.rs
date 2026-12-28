@@ -12,7 +12,7 @@ use gui::text::span;
 use gui::window::ScrollBars;
 use ui_parts::feed::{leads, preview_of};
 
-use crate::asks::{asks, keys_in_use};
+use crate::asks::{ByKey, asks, keys_in_use};
 use crate::composer::composer;
 use crate::controls::cross_button;
 use crate::does::Do;
@@ -69,17 +69,13 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     // goes on, and sees that it is kept.
     let asked = maybe(chat.asks.as_ref(), |view| {
         let leads = leads(id, &preview_of(chat));
-        asks(
-            id,
-            view,
-            &chat.composer.stop,
-            chat.composer.has_message(),
-            keys,
-            &leads,
-            &drawn.patches,
+        let by = ByKey {
+            wanted: keys,
+            writes: chat.composer.has_message(),
+            answers: true,
             mac,
-        )
-        .grow_down()
+        };
+        asks(id, view, &chat.composer.stop, by, &leads, &drawn.patches).grow_down()
     });
     let writes = composer(id, chat, keys, pictures, desk.frame.picker.as_ref(), mac);
     let sandbox = maybe(chat.sandbox.as_ref(), |it| notice_card(&dated(it, now)));

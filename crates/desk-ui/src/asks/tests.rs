@@ -133,9 +133,13 @@ impl App for Asked {
             preview: None,
         };
         let (stop, patches) = (Offered::Hidden, Patches::default());
-        column([asks(
-            &self.0, &self.1, &stop, true, None, &leads, &patches, true,
-        )])
+        let by = ByKey {
+            wanted: None,
+            writes: true,
+            answers: true,
+            mac: true,
+        };
+        column([asks(&self.0, &self.1, &stop, by, &leads, &patches)])
     }
 
     fn carry_out(&mut self, (): (), _: &dyn Window) {}

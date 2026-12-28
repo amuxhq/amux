@@ -54,6 +54,25 @@ pub(crate) fn asks_with(secret: serde_json::Value, method: &str, url: &str) -> S
     })
 }
 
+/// The agent asks to run `line` with a key.
+#[cfg(unix)] // Unix only by nature: lines for sh
+fn asks_to_run(line: &str) -> Step {
+    Step::Tool(Tool {
+        name: Some("mcp__amux__run_with_secret".into()),
+        class: ToolClass::Consequential,
+        input: Some(serde_json::json!({
+            "secrets": { "example": {
+                "new": { "name": "Example", "description": "Read-only" },
+                "env": "TOKEN",
+            } },
+            "command": ["sh", "-c", line],
+            "why": "To put the fix on the server",
+        })),
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
 /// A net whose agents find `site`, made up on this machine.
 pub(crate) fn near(site: &Website) -> NetOptions {
     let stand_in = provider_fakes::binaries::path("examples/amux_stand_in");
@@ -142,7 +161,7 @@ async fn until_settled(net: &Net, host: &str, agent: &AgentRef) {
 
 fn allowed(asked: &AgentApprovals) -> wire::AnswerApprovalRequest {
     let given = wire::GivenSecret {
-        placeholder: "key".to_owned(),
+        placeholder: asked.waiting[0].secrets[0].placeholder.clone(),
         name: "Example".to_owned(),
         description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
@@ -366,10 +385,11 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
     net.shutdown().await.unwrap();
 }
 
-/// A subagent is settled while the request its person allowed is being made.
-/// The website's answer comes to nobody, and starts nobody.
+/// A subagent is stopped, as its parent ended, while the request its person
+/// allowed is being made. The website's answer comes to nobody, and starts
+/// nobody.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
+async fn an_answer_that_comes_late_does_not_start_a_stopped_subagent() {
     let (lets_go, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
     let site = Website::new(move |_| {
@@ -379,10 +399,14 @@ async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
         ok("", "All is well.")
     })
     .await;
-    let mut steps = vec![text("I look after it."), Step::TurnEnd];
-    for _ in 0..3 {
-        steps.extend([text("Noted."), Step::TurnEnd]);
-    }
+    let steps = vec![
+        text("I look after it."),
+        Step::TurnEnd,
+        // Told that its helper waits.
+        text("Noted."),
+        Step::TurnEnd,
+        Step::Exit { code: 0 },
+    ];
     let lead = AgentDecl::new("lead", "desk")
         .prompt("Look after it.")
         .steps(steps);
@@ -411,18 +435,27 @@ async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
     })
     .await
     .unwrap();
-    net.close_agent("helper").await.unwrap();
-    until_settled(&net, "desk", &helper).await;
+    net.settle("lead").await.unwrap();
+    net.send("lead", "That's all.").await.unwrap();
     let runtime = net.runtime("desk").unwrap();
     let id = uuid::Uuid::from_slice(&helper.agent_id).unwrap();
+    let lead = net.agent("lead").unwrap().id;
+    until("both to be over", || async {
+        let lead = runtime.agent(lead).await.unwrap().lifecycle();
+        let is = [lead, runtime.agent(id).await.unwrap().lifecycle()];
+        (is == [Lifecycle::Exited; 2])
+            .then_some(())
+            .ok_or(format!("{is:?}"))
+    })
+    .await
+    .unwrap();
     let incarnation = runtime.agent(id).await.unwrap().incarnation;
     lets_go.send(()).unwrap();
     // Long enough for a start that would be a mistake to show.
     let window = std::time::Duration::from_secs(2);
-    net_harness::holds_for("the helper to stay settled", window, || async {
+    net_harness::holds_for("the helper to stay stopped", window, || async {
         let row = runtime.agent(id).await.unwrap();
-        let is = (row.lifecycle(), row.incarnation, row.approvals);
-        is == (Lifecycle::Exited, incarnation, None)
+        (row.lifecycle(), row.incarnation) == (Lifecycle::Exited, incarnation)
     })
     .await
     .unwrap();
@@ -539,6 +572,99 @@ async fn an_answer_reaches_an_agent_that_left_while_its_daemon_was_away() {
     net.shutdown().await.unwrap();
 }
 
+/// The daemon is killed while a command waits for its person, while it runs,
+/// and once its agent has heard of it. The command runs once, and is told of
+/// once.
+#[cfg(unix)] // Unix only by nature: lines for sh
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_runs_once_and_is_told_of_once_however_often_its_daemon_dies() {
+    let site = Website::new(|_| ok("", "unused")).await;
+    let runs =
+        "echo \"$$\" >> ../ran; until test -e ../go; do sleep 0.1; done; echo \"has $TOKEN\"";
+    let steps = vec![
+        asks_to_run(runs),
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("The fix is there."),
+        Step::TurnEnd,
+        text("I was told again."),
+        Step::TurnEnd,
+    ];
+    let work = tempfile::tempdir().unwrap();
+    let folder = work.path().join("shop");
+    std::fs::create_dir(&folder).unwrap();
+    let lead = AgentDecl::new("lead", "desk")
+        .cwd(folder.to_str().unwrap())
+        .prompt("Put the fix there.")
+        .steps(steps);
+    let topology = Topology::new()
+        .host("desk")
+        .host("phone")
+        .link("desk", "phone");
+    let mut net = Net::start_with(topology.agent(lead), near(&site))
+        .await
+        .unwrap();
+    let lead = net.agent("lead").unwrap();
+    let lead = AgentRef {
+        host_id: lead.host_id.as_bytes().to_vec(),
+        agent_id: lead.id.as_bytes().to_vec(),
+    };
+    until_waiting(&net, "phone", &lead, 1).await;
+    net.settle("lead").await.unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let asked = until_waiting(&net, "phone", &lead, 1).await;
+    until("the answer to be taken", || async {
+        let mut there = approvals(&net, "phone", &lead).await;
+        // The phone may have yet to find its way back.
+        let answered = there.answer_approval(allowed(&asked)).await;
+        answered.map(drop).map_err(|status| status.to_string())
+    })
+    .await
+    .unwrap();
+    let ran = || std::fs::read_to_string(work.path().join("ran")).unwrap_or_default();
+    until("the command to run", || async {
+        ran().ends_with('\n').then_some(()).ok_or("it doesn't")
+    })
+    .await
+    .unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    std::fs::write(work.path().join("go"), "").unwrap();
+    let pid = ran().trim().parse().unwrap();
+    until("the command to end", || async {
+        let process = os::process::ProcessRef::open(pid);
+        let runs = process.is_ok_and(|process| process.alive());
+        (!runs).then_some(()).ok_or("it runs")
+    })
+    .await
+    .unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let hears = async |net: &Net| {
+        let mut chat = net.observe("desk", "lead", 50).await.unwrap();
+        let heard = |events: &[SessionEvent]| says(events, "The fix is there.");
+        chat.observe_until(heard, net_harness::PATIENCE)
+            .await
+            .unwrap();
+        chat
+    };
+    drop(hears(&net).await);
+    net.settle("lead").await.unwrap();
+
+    net.kill_daemon("desk").await.unwrap();
+    net.restart_daemon("desk").await.unwrap();
+    let mut chat = hears(&net).await;
+    let window = std::time::Duration::from_secs(2);
+    let again = chat.observe_until(|events| says(events, "I was told again."), window);
+    assert!(again.await.is_err(), "it was told twice");
+    assert_eq!(ran().lines().count(), 1);
+    drop(chat);
+    until_waiting(&net, "desk", &lead, 0).await;
+    has_no_key(net.root(), "To put the fix on the server");
+    net.shutdown().await.unwrap();
+}
+
 /// A sandbox goes to sleep on a request that waits, and wakes with the
 /// answer, from whichever device it comes.
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
@@ -570,6 +696,49 @@ async fn a_sandbox_sleeps_while_its_person_is_asked_and_wakes_with_the_answer() 
     has_no_key(world.net.root(), nowhere);
     if let Ground::Pretend(folders) = &world.ground {
         has_no_key(&folders.folder(&world.machines().await[0].id), nowhere);
+    }
+    world.end().await;
+}
+
+/// A sandbox is put to sleep while a command runs that won't be asked to end.
+/// It is ended all the same, and its agent hears so, before the machine and
+/// what its provider keeps of it go to sleep without the key.
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_to_sleep_without_a_command_that_will_not_end() {
+    use sandbox_core::provider::Power;
+
+    use crate::spec_sandboxes::{World, quick};
+    use crate::support::ground::Ground;
+
+    let steps = vec![
+        asks_to_run("trap '' TERM; echo \"begun with $TOKEN\"; while :; do sleep 0.2; done"),
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("It was cut short."),
+        Step::TurnEnd,
+    ];
+    let world = World::with(&["desk", "laptop"], quick(), steps, &[]).await;
+    world.start("desk").await;
+    let asked = until_waiting(&world.net, "laptop", &world.chat(), 1).await;
+    allows(&world.net, "laptop", &world.chat(), &asked).await;
+    until("the command to run", || async {
+        let id = world.chat().agent_id;
+        let runtime = world.net.runtime("laptop").unwrap();
+        let row = runtime.read_store(move |store| store.agent_by_id(&id).unwrap());
+        let row = row.await.unwrap().ok_or("no row")?;
+        let jobs = row.status.background_jobs;
+        (jobs == 1).then_some(()).ok_or("no job")
+    })
+    .await
+    .unwrap();
+    world.sleep_now("desk").await;
+    world.until_says("laptop", "It was cut short.").await;
+    world.until_power(Power::Asleep).await;
+    let why = "To put the fix on the server";
+    has_no_key(world.net.root(), why);
+    if let Ground::Pretend(folders) = &world.ground {
+        has_no_key(&folders.folder(&world.machines().await[0].id), why);
     }
     world.end().await;
 }

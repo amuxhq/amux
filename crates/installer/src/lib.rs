@@ -378,8 +378,12 @@ fn make_executable(path: &Path) -> Result<(), Error> {
 /// None on Windows, which has no login shell: amux reads the logged-on
 /// PATH there itself (`os::paths::current_path`).
 async fn login_path() -> Option<String> {
+    path_of(&os::paths::login_shell()?).await
+}
+
+/// The PATH a terminal has in which `shell` was started.
+pub async fn path_of(shell: &Path) -> Option<String> {
     const MARK: &str = "__amux_path__";
-    let shell = os::paths::login_shell()?;
     let output = tokio::time::timeout(
         Duration::from_secs(10),
         tokio::process::Command::new(shell)

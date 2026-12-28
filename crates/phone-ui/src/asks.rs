@@ -79,6 +79,22 @@ pub fn asks(
     stop: &Offered<Act, Why>,
     leads: Leads,
 ) -> El<Do> {
+    drawn(app, id, view, stop, leads, true)
+}
+
+/// One that has a sheet to itself, and so no card of its own.
+pub fn in_sheet(app: &FromApp, id: &ChatId, view: &AsksView, leads: Leads) -> El<Do> {
+    drawn(app, id, view, &Offered::Hidden, leads, false)
+}
+
+fn drawn(
+    app: &FromApp,
+    id: &ChatId,
+    view: &AsksView,
+    stop: &Offered<Act, Why>,
+    leads: Leads,
+    a_card: bool,
+) -> El<Do> {
     let look = app.look;
     let ask = Ask {
         look,
@@ -87,6 +103,10 @@ pub fn asks(
         view,
         leads,
     };
+    let panel = |kids: Vec<El<Do>>| match a_card {
+        true => panel(look, kids),
+        false => column(kids),
+    };
     let card = &view.card;
     let headline = says::headline(&card.body);
     let whole = match card.state {
@@ -94,11 +114,11 @@ pub fn asks(
             let said = format!("Sending your answer · {headline}");
             let sent = mark(icons::CIRCLE_ARROW_UP, look.grown(20.0), MUTED).stiff();
             let sending = row([sent, words(span(said, look.detail, INK)).lines(1)]);
-            panel(look, [sending.gap(10.0).pad_xy(16.0, 13.0)])
+            panel(vec![sending.gap(10.0).pad_xy(16.0, 13.0)])
         }
         CardState::NotConfirmed | CardState::Dismissed => {
             let kids = [ask.head(stop), ask.state()];
-            panel(look, [column(kids).gap(12.0).pad(16.0)])
+            panel(vec![column(kids).gap(12.0).pad(16.0)])
         }
         CardState::Open | CardState::Rejected(_) => {
             let around = |what: El<Do>| column([what]).pad_xy(16.0, 0.0);
@@ -113,7 +133,7 @@ pub fn asks(
             } else {
                 vec![head, scrolls(content), foot]
             };
-            panel(look, [column(kids).gap(12.0).pad_xy(0.0, 16.0).grow_down()])
+            panel(vec![column(kids).gap(12.0).pad_xy(0.0, 16.0).grow_down()])
         }
     };
     let whole = whole.role(Role::Group);

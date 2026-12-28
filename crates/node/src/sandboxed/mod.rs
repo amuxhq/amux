@@ -971,8 +971,32 @@ fn made_with_a_key(agent: &store::AgentRow) -> bool {
     doing.any(|one| matches!(one.wants, Some(wire::approval_request::Wants::Website(_))))
 }
 
+/// The PATH of a terminal here, and after it what else this daemon's has: a
+/// login shell of an image may leave out what the image itself put there.
+pub(crate) async fn path_of_a_terminal() -> Option<String> {
+    let terminal = installer::path_of(&os::paths::interactive_shell()).await?;
+    let own = std::env::var("PATH").unwrap_or_default();
+    Some(one_after_the_other(&terminal, &own))
+}
+
+fn one_after_the_other(first: &str, then: &str) -> String {
+    let mut all: Vec<&str> = Vec::new();
+    for folder in first.split(':').chain(then.split(':')) {
+        if !folder.is_empty() && !all.contains(&folder) {
+            all.push(folder);
+        }
+    }
+    all.join(":")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_is_looked_in_once_and_where_a_terminal_would() {
+        let path = super::one_after_the_other("/root/.bun/bin:/usr/bin:", "/usr/bin:/opt/tools");
+        assert_eq!(path, "/root/.bun/bin:/usr/bin:/opt/tools");
+    }
+
     use wire::{MakeCopyWork, SharedValue, Stamp};
 
     use super::*;

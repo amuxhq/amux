@@ -53,33 +53,33 @@ const RING_ROOM: f32 = 6.0;
 struct Ask<'a> {
     id: &'a ChatId,
     view: &'a AsksView,
-    keys: Option<&'a KeysWanted>,
-    mac: bool,
+    by: ByKey<'a>,
+}
+
+/// The keyboard as it is for an ask.
+pub struct ByKey<'a> {
+    pub wanted: Option<&'a KeysWanted>,
+    /// The person has words in a message, whose keys the ask's are then not.
+    pub writes: bool,
+    /// Return and Escape answer it at some point, which its buttons say.
+    pub answers: bool,
+    pub mac: bool,
 }
 
 /// While the keyboard is on the message under it.
 const BY_TAB: &str = "Tab to answer";
 
-/// `stop` ends the turn, for an ask that has no answer here. `writes` is
-/// whether the person has words in a message, whose keys the ask's are then
-/// not.
-#[expect(clippy::too_many_arguments)]
+/// `stop` ends the turn, for an ask that has no answer here.
 pub fn asks(
     id: &ChatId,
     view: &AsksView,
     stop: &Offered,
-    writes: bool,
-    keys: Option<&KeysWanted>,
+    by: ByKey<'_>,
     leads: &Leads,
     patches: &Patches,
-    mac: bool,
 ) -> El<Do> {
-    let ask = Ask {
-        id,
-        view,
-        keys,
-        mac,
-    };
+    let (writes, keys) = (by.writes, by.wanted);
+    let ask = Ask { id, view, by };
     let card = &view.card;
     let besides = maybe(view.switch.as_ref(), |switch| {
         tick(
@@ -520,7 +520,11 @@ impl Ask<'_> {
         if let Some(enter) = enter {
             field = field.on(Key::Enter, offer(enter).ready().cloned());
         }
-        let field = typed_in(field.el([]).name(name), KeysTarget::Field(at), self.keys);
+        let field = typed_in(
+            field.el([]).name(name),
+            KeysTarget::Field(at),
+            self.by.wanted,
+        );
         let field = layers([field.level(Align::Middle)]);
         field_frame(field.pad_xy(7.0, 0.0).height(28.0))
     }
@@ -614,9 +618,12 @@ impl Ask<'_> {
         // A key's sign is there before the key works, which is a moment after
         // the ask came, or once no message is being written: no button moves
         // away from under the pointer.
-        let shown = |by: &Offered, key: &str| AnswersBy {
-            key: keys_said(key, self.mac),
-            works: *by != Offered::Hidden,
+        let shown = |by: &Offered, key: &str| match self.by.answers {
+            true => AnswersBy {
+                key: keys_said(key, self.by.mac),
+                works: *by != Offered::Hidden,
+            },
+            false => AnswersBy::default(),
         };
         let enter = shown(&view.by_return, "⏎");
         let none = AnswersBy::default();

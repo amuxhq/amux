@@ -3,24 +3,24 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
     Read every crate's README and check their links.                                                 hh:mm
 
 
     Earlier work ›
 
   ▸ Read files
+
+    Then the clients.
+
+  ▸ Read 5 files
+
+    The test harnesses come last.
+
+  ▸ Read 5 files
+
+    And the odds and ends.
+
+  ▸ Read 5 files
 
     Every README is read; checking their links now.
 

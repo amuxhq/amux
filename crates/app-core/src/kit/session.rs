@@ -30,7 +30,7 @@ const WIDE_TAIL: u32 = 24;
 /// screen and what is paged in above it after trimming, or each new entry
 /// would trim what the next page reads again.
 const WIDE_CAP: u32 = 200;
-/// What is held of a chat nobody has open, for opening it to draw at once.
+/// What is held of a chat nobody has open and something still waits on.
 const NARROW: u32 = 8;
 /// How many older entries a page asks for.
 const PAGE: u32 = 24;
@@ -55,7 +55,7 @@ pub const TRANSCRIPT_CHECK: &str = "transcript.window";
 pub enum Depth {
     #[default]
     Off,
-    /// Enough to draw something the moment it opens.
+    /// Enough to hear what becomes of it.
     Narrow,
     /// Enough to read.
     Wide,

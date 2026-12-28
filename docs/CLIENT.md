@@ -30,8 +30,8 @@ Three rules shape the library:
   `just client-kind-check` holds the client crates to this: it lists every place in them that still matches a
   kind or a provider's name, each with why, and fails on any other.
 - **Nothing is persisted.** Every value the model holds can be re-served by the runtime, so the model is never
-  saved, checkpointed or restored. Closing a chat narrows its session to the few rows the fleet keeps, or drops it
-  for an exited agent; opening it again pages or rebuilds the rest from the runtime's rows.
+  saved, checkpointed or restored. A chat's session goes some minutes after the chat closes; opening it again
+  rebuilds it from the runtime's rows.
 
 ## The crates
 
@@ -329,8 +329,8 @@ attention may differ, including every ancestor whose family ranking may move. `a
 (`family_attention`). A child whose parent is removed heads its own family until the parent returns.
 
 After a reconnect the fleet re-lists: rows not listed again by the next CaughtUp are dropped. Agent rows stay
-small (phase, since-when, git facts); what an agent is saying or running comes from its session, which the fleet
-driver keeps open for every live agent (see [the fleet](#the-fleet)).
+small (phase, since-when, git facts, the line that says what the agent last did or said); the rest of what an agent
+says comes from its session, which is open only while its chat is (see [the fleet](#the-fleet)).
 
 ## The drivers
 
@@ -355,7 +355,7 @@ host, and from its replica for another host's agent even while that host is away
 is still taking its origin's replay, CaughtUp follows once it has.
 A finished turn is one entry, its record and the items its fold draws; the running turn is one entry, its
 record, what opened and steered it, and its newest items; `tail` and `cap` count entries. A chat opens with
-`OPEN_TAIL_ENTRIES` (24).
+`WIDE_TAIL` (24).
 
 | Method | What it does |
 |---|---|
@@ -403,9 +403,9 @@ host did. It also holds the sessions:
 
 | Method | What it does |
 |---|---|
-| `session(agent)` | The live agent's session, held off screen with 8 entries; `None` for an exited agent no chat shows, or while the session is still opening. |
-| `open(agent, window)` | The same session widened to a chat's `Window { tail, cap }`: older history pages in from the local runtime up to the tail. An exited agent's session opens here. |
-| `close(agent)` | The chat left the screen. The last close narrows a live agent's session back to its few rows and drops an exited agent's. Every `open` is paired with a `close`. |
+| `session(agent)` | The agent's session; `None` while nothing wants its chat. |
+| `open(agent, window)` | The agent's session, opened with a chat's `Window { tail, cap }`: the tail comes from the local runtime. |
+| `close(agent)` | The chat left the screen; its session goes once nothing wants it. Every `open` is paired with a `close`. |
 | `start(host, request, first)` | Starts an agent with its first message and holds its session from then, so `open` opens its chat before its host has made it ([Starting an agent](#starting-an-agent)). |
 | `set_foreground(foreground)` | The phone leaving or returning to the foreground: every session's stream is dropped, or reopened with a tail. |
 | `sessions()` | Every session held. |
@@ -589,11 +589,9 @@ splices `feed_changes` finds between two of them.
 
 ### Opening a chat
 
-`Fleet::open` widens the agent's session to a tail of outline entries, 24 on every client
-(`OPEN_TAIL_ENTRIES` in `app-core`), a finished turn being one entry. A live agent's session is
-already open with its few rows, and the rest of the tail pages in below them from the local runtime; an exited
-agent's opens with the whole tail. Either way the Snapshot and the newest rows come from the runtime's own rows,
-so the first render is correct at once. CaughtUp ends the opening for an agent of the runtime's own host; for
+Opening a chat opens the agent's session with a tail of outline entries, 24 on every client (`WIDE_TAIL` in
+`app-core`), a finished turn being one entry. The Snapshot and the newest rows come from the local runtime's own
+rows, so the first rows drawn are correct. CaughtUp ends the opening for an agent of the runtime's own host; for
 another host's agent it does so if the runtime's source for that agent is current, and follows the delta if it is
 catching up. Live events follow.
 
@@ -767,22 +765,23 @@ doing (`NeedsYou`, `Working`, `Starting`, `Idle`). Each client words and marks i
 apps' marks and words, and the Mac's status all draw from it, and a folded head speaks for its member that
 needs the person only through `loud`.
 
-The fleet keeps one live session per live agent, and it is the only session that agent has, so one agent never has
-two subscriptions. It is held before a chat needs it so that opening one draws at once.
+An agent has one session at most, so one agent never has two subscriptions, and has it only while something wants its
+chat. The list needs none: each row is drawn from the inventory. An app that held every live agent's chat a few
+entries deep, so that opening one had something to draw, read every word every agent wrote to do it.
 
-- **Off screen** a session holds 8 outline entries while its reader follows, enough to draw something the moment its
-  chat opens, and gathers no changes for a list. Opening a chat widens it and pages
-  older entries in from the local runtime; closing the chat narrows it again and lets go of the work read for the
-  turns its reader opened (`Msg::Left`): which turns were open was the chat's to know, so that work is held for no one.
-- **An exited agent has no session** until a chat opens it, and loses it when that chat closes. An agent that
-  exits while no chat shows it loses its session at once; one going live again gets a new one.
+- **Opening a chat** makes its session in the same step, so its message can be written at once, and its rows come
+  from the local runtime's own copy. That copy is kept current whatever clients have open.
+- **Leaving a chat** keeps its session for five minutes, so going back to it is instant.
+- **Something unfinished** keeps it longer, eight entries deep: a half-written answer, a message that may not have
+  arrived, an agent still being started, and a settle waiting for the agent's device, which a message the person
+  writes from another device calls off. Narrowing a session lets go of the work read for the turns its reader opened
+  (`Msg::Left`).
 - **Home is woken by the inventory.** A session's rows streaming in redraw its chat and never home: a new step or
   new words reach the row as a change of its `status`. A step's age moving is not a change; a client redraws home on
   a wake, never on a tick. A wake marks the agent changed in `take_changed()` and fires the
   fleet's change signal.
 - **The foreground.** `set_foreground(false)` drops every session's stream, an open chat's included, leaving
-  its rows and reading as reconnecting; `set_foreground(true)` reopens each with a tail at once and starts
-  sessions for agents that went live meanwhile.
+  its rows and reading as reconnecting; `set_foreground(true)` reopens each with a tail at once.
 
 The fleet feeds each session its entry and host (`set_entry`, `set_host`) whenever the inventory moves them,
 which is how the chat's header and its exited rule stay current. The two streams can disagree for one round trip, and the ownership rule above decides who wins:
@@ -805,7 +804,7 @@ are only ever sent live, after CaughtUp, so their base is what the client holds.
 stream: a `Prose` row reads `streaming: false` once its item is complete.
 
 Dropping is safe because an item always reaches the stream before its first Append. A session that holds
-nothing for a key has let that item go: it is below the window (a session off screen keeps only a few rows), or
+nothing for a key has let that item go: it is below the window, or
 it arrived while the reader was away and was released for the reload. The row comes back whole from the store
 the next time it is read, by a page or the reload. Fetching it instead would cost a `GetItem` per running item below
 the window, and with appends going to any open item, a long command below a small window would fetch on every

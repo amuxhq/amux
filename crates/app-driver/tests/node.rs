@@ -94,7 +94,7 @@ impl App for Reader {
             ..Interest::default()
         };
         let interest = self.chat.iter().map(|chat| (chat.clone(), want.clone()));
-        self.kit.begin_round(interest.collect());
+        self.kit.begin_round(now, interest.collect());
         let profiles: Vec<ProfileId> = match self.kit.told().profiles() {
             Have::Have(listed) | Have::Reconnecting(listed) => {
                 listed.profiles.iter().map(|p| p.id.clone()).collect()

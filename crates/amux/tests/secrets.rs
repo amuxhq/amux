@@ -153,7 +153,6 @@ async fn a_key_that_is_typed_is_not_shown() {
 
 /// A desk with one secret, `Fly`, and its person's client. Its agents do
 /// `steps`.
-#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
 async fn with_a_secret(steps: Vec<provider_fakes::Step>) -> (Desk, client::Client) {
     let desk = Desk::new(
         false,
@@ -175,7 +174,6 @@ async fn with_a_secret(steps: Vec<provider_fakes::Step>) -> (Desk, client::Clien
 }
 
 /// What the commands in this desk's terminals ask for, once there are `count`.
-#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
 async fn typed(client: &client::Client, count: usize) -> Vec<ApprovalRequest> {
     let own = client.admin().get_device_identity().await.unwrap().host_id;
     let asked = support::until("what the terminals ask for", || async {
@@ -200,7 +198,6 @@ async fn typed(client: &client::Client, count: usize) -> Vec<ApprovalRequest> {
     asked.await.unwrap()
 }
 
-#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
 async fn answers(
     client: &client::Client,
     request: &ApprovalRequest,
@@ -333,8 +330,45 @@ async fn a_command_that_is_not_allowed_runs_nothing() {
     assert!(!desk.work.join("ran").exists());
 }
 
+/// Windows has no way for one program to become another: amux stays, and ends
+/// as the program does. This one is a batch file, as npm's programs are.
+#[cfg(windows)] // Windows only by nature: batch files
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_file_runs_once_it_is_allowed_and_amux_ends_as_it_does() {
+    let (desk, client) = with_a_secret(Vec::new()).await;
+    let program = desk.work.join("deploy.cmd");
+    let lines = [
+        "@echo off",
+        "set /p LINE=",
+        "echo %LINE%: %TOKEN% %~1",
+        "exit 3",
+    ];
+    std::fs::write(&program, lines.join("\r\n")).unwrap();
+    let program = program.to_str().unwrap();
+    let args = [
+        "secret",
+        "run",
+        "--env",
+        "TOKEN=Fly",
+        "--",
+        program,
+        "to the shop",
+    ];
+    let allows = async {
+        let asked = typed(&client, 1).await.remove(0);
+        answers(&client, &asked, true).await.unwrap();
+    };
+    let (ran, ()) = tokio::join!(with(&desk, &args, "hello\r\n"), allows);
+    assert_eq!(ran.status.code(), Some(3), "{ran:?}");
+    let said = String::from_utf8(ran.stdout).unwrap();
+    assert!(
+        said.contains(&format!("hello: {PLANTED} to the shop")),
+        "{said}"
+    );
+    typed(&client, 0).await;
+}
+
 /// What the program prints would be in the agent's chat, with the key in it.
-#[cfg(unix)] // Unix only by nature: lines for sh, in a terminal
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agents_own_shell_is_asked_for_by_nobody() {
     // Even from a session of its own.

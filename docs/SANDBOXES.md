@@ -68,6 +68,12 @@ the line "Working" for ten seconds, then what the sandbox is at, with a clock
 from when it was sent. What stands in the way takes the line's place. A start
 with nothing to show for a minute, and nothing known against it, has both. The
 provider's own words are quoted under amux's, and never a network error's.
+A terminal, files, changes or a page on screen wants the sandbox as a message
+does, and what the chat would say of one stands in its place
+(`ChatPane::instead_of`), but not over what was read before. For the first ten
+seconds the tool says that it opens, as it does anywhere. The device refuses it
+at once where the sandbox can't start, so what was refused is asked for again
+when the sandbox is up.
 A list of agents gives the chat's reason in fewer words (`Known::stopped`), and
 only what stops the agent. It waits, and is not counted at work; or it needs its
 person; or its sandbox is gone. What is wrong with an account says nothing in

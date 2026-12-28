@@ -240,7 +240,12 @@ fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     // On the row it is about, or on a line of its own.
     let timed = chat.feed.live.as_ref().is_none_or(|live| live.timed);
     let activity = chat.feed.activity.as_ref().filter(|_| timed);
-    let turn = activity.and_then(|it| says::activity_stands_for(it, now_ms));
+    let starting = chat
+        .sandbox_wait
+        .as_ref()
+        .and_then(|wait| wait.starting.as_ref());
+    let turn = [activity, starting].into_iter().flatten();
+    let turn = turn.filter_map(|it| says::activity_stands_for(it, now_ms));
     // A job is said to have run for so many seconds, and then minutes.
     let jobs = chat.card.iter().flat_map(|card| &card.jobs);
     let jobs = jobs.map(|job| job.started_at_ms);

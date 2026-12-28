@@ -29,9 +29,8 @@ use crate::theme::Theme;
 const SUBJECT_LINES: usize = 6;
 /// How many lines of a patch show before "[Full Diff]".
 const DIFF_LINES: usize = 7;
-/// The rows around the box that are not its words: the chat's header, the
-/// box's edges and its keys.
-const BOX_CHROME: usize = 7;
+/// What an answer's number takes of its line.
+const ANSWER_LEAD: usize = "  1. ".len();
 /// How many lines of an option's preview show.
 const PREVIEW_LINES: usize = 8;
 const LOCAL_PAGE: &str = "This page is on the agent’s device; open the link in a browser there.";
@@ -88,7 +87,7 @@ pub(super) fn boxed(card: &AskCard) -> bool {
     !matches!(card.state, CardState::Dismissed)
 }
 
-/// Draws the ask `width` columns wide, on a terminal `rows` tall.
+/// Draws the ask `width` columns wide, in a box with room for `rows` lines.
 pub(super) fn draw(
     asks: &AsksView,
     chat: &ChatId,
@@ -250,10 +249,21 @@ impl At<'_> {
     /// box's own lines and every answer have theirs: the answers are what
     /// the ask is for, so the words give way.
     fn room(&self) -> usize {
-        let answers = self.asks.main.iter().count() + self.asks.others.len();
-        let answers = answers + self.asks.refusals.len();
-        self.rows
-            .saturating_sub(BOX_CHROME + self.doc.lines.len() + 1 + answers)
+        let asks = self.asks;
+        let answers = (asks.main.iter())
+            .chain(&asks.others)
+            .chain(&asks.refusals)
+            .map(|offer| {
+                let words = answer_words(&asks.card, &offer.outcome);
+                text::wrap(&words, self.width.saturating_sub(ANSWER_LEAD).max(1)).len()
+            });
+        let ways_out = match asks.reply.ready().or(asks.back.ready()) {
+            Some(_) => 2,
+            None => 0,
+        };
+        let after = 1 + answers.sum::<usize>() + ways_out;
+        (self.rows)
+            .saturating_sub(self.doc.lines.len() + after)
             .max(1)
     }
 
@@ -321,12 +331,11 @@ impl At<'_> {
                 warning,
                 ..
             } => {
-                self.wrapped(summary, theme.muted());
                 let warning: String = warning.iter().map(|run| &*run.text).collect();
                 if !warning.is_empty() {
                     self.wrapped(&warning, theme.warning());
                 }
-                self.edit(path, 1, None, "", patch);
+                self.edit(path, 1, None, summary, patch);
                 String::new()
             }
             _ => String::new(),
@@ -382,10 +391,29 @@ impl At<'_> {
         for words in more.into_iter().chain(at) {
             self.doc.put(words, theme.faint());
         }
-        self.wrapped(reason, theme.faint());
+        // The reason leaves the patch its few lines, and is whole with it.
+        let mut said = text::wrap(reason, width.max(1));
+        said.retain(|part| !part.is_empty());
+        if said.is_empty() {
+            self.doc.bare();
+        }
+        let most = self.room().saturating_sub(DIFF_LINES).max(1);
+        let long = said.len() > most;
+        if long && !self.face.whole {
+            said.truncate(most);
+            if let Some(last) = said.last_mut() {
+                *last = text::ellipsize(&format!("{last}…"), width);
+            }
+        }
         // A patch of several files names each file where its lines start;
         // each file's code is coloured as that file is.
         let mut lines: Vec<(char, Style, crate::code::Runs)> = Vec::new();
+        for part in said {
+            match long && self.face.whole {
+                true => lines.push((' ', theme.faint(), vec![(part, theme.faint())])),
+                false => self.words(&part, theme.faint()),
+            }
+        }
         for file in patch {
             if let Some(row) = &file.file {
                 lines.push((' ', theme.code(), vec![(file_words(row), theme.code())]));
@@ -404,8 +432,21 @@ impl At<'_> {
         // On a short screen the patch gives way to the answers; shown whole
         // it fills what the chat leaves and pages.
         let small = self.room().clamp(1, DIFF_LINES);
-        let whole = self.face.whole && lines.len() > small;
-        let cut = lines.len() > small && !whole;
+        // Its mark and the space after it are the line's, too.
+        let across = width.saturating_sub(2).max(1);
+        let wide = lines
+            .iter()
+            .any(|(_, _, body)| text::runs_width(body) > across);
+        let more = lines.len() > small || wide || long;
+        let whole = self.face.whole && more;
+        let cut = more && !whole;
+        if whole {
+            let parts = |(mark, style, body): (char, Style, crate::code::Runs)| {
+                let parts = text::wrap_runs(&body, across).into_iter().enumerate();
+                parts.map(move |(at, part)| (if at == 0 { mark } else { ' ' }, style, part))
+            };
+            lines = lines.into_iter().flat_map(parts).collect();
+        }
         let fits = self.room().max(small);
         let top = if whole {
             self.face.patch_top.min(lines.len().saturating_sub(fits))
@@ -413,7 +454,8 @@ impl At<'_> {
             0
         };
         let take = if cut {
-            small - 1
+            // Its last line says that there is more.
+            lines.len().min(small - 1)
         } else if whole {
             fits.min(lines.len())
         } else {
@@ -431,11 +473,12 @@ impl At<'_> {
             text::fill(line, *style, width);
         }
         if cut {
-            let hidden = lines.len() - take;
-            let s = if hidden == 1 { "" } else { "s" };
-            self.doc
-                .bare()
-                .put(format!("… {hidden} more line{s} "), theme.faint());
+            let said = match lines.len() - take {
+                0 => "… cut short ".to_owned(),
+                1 => "… 1 more line ".to_owned(),
+                hidden => format!("… {hidden} more lines "),
+            };
+            self.doc.bare().put(said, theme.faint());
             self.whole("[Full Diff]");
         } else if whole {
             self.doc.bare();
@@ -493,35 +536,26 @@ impl At<'_> {
     }
 
     /// The answers, numbered: the expected one first, the others that let
-    /// the agent go on, then the refusals, with the one Esc gives last.
+    /// the agent go on, then the refusals, the plainest of them last. Esc
+    /// gives none of them.
     fn answers(&mut self) {
         let asks = self.asks;
         let card = &*asks.card;
-        let mut list: Vec<(&AnswerOffer, bool)> = Vec::new();
-        list.extend(asks.main.iter().map(|offer| (offer, false)));
-        list.extend(asks.others.iter().map(|offer| (offer, false)));
-        if let Some((esc, rest)) = asks.refusals.split_first() {
-            list.extend(rest.iter().map(|offer| (offer, false)));
-            list.push((esc, true));
+        let mut list: Vec<&AnswerOffer> = asks.main.iter().chain(&asks.others).collect();
+        if let Some((no, rest)) = asks.refusals.split_first() {
+            list.extend(rest.iter().chain([no]));
         }
-        for (at, (offer, esc)) in list.into_iter().enumerate() {
+        for (at, offer) in list.into_iter().enumerate() {
             let label = answer_words(card, &offer.outcome);
             let at = self.numbered + at;
             let shortcut = (!card.default_to_no).then_some(at);
-            self.answer(shortcut, at, &label, offer, esc);
+            self.answer(shortcut, at, &label, offer);
         }
     }
 
     /// One numbered answer: its digit answers at once where the ask allows
     /// that, and a click on its line does.
-    fn answer(
-        &mut self,
-        digit: Option<usize>,
-        at: usize,
-        label: &str,
-        offer: &AnswerOffer,
-        esc: bool,
-    ) {
+    fn answer(&mut self, digit: Option<usize>, at: usize, label: &str, offer: &AnswerOffer) {
         let theme = self.theme;
         let ink = match offer.press {
             Offer::Ready(_) => theme.text(),
@@ -537,9 +571,6 @@ impl At<'_> {
         let room = self.width.saturating_sub(lead).max(1);
         let mut parts = text::wrap(label, room).into_iter();
         self.doc.put(parts.next().unwrap_or_default(), ink);
-        if esc {
-            self.doc.put("  esc", theme.faint());
-        }
         if let Offer::Ready(act) = &offer.press {
             let intent = TermIntent::Act(act.clone());
             self.doc.press_line(intent.clone());
@@ -645,10 +676,10 @@ impl At<'_> {
             self.doc.bare();
         }
         let send = label(&note.send);
-        self.answer(None, 0, &send, &note.send, false);
+        self.answer(None, 0, &send, &note.send);
         for (at, other) in note.others.iter().enumerate() {
             let words = label(other);
-            self.answer(None, at + 1, &words, other, false);
+            self.answer(None, at + 1, &words, other);
         }
         self.doc.bare().bare();
         self.offer('b', "back", &asks.back);
@@ -1162,7 +1193,7 @@ impl At<'_> {
                     outcome: ChoiceOutcome::OpenLink,
                     press: link.open.clone(),
                 };
-                self.answer(Some(0), 0, opened, &open, false);
+                self.answer(Some(0), 0, opened, &open);
                 self.numbered = 1;
                 self.doc.bare();
             }

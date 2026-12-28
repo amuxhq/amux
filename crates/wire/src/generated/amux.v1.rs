@@ -22059,9 +22059,10 @@ pub struct StartTaskRequest {
     /// Absent: the default branch.
     #[prost(message, optional, tag = "4")]
     pub start_from: ::core::option::Option<StartFrom>,
-    /// With its first message. Where it works there is the sandbox's to say, so
-    /// a person's client names no folder. An agent names one here, which is in
-    /// the checkout its subagent is to have a clone of, and no `repository`.
+    /// With its first message. Where it works there is the sandbox's to say. A
+    /// person's client may name the folder here it was started from, whose files
+    /// its sandboxes may be given. An agent names the one its subagent is to have
+    /// a clone of the checkout of, and no `repository`.
     #[prost(message, optional, tag = "5")]
     pub agent: ::core::option::Option<CreateAgentRequest>,
     /// The account as an agent knows it, which is told no ids: by its label, or

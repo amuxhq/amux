@@ -343,6 +343,8 @@ impl Shape for Phone {
             News::OpenSandboxes => place.open(body, PhonePage::Sandboxes),
             // Settling follows the account in front, wherever it changed.
             News::Switched | News::SandboxesConnected { .. } => {}
+            // It has no checkout to share files from.
+            News::FilesShared(_) => {}
         }
     }
 

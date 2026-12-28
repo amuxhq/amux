@@ -234,7 +234,7 @@ enum Command {
     /// Join stdin and stdout to a TCP port on a paired device's loopback,
     /// for `ssh -o ProxyCommand='amux tunnel desk 22' desk`.
     Tunnel {
-        /// The device, by name or id.
+        /// The device, by name or id, or an agent that is on it.
         device: String,
         /// The port on the device.
         port: u16,
@@ -243,7 +243,7 @@ enum Command {
     /// loopback, or with --socks, run a SOCKS5 proxy that reaches every
     /// port there.
     Forward {
-        /// The device, by name or id.
+        /// The device, by name or id, or an agent that is on it.
         device: String,
         /// The port on the device; not with --socks.
         #[arg(required_unless_present = "socks", conflicts_with = "socks")]

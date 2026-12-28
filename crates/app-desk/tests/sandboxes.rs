@@ -6,18 +6,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use app_core::asks::{AskField, AsksView};
 use app_core::composer::{Notice, UnderwayView};
 use app_core::devices::DevicesAct;
+use app_core::files::FilesOf;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
-use app_core::kit::{Effect, HostNews, Kind, Request};
+use app_core::kit::{ChatId, Effect, HostNews, Kind, Request};
 use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
+use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    MachineSize, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
-    SandboxesPage,
+    MachineSize, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet, SandboxWait,
+    SandboxesAct, SandboxesPage,
 };
+use app_core::terminals::{TerminalState, TerminalsAct};
 use app_core::{
     Act, ActivityNotice, AskBody, CardState, ExitCause, FieldId, NewAgentPick, Offer, Page,
-    RowKind, RowState, SecondLine, SectionKind, Why,
+    RowKind, RowState, SecondLine, SectionKind, Tool, Why,
 };
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World, shown};
 use ui_state::AgentKey;
@@ -773,7 +776,7 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     assert_eq!(asks.as_deref(), Some("Where should sandboxes run?"));
     let offers = desk.its_sandbox().offers.clone();
     let named: Vec<(&str, &str)> = offers.iter().map(|at| (&*at.name, &*at.about)).collect();
-    assert_eq!(named[0], ("boat", "$20 a month covers about 1,100 hours"));
+    assert_eq!(named[0], ("boat", "$20 a month covers about 550 hours"));
     desk.press(&offers[0].connect.as_ref().unwrap().act);
     assert_eq!(desk.opened(), [KEY_PAGE]);
     let sheet = desk.sheet().clone();
@@ -2535,4 +2538,133 @@ fn a_message_to_a_sandbox_that_cannot_wake_does_not_wait() {
         at.trouble = SandboxTrouble::SignIn as i32;
     });
     desk.w.until_held(&held);
+}
+
+// --- a tool opened in a sandbox that is not up --------------------------------------
+
+impl Desk {
+    /// Opens a tool beside the chat, where a terminal has a size.
+    fn opens(&mut self, chat: &ChatId, how: DeskIntent) -> Tool {
+        self.go(how);
+        let tools = self.app.screen().frame.tools.as_ref().unwrap();
+        let front = tools.tabs.iter().find(|tab| tab.front).unwrap();
+        let tool = front.shows.tool().expect("a tool is in front");
+        if let Tool::Terminal(view) = tool {
+            let (cols, rows) = (80, 24);
+            let sized = TerminalsAct::Sized { view, cols, rows };
+            self.go(DeskIntent::from(Act::Terminals(chat.clone(), sized)));
+        }
+        tool
+    }
+
+    /// What is drawn in the tool's place.
+    fn stands_for(&self, chat: &ChatId, tool: &Tool) -> Option<SandboxWait> {
+        let screen = self.app.screen();
+        let files = screen.files.get(&FilesOf::Agent(chat.clone()));
+        screen.chats[chat].instead_of(tool, files).cloned()
+    }
+}
+
+/// The same, with an agent that has changed something in its repository.
+fn asleep_with_changes() -> (Desk, AgentKey) {
+    let mut desk = desk();
+    desk.sandbox.repo("shop");
+    desk.sandbox.write("shop/cart.txt", "one\n");
+    let agent = desk.sandbox.agent_in("brisk-otter", "~/shop");
+    desk.w.settle();
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    desk.sandbox_is(|at| at.power = SandboxPower::Asleep as i32);
+    (desk, agent)
+}
+
+/// Whichever it is, it says what a message that waits would, and only where it
+/// has nothing to show.
+#[test]
+fn every_tool_says_what_its_sleeping_sandbox_waits_for() {
+    let link = |url: &str| PreviewsAct::Link { url: url.into() };
+    let open = |tool| Err(ToolsAct::Open(tool));
+    let tools = [
+        (open(Shows::Files), Some(Kind::ListFolder)),
+        (open(Shows::Review), Some(Kind::OpenReview)),
+        (Err(ToolsAct::Terminal), Some(Kind::CreateTerminal)),
+        (Ok(link("http://localhost:3000/")), None),
+    ];
+    for (opens, asks) in tools {
+        let (mut desk, agent) = asleep_with_changes();
+        let chat = desk.laptop.chat(&agent);
+        let held = asks.map(|kind| desk.w.hold_request(&desk.app, kind, desk.sandbox));
+        let how = match opens {
+            Ok(link) => Act::Previews(chat.clone(), link).into(),
+            Err(tool) => DeskIntent::Tools(chat.clone(), tool),
+        };
+        let tool = desk.opens(&chat, how);
+        let says = |desk: &Desk| desk.stands_for(&chat, &tool);
+        assert_eq!(desk.wanted(), 1, "{tool:?}");
+        assert_eq!(says(&desk), None, "{tool:?} opens as it always does");
+        let began = desk.app.now();
+        desk.w.advance(10_000);
+        let starting = ActivityNotice::StartingSandbox {
+            since_ms: began,
+            words: "Starting the sandbox".into(),
+        };
+        let wait = says(&desk).unwrap_or_else(|| panic!("{tool:?} says nothing"));
+        assert_eq!(wait.starting, Some(starting), "{tool:?}");
+        assert_eq!(wait.notice, None);
+
+        desk.sandbox_is(|at| {
+            at.power = SandboxPower::Asleep as i32;
+            at.trouble = SandboxTrouble::TooManyAwake as i32;
+        });
+        let wait = says(&desk).unwrap();
+        assert_eq!(wait.starting, None);
+        assert_eq!(wait.notice, desk.chat_says(), "as its chat says it");
+        assert!(wait.notice.unwrap().waits);
+
+        desk.sandbox_is(|_| {});
+        assert_eq!(says(&desk), None, "{tool:?} is on its way now");
+        if let Some(held) = held {
+            desk.w.until_held(&held);
+            desk.w.release(held);
+        }
+        desk.w.settle();
+        desk.sandbox_is(|at| at.power = SandboxPower::Asleep as i32);
+        desk.w.advance(60_000);
+        if asks.is_some() {
+            assert_eq!(says(&desk), None, "{tool:?} has something to show");
+        }
+    }
+}
+
+#[test]
+fn a_tool_refused_for_an_ended_key_opens_by_itself_after_a_new_one() {
+    for opens in [ToolsAct::Open(Shows::Review), ToolsAct::Terminal] {
+        let (mut desk, agent) = asleep_with_changes();
+        let chat = desk.laptop.chat(&agent);
+        desk.sandbox_is(|at| {
+            at.power = SandboxPower::Asleep as i32;
+            at.trouble = SandboxTrouble::SignIn as i32;
+        });
+        let why = "the sandbox cannot be woken: the key is not valid".to_owned();
+        desk.sandbox.sandboxes(|at| at.cannot_wake = Some(why));
+        let tool = desk.opens(&chat, DeskIntent::Tools(chat.clone(), opens));
+        let wait = desk.stands_for(&chat, &tool).unwrap();
+        assert_eq!(wait.starting, None);
+        assert_eq!(wait.notice, desk.chat_says(), "{tool:?}");
+
+        desk.sandbox.sandboxes(|at| at.cannot_wake = None);
+        desk.sandbox_is(|_| {});
+        assert_eq!(desk.stands_for(&chat, &tool), None);
+        let pane = &desk.app.screen().chats[&chat];
+        match tool {
+            Tool::Review => {
+                let review = pane.parts.review.as_ref().unwrap();
+                let page = review.page.as_ref().unwrap();
+                assert!(page.header.is_some(), "{:?}", page.banners);
+            }
+            _ => {
+                let screen = pane.terminals.as_ref().unwrap().screen.as_ref();
+                assert_eq!(screen.unwrap().state, TerminalState::Live);
+            }
+        }
+    }
 }

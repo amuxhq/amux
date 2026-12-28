@@ -5,13 +5,14 @@
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
     AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice,
-    SandboxSheet, SandboxesAct, SignInRow, UnknownRow,
+    SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, FieldId, Why};
 use app_desk::DeskScreen;
 use gui::code::code;
 use gui::el::{
-    El, Item, Link, by_hand, column, layers, mark, maybe, nothing, rich, row, scroll, space, words,
+    Align, El, Item, Link, by_hand, column, layers, mark, maybe, nothing, rich, row, scroll, space,
+    words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -25,6 +26,7 @@ use crate::fields::{boxed, line_field, refused};
 use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
+use crate::words::chat::activity;
 use crate::words::{Now, dated, offer};
 use crate::{Do, icons, middle};
 
@@ -351,6 +353,25 @@ pub fn notice_card(notice: &SandboxNotice) -> El<Do> {
     .border(1.0, LINE)
     .round(CARD_CORNER)
     .name(&*notice.title)
+}
+
+/// In place of a tool that has nothing to show before its sandbox is up.
+pub fn sandbox_wait(wait: &SandboxWait, now: &Now) -> El<Do> {
+    let starting = maybe(wait.starting.as_ref(), |it| {
+        let (said, clock) = activity(it, now.ms());
+        let clock = clock.map(|clock| format!("  {clock}")).unwrap_or_default();
+        let said = vec![
+            span(said, BODY, SECONDARY),
+            span(clock, BODY.even_digits(), TERTIARY),
+        ];
+        row([spinner(""), rich(said).lines(1).aside()])
+            .gap(10.0)
+            .side(Align::Middle)
+    });
+    let notice = maybe(wait.notice.as_ref(), |it| notice_card(&dated(it, now)));
+    let all = column([starting, notice]).gap(14.0).pad(16.0);
+    let all = column([all.grow().most_width(452.0).side(Align::Middle)]);
+    column([space().grow_down(), all, space().grow_down()]).grow_down()
 }
 
 /// What there is to say wherever the person is, at the foot of the list of

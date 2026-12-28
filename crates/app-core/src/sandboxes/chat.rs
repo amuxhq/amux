@@ -9,7 +9,7 @@ use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
 };
 
-use super::{Known, ProviderKind, SandboxNotice, Sandboxes, SandboxesAct, words};
+use super::{Known, ProviderKind, SandboxNotice, SandboxWait, Sandboxes, SandboxesAct, words};
 use crate::accounts::AccountsAct;
 use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, SessionFollow, Told};
 use crate::sandboxes::SandboxButton;
@@ -40,6 +40,10 @@ pub(crate) struct Waking {
     /// When it last ended by itself.
     ended: Option<Ms>,
     held: Held,
+    /// The same for a terminal, files, changes or a page on screen.
+    tools: Held,
+    /// One of those was asked for, and the sandbox has not been up since.
+    asked: bool,
 }
 
 /// Whether the chat's agent is in a sandbox.
@@ -60,16 +64,22 @@ impl Waking {
         &self.held
     }
 
+    pub(crate) fn tools(&self) -> &Held {
+        &self.tools
+    }
+
     pub(crate) fn typed(&mut self, now: Ms) {
         self.typed = Some(now);
     }
 
     /// `uses` is whether something that is in the sandbox is on screen: a
-    /// terminal, its files or its changes.
-    pub(crate) fn settle(&mut self, chat: &ChatId, uses: bool, cx: &mut Cx<'_>) {
+    /// terminal, its files, its changes or a page it serves. Says whether what
+    /// was refused of those is to be asked for again: the sandbox could not
+    /// start then, and is up now.
+    pub(crate) fn settle(&mut self, chat: &ChatId, uses: bool, cx: &mut Cx<'_>) -> bool {
         if !in_sandbox(chat, cx.told()) {
             *self = Self::default();
-            return;
+            return false;
         }
         let now = cx.now;
         let until = self.typed.map(|typed| typed + TYPING_MS);
@@ -110,19 +120,28 @@ impl Waking {
             self.ended = None;
         }
         self.settle_waiting(chat, cx);
+        let up = self.up(chat, cx.told());
+        let waits = uses && up == Some(false);
+        self.tools.settle(waits, chat, cx);
+        self.asked |= waits;
+        up == Some(true) && std::mem::take(&mut self.asked)
+    }
+
+    /// Whether the sandbox is up, once it is known of.
+    fn up(&self, chat: &ChatId, told: &Told) -> Option<bool> {
+        let known = Known::of(&chat.profile, told)?;
+        let listed = known.sandbox(&chat.agent.host)?.power();
+        let said = self.said.as_ref().map(|said| said.power());
+        Some(listed == SandboxPower::Awake || said == Some(SandboxPower::Awake))
     }
 
     /// Whether what is sent waits here. Not where waiting gets nowhere: the
     /// daemon then refuses it at once, and says why.
     fn holds(&self, chat: &ChatId, told: &Told) -> bool {
-        let known = Known::of(&chat.profile, told);
-        let Some(listed) = known.and_then(|known| known.sandbox(&chat.agent.host)) else {
-            return false;
-        };
         let said = self.said.as_ref();
-        let up = listed.power() == SandboxPower::Awake
-            || said.is_some_and(|said| said.power() == SandboxPower::Awake);
-        !up && !self.unknown && !said.is_some_and(|said| hopeless(said.trouble()))
+        self.up(chat, told) == Some(false)
+            && !self.unknown
+            && !said.is_some_and(|said| hopeless(said.trouble()))
     }
 
     fn settle_waiting(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
@@ -481,5 +500,21 @@ impl Sandboxes {
             line: held.line(at.map(|(_, it)| it)),
             notice: long,
         }
+    }
+
+    /// What stands where a terminal, files, changes or a page of `chat` would
+    /// be, while its sandbox is not up: what the chat says of a message that
+    /// waits.
+    pub(crate) fn instead_of_tools(
+        &self,
+        chat: &ChatId,
+        held: &Held,
+        told: &Told,
+    ) -> Option<SandboxWait> {
+        held.since?;
+        let Between { line, notice } = self.between(chat, held, told);
+        // Before it is slow, a tool says that it opens, as it always does.
+        let starting = line.filter(|line| !matches!(line, ActivityNotice::Working { .. }));
+        (starting.is_some() || notice.is_some()).then_some(SandboxWait { starting, notice })
     }
 }

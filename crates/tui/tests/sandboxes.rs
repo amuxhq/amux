@@ -117,3 +117,148 @@ fn a_message_that_waits_for_its_sandbox_says_so_with_a_clock() {
     assert!(text.contains("Starting the sandbox · 1m 2s"), "{text}");
     assert!(text.contains("boat is taking longer than usual"), "{text}");
 }
+
+/// Down the page until these words are there: a row says what it takes once
+/// it is walked to.
+fn walk_to(seen: &mut Seen, words: &str) {
+    for _ in 0..40 {
+        if seen.shows(words) {
+            return;
+        }
+        seen.code(KeyCode::Down);
+    }
+    panic!("{words:?} never came:\n{}", seen.text());
+}
+
+/// The files are looked for once the sheet is open, and the keys are on what
+/// it is for as soon as there is something to share.
+#[test]
+fn files_are_shared_by_enter_though_the_sheet_opened_before_they_were_found() {
+    let mut seen = boxed(Sandboxes::to_share);
+    seen.press('w');
+    let held = (seen.w).hold_request(&seen.app, Kind::FindFiles, seen.here);
+    walk_to(&mut seen, "s share files");
+    seen.press('s');
+    assert!(seen.shows("Looking for them"), "{}", seen.text());
+    seen.w.release(held);
+    seen.w.settle();
+    assert!(seen.shows(".dev.vars"), "{}", seen.text());
+    let shared = |seen: &Seen| {
+        asked(seen, |asked| match asked {
+            Request::ShareFiles(share) => Some(share.paths.clone()),
+            _ => None,
+        })
+    };
+    // The buttons are side by side.
+    seen.code(KeyCode::Right);
+    seen.code(KeyCode::Left);
+    assert_eq!(shared(&seen), Vec::<Vec<String>>::new());
+    seen.code(KeyCode::Enter);
+    assert_eq!(shared(&seen), [[".dev.vars"]]);
+    assert!(
+        seen.shows("Shared a file with every sandbox of shop"),
+        "it says so: {}",
+        seen.text()
+    );
+}
+
+/// The size in use is where the keys come to the sizes, from either side.
+#[test]
+fn the_keys_come_to_the_sizes_on_the_one_in_use() {
+    let mut seen = boxed(|at| {
+        at.all_well();
+        at.said.repositories[0].size = at.said.providers[0].sizes.get(1).cloned();
+    });
+    seen.press('w');
+    let on_sizes = |seen: &mut Seen| {
+        let text = seen.text();
+        let mut lines = text.lines();
+        lines.any(|line| line.contains('›') && line.contains("New sandboxes get"))
+    };
+    for _ in 0..40 {
+        if on_sizes(&mut seen) {
+            break;
+        }
+        seen.code(KeyCode::Down);
+    }
+    assert!(on_sizes(&mut seen), "{}", seen.text());
+    // From the second of three, one on is the third.
+    seen.code(KeyCode::Right);
+    seen.code(KeyCode::Enter);
+    let set = asked(&seen, |asked| match asked {
+        Request::SetRepositorySize(set) => set.size.as_ref().map(|size| size.memory_gb),
+        _ => None,
+    });
+    assert_eq!(set, [32]);
+}
+
+/// A card on a screen of an ordinary size, with every answer and the reply in
+/// sight. Esc goes back and answers nothing, and the whole script can be read
+/// before it is accepted.
+#[test]
+fn a_proposed_setup_fits_is_read_whole_and_is_not_refused_by_esc() {
+    let mut w = World::new(1);
+    let (here, sandbox) = (w.machine("studio"), w.machine("boat"));
+    w.pair(here, sandbox);
+    here.sandboxes(Sandboxes::all_well);
+    here.has_as_a_sandbox(sandbox, false);
+    let mut seen = Seen::start(w, here);
+    sandbox.repo("shop");
+    let agent = sandbox.agent_in("cart-totals", "~/shop");
+    seen.w.settle();
+    let long = format!(
+        "sudo apt-get install -y {} the-last-one",
+        "a-package ".repeat(20)
+    );
+    here.sandboxes(|at| {
+        let mut one = shown::one(sandbox.host_id());
+        shown::proposes(&mut one, &agent.agent);
+        let script = one.proposal.as_mut().and_then(|it| it.script.as_mut());
+        script.unwrap().setup.push_str(&long);
+        at.said.sandboxes = vec![one];
+    });
+    seen.resize(120, 40);
+    seen.open(&agent);
+    seen.w.advance(600);
+    let text = seen.text();
+    for words in ["1. ", "2. ", "3. "] {
+        assert!(text.contains(words), "{words:?}:\n{text}");
+    }
+    seen.press('f');
+    assert!(seen.shows("the-last-one"), "whole:\n{}", seen.text());
+    seen.code(KeyCode::Esc);
+    seen.code(KeyCode::Esc);
+    let answers = asked(&seen, |asked| {
+        matches!(asked, Request::AnswerSetUp(_)).then_some(())
+    });
+    assert_eq!(answers, [], "Esc answers nothing");
+}
+
+/// A sandbox takes a while to be there, and its chat is not empty meanwhile.
+#[test]
+fn a_new_sandboxs_chat_has_the_persons_message_and_what_is_happening() {
+    let mut seen = boxed(Sandboxes::all_well);
+    seen.press('n');
+    seen.ctrl('s');
+    seen.press('w');
+    seen.click_on("New Sandbox");
+    seen.typed("Fix the flaky cart spec");
+    seen.code(KeyCode::Enter);
+    let task = asked(&seen, |asked| match asked {
+        Request::StartTask(task) => Some(task.sandbox_id.clone()),
+        _ => None,
+    });
+    let [sandbox] = &task[..] else {
+        panic!("one was asked for: {task:?}");
+    };
+    let since = seen.now();
+    seen.here.sandboxes(|at| {
+        let starts = |at: &mut wire::SandboxStatus, asked| at.starting_since_ms = Some(asked);
+        at.said.sandboxes = vec![shown::starts(sandbox.clone(), starts, since)];
+    });
+    seen.w.advance(14_000);
+    seen.draw();
+    let text = seen.text();
+    assert!(text.contains("Fix the flaky cart spec"), "{text}");
+    assert!(text.contains("Starting the sandbox"), "{text}");
+}

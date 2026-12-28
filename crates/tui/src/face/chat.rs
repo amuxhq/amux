@@ -1761,7 +1761,7 @@ fn ask_hint(
         let enter = if typing { "send" } else { "choose" };
         pairs.push(("enter", enter));
     }
-    if asks.by_escape.ready().is_some() {
+    if asks.back.ready().is_some() {
         pairs.push(("esc", "back"));
     }
     // A subagent's chat takes no messages: Ctrl+X stops the subagent, not a
@@ -1795,7 +1795,9 @@ fn draw_ask(
         face.page = Some(super::PageAt {
             of,
             stops: Vec::new(),
+            walks: super::doc::Walks::default(),
             walk: None,
+            walked: false,
             top: 0,
             keys: Vec::new(),
         });
@@ -1925,14 +1927,14 @@ fn ask_box(
 ) -> (AskLines, Option<(usize, usize)>) {
     let theme = face.theme;
     let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
-    let drawn = draw_ask(face, chat, asks, rows, inner);
+    let room = rows.saturating_sub(above + ASK_AROUND).max(3);
+    let drawn = draw_ask(face, chat, asks, room, inner);
     let walk = face.page.as_ref().and_then(|page| page.walk);
     let walked_row = walk.and_then(|at| drawn.doc.stop_line(at));
     let walked = walk.and_then(|at| face.page.as_ref()?.stops.get(at).cloned());
     let (mut lines, mut spots, mut caret) = drawn.doc.into_parts();
     // A box taller than the room left shows the part with the caret or the
     // line walked to, so the header above and the keys below stay in sight.
-    let room = rows.saturating_sub(above + ASK_AROUND).max(3);
     let mut top = 0;
     if lines.len() > room {
         let kept = face.page.as_ref().map_or(0, |page| page.top);

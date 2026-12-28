@@ -235,9 +235,10 @@ message StartTaskRequest {
   string repository = 3;
   // Absent: the default branch.
   StartFrom start_from = 4;
-  // With its first message. Where it works there is the sandbox's to say, so
-  // a person's client names no folder. An agent names one here, which is in
-  // the checkout its subagent is to have a clone of, and no `repository`.
+  // With its first message. Where it works there is the sandbox's to say. A
+  // person's client may name the folder here it was started from, whose files
+  // its sandboxes may be given. An agent names the one its subagent is to have
+  // a clone of the checkout of, and no `repository`.
   CreateAgentRequest agent = 5;
   // The account as an agent knows it, which is told no ids: by its label, or
   // as its provider is called.

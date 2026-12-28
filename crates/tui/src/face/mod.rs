@@ -196,7 +196,11 @@ pub struct Face {
 struct PageAt {
     of: PageOf,
     stops: Vec<doc::Stop>,
+    walks: doc::Walks,
     walk: Option<usize>,
+    /// The person walked, so nothing but them moves it: what is asked over a
+    /// page may be drawn before what it is for is known.
+    walked: bool,
     top: usize,
     /// What a letter or digit presses there.
     keys: Vec<(char, TermIntent)>,
@@ -375,7 +379,7 @@ impl Face {
             .is_some_and(|list| list.working > 0);
         let chat = chat::open(&self.screen)
             .and_then(|chat| self.screen.chats.get(&chat))
-            .is_some_and(|pane| pane.feed.activity.is_some());
+            .is_some_and(|pane| pane.feed.activity.is_some() || pane.sandbox_wait.is_some());
         working || chat || self.screen.frame.notice.is_some() || self.screen.frame.quitting
     }
 
@@ -755,14 +759,21 @@ impl Face {
         }
         let rows = usize::from(self.size.1 / 2).max(1);
         let page = self.page.as_mut()?;
-        let last = page.stops.len().checked_sub(1);
+        let way = match key.code {
+            Code::Down | Code::Tab => Some(doc::Way::Down),
+            Code::Up | Code::BackTab => Some(doc::Way::Up),
+            // From nothing walked to they are the core's.
+            Code::Left if page.walk.is_some() => Some(doc::Way::Left),
+            Code::Right if page.walk.is_some() => Some(doc::Way::Right),
+            _ => None,
+        };
+        if let Some(way) = way {
+            page.walk = page.walk.map(|at| page.walks.go(at, way)).or(Some(0));
+            page.walk = page.walk.filter(|_| !page.stops.is_empty());
+            page.walked = true;
+            return Some(Vec::new());
+        }
         match key.code {
-            Code::Down | Code::Tab => {
-                page.walk = last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)));
-            }
-            Code::Up | Code::BackTab => {
-                page.walk = last.map(|_| page.walk.map_or(0, |at| at.saturating_sub(1)));
-            }
             Code::PageUp => page.top = page.top.saturating_sub(rows),
             Code::PageDown => page.top += rows,
             Code::Enter if !key.ctrl && !key.alt => {
@@ -1359,6 +1370,7 @@ impl Face {
                         |stop| matches!(stop, doc::Stop::Field(field, _) if *field == id),
                     );
                     page.walk = at.or(page.walk);
+                    page.walked = true;
                 }
                 Vec::new()
             }
@@ -1533,7 +1545,9 @@ impl Face {
             self.page.get_or_insert_with(|| PageAt {
                 of: of.clone(),
                 stops: Vec::new(),
+                walks: doc::Walks::default(),
                 walk: None,
+                walked: false,
                 top: 0,
                 keys: Vec::new(),
             });
@@ -1631,6 +1645,7 @@ impl Face {
             page.walk = stops.iter().position(|stop| stop.is(was));
         }
         let setup = matches!(of, PageOf::Setup(_));
+        let asked_over = matches!(of, PageOf::Sheet(_) | PageOf::Secret(_));
         if setup && fresh {
             // Setting up starts in its first field, the device's name, as
             // a form does, or on an ask already waiting for an answer.
@@ -1644,10 +1659,11 @@ impl Face {
             // repositories and recent chats) stay unwalked so Enter still
             // continues.
             page.walk = stops.iter().position(|stop| !page.stops.contains(stop));
-        } else if page.walk.is_none() {
+        } else if page.walk.is_none() || asked_over && !page.walked {
             page.walk = doc.asking;
         }
         page.stops = stops;
+        page.walks = doc.walks();
         page.walk = page
             .walk
             .filter(|_| !page.stops.is_empty())
@@ -1754,6 +1770,7 @@ impl Face {
         }
         let (words, style) = match frame.notice.as_ref()? {
             app_term::Notice::AlreadySettled => ("Already settled".to_owned(), theme.muted()),
+            app_term::Notice::Done(words) => (words.clone(), theme.muted()),
             app_term::Notice::Gone { why, name, device } => {
                 let why = match why {
                     app_core::Gone::Deleted => format!("{name} was deleted"),

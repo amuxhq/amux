@@ -16,21 +16,21 @@ use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
 use crate::devices::{DevicesAround, DevicesView};
 use crate::feed::{BytesView, FeedMoved, FeedRows, FeedView, RulerView};
-use crate::files::{FilesOf, FilesPane};
+use crate::files::{FilesOf, FilesPane, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_rows, rows_moved};
 use crate::network::NetworkView;
 use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::notifications::NotificationsView;
 use crate::parts;
-use crate::previews::PreviewsView;
+use crate::previews::{PageProblem, PreviewsView};
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewRows, ReviewShown};
-use crate::sandboxes::{SandboxNotice, Sandboxes, SandboxesAround, SandboxesPage};
+use crate::sandboxes::{SandboxNotice, SandboxWait, Sandboxes, SandboxesAround, SandboxesPage};
 use crate::secrets::{Secrets, SecretsPage};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
-use crate::terminals::{TerminalLines, TerminalsView};
+use crate::terminals::{TerminalLines, TerminalState, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -149,6 +149,9 @@ parts! {
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
         sandbox: Option<SandboxNotice>,
+        /// What a tool that has nothing to show yet says of that sandbox
+        /// ([`ChatPane::instead_of`]).
+        sandbox_wait: Option<SandboxWait>,
         /// What its agent uses of the person's keys just now.
         keys_in_use: Option<KeyUse>,
         /// Nobody knows whether its agent was started.
@@ -178,6 +181,55 @@ impl std::ops::Deref for ChatPane {
 
     fn deref(&self) -> &ChatParts {
         &self.parts
+    }
+}
+
+impl ChatPane {
+    /// What to draw in place of `tool`: its sandbox is not up, and nothing of
+    /// it was here before. `files` are the agent's.
+    pub fn instead_of(&self, tool: &Tool, files: Option<&FilesPane>) -> Option<&SandboxWait> {
+        let wait = self.sandbox_wait.as_ref()?;
+        let nothing = match tool {
+            Tool::Card => false,
+            Tool::Review => self.review_waits(),
+            Tool::Files => files.is_none_or(|files| files.lists_nothing(&Listing::Tree)),
+            Tool::Folder(path) => {
+                let at = Listing::Folder(path.clone());
+                files.is_none_or(|files| files.lists_nothing(&at))
+            }
+            Tool::File(id) => files.is_none_or(|files| files.reads_nothing(*id)),
+            Tool::Terminal(view) => self.terminal_waits(*view),
+            Tool::Page(id) => self.page_waits(*id),
+        };
+        nothing.then_some(wait)
+    }
+
+    fn review_waits(&self) -> bool {
+        let shown = self.parts.review.as_ref();
+        shown.is_none_or(|shown| match (&shown.round, &shown.page) {
+            (Some(round), _) => round.opening,
+            (None, page) => page.as_ref().is_none_or(|page| page.header.is_none()),
+        })
+    }
+
+    fn terminal_waits(&self, view: u64) -> bool {
+        let Some(terminals) = &self.terminals else {
+            return false;
+        };
+        let shown = terminals.screen.as_ref().filter(|it| it.view == view);
+        let tab = terminals.tabs.iter().find(|tab| tab.view == view);
+        match shown.map(|it| &it.state).or(tab.map(|tab| &tab.state)) {
+            Some(TerminalState::Making | TerminalState::Failed { .. }) | None => true,
+            Some(TerminalState::Coming | TerminalState::Lost) => self.terminal.is_empty(),
+            Some(TerminalState::Live | TerminalState::Ended { .. }) => false,
+        }
+    }
+
+    fn page_waits(&self, id: u64) -> bool {
+        let mut pages = self.previews.iter().flat_map(|it| &it.pages);
+        pages
+            .find(|page| page.id == id)
+            .is_some_and(|page| page.failure == Some(PageProblem::Unreachable) || page.loads_first)
     }
 }
 

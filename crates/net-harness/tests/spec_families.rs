@@ -303,9 +303,10 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
         provider: wire::agents::CLAUDE.into(),
         ..wire::CreateAgentRequest::default()
     };
-    let resolved = |name: &'static str| {
+    let resolved = |name: &str| {
+        let name = name.to_owned();
         let tools = tools.clone();
-        async move { tools.inventory().resolve_host(name).await }
+        async move { tools.inventory().resolve_host(&name).await }
     };
 
     // An attachment arm this host's build does not know decodes as no arm.
@@ -345,7 +346,20 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
 
     let error = refusal(resolved("Box").await.unwrap_err());
     assert_eq!(error.code(), ErrorCode::FailedPrecondition);
-    assert_eq!(error.message, "2 trusted hosts answer to Box");
+    let ids = ["box", "BOX"].map(|host| net.host(host).unwrap().host_id.simple().to_string());
+    let (said, named) = error.message.split_once("; name one by its id: ").unwrap();
+    assert_eq!(said, "2 trusted hosts answer to Box");
+    for id in &ids {
+        let start = named.split(", ").find(|start| id.starts_with(start));
+        let host = resolved(start.unwrap()).await.unwrap();
+        assert_eq!(
+            uuid::Uuid::from_slice(host.host_id())
+                .unwrap()
+                .simple()
+                .to_string(),
+            *id
+        );
+    }
     println!("spawn on \"Box\": FAILED_PRECONDITION ({})", error.message);
 
     let spawned = net

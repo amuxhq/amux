@@ -40,6 +40,8 @@ struct World {
     size: Option<Size>,
     /// The account began to pay.
     paid: bool,
+    /// When its account was last connected.
+    account_at: i64,
     done: Vec<Do>,
 }
 
@@ -61,6 +63,7 @@ impl World {
             server: None,
             size: None,
             paid: false,
+            account_at: 0,
             done: Vec::new(),
         }
     }
@@ -94,6 +97,7 @@ impl World {
             server: self.server,
             size: self.size,
             paid: self.paid,
+            account_at: self.account_at,
             ..Seen::default()
         }
     }
@@ -329,6 +333,32 @@ fn a_machine_that_vanished_is_not_made_again() {
     let _ = world.run(&mut device, true, PATIENCE, |_| false);
     assert_eq!(device.trouble(), Some(&ProviderError::Gone));
     assert_eq!(world.rules.created.len(), 1);
+}
+
+/// Nobody asks for it, so its provider isn't asked either.
+#[test]
+fn a_refused_key_is_no_trouble_once_its_account_has_another() {
+    for refusal in [
+        ProviderError::SignIn {
+            said: "revoked".into(),
+        },
+        ProviderError::Plan {
+            said: "pay first".into(),
+        },
+    ] {
+        let mut world = World::new(crate::like_boat());
+        let mut device = Device::default();
+        world.rules.refuse(Some(refusal.clone()));
+        let _ = world.run(&mut device, true, 60_000, |_| false);
+        let _ = world.run(&mut device, false, 60_000, |_| false);
+        assert_eq!(device.trouble(), Some(&refusal));
+        world.rules.refuse(None);
+        world.account_at += 1;
+        world.done.clear();
+        let _ = world.run(&mut device, false, 60_000, |_| false);
+        assert_eq!(device.trouble(), None);
+        assert_eq!(world.done, []);
+    }
 }
 
 #[test]

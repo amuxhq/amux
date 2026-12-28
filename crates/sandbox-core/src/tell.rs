@@ -89,9 +89,11 @@ impl<T: Copy + Ord> Tells<T> {
         Tell::Now
     }
 
-    /// The provider started one, so its key and its plan are good.
+    /// The provider started one, so its key and its plan are good. What it
+    /// refused before is over, though another may not have asked since.
     pub fn started(&mut self) {
         self.told.retain(|(stop, _)| !stop.is_of_account());
+        self.stopped.retain(|_, (stop, _)| !stop.is_of_account());
     }
 
     /// `who` is up.
@@ -178,6 +180,28 @@ mod tests {
             for who in [1, 2] {
                 wanted(&mut tells, who, stop, 0);
                 assert_eq!(left(&mut tells, who, stop, WAIT), Tell::Now);
+            }
+        }
+    }
+
+    /// The device may still hold the old refusal: nobody has asked since.
+    #[test]
+    fn a_refusal_from_before_the_account_was_put_right_is_not_told_again() {
+        for stop in [Stop::Key, Stop::Plan] {
+            for is_replaced in [true, false] {
+                let mut tells = Tells::default();
+                tells.account_is_of(7);
+                for who in [1, 2] {
+                    wanted(&mut tells, who, stop, 0);
+                }
+                assert_eq!(left(&mut tells, 1, stop, WAIT), Tell::Now);
+                match is_replaced {
+                    true => tells.account_is_of(8),
+                    false => tells.started(),
+                }
+                for who in [1, 2] {
+                    assert_eq!(left(&mut tells, who, stop, WAIT + 1), Tell::Nothing);
+                }
             }
         }
     }

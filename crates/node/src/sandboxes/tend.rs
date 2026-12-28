@@ -130,10 +130,9 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let stop = tells::stop(standing.trouble).filter(|_| is_open);
         // Its first message waits for it as any other does.
         let wanted = device.wants(&seen) || seen.has_task;
-        let changed_at = me.account_changed_at(&sandbox.provider_id);
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
         let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {
-            tells.account_is_of(changed_at);
+            tells.account_is_of(seen.account_at);
             if standing.up {
                 tells.is_up(unit.id);
             }
@@ -292,6 +291,7 @@ impl Unit {
             resting: linked && said.resting,
             busy: linked && said.busy,
             paid: me.edge().is_some_and(|edge| edge.pays()),
+            account_at: me.account_changed_at(&sandbox.provider_id),
             being_kept: me.is_being_kept(self.id, sandbox),
             server: me.server_held(sandbox),
             size: me.size_now(sandbox),

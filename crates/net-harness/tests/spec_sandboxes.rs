@@ -538,6 +538,41 @@ impl World {
             .unwrap();
     }
 
+    /// The phone wants notifications, and the desk knows where to send them.
+    async fn phone_wants_to_be_told(&self) {
+        let phone = self.net.runtime(PHONE).unwrap();
+        phone.want_notifications(Some(vec![5; 32]));
+        let desk = self.net.runtime("desk").unwrap();
+        self.until("the desk to know where to send", || async {
+            let hosts = desk.read_store(|store| store.trusted_hosts().unwrap());
+            let mut hosts = hosts.await.unwrap().into_iter();
+            hosts
+                .any(|host| host.push_key.is_some())
+                .then_some(())
+                .ok_or("no phone wants them")
+        })
+        .await
+        .unwrap();
+    }
+
+    /// The last thing the phone was sent about this chat, once that is `count`
+    /// and stays so for a few times as long as the wait before it.
+    async fn told(&self, count: usize) -> Push {
+        self.until("the phone to be told", || async {
+            let sent = self.pushes.0.lock().unwrap().len();
+            (sent >= count).then_some(()).ok_or(sent)
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let sent = self.pushes.0.lock().unwrap().clone();
+        assert_eq!(sent.len(), count, "{sent:?}");
+        let push = sent.last().unwrap().clone();
+        assert_eq!(push.host_id, self.sandbox.as_bytes());
+        assert_eq!(push.agent_id, self.agent.as_bytes());
+        push
+    }
+
     pub(crate) async fn machines(&self) -> Vec<Machine> {
         self.ground.provider().list().await.unwrap().machines
     }
@@ -1214,28 +1249,16 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.end().await;
 }
 
-/// Its person is told on their phone, once for as long as the key is refused
-/// and again after one that worked. A tap there opens the chat that waits.
+/// Its person is told on their phone, though their message is refused at once:
+/// once for as long as the key is, and again after one that worked. A tap there
+/// opens the chat they wrote in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_is_told_once_of_a_key_that_is_refused() {
     let world = World::new(&["desk", PHONE], quick(), many_turns()).await;
     let Ground::Pretend(folders) = world.ground.clone() else {
         return world.end().await;
     };
-    let phone = world.net.runtime(PHONE).unwrap();
-    phone.want_notifications(Some(vec![5; 32]));
-    let desk = world.net.runtime("desk").unwrap();
-    world
-        .until("the desk to know where to send", || async {
-            let hosts = desk.read_store(|store| store.trusted_hosts().unwrap());
-            let mut hosts = hosts.await.unwrap().into_iter();
-            hosts
-                .any(|host| host.push_key.is_some())
-                .then_some(())
-                .ok_or("no phone wants them")
-        })
-        .await
-        .unwrap();
+    world.phone_wants_to_be_told().await;
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
     for told in 1..=2 {
@@ -1243,45 +1266,49 @@ async fn a_phone_is_told_once_of_a_key_that_is_refused() {
         folders.rules().refuse(Some(ProviderError::SignIn {
             said: "This key has ended.".into(),
         }));
-        let mut service = world.service("desk").await;
-        let mut waits = Vec::new();
-        // The second to want it is a tool opened beside the message.
         for _ in 0..2 {
-            let asked = wire::WantAwakeRequest {
-                sandbox_id: world.sandbox.as_bytes().to_vec(),
-            };
-            waits.push(service.want_awake(asked).await.unwrap());
+            world.send("desk", "Go on.").await.unwrap_err();
+            let push = world.told(told).await;
+            assert_eq!(push.name, "open-the-shop");
+            let phone = host_id(&world.net, PHONE);
+            assert_eq!(push.recipients[0].host_id, phone.as_bytes());
+            let account = world.account;
+            assert_eq!(push.what, stopped(account, wire::SandboxStop::Key));
         }
-        world
-            .until("the phone to be told", || async {
-                let sent = world.pushes.0.lock().unwrap().len();
-                (sent == told).then_some(()).ok_or(sent)
-            })
-            .await
-            .unwrap();
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        let sent = world.pushes.0.lock().unwrap().clone();
-        assert_eq!(sent.len(), told, "{sent:?}");
-        let push = &sent[told - 1];
-        assert_eq!(push.host_id, world.sandbox.as_bytes());
-        assert_eq!(push.agent_id, world.agent.as_bytes());
-        assert_eq!(push.name, "open-the-shop");
-        assert_eq!(push.recipients[0].host_id, phone.host().as_bytes());
-        let refused = Pushed::Sandbox {
-            about: world.account.as_bytes().to_vec(),
-            said: wire::Said::SandboxStopped {
-                runs_on: "boat".into(),
-                why: wire::SandboxStop::Key,
-            },
-        };
-        assert_eq!(push.what, refused);
-        drop(waits);
         folders.rules().refuse(None);
         world.send("desk", "Go on.").await.unwrap();
         world.until_turns("desk", told + 1).await;
     }
-    drop((desk, phone));
     world.end().await;
+}
+
+/// The same of a machine somebody deleted in the provider's console.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_once_of_a_machine_that_is_gone() {
+    let world = World::new(&["desk", PHONE], quick(), two_turns()).await;
+    world.phone_wants_to_be_told().await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    world.until_power(Power::Asleep).await;
+    let machine = world.machines().await.remove(0);
+    world.ground.vanish(&machine.id).await;
+    for _ in 0..2 {
+        world.send("desk", "Close it.").await.unwrap_err();
+        let push = world.told(1).await;
+        let sandbox = world.sandbox;
+        assert_eq!(push.what, stopped(sandbox, wire::SandboxStop::Gone));
+    }
+    world.end().await;
+}
+
+fn stopped(about: Uuid, why: wire::SandboxStop) -> Pushed {
+    Pushed::Sandbox {
+        about: about.as_bytes().to_vec(),
+        said: wire::Said::SandboxStopped {
+            runs_on: "boat".into(),
+            why,
+        },
+    }
 }
 
 /// Its agent ended with it, which a device that was off has not heard. The

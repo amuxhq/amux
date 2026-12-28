@@ -83,10 +83,12 @@ every agent that ever ran there ask for the person at once.
 
 **What the phones are told of it** is decided in `sandbox-core`'s `tell`. Four
 troubles need the person: a key or a plan the provider refuses, a sandbox that
-never answered, and a machine that is gone. A device that wants the sandbox
+never answered, and a machine that is gone. A device where it was wanted
 sends a [push](CLOUD.md#push-notifications) once one has stood for as long as an
-agent's question does (`notify_delay_ms`), and nothing if it is over or nobody
-wants the sandbox by then. A key or a plan stops every sandbox on the account
+agent's question does (`notify_delay_ms`), and nothing if it is over by then or
+the chat was settled or deleted. Only what was wanted as the trouble was met
+counts, but it need not be wanted any longer: a message is refused at once where
+waiting gets nowhere. A key or a plan stops every sandbox on the account
 and is told once for all of them, naming the agent whose sandbox was wanted
 first. A device remembers what it told, only in memory, until a start works, the
 account's entry changes, or for the last two that sandbox is up. Two devices may

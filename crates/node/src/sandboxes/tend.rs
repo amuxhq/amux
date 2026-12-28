@@ -10,7 +10,7 @@ use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
-    CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
+    CloudToken, Filing, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
     SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
@@ -183,8 +183,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             }
         };
         // One with no chat yet is still being started, where its person looks.
-        let stop = tells::stop(standing.trouble)
-            .filter(|_| !is_deleted && sandbox.chat.is_some() && device.wants(&seen));
+        let chat = sandbox.chat.as_ref().filter(|_| !is_deleted);
+        let is_open = chat.is_some_and(|chat| chat.filing() != Filing::Closed);
+        let stop = tells::stop(standing.trouble).filter(|_| is_open);
+        let wanted = device.wants(&seen);
         let changed_at = me.account_changed_at(&sandbox.provider_id);
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
         let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {
@@ -192,7 +194,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             if standing.up {
                 tells.is_up(unit.id);
             }
-            tells.stands(unit.id, stop, wait, now)
+            tells.stands(unit.id, stop, wanted, wait, now)
         });
         if let (Tell::Now, Some(stop)) = (tell, stop) {
             me.tell_stopped(unit.id, sandbox.clone(), stop).await;

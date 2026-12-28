@@ -55,7 +55,7 @@ async fn crash(daemon: Daemon, runtime: Arc<ProfileRuntime>) {
     .unwrap();
 }
 
-fn prompt(id: &[u8], text: &str) -> Input {
+pub(crate) fn prompt(id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
         ClaudeInput {

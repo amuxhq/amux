@@ -23,6 +23,8 @@ use wire::{
     FindFilesRequest, SandboxProviderKind as Kind, SetFileRequest, ShareFilesRequest,
 };
 
+use crate::messaging::prompt;
+use crate::push::{DELAY, Recording, trust_a_phone};
 use crate::support;
 
 /// An account opened with a key, which here says whether it is a good one.
@@ -540,65 +542,101 @@ impl SandboxProvider for Empty {
     }
 }
 
+/// A device that has one sandbox, whose machine is [`Empty`], on a driven
+/// clock.
+struct WithEmpty {
+    install: Install,
+    provider: Arc<Empty>,
+    clock: agent_dir::ManualClock,
+    daemon: node::Daemon,
+    runtime: Arc<node::ProfileRuntime>,
+    account: uuid::Uuid,
+    id: uuid::Uuid,
+}
+
+impl WithEmpty {
+    async fn start(install: Install, push: Arc<dyn node::PushSender>) -> Self {
+        let provider = Arc::new(Empty::default());
+        let opened = provider.clone();
+        let mut launch = Launch {
+            accounts: Accounts::new(move |_, _| Some(opened.clone() as Arc<dyn SandboxProvider>)),
+            ..quiet_launch()
+        };
+        launch.core.notify_delay_ms = DELAY;
+        let clock = agent_dir::ManualClock::new(1_800_000_000_000);
+        let options = node::StartOptions {
+            clock: Arc::new(clock.clone()),
+            push,
+            ..install.serving("boot-1", launch)
+        };
+        let daemon = node::start(options, None).await.unwrap();
+        let runtime = runtime(&daemon, &install);
+        let account = uuid::Uuid::new_v4();
+        let kept = wire::SharedSandboxProvider {
+            kind: Kind::Boat as i32,
+            key: "key".into(),
+            mark: "abc123".into(),
+            ..Default::default()
+        };
+        let kept = prost::Message::encode_to_vec(&kept);
+        let name = format!("sandbox-provider/{account}");
+        runtime.shared().set(&name, kept).unwrap();
+        let with = Self {
+            install,
+            provider,
+            clock,
+            daemon,
+            runtime,
+            account,
+            id: uuid::Uuid::from_bytes([7; 16]),
+        };
+        with.is_shared(None);
+        with
+    }
+
+    /// Writes the sandbox to the list the person's devices share.
+    fn is_shared(&self, chat: Option<wire::SharedChat>) {
+        let sandbox = wire::SharedSandbox {
+            provider_id: self.account.as_bytes().to_vec(),
+            cloud: Some(wire::CloudToken::default()),
+            machine: Some(wire::SandboxMachine {
+                name: EMPTY.into(),
+                seen: true,
+                ..Default::default()
+            }),
+            told: true,
+            chat,
+            ..Default::default()
+        };
+        let sandbox = prost::Message::encode_to_vec(&sandbox);
+        let name = format!("sandbox/{}", self.id);
+        self.runtime.shared().set(&name, sandbox).unwrap();
+    }
+
+    /// Time goes on by `step` at a time, `times` times.
+    async fn pass(&self, step: Duration, times: usize) {
+        for _ in 0..times {
+            self.clock.advance(step.as_millis() as i64);
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    }
+}
+
 /// A sandbox's machine comes back with nothing on its disk. It is given a
 /// quarter of an hour, stopped once, and costs nothing from then on, though
 /// somebody still waits. A call that waited is told so. Somebody new who wants
 /// it, or another call, has it tried again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() {
-    let install = Install::new();
-    let provider = Arc::new(Empty::default());
-    let opened = provider.clone();
-    let launch = Launch {
-        accounts: Accounts::new(move |_, _| Some(opened.clone() as Arc<dyn SandboxProvider>)),
-        ..quiet_launch()
-    };
-    let clock = agent_dir::ManualClock::new(1_800_000_000_000);
-    let options = node::StartOptions {
-        clock: Arc::new(clock.clone()),
-        ..install.serving("boot-1", launch)
-    };
-    let daemon = node::start(options, None).await.unwrap();
-    let runtime = runtime(&daemon, &install);
-    let account = uuid::Uuid::new_v4();
-    let kept = wire::SharedSandboxProvider {
-        kind: Kind::Boat as i32,
-        key: "key".into(),
-        mark: "abc123".into(),
-        ..Default::default()
-    };
-    let kept = prost::Message::encode_to_vec(&kept);
-    let list = runtime.shared();
-    list.set(&format!("sandbox-provider/{account}"), kept)
-        .unwrap();
-    let id = uuid::Uuid::from_bytes([7; 16]);
-    let sandbox = wire::SharedSandbox {
-        provider_id: account.as_bytes().to_vec(),
-        cloud: Some(wire::CloudToken::default()),
-        machine: Some(wire::SandboxMachine {
-            name: EMPTY.into(),
-            seen: true,
-            ..Default::default()
-        }),
-        told: true,
-        ..Default::default()
-    };
-    let sandbox = prost::Message::encode_to_vec(&sandbox);
-    list.set(&format!("sandbox/{id}"), sandbox).unwrap();
-
-    // Time goes on by `step` at a time, `times` times.
-    let pass = async |step: Duration, times: usize| {
-        for _ in 0..times {
-            clock.advance(step.as_millis() as i64);
-            tokio::time::sleep(Duration::from_millis(3)).await;
-        }
-    };
+    let with = WithEmpty::start(Install::new(), Arc::new(node::NoopSender)).await;
+    let (runtime, provider, id) = (&with.runtime, &with.provider, with.id);
+    let pass = |step, times| with.pass(step, times);
     let counts = || {
         let counted = provider.0.lock().unwrap();
         (counted.starts, counted.stops, counted.up)
     };
-    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
-    let sandbox_calls = addressed(&runtime, &id.to_string()).await;
+    let mut service = wire::sandbox_service_client(addressed(runtime, "amux.local").await);
+    let sandbox_calls = addressed(runtime, &id.to_string()).await;
     let wanted = wire::WantAwakeRequest {
         sandbox_id: id.as_bytes().to_vec(),
     };
@@ -653,4 +691,78 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     assert_eq!(counts(), (3, 2, true), "called again");
     assert!(!called.is_finished(), "it waits for this try");
     drop(again);
+}
+
+/// Its person is told on their phone, though the message they sent was refused
+/// as soon as the device gave up: once, however often they write, and not where
+/// they settled the chat meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_once_of_a_sandbox_that_never_answered() {
+    for settled in [false, true] {
+        let install = Install::new();
+        trust_a_phone(&install);
+        let pushes = Arc::new(Recording::default());
+        let with = WithEmpty::start(install, pushes.clone()).await;
+        let chat = wire::SharedChat {
+            agent_id: vec![8; 16],
+            provider: "claude".into(),
+            name: "open-the-shop".into(),
+            filing: wire::Filing::Open as i32,
+            ..Default::default()
+        };
+        with.is_shared(Some(chat.clone()));
+        let chats = addressed(&with.runtime, &with.id.to_string()).await;
+        let writes = async |id: &[u8]| {
+            let mut chats = wire::agent_service_client(chats.clone());
+            let asked = wire::SendInputRequest {
+                agent_id: chat.agent_id.clone(),
+                input: Some(prompt(id, "Sweep the floor.")),
+            };
+            let sent = tokio::spawn(async move { chats.send_input(asked).await });
+            // Until it is given up, and a little of the wait.
+            for _ in 0..20 * 30 {
+                if sent.is_finished() {
+                    break;
+                }
+                with.pass(Duration::from_secs(2), 1).await;
+            }
+            assert!(sent.is_finished(), "it is never given up");
+            let refused = sent.await.unwrap().unwrap_err();
+            assert!(
+                refused.message().contains("this disk is not the sandbox's"),
+                "{refused}"
+            );
+        };
+        writes(b"i1").await;
+        with.pass(Duration::from_secs(2), 5).await;
+        assert!(pushes.sent().is_empty(), "{:?}", pushes.sent());
+        if settled {
+            with.is_shared(Some(wire::SharedChat {
+                filing: wire::Filing::Closed as i32,
+                ..chat.clone()
+            }));
+        }
+        with.pass(Duration::from_secs(2), 30).await;
+        assert_eq!(pushes.sent().len(), usize::from(!settled));
+        if !settled {
+            writes(b"i2").await;
+            with.pass(Duration::from_secs(2), 30).await;
+            let sent = pushes.sent();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            let said = wire::Said::SandboxStopped {
+                runs_on: "boat".into(),
+                why: wire::SandboxStop::NeverAnswered,
+            };
+            let about = with.id.as_bytes().to_vec();
+            assert_eq!(sent[0].what, node::Pushed::Sandbox { about, said });
+            assert_eq!(sent[0].agent_id, chat.agent_id);
+        }
+        let WithEmpty {
+            install,
+            daemon,
+            runtime,
+            ..
+        } = with;
+        drop((runtime, daemon, install));
+    }
 }

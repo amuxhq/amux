@@ -3,8 +3,9 @@
 //!
 //! An ended key or a used-up plan stops every sandbox on the account, so it is
 //! told once for all of them. The other two are about one machine. Nothing is
-//! told of a sandbox nobody wants, nor of a trouble that is over before the
-//! wait is.
+//! told of a sandbox nobody wanted when the trouble was met, nor of a trouble
+//! that is over before the wait is. Whoever wanted it may be gone by then:
+//! a call is refused at once where waiting gets nowhere.
 //!
 //! Each device tells for itself, of each account, and forgets what it told
 //! when it restarts. What it sends then takes the first one's place on the
@@ -44,7 +45,7 @@ pub enum Tell {
 /// What there is to tell of the sandboxes on one account.
 #[derive(Clone, Debug)]
 pub struct Tells<T> {
-    /// What stops each that is wanted, and since when.
+    /// What stops each that was wanted as it was met, and since when.
     stopped: BTreeMap<T, (Stop, Ms)>,
     /// Those told, by the sandbox where it is about one.
     told: BTreeSet<(Stop, Option<T>)>,
@@ -63,19 +64,18 @@ impl<T> Default for Tells<T> {
 }
 
 impl<T: Copy + Ord> Tells<T> {
-    /// `stop` is what stops `who` now; none where nobody wants it, or where it
-    /// is stopped by nothing of the kind. `wait` is how long that has to last.
-    /// Answered with [`Tell::Now`], whoever asks tells it.
-    pub fn stands(&mut self, who: T, stop: Option<Stop>, wait: Ms, now: Ms) -> Tell {
-        let Some(stop) = stop else {
+    /// `stop` is what stops `who` now, if anything of the kind does, and
+    /// `wanted` whether somebody wants it. `wait` is how long that has to
+    /// last. Answered with [`Tell::Now`], whoever asks tells it.
+    pub fn stands(&mut self, who: T, stop: Option<Stop>, wanted: bool, wait: Ms, now: Ms) -> Tell {
+        let met = self.stopped.get(&who).filter(|met| Some(met.0) == stop);
+        let since = met.map_or(now, |met| met.1);
+        let Some(stop) = stop.filter(|_| met.is_some() || wanted) else {
             self.stopped.remove(&who);
             return Tell::Nothing;
         };
-        let held = self.stopped.entry(who).or_insert((stop, now));
-        if held.0 != stop {
-            *held = (stop, now);
-        }
-        let at = held.1 + wait;
+        self.stopped.insert(who, (stop, since));
+        let at = since + wait;
         let told = (stop, (!stop.is_of_account()).then_some(who));
         if self.told.contains(&told) {
             return Tell::Nothing;
@@ -112,27 +112,39 @@ mod tests {
 
     const WAIT: Ms = 30_000;
 
+    /// Somebody wants `who`, which `stop` stops.
+    fn wanted(tells: &mut Tells<u64>, who: u64, stop: Stop, now: Ms) -> Tell {
+        tells.stands(who, Some(stop), true, WAIT, now)
+    }
+
+    /// The same, and nobody does.
+    fn left(tells: &mut Tells<u64>, who: u64, stop: Stop, now: Ms) -> Tell {
+        tells.stands(who, Some(stop), false, WAIT, now)
+    }
+
     #[test]
-    fn a_trouble_is_told_once_after_the_wait() {
+    fn a_trouble_is_told_once_after_the_wait_though_whoever_waited_was_refused() {
         let mut tells = Tells::default();
         for stop in [Stop::Key, Stop::Plan, Stop::NeverAnswered, Stop::Gone] {
-            let mut stands = |now| tells.stands(1, Some(stop), WAIT, now);
-            assert_eq!(stands(5_000), Tell::At(35_000), "{stop:?}");
-            assert_eq!(stands(34_999), Tell::At(35_000));
-            assert_eq!(stands(35_000), Tell::Now);
-            assert_eq!(stands(35_000), Tell::Nothing);
-            assert_eq!(stands(1_000_000), Tell::Nothing);
+            assert_eq!(wanted(&mut tells, 1, stop, 5_000), Tell::At(35_000));
+            assert_eq!(left(&mut tells, 1, stop, 5_001), Tell::At(35_000));
+            assert_eq!(left(&mut tells, 1, stop, 34_999), Tell::At(35_000));
+            assert_eq!(left(&mut tells, 1, stop, 35_000), Tell::Now, "{stop:?}");
+            assert_eq!(left(&mut tells, 1, stop, 35_000), Tell::Nothing);
+            assert_eq!(wanted(&mut tells, 1, stop, 1_000_000), Tell::Nothing);
         }
     }
 
     #[test]
-    fn one_that_is_over_or_wanted_no_more_by_then_is_not_told() {
+    fn one_that_is_over_by_then_or_that_nobody_wanted_is_not_told() {
         let mut tells = Tells::default();
-        tells.stands(1, Some(Stop::Key), WAIT, 0);
-        assert_eq!(tells.stands(1, None, WAIT, 20_000), Tell::Nothing);
-        // Wanted again later, it waits as long as any other.
-        let again = tells.stands(1, Some(Stop::Key), WAIT, 40_000);
-        assert_eq!(again, Tell::At(70_000));
+        assert_eq!(left(&mut tells, 1, Stop::Key, 0), Tell::Nothing);
+        assert_eq!(left(&mut tells, 1, Stop::Key, WAIT), Tell::Nothing);
+        assert_eq!(wanted(&mut tells, 1, Stop::Key, 40_000), Tell::At(70_000));
+        let over = tells.stands(1, None, true, WAIT, 60_000);
+        assert_eq!(over, Tell::Nothing);
+        assert_eq!(left(&mut tells, 1, Stop::Key, 70_000), Tell::Nothing);
+        assert_eq!(wanted(&mut tells, 1, Stop::Key, 80_000), Tell::At(110_000));
     }
 
     #[test]
@@ -140,11 +152,11 @@ mod tests {
         for stop in [Stop::Key, Stop::Plan] {
             let mut tells = Tells::default();
             for who in 0..10 {
-                tells.stands(who, Some(stop), WAIT, who * 100);
+                wanted(&mut tells, who, stop, who * 100);
             }
             let told: Vec<u64> = (0..100)
                 .flat_map(|step| (0..10).map(move |who| (who, 29_000 + step * 100)))
-                .filter(|(who, now)| tells.stands(*who, Some(stop), WAIT, *now) == Tell::Now)
+                .filter(|(who, now)| left(&mut tells, *who, stop, *now) == Tell::Now)
                 .map(|(who, _)| who)
                 .collect();
             assert_eq!(told, [0], "{stop:?}");
@@ -155,18 +167,17 @@ mod tests {
     fn what_is_wrong_with_one_machine_is_told_of_each() {
         let mut tells = Tells::default();
         for who in [1, 2] {
-            tells.stands(who, Some(Stop::Gone), WAIT, 0);
-            let told = tells.stands(who, Some(Stop::Gone), WAIT, WAIT);
-            assert_eq!(told, Tell::Now);
+            wanted(&mut tells, who, Stop::Gone, 0);
+            assert_eq!(left(&mut tells, who, Stop::Gone, WAIT), Tell::Now);
         }
     }
 
     #[test]
     fn it_is_told_again_once_it_was_put_right_and_came_back() {
         fn told(tells: &mut Tells<u64>, stop: Stop, from: Ms) -> bool {
-            tells.stands(1, None, WAIT, from);
-            tells.stands(1, Some(stop), WAIT, from);
-            tells.stands(1, Some(stop), WAIT, from + WAIT) == Tell::Now
+            tells.stands(1, None, true, WAIT, from);
+            wanted(tells, 1, stop, from);
+            left(tells, 1, stop, from + WAIT) == Tell::Now
         }
         let mut tells = Tells::default();
         tells.account_is_of(7);

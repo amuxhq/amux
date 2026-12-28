@@ -36,14 +36,12 @@ tools:
 # The rules the apps are written to: no SwiftUI anywhere, no spinners or
 # table views in the iPhone screens; no test waiting a
 # counted number of yields; the strings' house rules. Pure text, so they run
-# before anything is compiled and say which line is wrong. Then the generated
-# Swift mirror against the Rust it mirrors (ios-tools' unit tests). All Buck2
+# before anything is compiled and say which line is wrong. All Buck2
 # checks (apps/apple/Tools/BUCK), which `just premerge` runs with every other
-# test, so a stale mirror fails there too.
+# test.
 # Check the Swift sources against the screens package's writing rules.
 lint:
     {{just_executable()}} test //apps/apple/Tools: --include ios-lint
-    {{just_executable()}} test //crates/ios-tools:unit
 
 # The pinned devices every capture and measurement runs on. Creating them is
 # idempotent; they are left booted because every later recipe needs them up.

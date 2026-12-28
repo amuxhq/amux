@@ -28,8 +28,7 @@ check:
     {{bounded}} 3000 {{buck2}} build //apps/android/app:jni-release //apps/android/app:jni-debug
 
 # Check the Kotlin sources and string resources against the app's writing
-# rules. The generated Kotlin mirrors and markdown fixtures are held to their
-# Rust sources by ios-tools' own tests, which `just premerge` and CI run.
+# rules.
 lint:
     {{bounded}} 900 {{buck2}} test //apps/android:feature-lint //apps/android:strings-lint //apps/android:test-waits-lint
 

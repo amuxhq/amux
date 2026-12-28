@@ -37,10 +37,3 @@ amux_files(
     name = "sealed-pushes",
     srcs = ["Tests/AmuxPushTests/Fixtures/sealed-pushes.json"],
 )
-
-# The committed push mirror, which ios-tools' tests hold to the Rust
-# definitions.
-amux_files(
-    name = "mirrors",
-    srcs = ["Sources/AmuxPush/Said.swift"],
-)

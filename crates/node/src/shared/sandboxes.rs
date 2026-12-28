@@ -63,8 +63,18 @@ pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
 /// Those that are no chat's: a clean machine, gone in minutes, and one that
 /// is there for a sign-in.
 pub fn passing(list: &List) -> BTreeSet<HostId> {
-    let passing = sandboxes(list).filter(|(_, one)| one.for_copy || one.for_sign_in);
+    let passing = sandboxes(list).filter(|(_, one)| is_passing(one));
     passing.map(|(id, _)| id).collect()
+}
+
+/// The others: each has a chat, or is about to.
+pub fn with_a_chat(list: &List) -> BTreeSet<HostId> {
+    let chats = sandboxes(list).filter(|(_, one)| !is_passing(one));
+    chats.map(|(id, _)| id).collect()
+}
+
+fn is_passing(sandbox: &SharedSandbox) -> bool {
+    sandbox.for_copy || sandbox.for_sign_in
 }
 
 /// Every sandbox there may be a machine of, deleted or not: a deleted one is

@@ -100,12 +100,14 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             }
         }
         let account = me.account_of(&sandbox.provider_id);
-        let now = me.clock_now().max(0) as u64;
         let asked = unit.asked.load(Ordering::Relaxed);
         if device.is_asked_again(asked) {
             line(&|line| line.pressed(unit.id));
         }
         let mut seen = unit.seen(&me, &sandbox, asked).await;
+        // Later than all that was seen: a want that came meanwhile would else
+        // be answered as of before it was there.
+        let now = me.clock_now().max(0) as u64;
         seen.turn = me
             .sandboxes
             .in_line(&sandbox.provider_id, |line| line.turn(unit.id, now));

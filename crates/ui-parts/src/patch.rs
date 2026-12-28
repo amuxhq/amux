@@ -128,8 +128,7 @@ impl Patches {
         };
         let first = rows.iter().take(most).map(|row| drawn(look, row, false));
         let shown = sideways(("patch", number), column(first));
-        let shown = shown.read_by_key().fill(look.inset).round(look.round);
-        (shown.clip().selects(), rows.len() > most)
+        (boxed(look, shown.read_by_key()), rows.len() > most)
     }
 
     pub fn shown<A: Does>(&self, look: &Rc<Look>) -> El<A> {
@@ -152,9 +151,15 @@ impl Patches {
                 .height(TALLEST)
             }
         };
-        let shown = shown.read_by_key().fill(look.inset).round(look.round);
-        shown.clip().selects()
+        boxed(look, shown.read_by_key())
     }
+}
+
+/// With room over its first line and under its last, however far it is
+/// scrolled.
+fn boxed<A: Does>(look: &Look, lines: El<A>) -> El<A> {
+    let shown = column([lines]).pad_xy(0.0, 8.0);
+    shown.fill(look.inset).round(look.round).clip().selects()
 }
 
 fn rows(patch: &[FilePatch], colours: impl Fn(&FilePatch) -> HighlightedCode) -> Vec<Row> {

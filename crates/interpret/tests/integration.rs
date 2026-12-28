@@ -7,6 +7,7 @@ mod claude;
 mod codex;
 mod coverage;
 mod from_person;
+mod key_requests;
 mod record;
 mod repeated_input;
 mod turns;

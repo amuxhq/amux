@@ -731,7 +731,7 @@ impl State {
                         self.shared.turn_ended(emit, TurnOutcome::Failed, failed);
                         // Nothing will consume them now.
                         for envelope in consumes {
-                            self.shared.message_consumed(&envelope);
+                            self.shared.message_refused(&envelope);
                         }
                     }
                     Request::Compact | Request::Review | Request::Clear => {
@@ -742,7 +742,7 @@ impl State {
                     Request::IdleCompact => self.idle_compaction_over(emit),
                     Request::Steer { .. } => {}
                     Request::Inject { envelope_id, .. } => {
-                        self.shared.message_consumed(&envelope_id);
+                        self.shared.message_refused(&envelope_id);
                     }
                     Request::Interrupt
                     | Request::Models { .. }

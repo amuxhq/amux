@@ -70,6 +70,9 @@ message GivenSecret {
   string name = 2;
   string description = 3;
   bytes key = 4;
+  // It is not among its person's saved secrets, so the agent has to ask for it
+  // as a new one the next time too.
+  bool unsaved = 5;
 }
 
 message AnswerApprovalResponse {}

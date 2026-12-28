@@ -141,6 +141,7 @@ fn allowed() -> answers::Answer {
             name: "Example, shop".to_owned(),
             description: "Read-only".to_owned(),
             key: KEY.as_bytes().to_vec(),
+            unsaved: false,
         }],
     })
 }

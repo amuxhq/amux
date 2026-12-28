@@ -150,6 +150,11 @@ pub async fn run(client: &Client, env: &[String], command: Vec<String>) -> Resul
     let asked = secret_core::command(asked, &secrets, None, program, program)?;
     let program =
         program.ok_or_else(|| anyhow!("there is no program {} here", asked.command[0]))?;
+    let saved = client.secrets().now().await.map_err(crate::refused)?;
+    let saved: Vec<_> = saved.secrets.iter().map(|one| about(one).name).collect();
+    if let Some(one) = secrets.iter().find(|one| !saved.contains(&one.name)) {
+        bail!("no secret is called {}", one.name);
+    }
     // Beside what the program prints, which may be read by another.
     eprintln!("Waiting for you to allow this on one of your devices. ⌃C to cancel.");
     let given = client.secrets().for_command(asked.clone(), secrets).await;

@@ -15,8 +15,9 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::Terminal;
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend as _, TestBackend};
 use ratatui::buffer::Buffer;
+use ratatui::layout::Position;
 use tui::face::{Face, Out};
 use tui::host::{Done, Host};
 use tui::theme::Theme;
@@ -267,6 +268,19 @@ impl Seen {
             self.out(said);
         }
         self.terminal.backend().buffer()
+    }
+
+    /// The cell the terminal's own caret is on, where one shows.
+    pub fn caret(&mut self) -> Option<(u16, u16)> {
+        // A caret that is hidden stays where it was, so it is first put where
+        // nothing is typed.
+        let nowhere = Position::ORIGIN;
+        let backend = self.terminal.backend_mut();
+        backend.set_cursor_position(nowhere).expect("in memory");
+        self.draw();
+        let backend = self.terminal.backend_mut();
+        let at = backend.get_cursor_position().expect("in memory");
+        (at != nowhere).then_some((at.x, at.y))
     }
 
     /// The screen's text, a line a row with the ends trimmed.

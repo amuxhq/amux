@@ -24,6 +24,26 @@ use crate::theme::Theme;
 
 pub(crate) const MARGIN: usize = 2;
 
+/// Where what is typed goes, as a field is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Typing {
+    Here,
+    /// To another field beside it, or to none until the arrows come to one.
+    Beside,
+    /// To something else on screen. The bar before a field reads as a caret,
+    /// so there is none.
+    Elsewhere,
+}
+
+impl From<bool> for Typing {
+    fn from(here: bool) -> Self {
+        match here {
+            true => Self::Here,
+            false => Self::Beside,
+        }
+    }
+}
+
 /// Something on the page the arrows reach.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Stop {
@@ -406,20 +426,19 @@ impl Doc {
         editor: Option<&Editor>,
         placeholder: &str,
         enter: Option<TermIntent>,
-        focused: bool,
+        typing: impl Into<Typing>,
         secret: bool,
     ) -> &mut Self {
         let theme = self.theme;
         let row = self.lines.len().saturating_sub(1);
         let from = self.at();
-        self.put(
-            "▎ ",
-            if focused {
-                theme.attention()
-            } else {
-                theme.muted()
-            },
-        );
+        let typing = typing.into();
+        let (bar, ink) = match typing {
+            Typing::Here => ("▎ ", theme.attention()),
+            Typing::Beside => ("▎ ", theme.muted()),
+            Typing::Elsewhere => ("", theme.muted()),
+        };
+        self.put(bar, ink);
         let words = editor.map_or("", Editor::text).to_owned();
         let words = match secret {
             true => "•".repeat(words.chars().count()),
@@ -431,7 +450,7 @@ impl Doc {
         } else {
             self.put(&words, theme.text());
         }
-        if focused {
+        if typing == Typing::Here {
             let caret = editor.map_or(0, |editor| {
                 let before: String = words.chars().take(editor.cursor_chars()).collect();
                 text::str_width(&before)

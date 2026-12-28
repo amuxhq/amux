@@ -254,7 +254,10 @@ impl Answering {
                 note,
             })
         };
-        let key = line(SecretLine::Key, "Key", words::PASTE, None);
+        // Where the person can keep it, the box to tick says whether it is.
+        let kept = !slot.is_missing() || self.tick(asked).is_some();
+        let note = (!kept).then(|| words::NOT_SAVED.to_owned());
+        let key = line(SecretLine::Key, "Key", words::PASTE, note);
         if !self.saves(asked) || !slot.is_missing() {
             return key.into_iter().collect();
         }
@@ -493,8 +496,13 @@ impl Answering {
         ];
         lines.extend(words::set(run).map(|set| line("With", set, Code)));
         if !run.program.is_empty() {
+            // The warning says all there is to say of one of the project's own.
+            let own = run.runs_project_code && is_within(&run.program, &run.folder);
             lines.push(KeyLine {
-                aside: words::NOT_THE_USUAL.to_owned(),
+                aside: match own {
+                    true => String::new(),
+                    false => words::NOT_THE_USUAL.to_owned(),
+                },
                 ..line("Starts", wire::command_word(&run.program), Code)
             });
         }
@@ -608,6 +616,13 @@ impl Answering {
             _ => None,
         }
     }
+}
+
+/// Whether the file at `path` lies somewhere in `folder`, both as their own
+/// device writes them.
+fn is_within(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder.trim_end_matches(['/', '\\']));
+    rest.is_some_and(|rest| rest.starts_with(['/', '\\']))
 }
 
 impl Slot<'_> {

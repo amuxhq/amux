@@ -165,6 +165,7 @@ fn allowed(asked: &AgentApprovals) -> wire::AnswerApprovalRequest {
         name: "Example".to_owned(),
         description: "Read-only".to_owned(),
         key: KEY.as_bytes().to_vec(),
+        unsaved: false,
     };
     wire::AnswerApprovalRequest {
         request_id: asked.waiting[0].request_id.clone(),

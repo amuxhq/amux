@@ -76,6 +76,7 @@ struct Given {
     key: KeyRef,
     name: String,
     description: String,
+    unsaved: bool,
 }
 
 impl secret_core::Given for Given {
@@ -108,6 +109,8 @@ struct Doing {
     began_ms: i64,
     /// The keys it has, as their person knows them.
     with: String,
+    /// What it is told of those that aren't saved.
+    unsaved: String,
     /// Its person stops it, and it has yet to end.
     stopping: bool,
 }
@@ -299,6 +302,7 @@ impl Requests {
                 },
                 name: one.name,
                 description: one.description,
+                unsaved: one.unsaved,
             };
             (one.placeholder, given)
         });
@@ -308,6 +312,7 @@ impl Requests {
                 id,
                 began_ms: now_ms,
                 with: named(&keys),
+                unsaved: unsaved(&keys),
                 stopping: false,
             });
             KeyUse::Do {
@@ -332,9 +337,10 @@ impl Requests {
             _ => "made it once",
         };
         let text = format!(
-            "Your person allowed request {}, with {}. amux {did}:\n\n{}",
+            "Your person allowed request {}, with {}.{} amux {did}:\n\n{}",
             in_words(&request),
             doing.with,
+            doing.unsaved,
             done.text
         );
         let opened = self.uses.opened_by(doing.id);
@@ -564,6 +570,25 @@ fn named(given: &BTreeMap<String, Given>) -> String {
         said => format!("{} ({said})", given.name),
     });
     each.collect::<Vec<_>>().join(" and ")
+}
+
+/// That some of the keys are gone after this, in a sentence with the space
+/// before it. Its person would take it for lost, told that it isn't there "any
+/// more".
+fn unsaved(given: &BTreeMap<String, Given>) -> String {
+    let unsaved = given.values().filter(|given| given.unsaved);
+    let names: Vec<_> = unsaved.map(|given| &*given.name).collect();
+    let (keys, are, them) = match names[..] {
+        [] => return String::new(),
+        [_] => ("key", "isn't", "It was given for this alone: ask for it"),
+        _ => (
+            "keys",
+            "aren't",
+            "They were given for this alone: ask for them",
+        ),
+    };
+    let names = names.join(" and ");
+    format!(" The {names} {keys} {are} saved. {them} with `new` when you need it another time.")
 }
 
 fn refs(given: &BTreeMap<String, Given>) -> BTreeMap<String, KeyRef> {

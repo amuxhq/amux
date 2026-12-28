@@ -125,6 +125,7 @@ async fn an_agent_in_a_sandbox_asks_for_a_saved_secret_and_a_laptop_allows_it() 
         name: "Stripe".to_owned(),
         description: "restricted".to_owned(),
         key: key.into_bytes(),
+        unsaved: false,
     };
     let answer = wire::AnswerApprovalRequest {
         request_id: asked.waiting[0].request_id.clone(),

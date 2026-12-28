@@ -82,6 +82,9 @@ pub enum GivenKey {
         name: String,
         description: String,
         key: String,
+        /// Whether one of this name is among the saved ones, now or once this
+        /// is: the agent asks for one that is not anew each time.
+        saved: bool,
     },
 }
 

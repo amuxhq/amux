@@ -24774,6 +24774,10 @@ pub struct GivenSecret {
     pub description: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "4")]
     pub key: ::prost::alloc::vec::Vec<u8>,
+    /// It is not among its person's saved secrets, so the agent has to ask for it
+    /// as a new one the next time too.
+    #[prost(bool, tag = "5")]
+    pub unsaved: bool,
 }
 impl ::prost::Name for GivenSecret {
     const NAME: &'static str = "GivenSecret";

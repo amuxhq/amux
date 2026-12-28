@@ -473,7 +473,10 @@ When the agent waits on you, the ask takes over the composer's box, its edge in 
 draft it stands above the composer instead, which keeps the keys until Tab turns to the ask, so what is typed is never
 lost and never answers. With an empty draft the ask takes the keys once it has stood for half a second with no key
 pressed, and three seconds after the last letter typed, so a digit or Enter typed as it appears never answers what was
-not read; until then letters go to the draft and other keys only keep it waiting. A subagent's chat has no draft; nothing typed, pasted or
+not read; until then letters go to the draft and other keys only keep it waiting. The caret, and the bar
+before a field, show in the ask only once it has the keys, whatever has them until then. A paste that arrives while
+an ask with a field stands in the empty draft's place goes nowhere, and the footer says to paste again: a key meant
+for the ask would otherwise be a message the agent reads. A subagent's chat has no draft; nothing typed, pasted or
 quoted there is kept anywhere. An ask the agent says must not
 be approved by one stray key opens on its refusal and takes no digit. The plan or the call it is
 about stays in the feed above. A typed answer or note shows its own line breaks, its last four lines at most.

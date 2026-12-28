@@ -1801,6 +1801,7 @@ fn draw_ask(
     width: usize,
 ) -> super::asks::Drawn {
     let of = super::PageOf::Ask(chat.clone(), asks.card.key.clone());
+    let idle = face.screen.frame.keys != Keys::Ask(chat.clone());
     let fresh = face.page.as_ref().map(|page| &page.of) != Some(&of);
     if fresh {
         face.page = Some(super::PageAt {
@@ -1842,7 +1843,8 @@ fn draw_ask(
     for _ in 0..2 {
         let fields = super::Fields {
             held: &face.fields,
-            walked: face.walked_field(),
+            walked: face.walked_field().filter(|_| !idle),
+            idle,
         };
         let chat_face = face.chats.entry(chat.clone()).or_default();
         let drawn = super::asks::draw(asks, chat, &fields, &mut chat_face.ask, rows, width, theme);
@@ -1919,7 +1921,8 @@ fn draw_ask(
     }
     let fields = super::Fields {
         held: &face.fields,
-        walked: face.walked_field(),
+        walked: face.walked_field().filter(|_| !idle),
+        idle,
     };
     let chat_face = face.chats.entry(chat.clone()).or_default();
     super::asks::draw(asks, chat, &fields, &mut chat_face.ask, rows, width, theme)

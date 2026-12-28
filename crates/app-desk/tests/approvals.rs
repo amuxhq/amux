@@ -135,6 +135,13 @@ impl Desk {
         self.press(&press);
     }
 
+    /// What is said beside the line of this label.
+    fn beside(&self, label: &str) -> String {
+        let mut lines = self.key().lines.iter();
+        let line = lines.find(|line| line.label == label);
+        line.expect("there is such a line").aside.clone()
+    }
+
     fn pastes(&mut self, slot: u32, text: &str) {
         self.types(slot, SecretLine::Key, text);
     }
@@ -211,11 +218,12 @@ fn key(answer: &Answer) -> &GivenKey {
     &given[0].key
 }
 
-fn typed() -> GivenKey {
+fn typed(saved: bool) -> GivenKey {
     GivenKey::Typed {
         name: "Hetzner".to_owned(),
         description: DESCRIPTION.to_owned(),
         key: KEY.to_owned(),
+        saved,
     }
 }
 
@@ -262,7 +270,7 @@ fn a_key_nobody_saved_is_pasted_saved_and_used() {
     assert_eq!(desk.saved(), [KEY]);
     let answered = desk.answered();
     assert_eq!(to(&answered[0]), [(1, true)]);
-    assert_eq!(key(&answered[0]), &typed());
+    assert_eq!(key(&answered[0]), &typed(true));
     let chat = desk.chat();
     assert_eq!(chat.asks, None, "it goes once it is answered");
     let used = chat.keys_in_use.clone().expect("it is being used");
@@ -281,7 +289,7 @@ fn a_pasted_key_is_only_used_where_the_person_does_not_keep_it() {
     desk.turns();
     desk.answers(&ChoiceOutcome::AllowKey);
     assert!(desk.saved().is_empty());
-    assert_eq!(key(&desk.answered()[0]), &typed());
+    assert_eq!(key(&desk.answered()[0]), &typed(false));
 }
 
 #[test]
@@ -411,6 +419,7 @@ fn what_the_agent_says_of_a_new_one_is_corrected_before_it_is_saved() {
         name: name.to_owned(),
         description: description.clone(),
         key: KEY.to_owned(),
+        saved: true,
     };
     assert_eq!(key(&desk.answered()[0]), &corrected);
     let mut saved = Vec::new();
@@ -445,7 +454,7 @@ fn a_saved_one_that_is_deleted_while_the_card_waits_is_asked_for_as_new() {
     desk.pastes(0, KEY);
     desk.answers(&ChoiceOutcome::AllowKey);
     assert_eq!(desk.saved(), [KEY]);
-    assert_eq!(key(&desk.answered()[0]), &typed());
+    assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
 
 #[test]
@@ -647,7 +656,7 @@ fn a_device_that_opens_none_says_which_does_and_takes_one_for_once() {
     desk.pastes(0, KEY);
     desk.answers(&ChoiceOutcome::AllowKey);
     assert!(desk.saved().is_empty());
-    assert_eq!(key(&desk.answered()[0]), &typed());
+    assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
 
 #[test]
@@ -745,8 +754,17 @@ fn a_command_is_read_whole_before_it_is_run() {
     );
     let warning = "This can run code from the project, which an agent may have changed.";
     assert_eq!(desk.key().warning.as_deref(), Some(warning));
+    assert_eq!(desk.beside("Starts"), "", "the warning says it");
     desk.answers(&ChoiceOutcome::NotNow);
     assert_eq!(to(&desk.answered()[1]), [(2, false)]);
+
+    let mut elsewhere = asked::runs_a_script(3);
+    if let Some(wire::approval_request::Wants::Run(run)) = &mut elsewhere.wants {
+        run.program = "/home/jo/shop-tools/npm".to_owned();
+    }
+    desk.waits(&[elsewhere]);
+    let unusual = "Not the one your own terminal would start";
+    assert_eq!(desk.beside("Starts"), unusual);
 }
 
 /// A key that is pasted for a command is saved for commands alone, and what

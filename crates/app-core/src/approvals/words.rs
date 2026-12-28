@@ -17,6 +17,7 @@ pub(super) const READS_AFTER: &str = "It can read there, until it’s done";
 pub(super) const SAVE: &str = "Save in Secrets";
 pub(super) const SAVE_SITE: &str = "Save this site too";
 pub(super) const PASTE: &str = "Paste the key here";
+pub(super) const NOT_SAVED: &str = "It isn’t saved, so you’re asked for it again next time.";
 pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
 pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
 pub(super) const ADD_NEW: &str = "Add a New One…";

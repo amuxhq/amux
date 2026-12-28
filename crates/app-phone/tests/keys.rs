@@ -53,6 +53,7 @@ fn what_is_pasted_on_the_phone_answers_the_agent_on_the_computer() {
             name: "Hetzner".to_owned(),
             description: "Read-only key for the shop’s servers".to_owned(),
             key: KEY.to_owned(),
+            saved: true,
         };
         assert_eq!(given[0].key, typed);
         p.phone.secrets(|at| assert_eq!(at.keys, [KEY]));

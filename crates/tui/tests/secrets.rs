@@ -65,7 +65,7 @@ fn runs_a_script(keyed: bool) -> (Seen, AgentKey) {
     let own = here.as_opener();
     here.secrets(|at| match keyed {
         true => at.in_use(&[own]),
-        false => at.of(Vec::new(), &[own]),
+        false => at.of(Vec::new(), &[]),
     });
     here.write("src/shop/README.md", "# Shop\n");
     let agent = here.agent_of("claude", "slow-shop", "~/src/shop");
@@ -116,12 +116,88 @@ fn a_command_that_takes_a_key_is_read_before_it_is_answered() {
 }
 
 #[test]
-fn a_key_pasted_shows_where_it_goes() {
+fn a_key_is_pasted_in_sight_of_where_it_goes_and_isn_t_kept() {
     let (mut seen, agent) = runs_a_script(false);
     assert!(seen.shows("Needs a Hetzner key"), "{}", seen.text());
+    // What is under the edge is read first.
+    for _ in 0..5 {
+        if seen.shows("read on") {
+            seen.code(KeyCode::Enter);
+        }
+    }
+    seen.code(KeyCode::Enter);
+    assert!(seen.shows("Paste the key first."), "{}", seen.text());
+    assert!(seen.shows("It isn’t saved"), "{}", seen.text());
     seen.paste("planted-key");
     let text = seen.text();
     assert!(text.contains(&"•".repeat(11)), "{text}");
     assert!(!text.contains("planted"), "{text}");
     assert!(waits(&seen, &agent));
+}
+
+/// A chat a request for a key has just come up in, and is yet to have the
+/// keys.
+fn comes_up() -> (Seen, AgentKey) {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    here.secrets(|at| at.of(Vec::new(), &[]));
+    let mut seen = Seen::start(w, here);
+    let agent = seen.agent("slow-shop");
+    seen.open(&agent);
+    seen.w.advance(5_000);
+    here.approvals(&agent, |asked| asked.waiting = vec![asked::servers(1)]);
+    seen.w.settle();
+    assert!(seen.shows("Needs a Hetzner key"), "{}", seen.text());
+    (seen, agent)
+}
+
+/// The words before the caret on its line, where there is one.
+fn at_caret(seen: &mut Seen) -> Option<String> {
+    let (x, y) = seen.caret()?;
+    let text = seen.text();
+    let line = text.lines().nth(y.into())?;
+    Some(line.chars().take(x.into()).collect())
+}
+
+/// Whoever sees a caret types there, and a key typed anywhere else is read by
+/// the agent.
+#[test]
+fn a_request_for_a_key_shows_a_caret_once_what_is_typed_goes_to_it() {
+    let (mut seen, _) = comes_up();
+    assert_eq!(at_caret(&mut seen), None);
+    assert!(!seen.shows("Key: ▎"), "{}", seen.text());
+    seen.w.advance(600);
+    let at = at_caret(&mut seen).expect("it has the keys");
+    assert!(at.contains("Key: ▎"), "{at}");
+
+    // Writing under way goes on in the message, where the caret is.
+    let (mut seen, _) = comes_up();
+    seen.typed("and then");
+    seen.w.advance(600);
+    let at = at_caret(&mut seen).expect("the message has the keys");
+    assert!(at.contains("and then"), "{at}");
+    assert!(!seen.shows("Key: ▎"), "{}", seen.text());
+
+    // The overview has them.
+    let (mut seen, _) = comes_up();
+    seen.ctrl('o');
+    seen.w.advance(600);
+    assert_eq!(at_caret(&mut seen), None, "{}", seen.text());
+}
+
+#[test]
+fn a_key_pasted_before_its_request_has_the_keys_goes_nowhere() {
+    let (mut seen, agent) = comes_up();
+    seen.paste("planted-key");
+    assert!(!seen.shows("planted"), "{}", seen.text());
+    assert!(seen.shows("Not pasted"), "{}", seen.text());
+    seen.code(KeyCode::Enter);
+    assert_eq!(seen.here.asked_of(&agent), []);
+    seen.w.advance(600);
+    seen.paste("planted-key");
+    let text = seen.text();
+    assert!(text.contains(&"•".repeat(11)), "{text}");
+    seen.code(KeyCode::Enter);
+    seen.w.settle();
+    assert!(!waits(&seen, &agent), "{}", seen.text());
 }

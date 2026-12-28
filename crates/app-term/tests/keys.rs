@@ -44,6 +44,7 @@ fn a_key_is_pasted_and_sent_with_return() {
         name: "Hetzner".to_owned(),
         description: "Read-only key for the shop’s servers".to_owned(),
         key: KEY.to_owned(),
+        saved: true,
     };
     assert_eq!(given[0].key, typed);
 }

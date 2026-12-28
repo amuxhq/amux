@@ -163,17 +163,22 @@ async fn answers(
 /// An answer as its host takes it, with the keys in it.
 fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalRequest, RpcError> {
     let given = |given: &Given| {
-        let (name, description, key) = match &given.key {
+        let (name, description, key, saved) = match &given.key {
             GivenKey::Typed {
                 name,
                 description,
                 key,
-            } => (name.clone(), description.clone(), key.clone().into_bytes()),
+                saved,
+            } => {
+                let key = key.clone().into_bytes();
+                (name.clone(), description.clone(), key, *saved)
+            }
             GivenKey::Saved(id) => {
                 let one = opened.iter().find(|one| one.id == *id);
                 let one = one.ok_or_else(|| cannot_open(NotDone::CannotOpen))?;
                 let about = one.about.clone();
-                (about.name, about.description, one.key.as_bytes().to_vec())
+                let key = one.key.as_bytes().to_vec();
+                (about.name, about.description, key, true)
             }
         };
         Ok(wire::GivenSecret {
@@ -181,6 +186,7 @@ fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalR
             name,
             description,
             key,
+            unsaved: !saved,
         })
     };
     let given = answer.allowed.as_ref().map(|all| all.iter().map(given));
@@ -294,6 +300,7 @@ mod tests {
             name: "Hetzner".to_owned(),
             description: "Read-only".to_owned(),
             key: "planted".to_owned(),
+            saved: false,
         };
         let given = given(allows(typed), &[]).expect("it needs no vault");
         assert_eq!(
@@ -301,6 +308,7 @@ mod tests {
             ("Hetzner", "Read-only")
         );
         assert_eq!(given.key, b"planted");
+        assert!(given.unsaved);
     }
 
     #[test]

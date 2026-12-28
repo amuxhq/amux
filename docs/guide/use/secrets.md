@@ -73,7 +73,8 @@ with your key. The agent gets what it printed, with `••••` where your ke
 Running it again asks you again.
 
 While it runs, it's in the chat's list of what runs in the background, where you
-can stop it. **Stop** in the chat leaves it running.
+can stop it: press **ctrl+o**, then **x**, in the terminal. **Stop** in the chat
+leaves it running.
 
 You allow what you see, so look at what the command is. A script of the project,
 or a program that runs the project's scripts, such as `npm` or `make`, can do
@@ -138,7 +139,8 @@ Your secrets are on all your devices, locked. Only some can open them:
 | **Windows, Linux and the terminal app** | Can't open any. They can save new ones once another device can open them |
 
 On a device that can't, the card says which of yours can. You can also paste the
-key there, for that once.
+key there, for that once. A key you paste where it can't be saved is gone after
+that: the card says so, and the agent knows to ask you for it again.
 
 The first device you save a secret on can open them. Let in another from the
 Secrets page there. With two, you don't lose your secrets when you lose one.

@@ -41,6 +41,7 @@ fn allows(id: u8) -> Answer {
         name: "Hetzner".to_owned(),
         description: String::new(),
         key: "made-up".to_owned(),
+        saved: false,
     };
     Answer {
         requests: vec![Answered {

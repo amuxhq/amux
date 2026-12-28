@@ -159,6 +159,34 @@ fn a_message_codex_could_not_take_leaves_no_key_for_the_next_turn() {
     assert_eq!(Codex::keys_in_use(&run.state), [[0; 16]; 0]);
 }
 
+/// An agent that takes a key for a saved one asks for it by a name nothing has.
+#[test]
+fn the_agent_is_told_of_a_key_that_is_not_saved() {
+    fn holds<I: Interpreter>() {
+        for unsaved in [true, false] {
+            let mut run = idle::<I>(false);
+            run.step(asks(runs()));
+            let Event::Request(Of::Answered(mut answer)) = allows() else {
+                unreachable!("it is an answer");
+            };
+            if let Some(wire::answer_approval_request::Answer::Allowed(allowed)) =
+                &mut answer.answer
+            {
+                allowed.given[0].unsaved = unsaved;
+            }
+            run.step(Event::Request(Of::Answered(answer)));
+            run.step(done());
+            let told = run.told();
+            assert!(told.contains("Your person allowed request 1"), "{told}");
+            let says = told.contains("The Hetzner key isn't saved");
+            assert_eq!(says, unsaved, "{:?}: {told}", I::KIND);
+        }
+    }
+    holds::<Claude>();
+    holds::<Codex>();
+    holds::<Acp>();
+}
+
 /// The chat's Stop takes back what waits for the person, and ends what a tool
 /// waits for.
 #[test]

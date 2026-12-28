@@ -41,7 +41,8 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::files::FileContent;
 use app_core::kit::{ChatId, Edit, Given, HostNews, Shared, Words};
-use app_core::{Act, FieldId};
+use app_core::secrets::{SecretLine, SheetLine};
+use app_core::{Act, FieldId, Offer, Why};
 use app_term::{Code, Go, Key, Keys, Leader, TermFrame, TermIntent, TermScreen};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -239,6 +240,8 @@ enum PageOf {
 pub(crate) struct Fields<'a> {
     held: &'a BTreeMap<FieldId, Held>,
     walked: Option<FieldId>,
+    /// What is typed goes to none of them.
+    idle: bool,
 }
 
 impl Fields<'_> {
@@ -266,7 +269,11 @@ impl Fields<'_> {
     ) {
         let editor = self.held.get(&id).map(|held| &held.editor);
         let focused = self.walked.as_ref() == Some(&id);
-        doc.field(id, editor, placeholder, enter, focused, secret);
+        let typing = match self.idle {
+            true => doc::Typing::Elsewhere,
+            false => focused.into(),
+        };
+        doc.field(id, editor, placeholder, enter, typing, secret);
     }
 }
 
@@ -834,6 +841,26 @@ impl Face {
         Some(Vec::new())
     }
 
+    /// What a request for a key lacks before it can be allowed.
+    fn key_missing(&self, chat: &ChatId) -> Option<String> {
+        let asks = self.screen.chats.get(chat)?.asks.as_ref()?;
+        let mut lines = asks.key.as_ref()?.slots.iter().flat_map(|slot| &slot.lines);
+        let words = match asks.main.as_ref()?.press {
+            Offer::Disabled(Why::NoKeyChosen) => "Choose which key first.",
+            Offer::Disabled(Why::NotFilledIn) => {
+                let needed = |line: &&SheetLine| line.line != SecretLine::Description;
+                let empty = lines.find(|line| needed(line) && line.given.words.is_blank());
+                match empty.map(|line| line.line) {
+                    Some(SecretLine::Key) => "Paste the key first.",
+                    Some(_) => "Give it a name first.",
+                    None => "Give it another name first.",
+                }
+            }
+            _ => return None,
+        };
+        Some(words.to_owned())
+    }
+
     /// A key on what an agent asks, once it takes keys: the arrows walk its
     /// answers and fields, Enter presses the one walked to, a digit or
     /// letter presses what it names, and a field walked to takes what is
@@ -872,7 +899,11 @@ impl Face {
         if let Some(doc::Stop::Field(id, enter)) = &walked {
             match key.code {
                 Code::Enter if !event.modifiers.contains(KeyModifiers::SHIFT) => {
-                    return enter.clone().map(|intent| vec![intent.into()]);
+                    let sends = enter.clone().map(|intent| vec![intent.into()]);
+                    if sends.is_none() {
+                        self.said = self.key_missing(chat);
+                    }
+                    return sends;
                 }
                 Code::Up | Code::Down | Code::Tab | Code::BackTab => {}
                 Code::PageUp | Code::PageDown => return None,
@@ -1099,6 +1130,20 @@ impl Face {
         Some(face.scroll(&chat, delta))
     }
 
+    /// Whether an ask with a field stands in the place of the message, which
+    /// has the keys for a moment yet and shows no caret. A key meant for the
+    /// ask would be read by the agent from there.
+    fn pastes_unseen(&self, chat: &ChatId) -> bool {
+        let Some(page) = &self.page else {
+            return false;
+        };
+        let is_field = |stop: &doc::Stop| matches!(stop, doc::Stop::Field(..));
+        let pane = self.screen.chats.get(chat);
+        matches!(&page.of, PageOf::Ask(at, _) if at == chat)
+            && page.stops.iter().any(is_field)
+            && !pane.is_some_and(|pane| pane.composer.has_message())
+    }
+
     fn paste(&mut self, text: String) -> Vec<Out> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let frame = &self.screen.frame;
@@ -1117,6 +1162,13 @@ impl Face {
             }
             _ => None,
         };
+        if let Some(FieldId::Message(chat)) = &field
+            && self.pastes_unseen(chat)
+        {
+            let words = "Not pasted, because this only just came up. Paste it again.";
+            self.said = Some(words.to_owned());
+            return vec![TermIntent::Paste(text).into()];
+        }
         let Some(id) = field else {
             return vec![TermIntent::Paste(text).into()];
         };
@@ -1511,6 +1563,7 @@ impl Face {
             let fields = Fields {
                 held: &self.fields,
                 walked,
+                idle: false,
             };
             let drawn = report::draw(&self.report, view, &fields, paint, area, theme);
             self.spots.extend(drawn);
@@ -1612,6 +1665,7 @@ impl Face {
         let fields = Fields {
             held: &self.fields,
             walked: self.walked_field(),
+            idle: false,
         };
         let mut doc = doc::Doc::new(width, theme);
         let pages = &self.screen.pages;

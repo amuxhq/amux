@@ -208,6 +208,7 @@ async fn answers(
         name: one.name.clone(),
         description: String::new(),
         key: PLANTED.as_bytes().to_vec(),
+        unsaved: false,
     });
     let answer = match allows {
         true => answers::Answer::Allowed(wire::Allowed {
@@ -307,6 +308,7 @@ async fn a_command_that_is_not_allowed_runs_nothing() {
     let missing = ["secret", "run", "--env", "TOKEN=Flyy", "--", "true"];
     let said = refused(&desk, &missing).await;
     assert!(said.contains("no secret is called Flyy"), "{said}");
+    assert!(!said.contains("Waiting"), "{said}");
 
     let term = runs(&desk, "touch ran");
     let asked = typed(&client, 1).await.remove(0);

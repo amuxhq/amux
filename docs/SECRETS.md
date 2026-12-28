@@ -83,7 +83,9 @@ The core says which saved secret each request may use, and
 key goes into the answer there and to the agent's device, and the core never has
 it. A pasted key is in the core only as the words of its field. With **Save in
 Secrets** it is saved first, and answered with only once that worked: the other
-way round, a key could be used and then lost.
+way round, a key could be used and then lost. Where what is pasted isn't saved,
+the card says so, and the answer does (`GivenSecret.unsaved`): the agent is told
+to ask for that key as a new one the next time.
 
 An answer names each request it is to. One that another device answered
 meanwhile, or that the allowing of an earlier one did too, is no longer there,

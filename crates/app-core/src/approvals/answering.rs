@@ -372,6 +372,7 @@ impl Answering {
                         name,
                         description,
                         key,
+                        saved: kept || !slot.is_missing(),
                     };
                     keys.push((slot.wanted, typed));
                 }

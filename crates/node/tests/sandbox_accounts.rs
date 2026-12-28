@@ -635,21 +635,8 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
         let counted = provider.0.lock().unwrap();
         (counted.starts, counted.stops, counted.up)
     };
-    let mut service = wire::sandbox_service_client(addressed(runtime, "amux.local").await);
     let sandbox_calls = addressed(runtime, &id.to_string()).await;
-    let wanted = wire::WantAwakeRequest {
-        sandbox_id: id.as_bytes().to_vec(),
-    };
-    let mut first = None;
-    for _ in 0..200 {
-        // It is taken on in a moment.
-        if let Ok(waits) = service.want_awake(wanted.clone()).await {
-            first = Some(waits.into_inner());
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let mut first = first.expect("the sandbox is looked after");
+    let mut first = is_looked_after(runtime, id).await;
     // Any call that uses it: it never gets there.
     let calls = || {
         let mut agents = wire::agent_service_client(sandbox_calls.clone());
@@ -681,7 +668,7 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
         "{refusal}"
     );
 
-    let again = service.want_awake(wanted).await.unwrap();
+    let again = is_looked_after(runtime, id).await;
     pass(Duration::from_secs(2), 30).await;
     assert_eq!(counts(), (2, 1, true), "wanted again");
     pass(Duration::from_secs(2), 18 * 30).await;
@@ -691,6 +678,25 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     assert_eq!(counts(), (3, 2, true), "called again");
     assert!(!called.is_finished(), "it waits for this try");
     drop(again);
+}
+
+/// Waits until the sandbox just shared is taken on, which is in a moment, and
+/// wants it for as long as what it answers is held.
+async fn is_looked_after(
+    runtime: &node::ProfileRuntime,
+    id: uuid::Uuid,
+) -> tonic::Streaming<wire::WantAwakeResponse> {
+    let mut service = wire::sandbox_service_client(addressed(runtime, "amux.local").await);
+    let wanted = wire::WantAwakeRequest {
+        sandbox_id: id.as_bytes().to_vec(),
+    };
+    for _ in 0..200 {
+        if let Ok(waits) = service.want_awake(wanted.clone()).await {
+            return waits.into_inner();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nobody looks after the sandbox");
 }
 
 /// Its person is told on their phone, though the message they sent was refused
@@ -711,6 +717,7 @@ async fn a_phone_is_told_once_of_a_sandbox_that_never_answered() {
             ..Default::default()
         };
         with.is_shared(Some(chat.clone()));
+        drop(is_looked_after(&with.runtime, with.id).await);
         let chats = addressed(&with.runtime, &with.id.to_string()).await;
         let writes = async |id: &[u8]| {
             let mut chats = wire::agent_service_client(chats.clone());

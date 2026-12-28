@@ -296,12 +296,7 @@ impl Known<'_> {
             buttons,
             ..SandboxNotice::default()
         };
-        // A server of the person's is amux too, which says it itself.
-        let said = Some(wrong.said).filter(|said| !said.is_empty());
-        let said = said.map(|said| match kind {
-            Some(ProviderKind::Server) | None => said.to_owned(),
-            Some(kind) => words::provider_says(kind.name(), said),
-        });
+        let said = self.provider_says(id, wrong.said);
         Some(match wrong.trouble {
             SandboxTrouble::SignIn => {
                 let again = kind.map(|kind| button("Reconnect", SandboxesAct::Connect(kind)));
@@ -349,6 +344,16 @@ impl Known<'_> {
                 notice(words::needs_pro(&name), None, vec![see])
             }
             _ => return None,
+        })
+    }
+
+    /// What the provider said, as its words. A server of the person's is amux
+    /// too, which says it itself.
+    fn provider_says(self, id: &[u8], said: &str) -> Option<String> {
+        let said = Some(said).filter(|said| !said.is_empty());
+        said.map(|said| match self.kind(id) {
+            Some(ProviderKind::Server) | None => said.to_owned(),
+            Some(kind) => words::provider_says(kind.name(), said),
         })
     }
 
@@ -437,6 +442,22 @@ impl Known<'_> {
                     title: words::out_of_memory(sandbox.size.as_ref()),
                     detail: next.map(|to| words::bigger(to, repository, resizes)),
                     buttons: bigger.into_iter().chain([not_now]).collect(),
+                    ..SandboxNotice::default()
+                }
+            }
+            // Mostly for its size, which the provider's own words say.
+            SandboxTrouble::Refused => {
+                let smaller = self.smaller_size(sandbox).map(|size| {
+                    let set = SandboxesAct::SetSize {
+                        repository: sandbox.repository.clone(),
+                        size: size.into(),
+                    };
+                    button(&words::smaller(size), set)
+                });
+                SandboxNotice {
+                    title: words::refused(&self.provider_name(&sandbox.provider_id)),
+                    detail: self.provider_says(&sandbox.provider_id, &sandbox.said),
+                    buttons: smaller.into_iter().collect(),
                     ..SandboxNotice::default()
                 }
             }

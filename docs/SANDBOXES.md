@@ -62,6 +62,22 @@ for once each time its person asks. While it is starting and nothing is known to
 be in its way, its status says since when (`starting_since_ms`), so every client
 counts from the same moment.
 
+**A refused size is that sandbox's trouble, not the account's.** An account may
+have no machine as large as its person chose. Asking again brings nothing, and
+says nothing of the next sandbox, so only that chat says so
+(`SANDBOX_TROUBLE_REFUSED`), with the provider's words and the next smaller
+size. A sandbox with no machine yet takes the size its repository has now, and
+so does one refused a restart at its size; either then starts at once. Until
+there is a machine, deleting or settling the chat is answered by the device it
+is asked on (`node/src/sandboxes/unmade.rs`), and a settled one is not started.
+
+**How a sandbox stands is decided with what is done next,** both by
+`sandbox-core`'s `device`. The daemon's loop (`node/src/sandboxes/tend.rs`)
+shows it what this device sees (`Seen`: who wants the sandbox, its link, whether
+the account pays, whether its server can be asked), does the one thing it
+answers, and passes on how the sandbox stands. So every wait and every word has
+one place and is under the same tests (`sandbox-fakes/src/deciding_tests.rs`).
+
 **What a person sees of that** is decided once, in `app-core`'s
 `sandboxes/chat.rs`, for whatever waits for a sandbox. A message that waits has
 the line "Working" for ten seconds, then what the sandbox is at, with a clock
@@ -93,7 +109,9 @@ on this provider. `apply` starts the daemon if none runs. It refuses on a disk
 that is not this sandbox's: some providers answer commands before the disk is
 back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,
-and after fifteen the machine is stopped and left until they ask again.
+and after fifteen the machine is stopped and left until they ask again. So is
+one that takes it, never links and goes to sleep, once it has been started three
+times over fifteen minutes.
 
 Once it took it, the device lists once more. The sandbox may have asked to be
 stopped just before, and goes down all the same with its link still up; the
@@ -351,6 +369,10 @@ special cases and names no provider.
   - The person's own programs can meet it still. A build that began in the
     first minute or so after a long sleep doesn't keep out a second, and a
     server that listens on a socket in a folder has to be started again.
+  - An agent whose process started within half a second before the swap has
+    been seen to stand still at it, and to end half a minute later without a
+    word. What it had said was there, only late, and the next message starts it
+    again. Nothing it writes to files it has open is lost.
   - A file renamed at the very moment of the swap is refused ("Invalid
     cross-device link"). Telling the machine again is what follows.
 - **Files seem to come back when they are first used,** so a program is as slow

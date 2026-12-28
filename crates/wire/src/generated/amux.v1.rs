@@ -22660,6 +22660,9 @@ pub enum SandboxTrouble {
     /// Every start the account's plan has for now is used up, and the provider
     /// said when the next one is to be had.
     StartsUsed = 13,
+    /// The provider will not have this one as it is asked for, at its size say,
+    /// whatever else it takes.
+    Refused = 14,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22682,6 +22685,7 @@ impl SandboxTrouble {
             Self::NeverAnswered => "SANDBOX_TROUBLE_NEVER_ANSWERED",
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
+            Self::Refused => "SANDBOX_TROUBLE_REFUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22701,6 +22705,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_NEVER_ANSWERED" => Some(Self::NeverAnswered),
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
+            "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
             _ => None,
         }
     }

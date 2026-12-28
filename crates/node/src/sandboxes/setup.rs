@@ -18,9 +18,9 @@ use shared_values::List;
 use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxSize, SandboxTrouble,
-    SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp,
-    SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
+    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxTrouble, SetUpAnswer,
+    SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp, SharedSetUpAnswered,
+    SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -318,7 +318,11 @@ impl ProfileRuntime {
         let unit = self.sandboxes.get(id);
         if let Some(unit) = &unit {
             let stands = unit.standing.borrow().clone();
-            let lost = [SandboxTrouble::Gone, SandboxTrouble::NeverAnswered];
+            let lost = [
+                SandboxTrouble::Gone,
+                SandboxTrouble::NeverAnswered,
+                SandboxTrouble::Refused,
+            ];
             if lost.contains(&stands.trouble) {
                 return Seen::Lost(stands.said);
             }
@@ -729,14 +733,17 @@ impl ProfileRuntime {
             .map_err(failed)
     }
 
-    pub(super) fn wire_size_at(
-        self: &Arc<Self>,
-        sandbox: &SharedSandbox,
-        copy: Option<&PreparedCopy>,
-    ) -> Option<SandboxSize> {
+    /// How big a machine for `sandbox` would be, were it made now.
+    pub(super) fn size_now(self: &Arc<Self>, sandbox: &SharedSandbox) -> Option<Size> {
         let (size, resizes) = self.size_at(&sandbox.provider_id, &sandbox.repository)?;
-        let copied = copy.and_then(|copy| copy.size).filter(|_| !resizes);
-        Some(copied.unwrap_or_else(|| wire_size(size)))
+        let copied = match resizes {
+            true => None,
+            false => self.copy_to_start_from(sandbox).and_then(|copy| copy.size),
+        };
+        Some(copied.map_or(size, |size| Size {
+            cpus: size.cpus,
+            memory_gb: size.memory_gb,
+        }))
     }
 }
 

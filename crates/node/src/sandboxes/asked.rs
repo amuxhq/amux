@@ -7,6 +7,7 @@ use wire::{
     UnpushedWork, WatchSandboxRequest,
 };
 
+use super::unmade::is_unmade;
 use super::{Runtime, Standing, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
@@ -85,7 +86,12 @@ pub(crate) async fn preview_delete(
     runtime: &Runtime,
     id: HostId,
 ) -> Result<PreviewDeleteSandboxResponse, wire::Error> {
-    let unit = runtime.upgrade().ok_or_else(no_such)?.sandbox_unit(id)?;
+    let me = runtime.upgrade().ok_or_else(no_such)?;
+    let unit = me.sandbox_unit(id)?;
+    if me.shared_sandbox(id).is_some_and(|it| is_unmade(&it)) {
+        return Ok(PreviewDeleteSandboxResponse::default());
+    }
+    drop(me);
     let said = match tokio::time::timeout(SAYS_WITHIN, unpushed(runtime, id)).await {
         Ok(Ok(unpushed)) => {
             return Ok(PreviewDeleteSandboxResponse {

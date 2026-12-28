@@ -1543,14 +1543,32 @@ async fn kills_amux(day: &mut Day) -> Step {
     day.record.sees(format!(
         "amux is killed on the machine; {left} of its processes are left"
     ));
+    let machine = match day.real.as_ref().is_some_and(|real| real.limit_now) {
+        true => Some(day.machine_of(&chat).await?),
+        false => None,
+    };
     for device in [DESK, PHONE] {
         day.world.net.stop_daemon(device).await.map_err(words)?;
     }
     day.record.sees("every device is off");
+    let told = match &machine {
+        None => Ok(()),
+        Some(machine) => {
+            let provider = day.world.ground.provider();
+            let told = provider.stop(&machine.id).await.map_err(words);
+            day.record.sees(format!(
+                "the provider is told to stop it, as at its limit: {told:?}"
+            ));
+            told
+        }
+    };
     let limit = day.world.ground.provider().facts().deadline;
     let from = Instant::now();
     let within = limit.unwrap_or(Duration::from_secs(3600)) + Duration::from_secs(600);
     let stopped = loop {
+        if let Err(why) = &told {
+            break Err(why.clone());
+        }
         let now = day.machine_of(&chat).await;
         if let Ok(machine) = &now
             && machine.power != Power::Running

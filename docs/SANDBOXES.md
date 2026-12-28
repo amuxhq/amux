@@ -521,7 +521,9 @@ person would have seen, and when, is left in the folder `record` names, as
 `story.txt` and `steps.json`, with the chats and how long each machine was up.
 It needs what the story of a real Claude does, with `"works_secs": 90000`,
 `next_day_secs`, how long the settled chats are left, and `next_day`, a file it
-also waits for. With `AMUX_TEST_TEN_STEPS=<folder>` and nothing else set it is
+also waits for. A machine whose amux is killed runs until its provider's limit,
+up to two hours; `"limit_now": true` has the provider stop it at once. With
+`AMUX_TEST_TEN_STEPS=<folder>` and nothing else set it is
 told on the pretend provider within three minutes, but for the two steps that
 need a real one.
 

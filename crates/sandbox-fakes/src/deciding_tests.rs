@@ -3,9 +3,11 @@
 
 use std::time::Duration;
 
-use sandbox_core::device::{Asked, Device, Do, Done, Entry, Heard, Ms, Next, Seen};
-use sandbox_core::places::{Places, Turn};
-use sandbox_core::provider::{From, MachineName, Power, ProviderError};
+use sandbox_core::device::{
+    Asked, At, Device, Do, Done, Entry, Heard, Held, InLine, Ms, Next, NoToken, Seen, Trouble,
+};
+use sandbox_core::places::Places;
+use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 
 use crate::rules::{Answer, Call, Effect, Fault, Rules, Traits, Verb};
 
@@ -20,7 +22,7 @@ struct World {
     links_at: Option<Ms>,
     mute: bool,
     /// What the device last heard of it as at work with, once it sleeps.
-    behind: Option<Heard>,
+    at_work: Option<Heard>,
     resting: bool,
     /// The machine runs without the sandbox's disk, and says so when told.
     diskless: bool,
@@ -32,6 +34,12 @@ struct World {
     left_out: u8,
     /// The account gets no token for it.
     no_token: bool,
+    /// Its server, where it is on one, cannot be asked.
+    server: Option<Held>,
+    /// The size its person has chosen by now.
+    size: Option<Size>,
+    /// The account began to pay.
+    paid: bool,
     done: Vec<Do>,
 }
 
@@ -43,13 +51,16 @@ impl World {
             now: 1_000,
             links_at: None,
             mute: false,
-            behind: None,
+            at_work: None,
             resting: false,
             diskless: false,
             stops_as_told: false,
             link_lasts: false,
             left_out: 0,
             no_token: false,
+            server: None,
+            size: None,
+            paid: false,
             done: Vec::new(),
         }
     }
@@ -75,12 +86,15 @@ impl World {
     fn seen(&self, wanted: bool) -> Seen {
         Seen {
             wanted,
-            behind: self.behind.filter(|_| !self.linked()),
+            at_work: self.at_work.filter(|_| !self.linked()),
             has_task: wanted,
             linked: self.linked(),
             resting: self.linked() && self.resting,
             busy: self.linked() && !self.resting,
-            turn: Turn::Ask,
+            server: self.server,
+            size: self.size,
+            paid: self.paid,
+            ..Seen::default()
         }
     }
 
@@ -94,11 +108,17 @@ impl World {
         self.done.push(what.clone());
         match what.clone() {
             Do::Name => {
+                let size = self.size.unwrap_or(self.rules.facts().default_size);
+                let named = || MachineName(format!("amux-a-{}", self.now));
+                let asked = self.entry.asked.take();
                 self.entry.asked = Some(Asked {
-                    name: MachineName(format!("amux-a-{}", self.now)),
-                    from: From::Base,
-                    size: self.rules.facts().default_size,
-                    seen: false,
+                    size,
+                    ..asked.unwrap_or_else(|| Asked {
+                        name: named(),
+                        from: From::Base,
+                        size,
+                        seen: false,
+                    })
                 });
             }
             Do::KeepSeen => self.entry.asked.as_mut().unwrap().seen = true,
@@ -179,10 +199,12 @@ impl World {
                 return Some(self.now - from);
             }
             let facts = self.rules.facts().clone();
-            match device.next(&self.entry, self.seen(wanted), &facts, self.now) {
+            match device.next(&self.entry, &self.seen(wanted), Some(&facts), self.now) {
                 Next::Do(what) => match self.does(&what) {
                     Ok(done) => device.did(&self.entry, &facts, done, self.now),
-                    Err(error) if self.no_token => device.refused(error, self.now),
+                    Err(error) if self.no_token => {
+                        device.refused(NoToken::NeedsPro, error.to_string(), self.now);
+                    }
                     Err(error) => device.failed(error, self.now),
                 },
                 Next::Wait(at) => {
@@ -415,7 +437,7 @@ fn a_machine_with_nothing_new_to_say_is_started_for_that_once() {
         for _ in 0..3 {
             world.resting = true;
             world.call(Call::Stop { id: id.clone() }).unwrap();
-            world.behind = Some(behind);
+            world.at_work = Some(behind);
             let _ = world.run(device, wanted, 10 * 60_000, World::linked);
             // It has something to do once it is told, and rests again.
             let _ = world.run(device, wanted, 60_000, |_| false);
@@ -440,8 +462,9 @@ fn only_the_device_with_the_task_makes_its_machine() {
         ..Seen::default()
     };
     let facts = world.rules.facts().clone();
-    let next =
-        |device: &mut Device, world: &World| device.next(&world.entry, seen, &facts, world.now);
+    let next = |device: &mut Device, world: &World| {
+        device.next(&world.entry, &seen, Some(&facts), world.now)
+    };
     assert_eq!(next(&mut other, &world), Next::Rest);
     world.does(&Do::Name).unwrap();
     assert_eq!(next(&mut other, &world), Next::Rest);
@@ -490,7 +513,10 @@ fn a_machine_that_never_takes_what_it_is_told_is_let_go() {
     world.call(Call::Stop { id: id.unwrap() }).unwrap();
     let _ = world.run(&mut device, false, 20 * 60_000, |_| false);
     world.diskless = true;
-    let _ = world.run(&mut device, true, 20 * 60_000, |_| false);
+    let _ = world.run(&mut device, true, 5 * 60_000, |_| false);
+    assert_eq!(told(&world, &device), Some(Trouble::Busy));
+    let _ = world.run(&mut device, true, 15 * 60_000, |_| false);
+    assert_eq!(told(&world, &device), Some(Trouble::NeverAnswered));
     assert_eq!(world.power(), Some(Power::Asleep));
     world.done.clear();
     let _ = world.run(&mut device, true, 5 * 60 * 60_000, |_| false);
@@ -506,6 +532,63 @@ fn a_machine_that_never_takes_what_it_is_told_is_let_go() {
         .expect("asked again, it is tried again");
     assert_eq!(device.trouble(), None);
     assert_eq!(world.rules.created.len(), 1);
+}
+
+/// One that takes what it is told, never links and falls asleep by itself is
+/// started again for a while, and then left until its person asks again. How
+/// often it took what it was told, or slept, makes no difference, and it is on
+/// its way all along: whoever counts from its first start does not begin again
+/// at each.
+#[test]
+fn a_machine_that_falls_asleep_without_ever_linking_is_let_go() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    let started = |world: &World| {
+        let starts = world.done.iter();
+        starts.filter(|did| matches!(did, Do::Start(..))).count()
+    };
+    // Its machine goes to sleep two minutes after it was last told.
+    let hours = |world: &mut World, device: &mut Device, hours: Ms| {
+        let until = world.now + hours * 60 * 60_000;
+        while world.now < until {
+            let _ = world.run(device, true, 40_000, |_| false);
+            let stands = device.stands(&world.seen(true), true, world.now);
+            match device.given_up() {
+                false => assert_eq!(
+                    (stands.at, stands.trouble, stands.starting_since),
+                    (At::Starting, None, Some(1_000))
+                ),
+                true => assert_eq!(
+                    (stands.at, stands.trouble),
+                    (At::Asleep, Some(Trouble::NeverAnswered))
+                ),
+            }
+            if world.power() == Some(Power::Running) {
+                let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+                world.call(Call::Stop { id: id.unwrap() }).unwrap();
+            }
+        }
+    };
+    world.mute = true;
+    hours(&mut world, &mut device, 1);
+    assert!(device.given_up());
+    assert_eq!(world.power(), Some(Power::Asleep));
+    let before = started(&world);
+    assert!(before > 1, "it was started again at first");
+    hours(&mut world, &mut device, 5);
+    assert_eq!(started(&world), before);
+
+    // As when the chat is opened again the next day.
+    let _ = world.run(&mut device, false, 60_000, |_| false);
+    hours(&mut world, &mut device, 1);
+    assert_eq!(started(&world), before, "looking is not asking");
+
+    world.mute = false;
+    device.try_now();
+    let linked = world.run(&mut device, true, 60_000, World::linked);
+    linked.expect("asked again, it is tried again");
+    assert!(!device.given_up());
+    assert_eq!(device.trouble(), None);
 }
 
 /// A machine that was started and then has no token to link with, its account
@@ -526,8 +609,14 @@ fn a_machine_whose_token_is_refused_is_let_go() {
         Some(ProviderError::Plan { said }) if said == "no Pro"
     ));
 
+    let stands = device.stands(&world.seen(true), true, world.now);
+    assert_eq!(
+        (stands.at, stands.trouble),
+        (At::Asleep, Some(Trouble::NeedsPro))
+    );
+
     world.no_token = false;
-    device.try_now();
+    world.paid = true;
     world
         .run(&mut device, true, 60_000, World::linked)
         .expect("it is tried again");
@@ -655,7 +744,7 @@ fn a_machine_stopped_at_its_limit_is_started_again() {
     assert_eq!(world.done[asked..], [Do::List]);
     assert_ne!(device.power(), Some(Power::Running));
     // Only one that is seen not to run is taken to have more to say.
-    world.behind = Some((1, 1));
+    world.at_work = Some((1, 1));
     let up = world.run(&mut device, false, PATIENCE, World::linked);
     assert!(up.is_some(), "{:?}", world.done);
 }
@@ -693,9 +782,8 @@ fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules
                 continue;
             }
             let seen = seen(places.turn(who, now));
-            let next = device.next(entry, seen, &facts, now);
-            let is_to_start = device.is_to_start(entry, seen, &facts, now);
-            if is_to_start == Some(true) && seen.turn != Turn::Ask {
+            let next = device.next(entry, &seen, Some(&facts), now);
+            if device.in_line(entry, &seen, Some(&facts), now) == InLine::Joins {
                 places.joins(who);
             }
             let Next::Do(what) = next else { continue };
@@ -791,13 +879,18 @@ fn a_task_starts_soon_after_a_servers_own_programs_let_go_of_memory() {
     assert!((FREE_AT..FREE_AT + 5_000).contains(&started), "{started}");
 }
 
+/// What is in its way, as its person is told, while it is wanted.
+fn told(world: &World, device: &Device) -> Option<Trouble> {
+    device.stands(&world.seen(true), true, world.now).trouble
+}
+
 /// What the person hears of it at each change, from when it is wanted.
-fn hears(world: &mut World, device: &mut Device, patience: Ms) -> Vec<(Ms, Option<ProviderError>)> {
+fn hears(world: &mut World, device: &mut Device, patience: Ms) -> Vec<(Ms, Option<Trouble>)> {
     let from = world.now;
     let mut heard = vec![(0, None)];
     while world.now < from + patience && !world.linked() {
         let _ = world.run(device, true, 500, World::linked);
-        let now = device.trouble_to_tell(world.now).cloned();
+        let now = told(world, device);
         if heard.last().unwrap().1 != now {
             heard.push(((world.now - from) / 1_000, now));
         }
@@ -819,10 +912,14 @@ fn starts_used_up_are_told_with_when_the_next_is_to_be_had() {
     let mut device = Device::default();
     let heard = hears(&mut world, &mut device, 30 * 60_000);
     assert!(
-        matches!(heard[..], [_, (0, Some(ProviderError::StartsUsed { .. }))]),
+        matches!(heard[..], [_, (0, Some(Trouble::StartsUsed))]),
         "once, and it stays: {heard:?}"
     );
-    let from = device.starts_from().unwrap();
+    let starts_from = |world: &World, device: &Device| {
+        let stands = device.stands(&world.seen(true), true, world.now);
+        stands.starts_from
+    };
+    let from = starts_from(&world, &device).unwrap();
     assert!((next..next + 1_000).contains(&from), "{from}, not {next}");
     let starts = |world: &World| {
         let asks = |did: &&Do| matches!(did, Do::Create(_));
@@ -832,11 +929,11 @@ fn starts_used_up_are_told_with_when_the_next_is_to_be_had() {
 
     // They changed their plan, and that has not got through yet.
     device.try_now();
-    assert_eq!(device.trouble_to_tell(world.now), None);
+    assert_eq!(told(&world, &device), None);
     let _ = world.run(&mut device, true, 60_000, World::linked);
     assert_eq!(starts(&world), 2, "one press is one try");
     assert_eq!(
-        device.starts_from().map(|at| at / 1_000),
+        starts_from(&world, &device).map(|at| at / 1_000),
         Some(from / 1_000)
     );
 
@@ -844,7 +941,7 @@ fn starts_used_up_are_told_with_when_the_next_is_to_be_had() {
         .run(&mut device, true, HOUR, World::linked)
         .expect("it starts by itself once it may");
     assert!(world.now < next + 60_000);
-    assert_eq!((device.trouble(), device.starts_from()), (None, None));
+    assert_eq!(device.trouble(), None);
 }
 
 /// The starts of a minute are soon to be had again.
@@ -869,14 +966,14 @@ fn a_provider_that_stays_busy_is_told_of_after_a_minute_and_until_it_starts() {
         said: "no machine is free".into(),
         quoted: true,
     };
-    world.rules.refuse(Some(full.clone()));
+    world.rules.refuse(Some(full));
     let mut device = Device::default();
     let heard = hears(&mut world, &mut device, 5 * 60_000);
-    assert_eq!(heard, [(0, None), (60, Some(full.clone()))]);
+    assert_eq!(heard, [(0, None), (60, Some(Trouble::Busy))]);
     // What it says then is said at once after the person asked for it again.
     device.try_now();
     let _ = world.run(&mut device, true, 3_000, World::linked);
-    assert_eq!(device.trouble_to_tell(world.now), Some(&full));
+    assert_eq!(told(&world, &device), Some(Trouble::Busy));
     world.rules.refuse(None);
     world
         .run(&mut device, true, 2 * 60_000, World::linked)
@@ -901,7 +998,69 @@ fn a_start_nobody_wants_any_more_is_in_no_trouble() {
         said: String::new(),
     }));
     let _ = world.run(&mut device, true, 5_000, |_| false);
-    assert!(device.starts_from().is_some());
+    assert_eq!(told(&world, &device), Some(Trouble::StartsUsed));
     let _ = world.run(&mut device, false, 5_000, |_| false);
-    assert_eq!((device.trouble(), device.starts_from()), (None, None));
+    assert_eq!(device.trouble(), None);
+}
+
+/// Its person chose a size the account may not have, and then one it may.
+#[test]
+fn a_size_that_is_refused_is_made_at_the_one_chosen_since() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    let size = |memory_gb| Size { cpus: 2, memory_gb };
+    world.size = Some(size(16));
+    world.rules.go_wrong(Verb::Create, Fault::Refused);
+    let _ = world.run(&mut device, true, 20_000, |_| false);
+    assert_eq!(told(&world, &device), Some(Trouble::Refused));
+    let name = world.entry.asked.as_ref().unwrap().name.clone();
+
+    world.size = Some(size(4));
+    world
+        .run(&mut device, true, 15_000, World::linked)
+        .expect("it does not wait to be asked again");
+    let asked = world.entry.asked.as_ref().unwrap();
+    assert_eq!((&asked.name, asked.size), (&name, size(4)));
+    assert_eq!(world.rules.created.len(), 1);
+}
+
+/// A server that cannot be asked is not, and what waits for it starts as soon
+/// as it can be. Its person is told what it waits for from the first moment.
+#[test]
+fn a_server_that_is_offline_is_waited_for() {
+    for (held, trouble) in [
+        (Held::Offline, Trouble::ServerOffline),
+        (Held::GettingReady, Trouble::ServerGettingReady),
+    ] {
+        let mut world = World::new(crate::like_boat());
+        let mut device = Device::default();
+        world.server = Some(held);
+        let heard = hears(&mut world, &mut device, 60 * 60_000);
+        assert!(
+            matches!(heard[..], [_, (0..=1, Some(told))] if told == trouble),
+            "{heard:?}"
+        );
+        assert!(world.done.is_empty(), "{:?}", world.done);
+        world.server = None;
+        world
+            .run(&mut device, true, 15_000, World::linked)
+            .expect("it starts by itself");
+        assert_eq!(told(&world, &device), None);
+    }
+}
+
+/// Its account was disconnected: nothing is asked, and that is said.
+#[test]
+fn one_whose_account_is_gone_is_left_alone() {
+    let world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    let seen = world.seen(true);
+    assert_eq!(device.next(&world.entry, &seen, None, 0), Next::Rest);
+    let line = device.in_line(&world.entry, &seen, None, 0);
+    assert_eq!(line, InLine::Leaves);
+    let stands = device.stands(&seen, false, 0);
+    assert_eq!(
+        (stands.trouble, stands.quoted),
+        (Some(Trouble::SignIn), false)
+    );
 }

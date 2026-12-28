@@ -43,7 +43,6 @@ use std::time::Duration;
 use daemon_core::generation::{LastRun, at_start};
 use sandbox_core::chores::{self, Known};
 use sandbox_core::device::{Asked, Device, Do, Done, Entry, Ms, Next, Seen};
-use sandbox_core::places::Turn;
 use sandbox_core::provider::{
     Facts, From, Listing, Machine as Listed, MachineName, MachineRef, Power, ProviderError, Size,
 };
@@ -158,6 +157,8 @@ pub struct SandboxLife {
     pub put_backs: u8,
     /// Times a long while passes.
     pub laters: u8,
+    /// The person has one device, and no other hears of the sandbox.
+    pub alone: bool,
     /// It begins with the sandbox asleep after its first turn, both devices
     /// holding its chat, and not with its first start.
     pub asleep: bool,
@@ -558,9 +559,7 @@ impl Dev {
 
     /// What it asks itself what is next with, as `model` has it.
     fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, now: Ms) -> (Entry, Seen) {
-        let left_at_work = self.link.is_none()
-            && self.device.power() != Some(Power::Running)
-            && at_work(&self.copy.chat);
+        let left_at_work = self.link.is_none() && at_work(&self.copy.chat);
         let heard = match model.planted(Plant::WakesForNothing) {
             true => (now, 0),
             false => (self.copy.generation, self.copy.chat.len() as u64),
@@ -570,14 +569,15 @@ impl Dev {
         entry.told |= anybody;
         let seen = Seen {
             wanted: self.wants() || anybody && self.task,
-            behind: left_at_work.then_some(heard),
+            at_work: left_at_work.then_some(heard),
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
-            // What it is for, moving a time limit, is left out, and so is an
-            // account with no place for one more.
-            busy: false,
-            turn: Turn::Ask,
+            // What it says of being busy is for moving a time limit, which is
+            // left out. So is an account with no place for one more, or that
+            // begins to pay, a server that cannot be asked, another size, and
+            // a disk that is being kept.
+            ..Seen::default()
         };
         (entry, seen)
     }
@@ -747,6 +747,7 @@ impl SandboxLife {
             vanishes: false,
             put_backs: 0,
             laters: 0,
+            alone: false,
             asleep: false,
             plant: None,
             facts: Facts {
@@ -765,36 +766,47 @@ impl SandboxLife {
         }
     }
 
-    /// The worlds explored whole by hand: each thing that can go wrong, with
-    /// a message on its way or a person who deletes the chat or removes a
-    /// device. Each is of 0.1 to 4.3 million states.
+    /// The worlds explored whole by hand. What can happen to a sandbox by
+    /// itself is explored with messages on their way where the person has one
+    /// device, and where they have two with somebody who starts to type;
+    /// messages and two devices at once are for the nightly run. A person who deletes the chat or removes a device has two.
     pub fn ci(kind: Kind) -> Vec<Self> {
         let quiet = Self::quiet(kind);
-        let message = Self {
-            messages: 1,
+        let typing = Self {
+            types: 1,
             ..quiet.clone()
         };
-        vec![
+        let happens = [
             Self {
                 crashes: 1,
-                ..message.clone()
+                ..typing.clone()
             },
             Self {
                 put_backs: 1,
-                ..message.clone()
+                ..typing.clone()
             },
             Self {
                 vanishes: true,
-                ..message.clone()
-            },
-            Self {
-                removes: true,
-                ..message.clone()
+                ..typing.clone()
             },
             Self {
                 cuts: 1,
                 asleep: true,
-                ..message
+                ..typing.clone()
+            },
+        ];
+        let alone = happens.clone().map(|world| Self {
+            alone: true,
+            types: 0,
+            messages: 2,
+            lost: 1,
+            ..world
+        });
+        let asked = [
+            Self {
+                removes: true,
+                messages: 1,
+                ..quiet.clone()
             },
             Self {
                 removes: true,
@@ -811,7 +823,8 @@ impl SandboxLife {
                 laters: 1,
                 ..quiet
             },
-        ]
+        ];
+        [alone, happens, asked].concat()
     }
 
     /// The larger ones a nightly run explores whole.
@@ -827,8 +840,24 @@ impl SandboxLife {
         };
         vec![
             Self {
+                crashes: 1,
+                ..message.clone()
+            },
+            Self {
+                put_backs: 1,
+                ..message.clone()
+            },
+            Self {
+                vanishes: true,
+                ..message.clone()
+            },
+            Self {
                 cuts: 1,
                 ..message.clone()
+            },
+            Self {
+                cuts: 1,
+                ..asleep.clone()
             },
             Self {
                 limits: 1,
@@ -911,7 +940,10 @@ impl SandboxLife {
         dev.look_for_news(self);
         let (entry, seen) = dev.asks(&kept, deleted, self, s.now);
         let mut asked = dev.device.clone();
-        if !matches!(asked.next(&entry, seen, &self.facts, s.now), Next::Do(_)) {
+        if !matches!(
+            asked.next(&entry, &seen, Some(&self.facts), s.now),
+            Next::Do(_)
+        ) {
             dev.device = asked;
         }
     }
@@ -929,11 +961,11 @@ impl SandboxLife {
         };
         dev.look_for_news(self);
         let (entry, seen) = dev.asks(&kept, deleted, self, now);
-        let mut next = dev.device.next(&entry, seen, &self.facts, now);
+        let mut next = dev.device.next(&entry, &seen, Some(&self.facts), now);
         if let Next::Wait(until) = next
             && hurried
         {
-            next = dev.device.next(&entry, seen, &self.facts, until);
+            next = dev.device.next(&entry, &seen, Some(&self.facts), until);
         }
         let what = match next {
             Next::Do(what) => what,
@@ -1757,9 +1789,11 @@ impl Machine for SandboxLife {
         let mut first = Dev::new(List::default());
         first.change(0, ENTRY, Some(Kept::default().write()), 0);
         first.task = true;
+        let mut second = Dev::new(List::default());
+        second.on = !self.alone;
         let state = State {
             now: 0,
-            devices: [first, Dev::new(List::default())],
+            devices: [first, second],
             vms: Vec::new(),
             late: Vec::new(),
             counts: Counts::default(),
@@ -1784,6 +1818,9 @@ impl Machine for SandboxLife {
         let behind = Self::share(s) && s.devices[0].list != s.devices[1].list;
         for at in 0..2 {
             let dev = &s.devices[at];
+            if at == 1 && self.alone {
+                continue;
+            }
             if !dev.on {
                 out.push(Action::On(at));
                 continue;

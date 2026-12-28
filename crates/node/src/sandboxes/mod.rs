@@ -48,9 +48,11 @@ mod size;
 mod status;
 mod task;
 mod tend;
+mod unmade;
 
 pub(crate) use asked::preview_delete;
 pub(crate) use chat::fetch;
+pub(crate) use unmade::answer;
 
 /// How one stands, as whoever waits for it is told.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -86,6 +88,7 @@ impl Standing {
             SandboxTrouble::Gone
                 | SandboxTrouble::SignIn
                 | SandboxTrouble::Plan
+                | SandboxTrouble::Refused
                 | SandboxTrouble::NeedsPro
         )
     }

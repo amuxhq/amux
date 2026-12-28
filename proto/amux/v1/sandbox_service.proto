@@ -106,6 +106,9 @@ enum SandboxTrouble {
   // Every start the account's plan has for now is used up, and the provider
   // said when the next one is to be had.
   SANDBOX_TROUBLE_STARTS_USED = 13;
+  // The provider will not have this one as it is asked for, at its size say,
+  // whatever else it takes.
+  SANDBOX_TROUBLE_REFUSED = 14;
 }
 
 message SandboxProviderStatus {

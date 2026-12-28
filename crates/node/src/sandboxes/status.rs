@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
+use sandbox_core::device::Held;
 use sandbox_core::provider::Size;
 use shared_values::List;
 use tokio::sync::watch;
@@ -27,7 +28,7 @@ use crate::shared::sandboxes::{
 use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
-/// first.
+/// first. That it refused one at its size says nothing of the next.
 const OF_ACCOUNT: [SandboxTrouble; 7] = [
     SandboxTrouble::SignIn,
     SandboxTrouble::Plan,
@@ -109,18 +110,18 @@ impl ProfileRuntime {
     }
 
     /// What keeps the server a sandbox is on from being asked for anything.
-    pub(super) fn server_waited_for(&self, sandbox: &SharedSandbox) -> Option<SandboxTrouble> {
+    pub(super) fn server_held(&self, sandbox: &SharedSandbox) -> Option<Held> {
         let account = self.shared().read(|list| {
             let account = connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.provider_id);
             account.map(|(_, account)| account)
         })?;
-        self.trouble_of_server(&account)
+        self.is_held(&account)
     }
 
-    fn trouble_of_server(&self, account: &SharedSandboxProvider) -> Option<SandboxTrouble> {
+    fn is_held(&self, account: &SharedSandboxProvider) -> Option<Held> {
         match () {
-            () if self.is_offline(account) => Some(SandboxTrouble::ServerOffline),
-            () if self.is_getting_ready(account) => Some(SandboxTrouble::ServerGettingReady),
+            () if self.is_offline(account) => Some(Held::Offline),
+            () if self.is_getting_ready(account) => Some(Held::GettingReady),
             () => None,
         }
     }
@@ -206,8 +207,11 @@ impl ProfileRuntime {
         let worst = OF_ACCOUNT
             .iter()
             .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
-        let (trouble, said, starts_from_ms) = match (self.trouble_of_server(&account), worst) {
-            (Some(trouble), _) => (trouble, String::new(), None),
+        let (trouble, said, starts_from_ms) = match (self.is_held(&account), worst) {
+            (Some(Held::Offline), _) => (SandboxTrouble::ServerOffline, String::new(), None),
+            (Some(Held::GettingReady), _) => {
+                (SandboxTrouble::ServerGettingReady, String::new(), None)
+            }
             (None, Some(one)) => (one.trouble(), one.said.clone(), one.starts_from_ms),
             (None, None) => Default::default(),
         };

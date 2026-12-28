@@ -373,9 +373,10 @@ impl OnReal {
                 .map(Duration::from_secs)
                 .collect(),
             times: real.times.clone(),
-            // Two runs may start in one millisecond.
-            // Cut short, for Sprites takes a machine's name of up to 64 bytes.
-            mark: format!("test-{:x}", now.as_nanos() % (1 << 44)),
+            // Two runs may start in one millisecond. Cut short, for Sprites
+            // takes 64 characters of a machine's name, and 128 of the label
+            // of a disk it keeps, which has the mark twice.
+            mark: format!("test-{:06x}", now.as_micros() % (1 << 24)),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
             starts: Mutex::new(0),

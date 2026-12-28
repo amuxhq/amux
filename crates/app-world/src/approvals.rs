@@ -24,8 +24,8 @@ pub mod shown {
     use ui_state::AgentKey;
     use wire::approval_request::{From, Wants};
     use wire::{
-        ApprovalEnd, ApprovalRequest, FromAgent, HttpHeader, NewSecret, RequestEffect, UseWebsite,
-        WantedSecret,
+        ApprovalEnd, ApprovalRequest, FromAgent, GiveSecret, HttpHeader, NewSecret, RequestEffect,
+        RunCommand, UseWebsite, WantedSecret,
     };
 
     use crate::{Machine, Step};
@@ -130,6 +130,51 @@ pub mod shown {
             why: "To give the shop twice the memory".to_owned(),
             ..asks
         }
+    }
+
+    /// A command that takes the key of the same service, run as it always is.
+    pub fn deploys(number: u8) -> ApprovalRequest {
+        let words = ["hcloud", "server", "change-type", "shop-1", "cpx31"];
+        ApprovalRequest {
+            wants: Some(Wants::Run(RunCommand {
+                command: words.map(str::to_owned).to_vec(),
+                folder: "/home/jo/shop".to_owned(),
+                ..RunCommand::default()
+            })),
+            secrets: vec![WantedSecret {
+                placeholder: "HCLOUD_TOKEN".to_owned(),
+                give: GiveSecret::Variable.into(),
+                ..servers(number).secrets.remove(0)
+            }],
+            why: "To give the shop twice the memory".to_owned(),
+            ..servers(number)
+        }
+    }
+
+    /// One whose every line there is something to look at in: a script of the
+    /// project's, started by a program that isn't the usual one.
+    pub fn runs_a_script(number: u8) -> ApprovalRequest {
+        let mut asks = deploys(number);
+        if let Some(Wants::Run(run)) = &mut asks.wants {
+            run.command = ["npm", "run", "deploy", "--", "--note", "It's quicker"]
+                .map(str::to_owned)
+                .to_vec();
+            run.env = [("REGION".to_owned(), "fsn1".to_owned())].into();
+            run.program = "/home/jo/shop/.tools/bin/npm".to_owned();
+            run.runs_project_code = true;
+        }
+        asks.secrets[0].give = GiveSecret::File.into();
+        asks.why = "To put the backup fix on the server".to_owned();
+        asks
+    }
+
+    /// How that command ended, as its agent is told it.
+    pub const RAN: &str =
+        "It ended with exit code 0, after 41 s.\n\nServer 4711 changed to type cpx31";
+
+    /// The same with what comes before it.
+    pub fn ran(number: u8) -> String {
+        format!("Your person allowed request {number}. amux ran it once:\n\n{RAN}")
     }
 
     /// What such a host says.
@@ -306,26 +351,41 @@ impl Machine {
     /// The agent makes `request`, which takes a key, and its tool answers
     /// this.
     pub fn asks_with_a_key(&self, agent: &AgentKey, request: &ApprovalRequest, answer: &str) {
-        let Some(Wants::Website(website)) = &request.wants else {
-            panic!("a web request");
-        };
         let secrets = request.secrets.iter();
         let secrets = secrets.map(|one| (one.placeholder.clone(), named(one)));
-        let headers = website.headers.iter();
-        let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
-        let input = json!({
-            "secrets": secrets.collect::<serde_json::Map<_, _>>(),
-            "method": website.method,
-            "url": website.url,
-            "headers": headers.collect::<serde_json::Map<_, _>>(),
-            "why": request.why,
-        });
+        let mut secrets: serde_json::Map<_, _> = secrets.collect();
+        let (tool, input) = match request.wants.as_ref().expect("it wants something") {
+            Wants::Website(website) => {
+                let headers = website.headers.iter();
+                let headers = headers.map(|one| (one.name.clone(), json!(one.value)));
+                let input = json!({
+                    "secrets": secrets,
+                    "method": website.method,
+                    "url": website.url,
+                    "headers": headers.collect::<serde_json::Map<_, _>>(),
+                    "why": request.why,
+                });
+                (wire::REQUEST_WITH_SECRET_TOOL, input)
+            }
+            Wants::Run(run) => {
+                for (variable, secret) in &mut secrets {
+                    secret["env"] = json!(variable);
+                }
+                let input = json!({
+                    "secrets": secrets,
+                    "command": run.command,
+                    "env": run.env,
+                    "why": request.why,
+                });
+                (wire::RUN_WITH_SECRET_TOOL, input)
+            }
+        };
         let other = wire::OtherToolInput {
             json: input.to_string().into_bytes(),
         };
         let call = wire::ClaudeToolCall {
             server: wire::AMUX_TOOL_SERVER.to_owned(),
-            name: wire::REQUEST_WITH_SECRET_TOOL.to_owned(),
+            name: tool.to_owned(),
             state: wire::ToolState::Succeeded as i32,
             input: Some(wire::ClaudeToolInput {
                 of: Some(wire::claude_tool_input::Of::Other(other)),
@@ -334,7 +394,8 @@ impl Machine {
             outcome_text: answer.to_owned(),
             ..Default::default()
         };
-        self.agent_called(agent, &format!("key-{}", website.url), &call);
+        let key = format!("key-{}", crate::says::hex(request));
+        self.agent_called(agent, &key, &call);
     }
 
     /// amux tells the agent what came of a request that waited. One that
@@ -347,10 +408,11 @@ impl Machine {
         opens: bool,
         text: &str,
     ) {
-        let Some(Wants::Website(website)) = &request.wants else {
-            panic!("a web request");
+        let website = match &request.wants {
+            Some(Wants::Website(website)) if opens => Some(website),
+            _ => None,
         };
-        let opened = opens.then(|| OpenWebsite {
+        let opened = website.map(|website| OpenWebsite {
             host: website.host.clone(),
             secrets: request.secrets.iter().map(|one| one.name.clone()).collect(),
         });

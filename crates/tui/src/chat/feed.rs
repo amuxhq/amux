@@ -1638,12 +1638,19 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             (verb.to_owned(), subject, meta)
         }
         RowKind::Asked {
+            runs,
             keys,
             request,
             state,
             ..
         } => {
-            let verb = call_verb(*state, ["Wants to ask", "Asking", "Asked"]);
+            let verb = call_verb(
+                *state,
+                match runs {
+                    true => ["Wants to use", "Asking to use", "Asked to use"],
+                    false => ["Wants to ask", "Asking", "Asked"],
+                },
+            );
             let failed = (*state == CallPhase::Failed).then(|| "failed".to_owned());
             let meta = decided(
                 failed.into_iter().collect(),

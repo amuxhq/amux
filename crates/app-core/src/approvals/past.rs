@@ -1,19 +1,20 @@
-//! What a chat keeps of the web requests its agent made with its person's
-//! keys: the agent's own calls, and what came of those that waited for the
+//! What a chat keeps of what its agent asked to do with its person's keys: the agent's own calls, and what came of those that waited for the
 //! person. Neither ever has a key in it.
 
 use serde_json::Value;
 use ui_format::text::without_direction_controls as plain;
+use wire::approval_request::Wants;
 use wire::{
-    AgentMessage, ApprovalEnd, BasicAuth, HttpHeader, OpenWebsite, UseWebsite, WantedSecret,
+    AgentMessage, ApprovalEnd, BasicAuth, GiveSecret, HttpHeader, OpenWebsite, RunCommand,
+    UseWebsite, WantedSecret,
 };
 
-use super::asked::{Site, reads, website};
+use super::asked::{Site, reads};
 use super::words;
 use crate::devices::pairing::listed;
 use crate::feed::rows::{CallPhase, KeyAnswered, RowKind};
 
-/// A web request as a chat shows it.
+/// A web request or a command as a chat shows it.
 struct Asked {
     /// What the keys are called; the site, where they have no names.
     names: Vec<String>,
@@ -22,7 +23,7 @@ struct Asked {
 }
 
 impl Asked {
-    fn new(website: &UseWebsite, secrets: &[WantedSecret]) -> Self {
+    fn new(wants: &Wants, secrets: &[WantedSecret]) -> Self {
         let mut names: Vec<String> = Vec::new();
         for secret in secrets {
             let name = plain(secret.name.trim());
@@ -31,12 +32,19 @@ impl Asked {
             }
         }
         if names.is_empty() {
-            names.push(Site::of(website).shown);
+            names.push(match wants {
+                Wants::Website(website) => Site::of(website).shown,
+                Wants::Run(run) => words::program(run),
+            });
         }
+        let (request, sent) = match wants {
+            Wants::Website(website) => (words::request(website), sent(website)),
+            Wants::Run(run) => (words::command(run), words::whole_command(run, secrets)),
+        };
         Self {
             names,
-            request: plain(&words::request(website)),
-            sent: plain(&sent(website)),
+            request: plain(&request),
+            sent: plain(&sent),
         }
     }
 }
@@ -55,23 +63,72 @@ fn sent(website: &UseWebsite) -> String {
     lines.join("\n")
 }
 
-/// The agent's own call, by what it handed over; none while that is not all
-/// written yet, or is no request.
-pub(crate) fn call(input: &str, state: CallPhase, result: String) -> Option<RowKind> {
+/// The agent's own call, which `runs` a command or makes a web request, by
+/// what it handed over; none while that is not all written yet, or is no
+/// request.
+pub(crate) fn call(runs: bool, input: &str, state: CallPhase, result: String) -> Option<RowKind> {
     let input: Value = serde_json::from_str(input).ok()?;
-    let text = |of: &Value| of.as_str().unwrap_or_default().to_owned();
-    let url = text(&input["url"]);
-    let (_, rest) = url.split_once("://")?;
-    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or_default();
-    let pairs = |of: &Value| of.as_object().cloned().unwrap_or_default().into_iter();
-    let secrets = pairs(&input["secrets"]).map(|(placeholder, secret)| WantedSecret {
+    let (wants, secrets) = match runs {
+        true => command(&input)?,
+        false => request(&input)?,
+    };
+    let asked = Asked::new(&wants, &secrets);
+    Some(RowKind::Asked {
+        runs,
+        keys: listed(&asked.names),
+        request: asked.request,
+        sent: asked.sent,
+        state,
+        result,
+    })
+}
+
+fn text(of: &Value) -> String {
+    of.as_str().unwrap_or_default().to_owned()
+}
+
+fn pairs(of: &Value) -> impl Iterator<Item = (String, Value)> {
+    of.as_object().cloned().unwrap_or_default().into_iter()
+}
+
+fn secret(placeholder: String, secret: &Value) -> WantedSecret {
+    WantedSecret {
         placeholder,
         name: match &secret["saved"] {
             Value::Null => text(&secret["new"]["name"]),
             saved => text(saved),
         },
         ..WantedSecret::default()
+    }
+}
+
+fn command(input: &Value) -> Option<(Wants, Vec<WantedSecret>)> {
+    let words = input["command"].as_array().filter(|it| !it.is_empty())?;
+    let run = RunCommand {
+        command: words.iter().map(text).collect(),
+        folder: text(&input["folder"]),
+        env: pairs(&input["env"])
+            .map(|(name, value)| (name, text(&value)))
+            .collect(),
+        ..RunCommand::default()
+    };
+    let secrets = pairs(&input["secrets"]).map(|(_, one)| WantedSecret {
+        give: match one["give"].as_str() {
+            Some("file") => GiveSecret::File,
+            Some("input") => GiveSecret::Input,
+            _ => GiveSecret::Variable,
+        }
+        .into(),
+        ..secret(text(&one["env"]), &one)
     });
+    Some((Wants::Run(run), secrets.collect()))
+}
+
+fn request(input: &Value) -> Option<(Wants, Vec<WantedSecret>)> {
+    let url = text(&input["url"]);
+    let (_, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or_default();
+    let secrets = pairs(&input["secrets"]).map(|(placeholder, one)| secret(placeholder, &one));
     let headers = pairs(&input["headers"]).map(|(name, value)| HttpHeader {
         name,
         value: text(&value),
@@ -93,23 +150,17 @@ pub(crate) fn call(input: &str, state: CallPhase, result: String) -> Option<RowK
         url,
         ..UseWebsite::default()
     };
-    let asked = Asked::new(&website, &secrets.collect::<Vec<_>>());
-    Some(RowKind::Asked {
-        keys: listed(&asked.names),
-        request: asked.request,
-        sent: asked.sent,
-        state,
-        result,
-    })
+    Some((Wants::Website(website), secrets.collect()))
 }
 
 /// What came of a request that waited, as the agent was told it in `text`;
-/// none where that is not of a website. The agent is `reading` these now.
+/// none where this version doesn't know what it was. The agent is `reading`
+/// these now.
 pub(crate) fn came(message: &AgentMessage, text: &str, reading: &[OpenWebsite]) -> Option<RowKind> {
     let outcome = message.outcome.as_ref()?;
     let request = outcome.request.as_ref()?;
-    let website = website(request)?;
-    let mut asked = Asked::new(website, &request.secrets);
+    let wants = request.wants.as_ref()?;
+    let mut asked = Asked::new(wants, &request.secrets);
     let answered = match (outcome.end(), &outcome.opened) {
         (ApprovalEnd::Allowed, Some(opened)) => {
             // The person's own names for the keys they gave.
@@ -129,18 +180,19 @@ pub(crate) fn came(message: &AgentMessage, text: &str, reading: &[OpenWebsite]) 
     };
     // Reading was allowed for the site, whatever was asked for first.
     let of_the_site = matches!(answered, KeyAnswered::Open | KeyAnswered::WasOpen);
-    let request = match of_the_site && reads(website) {
+    let request = match of_the_site && matches!(wants, Wants::Website(it) if reads(it)) {
         true => String::new(),
         false => asked.request,
     };
-    // Before the website's answer come words for the agent.
+    // Before the website's answer, or how the command ended, come words for
+    // the agent.
     let answer = match outcome.end() {
         ApprovalEnd::Allowed => text.split_once("\n\n").map_or(text, |(_, answer)| answer),
         _ => "",
     };
     Some(RowKind::KeyAnswer {
         answered,
-        said: words::answered(answered, &asked.names),
+        said: words::answered(answered, &asked.names, matches!(wants, Wants::Run(_))),
         names: asked.names,
         request,
         sent: asked.sent,

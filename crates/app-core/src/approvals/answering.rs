@@ -25,7 +25,7 @@ pub(crate) struct Answering {
 /// What was entered on a card. It stays as more requests join the card.
 #[derive(Default)]
 pub(super) struct Written {
-    /// The site and the secrets it was entered for.
+    /// The site and the secrets it was entered for, or the command.
     place: String,
     /// The secret picked for each slot.
     pub picked: BTreeMap<u32, Vec<u8>>,
@@ -77,11 +77,14 @@ enum Came {
 }
 
 fn place(asked: &Asked<'_>) -> String {
+    if asked.command().is_some() {
+        return asked.key();
+    }
     let names = asked
         .slots
         .iter()
         .map(|slot| format!("{} {}", slot.wanted.new.is_some(), slot.wanted.name));
-    let site = asked.at.as_ref().map_or("", |at| &at.shown);
+    let site = asked.site().map_or("", |at| &at.shown);
     std::iter::once(site.to_owned())
         .chain(names)
         .collect::<Vec<_>>()
@@ -324,7 +327,8 @@ impl Answering {
                 place,
             });
         }
-        let site = asked.at.as_ref()?;
+        let site = asked.site();
+        let to = asked.to.as_ref()?;
         let keeps = self.tick(&asked).is_some_and(|(_, on)| on);
         let save_to = told.secrets(&chat.profile).newest();
         let save_to = save_to.and_then(|said| said.save_to.clone());
@@ -350,7 +354,7 @@ impl Answering {
                         let typed = Typed {
                             name: name.clone(),
                             description: description.clone(),
-                            websites: vec![site.host.clone()],
+                            websites: site.iter().map(|site| site.host.clone()).collect(),
                             key: Some(key.clone()),
                             vault: save_to.clone(),
                             replaces: slot.lost.map(<[u8]>::to_vec),
@@ -368,10 +372,12 @@ impl Answering {
             }
         }
         let adds = match &keys[..] {
-            [(_, GivenKey::Saved(id))] if keeps && self.new_site(&asked) => Some(SavesSite {
-                secret: id.clone(),
-                website: site.host.clone(),
-            }),
+            [(_, GivenKey::Saved(id))] if keeps && self.new_site(&asked) => {
+                site.map(|site| SavesSite {
+                    secret: id.clone(),
+                    website: site.host.clone(),
+                })
+            }
             _ => None,
         };
         let only_reads = *outcome == ChoiceOutcome::AllowKeyToRead;
@@ -393,7 +399,7 @@ impl Answering {
         let answer = Answer {
             requests: requests.collect(),
             saves: adds,
-            why: words::allows(&names, &site.shown),
+            why: words::allows(&names, to),
         };
         Some(Answers {
             saves,

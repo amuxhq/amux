@@ -1,8 +1,10 @@
 //! Every sentence about using a key.
 
-use wire::{UseWebsite, key_called as key};
+use wire::{
+    GiveSecret, RunCommand, UseWebsite, WantedSecret, command_line, command_word, key_called as key,
+};
 
-use super::asked::{Site, path};
+use super::asked::{Site, To, path};
 use crate::devices::pairing::listed;
 use crate::feed::rows::KeyAnswered;
 
@@ -19,6 +21,10 @@ pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
 pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
 pub(super) const ADD_NEW: &str = "Add a New One…";
 pub(super) const PASTE_IT: &str = "Paste the Key…";
+pub(super) const PROGRAM_GETS_IT: &str = "The program, which could keep it or send it on";
+pub(super) const NOT_THE_USUAL: &str = "Not the one your own terminal would start";
+pub(super) const PROJECT_CODE: &str =
+    "This can run code from the project, which an agent may have changed.";
 pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";
 
@@ -47,6 +53,58 @@ pub(super) fn uses(names: &[String]) -> String {
 /// Of one still to be chosen, by what whoever asks calls it.
 pub(super) fn uses_one_of(name: &str) -> String {
     format!("Use {}?", a_key(name))
+}
+
+/// `names` of the keys that are to be used.
+pub(super) fn runs(names: &[String]) -> String {
+    match names {
+        [one] => format!("Run a command with your {}?", key(one)),
+        all => format!("Run a command with your keys for {}?", listed(all)),
+    }
+}
+
+/// With one still to be chosen.
+pub(super) fn runs_with_one_of(name: &str) -> String {
+    format!("Run a command with {}?", a_key(name))
+}
+
+/// How the program takes the key called `name`.
+pub(super) fn given(name: &str, wanted: &WantedSecret) -> String {
+    let at = &wanted.placeholder;
+    match wanted.give() {
+        GiveSecret::Unspecified | GiveSecret::Variable => format!("{name}, as {at}"),
+        GiveSecret::File => format!("{name}, in a file whose path is in {at}"),
+        GiveSecret::Input => format!("{name}, typed to it"),
+    }
+}
+
+/// What it runs, as whoever knows the program reads it.
+pub(super) fn command(run: &RunCommand) -> String {
+    command_line(&run.command)
+}
+
+/// What else is set for it, each in a line.
+pub(super) fn set(run: &RunCommand) -> impl Iterator<Item = String> {
+    let env = run.env.iter();
+    env.map(|(name, value)| format!("{name}={}", command_word(value)))
+}
+
+/// The program by its own name.
+pub(super) fn program(run: &RunCommand) -> String {
+    let first = run.command.first().map_or("", |first| first.as_str());
+    let name = first.rsplit(['/', '\\']).next().unwrap_or(first);
+    command_word(name)
+}
+
+/// The whole of a command, with the names of its keys where they go.
+pub(super) fn whole_command(run: &RunCommand, secrets: &[WantedSecret]) -> String {
+    let mut lines = vec![command(run)];
+    if !run.folder.is_empty() {
+        lines.push(format!("In {}", command_word(&run.folder)));
+    }
+    lines.extend(set(run));
+    lines.extend(secrets.iter().map(|one| given(&key(&one.name), one)));
+    lines.join("\n")
 }
 
 pub(super) fn changes(site: &str) -> String {
@@ -97,21 +155,28 @@ pub(super) fn whole_request(website: &UseWebsite) -> String {
 
 /// What the person allows as this device asks who they are. Its system says
 /// it after the app's name, or by itself.
-pub(super) fn allows(names: &[String], site: &str) -> String {
-    format!("use {} at {site}", listed(names))
+pub(super) fn allows(names: &[String], to: &To<'_>) -> String {
+    let names = listed(names);
+    match to {
+        To::Site(site) => format!("use {names} at {}", site.shown),
+        To::Command(run) => format!("use {names} to run {}", program(run)),
+    }
 }
 
 pub(super) fn can_read(sites: &[String]) -> String {
     format!("Can read {} until it’s done", listed(sites))
 }
 
-/// What a chat keeps of the person's answer about these keys.
-pub(crate) fn answered(answered: KeyAnswered, names: &[String]) -> String {
+/// What a chat keeps of the person's answer about these keys, for a command
+/// where it `runs` one.
+pub(crate) fn answered(answered: KeyAnswered, names: &[String], runs: bool) -> String {
     let keys = listed(names);
     match answered {
         KeyAnswered::Open => format!("You allowed {keys} until it’s done"),
         KeyAnswered::WasOpen | KeyAnswered::Once => format!("You allowed {keys}"),
         KeyAnswered::Refused => format!("You didn’t allow {keys}"),
+        KeyAnswered::Stopped if runs => format!("You stopped it before it used {keys}"),
+        KeyAnswered::CutOff if runs => format!("Cut off while using {keys}. It may have been done"),
         KeyAnswered::Stopped => format!("You stopped it before it asked {keys}"),
         KeyAnswered::CutOff => format!("Cut off while asking {keys}. It may have been done"),
     }

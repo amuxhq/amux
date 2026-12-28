@@ -791,6 +791,23 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "keys.command",
+      "shows": "An agent asks to run a command with a key: the exact command, where, and that the program gets the key.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "keys.script",
+      "shows": "The same for a script of the project's, started by a program that isn't the usual one.",
+      "clients": ["phone", "desktop"],
+      "why": "The terminal's story of a command shows these lines."
+    },
+    {
+      "name": "keys.ran",
+      "shows": "A chat’s lines on a command that was allowed, and how it ended.",
+      "clients": ["phone", "desktop"],
+      "why": "The terminal draws them as it does those of a web request."
+    },
+    {
       "name": "keys.new-site",
       "shows": "An agent asks to send a saved key to a site it is not saved for.",
       "clients": ["phone", "terminal", "desktop"]

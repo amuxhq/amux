@@ -12,7 +12,9 @@ use app_core::{
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
+use prost::Message as _;
 use ui_state::AgentKey;
+use wire::shared_secret::About;
 use wire::{ApprovalEnd, ApprovalRequest, Said, SecretDevice};
 
 const KEY: &str = "planted-key-7f3a";
@@ -660,6 +662,126 @@ fn words_in_place_of_an_answer_refuse_it_and_reach_the_agent() {
     assert_eq!(to(&desk.answered()[0]), [(1, false)]);
     let prompts = desk.mac.prompts_of(&desk.agent);
     assert_eq!(prompts.len(), 1, "{prompts:?}");
+}
+
+/// A command is shown letter for letter, and answered by itself.
+#[test]
+fn a_command_is_read_whole_before_it_is_run() {
+    let mut desk = desk(Secrets::in_use);
+    desk.waits(&[asked::deploys(1), asked::runs_a_script(2)]);
+    assert_eq!(desk.title(), "Run a command with your Hetzner key?");
+    assert_eq!(
+        desk.lines(),
+        [
+            "Runs: hcloud server change-type shop-1 cpx31",
+            "In: /home/jo/shop",
+            "Key: Hetzner, as HCLOUD_TOKEN",
+            "Gets the key: The program, which could keep it or send it on",
+            "Description: Read-only",
+        ]
+    );
+    assert_eq!(desk.key().warning, None);
+    assert_eq!((desk.card().card.position, desk.card().card.count), (1, 2));
+    desk.answers(&ChoiceOutcome::RunWithKey);
+    let answered = desk.answered();
+    assert_eq!(to(&answered[0]), [(1, true)], "and only that one");
+    assert_eq!(answered[0].why, "use Hetzner to run hcloud");
+    assert_eq!(answered[0].saves, None);
+
+    assert_eq!(
+        desk.lines(),
+        [
+            "Runs: npm run deploy -- --note 'It'\\''s quicker'",
+            "In: /home/jo/shop",
+            "With: REGION=fsn1",
+            "Starts: /home/jo/shop/.tools/bin/npm",
+            "Key: Hetzner, in a file whose path is in HCLOUD_TOKEN",
+            "Gets the key: The program, which could keep it or send it on",
+            "Description: Read-only",
+        ]
+    );
+    let warning = "This can run code from the project, which an agent may have changed.";
+    assert_eq!(desk.key().warning.as_deref(), Some(warning));
+    desk.answers(&ChoiceOutcome::NotNow);
+    assert_eq!(to(&desk.answered()[1]), [(2, false)]);
+}
+
+/// A key that is pasted for a command is saved for commands alone, and what
+/// was pasted for one is not there for the next.
+#[test]
+fn a_key_pasted_for_a_command_is_saved_for_no_website() {
+    let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
+    let new = |number| asked::with_a_new_key(asked::deploys(number));
+    desk.waits(&[new(1)]);
+    assert_eq!(desk.title(), "Needs a Hetzner key");
+    desk.pastes(0, "another-key");
+    desk.waits(&[new(2)]);
+    assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
+    desk.pastes(0, KEY);
+    desk.answers(&ChoiceOutcome::RunWithKey);
+    assert_eq!(desk.saved(), [KEY]);
+    let mut websites = Vec::new();
+    desk.mac.secrets(|at| {
+        let saved = at.said.secrets.iter().filter_map(|one| one.secret.as_ref());
+        let about = saved.map(|secret| About::decode(&*secret.about).expect("it reads"));
+        websites = about.map(|about| about.websites).collect();
+    });
+    assert_eq!(websites, [Vec::<String>::new()]);
+    assert_eq!(to(&desk.answered()[0]), [(2, true)]);
+}
+
+/// What the chat keeps of a command: that it was asked for, and how it ended.
+#[test]
+fn the_chat_keeps_how_a_command_ended() {
+    let mut desk = desk(Secrets::in_use);
+    let (mac, agent) = (desk.mac, desk.agent.clone());
+    let request = asked::deploys(1);
+    mac.asks_with_a_key(&agent, &request, "Asked: this is request 1.");
+    mac.tells_what_came(
+        &agent,
+        &request,
+        ApprovalEnd::Allowed,
+        false,
+        &asked::ran(1),
+    );
+    let again = asked::deploys(2);
+    mac.tells_what_came(&agent, &again, ApprovalEnd::CutOff, false, "amux stopped.");
+    desk.w.settle();
+    let rows = desk.chat().rows.iter().map(|row| row.kind.clone());
+    let kinds: Vec<_> = rows.collect();
+    let asked = kinds.iter().find_map(|kind| match kind {
+        RowKind::Asked {
+            runs,
+            keys,
+            request,
+            sent,
+            ..
+        } => Some((*runs, &**keys, &**request, &**sent)),
+        _ => None,
+    });
+    let command = "hcloud server change-type shop-1 cpx31";
+    let whole = format!("{command}\nHetzner key, as HCLOUD_TOKEN");
+    assert_eq!(asked, Some((true, "Hetzner", command, &*whole)));
+    let came: Vec<_> = kinds
+        .iter()
+        .filter_map(|kind| match kind {
+            RowKind::KeyAnswer {
+                said,
+                request,
+                answer,
+                ..
+            } => Some((&**said, &**request, &**answer)),
+            _ => None,
+        })
+        .collect();
+    let cut = "Cut off while using Hetzner. It may have been done";
+    assert_eq!(
+        came,
+        [
+            ("You allowed Hetzner", command, asked::RAN),
+            (cut, command, ""),
+        ]
+    );
 }
 
 #[test]

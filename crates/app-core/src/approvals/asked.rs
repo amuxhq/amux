@@ -2,20 +2,20 @@
 
 use wire::approval_request::Wants;
 use wire::shared_secret::About;
-use wire::{ApprovalRequest, RequestEffect, SavedSecret, UseWebsite, WantedSecret};
+use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, WantedSecret};
 
 use crate::kit::{ChatId, Have, Told};
 use crate::secrets::once::{about, opened_by};
 use crate::secrets::opens_here;
 
 /// What one card asks: every request that waits for one site with the same
-/// secrets, or a single one of another kind.
+/// secrets, or a single command.
 pub(crate) struct Asked<'a> {
     pub requests: Vec<&'a ApprovalRequest>,
     /// How many cards there are, of which this is the first.
     pub cards: usize,
     /// None for what this version can't show.
-    pub at: Option<Site>,
+    pub to: Option<To<'a>>,
     pub slots: Vec<Slot<'a>>,
     /// The saved secrets are not known yet.
     pub loading: bool,
@@ -23,6 +23,12 @@ pub(crate) struct Asked<'a> {
     pub saves: bool,
     /// What each saved secret is called, by its id.
     names: Vec<(&'a [u8], String)>,
+}
+
+/// What gets the keys.
+pub(crate) enum To<'a> {
+    Site(Site),
+    Command(&'a RunCommand),
 }
 
 /// Where keys go.
@@ -152,7 +158,10 @@ impl<'a> Asked<'a> {
         }
         let count = cards.len();
         let requests = cards.swap_remove(0);
-        let at = website(requests[0]).map(Site::of);
+        let to = requests[0].wants.as_ref().map(|wants| match wants {
+            Wants::Website(website) => To::Site(Site::of(website)),
+            Wants::Run(command) => To::Command(command),
+        });
         let secrets = told.secrets(&chat.profile);
         let loading = matches!(secrets, Have::Off | Have::Loading);
         let said = secrets.newest();
@@ -189,14 +198,14 @@ impl<'a> Asked<'a> {
                 lost: lost.first().map(|one| &*one.held.id),
             }
         };
-        let slots = match at {
+        let slots = match to {
             Some(_) => wanted.into_iter().map(slot).collect(),
             None => Vec::new(),
         };
         Some(Self {
             requests,
             cards: count,
-            at,
+            to,
             slots,
             loading,
             saves: said.is_some_and(|said| said.save_to.is_some() || guards),
@@ -214,6 +223,20 @@ impl<'a> Asked<'a> {
             id.collect::<String>()
         });
         format!("{KEY}{}", ids.collect::<Vec<_>>().join("+"))
+    }
+
+    pub fn site(&self) -> Option<&Site> {
+        match &self.to {
+            Some(To::Site(site)) => Some(site),
+            _ => None,
+        }
+    }
+
+    pub fn command(&self) -> Option<&'a RunCommand> {
+        match self.to {
+            Some(To::Command(command)) => Some(command),
+            _ => None,
+        }
     }
 
     pub fn websites(&self) -> impl Iterator<Item = (&'a ApprovalRequest, &'a UseWebsite)> {

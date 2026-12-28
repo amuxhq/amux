@@ -292,6 +292,7 @@ pub fn all() -> Vec<Story> {
         story("keys.paste-two", keys::paste_two),
         story("keys.change", keys::change),
         story("keys.several", keys::several),
+        story("keys.command", keys::command),
         story("keys.new-site", keys::new_site),
         story("keys.elsewhere", keys::elsewhere),
         story("keys.reading", keys::reading),

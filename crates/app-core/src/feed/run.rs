@@ -551,15 +551,15 @@ impl Counting {
                 ..
             } => counts.other += 1,
             RowKind::Subagent { .. } | RowKind::Child { .. } => counts.subagents += 1,
-            RowKind::Asked { keys, .. } => {
-                match counts.asked.iter_mut().find(|asked| asked.keys == *keys) {
-                    Some(asked) => asked.times += 1,
-                    None => counts.asked.push(AskedCount {
-                        keys: keys.clone(),
-                        times: 1,
-                    }),
-                }
-            }
+            RowKind::Asked {
+                runs: false, keys, ..
+            } => match counts.asked.iter_mut().find(|asked| asked.keys == *keys) {
+                Some(asked) => asked.times += 1,
+                None => counts.asked.push(AskedCount {
+                    keys: keys.clone(),
+                    times: 1,
+                }),
+            },
             // Bookkeeping and amux's own look around draw nothing, so
             // they did nothing the person would count.
             RowKind::Hidden => {}

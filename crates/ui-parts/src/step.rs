@@ -319,13 +319,21 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
                 })
         }
         RowKind::Asked {
+            runs,
             keys,
             request,
             sent,
             state,
             result,
         } => {
-            let did = verb(*state, decision, ["Wants to ask", "Asking", "Asked"]);
+            let did = verb(
+                *state,
+                decision,
+                match runs {
+                    true => ["Wants to use", "Asking to use", "Asked to use"],
+                    false => ["Wants to ask", "Asking", "Asked"],
+                },
+            );
             let failed = if *state == CallPhase::Failed {
                 "failed"
             } else {

@@ -366,10 +366,11 @@ async fn a_subagent_that_waits_ends_with_a_no_a_stop_or_its_settling() {
     net.shutdown().await.unwrap();
 }
 
-/// A subagent is settled while the request its person allowed is being made.
-/// The website's answer comes to nobody, and starts nobody.
+/// A subagent is stopped, as its parent ended, while the request its person
+/// allowed is being made. The website's answer comes to nobody, and starts
+/// nobody.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
+async fn an_answer_that_comes_late_does_not_start_a_stopped_subagent() {
     let (lets_go, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
     let site = Website::new(move |_| {
@@ -379,10 +380,14 @@ async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
         ok("", "All is well.")
     })
     .await;
-    let mut steps = vec![text("I look after it."), Step::TurnEnd];
-    for _ in 0..3 {
-        steps.extend([text("Noted."), Step::TurnEnd]);
-    }
+    let steps = vec![
+        text("I look after it."),
+        Step::TurnEnd,
+        // Told that its helper waits.
+        text("Noted."),
+        Step::TurnEnd,
+        Step::Exit { code: 0 },
+    ];
     let lead = AgentDecl::new("lead", "desk")
         .prompt("Look after it.")
         .steps(steps);
@@ -411,18 +416,27 @@ async fn an_answer_that_comes_late_does_not_start_a_settled_subagent() {
     })
     .await
     .unwrap();
-    net.close_agent("helper").await.unwrap();
-    until_settled(&net, "desk", &helper).await;
+    net.settle("lead").await.unwrap();
+    net.send("lead", "That's all.").await.unwrap();
     let runtime = net.runtime("desk").unwrap();
     let id = uuid::Uuid::from_slice(&helper.agent_id).unwrap();
+    let lead = net.agent("lead").unwrap().id;
+    until("both to be over", || async {
+        let lead = runtime.agent(lead).await.unwrap().lifecycle();
+        let is = [lead, runtime.agent(id).await.unwrap().lifecycle()];
+        (is == [Lifecycle::Exited; 2])
+            .then_some(())
+            .ok_or(format!("{is:?}"))
+    })
+    .await
+    .unwrap();
     let incarnation = runtime.agent(id).await.unwrap().incarnation;
     lets_go.send(()).unwrap();
     // Long enough for a start that would be a mistake to show.
     let window = std::time::Duration::from_secs(2);
-    net_harness::holds_for("the helper to stay settled", window, || async {
+    net_harness::holds_for("the helper to stay stopped", window, || async {
         let row = runtime.agent(id).await.unwrap();
-        let is = (row.lifecycle(), row.incarnation, row.approvals);
-        is == (Lifecycle::Exited, incarnation, None)
+        (row.lifecycle(), row.incarnation) == (Lifecycle::Exited, incarnation)
     })
     .await
     .unwrap();

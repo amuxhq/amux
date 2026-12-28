@@ -292,23 +292,31 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
 /// Each to press, with the one that is chosen underlined.
 fn sizes(doc: &mut Doc, all: &[SizeChoice]) {
     let theme = doc.theme;
+    let (from, mut chosen) = (doc.stops().len(), None);
     for size in all {
         match doc.at() + 2 + str_width(&size.name) + MARGIN > doc.width {
             true => doc.line().pad_to(UNDER),
             false => doc.put("  ", theme.muted()),
         };
+        if size.chosen {
+            chosen = Some(doc.stops().len());
+        }
+        let underlined = theme.text().add_modifier(Modifier::UNDERLINED);
         match (&size.pick, size.chosen) {
-            (Offer::Ready(act), false) => {
-                doc.button(&size.name, theme.muted(), TermIntent::Act(act.clone()));
+            (Offer::Ready(act), chosen) => {
+                let ink = if chosen { underlined } else { theme.muted() };
+                doc.button(&size.name, ink, TermIntent::Act(act.clone()));
             }
             (_, true) => {
-                let ink = theme.text().add_modifier(Modifier::UNDERLINED);
-                doc.put(&size.name, ink);
+                doc.put(&size.name, underlined);
             }
             _ => {
                 doc.put(&size.name, theme.faint());
             }
         }
+    }
+    if let Some(chosen) = chosen {
+        doc.choice(from, chosen);
     }
 }
 
@@ -388,10 +396,14 @@ pub(super) fn sheet(
     if let Some(working) = &it.working {
         doc.blank().para(working, MARGIN, theme.muted());
     }
-    // What is chosen already is right more often than not.
-    let first = match it.amounts.is_empty() {
-        true => 0,
-        false => doc.stops().len(),
+    // What is chosen or ticked already is right more often than not.
+    let goes = it
+        .buttons
+        .first()
+        .is_some_and(|it| it.act.ready().is_some());
+    let first = match goes && !(it.amounts.is_empty() && it.ticks.is_empty()) {
+        true => doc.stops().len(),
+        false => 0,
     };
     doc.blank();
     buttons(doc, it.buttons.iter().chain([&it.put_away]));

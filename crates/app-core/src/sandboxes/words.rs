@@ -531,6 +531,14 @@ pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
     }
 }
 
+/// Files of a repository were shared, just now.
+pub(super) fn shared(count: usize, repository: &str) -> String {
+    match count {
+        1 => format!("Shared a file with every sandbox of {repository}"),
+        count => format!("Shared {count} files with every sandbox of {repository}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

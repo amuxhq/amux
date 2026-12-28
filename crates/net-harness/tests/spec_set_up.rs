@@ -419,6 +419,58 @@ async fn a_no_is_remembered_for_exactly_what_was_proposed() {
     story.world.end().await;
 }
 
+/// Two agents propose how the shop is set up, and its person says yes to the
+/// one asked about last. The other's would undo that one, and is no longer
+/// offered. The clean machine that runs it is nobody's to name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_proposed_before_the_one_in_use_is_not_offered() {
+    let mut story = Story::new(&[]).await;
+    for (task, script) in ["echo older >> node_modules", WORKS]
+        .into_iter()
+        .enumerate()
+    {
+        let steps = [proposes(script), says_and_ends(OPENED)].concat();
+        story.start(steps).await;
+        story.until_asked(task, 1).await;
+    }
+    story.answer(1, 1, SetUpAnswer::Use).await;
+    let offered = |one: &SandboxStatus, _: &_| Some(one.proposal.clone());
+    let left = story.until_is_said(0, "its proposal", offered).await;
+    assert_eq!(left, None);
+    let asked = wire::AnswerSetUpRequest {
+        sandbox_id: story.tasks[0].0.as_bytes().to_vec(),
+        number: 1,
+        answer: SetUpAnswer::Use as i32,
+    };
+    let mut service = story.world.service("desk").await;
+    let refused = service.answer_set_up(asked).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(story.saved().as_deref(), Some(WORKS));
+
+    let desk = story.world.net.runtime("desk").unwrap();
+    let id = story.tasks[0].0;
+    let trusted = desk.edge().unwrap().trusted();
+    let name = trusted
+        .into_iter()
+        .find(|(host, ..)| *host == id)
+        .unwrap()
+        .1;
+    let clean = story.world.until("a clean machine", || async {
+        let trusted = desk.edge().unwrap().trusted().len();
+        (trusted > 2)
+            .then_some(())
+            .ok_or(format!("{trusted} trusted"))
+    });
+    clean.await.unwrap();
+    let said = desk.resolve_host(&name).unwrap_err().to_string();
+    assert!(said.starts_with("2 trusted hosts answer"), "{said}");
+    let short = &id.simple().to_string()[..8];
+    assert_eq!(desk.resolve_host(short).unwrap(), id);
+    drop(desk);
+    story.until_copied("").await;
+    story.world.end().await;
+}
+
 /// A yes to a script that does not work on a clean machine: nothing uses it,
 /// and its agent hears what it printed and proposes another.
 #[tokio::test(flavor = "multi_thread")]

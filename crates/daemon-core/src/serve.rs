@@ -287,6 +287,14 @@ impl Daemon {
                 self.list_drafts(call, out);
                 Ok(())
             }
+            ClientRequest::KeepFolder { path } => {
+                self.keep_folder(&path, out);
+                out.push(Output::EndCall {
+                    call,
+                    status: Status::Ok,
+                });
+                Ok(())
+            }
             ClientRequest::RemoveFolder { path } => {
                 self.remove_folder(call, &path, out);
                 Ok(())

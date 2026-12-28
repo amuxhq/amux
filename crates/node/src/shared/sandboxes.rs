@@ -1,5 +1,7 @@
 //! What of the list a sandbox is given.
 
+use std::collections::BTreeSet;
+
 use prost::Message as _;
 use sandbox_guest::files::file_name;
 use sandbox_guest::scripts::hash;
@@ -58,6 +60,13 @@ pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
     entries(list).filter(|(id, _)| !is_deleted(list, *id))
 }
 
+/// Those that are no chat's: a clean machine, gone in minutes, and one that
+/// is there for a sign-in.
+pub fn passing(list: &List) -> BTreeSet<HostId> {
+    let passing = sandboxes(list).filter(|(_, one)| one.for_copy || one.for_sign_in);
+    passing.map(|(id, _)| id).collect()
+}
+
 /// Every sandbox there may be a machine of, deleted or not: a deleted one is
 /// in the list until its machine is gone.
 pub fn entries(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
@@ -107,6 +116,17 @@ pub fn has_no(list: &List, address: &str) -> bool {
 
 pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {
     SharedSetUpProposal::decode(list.get(&format!("{PROPOSAL}{id}"))?).ok()
+}
+
+/// Whether the sandbox `id` proposed its setup before the one in use was
+/// saved. Its agent did not know of that one, and using its own would undo
+/// what a person has since said yes to.
+pub fn is_older(list: &List, id: HostId) -> bool {
+    let proposed = list.entry(&format!("{PROPOSAL}{id}"));
+    let saved = proposal(list, id).and_then(|held| script(list, &held.repository));
+    proposed
+        .zip(saved)
+        .is_some_and(|(proposed, saved)| proposed.stamp.at_ms < saved.saved_at_ms)
 }
 
 /// The newest proposal of each sandbox that made one and is still there.

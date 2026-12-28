@@ -205,6 +205,10 @@ pub enum ClientRequest {
         agent_id: Vec<u8>,
     },
     ListDrafts,
+    /// A person started something from a folder that is no agent's here.
+    KeepFolder {
+        path: String,
+    },
     /// Take a folder off the recent ones this host offers, until an agent
     /// starts there again.
     RemoveFolder {

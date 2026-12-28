@@ -242,6 +242,7 @@ impl Sandboxes {
         self.doing.push(Doing {
             act,
             not_done,
+            done: None,
             sent,
         });
     }
@@ -255,14 +256,19 @@ impl Sandboxes {
         paths: Vec<String>,
         cx: &mut Cx<'_>,
     ) {
+        let count = paths.len();
         let share = wire::ShareFilesRequest {
             repository: repository.clone(),
             paths,
         };
         let sent = Sent::ShareFiles(cx.profile(profile).change(share));
         let name = words::repository(&repository);
-        let not_done = format!("The files of {name} weren’t shared.");
-        self.goes(SandboxesAct::ShareFiles, not_done, sent);
+        self.doing.push(Doing {
+            act: SandboxesAct::ShareFiles,
+            not_done: format!("The files of {name} weren’t shared."),
+            done: Some(words::shared(count, name)),
+            sent,
+        });
     }
 
     fn confirm(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
@@ -316,9 +322,9 @@ impl Sandboxes {
         } else {
             self.sheet = None;
         }
-        self.hear(cx);
-        self.try_again(cx);
         let mut news = Vec::new();
+        self.hear(&mut news, cx);
+        self.try_again(cx);
         match &mut self.sheet {
             Some(Sheet::Connect(connecting)) => {
                 if let Some(provider) = connecting.settle(profile, cx) {
@@ -387,16 +393,17 @@ impl Sandboxes {
         });
     }
 
-    fn hear(&mut self, cx: &mut Cx<'_>) {
+    fn hear(&mut self, news: &mut Vec<News>, cx: &mut Cx<'_>) {
         let mut at = 0;
         while at < self.doing.len() {
             let Some(came) = self.doing[at].sent.heard(cx) else {
                 at += 1;
                 continue;
             };
-            let Doing { not_done, .. } = self.doing.remove(at);
-            if let Err(why) = came {
-                self.troubles.push_back((not_done, why.to_string()));
+            let Doing { not_done, done, .. } = self.doing.remove(at);
+            match came {
+                Ok(()) => news.extend(done.map(News::FilesShared)),
+                Err(why) => self.troubles.push_back((not_done, why.to_string())),
             }
         }
     }

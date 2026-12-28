@@ -185,9 +185,8 @@ pub async fn start(
     check(client, host, of, from.as_ref()).await?;
 
     let sandbox = Uuid::new_v4().as_bytes().to_vec();
-    let mut agent = create.request(settings);
-    // Where it works there is the sandbox's to say.
-    agent.folder.clear();
+    // Its folder is this checkout, which has files the sandbox may want.
+    let agent = create.request(settings);
     let id = agent.agent_id.clone();
     let task = wire::StartTaskRequest {
         sandbox_id: sandbox.clone(),

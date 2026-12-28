@@ -145,7 +145,10 @@ impl RepositoryFiles {
         let name = words::repository(&self.repository);
         match self.adds() {
             Some(_) => format!("{name} has no .env file here, or any other amux knows of."),
-            None => format!("This device has no checkout of {name} to share files from."),
+            None => format!(
+                "This device has no checkout of {name} that amux knows of. On a computer that \
+                 has one, add its folder in Settings, under Repositories."
+            ),
         }
     }
 }

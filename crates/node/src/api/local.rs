@@ -30,7 +30,7 @@ use crate::api::Entry;
 use crate::api::caller::{At, Caller, for_a_caller};
 use crate::grpc::{EventStream, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
-use crate::{HostId, telemetry};
+use crate::{HostId, blobs, telemetry};
 
 /// Mounts the local services for `entry`, which is never a link.
 pub(in crate::api) fn mount(
@@ -290,13 +290,27 @@ pub enum Owner {
     Unknown,
 }
 
+/// How much of an id says which host is meant.
+const SHORT_ID: usize = 4;
+
+/// As much of each id as it takes for no two to look the same.
+fn told_apart(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort();
+    let alike = |length: usize| {
+        ids.windows(2)
+            .any(|two| two[0][..length] == two[1][..length])
+    };
+    let length = (SHORT_ID..32).find(|length| !alike(*length)).unwrap_or(32);
+    ids.iter().map(|id| id[..length].to_owned()).collect()
+}
+
 /// A host name that answers to no trusted host, or to several.
 #[derive(Debug, thiserror::Error)]
 pub enum HostNameError {
     #[error("no trusted host is named {name}; trusted hosts: {}", .known.join(", "))]
     NotFound { name: String, known: Vec<String> },
-    #[error("{count} trusted hosts answer to {name}")]
-    Ambiguous { name: String, count: usize },
+    #[error("{} trusted hosts answer to {name}; name one by its id: {}", .ids.len(), .ids.join(", "))]
+    Ambiguous { name: String, ids: Vec<String> },
 }
 
 impl HostNameError {
@@ -334,7 +348,8 @@ impl ProfileRuntime {
     }
 
     /// A host by the name a person uses for it, among this host and the
-    /// hosts this profile trusts: an exact match, else one ignoring case.
+    /// hosts this profile trusts: an exact match, else one ignoring case,
+    /// else the one whose id starts so.
     pub fn resolve_host(&self, name: &str) -> Result<HostId, HostNameError> {
         let host = self.resolve_host_entry(name)?;
         Uuid::from_slice(host.host_id()).map_err(|_| HostNameError::NotFound {
@@ -350,7 +365,11 @@ impl ProfileRuntime {
         // moment ago is a host a spawn may name.
         let published = self.published_hosts();
         let mut hosts = vec![self.host_entry()];
-        for (host, name, _) in self.edge().map(|edge| edge.trusted()).unwrap_or_default() {
+        let trusted = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
+        // Nobody sees those for a minute's work, and nobody means one.
+        let passing = self.shared().read(crate::shared::sandboxes::passing);
+        let trusted = trusted.into_iter().filter(|(id, ..)| !passing.contains(id));
+        for (host, name, _) in trusted {
             let id = host.as_bytes().to_vec();
             hosts.push(
                 published
@@ -374,6 +393,13 @@ impl ProfileRuntime {
                 .filter(|host| host.name().eq_ignore_ascii_case(name))
                 .collect();
         }
+        let start = name.replace('-', "").to_ascii_lowercase();
+        if matching.is_empty() && start.len() >= SHORT_ID {
+            matching = hosts
+                .iter()
+                .filter(|host| blobs::hex(host.host_id()).starts_with(&start))
+                .collect();
+        }
         match matching.as_slice() {
             [host] => Ok(HostEntry::clone(host)),
             [] => Err(HostNameError::NotFound {
@@ -382,8 +408,25 @@ impl ProfileRuntime {
             }),
             several => Err(HostNameError::Ambiguous {
                 name: name.to_owned(),
-                count: several.len(),
+                ids: told_apart(
+                    several
+                        .iter()
+                        .map(|host| blobs::hex(host.host_id()))
+                        .collect(),
+                ),
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::told_apart;
+
+    #[test]
+    fn ids_are_cut_where_no_two_look_the_same() {
+        let cut = |ids: [&str; 2]| told_apart(ids.map(|id| format!("{id:0<32}")).to_vec());
+        assert_eq!(cut(["8b12", "3f9a"]), ["3f9a", "8b12"]);
+        assert_eq!(cut(["3f9ac", "3f9ab"]), ["3f9ab", "3f9ac"]);
     }
 }

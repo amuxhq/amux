@@ -859,10 +859,27 @@ async fn a_real_ssh_reaches_the_desks_loopback_through_amux_tunnel() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn amux_tunnel_joins_stdin_and_stdout_to_a_port_on_the_device() {
-    let net = start().await;
+    let topology = linked().agent(AgentDecl::new("fix-cart", "desk"));
+    let net = Net::start_with(topology, NetOptions::default())
+        .await
+        .unwrap();
+    until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
     let echo = echo_lines().await;
-    let mut child = amux_on(&net, "laptop")
-        .args(["tunnel", "desk", &echo.to_string()])
+    let laptop = net.person("laptop").await.unwrap().inventory();
+    let heard = until("the laptop to hear of the agent", || async {
+        laptop.resolve_agent("fix-cart").await.map(drop)
+    });
+    heard.await.unwrap();
+    // Sandboxes of one provider share a name, and their agents have their own.
+    for device in ["desk", "fix-cart"] {
+        joins(&net, device, echo).await;
+    }
+    net.shutdown().await.unwrap();
+}
+
+async fn joins(net: &Net, device: &str, echo: u16) {
+    let mut child = amux_on(net, "laptop")
+        .args(["tunnel", device, &echo.to_string()])
         .stdin(std::process::Stdio::piped())
         .spawn()
         .unwrap();
@@ -886,7 +903,6 @@ async fn amux_tunnel_joins_stdin_and_stdout_to_a_port_on_the_device() {
         .expect("it ends once both sides have")
         .unwrap();
     assert!(status.success(), "{status:?}");
-    net.shutdown().await.unwrap();
 }
 
 /// The program `amux tunnel` serves, `ssh` say, waits for its output to

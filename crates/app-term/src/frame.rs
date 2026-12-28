@@ -175,6 +175,8 @@ pub enum HelpOf {
 pub enum Notice {
     /// The agent of the chat was already settled, so it stays.
     AlreadySettled,
+    /// What the person asked for elsewhere on screen is done, in words.
+    Done(String),
     /// The chat closed: its agent was deleted, or its device unpaired.
     Gone {
         why: Gone,

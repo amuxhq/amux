@@ -22660,6 +22660,9 @@ pub enum SandboxTrouble {
     /// Every start the account's plan has for now is used up, and the provider
     /// said when the next one is to be had.
     StartsUsed = 13,
+    /// The provider will not have this one as it is asked for, at its size say,
+    /// whatever else it takes.
+    Refused = 14,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22682,6 +22685,7 @@ impl SandboxTrouble {
             Self::NeverAnswered => "SANDBOX_TROUBLE_NEVER_ANSWERED",
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
+            Self::Refused => "SANDBOX_TROUBLE_REFUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22701,6 +22705,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_NEVER_ANSWERED" => Some(Self::NeverAnswered),
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
+            "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
             _ => None,
         }
     }
@@ -24680,6 +24685,40 @@ impl ::prost::Name for ListSecretsResponse {
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AskForCommandRequest {
+    #[prost(message, optional, tag = "1")]
+    pub run: ::core::option::Option<RunCommand>,
+    /// Saved ones, by their exact names.
+    #[prost(message, repeated, tag = "2")]
+    pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
+}
+impl ::prost::Name for AskForCommandRequest {
+    const NAME: &'static str = "AskForCommandRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AskForCommandRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AskForCommandRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AskForCommandResponse {
+    /// One for each secret, with its key.
+    #[prost(message, repeated, tag = "1")]
+    pub given: ::prost::alloc::vec::Vec<GivenSecret>,
+}
+impl ::prost::Name for AskForCommandResponse {
+    const NAME: &'static str = "AskForCommandResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AskForCommandResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AskForCommandResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AnswerApprovalRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub request_id: ::prost::alloc::vec::Vec<u8>,
@@ -24901,6 +24940,34 @@ pub mod approval_service_client {
                 .insert(GrpcMethod::new("amux.v1.ApprovalService", "ListSecrets"));
             self.inner.unary(req, path, codec).await
         }
+        /// `amux secret run`'s call, on its own host: what its command takes, for
+        /// the caller to run it with. It is answered once its person has, and the
+        /// request is taken back when the call ends before that. An agent's is
+        /// refused, wherever it calls from.
+        pub async fn ask_for_command(
+            &mut self,
+            request: impl tonic::IntoRequest<super::AskForCommandRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AskForCommandResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ApprovalService/AskForCommand",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ApprovalService", "AskForCommand"));
+            self.inner.unary(req, path, codec).await
+        }
         /// A person's call. The first answer to a request counts: one that was
         /// answered, or taken back, is NOT_FOUND. Allowed, it is under way once this
         /// is answered.
@@ -24976,6 +25043,17 @@ pub mod approval_service_server {
             request: tonic::Request<super::ListSecretsRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ListSecretsResponse>,
+            tonic::Status,
+        >;
+        /// `amux secret run`'s call, on its own host: what its command takes, for
+        /// the caller to run it with. It is answered once its person has, and the
+        /// request is taken back when the call ends before that. An agent's is
+        /// refused, wherever it calls from.
+        async fn ask_for_command(
+            &self,
+            request: tonic::Request<super::AskForCommandRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AskForCommandResponse>,
             tonic::Status,
         >;
         /// A person's call. The first answer to a request counts: one that was
@@ -25114,6 +25192,52 @@ pub mod approval_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ListSecretsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ApprovalService/AskForCommand" => {
+                    #[allow(non_camel_case_types)]
+                    struct AskForCommandSvc<T: ApprovalService>(pub Arc<T>);
+                    impl<
+                        T: ApprovalService,
+                    > tonic::server::UnaryService<super::AskForCommandRequest>
+                    for AskForCommandSvc<T> {
+                        type Response = super::AskForCommandResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::AskForCommandRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ApprovalService>::ask_for_command(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AskForCommandSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

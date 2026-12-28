@@ -82,6 +82,24 @@ whatever those say, and the agent may have changed them. The card says so.
 Hiding has limits. A program that prints only a part of your key, or encodes it
 first, puts that in the chat.
 
+### From a terminal
+
+You can use a secret in a terminal of your own too, on a server you reached from
+your phone for example:
+
+```
+amux secret run --env FLY_API_TOKEN=Fly -- fly deploy
+```
+
+Your devices show a card, "A command on" and the device's name, with the exact
+command and folder. Allow it and the program starts in that terminal, with the
+key in the variable you named. You see what it prints and can type to it.
+
+amux can't tell who typed a command, so allow it only if you just ran it. It
+waits for as long as the terminal does: **⌃C** takes the card back. Nothing hides
+the key in what the program prints. An agent can't use this. It has to ask with
+its own tool, which does.
+
 ### A new site
 
 An agent can ask to send a key you saved to a site you didn't save it for. The

@@ -24,6 +24,20 @@ pub(crate) fn wanted(runtime: &Arc<ProfileRuntime>, agent: AgentId, request: &Ap
     });
 }
 
+/// Says there that a command in one of this host's terminals does.
+pub(super) fn wanted_in_a_terminal(runtime: &Arc<ProfileRuntime>, request: &ApprovalRequest) {
+    let runtime = Arc::downgrade(runtime);
+    let request = request.clone();
+    tokio::spawn(async move {
+        if let Some(runtime) = runtime.upgrade() {
+            let entry = runtime.host_entry();
+            let name = format!("A command on {}", entry.name());
+            // An app that is opened by it finds the request by its id.
+            tell(&runtime, request.request_id.clone(), name, &request).await;
+        }
+    });
+}
+
 async fn send(runtime: &ProfileRuntime, agent: AgentId, request: &ApprovalRequest) {
     let agent_id = agent.as_bytes().to_vec();
     let of = agent_id.clone();
@@ -33,11 +47,20 @@ async fn send(runtime: &ProfileRuntime, agent: AgentId, request: &ApprovalReques
     let Some(row) = row.ok().and_then(Result::ok).flatten() else {
         return;
     };
+    tell(runtime, agent_id, row.name, request).await;
+}
+
+async fn tell(
+    runtime: &ProfileRuntime,
+    agent_id: Vec<u8>,
+    name: String,
+    request: &ApprovalRequest,
+) {
     let push = Push {
         host_id: runtime.host().as_bytes().to_vec(),
         agent_id,
         revision: u64::try_from(request.asked_at_ms).unwrap_or_default(),
-        name: row.name,
+        name,
         what: Pushed::Said(Said::key_wanted(request)),
         recipients: terminals::phones(runtime).await,
     };

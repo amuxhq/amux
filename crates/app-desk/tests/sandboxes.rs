@@ -1012,6 +1012,7 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
             "boat no longer has this sandbox.",
             &["Start a New Agent"],
         ),
+        (Of::Refused, "boat won’t start this sandbox.", &[]),
         (
             Of::OutOfMemory,
             "This sandbox ran out of memory at 8 GB.",
@@ -1064,6 +1065,24 @@ fn each_button_of_a_trouble_does_what_it_says() {
     );
     desk.choose(&full.buttons, "Not Now");
     assert_eq!(desk.chat_says(), None, "it was put aside");
+    desk.sandbox_is(|at| {
+        at.trouble = SandboxTrouble::Refused as i32;
+        at.size = Some(wire::SandboxSize {
+            cpus: 8,
+            memory_gb: 16,
+        });
+        at.said = "8 GB is the most.".into();
+    });
+    let refused = desk.chat_says().expect("it says so");
+    assert_eq!(
+        refused.detail.as_deref(),
+        Some("boat says: “8 GB is the most.”")
+    );
+    desk.choose(&refused.buttons, "Use 8 GB Instead");
+    let Some(Request::SetRepositorySize(set)) = desk.asked().pop() else {
+        panic!("its repository's size is changed");
+    };
+    assert_eq!(set.size.map(|size| size.memory_gb), Some(8));
     // The next time it is said again.
     desk.sandbox_is(|_| {});
     let sleep = desk

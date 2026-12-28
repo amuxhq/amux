@@ -871,6 +871,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux sandbox connect <where>` | Connects what sandboxes run on: `boat`, `sprites` or `e2b`, with a key made on the page it prints and read without showing it, or a paired server by its name |
 | `amux sandbox list` | How many sandboxes each repository has awake and asleep, and what they run on |
 | `amux secret add <name>` | Saves a key or a password an agent can ask to use, with `--description` and a `--website` for each it may be sent to. The key is typed without being shown or read from a pipe (`< file`, which a key needs that is over a thousand characters long, as macOS takes no longer line in a terminal, or has several lines and is no private key), and never taken as an argument. Refused until one of the person's devices can open secrets. |
+| `amux secret run --env <VARIABLE>=<name> -- <command>` | Asks on every device of the person's, and becomes the program once one allows it, with the key in that variable. Refused below an agent's process: what the program prints isn't masked, and would be in the chat |
 | `amux secret list` | The secrets with their websites and descriptions, and which devices open each |
 | `amux secret rm <name>` | Deletes a secret by name or id, asking first unless `--force` |
 | `amux send <agent> <text…>` | Sends a prompt and prints whether the agent took it, and if not, why in a sentence. |

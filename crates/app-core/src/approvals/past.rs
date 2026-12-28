@@ -1,5 +1,6 @@
-//! What a chat keeps of what its agent asked to do with its person's keys: the agent's own calls, and what came of those that waited for the
-//! person. Neither ever has a key in it.
+//! What a chat keeps of what its agent asked to do with its person's keys: the
+//! agent's own calls, and what came of those that waited for the person.
+//! Neither ever has a key in it.
 
 use serde_json::Value;
 use ui_format::text::without_direction_controls as plain;

@@ -768,6 +768,7 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
         },
         InSheet::Offer(_)
         | InSheet::Ask(_)
+        | InSheet::Typed(_)
         | InSheet::Unpair(_)
         | InSheet::Replace(_)
         | InSheet::Sandbox(..)

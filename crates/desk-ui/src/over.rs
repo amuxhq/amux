@@ -12,6 +12,7 @@ use app_desk::{DeskScreen, Window};
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
 use gui::window::Key;
+use ui_parts::feed::leads;
 use ui_state::DeleteWarning;
 use wire::AgentNameProblem;
 
@@ -404,6 +405,31 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
     };
     let title = format!("{}: {}", notices::change(trouble.what), trouble.name);
     ok(title, why, &trouble.put_away)
+}
+
+/// A command in a terminal that waits to be given a key, over whatever the
+/// person is at: they may have typed it on another device just now. It takes
+/// no keys until they turn to it.
+pub fn typed(desk: &DeskScreen, app: &FromApp) -> El<Do> {
+    maybe(desk.pages.typed.as_ref(), |it| {
+        let keys = desk.pages.keys.as_ref();
+        let leads = leads(&it.place, &None);
+        let patches = &app.drawn.patches;
+        let mac = app.around.command;
+        crate::asks::asks(
+            &it.place,
+            &it.asks,
+            &Offered::Hidden,
+            false,
+            keys,
+            &leads,
+            patches,
+            mac,
+        )
+        .most_width(440.0)
+        .side(Align::End)
+        .level(Align::Start)
+    })
 }
 
 /// An agent that was not started while the person was elsewhere, and the way

@@ -333,6 +333,13 @@ mod tests {
             unreachable!("nobody asks")
         }
 
+        async fn ask_for_command(
+            &self,
+            _: tonic::Request<wire::AskForCommandRequest>,
+        ) -> Result<tonic::Response<wire::AskForCommandResponse>, Status> {
+            unreachable!("nobody types a command")
+        }
+
         async fn answer_approval(
             &self,
             request: tonic::Request<wire::AnswerApprovalRequest>,

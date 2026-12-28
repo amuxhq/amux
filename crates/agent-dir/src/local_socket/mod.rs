@@ -81,7 +81,8 @@ impl LocalListener {
     /// listener's life. (It returns a `Result` so callers written for one
     /// that could fail keep compiling.)
     pub async fn accept(&mut self) -> io::Result<LocalStream> {
-        Ok(LocalStream::new(self.inner.accept().await))
+        let (stream, process) = self.inner.accept().await;
+        Ok(LocalStream::new(stream, process))
     }
 
     pub fn path(&self) -> &Path {
@@ -113,8 +114,8 @@ pub async fn connect(path: &Path) -> io::Result<LocalStream> {
 /// one that is there: on Linux, one whose backlog is full is
 /// `ResourceBusy` at once.
 pub async fn connect_within(path: &Path, patience: Duration) -> io::Result<LocalStream> {
-    let (stream, _) = imp::connect(&std::path::absolute(path)?, patience).await?;
-    Ok(LocalStream::new(stream))
+    let (stream, process) = imp::connect(&std::path::absolute(path)?, patience).await?;
+    Ok(LocalStream::new(stream, process))
 }
 
 /// Connects to the socket named by `path`, with the id of the process
@@ -133,7 +134,7 @@ pub async fn connect_to_process_within(
     patience: Duration,
 ) -> io::Result<(LocalStream, Option<u32>)> {
     let (stream, pid) = imp::connect(&std::path::absolute(path)?, patience).await?;
-    Ok((LocalStream::new(stream), pid))
+    Ok((LocalStream::new(stream, pid), pid))
 }
 
 /// Removes the short addresses made for sockets in `dir` and its private
@@ -154,6 +155,7 @@ pub fn forget_short_addresses(dir: &Path) {
 /// [`close`](Self::close) or a [`Closer`] ends it outright.
 pub struct LocalStream {
     shared: Arc<Shared>,
+    process: Option<u32>,
 }
 
 /// Ends a [`LocalStream`] from wherever its owner keeps this: beside a
@@ -176,14 +178,21 @@ struct State {
 }
 
 impl LocalStream {
-    fn new(stream: imp::Stream) -> Self {
+    fn new(stream: imp::Stream, process: Option<u32>) -> Self {
         Self {
+            process,
             shared: Arc::new(Shared(Mutex::new(State {
                 stream: Some(stream),
                 reading: None,
                 writing: None,
             }))),
         }
+    }
+
+    /// The process on the other end as it was made, as the operating system
+    /// names it, when it can.
+    pub fn process(&self) -> Option<u32> {
+        self.process
     }
 
     /// A handle that closes this stream, kept apart from it.

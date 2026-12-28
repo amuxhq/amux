@@ -440,9 +440,10 @@ fn a_suspended_subagent_waits_no_longer_than_its_parent_wants_it() {
     }
 }
 
-/// One with a process has to hear it, so that it doesn't go on waiting.
+/// One with a process has to hear it, so that it doesn't go on waiting. One
+/// that has suspended would have to be started for that.
 #[test]
-fn requests_are_taken_back_here_only_from_an_agent_with_no_process() {
+fn requests_are_taken_back_here_only_from_an_agent_that_hears_nothing() {
     let take = || ClientRequest::TakeBackRequests { agent: PARENT };
     let mut rig = rig();
     rig.live(PARENT, "lead", None);
@@ -453,6 +454,16 @@ fn requests_are_taken_back_here_only_from_an_agent_with_no_process() {
     assert_eq!(rig.waiting(PARENT), 1);
     let (call, out) = rig.call(take());
     assert_eq!(refusal_of(&out, call), None);
+    assert_eq!(rig.waiting(PARENT), 0);
+
+    let mut rig = self::rig();
+    rig.live(PARENT, "lead", None);
+    rig.asks(PARENT);
+    let mut row = rig.row(PARENT).unwrap();
+    row.exit_cause = ExitCause::Suspended as i32;
+    rig.daemon.store.put_agent(&row).unwrap();
+    let (call, out) = rig.call(take());
+    assert_eq!(refusal_of(&out, call), None, "its process is still going");
     assert_eq!(rig.waiting(PARENT), 0);
 }
 

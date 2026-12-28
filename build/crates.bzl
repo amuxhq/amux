@@ -122,6 +122,7 @@ CRATES = {
             "//crates/node:node",
             "//crates/os:os",
             "//crates/sandbox-core:sandbox-core",
+            "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
             "//crates/ui-state:ui-state",
@@ -1217,6 +1218,7 @@ CRATES = {
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit",
             "//third-party/rust:tonic",
+            "//third-party/rust:tonic-prost",
             "//third-party/rust:tower",
             "//third-party/rust:tracing",
             "//third-party/rust:uuid",
@@ -1253,7 +1255,6 @@ CRATES = {
             "//third-party/rust:prost-types",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
-            "//third-party/rust:tonic-prost",
             "//third-party/rust:tracing-subscriber"
         ]
     },

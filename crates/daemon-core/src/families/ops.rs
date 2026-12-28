@@ -431,7 +431,12 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) {
         let outcome = (|| {
-            if self.families.processes.contains_key(&agent) {
+            // One that has suspended hears no more, though its process may
+            // take a moment to go.
+            let row = self.store.agent(&self.own_key(agent))?;
+            let suspended =
+                row.is_some_and(|row| row.exit_cause == wire::ExitCause::Suspended as i32);
+            if self.families.processes.contains_key(&agent) && !suspended {
                 return Err(Refusal::Live);
             }
             self.asks_no_more(agent, out)?;

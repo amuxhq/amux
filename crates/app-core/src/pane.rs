@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
-use crate::approvals::KeyUse;
+use crate::approvals::{KeyUse, Typed};
 use crate::asks::AsksView;
 use crate::buying::ProView;
 use crate::card::CardView;
@@ -111,6 +111,9 @@ parts! {
         secrets_offered: bool,
         /// What there is about sandboxes wherever the person is.
         sandboxes_around: SandboxesAround,
+        /// The first command in a terminal that waits to be given a key,
+        /// wherever the person is.
+        typed: Option<Typed>,
         settings: Option<SettingsPage>,
         pro: Option<ProView>,
         /// On screen with the settings.
@@ -359,7 +362,8 @@ impl<F> Screen<F> {
         let asks = self
             .chats
             .iter()
-            .filter_map(|(id, chat)| Some((id, chat.asks.as_ref()?)));
+            .filter_map(|(id, chat)| Some((id, chat.asks.as_ref()?)))
+            .chain(self.pages.typed.iter().map(|it| (&it.place, &it.asks)));
         let asks = asks.flat_map(|(id, asks)| {
             let ask = &asks.card.key;
             let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);

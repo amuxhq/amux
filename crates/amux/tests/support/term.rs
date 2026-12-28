@@ -188,8 +188,16 @@ impl Term {
             .expect("typing reaches amux");
     }
 
-    /// Waits for amux to exit, reading what it says on the way out.
-    pub async fn exits(mut self) -> String {
+    /// Waits for amux to exit as it should, reading what it says on the way
+    /// out.
+    pub async fn exits(self) -> String {
+        let (status, said) = self.ends().await;
+        assert!(status.success(), "amux failed:\n{said}");
+        said
+    }
+
+    /// The same however it exits.
+    pub async fn ends(mut self) -> (ExitStatus, String) {
         let status = tokio::time::timeout(PATIENCE, async {
             loop {
                 tokio::select! {
@@ -205,8 +213,7 @@ impl Term {
         {
             self.written.extend_from_slice(&bytes);
         }
-        assert!(status.success(), "amux failed:\n{}", self.said());
-        self.said()
+        (status, self.said())
     }
 }
 

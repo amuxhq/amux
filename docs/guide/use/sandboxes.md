@@ -251,7 +251,8 @@ unless amux still has what you last saw.
 
 You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
-get that one.
+get that one. Your account may not allow the largest: the chat then says that
+the sandbox won't start, with a button for the next size down.
 
 If a sandbox runs out of memory, the program using the most is stopped, usually
 a build, so that the sandbox goes on. The agent sees that it was stopped, and
@@ -355,6 +356,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
+| boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
 | Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
@@ -366,7 +368,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. What boat itself says is under it. |
-| This sandbox started but didn't answer, so amux stopped it | Choose **Try Again**. |
+| This sandbox started but didn't answer, so amux stopped it | amux tried for 15 minutes. Choose **Try Again**. |
 | The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same: ask it to look. |
 | boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
 | Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

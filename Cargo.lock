@@ -237,6 +237,7 @@ dependencies = [
  "rcgen",
  "release",
  "sandbox-core",
+ "secret-core",
  "semver",
  "serde",
  "serde_ignored",

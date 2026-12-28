@@ -1,6 +1,7 @@
 //! Windows: creation flags, handle hygiene, the agent's Job Object and
 //! process handles.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::os::windows::ffi::OsStrExt as _;
@@ -16,10 +17,14 @@ use windows_sys::Win32::Foundation::{
     HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Console::{
-    GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
+    SetStdHandle,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
+};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 #[cfg(feature = "async")]
 use windows_sys::Win32::System::JobObjects::TerminateJobObject;
@@ -135,6 +140,22 @@ pub(super) fn exec_or_spawn(cmd: std::process::Command, files: &[&File]) -> io::
         child: super::Background { inner: process },
         breakaway_refused,
     })
+}
+
+pub(super) fn run_in_place(mut cmd: std::process::Command) -> io::Error {
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(error) => return error,
+    };
+    // Its environment is its own from here on.
+    drop(cmd);
+    // SAFETY: no handler, which has this process ignore ⌃C. A child started
+    // before then does not inherit that.
+    unsafe { SetConsoleCtrlHandler(None, 1) };
+    match child.wait() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => error,
+    }
 }
 
 /// Starts `cmd` out of this process's job, or inside it when the job
@@ -1052,6 +1073,48 @@ pub(super) struct ProcessRef {
 }
 
 const RIGHTS: u32 = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+
+/// Each running process's parent, as it was when it started.
+fn parents() -> io::Result<HashMap<Pid, Pid>> {
+    // SAFETY: no pointers; the result is checked before it is used.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a valid handle this function alone owns.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot as RawHandle) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut all = HashMap::new();
+    // SAFETY: `entry` is a PROCESSENTRY32W whose dwSize says so.
+    let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) } != 0;
+    while more {
+        all.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+        // SAFETY: as for the first.
+        more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) } != 0;
+    }
+    Ok(all)
+}
+
+pub(super) fn ancestors(pid: Pid) -> Option<Vec<Pid>> {
+    let parents = parents().ok()?;
+    let started = |pid| ProcessRef::open(pid).and_then(|it| it.started()).ok();
+    let (mut at, mut born) = (pid, started(pid)?);
+    let mut all = vec![at];
+    // A parent's number may be another process's by now, a younger one's. One
+    // that can't be asked is another user's, under whom nothing of this
+    // user's runs.
+    while let Some(&parent) = parents.get(&at)
+        && !all.contains(&parent)
+        && let Some(older) = started(parent).filter(|older| *older <= born)
+    {
+        all.push(parent);
+        (at, born) = (parent, older);
+    }
+    Some(all)
+}
 
 impl ProcessRef {
     pub(super) fn open(pid: Pid) -> io::Result<ProcessRef> {

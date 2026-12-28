@@ -14,9 +14,10 @@ use wire::{
     ctl_frame, send_input_response,
 };
 
+pub(crate) mod commands;
 pub(crate) mod push;
 
-use crate::api::Caller;
+use crate::api::{At, Caller};
 use crate::grpc::wire_error;
 use crate::relay::{Said, relay_or_wake};
 use crate::runtime::{AgentId, ProfileRuntime, RegistryError, core_agent};
@@ -35,6 +36,17 @@ pub fn asking(host: HostId, caller: &Caller) -> Result<AgentId, wire::Error> {
         Caller::Person { .. } => Err(wire_error(
             ErrorCode::PermissionDenied,
             "only an agent asks its person for a key",
+        )),
+    }
+}
+
+/// Refuses all but a person at this machine, who alone types a command here.
+pub fn types(caller: &Caller) -> Result<(), wire::Error> {
+    match caller {
+        Caller::Person { at: At::Here, .. } => Ok(()),
+        _ => Err(wire_error(
+            ErrorCode::PermissionDenied,
+            "a command asks on the device it is typed on",
         )),
     }
 }
@@ -73,6 +85,9 @@ impl ProfileRuntime {
         if answer.answer.is_none() {
             let words = "it neither allows nor refuses";
             return Err(wire_error(ErrorCode::InvalidArgument, words));
+        }
+        if let Some(answered) = self.answer_command(&answer) {
+            return answered;
         }
         let agent = self.asked_by(&answer.request_id).await?;
         let said = Said {

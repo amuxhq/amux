@@ -114,6 +114,7 @@ use std::time::Duration;
 
 pub use agents::agent_menu;
 use app_core::accounts::{AccountsView, LeavingQuestion, SignInOfferView};
+use app_core::approvals::Typed;
 use app_core::card::CardView;
 use app_core::devices::{AskView, PairingView, ReplaceView, UnpairQuestion};
 use app_core::files::FilesOf;
@@ -124,7 +125,7 @@ use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::sandboxes::SandboxSheet;
 use app_core::secrets::{SecretSheet, SecretsPage};
 use app_core::usage::RedeemQuestion;
-use app_core::{Act, ByteKey, ChatPane, FieldId, Tool};
+use app_core::{Act, ByteKey, ChatPane, FieldId, Offer as Offered, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use composer::message_box;
@@ -134,6 +135,7 @@ pub use fields::{Hosts, OVERVIEW_TAB, Written, number, written};
 use gui::el::{El, Offer, layers};
 use gui::window::Around;
 pub use look::{Look, System, code_at, theme};
+use ui_parts::feed::leads;
 pub use ui_parts::said::Now;
 use ui_parts::said::offer;
 pub use web::WebNow;
@@ -384,6 +386,8 @@ enum InSheet<'a> {
     Offer(&'a SignInOfferView),
     /// Another device asks to pair.
     Ask(&'a AskView),
+    /// A command in a terminal waits to be given a key.
+    Typed(&'a Typed),
     Pairing(&'a PairingView),
     Unpair(&'a UnpairQuestion),
     /// What a lost device had, to be replaced.
@@ -413,6 +417,7 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
     let devices = pages.devices.as_ref();
     let (accounts, usage) = (pages.accounts.as_ref(), pages.usage.as_ref());
     let asked = (pages.devices_around.asks.first().map(InSheet::Ask))
+        .or_else(|| pages.typed.as_ref().map(InSheet::Typed))
         .or_else(|| Some(InSheet::Pairing(devices?.pairing.as_ref()?)))
         .or_else(|| Some(InSheet::Unpair(devices?.unpair.as_ref()?)))
         .or_else(|| Some(InSheet::Replace(devices?.replace.as_ref()?)))
@@ -475,6 +480,7 @@ pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
     std::mem::discriminant(&what).hash(&mut id);
     match &what {
         InSheet::Ask(ask) => ask.token.hash(&mut id),
+        InSheet::Typed(it) => it.place.hash(&mut id),
         InSheet::NewAgent | InSheet::Settings | InSheet::Accounts(_) => {
             screen.frame.sheet.as_ref()?.id.hash(&mut id);
         }
@@ -508,6 +514,11 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
         }
         InSheet::Offer(offer) => accounts::offered(offer, app),
         InSheet::Ask(ask) => pairing::ask(ask, app),
+        InSheet::Typed(it) => {
+            let leads = leads(&it.place, &None);
+            let card = asks::asks(app, &it.place, &it.asks, &Offered::Hidden, leads);
+            return (card, fields::asked(&it.place, &it.asks));
+        }
         InSheet::Pairing(pairing) => pairing::pairing(pairing, app),
         InSheet::Unpair(question) => devices::unpairing(question, app),
         InSheet::Replace(it) => sandboxes::replaces(it, app),
@@ -531,7 +542,7 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
 fn shuts(screen: &PhoneScreen, what: &InSheet) -> Offer<Do> {
     match what {
         InSheet::Report(_, open) => offer(&open.close),
-        InSheet::Offer(_) | InSheet::Ask(_) => Offer::Hidden,
+        InSheet::Offer(_) | InSheet::Ask(_) | InSheet::Typed(_) => Offer::Hidden,
         InSheet::Pairing(pairing) => offer(&pairing.put_away),
         InSheet::Unpair(question) => offer(&question.cancel),
         InSheet::Replace(it) => offer(&it.done),

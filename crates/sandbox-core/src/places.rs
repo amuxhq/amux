@@ -25,15 +25,15 @@ const FIRST_WAIT: Ms = 5 * 60_000;
 const LONGEST_WAIT: Ms = 60 * 60_000;
 
 /// What one that is to come up may do about it now.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Turn {
     /// Ask the provider.
     #[default]
     Ask,
-    /// Look at the list, from then on.
-    Look(Ms),
+    /// Look at the list, from then on. `why` there is a line, here and below.
+    Look { from: Ms, why: ProviderError },
     /// Nothing: another is before it.
-    Wait,
+    Wait { why: ProviderError },
 }
 
 /// Those that wait for a place at one account.
@@ -71,24 +71,23 @@ impl<T> Default for Places<T> {
 
 impl<T: Copy + PartialEq> Places<T> {
     pub fn turn(&self, who: T, now: Ms) -> Turn {
+        let said = self.said.clone();
+        let why = ProviderError::TooManyAwake { said };
         match self.line.first() {
             None => Turn::Ask,
             Some(_) if self.pressed.contains(&who) => Turn::Ask,
-            Some(first) if *first != who => Turn::Wait,
+            Some(first) if *first != who => Turn::Wait { why },
             Some(_) if self.is_free || now >= self.ask_at => Turn::Ask,
-            Some(_) => Turn::Look(self.look_at),
+            Some(_) => Turn::Look {
+                from: self.look_at,
+                why,
+            },
         }
     }
 
     /// Whose turn it is.
     pub fn first(&self) -> Option<T> {
         self.line.first().copied()
-    }
-
-    /// Why those in the line wait.
-    pub fn why(&self) -> ProviderError {
-        let said = self.said.clone();
-        ProviderError::TooManyAwake { said }
     }
 
     /// `who` is to come up as well, and it is not its turn.
@@ -200,11 +199,11 @@ mod tests {
                         asked += 1;
                         places.refused(who, String::new(), &facts, now);
                     }
-                    Turn::Look(from) if now >= from => {
+                    Turn::Look { from, .. } if now >= from => {
                         places.listed(&Listing::default(), now);
                     }
-                    Turn::Look(_) => {}
-                    Turn::Wait => places.joins(who),
+                    Turn::Look { .. } => {}
+                    Turn::Wait { .. } => places.joins(who),
                 }
             }
         }
@@ -217,12 +216,12 @@ mod tests {
         for who in 1..=3 {
             places.refused(who, String::new(), &counts(), 0);
         }
-        assert_eq!(places.turn(3, 1), Turn::Wait);
+        assert!(matches!(places.turn(3, 1), Turn::Wait { .. }));
         places.pressed(3);
         assert_eq!(places.turn(3, 1), Turn::Ask);
-        assert_eq!(places.turn(2, 1), Turn::Wait);
+        assert!(matches!(places.turn(2, 1), Turn::Wait { .. }));
         places.refused(3, String::new(), &counts(), 1);
-        assert_eq!(places.turn(3, 2), Turn::Wait);
+        assert!(matches!(places.turn(3, 2), Turn::Wait { .. }));
         assert_eq!(places.first(), Some(1));
     }
 }

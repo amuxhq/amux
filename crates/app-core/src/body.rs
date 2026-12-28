@@ -10,7 +10,8 @@ use wire::{ByteKey, Kind, Lifecycle};
 use crate::ActivityNotice;
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
-use crate::asks::{AskField, Asks, Questions};
+use crate::approvals::{Typed, asked};
+use crate::asks::{AskField, Asks, Questions, Writing};
 use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
@@ -203,6 +204,9 @@ pub struct Body {
     pub buying: Buying,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    /// The commands in terminals that wait for the person, by what stands for
+    /// each.
+    typed: BTreeMap<ChatId, Asks>,
     proxies: Proxies,
     pages: bool,
     questions: Questions,
@@ -288,6 +292,7 @@ impl Body {
     /// The fields the person opened on what this chat's agent asks.
     pub fn opened_on(&self, chat: &ChatId, ask: &str) -> Vec<AskField> {
         let asks = self.chats.get(chat).map(|at| &at.asks);
+        let asks = asks.or_else(|| self.typed.get(chat));
         asks.map_or_else(Vec::new, |asks| asks.opened(ask))
     }
 
@@ -317,6 +322,9 @@ impl Body {
                 self.news.push(News::OpenChat(ChatId { profile, agent }));
             }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
+            Act::Asks(id, act) if let Some(asks) = self.typed.get_mut(&id) => {
+                asks.act(&id, act, self.questions, cx);
+            }
             Act::Asks(id, act) => {
                 let way = self.questions;
                 self.in_chat(&id, |chat| {
@@ -631,6 +639,7 @@ impl Body {
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
+        self.settle_typed(cx);
         self.settle_drafts();
         self.settle_devices(devices, cx);
         self.settle_seen(cx);
@@ -646,6 +655,7 @@ impl Body {
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
+            || self.typed.values().any(Asks::half_written)
             || chats.any(|chat| {
                 chat.composer.half_written()
                     || chat.asks.half_written()
@@ -847,6 +857,30 @@ impl Body {
         }
     }
 
+    /// What waits for the person in the terminals of their devices. Return and
+    /// Escape never answer it: it comes up beside whatever they are at.
+    fn settle_typed(&mut self, cx: &mut Cx<'_>) {
+        let all = self.accounts.current();
+        let all = all.map_or_else(Vec::new, |id| asked::all_typed(id, cx.told()));
+        for place in &all {
+            self.typed.entry(place.clone()).or_default();
+        }
+        let (way, guards) = (self.questions, self.guards_secrets);
+        for (place, asks) in &mut self.typed {
+            asks.settle(place, way, false, Writing::default(), guards, cx);
+        }
+        // One that is answered is gone before the reply is here.
+        self.typed
+            .retain(|place, asks| all.contains(place) || asks.key_under_way());
+    }
+
+    fn typed(&self, told: &Told) -> Option<Typed> {
+        let all = asked::all_typed(self.accounts.current()?, told);
+        let place = all.into_iter().next()?;
+        let asks = self.typed.get(&place)?.view(&place, self.questions, told)?;
+        Some(Typed { place, asks })
+    }
+
     /// Tells each list what the chats held have waiting to be sent, which it
     /// remembers once they are let go.
     fn settle_drafts(&mut self) {
@@ -925,6 +959,7 @@ impl Body {
                     around
                 })
                 .unwrap_or_default(),
+            typed: self.typed(told),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
             appearance: self.settings.appearance(),

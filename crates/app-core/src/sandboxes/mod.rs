@@ -405,6 +405,16 @@ impl<'a> Known<'a> {
         let larger = sizes.iter().filter(|size| size.memory_gb > now);
         larger.min_by_key(|size| (size.memory_gb, size.cpus))
     }
+
+    /// The next size down, which its repository's sandboxes can be given; none
+    /// for one of no repository.
+    fn smaller_size(self, sandbox: &SandboxStatus) -> Option<&'a wire::SandboxSize> {
+        let now = sandbox.size.as_ref()?.memory_gb;
+        let sizes = &self.provider(&sandbox.provider_id)?.sizes;
+        let smaller = sizes.iter().filter(|size| size.memory_gb < now);
+        let next = smaller.max_by_key(|size| (size.memory_gb, size.cpus));
+        next.filter(|_| !sandbox.repository.is_empty())
+    }
 }
 
 impl Sandboxes {

@@ -45,6 +45,7 @@
 //! and nothing here depends on the HTTP version underneath.
 
 use std::convert::Infallible;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, ready};
@@ -93,6 +94,16 @@ pub(crate) trait Reach: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
         Box::pin(async { Ok(None) })
     }
+
+    /// Answers `request` here, where `host` is a sandbox that has no machine
+    /// yet and none is needed for it. Gives any other back.
+    fn without_it(
+        &self,
+        _: HostId,
+        request: http::Request<Body>,
+    ) -> BoxFuture<'_, ControlFlow<http::Response<Body>, http::Request<Body>>> {
+        Box::pin(async { ControlFlow::Continue(request) })
+    }
 }
 
 impl Reach for Weak<ProfileRuntime> {
@@ -123,6 +134,14 @@ impl Reach for Weak<ProfileRuntime> {
             true => Box::pin(crate::sandboxes::awake_for_an_agent(self, host)),
             false => Box::pin(crate::sandboxes::awake(self, host)),
         }
+    }
+
+    fn without_it(
+        &self,
+        host: HostId,
+        request: http::Request<Body>,
+    ) -> BoxFuture<'_, ControlFlow<http::Response<Body>, http::Request<Body>>> {
+        Box::pin(crate::sandboxes::answer(self, host, request))
     }
 }
 
@@ -179,6 +198,10 @@ impl Carrier {
             return Status::internal("a paired host's caller is never carried on").into_http();
         };
         request.headers_mut().insert(wire::CALLER_HEADER, header);
+        let request = match self.reach.without_it(host, request).await {
+            ControlFlow::Break(answer) => return answer,
+            ControlFlow::Continue(request) => request,
+        };
 
         let mut line = Line {
             own: self.own,

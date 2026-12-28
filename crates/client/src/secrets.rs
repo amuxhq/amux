@@ -17,6 +17,7 @@ pub use secret_lock::{Key, Vault, VaultName};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use wire::approval_service_client::ApprovalServiceClient;
 use wire::guard_vaults_request::{self as step, Step};
 use wire::guard_vaults_response::Event;
 use wire::secret_service_client::SecretServiceClient;
@@ -225,6 +226,24 @@ impl Secrets {
             SecretServiceClient<Conn>,
             (self.conn.clone(), self.conn.origin())
         )
+    }
+
+    /// What a command takes, once its person has allowed it on one of their
+    /// devices. The request is theirs to see for as long as this is awaited.
+    pub async fn for_command(
+        &self,
+        run: wire::RunCommand,
+        secrets: Vec<wire::WantedSecret>,
+    ) -> Result<Vec<wire::GivenSecret>, RpcError> {
+        let asked = wire::AskForCommandRequest {
+            run: Some(run),
+            secrets,
+        };
+        let mut stub = stub!(
+            ApprovalServiceClient<Conn>,
+            (self.conn.clone(), self.conn.origin())
+        );
+        Ok(stub.ask_for_command(asked).await?.into_inner().given)
     }
 
     /// Every secret and who opens it, whole each time any of it changes.

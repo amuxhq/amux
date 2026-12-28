@@ -167,7 +167,11 @@ pub(crate) fn has_no_key(folder: &std::path::Path, asked: &str) {
     files_under(folder, &mut files);
     let mut found = false;
     for path in files {
-        let bytes = std::fs::read(&path).unwrap();
+        let bytes = match std::fs::read(&path) {
+            // A running daemon's temporary files come and go.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            read => read.unwrap(),
+        };
         let bytes = zstd::stream::decode_all(&*bytes).unwrap_or(bytes);
         let has = |what: &str| {
             bytes

@@ -6,7 +6,7 @@ use app_core::asks::{AskField, AsksAct, AsksView};
 use app_core::kit::Effect;
 use app_core::secrets::SecretLine;
 use app_core::{
-    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, RowKind,
+    Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, Page, RowKind,
     RowState, SecondLine, Why,
 };
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
@@ -14,8 +14,9 @@ use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
 use prost::Message as _;
 use ui_state::AgentKey;
+use wire::approval_request::From;
 use wire::shared_secret::About;
-use wire::{ApprovalEnd, ApprovalRequest, Said, SecretDevice};
+use wire::{ApprovalEnd, ApprovalRequest, FromCommand, Said, SecretDevice};
 
 const KEY: &str = "planted-key-7f3a";
 /// What the agent says that a new key can do.
@@ -782,6 +783,45 @@ fn the_chat_keeps_how_a_command_ended() {
             (cut, command, ""),
         ]
     );
+}
+
+/// One typed in a terminal has a card of its own, wherever the person is, and
+/// says nothing of who typed it.
+#[test]
+fn a_command_in_a_terminal_is_allowed_from_anywhere() {
+    let mut desk = desk(Secrets::in_use);
+    desk.go(DeskIntent::OpenPage(Page::NewAgent));
+    let shown = |desk: &Desk| desk.app.screen().pages.typed.clone();
+    assert_eq!(shown(&desk), None);
+    let mut asked = [asked::runs_a_script(1), asked::deploys(2)];
+    for (at, one) in (1..).zip(&mut asked) {
+        one.from = Some(From::Command(FromCommand {}));
+        one.why.clear();
+        one.asked_at_ms = at;
+    }
+    desk.mac.waits_in_terminals(asked.to_vec());
+    desk.w.settle();
+    let typed = shown(&desk).expect("it is over whatever is on screen");
+    let card = &typed.asks.card;
+    assert_eq!((card.position, card.count), (1, 2));
+    let AskBody::Key { title, why } = &card.body else {
+        panic!("{:?}", card.body);
+    };
+    assert_eq!(title, "A command on mac");
+    assert_eq!(why, "Allow it if you just ran this.");
+    assert_eq!(typed.asks.reply, Offer::Hidden, "nobody would read it");
+    assert!(!typed.asks.takes_keys);
+    let key = typed.asks.key.as_ref().unwrap();
+    assert!(key.warning.is_some(), "it is a script of the project");
+    let main = typed.asks.main.as_ref().unwrap().press.clone();
+    desk.press(&main);
+    assert_eq!(to(&desk.answered()[0]), [(1, true)]);
+
+    let next = shown(&desk).expect("another waits");
+    let no = next.asks.refusals[0].press.clone();
+    desk.press(&no);
+    assert_eq!(to(&desk.answered()[1]), [(2, false)]);
+    assert_eq!(shown(&desk), None);
 }
 
 #[test]

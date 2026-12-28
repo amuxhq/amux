@@ -433,6 +433,15 @@ pub fn exec_or_spawn(cmd: std::process::Command, files: &[&File]) -> io::Result<
     imp::exec_or_spawn(cmd, files)
 }
 
+/// Becomes `cmd` in this process's terminal, and returns only why it didn't
+/// start. Whoever waits for this process sees how `cmd` ended.
+///
+/// Unix: exec. Windows, which has no exec: waits for it, leaves ⌃C to it, and
+/// exits with its code.
+pub fn run_in_place(cmd: std::process::Command) -> io::Error {
+    imp::run_in_place(cmd)
+}
+
 /// Whether [`exec_or_spawn`] keeps this process's pid: an exec (Unix), or
 /// a successor of a pid of its own (Windows).
 pub const EXEC_KEEPS_PID: bool = cfg!(unix);
@@ -748,6 +757,13 @@ pub(crate) struct Descendant {
 /// a process that isn't this one, which [`ProcessRef::kill_tree`] takes.
 pub(crate) fn descendants(root: Pid) -> Vec<Descendant> {
     imp::descendants(root)
+}
+
+/// `pid`, and every process it descends from, nearest first. It ends at one
+/// whose parent has gone, or at the first process of all. None where `pid`
+/// names none, or one of them can't be read.
+pub fn ancestors(pid: Pid) -> Option<Vec<Pid>> {
+    imp::ancestors(pid)
 }
 
 /// SIGKILLs each of `census` that is still the process it was: a pid

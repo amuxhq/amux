@@ -1,7 +1,7 @@
 use wire::{ByteKey, RequestEffect, RunCommand, UseWebsite, WantedSecret};
 
 use super::answering::{Answering, Comes};
-use super::asked::{Asked, Saved, Site, Slot, To, alike, reads, website};
+use super::asked::{Asked, Saved, Site, Slot, To, alike, all_typed, reads, typed, website};
 use super::words;
 use crate::asks::AsksAct;
 use crate::kit::{ChatId, Told};
@@ -329,6 +329,7 @@ impl Answering {
             }
         }
         choices.push(choice(ChoiceOutcome::NotNow));
+        let typed = typed(chat, told).map(|(device, _)| device);
         Some(AskCard {
             kind: agent.map(|agent| agent.kind()).unwrap_or_default(),
             state: match self.failed(&asked) {
@@ -338,19 +339,27 @@ impl Answering {
             key,
             item_key: String::new(),
             position: 1,
-            count: asked.cards as u32,
+            count: match typed {
+                Some(_) => all_typed(&chat.profile, told).len(),
+                None => asked.cards,
+            } as u32,
             body: AskBody::Key {
                 title: match asked.to {
-                    Some(_) => self.title(&asked),
+                    Some(_) => match typed.clone() {
+                        Some(device) => words::typed_on(&device),
+                        None => self.title(&asked),
+                    },
                     None => words::NEEDS_UPDATE.to_owned(),
                 },
                 why: match asked.to {
+                    Some(_) if typed.is_some() => words::IF_YOU_RAN_IT.to_owned(),
                     Some(_) => asked.requests[0].why.clone(),
                     None => words::CANNOT_SHOW.to_owned(),
                 },
             },
             choices,
-            reply_instead: true,
+            // Nobody is there to read one.
+            reply_instead: typed.is_none(),
             stops_turn: false,
             default_to_no: self.new_site(&asked),
         })

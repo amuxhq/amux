@@ -42,7 +42,9 @@ async fn listed(world: &World, turn: u64) -> serde_json::Value {
             _ => None,
         }
     });
-    serde_json::from_str(&said.expect("it asked for the list")).unwrap()
+    let said = said.expect("it asked for the list");
+    // An empty one is told in words.
+    serde_json::from_str(&said).unwrap_or(serde_json::Value::String(said))
 }
 
 /// The files of the only machine there is, each with what it holds.
@@ -195,7 +197,8 @@ async fn an_agent_in_a_sandbox_is_told_of_secrets_and_its_disk_has_none() {
     laptop.client.secrets().delete(&saved.id).await.unwrap();
     reaches(0).await.unwrap();
     world.send("desk", "Look again.").await.unwrap();
-    assert_eq!(listed(&world, 2).await, serde_json::json!([]));
+    let none = listed(&world, 2).await;
+    assert!(none.as_str().unwrap().starts_with("There are none."));
     drop(laptop);
     world.end().await;
 }

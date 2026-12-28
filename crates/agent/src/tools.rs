@@ -201,7 +201,14 @@ its path instead. Returns an amux attachment element; put that element in your r
 
 const LIST_SECRETS: &str = "The secrets the person has saved: names, descriptions and websites, \
 never the keys. Look here before you ask for one. If what you need isn't here, or what's here can't \
-do it, ask for a new one.";
+do it, call run_with_secret or request_with_secret all the same, with the key as `new`: the person \
+adds it as they answer.";
+
+/// What the list says when it is empty. A model that reads only `[]` goes on
+/// to search the person's files for the key, or asks for it in the chat.
+const NO_SECRETS: &str = "There are none. Don't look for the key anywhere else, and don't ask \
+for it in the chat: call run_with_secret or request_with_secret with the key as `new`, and the \
+person adds it as they answer.";
 
 const REQUEST_WITH_SECRET: &str = "Makes a web request that needs a key you don't have. The \
 person is asked to allow it, amux puts their key in, and you get the answer without ever seeing the \
@@ -627,6 +634,9 @@ impl Server {
 
     async fn list_secrets(&self) -> Answer {
         let listed = listed_secrets(&self.dir).await?;
+        if listed.is_empty() {
+            return Ok(NO_SECRETS.to_owned());
+        }
         let each = listed.into_iter().map(|one| {
             json!({ "name": one.name, "description": one.description, "websites": one.websites })
         });

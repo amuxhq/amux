@@ -513,6 +513,10 @@ websites, never a key. An agent asks for one by exactly its name. In a sandbox
 the list is what the devices that control it told it, a value for each secret
 with those three things and nothing else.
 
+With none to list it answers in words: that the key is asked for with either
+tool below, as a new one. Told only `[]`, a small model went on to search the
+person's configuration folders for the key, and then asked for it in the chat.
+
 ### request_with_secret
 
 A web request that takes a key the agent never sees. The agent
@@ -570,9 +574,14 @@ over. Then it stays, and its parent hears that it waits, not that it is done. A
 refusal and a Stop let it go on as well as a yes, and it reports when it has
 finished.
 
+The Stop of a chat and the one beside what is open do the same
+(`Shared::stop_asking`): what waits is taken back, reading is over, and a web
+request that a tool waits for ends. A command runs on, with a stop of its own.
+
 An agent whose process ends keeps what waits where the answer may start it
 again: one that was suspended, and one of the person's own that nobody meant to
-end. A stop, a kill, a settling and a subagent's end drop it in the write that
+end. An idle agent is suspended while something waits for its person, and never
+while something they allowed is being done. A stop, a kill, a settling and a subagent's end drop it in the write that
 says the agent is over, so a late answer finds nothing and starts nothing.
 
 An agent process from before an update doesn't know the ask. The tool then says

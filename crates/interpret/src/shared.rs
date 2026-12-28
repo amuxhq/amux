@@ -1901,7 +1901,8 @@ impl<A: OpenAsk> Shared<A> {
     /// short. Jobs not yet known count as none.
     pub fn holds(&self) -> crate::Holds {
         crate::Holds {
-            background_jobs: self.job_count(),
+            background_jobs: self.jobs.as_ref().map_or(0, |jobs| jobs.jobs.len()),
+            requests: self.requests.open().doing,
             subagents: 0,
             turn_owed: self.held.turn_owed,
             wakeups: self.held.wakeups.len(),
@@ -2503,6 +2504,20 @@ impl<A: OpenAsk> Shared<A> {
         self.pending_messages.remove(envelope_id)
     }
 
+    /// The provider would not take the message, so no turn answers it. What it
+    /// told of is over with it, unless a turn runs, whose end closes that.
+    pub fn message_refused(&mut self, envelope_id: &[u8]) {
+        self.message_consumed(envelope_id);
+        if !self.busy {
+            self.close_read_requests();
+        }
+    }
+
+    fn close_read_requests(&mut self) {
+        let unread = &self.pending_messages;
+        self.requests.turn_ended(|came_of| unread.contains(came_of));
+    }
+
     /// An agent message this incarnation already took, pending or consumed,
     /// is accepted again and goes no further: the daemon hands a message
     /// over again when it never saw the first answer (its patience ran out,
@@ -2659,8 +2674,7 @@ impl<A: OpenAsk> Shared<A> {
         if !turn.past {
             self.usage.worked(worked);
             opener_first(&mut self.watch, &turn);
-            let unread = &self.pending_messages;
-            self.requests.turn_ended(|came_of| unread.contains(came_of));
+            self.close_read_requests();
         }
         Some(record)
     }

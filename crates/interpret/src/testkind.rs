@@ -550,6 +550,14 @@ impl<const FORGET: bool> TestKind<FORGET> {
         }
     }
 
+    fn tell(state: &mut State<FORGET>, emit: &mut Emit, said: Vec<Envelope>) {
+        for envelope in said {
+            let from = emit.effects().len();
+            Self::agent_message(state, emit, envelope);
+            emit.answers_nobody(from);
+        }
+    }
+
     fn agent_message(state: &mut State<FORGET>, emit: &mut Emit, envelope: Envelope) {
         let id = envelope.id.clone();
         if state.shared.message_repeated(emit, &id) {
@@ -641,7 +649,8 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 if shared.is_busy() {
                     emit.effect(Effect::ProviderWrite(br#"{"type":"interrupt"}"#.to_vec()));
                 }
-                shared.accept(emit, &id, false);
+                let told = shared.stop_asking(emit, &id);
+                Self::tell(state, emit, told);
             }
             claude_input::Of::Answer(answer) => {
                 let for_session = matches!(
@@ -831,11 +840,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             } => Self::child_input(state, &mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => Self::agent_message(state, &mut emit, envelope),
             Event::Request(news) => {
-                for envelope in state.shared.request_news(&mut emit, news) {
-                    let from = emit.effects().len();
-                    Self::agent_message(state, &mut emit, envelope);
-                    emit.answers_nobody(from);
-                }
+                let told = state.shared.request_news(&mut emit, news);
+                Self::tell(state, &mut emit, told);
             }
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => {

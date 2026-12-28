@@ -670,6 +670,15 @@ impl State {
 
     // --- inputs ----------------------------------------------------------
 
+    /// Gives the model what amux itself has to say.
+    fn tell(&mut self, emit: &mut Emit, said: Vec<Envelope>) {
+        for envelope in said {
+            let from = emit.effects().len();
+            self.agent_message(emit, envelope);
+            emit.answers_nobody(from);
+        }
+    }
+
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
         let id = envelope.id.clone();
         if self.shared.message_repeated(emit, &id) {
@@ -763,7 +772,8 @@ impl State {
             }
             claude_input::Of::Interrupt(_) => {
                 self.interrupt(emit);
-                self.shared.accept(emit, &id, false);
+                let told = self.shared.stop_asking(emit, &id);
+                self.tell(emit, told);
             }
             claude_input::Of::Clear(_) => {
                 let entry = wire::QueuedInput {
@@ -1430,11 +1440,8 @@ impl Interpreter for Claude {
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Request(news) => {
-                for envelope in state.shared.request_news(&mut emit, news) {
-                    let from = emit.effects().len();
-                    state.agent_message(&mut emit, envelope);
-                    emit.answers_nobody(from);
-                }
+                let told = state.shared.request_news(&mut emit, news);
+                state.tell(&mut emit, told);
             }
             Event::Rename { .. } => state.shared.renamed(),
             Event::ProviderExit { code, signal } => state.exited(

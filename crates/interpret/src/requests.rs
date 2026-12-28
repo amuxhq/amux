@@ -126,7 +126,7 @@ pub(crate) struct Requests {
 }
 
 impl Requests {
-    fn open(&self) -> OpenRequests {
+    pub(crate) fn open(&self) -> OpenRequests {
         let calls = self.uses.calls();
         OpenRequests {
             waiting: calls.waiting.len(),
@@ -386,15 +386,7 @@ impl<A: OpenAsk> Shared<A> {
                 Vec::new()
             }
             request_news::Of::Answered(answered) => self.request_answered(emit, answered),
-            request_news::Of::Stopped(stopped) => {
-                let waited = self.requests.uses.take_back();
-                emit.effect(Effect::Key(KeyUse::EndForTools));
-                self.accept(emit, &stopped.id, false);
-                // A subagent ended its turn to wait, and its parent waits for
-                // it: it has to finish. Anyone else stopped is left alone.
-                let told = self.has_parent.then(|| told_of_stop(waited));
-                told.flatten().into_iter().collect()
-            }
+            request_news::Of::Stopped(stopped) => self.stop_asking(emit, &stopped.id),
             request_news::Of::Done(done) => self.requests.done(done).into_iter().collect(),
             request_news::Of::Dropped(dropped) => {
                 self.requests.uses.close();
@@ -408,6 +400,25 @@ impl<A: OpenAsk> Shared<A> {
                 Vec::new()
             }
         }
+    }
+
+    /// The person stops the agent in its chat, or what it asked for alone, by
+    /// the input or news `id`. What waits for them is taken back, and what a
+    /// tool waits for ends. A command that runs has a stop of its own. The
+    /// kind gives the model each of the messages that are answered.
+    pub(crate) fn stop_asking(&mut self, emit: &mut Emit, id: &[u8]) -> Vec<Envelope> {
+        // A tool waits only for what is open, which spares the stop of an
+        // agent that uses no keys.
+        let reads = !self.requests.keys_in_use().is_empty();
+        let waited = self.requests.uses.take_back();
+        if reads {
+            emit.effect(Effect::Key(KeyUse::EndForTools));
+        }
+        self.accept(emit, id, false);
+        // A subagent ended its turn to wait, and its parent waits for it: it
+        // has to finish. Anyone else stopped is left alone.
+        let told = self.has_parent.then(|| told_of_stop(waited));
+        told.flatten().into_iter().collect()
     }
 
     fn request_answered(

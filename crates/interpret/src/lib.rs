@@ -171,6 +171,10 @@ pub trait Interpreter {
 pub struct Holds {
     /// Jobs it runs in the background, which a kill would end or orphan.
     pub background_jobs: usize,
+    /// What its person allowed that amux is doing for it, which ends with the
+    /// agent's process. What only waits for them does not count: the answer
+    /// starts the next process.
+    pub requests: usize,
     /// Subagents it runs as threads of its own (Codex's), which a kill
     /// would end.
     pub subagents: usize,

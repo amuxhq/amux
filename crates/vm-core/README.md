@@ -1,6 +1,6 @@
 # vm-core
 
-What `vmd`, the service that turns a Linux server into a place for
+What `vmd`, the service that turns a Linux computer into a place for
 sandboxes, decides. Pure functions, given what was found and the time:
 
 - `next` says the one step that brings a machine closer to awake or asleep,
@@ -13,7 +13,7 @@ sandboxes, decides. Pure functions, given what was found and the time:
   machines are in has to be (`pool`). All of it goes by what machines really
   hold: what they hold together, and the most any single one could still grow,
   must fit.
-- `Server` says whether a server can hold sandboxes at all, or the first
+- `Computer` says whether a computer can hold sandboxes at all, or the first
   thing in the way, and what to offer them of it, from what any account there
   may read. `State` is what root's part leaves for those accounts to read.
 

@@ -7,7 +7,7 @@
 //! again: once fewer machines are up than when it was refused, or after a long
 //! while, as the list may leave out what else takes a place, and the person may
 //! get more of them. Elsewhere there is no line, and each asks again before
-//! long: a server says no while its other programs have its memory, and no
+//! long: a computer says no while its other programs have its memory, and no
 //! list tells when they let go of it.
 //!
 //! Each device has a line of its own for each account.
@@ -38,7 +38,7 @@ pub enum Turn {
 
 /// Those that wait for a place at one account.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Places<T> {
+pub struct Slots<T> {
     /// The longest waiting first. With none there is nothing to know.
     line: Vec<T>,
     /// Their person has just asked for these.
@@ -54,7 +54,7 @@ pub struct Places<T> {
     wait: Ms,
 }
 
-impl<T> Default for Places<T> {
+impl<T> Default for Slots<T> {
     fn default() -> Self {
         Self {
             line: Vec::new(),
@@ -69,7 +69,7 @@ impl<T> Default for Places<T> {
     }
 }
 
-impl<T: Copy + PartialEq> Places<T> {
+impl<T: Copy + PartialEq> Slots<T> {
     pub fn turn(&self, who: T, now: Ms) -> Turn {
         let said = self.said.clone();
         let why = ProviderError::TooManyAwake { said };
@@ -191,21 +191,21 @@ mod tests {
     /// have them all.
     #[test]
     fn a_whole_day_of_waiting_asks_a_few_times_and_one_of_them_only() {
-        let mut places = Places::default();
+        let mut slots = Slots::default();
         let facts = counts();
         let mut asked = 0;
         for now in (0..24 * HOUR).step_by(1_000) {
             for who in 0..5 {
-                match places.turn(who, now) {
+                match slots.turn(who, now) {
                     Turn::Ask => {
                         asked += 1;
-                        places.refused(who, String::new(), &facts, now);
+                        slots.refused(who, String::new(), &facts, now);
                     }
                     Turn::Look { from, .. } if now >= from => {
-                        places.listed(&Listing::default(), now);
+                        slots.listed(&Listing::default(), now);
                     }
                     Turn::Look { .. } => {}
-                    Turn::Wait { .. } => places.joins(who),
+                    Turn::Wait { .. } => slots.joins(who),
                 }
             }
         }
@@ -214,16 +214,16 @@ mod tests {
 
     #[test]
     fn what_its_person_presses_is_tried_at_once_and_keeps_its_place() {
-        let mut places = Places::default();
+        let mut slots = Slots::default();
         for who in 1..=3 {
-            places.refused(who, String::new(), &counts(), 0);
+            slots.refused(who, String::new(), &counts(), 0);
         }
-        assert!(matches!(places.turn(3, 1), Turn::Wait { .. }));
-        places.pressed(3);
-        assert_eq!(places.turn(3, 1), Turn::Ask);
-        assert!(matches!(places.turn(2, 1), Turn::Wait { .. }));
-        places.refused(3, String::new(), &counts(), 1);
-        assert!(matches!(places.turn(3, 2), Turn::Wait { .. }));
-        assert_eq!(places.first(), Some(1));
+        assert!(matches!(slots.turn(3, 1), Turn::Wait { .. }));
+        slots.pressed(3);
+        assert_eq!(slots.turn(3, 1), Turn::Ask);
+        assert!(matches!(slots.turn(2, 1), Turn::Wait { .. }));
+        slots.refused(3, String::new(), &counts(), 1);
+        assert!(matches!(slots.turn(3, 2), Turn::Wait { .. }));
+        assert_eq!(slots.first(), Some(1));
     }
 }

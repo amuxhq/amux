@@ -343,7 +343,7 @@ impl Service {
         let it = if cfg!(target_os = "macos") {
             "Mac"
         } else {
-            "server"
+            "computer"
         };
         Err(Failed::Full(match full {
             Full::Memory => format!(

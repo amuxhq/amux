@@ -575,7 +575,7 @@ impl Dev {
             resting: self.link.is_some_and(|link| link.resting),
             // What it says of being busy is for moving a time limit, which is
             // left out. So is an account with no place for one more, or that
-            // begins to pay, a server that cannot be asked, another size, and
+            // begins to pay, a computer that cannot be asked, another size, and
             // a disk that is being kept.
             ..Seen::default()
         };

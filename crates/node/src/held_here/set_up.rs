@@ -1,4 +1,4 @@
-//! Turning sandboxes on for this server because its person asked, from here
+//! Turning sandboxes on for this computer because its person asked, from here
 //! or from another device of theirs.
 //!
 //! Root does it, by this same program: `amux setup sandboxes`, through `sudo`
@@ -13,9 +13,9 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 use vm_core::{Amounts, Root, Stage};
-use wire::{ErrorCode, SetUpSandboxServerRequest, SetUpServerOutcome as Outcome};
+use wire::{ErrorCode, RootAnswer as Outcome, SetUpSandboxesRequest};
 
-use super::{Places, at_work, state};
+use super::{Paths, at_work, state};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
@@ -61,7 +61,7 @@ fn came(succeeded: bool, said: &str, complained: &str) -> Came {
 }
 
 async fn run(
-    places: &Places,
+    paths: &Paths,
     amux: &std::path::Path,
     root: bool,
     amounts: Amounts,
@@ -70,7 +70,7 @@ async fn run(
     let mut command = match root {
         true => Command::new(amux),
         false => {
-            let mut sudo = Command::new(&places.sudo);
+            let mut sudo = Command::new(&paths.sudo);
             // Given a command, `-k` neither uses nor leaves anything in what
             // `sudo` remembers of passwords.
             sudo.arg("-k");
@@ -86,7 +86,7 @@ async fn run(
         .args(["setup", "sandboxes", "--begin"])
         .args(["--memory", &amounts.memory_gb.to_string()])
         .args(["--disk", &amounts.disk_gb.to_string()])
-        .args(["--channel", &places.channel])
+        .args(["--channel", &paths.channel])
         .env("LC_ALL", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -111,10 +111,10 @@ impl ProfileRuntime {
     /// Has root begin setting sandboxes up here, and answers what came of
     /// asking. What is begun goes on whoever stops waiting. `from` is the
     /// paired device whose person asks.
-    pub(crate) async fn set_up_server(
+    pub(crate) async fn set_up_here(
         &self,
         from: Option<HostId>,
-        request: SetUpSandboxServerRequest,
+        request: SetUpSandboxesRequest,
     ) -> Result<Outcome, wire::Error> {
         let runtime = self.me();
         let asked = tokio::spawn(async move {
@@ -131,16 +131,16 @@ impl ProfileRuntime {
     async fn begin_set_up(
         &self,
         from: Option<HostId>,
-        request: SetUpSandboxServerRequest,
+        request: SetUpSandboxesRequest,
     ) -> Result<Outcome, wire::Error> {
         let not = |why: &str| wire_error(ErrorCode::FailedPrecondition, why);
         let launch = self.launch();
-        let places = launch.own_server.filter(|_| self.sandboxed().is_none());
-        let places = places.ok_or_else(|| not("This device can’t hold sandboxes."))?;
-        let _one = self.own_server.setting_up.lock().await;
-        let may = self.own_server.may.lock().unwrap().clone();
+        let paths = launch.held_here.filter(|_| self.sandboxed().is_none());
+        let paths = paths.ok_or_else(|| not("This device can’t hold sandboxes."))?;
+        let _one = self.held_here.setting_up.lock().await;
+        let may = self.held_here.may.lock().unwrap().clone();
         let (account, root) = may.ok_or_else(|| not("amux is still starting there."))?;
-        let before = state(&places.root).map_err(|error| not(&error.to_string()))?;
+        let before = state(&paths.root).map_err(|error| not(&error.to_string()))?;
         if let Some(state) = before
             && !matches!(state.stage, Stage::Failed(_))
         {
@@ -157,25 +157,25 @@ impl ProfileRuntime {
             memory_gb: request.memory_gb,
             disk_gb: request.disk_gb,
         };
-        if at_work(&places.root) {
+        if at_work(&paths.root) {
             return Err(not(
                 "Sandboxes are being turned off there. Try again in a minute.",
             ));
         }
-        let server = places.look();
-        if let Some(why) = server.obstacle() {
+        let computer = paths.look();
+        if let Some(why) = computer.obstacle() {
             return Err(not(&format!("{why}.")));
         }
-        if let Some(why) = amounts.refused(&server, 0) {
+        if let Some(why) = amounts.refused(&computer, 0) {
             return Err(wire_error(ErrorCode::InvalidArgument, &why));
         }
-        if let Some(turn_on) = places.turn_on {
+        if let Some(turn_on) = paths.turn_on {
             let turned_on = tokio::task::spawn_blocking(move || turn_on(amounts));
             let turned_on = turned_on.await.map_err(std::io::Error::other);
             turned_on
                 .and_then(|done| done)
                 .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
-            self.own_server.ring.notify_one();
+            self.held_here.ring.notify_one();
             return Ok(Outcome::Started);
         }
         let password = request.password.filter(|_| root != Root::Free);
@@ -187,7 +187,7 @@ impl ProfileRuntime {
             return Ok(Outcome::WrongPassword);
         }
         let run = run(
-            &places,
+            &paths,
             &launch.install_path,
             account.uid == 0,
             amounts,
@@ -202,7 +202,7 @@ impl ProfileRuntime {
         tracing::info!(?came, "asked root to set sandboxes up");
         let outcome = match came {
             Came::Started => {
-                // Who has root here is whose server it is. It may be signed in
+                // Who has root here is whose computer it is. It may be signed in
                 // to an account, and then nobody else would say so here.
                 if let Some(from) = from
                     && self.sharing_with(from) == Sharing::Ask
@@ -215,15 +215,15 @@ impl ProfileRuntime {
             Came::WrongPassword => Outcome::WrongPassword,
             Came::NotAllowed => {
                 // So that every device offers the way that is left.
-                *self.own_server.may.lock().unwrap() = Some((account, Root::Somebody));
+                *self.held_here.may.lock().unwrap() = Some((account, Root::Somebody));
                 Outcome::NotAllowed
             }
             Came::Refused(why) => {
-                self.own_server.ring.notify_one();
+                self.held_here.ring.notify_one();
                 return Err(not(&why));
             }
         };
-        self.own_server.ring.notify_one();
+        self.held_here.ring.notify_one();
         Ok(outcome)
     }
 }
@@ -261,10 +261,10 @@ mod tests {
         assert_eq!(
             came(
                 false,
-                "granted\nThis server has 30 GB of disk free.\n",
+                "granted\nThis computer has 30 GB of disk free.\n",
                 warned
             ),
-            Came::Refused("This server has 30 GB of disk free.".to_owned())
+            Came::Refused("This computer has 30 GB of disk free.".to_owned())
         );
     }
 }

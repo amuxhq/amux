@@ -146,7 +146,7 @@ pub fn boot_config(machine: &Machine, place: Place, made: &Made) -> serde_json::
             "guest_mac": place.mac(),
             "host_dev_name": place.tap(),
         }],
-        // What it stops using goes back to the server while it runs.
+        // What it stops using goes back to the computer while it runs.
         // Nothing is ever taken from it.
         "balloon": {
             "amount_mib": 0,
@@ -182,7 +182,7 @@ mod tests {
         }
     }
 
-    /// Without it a server never gets back what a machine once used.
+    /// Without it a computer never gets back what a machine once used.
     #[test]
     fn a_machine_starts_able_to_give_memory_back() {
         let machine = Machine::of_a_test(PathBuf::from("/machines/a"));

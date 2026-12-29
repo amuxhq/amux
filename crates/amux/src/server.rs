@@ -176,7 +176,7 @@ pub fn run_daemon(
             data_dir: config.root.clone(),
             boot_id: None,
             launch: Launch {
-                own_server: crate::own_server::places(config),
+                held_here: crate::held_here::paths(config),
                 ..launch(config)?
             },
             clock: Arc::new(agent_dir::SystemClock),

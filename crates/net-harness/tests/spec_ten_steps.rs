@@ -796,7 +796,7 @@ async fn connects(day: &mut Day) -> Step {
             Says::Refused(why) => day
                 .record
                 .sees(format!("a wrong key is refused after {took:.1} s: {why}")),
-            Says::ProviderId(id) => {
+            Says::SandboxProviderId(id) => {
                 day.record
                     .sees(format!("the right one is taken after {took:.1} s"));
                 connected = Uuid::from_slice(&id).ok();

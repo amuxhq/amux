@@ -552,7 +552,7 @@ impl Sandboxed {
     ) -> Result<bool, wire::Error> {
         self.set_controllers(runtime, config).await?;
         if let Some(edge) = runtime.edge() {
-            edge.line(config.server.as_ref());
+            edge.line(config.device.as_ref());
         }
         // Its own device tells a sandbox nothing, and the agent here writes to
         // it by its name.

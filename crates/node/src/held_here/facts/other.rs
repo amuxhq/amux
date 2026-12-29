@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::Path;
 
-use vm_core::Server;
+use vm_core::Computer;
 
 /// What this machine has, by what anybody on it may read.
-pub fn facts() -> Server {
+pub fn facts() -> Computer {
     let read = |path| fs::read_to_string(path).unwrap_or_default();
     let is = |path| Path::new(path).exists();
-    Server {
+    Computer {
         mac: None,
         is_x86_64: cfg!(target_arch = "x86_64"),
         is_container: is("/run/systemd/container") || is("/.dockerenv"),

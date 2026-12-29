@@ -831,10 +831,10 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
 | [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made and removed, and when a member may launch. Composed into `daemon-core`. |
 | [`sandbox-core`](../crates/sandbox-core/README.md) | Every decision about sandboxes: what a device does next for one, when one sleeps, and what a provider is and says, as data. |
-| [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
+| [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and computers sandboxes run on, each behind one trait. |
 | [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
-| [`vm-core`](../crates/vm-core/README.md) | A server's virtual machines for sandboxes: the next step for one, whatever went wrong before, and whether another fits. |
-| [`vmd`](../crates/vmd/README.md) | The service that holds those machines, root's on a server (`amux vmd`) and the daemon's own on a Mac, and turning it on and off. See [sandboxes on a server](SANDBOX_SERVERS.md) and [on a Mac](MAC_SANDBOXES.md). |
+| [`vm-core`](../crates/vm-core/README.md) | A computer's virtual machines for sandboxes: the next step for one, whatever went wrong before, and whether another fits. |
+| [`vmd`](../crates/vmd/README.md) | The service that holds those machines, root's on Linux (`amux vmd`) and the daemon's own on a Mac, and turning it on and off. See [sandboxes on your own computer](SANDBOX_COMPUTERS.md) and [on a Mac](MAC_SANDBOXES.md). |
 | [`vm-devices`](../crates/vm-devices/README.md) | What a virtual machine on a Mac has in place of hardware, without the Mac: disks, sockets, memory given back, and what is saved. |
 | [`mac-vm`](../crates/mac-vm/README.md) | Runs one Linux virtual machine on a Mac and puts it to sleep, `amux internal machine`. |
 | [`vm-net`](../crates/vm-net/README.md) | The network of such a machine, from inside it. |
@@ -966,7 +966,7 @@ The allowed sets encode the layering above:
 | `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
-| `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own server, which is asked as any paired device is |
+| `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own computer, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
 | `vmd` | `agent-dir`, `installer`, `os`, `release`, `tls`, `vm-core`, `vm-devices`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one, and `installer` for fetching the one a Mac's machines get |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |

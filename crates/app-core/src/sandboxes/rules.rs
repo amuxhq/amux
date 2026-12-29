@@ -1,9 +1,9 @@
 use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
 use super::connect::Connecting;
+use super::device::{Choosing, Done};
 use super::files::RepositoryFiles;
 use super::personal::{Importing, Personal};
-use super::server::{Choosing, Done};
 use super::signing::Signing;
 use super::text::Writing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
@@ -14,7 +14,9 @@ use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 fn may_go(url: &str, known: Known<'_>) -> bool {
     let kinds = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
     let mut status = kinds.into_iter().filter_map(ProviderKind::status_page);
-    let mut billing = known.companies().map(|at| known.billing(&at.provider_id));
+    let mut billing = known
+        .companies()
+        .map(|at| known.billing(&at.sandbox_provider_id));
     status.any(|one| one == url) || billing.any(|one| one == Some(url))
 }
 
@@ -29,7 +31,7 @@ impl Sandboxes {
             SandboxesAct::Connect(kind) => self.connect(profile, kind, cx),
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
             SandboxesAct::KeyTyped(edit) => match &mut self.sheet {
-                Some(Sheet::Server(it)) => it.typed(edit),
+                Some(Sheet::Device(it)) => it.typed(edit),
                 _ => self.connecting(|it| it.typed(edit)),
             },
             SandboxesAct::SendKey => self.connecting(|it| it.send(cx)),
@@ -183,25 +185,25 @@ impl Sandboxes {
                 let not_done = "No sandbox was put to sleep.".to_owned();
                 self.goes(SandboxesAct::SleepOne(provider), not_done, sent);
             }
-            SandboxesAct::SetUpServer(host) => {
-                self.sheet = Some(Sheet::Server(Box::new(Choosing::of(host.0, false))));
+            SandboxesAct::SetUpOnDevice(host) => {
+                self.sheet = Some(Sheet::Device(Box::new(Choosing::of(host.0, false))));
             }
-            SandboxesAct::ChangeServer(host) => {
-                self.sheet = Some(Sheet::Server(Box::new(Choosing::of(host.0, true))));
+            SandboxesAct::ChangeOnDevice(host) => {
+                self.sheet = Some(Sheet::Device(Box::new(Choosing::of(host.0, true))));
             }
-            SandboxesAct::GiveMemory(gb) => self.server(|it| it.memory_gb = Some(gb)),
-            SandboxesAct::GiveDisk(gb) => self.server(|it| it.disk_gb = Some(gb)),
-            SandboxesAct::SendServer => {
-                if let Some(Sheet::Server(it)) = &mut self.sheet {
+            SandboxesAct::GiveMemory(gb) => self.sheet_of_device(|it| it.memory_gb = Some(gb)),
+            SandboxesAct::GiveDisk(gb) => self.sheet_of_device(|it| it.disk_gb = Some(gb)),
+            SandboxesAct::SendOnDevice => {
+                if let Some(Sheet::Device(it)) = &mut self.sheet {
                     it.send(profile, cx);
                 }
             }
-            SandboxesAct::TurnOffServer(host) => self.sheet = Some(Sheet::TurnOff(host.0)),
+            SandboxesAct::TurnOffOnDevice(host) => self.sheet = Some(Sheet::TurnOff(host.0)),
             SandboxesAct::CopyCommand => {
                 let known = Known::of(profile, cx.told());
                 let command = self.sheet(profile, known)?.command?;
                 cx.effect(Effect::Copy(command));
-                if let Some(Sheet::Server(it)) = &mut self.sheet {
+                if let Some(Sheet::Device(it)) = &mut self.sheet {
                     it.copied = true;
                     let device = wire::ByteKey(it.host.clone());
                     // Whoever has an administrator set it up for them says so.
@@ -213,17 +215,17 @@ impl Sandboxes {
                 }
             }
             SandboxesAct::Recover { provider, name } => {
-                let recover = wire::RecoverMachineRequest {
-                    provider_id: provider.0.clone(),
+                let recover = wire::RecoverUnknownMachineRequest {
+                    sandbox_provider_id: provider.0.clone(),
                     name: name.clone(),
                 };
                 let sent = Sent::Recover(cx.profile(profile).change(recover));
                 let not_done = format!("{name} wasn’t recovered.");
                 self.goes(SandboxesAct::Recover { provider, name }, not_done, sent);
             }
-            SandboxesAct::DeleteMachine { provider, name } => {
+            SandboxesAct::DeleteUnknownMachine { provider, name } => {
                 let provider = provider.0;
-                self.sheet = Some(Sheet::DeleteMachine { provider, name });
+                self.sheet = Some(Sheet::DeleteUnknownMachine { provider, name });
             }
             SandboxesAct::Yours { device, yours } => {
                 let set = wire::SetDeviceYoursRequest {
@@ -252,8 +254,8 @@ impl Sandboxes {
         }
     }
 
-    fn server(&mut self, act: impl FnOnce(&mut Choosing)) {
-        if let Some(Sheet::Server(it)) = &mut self.sheet
+    fn sheet_of_device(&mut self, act: impl FnOnce(&mut Choosing)) {
+        if let Some(Sheet::Device(it)) = &mut self.sheet
             && it.waits()
         {
             act(it);
@@ -316,23 +318,23 @@ impl Sandboxes {
                 let known = Known::of(profile, cx.told());
                 let name = known.map(|known| known.provider_name(&id));
                 let disconnect = wire::DisconnectSandboxProviderRequest {
-                    provider_id: id.clone(),
+                    sandbox_provider_id: id.clone(),
                 };
                 let sent: Outcome<_> = cx.profile(profile).change(disconnect);
                 let not_done = format!("{} is still connected.", name.unwrap_or_default());
                 let act = SandboxesAct::Disconnect(wire::ByteKey(id));
                 self.goes(act, not_done, Sent::Disconnect(sent));
             }
-            Some(Sheet::DeleteMachine { provider, name }) => {
-                let delete = wire::DeleteMachineRequest {
-                    provider_id: provider.clone(),
+            Some(Sheet::DeleteUnknownMachine { provider, name }) => {
+                let delete = wire::DeleteUnknownMachineRequest {
+                    sandbox_provider_id: provider.clone(),
                     name: name.clone(),
                 };
-                let sent = Sent::DeleteMachine(cx.profile(profile).change(delete));
+                let sent = Sent::DeleteUnknownMachine(cx.profile(profile).change(delete));
                 let not_done = format!("{name} wasn’t deleted.");
                 let provider = wire::ByteKey(provider);
                 self.goes(
-                    SandboxesAct::DeleteMachine { provider, name },
+                    SandboxesAct::DeleteUnknownMachine { provider, name },
                     not_done,
                     sent,
                 );
@@ -340,13 +342,13 @@ impl Sandboxes {
             Some(Sheet::TurnOff(host)) => {
                 let known = Known::of(profile, cx.told());
                 let name = known.map(|known| known.provider_name(&host));
-                let off = wire::TurnOffSandboxServerRequest {};
+                let off = wire::TurnOffSandboxesRequest {};
                 let sent = Sent::TurnOff(cx.host(profile, &host).change(off));
                 let not_done = format!(
                     "Sandboxes on {} weren’t turned off.",
                     name.unwrap_or_default()
                 );
-                let act = SandboxesAct::TurnOffServer(wire::ByteKey(host));
+                let act = SandboxesAct::TurnOffOnDevice(wire::ByteKey(host));
                 self.goes(act, not_done, sent);
             }
             Some(Sheet::RemoveText(of)) => {
@@ -410,7 +412,7 @@ impl Sandboxes {
                     self.sheet = None;
                 }
             }
-            Some(Sheet::Server(it)) => {
+            Some(Sheet::Device(it)) => {
                 let host = it.host.clone();
                 match it.settle(profile, cx) {
                     None => {}

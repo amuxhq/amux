@@ -1,4 +1,4 @@
-//! Tries the service on a real server: `docs/SANDBOX_SERVERS.md` says how.
+//! Tries the service on a real computer: `docs/SANDBOX_COMPUTERS.md` says how.
 //! It is amux as far as the service's unit knows, so the service can be
 //! tried without building all of amux.
 

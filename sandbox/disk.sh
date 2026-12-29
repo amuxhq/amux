@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the disk and the kernel that sandboxes on a Mac start from, which a Mac
-# can't: the image for ARM, unpacked and fitted out as a server does with its
+# can't: the image for ARM, unpacked and fitted out as a computer does with its
 # own. Run build.sh first, which checks what this unpacks. It needs Docker and
 # `sudo` on ARM Linux, and 15 GB of room.
 #
@@ -10,7 +10,7 @@ mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")"
 [ "$(uname -m)" = aarch64 ] || { echo "a Mac's sandboxes are ARM"; exit 1; }
-# As for a server's: a Mac's first sandbox waits for this download.
+# As for a computer's: a Mac's first sandbox waits for this download.
 limit=$((2 * 1000 * 1000 * 1000))
 
 work=$(mktemp -d -p "$out")

@@ -9,8 +9,8 @@ use client::EventStream;
 use futures_util::StreamExt as _;
 use vm_core::Amounts;
 use wire::inventory_event::Of;
-use wire::sandbox_server::Standing;
-use wire::{InventoryEvent, SandboxServer};
+use wire::sandboxes_on_host::Standing;
+use wire::{InventoryEvent, SandboxesOnHost};
 
 use super::{Options, choose, confirm};
 use crate::connect;
@@ -103,11 +103,11 @@ fn names(machines: &Path) -> Result<Vec<String>> {
 }
 
 /// How this Mac stands with sandboxes, the next time its entry says so.
-async fn next(news: &mut EventStream<InventoryEvent>, me: &[u8]) -> Result<SandboxServer> {
+async fn next(news: &mut EventStream<InventoryEvent>, me: &[u8]) -> Result<SandboxesOnHost> {
     while let Some(event) = news.next().await {
         if let Some(Of::Host(host)) = event?.of
             && host.host_id() == me
-            && let Some(stands) = host.sandbox_server
+            && let Some(stands) = host.sandboxes
         {
             return Ok(stands);
         }

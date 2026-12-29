@@ -8,7 +8,7 @@ use net_harness::pairing::{YES, YES_OTHERS_TOO};
 use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
-use node::own_server::{Account, Places};
+use node::held_here::{Account, Paths};
 use node::shared::sandboxes::SetUpAt;
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
@@ -17,7 +17,7 @@ use provider_fakes::sign_in::{
     CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
 };
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
-use sandbox_fakes::pretend_server::PretendServer;
+use sandbox_fakes::pretend_computer::PretendComputer;
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnReal, Real};
@@ -44,8 +44,8 @@ const STRANGER: &str = "stranger";
 pub(crate) const OPENED: &str = "The shop is open.";
 /// A device that runs no programs itself.
 pub(crate) const PHONE: &str = "phone";
-/// A server of the person's own.
-pub(crate) const SERVER: &str = "server";
+/// A computer of the person's own.
+pub(crate) const COMPUTER: &str = "computer";
 
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
@@ -81,23 +81,23 @@ enum On {
     Provider,
     /// The first device, which the others are on one network with, on an
     /// account of this kind or on none.
-    OwnServer(Option<net_harness::TierDecl>),
+    OwnComputer(Option<net_harness::TierDecl>),
 }
 
-/// What a story's server gives to sandboxes.
+/// What a story's computer gives to sandboxes.
 pub(crate) const AMOUNTS: Amounts = Amounts {
     memory_gb: 40,
     disk_gb: 150,
 };
 
-/// `server` as a daemon finds the one it runs on.
-fn places(server: &PretendServer) -> Places {
-    let account = server.account();
-    let facts = server.clone();
-    Places {
-        root: server.root(),
-        socket: server.socket(),
-        sudo: server.sudo_program().to_str().unwrap().to_owned(),
+/// `device` as a daemon finds the one it runs on.
+fn paths(computer: &PretendComputer) -> Paths {
+    let account = computer.account();
+    let facts = computer.clone();
+    Paths {
+        root: computer.root(),
+        socket: computer.socket(),
+        sudo: computer.sudo_program().to_str().unwrap().to_owned(),
         channel: "stable".to_owned(),
         look_every: Duration::from_millis(100),
         account: Account {
@@ -270,7 +270,7 @@ impl World {
     pub(crate) fn set_up_at(&self, address: &str) -> SetUpAt {
         SetUpAt {
             address: address.into(),
-            provider_id: self.account.as_bytes().to_vec(),
+            sandbox_provider_id: self.account.as_bytes().to_vec(),
         }
     }
 
@@ -292,15 +292,15 @@ impl World {
         files: &[(&str, &str)],
     ) -> Self {
         let real = Real::asked_for();
-        if let (On::OwnServer(tier), None) = (on, &real) {
-            let server = PretendServer::new();
-            let world = Self::on_server(server.clone(), devices, tier, steps, files).await;
-            server.turn_on(AMOUNTS);
+        if let (On::OwnComputer(tier), None) = (on, &real) {
+            let computer = PretendComputer::new();
+            let world = Self::on_computer(computer.clone(), devices, tier, steps, files).await;
+            computer.turn_on(AMOUNTS);
             for other in devices[1..].iter().filter(|name| **name != STRANGER) {
                 for (one, other) in [(devices[0], *other), (*other, devices[0])] {
                     let runtime = world.net.runtime(one).unwrap();
                     runtime.say_yours(host_id(&world.net, other), true).unwrap();
-                    world.has_a_server(one).await;
+                    world.has_a_computer(one).await;
                 }
             }
             return world;
@@ -319,7 +319,7 @@ impl World {
         }
         for name in devices {
             let mut device = device(name, steps.clone());
-            if let On::OwnServer(_) = on {
+            if let On::OwnComputer(_) = on {
                 (device.lan, device.discovery) = (true, true);
             }
             if let Some(real) = &real {
@@ -368,7 +368,7 @@ impl World {
         }
         let server_host_id = match on {
             On::Provider => Vec::new(),
-            On::OwnServer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
+            On::OwnComputer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
         };
         let ground = match &real {
             None => {
@@ -412,12 +412,12 @@ impl World {
         }
     }
 
-    /// The same with a server of the person's, the first of `devices`, which
+    /// The same with a computer of the person's, the first of `devices`, which
     /// the others are on one network with, on an account of this `tier` or on
-    /// none. Nobody has turned sandboxes on there, or said that the server is
-    /// theirs; `server` is what root is on it.
-    async fn on_server(
-        server: PretendServer,
+    /// none. Nobody has turned sandboxes on there, or said that the computer is
+    /// theirs; `device` is what root is on it.
+    async fn on_computer(
+        computer: PretendComputer,
         devices: &[&str],
         tier: Option<net_harness::TierDecl>,
         steps: Vec<Step>,
@@ -437,14 +437,14 @@ impl World {
                 ..device
             });
         }
-        let (places, holder) = (places(&server), devices[0].to_owned());
+        let (paths, holder) = (paths(&computer), devices[0].to_owned());
         let options = NetOptions {
             clock: ClockMode::Wall,
             launch: Some(Arc::new(move |name, launch| {
-                launch.own_server = (name == holder).then(|| places.clone());
+                launch.held_here = (name == holder).then(|| paths.clone());
                 launch.runs_programs = name != PHONE;
                 let accounts = launch.accounts.clone();
-                launch.accounts = accounts.idle_on_servers(Duration::from_secs(2));
+                launch.accounts = accounts.idle_on_computers(Duration::from_secs(2));
             })),
             ..NetOptions::default()
         };
@@ -459,8 +459,8 @@ impl World {
         }
         let files = [&[(".gitignore", "node_modules\n")], files].concat();
         net.repository("acme/shop", &files).unwrap();
-        net.machines_of(&server, devices[0]).unwrap();
-        let ground = Ground::Server(server);
+        net.machines_of(&computer, devices[0]).unwrap();
+        let ground = Ground::Computer(computer);
         Self {
             ends: Ends(ground.clone()),
             ground,
@@ -472,20 +472,20 @@ impl World {
         }
     }
 
-    /// Waits until sandboxes can run on the server as `device` has it.
-    async fn has_a_server(&self, device: &str) {
+    /// Waits until sandboxes can run on the computer as `device` has it.
+    async fn has_a_computer(&self, device: &str) {
         let name = format!("sandbox-provider/{}", self.account);
         let runtime = self.net.runtime(device).unwrap();
-        let known = self.until("the server to be a place for sandboxes", || async {
+        let known = self.until("the computer to be a place for sandboxes", || async {
             let known = runtime.shared().read(|list| list.get(&name).is_some());
             known.then_some(()).ok_or("not yet")
         });
         known.await.unwrap();
     }
 
-    /// Such a server and their phone, on no account.
-    pub(crate) async fn beside(server: &PretendServer, steps: Vec<Step>) -> Self {
-        Self::on_server(server.clone(), &[SERVER, PHONE], None, steps, &[]).await
+    /// Such a computer and their phone, on no account.
+    pub(crate) async fn beside(computer: &PretendComputer, steps: Vec<Step>) -> Self {
+        Self::on_computer(computer.clone(), &[COMPUTER, PHONE], None, steps, &[]).await
     }
 
     /// Waits for as long as the machines may take.
@@ -648,10 +648,10 @@ impl World {
         self.ground.provider().list().await.unwrap().machines
     }
 
-    /// Those, which a server where they were turned off has none of.
+    /// Those, which a computer where they were turned off has none of.
     async fn left(&self) -> Result<Vec<Machine>, ProviderError> {
         match &self.ground {
-            Ground::Server(server) if !server.holds_any() => Ok(Vec::new()),
+            Ground::Computer(computer) if !computer.holds_any() => Ok(Vec::new()),
             ground => Ok(ground.provider().list().await?.machines),
         }
     }
@@ -944,9 +944,9 @@ async fn a_chat_whose_sandbox_cannot_start_is_settled_without_it() {
     world.end().await;
 }
 
-/// A message from the phone to a sandbox on the person's own server, asleep
-/// and awake, by way of the server.
-async fn is_reached_through_its_server(world: &World) {
+/// A message from the phone to a sandbox on the person's own computer, asleep
+/// and awake, by way of the computer.
+async fn is_reached_through_its_computer(world: &World) {
     world.start(PHONE).await;
     world.until_says(PHONE, "Reply 1.").await;
     let sandbox = world.sandbox;
@@ -955,9 +955,9 @@ async fn is_reached_through_its_server(world: &World) {
         let asked = Instant::now();
         world.send(PHONE, "Again.").await.unwrap();
         world.until_turns(PHONE, turns).await;
-        world.ground.took("a wake through the server", asked);
+        world.ground.took("a wake through the computer", asked);
         for (device, via) in [
-            ("server", wire::RouteKind::Local),
+            ("computer", wire::RouteKind::Local),
             (PHONE, wire::RouteKind::Relay),
         ] {
             let online = wire::trusted::Reach::Online(wire::Online::via(via));
@@ -980,10 +980,10 @@ async fn is_reached_through_its_server(world: &World) {
 /// Nothing of it needs amux.sh: neither the person's devices nor the sandbox
 /// have an account.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sandbox_on_ones_own_server_needs_no_account() {
-    let on = On::OwnServer(None);
-    let world = World::on(on, &["server", PHONE], quick(), many_turns(), &[]).await;
-    is_reached_through_its_server(&world).await;
+async fn a_sandbox_on_ones_own_computer_needs_no_account() {
+    let on = On::OwnComputer(None);
+    let world = World::on(on, &["computer", PHONE], quick(), many_turns(), &[]).await;
+    is_reached_through_its_computer(&world).await;
     assert_eq!(world.shared(PHONE).unwrap().cloud, None);
     world.end().await;
 }
@@ -992,7 +992,7 @@ async fn a_sandbox_on_ones_own_server_needs_no_account() {
 /// the sandbox is told one, in the middle of a turn too, and is on the relay
 /// from then on.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
+async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     let long = [
         text("The paint has to dry."),
         Step::Pause { ms: 8_000 },
@@ -1006,9 +1006,9 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     }];
     steps.extend(long);
     steps.extend(many_turns());
-    let on = On::OwnServer(Some(net_harness::TierDecl::Free));
-    let mut world = World::on(on, &["server", PHONE], quick(), steps, &[]).await;
-    is_reached_through_its_server(&world).await;
+    let on = On::OwnComputer(Some(net_harness::TierDecl::Free));
+    let mut world = World::on(on, &["computer", PHONE], quick(), steps, &[]).await;
+    is_reached_through_its_computer(&world).await;
     assert_eq!(world.shared(PHONE).unwrap().cloud, None);
 
     world.send(PHONE, "Paint it.").await.unwrap();
@@ -1020,12 +1020,12 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
         cloud.is_some().then_some(()).ok_or("none yet")
     });
     told.await.unwrap();
-    // With the server's amux gone, nothing else reaches it.
-    world.net.stop_daemon("server").await.unwrap();
+    // With the computer's amux gone, nothing else reaches it.
+    world.net.stop_daemon("computer").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
-    world.net.restart_daemon("server").await.unwrap();
+    world.net.restart_daemon("computer").await.unwrap();
     world.send(PHONE, "Again.").await.unwrap();
     world.until_turns(PHONE, 5).await;
     world.end().await;
@@ -1070,7 +1070,7 @@ async fn a_sandbox_is_there_again_once_its_account_is_connected_again() {
     let before = world.machines().await;
     let mut service = world.service("desk").await;
     let disconnect = wire::DisconnectSandboxProviderRequest {
-        provider_id: world.account.as_bytes().to_vec(),
+        sandbox_provider_id: world.account.as_bytes().to_vec(),
     };
     service
         .disconnect_sandbox_provider(disconnect)
@@ -1249,15 +1249,15 @@ async fn a_slow_first_start_keeps_the_sandboxs_links() {
 }
 
 /// The devices a person is told of as they pair another are their devices, and
-/// no sandbox, however it stands: nobody pairs one, and it has its server's
+/// no sandbox, however it stands: nobody pairs one, and it has its computer's
 /// name.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
-    let devices = [SERVER, "laptop", STRANGER];
-    let on = On::OwnServer(None);
+    let devices = [COMPUTER, "laptop", STRANGER];
+    let on = On::OwnComputer(None);
     let mut world = World::on(on, &devices, quick(), two_turns(), &[]).await;
-    world.start(SERVER).await;
-    world.until_says(SERVER, OPENED).await;
+    world.start(COMPUTER).await;
+    world.until_says(COMPUTER, OPENED).await;
     for stands in [Some(Power::Running), Some(Power::Asleep), None] {
         match stands {
             Some(power) => {
@@ -1265,24 +1265,24 @@ async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
             }
             None => world.ground.vanish(&world.machines().await[0].id).await,
         }
-        let mut server = pairer(&world.net, SERVER).await;
+        let mut computer = pairer(&world.net, COMPUTER).await;
         let mut stranger = pairer(&world.net, STRANGER).await;
         let paired = async |of: &mut net_harness::pairing::Pairer| {
             let listed = of.admin.list_peers(wire::ListPeersRequest {}).await;
             let peers = listed.unwrap().into_inner().peers.into_iter();
             peers.map(|peer| peer.name).collect::<Vec<_>>()
         };
-        assert_eq!(paired(&mut server).await, ["laptop"], "{stands:?}");
+        assert_eq!(paired(&mut computer).await, ["laptop"], "{stands:?}");
         let asked = wire::ListSshMachinesRequest {};
-        let over_ssh = server.admin.list_ssh_machines(asked).await.unwrap();
+        let over_ssh = computer.admin.list_ssh_machines(asked).await.unwrap();
         assert_eq!(over_ssh.into_inner().others, ["laptop"], "{stands:?}");
 
-        let mut asking = server.ask(row_of(&world.net, STRANGER)).await.unwrap();
+        let mut asking = computer.ask(row_of(&world.net, STRANGER)).await.unwrap();
         let compare = asking.compare().await.unwrap();
         assert_eq!(compare.others.unwrap().names, ["laptop"], "{stands:?}");
         let waiting = stranger.asked().await.unwrap();
         let (said, answered) = tokio::join!(
-            server.answer(&compare.token, YES_OTHERS_TOO),
+            computer.answer(&compare.token, YES_OTHERS_TOO),
             stranger.answer(&waiting.token, YES)
         );
         said.unwrap();
@@ -1291,13 +1291,13 @@ async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
         world
             .until("the laptop to be paired with it too", || async {
                 let now = paired(&mut stranger.clone()).await;
-                (now == ["laptop", SERVER])
+                (now == [COMPUTER, "laptop"])
                     .then_some(())
                     .ok_or(now.join(", "))
             })
             .await
             .unwrap();
-        for other in [SERVER, "laptop"] {
+        for other in [COMPUTER, "laptop"] {
             // The first removal may have told all of them already.
             let _ = world.net.untrust(STRANGER, other).await;
             let _ = world.net.untrust(other, STRANGER).await;
@@ -2039,7 +2039,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
         panic!("{first:?}");
     };
     let facts = folders.facts();
-    assert_eq!(account.provider_id, world.account.as_bytes());
+    assert_eq!(account.sandbox_provider_id, world.account.as_bytes());
     assert_eq!((&*account.label, account.trouble), ("pretend", 0));
     assert_eq!(account.sizes.len(), facts.sizes.len());
     assert_eq!(account.resizes, facts.resizes);
@@ -2605,20 +2605,20 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
         assert_eq!(strange.contains(&machine.name), asked_about, "{device}");
     }
     let account = world.account.as_bytes().to_vec();
-    let asked = wire::DeleteMachineRequest {
-        provider_id: account.clone(),
+    let asked = wire::DeleteUnknownMachineRequest {
+        sandbox_provider_id: account.clone(),
         name: machine.name.0.clone(),
     };
     let mut desk = world.service("desk").await;
-    let refused = desk.delete_machine(asked).await.unwrap_err();
+    let refused = desk.delete_unknown_machine(asked).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::NotFound, "{refused}");
 
-    let asked = wire::RecoverMachineRequest {
-        provider_id: account,
+    let asked = wire::RecoverUnknownMachineRequest {
+        sandbox_provider_id: account,
         name: machine.name.0.clone(),
     };
     let mut stranger = world.service(STRANGER).await;
-    stranger.recover_machine(asked).await.unwrap();
+    stranger.recover_unknown_machine(asked).await.unwrap();
     world.until_says(STRANGER, OPENED).await;
     world.send(STRANGER, "Close it.").await.unwrap();
     for device in [STRANGER, "desk"] {

@@ -91,7 +91,7 @@ impl ProfileRuntime {
         let accounts: Vec<_> = self.shared().read(|list| connected(list).collect());
         for (id, account) in accounts {
             let id = id.as_bytes().to_vec();
-            if account.kind() == SandboxProviderKind::Server
+            if account.kind() == SandboxProviderKind::Device
                 || !self.sandboxes.of_charges(&id, &is_due)
             {
                 continue;

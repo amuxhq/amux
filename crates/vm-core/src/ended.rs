@@ -1,4 +1,4 @@
-/// Which machines the server's kernel ended for want of memory, by its count of
+/// Which machines the computer's kernel ended for want of memory, by its count of
 /// all it ended for that. The kernel does not say which: a machine that ended
 /// by itself as the count grew was one.
 #[derive(Clone, Debug, PartialEq, Eq)]

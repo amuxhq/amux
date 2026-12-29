@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn one_that_is_over_by_then_or_that_nobody_wanted_is_not_told() {
         let mut tells = Tells::default();
-        for passes in [Trouble::NeedsPro, Trouble::Busy, Trouble::ServerOffline] {
+        for passes in [Trouble::NeedsPro, Trouble::Busy, Trouble::DeviceOffline] {
             assert_eq!(wanted(&mut tells, 1, passes, 0), Tell::Nothing);
         }
         assert_eq!(left(&mut tells, 1, Trouble::SignIn, 0), Tell::Nothing);

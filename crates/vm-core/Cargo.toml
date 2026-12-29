@@ -3,7 +3,7 @@ name = "vm-core"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "What a server does next with one virtual machine, and whether another fits"
+description = "What a computer does next with one virtual machine, and whether another fits"
 publish = false
 
 [dependencies]

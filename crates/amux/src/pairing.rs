@@ -548,7 +548,7 @@ async fn say_name_taken(admin: &Admin, host: &[u8], name: &str) -> Result<()> {
 /// How long a device just added has to say what it can do.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Says so where a server just added can run sandboxes and nobody has turned
+/// Says so where a computer just added can run sandboxes and nobody has turned
 /// them on. One that says nothing of them in time is left at that.
 async fn say_can_run_sandboxes(client: &client::Client, id: &[u8], name: &str) {
     use wire::inventory_event::Of;
@@ -557,7 +557,7 @@ async fn say_can_run_sandboxes(client: &client::Client, id: &[u8], name: &str) {
         while let Some(Ok(event)) = stream.next().await {
             if let Some(Of::Host(host)) = event.of
                 && host.host_id() == id
-                && (host.sandbox_server.is_some() || host.platform() != wire::Platform::Linux)
+                && (host.sandboxes.is_some() || host.platform() != wire::Platform::Linux)
             {
                 return can_run_sandboxes(&host, name);
             }
@@ -570,8 +570,8 @@ async fn say_can_run_sandboxes(client: &client::Client, id: &[u8], name: &str) {
 }
 
 fn can_run_sandboxes(host: &HostEntry, name: &str) -> Option<String> {
-    use wire::sandbox_server::Standing;
-    let standing = host.sandbox_server.as_ref()?.standing.as_ref()?;
+    use wire::sandboxes_on_host::Standing;
+    let standing = host.sandboxes.as_ref()?.standing.as_ref()?;
     matches!(standing, Standing::Offered(_)).then(|| {
         format!("{name} can run sandboxes too. To set it up, run this there: amux setup sandboxes")
     })
@@ -1136,11 +1136,11 @@ mod tests {
 
     #[test]
     fn a_server_just_added_says_that_it_can_run_sandboxes_until_it_does() {
-        use wire::sandbox_server::Standing;
+        use wire::sandboxes_on_host::Standing;
         let says = |standing| {
             let here = wire::trusted::Reach::Here(wire::Here {});
             let mut host = HostEntry::trusted_host(vec![7; 32], "atlas", here);
-            host.sandbox_server = Some(wire::SandboxServer {
+            host.sandboxes = Some(wire::SandboxesOnHost {
                 standing: Some(standing),
                 ..Default::default()
             });

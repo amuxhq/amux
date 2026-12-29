@@ -104,7 +104,7 @@ pub struct Machine {
     /// a provider that says so.
     pub made_at: Option<Ms>,
     pub asleep_since: Option<Ms>,
-    /// Its server ended it for want of memory since it last slept.
+    /// Its computer ended it for want of memory since it last slept.
     pub ran_out: bool,
 }
 

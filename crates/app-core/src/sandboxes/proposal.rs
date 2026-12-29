@@ -80,8 +80,9 @@ pub(crate) fn card(
         return None;
     }
     let known = Known::of(&chat.profile, told)?;
-    let replaces = known.script_of(&sandbox.repository);
     let script = proposal.script.clone().unwrap_or_default();
+    // Without one it only adds to files, and the script there is stays.
+    let replaces = (proposal.script.as_ref()).and_then(|_| known.script_of(&sandbox.repository));
     let fleet = told.fleet_so_far(&chat.profile);
     let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
     let file = |path: &str, new: &str, old: Option<&str>| {

@@ -1,6 +1,7 @@
 //! The sandboxes every app's storybook shows: boat is connected, and has
 //! sandboxes of two repositories.
 
+use ui_state::AgentKey;
 use wire::program_sign_in_card::State;
 use wire::sandboxes_on_host::Standing;
 use wire::shared_file_name::Name;
@@ -12,7 +13,7 @@ use wire::{
 
 use super::Sandboxes;
 use crate::secrets::{VAULT, secret};
-use crate::{Machine, World};
+use crate::{Machine, Step, World};
 
 pub const SHOP: &str = "github.com/acme/shop";
 pub const SITE: &str = "github.com/acme/website";
@@ -34,6 +35,7 @@ fn repository(address: &str) -> wire::SandboxRepositoryStatus {
     wire::SandboxRepositoryStatus {
         address: address.to_owned(),
         at: vec![wire::RepositoryAtProvider {
+            sandbox_provider_id: BOAT.to_vec(),
             copy_made_at_ms: Some(0),
             ..wire::RepositoryAtProvider::default()
         }],
@@ -394,7 +396,6 @@ impl Sandboxes {
         });
         let found = wire::FindFilesResponse {
             files: files.collect(),
-            has_script: false,
             root: "/Users/ada/src/shop".to_owned(),
         };
         self.files.insert(SHOP.to_owned(), found);
@@ -544,22 +545,8 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
     ];
     let mut sandboxes = Vec::new();
     for (name, address, title, trouble) in agents {
-        let sandbox = w.machine(name);
         let provider = name.trim_end_matches(".local").to_lowercase();
-        w.pair(of, sandbox);
-        let folder = format!("work/{}", address.rsplit('/').next().unwrap_or(address));
-        sandbox.write(&format!("{folder}/README.md"), "# Read me\n");
-        sandbox.repo(&folder);
-        let url = format!("https://{address}.git");
-        sandbox.git(&folder, &["remote", "add", "origin", &url]);
-        of.has_as_a_sandbox(sandbox, false);
-        let agent = sandbox.start_agent(wire::CreateAgentRequest {
-            folder: format!("~/{folder}"),
-            provider: "claude".to_owned(),
-            ..Default::default()
-        });
-        sandbox.agent_titles(&agent, title);
-        sandbox.say(&agent, title);
+        let (sandbox, _) = with_a_chat(w, of, name, address, title);
         let from = (trouble == SandboxTrouble::StartsUsed).then_some(starts_from);
         sandboxes.push(SandboxStatus {
             sandbox_provider_id: provider.into_bytes(),
@@ -577,6 +564,32 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
     w.settle();
 }
 
+/// A sandbox of `of`, with one agent at work in it.
+fn with_a_chat(
+    w: &mut World,
+    of: Machine,
+    name: &str,
+    address: &str,
+    title: &str,
+) -> (Machine, AgentKey) {
+    let sandbox = w.machine(name);
+    w.pair(of, sandbox);
+    let folder = format!("work/{}", address.rsplit('/').next().unwrap_or(address));
+    sandbox.write(&format!("{folder}/README.md"), "# Read me\n");
+    sandbox.repo(&folder);
+    let url = format!("https://{address}.git");
+    sandbox.git(&folder, &["remote", "add", "origin", &url]);
+    of.has_as_a_sandbox(sandbox, false);
+    let agent = sandbox.start_agent(wire::CreateAgentRequest {
+        folder: format!("~/{folder}"),
+        provider: "claude".to_owned(),
+        ..Default::default()
+    });
+    sandbox.agent_titles(&agent, title);
+    sandbox.say(&agent, title);
+    (sandbox, agent)
+}
+
 /// The message such a start is for.
 pub const ASKS: &str = "Add a test for carts with a gift card.";
 
@@ -588,6 +601,94 @@ pub fn starts(sandbox_id: Vec<u8>, change: Says, asked: i64) -> SandboxStatus {
     };
     change(&mut at, asked);
     at
+}
+
+// --- the computer in front --------------------------------------------------------
+
+/// Nothing is connected. This Mac could run them, and so could a computer.
+pub fn offered_here(w: &mut World, here: Machine) {
+    let can = |root, memory_gb, disk_gb, most_memory_gb, free_disk_gb| wire::SandboxesOnHost {
+        most_memory_gb,
+        free_disk_gb,
+        ..computer(
+            "ada",
+            Standing::Offered(wire::SandboxesOffered {
+                root: root as i32,
+                memory_gb,
+                disk_gb,
+                failed: String::new(),
+            }),
+        )
+    };
+    let atlas = w.server("atlas");
+    w.pair(here, atlas);
+    let password = can(wire::RootAccess::Password, 40, 150, 62, 310);
+    atlas.says_of_sandboxes(Some(password));
+    let free = can(wire::RootAccess::Free, 16, 100, 28, 412);
+    here.says_of_sandboxes(Some(free));
+    here.sandboxes(|at| {
+        at.on = true;
+        at.said.providers.clear();
+    });
+    w.settle();
+}
+
+/// This Mac runs seven, six of them awake, and Fly Sprites one. Two on the
+/// Mac have work that isn't pushed.
+pub fn held_here(w: &mut World, here: Machine) {
+    offered_here(w, here);
+    let mac = here.host_id();
+    let named = [("Upgrade to Next 17", 1, 0), ("Tax rules for Norway", 3, 2)];
+    let named = named.map(|(title, commits, changed_files)| {
+        let (sandbox, _) = with_a_chat(w, here, title, SHOP, title);
+        SandboxStatus {
+            unpushed: vec![wire::UnpushedWork {
+                folder: "/work/shop".to_owned(),
+                changed_files,
+                branches: vec![wire::UnpushedBranch {
+                    name: "main".to_owned(),
+                    commits,
+                }],
+                ..Default::default()
+            }],
+            ..one(sandbox.host_id())
+        }
+    });
+    let others = (1..=5).map(|n| one(vec![n; 32]));
+    let mut there: Vec<_> = named
+        .into_iter()
+        .chain(others)
+        .map(|at| SandboxStatus {
+            sandbox_provider_id: mac.clone(),
+            ..at
+        })
+        .collect();
+    there[1].power = SandboxPower::Asleep as i32;
+    let fly = wire::SandboxProviderStatus {
+        sandbox_provider_id: b"fly".to_vec(),
+        kind: wire::SandboxProviderKind::Sprites as i32,
+        label: "ada@example.com".to_owned(),
+        ..Default::default()
+    };
+    there.push(SandboxStatus {
+        sandbox_provider_id: b"fly".to_vec(),
+        ..one(vec![9; 32])
+    });
+    here.sandboxes(|at| {
+        at.all_well();
+        at.said.providers = vec![runs_on(mac, "laptop"), fly];
+        at.said.sandboxes = there;
+    });
+    let held = held(|held| {
+        (held.memory_gb, held.disk_gb) = (16, 100);
+        (held.used_memory_gb, held.used_disk_gb, held.awake) = (9, 38, 6);
+    });
+    here.says_of_sandboxes(Some(wire::SandboxesOnHost {
+        most_memory_gb: 28,
+        free_disk_gb: 374,
+        ..held
+    }));
+    w.settle();
 }
 
 // --- the person's own computers -----------------------------------------------------
@@ -696,6 +797,32 @@ pub fn waits_for_a_computer(w: &mut World, of: Machine, sandbox: Vec<u8>) -> San
         trouble,
         ..one(sandbox)
     }
+}
+
+/// A task that starts on a computer of the person's once another sandbox there
+/// sleeps: what is said of it, and of the one that does nothing.
+pub fn waits_for_memory(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Vec<SandboxStatus> {
+    let atlas = w.server("atlas");
+    w.pair(of, atlas);
+    atlas.says_of_sandboxes(Some(held(|_| {})));
+    of.sandboxes(|at| {
+        let runs = runs_on(atlas.host_id(), "atlas");
+        at.said.providers.push(runs);
+    });
+    let (idle, agent) = with_a_chat(w, of, "photos", SHOP, "Resize the product photos");
+    idle.agent_does(&agent, &[Step::TurnEnd]);
+    let there = |sandbox| SandboxStatus {
+        sandbox_provider_id: atlas.host_id(),
+        ..one(sandbox)
+    };
+    let waits = SandboxStatus {
+        power: SandboxPower::Starting as i32,
+        trouble: SandboxTrouble::TooManyAwake as i32,
+        is_unmade: true,
+        ..there(sandbox)
+    };
+    w.settle();
+    vec![waits, there(idle.host_id())]
 }
 
 /// A computer of each kind, paired with `of`: ready, getting ready, one that

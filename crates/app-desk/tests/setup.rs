@@ -28,6 +28,7 @@ fn first_run() -> Setting {
     let mut w = World::new(1);
     let laptop = w.machine("laptop");
     laptop.first_run();
+    laptop.sandboxes(|at| at.on = true);
     let desk = w.attach::<DeskCore>(laptop);
     w.settle();
     Setting { w, laptop, desk }
@@ -887,6 +888,23 @@ fn a_repository_offered_wears_the_mark_its_checkout_draws_everywhere() {
         .collect();
     // Outside Git there is no checkout to draw it from.
     assert_eq!(marks, [None, Some("app")]);
+}
+
+#[test]
+fn the_last_step_offers_sandboxes_where_this_computer_can_run_them() {
+    let mut s = used_outside();
+    s.walk_to(SetupStep::Repositories);
+    assert_eq!(repositories(&s.desk).sandboxes, None);
+
+    let mut s = used_outside();
+    app_world::shown::offered_here(&mut s.w, s.laptop);
+    s.walk_to(SetupStep::Repositories);
+    let can = repositories(&s.desk).sandboxes.clone();
+    let can = can.expect("this Mac can run sandboxes");
+    s.desk.press(&can.set_up.act);
+    s.w.settle();
+    let sheet = s.desk.screen().pages.sandboxes_around.sheet.as_ref();
+    assert_eq!(sheet.map(|it| it.title.as_str()), Some("Set Up This Mac"));
 }
 
 #[test]

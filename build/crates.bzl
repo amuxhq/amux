@@ -740,11 +740,14 @@ CRATES = {
     "git-facts": {
         "version": "0.1.0",
         "deps": [
+            "//crates/agent-dir:agent-dir",
             "//crates/os:os",
+            "//crates/workspace-core:workspace-core",
             "//third-party/rust:sha2",
             "//third-party/rust:tempfile",
             "//third-party/rust:thiserror",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing"
         ],
         "when": {},
         "optional": {},

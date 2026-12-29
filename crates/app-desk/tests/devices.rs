@@ -1547,7 +1547,7 @@ fn a_computer_that_can_run_sandboxes_says_so_where_adding_it_ends() {
     let mut two = with_a_computer(Some(can));
     let adding = page(&two.here).adding.clone().unwrap();
     assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
-    two.press_here(&adding.sandboxes.expect("it can run them").act);
+    two.press_here(&adding.sandboxes.expect("it can run them").set_up.act);
     let sheet = two.here.screen().pages.sandboxes_around.sheet.clone();
     assert_eq!(sheet.expect("it asks how much").title, "Set Up atlas");
     assert!(page(&two.here).adding.is_none(), "that is done with");

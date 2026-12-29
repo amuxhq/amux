@@ -191,6 +191,8 @@ fn repositories(screens: &Screens) {
         s.mac.write(&format!("{folder}/README.md"), "# Notes\n");
         s.mac.used_outside(folder);
     }
+    let can = app_world::shown::offered("ada", wire::RootAccess::Free, "");
+    s.mac.says_of_sandboxes(Some(can));
     s.w.settle();
     s.walk_to(SetupStep::Repositories);
     let path = s.mac.home().join("scratch").join("old-api");
@@ -281,6 +283,7 @@ impl Setting {
         });
         let mac = w.machine(MAC);
         mac.first_run();
+        mac.sandboxes(|at| at.on = true);
         // Claude Code signed in and Codex not installed: what Welcome
         // checks.
         let mut claude = mac.provider("claude").expect("it has Claude");

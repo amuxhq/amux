@@ -5,6 +5,7 @@
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
+use app_core::new_agent::{NewAgentAct, RunsIn};
 use app_core::sandboxes::{SandboxesAct, SharedText};
 use app_core::{Act, ByteKey, FieldId};
 use app_world::shown::{self, SHOP, SITE};
@@ -18,12 +19,25 @@ use super::Shown;
 use super::world::{press, term};
 use crate::seen::Seen;
 
+const ADA: &str = "ada@example.com";
 const TASK: &str = "Round the cart totals once, at the end.";
 
 /// A device whose sandboxes run on boat, and one of them.
+/// Its person pays for Pro.
 fn boxed(theme: Theme, change: impl FnOnce(&mut Sandboxes)) -> (Seen, Machine) {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
     let here = w.machine("studio");
+    here.sign_in(ADA);
+    boxed_on(w, here, theme, change)
+}
+
+fn boxed_on(
+    mut w: World,
+    here: Machine,
+    theme: Theme,
+    change: impl FnOnce(&mut Sandboxes),
+) -> (Seen, Machine) {
     let sandbox = w.machine("boat");
     w.pair(here, sandbox);
     let checked_out = [
@@ -78,8 +92,10 @@ fn set(seen: &mut Seen, letter: char) {
 /// The New Agent page with a sandbox of `shop` chosen and a task written.
 fn new_sandbox(seen: &mut Seen) {
     seen.press('n');
-    set(seen, 'w');
-    seen.click_on("New Sandbox");
+    let profile = ByteKey(seen.here.profile());
+    let sandbox = NewAgentAct::RunIn(RunsIn::NewSandbox);
+    seen.send(Act::NewAgent(profile, sandbox));
+    seen.draw();
     set(seen, 'd');
     seen.typed("shop");
     seen.code(KeyCode::Enter);
@@ -153,8 +169,51 @@ pub fn import(theme: Theme) -> Shown {
 
 pub fn disconnect(theme: Theme) -> Shown {
     let mut seen = on_the_page(theme, Sandboxes::in_use);
-    seen.code(KeyCode::Down);
+    // Past those that aren't connected.
+    for _ in 0..3 {
+        seen.code(KeyCode::Down);
+    }
     seen.press('d');
+    seen.into()
+}
+
+/// The Mac in front, before it runs any.
+pub fn this_computer(theme: Theme) -> Shown {
+    here(theme, shown::offered_here, None)
+}
+
+pub fn this_computer_set_up(theme: Theme) -> Shown {
+    here(
+        theme,
+        shown::offered_here,
+        Some(SandboxesAct::SetUpOnDevice),
+    )
+}
+
+pub fn this_computer_on(theme: Theme) -> Shown {
+    here(theme, shown::held_here, None)
+}
+
+pub fn this_computer_change(theme: Theme) -> Shown {
+    here(theme, shown::held_here, Some(SandboxesAct::ChangeOnDevice))
+}
+
+pub fn this_computer_turn_off(theme: Theme) -> Shown {
+    here(theme, shown::held_here, Some(SandboxesAct::TurnOffOnDevice))
+}
+
+fn here(
+    theme: Theme,
+    stands: fn(&mut World, Machine),
+    act: Option<fn(ByteKey) -> SandboxesAct>,
+) -> Shown {
+    let (mut seen, _) = boxed(theme, |at| at.on = true);
+    stands(&mut seen.w, seen.here);
+    seen.press('w');
+    if let Some(act) = act {
+        let id = ByteKey(seen.here.host_id());
+        does(&mut seen, act(id));
+    }
     seen.into()
 }
 
@@ -267,17 +326,45 @@ pub fn new_from_outside(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// Where it can run: the folder, a worktree, and everything a sandbox can run
+/// on.
+pub fn new_places(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    shown::computers(&mut seen.w, seen.here);
+    seen.w.settle();
+    new_sandbox(&mut seen);
+    set(&mut seen, 'w');
+    seen.into()
+}
+
+/// Nothing is connected or signed in to, and nobody has an account.
 fn unconnected(theme: Theme) -> Seen {
-    let (mut seen, _) = boxed(theme, |at| {
-        at.all_well();
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let here = w.machine("studio");
+    let (mut seen, _) = boxed_on(w, here, theme, |at| {
+        at.first();
         at.said.providers.clear();
+        at.said.sign_ins.clear();
     });
+    shown::offered_here(&mut seen.w, here);
     new_sandbox(&mut seen);
     seen
 }
 
 pub fn new_connect(theme: Theme) -> Shown {
     unconnected(theme).into()
+}
+
+/// Everything there is to choose.
+fn choosing(theme: Theme) -> Seen {
+    let mut seen = unconnected(theme);
+    does(&mut seen, SandboxesAct::AddProvider);
+    seen
+}
+
+pub fn new_where(theme: Theme) -> Shown {
+    choosing(theme).into()
 }
 
 pub fn new_signed_out(theme: Theme) -> Shown {
@@ -289,10 +376,26 @@ pub fn new_signed_out(theme: Theme) -> Shown {
     seen.into()
 }
 
-/// The first sandbox of a repository, which has files git leaves out.
-pub fn new_first(theme: Theme) -> Shown {
-    let (mut seen, _) = boxed(theme, Sandboxes::first);
+/// The first sandbox of all, whose repository has files git leaves out.
+fn first(theme: Theme) -> Seen {
+    let (mut seen, _) = boxed(theme, |at| {
+        at.first();
+        at.said.sign_ins[0].works = false;
+    });
     new_sandbox(&mut seen);
+    seen
+}
+
+pub fn new_first(theme: Theme) -> Shown {
+    first(theme).into()
+}
+
+/// The same once everything is there.
+pub fn new_ready(theme: Theme) -> Shown {
+    let mut seen = first(theme);
+    seen.here.sandboxes(|at| at.said.sign_ins[0].works = true);
+    seen.w.settle();
+    seen.draw();
     seen.into()
 }
 
@@ -310,11 +413,23 @@ pub fn share_files(theme: Theme) -> Shown {
 
 // --- what is asked ---------------------------------------------------------------
 
-/// Boat, from the New Agent page.
+/// The first cloud offered: a cloud needs Pro, which nobody here has.
+fn without_pro(theme: Theme) -> Seen {
+    let mut seen = choosing(theme);
+    seen.click_on("Fly Sprites");
+    seen
+}
+
+pub fn connect_pro(theme: Theme) -> Shown {
+    without_pro(theme).into()
+}
+
+/// It goes on by itself once they have it.
 fn connecting(theme: Theme) -> Seen {
-    let mut seen = unconnected(theme);
-    seen.code(KeyCode::Tab);
-    seen.code(KeyCode::Enter);
+    let mut seen = without_pro(theme);
+    seen.here.sign_in(ADA);
+    seen.w.settle();
+    seen.draw();
     seen
 }
 
@@ -324,10 +439,10 @@ pub fn connect(theme: Theme) -> Shown {
 
 fn typed(theme: Theme) -> Seen {
     let mut seen = connecting(theme);
-    seen.typed("boat_not_a_key");
+    seen.typed("not_a_real_key");
     let key = FieldId::SandboxKey(ByteKey(seen.here.profile()));
     let written = seen.app.written(&key).text;
-    assert_eq!(written, "boat_not_a_key", "the field had the keys");
+    assert_eq!(written, "not_a_real_key", "the field had the keys");
     seen
 }
 
@@ -436,7 +551,12 @@ pub fn chat_memory(theme: Theme) -> Shown {
 }
 
 pub fn chat_waits(theme: Theme) -> Shown {
-    trouble(theme, SandboxTrouble::TooManyAwake)
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let said = shown::waits_for_memory(&mut seen.w, seen.here, sandbox.host_id());
+    seen.here.sandboxes(|at| at.said.sandboxes = said);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
 }
 
 pub fn chat_getting_ready(theme: Theme) -> Shown {

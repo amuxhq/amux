@@ -32,7 +32,7 @@ use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
-use crate::sandboxes::chat::{Waking, in_sandbox};
+use crate::sandboxes::chat::{Waking, in_sandbox, offline};
 use crate::sandboxes::{Sandboxes, SandboxesAct};
 use crate::secrets::Secrets;
 use crate::seen::Seen;
@@ -90,6 +90,12 @@ pub trait Shape {
     /// Whether this app can keep what opens the person's secrets on its
     /// device, behind their face, finger or passcode.
     fn guards_secrets(_config: &Self::Config) -> bool {
+        false
+    }
+
+    /// Whether this app can take from the clipboard what the person copied
+    /// elsewhere, as they come back.
+    fn takes_copied(_config: &Self::Config) -> bool {
         false
     }
 
@@ -165,6 +171,11 @@ pub enum News {
     },
     /// Somebody asked to start another agent like this one.
     NewAgentLike(ChatId),
+    /// Words for the box of a chat, after what is in it.
+    WriteTo {
+        chat: ChatId,
+        text: String,
+    },
     /// Somebody asked for the page about sandboxes.
     OpenSandboxes,
     /// An account was connected for sandboxes from here, just
@@ -221,6 +232,7 @@ pub struct Body {
     manner: Manner,
     holder: Holder,
     guards_secrets: bool,
+    takes_copied: bool,
     news: Vec<News>,
 }
 
@@ -519,13 +531,18 @@ impl Body {
                 let on = NewAgentAct::OnDevice(ByteKey(host.clone()));
                 self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
             }
+            News::WriteTo { chat, text } => {
+                let after = MessageAct::After(text.clone());
+                self.act(Act::Composer(chat.clone(), ComposerAct::Write(after)), cx);
+            }
             News::NewAgentLike(chat) => {
                 let like = NewAgentAct::Like(chat.agent.clone());
                 self.act(Act::NewAgent(ByteKey(chat.profile.clone()), like), cx);
             }
             News::SandboxesConnected { profile, provider } => {
-                let on = NewAgentAct::RunOn(ByteKey(provider.clone()));
-                self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
+                if let Some(at) = self.profiles.get_mut(profile) {
+                    at.new_agent.connected(provider.clone());
+                }
             }
             News::SignedIn {
                 profile,
@@ -733,7 +750,14 @@ impl Body {
             let news = profile.fleet.settle(id, in_front, open, cx);
             self.news.extend(news);
             let shows = shown(Page::NewAgent);
-            let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
+            let news = (profile.new_agent).settle(
+                id,
+                shows,
+                &self.manner,
+                &mut self.chats,
+                &profile.sandboxes,
+                cx,
+            );
             self.news.extend(news.into_iter().map(News::NewAgent));
             let devices_shown = shown(Page::Devices) || shown(Page::DevicesPeek);
             let news = profile
@@ -745,8 +769,13 @@ impl Body {
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
             let shows = shown(Page::Sandboxes);
-            self.news
-                .extend(profile.sandboxes.settle(id, in_front, shows, cx));
+            self.news.extend((profile.sandboxes).settle(
+                id,
+                in_front,
+                shows,
+                self.takes_copied,
+                cx,
+            ));
             let guards = self.guards_secrets;
             (profile.secrets).settle(id, guards, in_front, shown(Page::Secrets), cx);
         }
@@ -864,6 +893,7 @@ impl Body {
                 chat.previews.settle(id, &self.proxies, cx);
                 chat.around.covered = chat.asks.covers(id, cx.told());
                 chat.around.comments = chat.review.comments();
+                chat.around.offline = offline(id, cx.told());
                 for one in chat.composer.settle(id, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
                 }
@@ -1143,10 +1173,20 @@ impl Body {
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
         let profile = self.profiles.get(&id.profile)?;
-        let sandbox = match chat.around.gone.is_none() && in_sandbox(id, told) {
+        let offline = (chat.around.offline.clone()).filter(|_| chat.around.gone.is_none());
+        let waits_for_it = chat.around.gone.is_none() && offline.is_none();
+        let sandbox = match waits_for_it && in_sandbox(id, told) {
             true => profile.sandboxes.between(id, chat.waking.held(), told),
             false => Default::default(),
         };
+        if let Some(computer) = offline {
+            use crate::ChatProblem::{Exited, ExitedAway, HostAway};
+            let (host, away) = (Some(computer), crate::AwayReason::Offline);
+            feed.problem = Some(match feed.problem.take() {
+                Some(Exited(exit) | ExitedAway { exit, .. }) => ExitedAway { exit, host, away },
+                _ => HostAway { host, away },
+            });
+        }
         let sandbox_wait = (self.profiles.get(&id.profile))
             .filter(|_| chat.around.gone.is_none())
             .and_then(|at| at.sandboxes.instead_of_tools(id, chat.waking.tools(), told));
@@ -1350,6 +1390,7 @@ impl<S: Shape> App for Core<S> {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
                 guards_secrets: S::guards_secrets(&config),
+                takes_copied: S::takes_copied(&config),
                 accounts: Accounts::at(S::service(&config)),
                 questions: S::QUESTIONS,
                 pages: S::PAGES,

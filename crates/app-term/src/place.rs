@@ -614,12 +614,10 @@ impl Place {
             Code::Enter | Code::Char(' ') if !key.ctrl && !key.alt => {
                 let act = presses[on].clone();
                 // A file ticked leaves the keys where they are, for the next.
-                if needs.first.as_ref().is_none_or(|first| {
-                    !first
-                        .files
-                        .iter()
-                        .any(|file| file.turn.ready() == Some(&act))
-                }) {
+                let rows = needs.card.iter().flat_map(|card| &card.rows);
+                let files = rows.flat_map(|row| &row.files);
+                let mut ticks = files.flat_map(|files| &files.ticks);
+                if !ticks.any(|file| file.turn.ready() == Some(&act)) {
                     self.needs = None;
                 }
                 body.act(act, cx);

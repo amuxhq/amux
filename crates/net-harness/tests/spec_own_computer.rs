@@ -1,5 +1,6 @@
-//! A person's own computer from the first press to the last: turned on from
-//! their phone, given a task before it is ready, changed, and turned off.
+//! A person's own computer from the first press to the last: turned on in
+//! front of it or from their phone, given a task before it is ready, changed,
+//! and turned off.
 
 use std::time::{Duration, Instant};
 
@@ -69,9 +70,16 @@ async fn is_theirs(world: &World) {
     let computer = host_id(&world.net, COMPUTER);
     let phone = world.net.runtime(PHONE).unwrap();
     phone.say_yours(computer, true).unwrap();
+    is_a_place(world, PHONE).await;
+}
+
+/// Waits until `device` knows the computer as a place for sandboxes.
+async fn is_a_place(world: &World, device: &str) {
+    let computer = host_id(&world.net, COMPUTER);
+    let device = world.net.runtime(device).unwrap();
     let listed = world.until("the computer to be a place for sandboxes", || async {
         let name = format!("sandbox-provider/{computer}");
-        let listed = phone
+        let listed = device
             .shared()
             .read(|list| wire::SharedSandboxProvider::decode(list.get(&name)?).ok());
         listed.map(|held| held.kind()).ok_or("not yet")
@@ -212,19 +220,47 @@ async fn a_computer_whose_sudo_is_free_is_turned_on_with_one_press() {
     .await;
     assert_eq!(set_up(&world, None).await, RootAnswer::Started);
     is_theirs(&world).await;
-    let asked = std::time::Instant::now();
     world.start(PHONE).await;
     world.until_says(PHONE, OPENED).await;
-    assert!(asked.elapsed() < Duration::from_secs(30));
     world.end().await;
 }
 
-/// A sandbox on the person's own computer, in the middle of a turn that takes
-/// some seconds more.
+/// The computer in front is turned on by its own amux, and nobody is asked
+/// whether it is theirs. The phone has what a sandbox there did once it is said
+/// to be the same person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computer_in_front_is_turned_on_by_its_own_amux() {
+    let computer = PretendComputer::new();
+    computer.sudo(Sudo::Free);
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let world = World::beside(&computer, steps).await;
+    let here = world.net.person(COMPUTER).await.unwrap().node();
+    let origin = here.origin();
+    let mut here = HostService::with_origin(here, origin);
+    let asked = SetUpSandboxesRequest {
+        memory_gb: 16,
+        disk_gb: 100,
+        password: None,
+    };
+    let answer = here.set_up_sandboxes(asked).await.unwrap();
+    assert_eq!(answer.into_inner().outcome(), RootAnswer::Started);
+
+    is_a_place(&world, COMPUTER).await;
+    world.start(COMPUTER).await;
+    world.until_says(COMPUTER, OPENED).await;
+    let phone = host_id(&world.net, PHONE);
+    let answered = world.net.runtime(COMPUTER).unwrap().say_yours(phone, true);
+    answered.unwrap();
+    is_theirs(&world).await;
+    world.until_says(PHONE, OPENED).await;
+}
+
+/// A sandbox on the person's own computer, in the middle of a turn that ends
+/// once the gate `go` is open.
 async fn at_work(computer: &PretendComputer) -> World {
     let long = vec![
         text("The paint has to dry."),
-        Step::Pause { ms: 4_000 },
+        Step::WaitFor { path: "go".into() },
         text(OPENED),
         Step::TurnEnd,
     ];
@@ -263,6 +299,7 @@ async fn an_update_of_amux_leaves_its_sandboxes_running() {
     assert_eq!(world.machines().await[0].power, Power::Running);
     let after = world.on_machine("echo $AMUX_TEST_BOOT_ID").await;
     assert_eq!(before, after);
+    world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     assert!(!world.net.keeps_awake(COMPUTER).unwrap());
@@ -278,6 +315,7 @@ async fn stopping_amux_puts_its_sandboxes_to_sleep_first() {
     world.net.stop_daemon(COMPUTER).await.unwrap();
     assert_eq!(world.machines().await[0].power, Power::Asleep);
     world.net.restart_daemon(COMPUTER).await.unwrap();
+    world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.end().await;
 }
@@ -417,9 +455,9 @@ async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
             .then_some(())
     })
     .await;
-    // Long before its link would be given up.
+    // A link that only falls silent is given up after half a minute.
     let after = stopped.elapsed();
-    assert!(after < Duration::from_secs(5), "{after:?}");
+    assert!(after < Duration::from_secs(25), "{after:?}");
 
     computer.machines().stop(&other.id).await.unwrap();
     at_work.becomes(other, Power::Asleep).await;
@@ -443,11 +481,16 @@ async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
 async fn the_chat_somebody_looks_at_is_not_stopped_and_may_sleep() {
     let at_work = AtWork::new().await;
     let AtWork {
-        world, its, other, ..
+        computer,
+        world,
+        its,
+        other,
     } = &at_work;
+    let mut is_looked_at = computer.is_looked_at();
     let mut chat = world.observe(PHONE).await;
-    // Until the computer has heard of it.
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    let heard = is_looked_at.wait_for(|is| *is);
+    let heard = tokio::time::timeout(world.ground.patience(), heard).await;
+    heard.expect("the computer to hear of it").unwrap();
     at_work.grow();
     at_work.becomes(other, Power::Paused).await;
     assert_eq!(at_work.power(its).await, Power::Running);

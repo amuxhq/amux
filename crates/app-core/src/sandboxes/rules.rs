@@ -7,17 +7,28 @@ use super::personal::{Importing, Personal};
 use super::signing::{For, Signing};
 use super::text::Writing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
+use crate::accounts::Standing;
 use crate::body::News;
-use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
+use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId, Told};
 
 /// Whether the person may be sent there from what is shown here.
 fn may_go(url: &str, known: Known<'_>) -> bool {
-    let kinds = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
-    let mut status = kinds.into_iter().filter_map(ProviderKind::status_page);
+    let mut status = wire::clouds::CLOUDS.iter().map(|cloud| cloud.status_page);
     let mut billing = known
         .companies()
         .map(|at| known.billing(&at.sandbox_provider_id));
     status.any(|one| one == url) || billing.any(|one| one == Some(url))
+}
+
+/// How the account stands, where it doesn't have what sandboxes in the cloud
+/// need; none too while that isn't known.
+pub(super) fn lacks_pro<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a wire::Profile> {
+    let account = crate::accounts::profile(profile, told)?;
+    matches!(
+        Standing::of(account),
+        Standing::NoAccount | Standing::SignedOut | Standing::Free
+    )
+    .then_some(account)
 }
 
 impl Sandboxes {
@@ -28,6 +39,7 @@ impl Sandboxes {
         }
         match act {
             SandboxesAct::Open => return Some(News::OpenSandboxes),
+            SandboxesAct::AddProvider => self.sheet = Some(Sheet::Where),
             SandboxesAct::Connect(kind) => self.connect(profile, kind, cx),
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
             SandboxesAct::KeyTyped(edit) => match &mut self.sheet {
@@ -172,6 +184,33 @@ impl Sandboxes {
                 let trouble = known.sandbox(&sandbox.0)?.trouble;
                 self.not_now.insert((sandbox.0, trouble));
             }
+            SandboxesAct::AskAgent(sandbox) => {
+                let known = Known::of(profile, cx.told())?;
+                let held = known.sandbox(&sandbox.0)?;
+                let text = match held.trouble() {
+                    SandboxTrouble::SetUpFailed => {
+                        words::fix_the_setup(words::repository(&held.repository))
+                    }
+                    SandboxTrouble::DiskNearlyFull => words::CLEAR_SPACE.to_owned(),
+                    _ => return None,
+                };
+                let agent = known.chat_of(&sandbox.0)?;
+                self.not_now.insert((sandbox.0, held.trouble));
+                let chat = ChatId {
+                    profile: profile.clone(),
+                    agent,
+                };
+                return Some(News::WriteTo { chat, text });
+            }
+            SandboxesAct::RunInCloud(sandbox) => {
+                match Known::of(profile, cx.told())?.cloud_that_works() {
+                    Some(provider) => self.run_elsewhere(profile, sandbox.0, provider, cx),
+                    None => {
+                        self.moves = Some(sandbox.0);
+                        self.sheet = Some(Sheet::Where);
+                    }
+                }
+            }
             SandboxesAct::StartAnother(sandbox) => {
                 let known = Known::of(profile, cx.told())?;
                 let agent = known.chat_of(&sandbox.0)?;
@@ -230,6 +269,10 @@ impl Sandboxes {
                 self.sheet = Some(Sheet::DeleteUnknownMachine { provider, name });
             }
             SandboxesAct::Yours { device, yours } => {
+                let here = cx.told().fleet_so_far(profile)?.here();
+                if here.is_some_and(|here| here.host_id() == device.0) {
+                    return None;
+                }
                 let set = wire::SetDeviceYoursRequest {
                     host_id: device.0.clone(),
                     yours,
@@ -248,6 +291,22 @@ impl Sandboxes {
             SandboxesAct::PutAwayTrouble => drop(self.troubles.pop_front()),
         }
         None
+    }
+
+    fn run_elsewhere(
+        &mut self,
+        profile: &ProfileId,
+        sandbox_id: Vec<u8>,
+        sandbox_provider_id: Vec<u8>,
+        cx: &mut Cx<'_>,
+    ) {
+        let act = SandboxesAct::RunInCloud(wire::ByteKey(sandbox_id.clone()));
+        let run = wire::RunElsewhereRequest {
+            sandbox_id,
+            sandbox_provider_id,
+        };
+        let sent = Sent::Elsewhere(cx.profile(profile).change(run));
+        self.goes(act, "The sandbox still waits where it is.".to_owned(), sent);
     }
 
     fn connecting(&mut self, act: impl FnOnce(&mut Connecting)) {
@@ -283,11 +342,15 @@ impl Sandboxes {
     }
 
     fn connect(&mut self, profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) {
-        let connecting = Connecting::begin(profile, to, cx);
-        self.sheet = Some(Sheet::Connect(Box::new(connecting)));
+        // Nothing there would be reached without it, which is said before they
+        // make an account or a key.
+        self.sheet = Some(match lacks_pro(profile, cx.told()) {
+            Some(_) => Sheet::Pro(to),
+            None => Sheet::Connect(Box::new(Connecting::begin(profile, to, cx))),
+        });
     }
 
-    fn goes(&mut self, act: SandboxesAct, not_done: String, sent: Sent) {
+    pub(super) fn goes(&mut self, act: SandboxesAct, not_done: String, sent: Sent) {
         self.doing.push(Doing {
             act,
             not_done,
@@ -349,7 +412,7 @@ impl Sandboxes {
             }
             Some(Sheet::TurnOff(host)) => {
                 let known = Known::of(profile, cx.told());
-                let name = known.map(|known| known.provider_name(&host));
+                let name = known.map(|known| known.computer(&host, false));
                 let off = wire::TurnOffSandboxesRequest {};
                 let sent = Sent::TurnOff(cx.host(profile, &host).change(off));
                 let not_done = format!(
@@ -369,15 +432,17 @@ impl Sandboxes {
         }
     }
 
-    /// `current` is whether this is the profile in front, and `shown` whether
-    /// the page is.
+    /// `current` is whether this is the profile in front, `shown` whether the
+    /// page is, and `takes_copied` whether this app can see what was copied.
     pub fn settle(
         &mut self,
         profile: &ProfileId,
         current: bool,
         shown: bool,
+        takes_copied: bool,
         cx: &mut Cx<'_>,
     ) -> Vec<News> {
+        self.takes_copied = takes_copied;
         if current {
             cx.follow(Follow::Sandboxes(profile.clone()));
         } else {
@@ -394,14 +459,22 @@ impl Sandboxes {
         let mut news = Vec::new();
         self.hear(&mut news, cx);
         self.try_again(cx);
+        if let Some(Sheet::Pro(to)) = &self.sheet
+            && lacks_pro(profile, cx.told()).is_none()
+        {
+            self.connect(profile, *to, cx);
+        }
         match &mut self.sheet {
             Some(Sheet::Connect(connecting)) => {
                 if let Some(provider) = connecting.settle(profile, cx) {
                     self.sheet = None;
-                    news.push(News::SandboxesConnected {
-                        profile: profile.clone(),
-                        provider,
-                    });
+                    match self.moves.take() {
+                        Some(sandbox) => self.run_elsewhere(profile, sandbox, provider, cx),
+                        None => news.push(News::SandboxesConnected {
+                            profile: profile.clone(),
+                            provider,
+                        }),
+                    }
                 }
             }
             Some(Sheet::SignIn(signing)) => {
@@ -447,6 +520,9 @@ impl Sandboxes {
                 }
             }
             _ => {}
+        }
+        if self.sheet.is_none() {
+            self.moves = None;
         }
         if let Some(known) = Known::of(profile, cx.told()) {
             self.level(known.said);

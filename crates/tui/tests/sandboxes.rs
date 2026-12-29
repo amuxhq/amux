@@ -8,10 +8,14 @@ use shot::seen::Seen;
 
 fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Seen {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
     let here = w.machine("studio");
+    here.sign_in(ADA);
     here.sandboxes(change);
     Seen::start(w, here)
 }
+
+const ADA: &str = "ada@example.com";
 
 /// What was asked of the daemon about sandboxes, of these.
 fn asked<T>(seen: &Seen, of: impl Fn(&Request) -> Option<T>) -> Vec<T> {
@@ -25,8 +29,8 @@ fn a_providers_key_is_pasted_and_sent_and_never_shows() {
         at.keys.insert("qwboat_secret".to_owned());
     });
     seen.press('w');
-    seen.click_on("+ boat");
-    assert!(seen.shows("Connect boat"), "{}", seen.text());
+    seen.click_on("Fly Sprites");
+    assert!(seen.shows("Connect Fly Sprites"), "{}", seen.text());
     // The letters of home and of the leader are the key's.
     seen.typed("qw");
     seen.paste("boat_secret");
@@ -34,7 +38,11 @@ fn a_providers_key_is_pasted_and_sent_and_never_shows() {
     assert!(text.contains(&"•".repeat(13)), "{text}");
     assert!(!text.contains("secret") && !text.contains("qw"), "{text}");
     seen.code(KeyCode::Enter);
-    assert!(!seen.shows("Connect boat"), "it was taken: {}", seen.text());
+    assert!(
+        !seen.shows("Connect Fly Sprites"),
+        "it was taken: {}",
+        seen.text()
+    );
 }
 
 #[test]
@@ -74,11 +82,11 @@ fn after_the_settings_key_the_letters_say_what_they_change() {
     seen.ctrl('s');
     assert!(seen.shows("w runs in"), "{}", seen.text());
     seen.press('w');
-    seen.click_on("New Sandbox");
+    seen.click_on("boat");
     seen.ctrl('s');
     let text = seen.text();
     assert!(
-        text.contains("h runs on") && text.contains("f starts from"),
+        text.contains("d repository") && !text.contains("h device"),
         "{text}"
     );
 }
@@ -173,7 +181,7 @@ fn the_keys_come_to_the_sizes_on_the_one_in_use() {
     let on_sizes = |seen: &mut Seen| {
         let text = seen.text();
         let mut lines = text.lines();
-        lines.any(|line| line.contains('›') && line.contains("New sandboxes get"))
+        lines.any(|line| line.contains('›') && line.contains("New ones get"))
     };
     for _ in 0..40 {
         if on_sizes(&mut seen) {
@@ -241,7 +249,7 @@ fn a_new_sandboxs_chat_has_the_persons_message_and_what_is_happening() {
     seen.press('n');
     seen.ctrl('s');
     seen.press('w');
-    seen.click_on("New Sandbox");
+    seen.click_on("boat");
     seen.typed("Fix the flaky cart spec");
     seen.code(KeyCode::Enter);
     let task = asked(&seen, |asked| match asked {

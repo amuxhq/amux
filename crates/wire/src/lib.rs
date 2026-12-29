@@ -257,6 +257,7 @@ pub mod agents;
 mod authority;
 mod caller_header;
 mod capabilities;
+pub mod clouds;
 pub mod codex;
 mod error;
 mod experimental_entry;

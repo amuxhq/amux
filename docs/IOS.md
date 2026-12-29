@@ -235,7 +235,7 @@ itself, in Rust. Of an open chat:
   reason in the chat's notice.
 - While the chat is not current (catching up, reconnecting, or its host out
   of reach) Send is off: the message stays in the composer, the empty field
-  says why ("desk is out of reach · your draft is kept"), and nothing sends
+  says why ("desk is offline · your draft is kept"), and nothing sends
   it later; once the chat is current, Send sends it. A prompt refused
   because its host could not be reached comes back into the composer with
   "Not sent: its device is away", as any refused prompt does with its reason.

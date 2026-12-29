@@ -74,10 +74,6 @@ impl RepositoryFiles {
         }
     }
 
-    pub(crate) fn has_script(&self) -> bool {
-        matches!(&self.found, Some(Ok(found)) if found.has_script)
-    }
-
     pub(crate) fn turn(&mut self, path: String, on: bool) {
         self.turned.insert(path, on);
     }

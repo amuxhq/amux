@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use git_facts::configured::git;
 use link_layer::trust::{Role, Starter};
 use sandbox_core::limit::{self, Is};
 use store::AgentRow;
@@ -21,7 +22,6 @@ use crate::grpc::wire_error;
 use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::workspaces::git;
 use crate::{AgentId, HostId, delegation};
 
 /// How long to wait for room before saying there is none. An agent often asks

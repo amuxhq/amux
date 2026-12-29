@@ -218,9 +218,9 @@ snippet or path.
 
 ## Git, pinned
 
-Every git call in `git-facts` runs with one configuration over the
-person's (`CONFIG`), and every diff whose output is parsed with one set of
-options (`DIFF_OPTIONS`):
+Every git call in `git-facts` that reads for amux runs with one configuration
+over the person's (`CONFIG`), and every diff whose output is parsed with one set
+of options (`DIFF_OPTIONS`):
 
 | Pinned | Why |
 | --- | --- |

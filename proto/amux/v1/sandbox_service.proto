@@ -50,6 +50,8 @@ service SandboxService {
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
   rpc UseBiggerMachine(UseBiggerMachineRequest) returns (UseBiggerMachineResponse);
+  // Has a sandbox that has no machine yet start at another provider.
+  rpc RunElsewhere(RunElsewhereRequest) returns (RunElsewhereResponse);
   rpc SleepNow(SleepNowRequest) returns (SleepNowResponse);
   // What deleting a sandbox would lose. Wakes it to ask.
   rpc PreviewDeleteSandbox(PreviewDeleteSandboxRequest) returns (PreviewDeleteSandboxResponse);
@@ -92,6 +94,8 @@ message SubscribeSandboxesResponse {
   // The programs this host has an API key for in its environment, which
   // sandboxes could have in place of a sign-in.
   repeated KeysHere keys_here = 7;
+  // As on `SandboxRepositoryStatus`, for a repository that is not among them.
+  bytes usual_sandbox_provider_id = 8;
 }
 
 message KeysHere {
@@ -215,6 +219,9 @@ message SandboxRepositoryStatus {
   // A person said no to a script, so none is offered until the setup is
   // forgotten.
   bool refused_script = 9;
+  // The provider its next sandbox runs on where the person names none; empty
+  // where that is theirs to say.
+  bytes usual_sandbox_provider_id = 10;
 }
 
 // A file the repository's sandboxes are given.
@@ -321,6 +328,10 @@ message SandboxStatus {
   // The plan that has no machine of its size, where it was refused for that.
   optional SandboxPlan plan = 20;
   repeated AddedNames proposal_adds = 21;
+  // No machine was made for it yet, so it may still run elsewhere.
+  bool is_unmade = 22;
+  // Of its own disk, while that is nearly full.
+  optional DiskUse nearly_full = 23;
 }
 
 // What a proposed setup adds to a file later sandboxes get, as it is in the
@@ -335,6 +346,8 @@ message AddedNames {
 message SandboxPlan {
   // Its price a month in dollars, where the provider says one.
   optional uint32 dollars = 1;
+  // How many sandboxes it holds, asleep or not, where it was refused for that.
+  optional uint32 holds = 2;
 }
 
 message UnknownMachine {
@@ -495,6 +508,12 @@ message UseBiggerMachineRequest {
 
 message UseBiggerMachineResponse {}
 
+message RunElsewhereRequest {
+  bytes sandbox_id = 1;
+  bytes sandbox_provider_id = 2;
+}
+message RunElsewhereResponse {}
+
 message SleepNowRequest {
   bytes sandbox_id = 1;
 }
@@ -525,11 +544,8 @@ message FindFilesRequest {
 message FindFilesResponse {
   // Empty where this device has no checkout of the repository.
   repeated FoundFile files = 1;
-  // That checkout says itself how to set the repository up, in
-  // `.agents/setup`.
-  bool has_script = 2;
   // Where that checkout is.
-  string root = 3;
+  string root = 2;
 }
 
 message FindFileRequest {

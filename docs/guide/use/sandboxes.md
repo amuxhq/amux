@@ -1,17 +1,18 @@
 ---
 title: Sandboxes
-description: Give an agent a Linux machine of its own in the cloud, so it goes on working with your laptop closed. How to connect a provider, start one, and what its agent can read.
+description: Give an agent a Linux machine of its own, on your computer or in the cloud. How to set your computer up or connect a provider, start one, and what its agent can read.
 sidebar:
   order: 5
 ---
 
 A sandbox is a Linux machine of its own for one piece of work. It has a clone
-of your repository and one agent working in it, and it runs in the cloud
-instead of on your laptop.
+of your repository and one agent working in it. It runs on your Mac, on a Linux
+computer of yours, or in the cloud.
 
 That's useful when you want to:
 
-- close your laptop, or start work from your phone, and have the agent carry on
+- close your laptop, or start work from your phone, and have the agent carry on:
+  for that, run it in the cloud or on a computer that stays on
 - run several agents on one repository without them getting in each other's way
 - let an agent install things and run commands without touching your own files
 
@@ -20,14 +21,16 @@ you've paired.
 
 ## What you need
 
-- **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
-  devices signed in to that account: they reach a sandbox through amux's
-  relay. On [your own computer](#use-your-own-computer) you don't need it while
-  they can reach the computer directly.
-- **An account with a service that runs the machines:** [boat](https://boat.dev),
-  [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
-  the machines, not amux, and [Usage](usage.md#sandboxes) shows what they
-  charge. Or a Linux computer of your own.
+- **Somewhere to run it.** [Your Mac](#on-your-mac) or
+  [a Linux computer of yours](#use-your-own-computer) costs nothing more and needs no
+  account. Or a provider, a company that runs the machines:
+  [Fly Sprites](https://sprites.dev), [E2B](https://e2b.dev) or
+  [boat](https://boat.dev). You pay them for the machines, not amux, and
+  [Usage](usage.md#sandboxes) shows what they charge.
+- **For a provider,
+  [amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
+  devices signed in to that account: they reach a sandbox there through amux's
+  relay.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
@@ -60,15 +63,38 @@ You do this once. Your other devices get it from the one you do it on.
 1. Open **Sandboxes**. In the Mac and Windows apps it's in the bar on the left.
    On a phone, tap your picture at the top of the agent list. In the terminal
    app, press `w` on home.
-2. Choose **boat**, **Sprites** or **E2B**. Its API Keys page opens in your
-   browser.
-3. Copy a key there and come back. The Mac and Windows apps pick it up from
-   the clipboard. Elsewhere, paste it and choose **Connect**. If boat asks what
-   kind of key to make, "ci" is enough. Give it the longest lifetime the page
-   offers.
+2. Under **In the Cloud**, choose **Connect** beside the one you want. If you
+   don't have amux Pro yet, that comes first, with a free trial if you haven't
+   had one. Then the page where you make a key opens in your browser. amux says
+   beside it what to press there, and what surprises people about that provider.
+3. Copy the key and come back. The Mac and Windows apps pick it up from
+   the clipboard. Elsewhere, paste it and choose **Connect**.
 
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
 for the key. The others are `sprites` and `e2b`.
+
+## On your Mac
+
+A Mac with Apple silicon and macOS 15 or later can run sandboxes itself. They
+work while it's awake.
+
+1. Open **Sandboxes** and choose **Set Up** beside **This Mac**. amux offers it
+   at the end of its own setup too.
+2. Choose how much memory and disk your sandboxes may have between them. amux
+   suggests both, and an idle sandbox takes little of either.
+
+It asks for no password, and downloads about 1 GB, once. The row says how far it
+is, and then how much is in use and how many are awake.
+
+A sandbox can't reach your files, your other programs or your home network.
+
+To give them more or less, open the menu on the row and choose **Change Memory
+or Disk**. **Turn Off** deletes every sandbox on the Mac and their chats, after
+showing you work in them that isn't pushed.
+
+From a shell, `amux setup sandboxes` does the same, and `amux setup sandboxes
+--off` turns them off. Your other devices see the Mac in the same list, and can
+do all of this from there.
 
 ## Use your own computer
 
@@ -79,8 +105,8 @@ virtualization.
 
 1. [Pair the computer](../get-started/add-another-computer.md) with one of your
    devices.
-2. Open **Sandboxes** on any of them and choose **Set Up** beside the computer's
-   name. If you add the computer over SSH, amux offers this at the end too.
+2. Open **Sandboxes** on any of them, the computer itself included, and choose
+   **Set Up** beside the computer's name. If you add the computer over SSH, amux offers this at the end too.
 3. Choose how much memory and disk your sandboxes may have between them. amux
    suggests both. They're ceilings: sandboxes take what they use, up to that.
 4. Give your account's password on the computer if it's asked for: setting this up
@@ -119,7 +145,7 @@ reach any of your computers.
 - **When you stop amux there, or shut the computer down,** its sandboxes go to
   sleep first. They wake when you next write to them.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
-  the computer and their chats, after asking. Unpairing the computer doesn't: your
+  the computer and their chats, after showing you work in them that isn't pushed. Unpairing the computer doesn't: your
   sandboxes stay on it.
 
 A sandbox that has nothing to do takes about 1 GB, and one at work what it
@@ -174,8 +200,13 @@ browser and back as you need to: you have half an hour.
 ## Start an agent in one
 
 Start a [new agent](../get-started/first-agent.md) as usual, and change where it
-runs from **This Folder** to **New Sandbox**. In the terminal app, that's
-`ctrl+s` and then `w`.
+runs from **This Folder**. Under **New Sandbox**, the same menu lists your
+computers that run sandboxes or could, and the providers you've connected. Pick
+one, or **Add a Provider…** to see the rest. In the terminal app, that's `ctrl+s`
+and then `w`.
+
+Next time, a new sandbox runs where the last one of that repository did, or the
+last one of any. You can always pick another place.
 
 Then choose what it starts from: the repository's main branch, another branch,
 or a pull request. The newest of each are listed, and you can type the name of
@@ -187,8 +218,14 @@ do.
 amux asks before it starts from a pull request written by someone who can't
 push to the repository, or one it can't find.
 
-If you haven't connected a provider or signed in yet, the page says so and lets
-you do it there. Your message stays in the box.
+Before your first one, the page shows everything a sandbox needs on one card:
+somewhere to run, a sign-in for the agent you picked, one for GitHub, and the
+[files Git doesn't have](#share-files-git-doesnt-have). Each has a tick once it's
+there, and a button until then. Your message stays in the box meanwhile. Later the
+page only tells you if something is missing.
+
+You don't have to wait for a computer you've just set up. Send the message while
+it downloads, and the chat starts by itself once the computer is ready.
 
 From a shell, in a folder of the repository:
 
@@ -301,7 +338,8 @@ On E2B only new ones can be bigger.
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
 don't run without them. On **Sandboxes**, find the repository and choose
 **Share Files**, tick the ones its sandboxes should have, and choose
-**Share**. All its sandboxes get them.
+**Share**. All its sandboxes get them. You're shown the same list before a
+repository's first sandbox.
 
 amux looks for the files Git ignores in your checkout that the project needs,
 the same ones [a new worktree gets](agents-working-together.md#worktrees):
@@ -437,25 +475,26 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | It says | What to do |
 |---|---|
 | Sandboxes are signed out of GitHub or a coding agent | Choose **Sign In**. It's once for all of them. |
-| amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
+| Reconnect boat. Its key ended | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
 | boat's $20 plan doesn't have 16 GB machines | Choose the smaller size it offers, or **Open Billing** for a larger plan. Only this sandbox waits. |
+| Fly's Free plan holds 3 sandboxes | Asleep or awake, and one of them is the one amux prepares for a repository. Delete one you no longer need, or choose **Open Billing** for a plan that holds more, then **Try Now**. |
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. |
-| Your computer is short of memory | It has no room for another sandbox now. Wait, choose **Sleep**, or **Raise the Limit**. [An administrator](#use-your-own-computer) has to do that if one set the computer up. |
+| Your computer is short of memory | It has no room for another sandbox now. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. One that hasn't started yet can go elsewhere: **Run It in the Cloud** uses the provider you have, or has you connect one. |
 | Paused until your computer has memory | Nothing. The sandbox goes on by itself, where it was. |
 | Your computer's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
 | Sandboxes use all the disk they may | Delete one you no longer need, or choose **Raise the Limit**. |
 | Starts when your computer is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
-| Your computer is offline | Turn it on. The sandbox starts when it's back. |
+| Your computer is offline | Turn it on. As with any agent there, nothing is sent until it's back, and what you wrote stays in the box. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
-| This sandbox ran out of memory and started again | Your own computer ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
-| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. Otherwise ask it to delete what it doesn't need. |
+| This sandbox ran out of memory and started again | It used more than its size, and your computer stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
+| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. **Ask the Agent to Clear Space** writes that in the box for you to send. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. What boat itself says is under it. |
 | This sandbox started but didn't answer, so amux stopped it | amux tried for 15 minutes. Choose **Try Again**. |
-| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. |
-| boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
-| Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |
+| The repository's setup failed | It failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. **Ask the Agent to Fix It** writes that in the box for you to send. |
+| boat no longer has this sandbox | The machine is gone, with what wasn't pushed. You can still read the chat. **Start from Its Branch** begins a new agent where the last one pushed. |
+| amux Pro has ended | Your sandboxes are still in your boat account, and work again once you have Pro. |

@@ -827,16 +827,16 @@ fn volume_root(path: &Path) -> io::Result<PathBuf> {
 
 // Paths as Windows takes them ------------------------------------------------------
 
-pub(super) fn free_space(path: &Path) -> io::Result<u64> {
+pub(super) fn disk_space(path: &Path) -> io::Result<super::DiskSpace> {
     let path = wide(path)?;
-    let mut free = 0u64;
-    // SAFETY: the path ends in a zero, and the counts not asked for are null.
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: the path ends in a zero, and the count not asked for is null.
     let done =
-        unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, ptr::null_mut(), ptr::null_mut()) };
+        unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut total, ptr::null_mut()) };
     if done == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(free)
+    Ok(super::DiskSpace { free, total })
 }
 
 /// `path` made absolute, NUL-terminated, and verbatim when it is too long

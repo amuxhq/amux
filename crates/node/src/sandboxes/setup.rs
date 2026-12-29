@@ -23,8 +23,8 @@ use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
     AddedToFile, AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose,
-    SandboxState, SandboxStep, SandboxTrouble, SetUpAnswer, SetUpProposal, SetUpRun, SetUpScript,
-    SetUpStanding, SharedFile, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo,
+    SandboxState, SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpScript, SetUpStanding,
+    SharedFile, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo,
     SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
 };
 
@@ -1147,6 +1147,11 @@ mod tests {
         assert!(sets_up_first(&list, SHOP));
         assert_eq!(not_set_up(&list, SHOP), None);
         assert!(list.get(&other).is_some(), "of a repository inside it");
+
+        // A no to a key is about no script.
+        let no = no_to_name(SHOP, ".env", "STRIPE_KEY");
+        change(&mut list, no, Some(b"no".to_vec()));
+        assert!(sets_up_first(&list, SHOP));
         let unheard = [(first, 2), (first, 3), (second, 1)];
         let unheard = unheard.map(|(id, number)| is_unheard(&list, id, number));
         assert_eq!(unheard, [false, true, false]);

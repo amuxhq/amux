@@ -505,7 +505,9 @@ async fn an_app_starts_in_a_new_worktree_on_a_device() {
         let row = rows.find(|row| row.name == "painter").ok_or("no painter")?;
         let open = std::path::Path::new(&row.folder).join("open.txt");
         let said = std::fs::read_to_string(open).map_err(|error| error.to_string())?;
-        Ok::<_, String>((row, said))
+        // The app makes the file before it writes to it.
+        let said = Some(said).filter(|said| !said.is_empty());
+        Ok::<_, String>((row, said.ok_or("nothing is in it")?))
     });
     let (painter, said) = painted.await.unwrap();
     assert_eq!(said, "open on 8412\n");

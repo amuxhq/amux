@@ -62,6 +62,7 @@ fn desk_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
     mac.write("shop/scripts/deploy.sh", "fly deploy --app shop\n");
     mac.repo("shop");
     let agent = mac.agent_of("claude", "slow-shop", "~/shop");
+    mac.sandboxes(|at| at.on = true);
     let config = DeskConfig {
         guards_secrets,
         ..DeskConfig::default()
@@ -853,10 +854,7 @@ fn what_a_sandbox_says_of_a_script_is_not_taken_for_compared() {
         sandbox_id: desk.mac.host_id(),
         ..Default::default()
     };
-    desk.mac.sandboxes(|at| {
-        at.on = true;
-        at.said.sandboxes = vec![sandbox];
-    });
+    desk.mac.sandboxes(|at| at.said.sandboxes = vec![sandbox]);
     let mut asks = asked::runs_a_script(1);
     if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
         run.script = Some(asked::script(wire::ScriptStanding::Same));

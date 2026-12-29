@@ -171,6 +171,8 @@ fn the_step_that_harms_least_comes_first() {
         holds(6 * GB),
     ];
     assert_eq!(step(&fuller, false), Some(Relief::AskToSleep(4)));
+    let looked_at = fuller.map(|one| watched(asked(one, 59 + one.held_mib / GB)));
+    assert_eq!(step(&looked_at, false), Some(Relief::AskToSleep(2)));
     let asked_all = fuller.map(|one| asked(one, 59));
     assert_eq!(step(&asked_all, false), Some(Relief::Trim(2)));
 

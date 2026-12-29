@@ -21,6 +21,9 @@ pub struct Subscription {
     /// Has the sandbox the chat is in up, when the chat was never copied from
     /// it. Given up with the stream.
     _fetching: Option<JoinSet<()>>,
+    /// The person has the chat open on this device. A phone that is put away
+    /// follows none.
+    _look: Option<sandboxes::Look>,
 }
 
 impl Subscription {
@@ -74,7 +77,8 @@ impl ProfileRuntime {
         let room = self.launch().fanout_capacity;
         let mut answers = self.driver().call(ask, room).await;
         answers.opened().await?;
-        let fetching = self.holds_unread(agent_id).await.map(|sandbox| {
+        let (look, unread) = self.looks_at(agent_id).await.unzip();
+        let fetching = unread.flatten().map(|sandbox| {
             let mut fetching = JoinSet::new();
             fetching.spawn(sandboxes::fetch(self.me(), sandbox));
             fetching
@@ -82,6 +86,7 @@ impl ProfileRuntime {
         Ok(Subscription {
             answers,
             _fetching: fetching,
+            _look: look,
         })
     }
 
@@ -107,6 +112,7 @@ impl ProfileRuntime {
         Ok(Subscription {
             answers,
             _fetching: None,
+            _look: None,
         })
     }
 

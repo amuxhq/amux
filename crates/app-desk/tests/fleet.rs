@@ -643,3 +643,50 @@ fn an_agent_this_version_cannot_show_is_listed_and_says_to_update() {
     home.act(FleetAct::Open(agent));
     assert!(home.app.screen().chats.is_empty());
 }
+
+/// Where an agent works, by its name: as its row says it, and beside its name
+/// over its chat.
+fn stands(home: &Home, name: &str) -> (String, String) {
+    let rows = home.app.screen().agents.iter();
+    let mut cards = rows.map(|row| &row.row.card);
+    let card = cards.find(|card| card.handle == name);
+    let card = card.expect("it is listed");
+    (card.place_and_device.clone(), card.whereabouts.clone())
+}
+
+#[test]
+fn an_agent_in_a_worktree_says_which_and_any_other_here_that_it_is_in_the_folder() {
+    let mut w = World::new(1);
+    let (studio, laptop) = (w.machine("studio"), w.machine("laptop"));
+    w.pair(studio, laptop);
+    for (at, of) in [(studio, "studio"), (laptop, "laptop")] {
+        at.repo("shop");
+        for (name, worktree) in [("release", None), ("cart-totals", Some(Default::default()))] {
+            at.start_agent(wire::CreateAgentRequest {
+                name: Some(format!("{name}-{of}")),
+                folder: "~/shop".to_owned(),
+                provider: "claude".to_owned(),
+                new_worktree: worktree,
+                ..Default::default()
+            });
+        }
+    }
+    let mut home = Home::start(w, laptop, laptop);
+    let said = |home: &Home, name| {
+        let (row, chat) = stands(home, name);
+        format!("{row} | {chat}")
+    };
+    let worktree = "shop · cart-totals-laptop | Worktree";
+    assert_eq!(said(&home, "cart-totals-laptop"), worktree);
+    assert_eq!(said(&home, "release-laptop"), "shop · laptop | This folder");
+    let there = "shop · cart-totals-studio · studio | studio";
+    assert_eq!(said(&home, "cart-totals-studio"), there);
+    assert_eq!(said(&home, "release-studio"), "shop · studio | studio");
+
+    let only = FleetOnly::Host {
+        host: ByteKey(studio.host_id()),
+    };
+    home.act(FleetAct::Narrow(Some(only)));
+    let there = "shop · cart-totals-studio | studio";
+    assert_eq!(said(&home, "cart-totals-studio"), there);
+}

@@ -1,5 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
+  asker │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                               [Home]
 
     Add a settings screen.                                                                           hh:mm
 

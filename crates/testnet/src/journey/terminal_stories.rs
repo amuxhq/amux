@@ -1901,7 +1901,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             chat_of(frame).as_deref() == Some(name)
                 && at_rest(frame, &["Working in the new worktree."])
-                && frame.contains(&format!("{name} │ {name} "))
+                && frame.contains(&format!("{name} │ desk · {name} "))
                 && offered(frame)
         },
         "the new agent's reply, on its branch",
@@ -1985,7 +1985,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
                     frame,
                     &["Redesign it again.", "Working in the new worktree."],
                 )
-                && frame.contains(&format!("{second} │ {second} "))
+                && frame.contains(&format!("{second} │ desk · {second} "))
                 && offered(frame)
         },
         "the second agent's reply, on its branch",

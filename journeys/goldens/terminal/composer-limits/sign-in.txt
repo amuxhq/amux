@@ -1,5 +1,5 @@
 
-  expired │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                             [Home]
+  expired │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                             [Home]
 
 
 

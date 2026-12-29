@@ -1,5 +1,5 @@
 
-  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                        ended │ [Home]
+  tour │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        ended │ [Home]
 
     Worked for <t> ⌄
 

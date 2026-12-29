@@ -181,6 +181,16 @@ impl Machine {
         gits::run(&folder, &[&init, &["add", "--all"], &commit]);
     }
 
+    /// A worktree of the repository at `path`, on a branch of its name; the
+    /// folder it is in.
+    pub fn worktree(&self, path: &str, name: &str) -> String {
+        let folder = format!("worktrees/{name}");
+        let at = self.home().join(&folder);
+        let at = at.to_str().expect("a path is text");
+        self.git(path, &["worktree", "add", "--quiet", "-b", name, at]);
+        folder
+    }
+
     /// Runs git in the folder at `path` under the person's home.
     pub fn git(&self, path: &str, args: &[&str]) {
         gits::run(&self.home().join(path), &[args]);

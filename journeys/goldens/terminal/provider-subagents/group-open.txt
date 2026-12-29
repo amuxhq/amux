@@ -1,5 +1,5 @@
 
-  lead │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                                [Home]
+  lead │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                                [Home]
 
 
 

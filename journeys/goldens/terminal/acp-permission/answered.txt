@@ -1,5 +1,5 @@
 
-  gatekeeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                 [Home]
+  gatekeeper │ This folder · /tmp/journey/aj-xxxxxxxx/net/desk/work                                   [Home]
 
 
 

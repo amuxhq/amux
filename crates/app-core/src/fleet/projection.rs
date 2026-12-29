@@ -50,10 +50,16 @@ pub struct FleetCard {
     /// Where it works, as a person knows it: its repository's name, else
     /// its folder's, else its device's. "amux".
     pub place: String,
-    /// The place, and its device after it when the fleet spans more than
-    /// one device and the list is not of one picked: "amux · build-box". What its card's first
-    /// line and its chat's header say.
+    /// The place, its worktree's name after it where it works in one, and
+    /// then its device when the fleet spans more than one device and the list
+    /// is not of one picked: "amux · fix-scroll", "amux · build-box". A
+    /// worktree on this device names no device. What its card's first line
+    /// and its chat's header say.
     pub place_and_device: String,
+    /// Where that is in a word or two, beside its name over its chat: "This
+    /// folder" or "Worktree" on this device, else its device or what its
+    /// sandbox runs on.
+    pub whereabouts: String,
     /// How loud the family is.
     pub family_attention: Attention,
     /// The whole family below and including this agent: what a folded
@@ -477,14 +483,24 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
     let place = place(repository.as_ref(), &agent.folder, &host);
     let device = wire::bare_device_name(&host);
     let sandbox = (fleet.host(&agent.host_id)).is_some_and(HostEntry::is_sandbox);
-    let place_and_device = if (names_devices || sandbox) && !device.is_empty() && place != device {
-        format!("{place} · {device}")
-    } else {
-        place.clone()
+    let at_hand = agent.host_id == local_host;
+    let worktree = worktree(agent);
+    let names_device =
+        (names_devices && !(at_hand && worktree.is_some()) || sandbox) && !device.is_empty();
+    let mut place_and_device = place_there(agent, &place);
+    if names_device && place != device {
+        place_and_device = format!("{place_and_device} · {device}");
+    }
+    let whereabouts = match worktree {
+        // A subagent has no folder of its own.
+        _ if !at_hand || agent.folder.is_empty() => device,
+        Some(_) => "Worktree",
+        None => "This folder",
     };
     let state = row_state(fleet, local_host, agent);
     let unseen = matches!(state, RowState::Idle | RowState::Exited(_)) && fleet.unseen(agent);
     FleetCard {
+        whereabouts: whereabouts.to_owned(),
         place,
         place_and_device,
         name: without_direction_controls(ui_state::shown_name(agent)),
@@ -530,15 +546,35 @@ fn place(repository: Option<&Repository>, folder: &str, host: &str) -> String {
     if let Some(repository) = repository.filter(|repository| !repository.name.is_empty()) {
         return repository.name.clone();
     }
-    let folder = folder
-        .trim_end_matches(['/', '\\'])
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default();
-    if folder.is_empty() {
-        wire::bare_device_name(host).to_owned()
-    } else {
-        folder.to_owned()
+    match last_of(folder) {
+        "" => wire::bare_device_name(host).to_owned(),
+        folder => folder.to_owned(),
+    }
+}
+
+/// A folder's own name.
+fn last_of(folder: &str) -> &str {
+    let folder = folder.trim_end_matches(['/', '\\']);
+    folder.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+/// The name of the worktree the agent works in: Git says of its folder that it
+/// is in one, and until it has, amux made it.
+fn worktree(agent: &Agent) -> Option<&str> {
+    let checkout = agent.git().and_then(|git| git.checkout.as_deref());
+    let root = match checkout {
+        Some(checkout) => checkout.main.as_ref().map(|_| &checkout.root),
+        None => agent.worktree.as_ref().map(|_| &agent.folder),
+    };
+    root.map(|root| last_of(root))
+        .filter(|name| !name.is_empty())
+}
+
+/// `place`, where the agent works, and its worktree there.
+pub(super) fn place_there(agent: &Agent, place: &str) -> String {
+    match worktree(agent).filter(|name| *name != place) {
+        Some(worktree) => format!("{place} · {worktree}"),
+        None => place.to_owned(),
     }
 }
 

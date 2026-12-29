@@ -1,5 +1,5 @@
 
-  desk-work │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                           [Home]
+  desk-work │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                           [Home]
 
 
 

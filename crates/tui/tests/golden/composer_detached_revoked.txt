@@ -1,5 +1,5 @@
 
-  fix-login │ / · studio                                      studio unpaired this device │ [Home]
+  fix-login │ studio · /                                      studio unpaired this device │ [Home]
 
 
 

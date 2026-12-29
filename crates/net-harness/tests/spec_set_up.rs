@@ -594,11 +594,14 @@ async fn agents_in_a_sandbox_have_their_persons_instructions_and_skills() {
 
 /// The shop says itself how it is set up, so nobody is asked. The first task
 /// runs that on its own machine, and one after it starts from a disk where it
-/// has run.
+/// has run. What it leaves in the checkout is no work of either's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repositorys_own_script_is_run_and_asks_nobody() {
     let files = [
-        (".agents/setup", "echo ready >> node_modules\n"),
+        (
+            ".agents/setup",
+            "echo ready >> node_modules\necho packages > workspace.yaml\n",
+        ),
         (".agents/resume", "echo up >> .git/up\n"),
     ];
     let mut story = Story::new(&files).await;
@@ -612,6 +615,13 @@ async fn a_repositorys_own_script_is_run_and_asks_nobody() {
         assert_eq!(story.in_task(task, "sort -u .git/up").await, "up\n");
         let told = story.in_task(task, TOLD).await;
         assert!(!told.contains("isn't set up"), "{told}");
+        assert_eq!(
+            story.in_task(task, "cat workspace.yaml").await,
+            "packages\n"
+        );
+        story.is_of(task);
+        let would_lose = story.world.preview_delete("desk").await;
+        assert_eq!(would_lose, wire::PreviewDeleteSandboxResponse::default());
     }
     assert_eq!(story.sandboxes().len(), 2);
     story.world.end().await;

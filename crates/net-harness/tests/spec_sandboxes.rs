@@ -1732,6 +1732,9 @@ async fn a_branch_that_is_not_there_is_said_once() {
         })
     })
     .await;
+    // Nothing was checked out, so there is nothing to lose.
+    let would_lose = world.preview_delete("desk").await;
+    assert_eq!(would_lose, wire::PreviewDeleteSandboxResponse::default());
     drop(desk);
     world.end().await;
 }

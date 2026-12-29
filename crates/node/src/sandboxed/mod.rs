@@ -27,7 +27,7 @@ use prost::Message as _;
 pub use sandbox_core::device::TOO_OLD;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
-use sandbox_guest::checkout::Looked;
+use sandbox_guest::checkout::{Before, Looked};
 use sandbox_guest::disk::{disk, places};
 use sandbox_guest::told::{keep, kept};
 use sandbox_guest::{checkout, clean, clock, connections, instructions, memory, scripts, sign_ins};
@@ -139,7 +139,7 @@ fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
 
 /// In the root, where on the machine there may be work.
 const TREES: &str = "trees";
-/// In the root, what lay outside Git before the sandbox had an agent.
+/// In the root, what was there before the sandbox had an agent ([`Before`]).
 const BEFORE: &str = "there-before";
 /// In the root, from just before the sandbox's last chat is deleted. With a
 /// chat there it says nothing: that deletion was cut off, or failed.
@@ -222,9 +222,9 @@ fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
     each.collect::<Vec<_>>().join("; ")
 }
 
-/// The paths noted in `file` of the root.
-fn noted(root: &Path, file: &str) -> std::io::Result<BTreeSet<PathBuf>> {
-    match std::fs::read(root.join(file)) {
+/// The working trees noted in the root.
+fn noted_trees(root: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
+    match std::fs::read(root.join(TREES)) {
         Ok(paths) => Ok(serde_json::from_slice(&paths)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
         Err(error) => Err(error),
@@ -288,7 +288,7 @@ impl Sandboxed {
         let part = setup::kept(root)?;
         let mut state = SandboxState::default();
         setup::says(&part, &mut state);
-        let trees = noted(root, TREES)?;
+        let trees = noted_trees(root)?;
         Ok(kept(root)?.map(|config| {
             Arc::new(Self {
                 root: root.to_owned(),
@@ -873,8 +873,14 @@ impl Sandboxed {
         let found = match self.looks_for_work(runtime).await {
             Ok(Looked { trees, outside_git }) => {
                 blocking(move || {
-                    let mut found = checkout::unpushed(&trees);
-                    let before = noted(&root, BEFORE)?;
+                    let before = match std::fs::read(root.join(BEFORE)) {
+                        Ok(kept) => Before::read(&kept)?,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            Before::default()
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    let mut found = checkout::unpushed(&trees, &before);
                     found.extend(checkout::outside_git(&outside_git, &before));
                     Ok(found)
                 })
@@ -921,11 +927,10 @@ impl Sandboxed {
         .await
     }
 
-    /// Notes what lies outside Git before there is an agent to have made it.
-    /// What is not noted counts as the agent's.
+    /// Notes what is there before there is an agent to have made it. What is not
+    /// noted counts as the agent's.
     fn notes_what_is_there(&self) {
-        let there = checkout::look_for_work(&[], &BTreeSet::new()).outside_git;
-        let noted = serde_json::to_vec(&there).map_err(std::io::Error::other);
+        let noted = Before::now().kept().map_err(std::io::Error::other);
         let noted = noted.and_then(|noted| os::fs::write_durably(&self.root.join(BEFORE), &noted));
         if let Err(error) = noted {
             tracing::warn!(%error, "what the machine came with is not noted");

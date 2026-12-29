@@ -39,7 +39,7 @@ use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
     AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
-    SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
+    SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 

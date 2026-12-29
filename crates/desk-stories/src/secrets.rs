@@ -16,6 +16,7 @@ pub const SCENES: &[Scene] = &[
     after_removing_two,
     another_may_be_let_in,
     none_can_be_added,
+    a_linux_computer,
 ];
 
 /// Their page, on a Mac whose person has an iPhone too.
@@ -93,6 +94,24 @@ fn another_may_be_let_in(screens: &Screens) {
     let phone = phone.device.clone();
     does(&mut window, SecretsAct::AskToLetIn(phone));
     window.show(screens, "secrets.let-in-asks");
+}
+
+/// Nobody has said yet whose the Linux computer beside the Mac is.
+fn a_linux_computer(screens: &Screens) {
+    let mut w = World::new(1);
+    let (mac, atlas) = (w.machine(MAC), w.machine("atlas"));
+    w.pair(mac, atlas);
+    mac.sign_in("ada@example.com");
+    mac.secrets(|at| at.in_use(&[mac.as_opener()]));
+    mac.sandboxes(|at| {
+        at.on = true;
+        at.said.ask_about_host_ids = vec![atlas.host_id()];
+    });
+    let config = DeskConfig {
+        guards_secrets: true,
+        ..DeskConfig::default()
+    };
+    Window::at_with(w, mac, config).show(screens, "secrets.is-it-yours");
 }
 
 /// A PC whose person has no other device yet.

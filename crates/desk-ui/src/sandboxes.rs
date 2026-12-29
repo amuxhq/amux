@@ -47,17 +47,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     if let Some(about) = &page.about {
         parts.push(words(span(about.clone(), ROW, SECONDARY)));
     }
-    let yours = page.yours.iter().map(|row| {
-        let notice = Notice {
-            title: row.title.clone(),
-            detail: Some(row.detail.clone()),
-            waits: false,
-            starts_from_ms: None,
-            buttons: vec![row.yes.clone(), row.no.clone()],
-        };
-        notice_card(&notice)
-    });
-    parts.extend(yours);
+    parts.extend(page.yours.iter().map(notice_card));
     let connected = page.providers.iter().map(|it| provider(it, now));
     let offers = page.offers.iter().map(provider_offer);
     parts.push(match page.providers.is_empty() {
@@ -291,9 +281,10 @@ fn said(notice: &Notice, set: gui::text::Type) -> El<Do> {
 /// Something wrong, or waited for, on a card of its own: over the message in
 /// a chat and on the New Agent page, and at the foot of the list of agents.
 pub fn notice_card(notice: &Notice) -> El<Do> {
-    let (icon, ink) = match notice.waits {
-        true => (icons::CLOCK, SECONDARY),
-        false => (icons::CIRCLE_ALERT, CAUTION),
+    let (icon, ink) = match notice {
+        Notice { waits: true, .. } => (icons::CLOCK, SECONDARY),
+        Notice { asks: true, .. } => (icons::CIRCLE_HELP, SECONDARY),
+        _ => (icons::CIRCLE_ALERT, CAUTION),
     };
     // Beside its words where there is the room for both, and under them
     // where there is not.

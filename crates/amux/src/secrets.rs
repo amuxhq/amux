@@ -186,7 +186,7 @@ pub async fn run(client: &Client, env: &[String], command: Vec<String>) -> Resul
     let program =
         program.ok_or_else(|| anyhow!("there is no program {} here", asked.command[0]))?;
     let mut asked = asked;
-    asked.script = agent::script::named_by(&asked, &program).await;
+    asked.script = agent::script::named_by(&asked, program).await;
     let now = client.secrets().now().await.map_err(crate::refused)?;
     let names: Vec<_> = secrets.iter().map(|one| one.name.as_str()).collect();
     // Beside what the program prints, which may be read by another.

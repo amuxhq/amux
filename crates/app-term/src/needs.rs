@@ -52,7 +52,6 @@ impl Needs {
                 title: said.next().unwrap_or_default(),
                 detail: Some(said.collect::<Vec<_>>().join("\n")).filter(|more| !more.is_empty()),
                 waits: true,
-                starts_from_ms: None,
                 buttons: match it.stop {
                     Offer::Hidden => Vec::new(),
                     ref stop => vec![Button {
@@ -60,6 +59,7 @@ impl Needs {
                         act: stop.clone(),
                     }],
                 },
+                ..Notice::default()
             }
         });
         Self::of_notice(chat.sandbox.as_ref().or(used.as_ref()))

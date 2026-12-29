@@ -277,6 +277,7 @@ impl Secrets {
         Some(Notice {
             title: words::may_it(&device.name),
             detail: Some(words::all_of_them(device)),
+            asks: true,
             buttons,
             ..Notice::default()
         })

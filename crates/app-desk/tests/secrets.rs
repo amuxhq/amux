@@ -457,6 +457,9 @@ fn a_question_comes_before_what_stays_as_it_is() {
             signed_out
         ]
     );
+    let notices = desk.app.screen().pages.notices.iter();
+    let asks: Vec<bool> = notices.map(|it| it.asks).collect();
+    assert_eq!(asks, [true, true, false], "a question is no trouble");
     // Secrets are enough to ask whose a computer is: a command typed there is
     // offered them by name once it is the person's.
     desk.mac.sandboxes(|at| at.said.sign_ins.clear());

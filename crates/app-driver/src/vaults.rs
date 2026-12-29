@@ -14,9 +14,7 @@ use app_core::approvals::{Answer, GivenKey};
 use app_core::kit::{LetInWent, ProfileId, Request, Response};
 use app_core::secrets::Typed;
 use client::Client;
-use client::secrets::{
-    self, Guard, GuardFailed, Guarding, NotDone, Opened, Said, Vault, VaultName,
-};
+use client::secrets::{self, Guard, GuardFailed, Guarding, NotDone, Opened, Vault, VaultName};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;

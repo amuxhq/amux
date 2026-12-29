@@ -20,6 +20,8 @@ pub struct Notice {
     pub starts_from_ms: Option<i64>,
     /// It mends itself: nobody has to do anything.
     pub waits: bool,
+    /// It only asks, and nothing is wrong.
+    pub asks: bool,
     /// The first is the one to draw loudest.
     pub buttons: Vec<Button>,
 }

@@ -55,9 +55,10 @@ fn press(doc: &mut Doc, words: &str, act: &Offer) {
 
 pub(super) fn notice(doc: &mut Doc, it: &Notice, indent: usize) {
     let theme = doc.theme;
-    let ink = match it.waits {
-        true => theme.muted(),
-        false => theme.warning(),
+    let ink = match it {
+        Notice { waits: true, .. } => theme.muted(),
+        Notice { asks: true, .. } => theme.text(),
+        _ => theme.warning(),
     };
     let it = it.dated(crate::chat::feed::clock);
     doc.para(&it.title, indent, ink);
@@ -159,9 +160,8 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
         doc.blank().para(about, MARGIN, theme.muted());
     }
     for one in &page.yours {
-        doc.blank().para(&one.title, MARGIN, theme.warning());
-        doc.para(&one.detail, MARGIN, theme.muted());
-        buttons(doc, [&one.yes, &one.no]);
+        doc.blank();
+        notice(doc, one, MARGIN);
     }
     let names = page.providers.iter().map(|one| &one.name);
     let names = names

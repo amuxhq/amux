@@ -23,7 +23,7 @@ pub struct SandboxesPage {
     /// Said under the sign-ins.
     pub reads_everything: String,
     /// Paired devices nobody has said are this person's.
-    pub yours: Vec<YoursRow>,
+    pub yours: Vec<Notice>,
     /// Machines in the person's accounts that no device of theirs knows,
     /// and what is said over them.
     pub unknown: Vec<UnknownRow>,
@@ -131,15 +131,6 @@ pub struct UnknownRow {
     pub recover: Button,
     /// Asks first.
     pub delete: Button,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct YoursRow {
-    pub device: ByteKey,
-    pub title: String,
-    pub detail: String,
-    pub yes: Button,
-    pub no: Button,
 }
 
 /// A file there is to share.
@@ -483,7 +474,7 @@ impl Sandboxes {
         }
     }
 
-    fn yours(&self, profile: &ProfileId, known: Known<'_>) -> Vec<YoursRow> {
+    fn yours(&self, profile: &ProfileId, known: Known<'_>) -> Vec<Notice> {
         let Some(fleet) = known.fleet else {
             return Vec::new();
         };
@@ -496,12 +487,15 @@ impl Sandboxes {
                     device: device.clone(),
                     yours,
                 };
-                YoursRow {
+                Notice {
                     title: format!("Is {} yours?", fleet.device_name(host)),
-                    detail: words::IF_IT_IS_YOURS.to_owned(),
-                    yes: self.button(profile, "It’s Mine", answer(true)),
-                    no: self.button(profile, "Not Mine", answer(false)),
-                    device,
+                    detail: Some(words::IF_IT_IS_YOURS.to_owned()),
+                    asks: true,
+                    buttons: vec![
+                        self.button(profile, "It’s Mine", answer(true)),
+                        self.button(profile, "Not Mine", answer(false)),
+                    ],
+                    ..Notice::default()
                 }
             })
             .collect()
@@ -525,14 +519,10 @@ impl Sandboxes {
         let shares = !known.said.providers.is_empty()
             || !known.said.sign_ins.is_empty()
             || crate::secrets::any(profile, told);
-        let asks = self.yours(profile, known).into_iter().filter(|_| shares);
-        let notice = |row: YoursRow| Notice {
-            title: row.title,
-            detail: Some(row.detail),
-            buttons: vec![row.yes, row.no],
-            ..Notice::default()
-        };
-        asks.map(notice).collect()
+        match shares {
+            true => self.yours(profile, known),
+            false => Vec::new(),
+        }
     }
 
     /// What was not done, and what stopped working and only the person can

@@ -37,16 +37,8 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
     let quiet = |said: &str| words(span(said.to_owned(), look.detail, MUTED));
     let mut parts = Vec::new();
     parts.extend(page_of.about.as_ref().map(|about| margin([quiet(about)])));
-    parts.extend(page_of.yours.iter().map(|row| {
-        let notice = Notice {
-            title: row.title.clone(),
-            detail: Some(row.detail.clone()),
-            waits: false,
-            starts_from_ms: None,
-            buttons: vec![row.yes.clone(), row.no.clone()],
-        };
-        column([notice_panel(look, &notice)]).pad_xy(FLOATS_IN, 0.0)
-    }));
+    let yours = page_of.yours.iter();
+    parts.extend(yours.map(|it| column([notice_panel(look, it)]).pad_xy(FLOATS_IN, 0.0)));
     let part = |title: &str, rows: Vec<El<Do>>, note: El<Do>| {
         column([
             section(look, title, None),
@@ -326,12 +318,13 @@ fn said(look: &Look, notice: &Notice) -> El<Do> {
     .gap(2.0)
 }
 
-/// Something wrong, or waited for, on a card of its own: over the message in
+/// Something wrong, asked or waited for, on a card of its own: over the message in
 /// a chat and on the New Agent page.
 pub fn notice_panel(look: &Look, notice: &Notice) -> El<Do> {
-    let (icon, ink) = match notice.waits {
-        true => (icons::CLOCK, MUTED),
-        false => (icons::TRIANGLE_ALERT, REMOVED),
+    let (icon, ink) = match notice {
+        Notice { waits: true, .. } => (icons::CLOCK, MUTED),
+        Notice { asks: true, .. } => (icons::CIRCLE_HELP, MUTED),
+        _ => (icons::TRIANGLE_ALERT, REMOVED),
     };
     let icon = mark(icon, look.grown(18.0).min(28.0), ink).stiff();
     let shown = row([icon, said(look, notice).grow()])

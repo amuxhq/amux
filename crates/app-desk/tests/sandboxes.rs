@@ -1934,9 +1934,11 @@ fn a_paired_device_is_asked_about_before_it_is_given_anything() {
     let id = studio.host_id();
     desk.says(|at| at.said.ask_about_host_ids = vec![id.clone()]);
     assert_eq!(desk.notices(), ["Is studio yours?"]);
-    let row = desk.page().yours[0].clone();
-    assert_eq!((&*row.yes.label, &*row.no.label), ("It’s Mine", "Not Mine"));
-    desk.press(&row.no.act);
+    let [yes, no] = &*desk.page().yours[0].buttons.clone() else {
+        panic!("it has two answers");
+    };
+    assert_eq!((&*yes.label, &*no.label), ("It’s Mine", "Not Mine"));
+    desk.press(&no.act);
     let Some(Request::SetDeviceYours(set)) = desk.asked().pop() else {
         panic!("the answer is kept");
     };

@@ -43,6 +43,21 @@ pub fn no_vault(theme: Theme) -> Shown {
     kept(theme, |at, _| at.of(Vec::new(), &[])).into()
 }
 
+/// Nobody has said yet whose the Linux computer beside this one is.
+pub fn is_it_yours(theme: Theme) -> Shown {
+    let mut w = World::new(1);
+    let (here, atlas) = (w.machine("studio"), w.machine("atlas"));
+    w.pair(here, atlas);
+    here.secrets(|at| at.in_use(&[here.as_opener()]));
+    here.sandboxes(|at| {
+        at.on = true;
+        at.said.ask_about_host_ids = vec![atlas.host_id()];
+    });
+    let mut seen = term(w, here, theme);
+    seen.draw();
+    seen.into()
+}
+
 fn adding(theme: Theme) -> Seen {
     let mut seen = kept(theme, Secrets::in_use);
     seen.click_on("Add a Secret");

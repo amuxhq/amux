@@ -188,7 +188,7 @@ impl Place {
                 host: ByteKey(host),
             };
             Some(DeskNotice {
-                of: Noticed::Pairing(ask),
+                of: Noticed::Pairing(Box::new(ask)),
                 open: ready(open),
             })
         });

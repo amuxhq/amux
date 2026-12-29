@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
+use app_core::Act;
 use app_core::kit::{HostNews, Input, KeysTarget, Seed, Zone};
 use app_core::reports::ReportsAct;
-use app_core::{Act, ByteKey};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};

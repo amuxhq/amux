@@ -14,6 +14,7 @@ pub const SCENES: &[Scene] = &[
     no_device_opens,
     after_removing_two,
     another_may_be_let_in,
+    a_linux_computer,
 ];
 
 /// Their page, on a phone whose person has a Mac too.
@@ -31,6 +32,25 @@ fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Pocket {
     let mut p = Pocket::at(w, phone, config);
     p.go(PhoneIntent::Open(PhonePage::Secrets));
     p
+}
+
+/// Nobody has said yet whose the Linux computer beside the phone is.
+fn a_linux_computer(screens: &Screens) {
+    let mut w = World::new(1);
+    let phone = w.phone(PHONE);
+    let atlas = w.machine("atlas");
+    phone.sign_in(ADA);
+    w.pair(phone, atlas);
+    phone.secrets(|at| at.in_use(&[phone.as_opener()]));
+    phone.sandboxes(|at| {
+        at.on = true;
+        at.said.ask_about_host_ids = vec![atlas.host_id()];
+    });
+    let config = PhoneConfig {
+        guards_secrets: true,
+        ..PhoneConfig::android()
+    };
+    Pocket::at(w, phone, config).write(screens, "secrets.is-it-yours");
 }
 
 fn does(p: &mut Pocket, act: SecretsAct) {

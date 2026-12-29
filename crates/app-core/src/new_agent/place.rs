@@ -438,9 +438,8 @@ impl NewAgent {
         Some(Notice {
             title,
             detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
+            ..Notice::default()
         })
     }
 
@@ -699,9 +698,6 @@ impl NewAgent {
         let outside = self.outside_pull().filter(|_| !self.points.looking());
         let asks = outside.map(|(number, title)| Notice {
             title,
-            detail: None,
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![
                 Button {
                     label: "Use It".to_owned(),
@@ -712,6 +708,7 @@ impl NewAgent {
                     act: of(NewAgentAct::ChoosingFrom(true)),
                 },
             ],
+            ..Notice::default()
         });
         match self.place(profile, told) {
             RunsIn::Folder => None,

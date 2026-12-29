@@ -74,7 +74,7 @@ pub struct DeskNotice {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Noticed {
     /// A device asks to pair.
-    Pairing(app_core::devices::AskView),
+    Pairing(Box<app_core::devices::AskView>),
     /// A command in a terminal waits for a key.
     Command(app_core::approvals::TypedNotice),
 }

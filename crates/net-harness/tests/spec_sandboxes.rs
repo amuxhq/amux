@@ -2579,7 +2579,13 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
         let strange: Vec<_> = runtime.strange_machines().into_values().flatten().collect();
         // A real provider says how old it is, and it is not a day.
         let asked_about = device == STRANGER && !world.ground.is_real();
-        assert_eq!(strange.contains(&machine.name), asked_about, "{device}");
+        let of: Vec<_> = strange
+            .iter()
+            .filter(|one| one.name == machine.name)
+            .map(|one| &*one.repository)
+            .collect();
+        let expected = if asked_about { &[SHOP][..] } else { &[] };
+        assert_eq!(of, expected, "{device}");
     }
     let account = world.account.as_bytes().to_vec();
     let asked = wire::DeleteUnknownMachineRequest {

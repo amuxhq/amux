@@ -379,7 +379,7 @@ mod tests {
     async fn makes(machines: &dyn SandboxProvider, number: u8) -> (MachineName, MachineRef) {
         let name = MachineName::new("test-0", &[number; 16], u32::from(number));
         let made = loop {
-            match machines.create(&name, &From::Base, GB_8).await {
+            match machines.create(&name, &From::Base, GB_8, "").await {
                 // Its image is only just there.
                 Err(ProviderError::Busy { .. }) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;

@@ -55,6 +55,9 @@ pub struct Made {
     pub number: u16,
     /// The copy it started from, or none for the plain image.
     pub copy: Option<String>,
+    /// The repository it is for, for whoever finds it and knows nothing of it.
+    #[serde(default)]
+    pub repository: String,
     /// As it was asked for, so that asking again can be told from asking
     /// for something else.
     pub asked: Size,
@@ -625,6 +628,7 @@ mod tests {
         let mut made = Made {
             number: 0,
             copy: None,
+            repository: String::new(),
             asked: size(8192),
             size: size(4096),
             at_ms: 0,

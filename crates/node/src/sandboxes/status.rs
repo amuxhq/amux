@@ -281,11 +281,12 @@ impl ProfileRuntime {
             sign_ins,
             sandboxes,
             unknown_machines: unknown
-                .flat_map(|(account, names)| {
-                    names.into_iter().map(move |name| UnknownMachine {
+                .flat_map(|(account, found)| {
+                    found.into_iter().map(move |one| UnknownMachine {
                         sandbox_provider_id: account.clone(),
-                        name: name.0,
-                        ..UnknownMachine::default()
+                        name: one.name.0,
+                        repository: one.repository,
+                        made_at_ms: one.made_at.map(|at| at as i64),
                     })
                 })
                 .collect(),

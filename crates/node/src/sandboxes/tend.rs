@@ -431,7 +431,8 @@ impl ProfileRuntime {
             })?,
             Do::List => return Ok(Done::Listed(provider.list().await?)),
             Do::Create(asked) => {
-                let made = provider.create(&asked.name, &asked.from, asked.size);
+                let of = &sandbox.repository;
+                let made = provider.create(&asked.name, &asked.from, asked.size, of);
                 match (made.await, &asked.from) {
                     // It starts from another then, or waits for one.
                     (Err(ProviderError::Gone), From::Copy(copy)) => {

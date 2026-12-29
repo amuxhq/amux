@@ -348,6 +348,7 @@
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
         "ran_out": false,
+        "repository": "",
         "said": "running"
       }
     }
@@ -491,6 +492,7 @@
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
         "ran_out": false,
+        "repository": "",
         "said": "running"
       }
     }
@@ -634,6 +636,7 @@
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
         "ran_out": false,
+        "repository": "",
         "said": "running"
       }
     }
@@ -775,6 +778,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]
@@ -2346,6 +2350,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
             "ran_out": false,
+            "repository": "",
             "said": "suspended"
           }
         ]
@@ -2607,6 +2612,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]
@@ -3042,6 +3048,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
             "ran_out": false,
+            "repository": "",
             "said": "cold"
           }
         ]
@@ -3348,6 +3355,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]
@@ -3869,6 +3877,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]
@@ -4227,6 +4236,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
             "ran_out": false,
+            "repository": "",
             "said": "suspended"
           }
         ]
@@ -4626,6 +4636,7 @@
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]
@@ -5601,6 +5612,7 @@
         "name": "amux-test-1798273462-02020202020202020202020202020202-00000002",
         "power": "Running",
         "ran_out": false,
+        "repository": "",
         "said": "running"
       }
     }
@@ -5834,6 +5846,7 @@
             "name": "amux-test-1798273462-02020202020202020202020202020202-00000002",
             "power": "Running",
             "ran_out": false,
+            "repository": "",
             "said": "running"
           }
         ]

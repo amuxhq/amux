@@ -389,8 +389,10 @@ account and:
 - notes machines no sandbox accounts for, once they are a day old, or at once
   where the provider doesn't say when it made them. They are never deleted
   unasked: another device may have started one and not met this one since. The
-  person deletes such a machine, or has it asked whose it is
-  (`amux internal sandbox whose`) and taken up as a sandbox again;
+  person deletes such a machine, or has it taken up as a sandbox again. amux writes the
+  repository beside a machine at its provider as it makes it, and shows that and
+  its age. What is on such a machine could say anything, so it is asked only for
+  the key it answers under (`amux internal sandbox whose`);
 - wakes for a moment the sandboxes whose disks the provider may soon clear,
   and uses for a moment the copies it may;
 - deletes copies no repository starts from any more;

@@ -19383,6 +19383,9 @@ pub struct Machine {
     /// it is gone.
     #[prost(bool, tag = "7")]
     pub ran_out_of_memory: bool,
+    /// As it was made for.
+    #[prost(string, tag = "8")]
+    pub repository: ::prost::alloc::string::String,
 }
 impl ::prost::Name for Machine {
     const NAME: &'static str = "Machine";
@@ -19622,6 +19625,9 @@ pub struct CreateMachineRequest {
     /// The copy to start from. Absent: the plain image.
     #[prost(string, optional, tag = "3")]
     pub copy: ::core::option::Option<::prost::alloc::string::String>,
+    /// The repository it is for, to say of it from then on.
+    #[prost(string, tag = "4")]
+    pub repository: ::prost::alloc::string::String,
 }
 impl ::prost::Name for CreateMachineRequest {
     const NAME: &'static str = "CreateMachineRequest";
@@ -21390,6 +21396,25 @@ impl ::prost::Name for SandboxConfig {
         "type.googleapis.com/amux.v1.SandboxConfig".into()
     }
 }
+/// What a sandbox prints, in base64, for `amux internal sandbox whose`: a device
+/// asks it of a machine none of its person's devices knows. It is all the
+/// machine is asked, since whatever runs there could have it say more.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaysWhose {
+    /// As in `SandboxConfig`.
+    #[prost(bytes = "vec", tag = "1")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SaysWhose {
+    const NAME: &'static str = "SaysWhose";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaysWhose".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaysWhose".into()
+    }
+}
 /// The sandbox links to it over a line inside that computer, which no network
 /// and no plan is needed for.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -22733,7 +22758,7 @@ pub struct UnknownMachine {
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
-    /// Whose work is on it; empty where the machine has not said.
+    /// The repository it was made for; empty where its provider kept no note.
     #[prost(string, tag = "3")]
     pub repository: ::prost::alloc::string::String,
     /// Absent where the provider does not say.

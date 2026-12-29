@@ -84,8 +84,7 @@ pub const UPDATE: &str = "set -e
 curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
 amux server stop >&2";
 
-/// What is run on a machine no device knows, to hear whose it is: it prints
-/// what the shared list would hold of the sandbox.
+/// What is run on a machine no device knows, to hear the key it answers under.
 pub const WHOSE: &str = "amux internal sandbox whose";
 
 /// What was asked of the provider for this sandbox.
@@ -1167,6 +1166,7 @@ mod tests {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: true,
         };
         let listing = Listing {
@@ -1223,6 +1223,7 @@ mod tests {
                 said: String::new(),
                 made_at: None,
                 asleep_since: None,
+                repository: String::new(),
                 ran_out: false,
             };
             Done::Listed(Listing {

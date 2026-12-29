@@ -42,7 +42,16 @@ const WAKES_WITHIN: Duration = Duration::from_secs(10 * 60);
 const LEFT_AFTER: i64 = 60 * 60 * 1000;
 
 /// The machines nobody knows, by the account they are in.
-pub(super) type Strangers = BTreeMap<Vec<u8>, Vec<MachineName>>;
+pub(super) type Strangers = BTreeMap<Vec<u8>, Vec<Stranger>>;
+
+/// A machine nobody knows, by what amux wrote of it as it was made and by when
+/// that was: what is on it could say anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub name: MachineName,
+    pub repository: String,
+    pub made_at: Option<Ms>,
+}
 
 /// Looks now and again until the task is aborted.
 pub(super) async fn keep_up(runtime: Runtime) {
@@ -140,8 +149,12 @@ impl ProfileRuntime {
                 }
             }
             if !unknown.is_empty() {
-                let names = unknown.into_iter().map(|machine| machine.name);
-                strangers.insert(account, names.collect());
+                let found = unknown.into_iter().map(|machine| Stranger {
+                    name: machine.name,
+                    repository: machine.repository,
+                    made_at: machine.made_at,
+                });
+                strangers.insert(account, found.collect());
             }
             let touch_every = provider.facts().touch_every;
             let in_use = self.copies_in_use();
@@ -174,7 +187,7 @@ impl ProfileRuntime {
 
     /// The machines none of the person's devices knows, by the account each
     /// is in, as last looked.
-    pub fn strange_machines(&self) -> BTreeMap<Vec<u8>, Vec<MachineName>> {
+    pub fn strange_machines(&self) -> BTreeMap<Vec<u8>, Vec<Stranger>> {
         self.sandboxes.strangers.borrow().clone()
     }
 
@@ -216,10 +229,10 @@ impl ProfileRuntime {
 
     fn no_stranger(&self, account: &[u8], name: &str) {
         self.sandboxes.strangers.send_modify(|strangers| {
-            if let Some(names) = strangers.get_mut(account) {
-                names.retain(|held| held.0 != name);
+            if let Some(found) = strangers.get_mut(account) {
+                found.retain(|held| held.name.0 != name);
             }
-            strangers.retain(|_, names| !names.is_empty());
+            strangers.retain(|_, found| !found.is_empty());
         });
     }
 
@@ -235,7 +248,9 @@ impl ProfileRuntime {
         Ok(())
     }
 
-    /// Takes a machine nobody knows up as the sandbox it says it is.
+    /// Takes a machine nobody knows up as the sandbox it was made for. It is
+    /// believed in one thing: the key it answers under. An agent there could
+    /// have it say anything else.
     pub(crate) async fn recover_unknown_machine(
         self: &Arc<Self>,
         account: &[u8],
@@ -255,13 +270,16 @@ impl ProfileRuntime {
         }
         let said = tokio::time::timeout(SAYS_WITHIN, asks_whose(&*provider, &machine)).await;
         let said = in_time(said).map_err(|error| refused(&error))?;
-        let held = crate::sandboxed::of_whom(&said.stdout)
+        let pubkey = crate::sandboxed::key_said(&said.stdout)
             .filter(|_| said.exit_code == 0)
             .ok_or_else(|| cannot("nothing was ever started on that machine"))?;
         let size = provider.facts().default_size;
         let started = SharedSandbox {
             sandbox_provider_id: account.to_vec(),
-            ..held
+            repository: machine.repository,
+            purpose: SandboxPurpose::Chat as i32,
+            pubkey,
+            ..SharedSandbox::default()
         };
         let runs_on = SharedSandboxMachine {
             machine: Some(SandboxMachine {

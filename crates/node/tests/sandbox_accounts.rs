@@ -50,7 +50,13 @@ impl SandboxProvider for Pretend {
     async fn list(&self) -> Result<Listing, ProviderError> {
         unreachable!()
     }
-    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+    async fn create(
+        &self,
+        _: &MachineName,
+        _: &From,
+        _: Size,
+        _: &str,
+    ) -> Result<Machine, ProviderError> {
         unreachable!()
     }
     async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {
@@ -584,6 +590,7 @@ impl SandboxProvider for Empty {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         };
         Ok(Listing {
@@ -591,7 +598,13 @@ impl SandboxProvider for Empty {
             ..Listing::default()
         })
     }
-    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+    async fn create(
+        &self,
+        _: &MachineName,
+        _: &From,
+        _: Size,
+        _: &str,
+    ) -> Result<Machine, ProviderError> {
         panic!("a second machine is asked for")
     }
     async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {

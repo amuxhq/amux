@@ -248,11 +248,13 @@ impl SandboxProvider for Folders {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let call = Call::Create {
             name: name.clone(),
             from: from.clone(),
             size,
+            repository: repository.to_owned(),
         };
         match self.shared.ask(&call)? {
             Answer::Machine(machine) => Ok(machine),
@@ -353,7 +355,7 @@ mod tests {
         let machines = crate::stand_in::machines(dir.path(), traits);
         let size = machines.facts().default_size;
         let name = MachineName("amux-test".into());
-        let made = machines.create(&name, &From::Base, size).await.unwrap();
+        let made = machines.create(&name, &From::Base, size, "").await.unwrap();
         // Only the shell's command names the machine: the program it waits
         // for is the system's.
         let script = r#"sh -c 'sleep 300 & echo $! > inner; wait' "$PRETEND_MACHINE" >/dev/null 2>&1 &

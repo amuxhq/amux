@@ -558,7 +558,7 @@ async fn a_computers_machines_are_used_over_the_link_to_it() {
         cpus: 2,
         memory_gb: 2,
     };
-    let made = computer.create(&name, &From::Base, size).await.unwrap();
+    let made = computer.create(&name, &From::Base, size, "").await.unwrap();
     let used = use_it(&*computer, &made.id, &name, size).await;
     let gone = computer.delete(&made.id).await;
     used.unwrap();

@@ -93,6 +93,7 @@ fn machine(told: wire::Machine) -> Machine {
         },
         made_at: u64::try_from(told.made_at_ms).ok(),
         asleep_since: None,
+        repository: told.repository,
         ran_out: told.ran_out_of_memory,
     }
 }
@@ -151,6 +152,7 @@ where
         name: &MachineName,
         from: &From,
         asked: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let request = CreateMachineRequest {
             name: name.0.clone(),
@@ -159,6 +161,7 @@ where
                 From::Base => None,
                 From::Copy(copy) => Some(copy.0.clone()),
             },
+            repository: repository.to_owned(),
         };
         let mut calls = self.calls.clone();
         let made = calls.create_machine(request).await;

@@ -150,6 +150,7 @@ pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<(
             memory_mib,
         }),
         copy: copy.map(str::to_owned),
+        repository: String::new(),
     };
     client().create_machine(request).await?;
     Ok(())

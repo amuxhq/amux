@@ -1109,6 +1109,7 @@ mod tests {
         "TerminalControlEvent",
         // What a sandbox is told as it starts, on a command's input.
         "SandboxConfig",
+        "SaysWhose",
         // What one keeps of its part in a setup, on its own disk.
         "SetUpKept",
         // The values on the list a person's devices share.

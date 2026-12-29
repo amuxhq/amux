@@ -586,9 +586,10 @@ impl SandboxProvider for OnReal {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let asked = Instant::now();
-        let made = self.at.create(name, from, size).await?;
+        let made = self.at.create(name, from, size, repository).await?;
         self.took("  create", asked);
         if let Some(script) = self.pretends.lock().unwrap().clone() {
             let mut pretending = self.pretending.lock().unwrap();

@@ -960,7 +960,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     let name = MachineName::new(&real.mark, &[9; 16], Uuid::new_v4().as_fields().0);
     let size = provider.facts().default_size;
     let made = world.until("a machine of the copy", || async {
-        provider.create(&name, &from, size).await
+        provider.create(&name, &from, size, "").await
     });
     let made = made.await.unwrap();
     let up = world.until("it to run", || async {

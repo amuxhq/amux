@@ -177,6 +177,7 @@ pub struct Told {
     pub address: String,
     pub problem: String,
     pub made_at_ms: i64,
+    pub repository: String,
     pub ran_out: bool,
 }
 
@@ -247,9 +248,9 @@ impl Held {
     }
 
     fn told(&self) -> Told {
-        let (size, made_at_ms) = {
+        let (size, made_at_ms, repository) = {
             let made = lock(&self.made);
-            (made.size, made.at_ms)
+            (made.size, made.at_ms, made.repository.clone())
         };
         Told {
             name: self.machine.name.clone(),
@@ -258,6 +259,7 @@ impl Held {
             address: self.machine.address(),
             problem: lock(&self.work).problem.clone(),
             made_at_ms,
+            repository,
             ran_out: lock(&self.work).ran_out,
         }
     }
@@ -603,7 +605,13 @@ impl Service {
         )
     }
 
-    pub fn create(self: &Arc<Self>, name: &str, copy: Option<&str>, asked: Size) -> Done<Told> {
+    pub fn create(
+        self: &Arc<Self>,
+        name: &str,
+        copy: Option<&str>,
+        repository: &str,
+        asked: Size,
+    ) -> Done<Told> {
         check_name(name)?;
         let from = {
             let ready = lock(&self.ready);
@@ -651,6 +659,7 @@ impl Service {
         let made = Made {
             number,
             copy: copy.map(str::to_owned),
+            repository: repository.to_owned(),
             asked,
             size,
             at_ms: SystemTime::now()

@@ -86,7 +86,7 @@ impl Call {
         match self {
             Call::Check => told(&provider.check().await),
             Call::List => told(&provider.list().await),
-            Call::Create(name, from, size) => told(&provider.create(name, from, *size).await),
+            Call::Create(name, from, size) => told(&provider.create(name, from, *size, "").await),
             Call::Start(id, size) => told(&provider.start(id, *size).await),
             Call::Stop(id) => told(&provider.stop(id).await),
             Call::Delete(id) => told(&provider.delete(id).await),
@@ -355,10 +355,11 @@ impl SandboxProvider for Recorded {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let call = Call::Create(name.clone(), from.clone(), size);
         self.by
-            .during(call, self.adapter.create(name, from, size))
+            .during(call, self.adapter.create(name, from, size, repository))
             .await
     }
 

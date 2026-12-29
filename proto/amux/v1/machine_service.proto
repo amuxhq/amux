@@ -73,6 +73,8 @@ message Machine {
   // The computer ended it for want of memory since it last slept, so what ran in
   // it is gone.
   bool ran_out_of_memory = 7;
+  // As it was made for.
+  string repository = 8;
 }
 
 message DescribeMachinesRequest {}
@@ -145,6 +147,8 @@ message CreateMachineRequest {
   MachineSize size = 2;
   // The copy to start from. Absent: the plain image.
   optional string copy = 3;
+  // The repository it is for, to say of it from then on.
+  string repository = 4;
 }
 
 message CreateMachineResponse {

@@ -47,6 +47,7 @@ pub enum Call {
         name: MachineName,
         from: From,
         size: Size,
+        repository: String,
     },
     Start {
         id: MachineRef,
@@ -179,6 +180,7 @@ struct Held {
     /// What it was created with: the same name with anything else is refused.
     from: From,
     size: Size,
+    repository: String,
     state: State,
     boot: u32,
     deadline: Option<Duration>,
@@ -397,6 +399,7 @@ impl Rules {
             said: said.into(),
             made_at: None,
             asleep_since: None,
+            repository: held.repository.clone(),
             ran_out: false,
         }
     }
@@ -456,7 +459,12 @@ impl Rules {
                     })
                     .collect(),
             })),
-            Call::Create { name, from, size } => {
+            Call::Create {
+                name,
+                from,
+                size,
+                repository,
+            } => {
                 if let Some(id) = self.id(name) {
                     let held = &self.machines[&id];
                     if held.from != *from || held.size != *size {
@@ -487,6 +495,7 @@ impl Rules {
                     name: name.clone(),
                     from: from.clone(),
                     size: *size,
+                    repository: repository.clone(),
                     state: State::Running,
                     boot: 1,
                     deadline: self.traits.facts.deadline.map(|ahead| now + ahead),
@@ -613,6 +622,7 @@ mod tests {
             name: MachineName(name.into()),
             from: From::Base,
             size: SIZE,
+            repository: String::new(),
         }
     }
 
@@ -637,6 +647,7 @@ mod tests {
                 cpus: 8,
                 memory_gb: 16,
             },
+            repository: String::new(),
         };
         assert!(
             rules.ask(S * 3, &bigger).0.is_err(),

@@ -72,6 +72,14 @@ message SandboxConfig {
   uint32 needs = 24;
 }
 
+// What a sandbox prints, in base64, for `amux internal sandbox whose`: a device
+// asks it of a machine none of its person's devices knows. It is all the
+// machine is asked, since whatever runs there could have it say more.
+message SaysWhose {
+  // As in `SandboxConfig`.
+  bytes pubkey = 1;
+}
+
 // The sandbox links to it over a line inside that computer, which no network
 // and no plan is needed for.
 message SandboxLine {

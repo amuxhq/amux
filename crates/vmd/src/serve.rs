@@ -331,6 +331,7 @@ fn on_the_wire(told: Told) -> Machine {
         address: told.address,
         problem: told.problem,
         made_at_ms: told.made_at_ms,
+        repository: told.repository,
         ran_out_of_memory: told.ran_out,
     }
 }
@@ -389,7 +390,8 @@ impl MachineService for Calls {
         let name = asked.name.clone();
         let told = self
             .ask(move |service| {
-                service.create(&asked.name, asked.copy.as_deref(), size(asked.size))
+                let copy = asked.copy.as_deref();
+                service.create(&asked.name, copy, &asked.repository, size(asked.size))
             })
             .await?;
         self.link_to(name.clone(), links_to).await?;

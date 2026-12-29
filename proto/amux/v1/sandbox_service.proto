@@ -301,7 +301,7 @@ message SandboxPlan {
 message UnknownMachine {
   bytes sandbox_provider_id = 1;
   string name = 2;
-  // Whose work is on it; empty where the machine has not said.
+  // The repository it was made for; empty where its provider kept no note.
   string repository = 3;
   // Absent where the provider does not say.
   optional int64 made_at_ms = 4;

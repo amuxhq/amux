@@ -19409,23 +19409,6 @@ pub mod tunnel_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MachineSize {
-    #[prost(uint32, tag = "1")]
-    pub cpus: u32,
-    #[prost(uint32, tag = "2")]
-    pub memory_mib: u32,
-}
-impl ::prost::Name for MachineSize {
-    const NAME: &'static str = "MachineSize";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.MachineSize".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.MachineSize".into()
-    }
-}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Machine {
     #[prost(string, tag = "1")]
@@ -19433,7 +19416,7 @@ pub struct Machine {
     #[prost(enumeration = "MachinePower", tag = "2")]
     pub power: i32,
     #[prost(message, optional, tag = "3")]
-    pub size: ::core::option::Option<MachineSize>,
+    pub size: ::core::option::Option<SandboxSize>,
     /// Why its last start failed. Empty when it did not.
     #[prost(string, tag = "5")]
     pub problem: ::prost::alloc::string::String,
@@ -19484,9 +19467,6 @@ pub struct DescribeMachinesResponse {
     pub awake_memory_mib: u64,
     #[prost(uint64, tag = "4")]
     pub used_disk_bytes: u64,
-    /// The largest a machine may be here.
-    #[prost(message, optional, tag = "5")]
-    pub largest: ::core::option::Option<MachineSize>,
     /// Set until a machine can start.
     #[prost(message, optional, tag = "6")]
     pub preparing: ::core::option::Option<MachinesPreparing>,
@@ -19691,7 +19671,7 @@ pub struct CreateMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<MachineSize>,
+    pub size: ::core::option::Option<SandboxSize>,
     /// The copy to start from. Absent: the plain image.
     #[prost(string, optional, tag = "3")]
     pub copy: ::core::option::Option<::prost::alloc::string::String>,
@@ -19730,7 +19710,7 @@ pub struct StartMachineRequest {
     pub name: ::prost::alloc::string::String,
     /// The size to have from its next start from disk on.
     #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<MachineSize>,
+    pub size: ::core::option::Option<SandboxSize>,
 }
 impl ::prost::Name for StartMachineRequest {
     const NAME: &'static str = "StartMachineRequest";

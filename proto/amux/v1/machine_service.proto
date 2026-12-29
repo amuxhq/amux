@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/shared_values.proto";
+
 // The virtual machines a person's own Linux computer holds for sandboxes.
 //
 // Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
@@ -50,11 +52,6 @@ service MachineAdminService {
   rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
 }
 
-message MachineSize {
-  uint32 cpus = 1;
-  uint32 memory_mib = 2;
-}
-
 enum MachinePower {
   MACHINE_POWER_UNSPECIFIED = 0;
   MACHINE_POWER_STARTING = 1;
@@ -71,7 +68,7 @@ enum MachinePower {
 message Machine {
   string name = 1;
   MachinePower power = 2;
-  MachineSize size = 3;
+  SandboxSize size = 3;
   // Why its last start failed. Empty when it did not.
   string problem = 5;
   int64 made_at_ms = 6;
@@ -93,8 +90,6 @@ message DescribeMachinesResponse {
   // and the image take on disk.
   uint64 awake_memory_mib = 3;
   uint64 used_disk_bytes = 4;
-  // The largest a machine may be here.
-  MachineSize largest = 5;
   // Set until a machine can start.
   optional MachinesPreparing preparing = 6;
   // The amux the service is.
@@ -156,7 +151,7 @@ message MachineCopy {
 
 message CreateMachineRequest {
   string name = 1;
-  MachineSize size = 2;
+  SandboxSize size = 2;
   // The copy to start from. Absent: the plain image.
   optional string copy = 3;
   // The repository it is for, to say of it from then on.
@@ -170,7 +165,7 @@ message CreateMachineResponse {
 message StartMachineRequest {
   string name = 1;
   // The size to have from its next start from disk on.
-  MachineSize size = 2;
+  SandboxSize size = 2;
 }
 
 message StartMachineResponse {}

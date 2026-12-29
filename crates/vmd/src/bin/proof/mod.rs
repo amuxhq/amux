@@ -8,7 +8,7 @@ use tonic::transport::{Channel, Endpoint};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
-    ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest, SaveMachineCopyRequest,
+    ListMachinesRequest, MachinePower, RunInMachineRequest, SandboxSize, SaveMachineCopyRequest,
     StartMachineRequest, StopMachineRequest,
 };
 
@@ -86,8 +86,8 @@ pub async fn main() -> Result<()> {
             println!("copies: {:?}", all.copies);
             Ok(())
         }
-        ["create", name, memory_mib] => create(name, memory_mib.parse()?, None).await,
-        ["create", name, memory_mib, copy] => create(name, memory_mib.parse()?, Some(copy)).await,
+        ["create", name, memory_gb] => create(name, memory_gb.parse()?, None).await,
+        ["create", name, memory_gb, copy] => create(name, memory_gb.parse()?, Some(copy)).await,
         ["start", name] => start(name).await,
         ["stop", name] => stop(name).await,
         ["delete", name] => delete(name).await,
@@ -111,13 +111,13 @@ pub async fn main() -> Result<()> {
                 .await?;
             Ok(())
         }
-        ["cycles", machines, rounds, memory_mib] => {
-            sleeps::cycles(machines.parse()?, rounds.parse()?, memory_mib.parse()?).await
+        ["cycles", machines, rounds, memory_gb] => {
+            sleeps::cycles(machines.parse()?, rounds.parse()?, memory_gb.parse()?).await
         }
-        ["cuts", rounds, memory_mib] => sleeps::cuts(rounds.parse()?, memory_mib.parse()?).await,
-        ["gives-back", memory_mib] => sleeps::gives_back(memory_mib.parse()?).await,
-        ["fills", memory_mib] => sleeps::fills(memory_mib.parse()?).await,
-        ["many", count, memory_mib] => sleeps::many(count.parse()?, memory_mib.parse()?).await,
+        ["cuts", rounds, memory_gb] => sleeps::cuts(rounds.parse()?, memory_gb.parse()?).await,
+        ["gives-back", memory_gb] => sleeps::gives_back(memory_gb.parse()?).await,
+        ["fills", memory_gb] => sleeps::fills(memory_gb.parse()?).await,
+        ["many", count, memory_gb] => sleeps::many(count.parse()?, memory_gb.parse()?).await,
         _ => bail!("see docs/SANDBOX_COMPUTERS.md"),
     }
 }
@@ -136,13 +136,10 @@ pub fn client() -> Client {
     wire::machine_service_client(channel)
 }
 
-pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<()> {
+pub async fn create(name: &str, memory_gb: u32, copy: Option<&str>) -> Result<()> {
     let request = CreateMachineRequest {
         name: name.into(),
-        size: Some(MachineSize {
-            cpus: 2,
-            memory_mib,
-        }),
+        size: Some(SandboxSize { cpus: 2, memory_gb }),
         copy: copy.map(str::to_owned),
         repository: String::new(),
     };

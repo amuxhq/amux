@@ -321,7 +321,7 @@ impl Service {
     }
 
     /// One may have all that sandboxes have between them.
-    pub fn largest(&self) -> Size {
+    fn largest(&self) -> Size {
         let cpus = std::thread::available_parallelism().map_or(1, |cpus| cpus.get() as u32);
         Size {
             cpus: cpus.min(MOST_CPUS),

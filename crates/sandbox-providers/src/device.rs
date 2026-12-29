@@ -14,8 +14,8 @@ use tonic::{Code, Status};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
-    HoldMachineRequest, ListMachinesRequest, MachineCopy, MachinePower, MachineSize,
-    RunInMachineRequest, SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
+    HoldMachineRequest, ListMachinesRequest, MachineCopy, MachinePower, RunInMachineRequest,
+    SandboxSize, SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
 };
 
 use crate::SandboxProvider;
@@ -71,10 +71,10 @@ fn error(status: Status) -> ProviderError {
     }
 }
 
-fn size(size: Size) -> Option<MachineSize> {
-    Some(MachineSize {
+fn size(size: Size) -> Option<SandboxSize> {
+    Some(SandboxSize {
         cpus: size.cpus,
-        memory_mib: size.memory_gb * 1024,
+        memory_gb: size.memory_gb,
     })
 }
 

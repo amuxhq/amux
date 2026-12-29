@@ -22,7 +22,7 @@ use wire::{
     DeleteMachineCopyResponse, DeleteMachineRequest, DeleteMachineResponse,
     DescribeMachinesRequest, DescribeMachinesResponse, HoldMachineRequest, HoldMachineResponse,
     ListMachinesRequest, ListMachinesResponse, Machine, MachineCopy, MachineLimits, MachinePower,
-    MachineSize, RunInMachineRequest, RunInMachineResponse, SaveMachineCopyRequest,
+    RunInMachineRequest, RunInMachineResponse, SandboxSize, SaveMachineCopyRequest,
     SaveMachineCopyResponse, SetMachineLimitsRequest, SetMachineLimitsResponse,
     StartMachineRequest, StartMachineResponse, StopMachineRequest, StopMachineResponse,
     TurnOffMachinesRequest, TurnOffMachinesResponse, UpdateMachineServiceRequest,
@@ -315,11 +315,11 @@ async fn asks_to_sleep(mut stream: UnixStream) -> bool {
     matches!(read.await, Ok(Ok(_))) && &asked == b"sleep\n"
 }
 
-fn size(size: Option<MachineSize>) -> Size {
+fn size(size: Option<SandboxSize>) -> Size {
     let size = size.unwrap_or_default();
     Size {
         cpus: size.cpus,
-        memory_mib: size.memory_mib,
+        memory_mib: size.memory_gb.saturating_mul(1024),
     }
 }
 
@@ -335,9 +335,9 @@ fn on_the_wire(told: Told) -> Machine {
     Machine {
         name: told.name,
         power: power.into(),
-        size: Some(MachineSize {
+        size: Some(SandboxSize {
             cpus: told.size.cpus,
-            memory_mib: told.size.memory_mib,
+            memory_gb: told.size.memory_mib / 1024,
         }),
         problem: told.problem,
         made_at_ms: told.made_at_ms,
@@ -374,7 +374,6 @@ impl MachineService for Calls {
         let version = self.version.to_string();
         let told = self.ask(move |service| {
             let config = service.config();
-            let largest = service.largest();
             let short = service.short()?;
             Ok(DescribeMachinesResponse {
                 limits: Some(MachineLimits {
@@ -383,10 +382,6 @@ impl MachineService for Calls {
                 }),
                 awake_memory_mib: service.held_mib(),
                 used_disk_bytes: service.used()?,
-                largest: Some(MachineSize {
-                    cpus: largest.cpus,
-                    memory_mib: largest.memory_mib,
-                }),
                 preparing: service.preparing(),
                 version,
                 short_disk_bytes: short.disk_bytes,

@@ -27,17 +27,5 @@ token, and the pass has the same claims.
 | Codex | The pass, good for about ten days, or an API key | Codex's sign-in also holds what gets the next pass. That changes at every use, so a second machine using it would sign the first out |
 | GitHub | The token | It reaches every repository its person can |
 | Antigravity | The file `agy login` wrote for sandboxes, or a Gemini key | Google's sign-ins don't change as they are used, so all may share one |
-| Grok | The file `grok login` wrote for sandboxes, or an xAI key | It holds what gets the next pass, which may change at every use: see below |
+| Grok | The file `grok login` wrote for sandboxes, or an xAI key | It holds what gets the next pass, which may change at every use: [whether they may share it](../../docs/SANDBOXES.md#whether-sandboxes-may-share-a-sign-in) |
 | OpenCode | The API keys it reads | It has no sign-in of its own to make |
-
-## Whether sandboxes may share one sign-in
-
-`wire::agents::Provider::in_sandboxes` says it of each agent: `Shared` by all,
-`Renewed` by one device that hands out passes, or made in `Each` sandbox.
-Antigravity's and Grok's are `Shared`, which holds for as long as a second
-machine's use doesn't end the first's.
-
-To change one to `Each` is that value alone: the chat's Sign In then signs in
-inside the sandbox, and sandboxes are given nothing for it. To change one to
-`Renewed` also takes what gets its next pass, as `pass` does for Codex, and
-leaving the renewing part out of the file `inside` writes.

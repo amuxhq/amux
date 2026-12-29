@@ -2462,8 +2462,8 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
 }
 
 /// Antigravity runs in a sandbox as Claude does. Nobody signed sandboxes in to
-/// it, so its first message waits; once its person has, from the chat, the
-/// next goes on with both.
+/// it, so its first message waits, while the sandbox sleeps too; once its
+/// person has, it goes by itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_agent_in_a_sandbox_goes_on_once_its_person_signed_in() {
     let world = World::new(&["desk"], quick(), many_turns()).await;
@@ -2492,6 +2492,8 @@ async fn another_agent_in_a_sandbox_goes_on_once_its_person_signed_in() {
     });
     waits.await.unwrap();
 
+    world.until_power(Power::Asleep).await;
+
     let sign_in = wire::SharedSignIn {
         sign_in: Some(SignIn::Pass(b"google's".to_vec())),
         ..wire::SharedSignIn::default()
@@ -2500,19 +2502,7 @@ async fn another_agent_in_a_sandbox_goes_on_once_its_person_signed_in() {
     let kept = (desk.shared()).set("sign-in/antigravity", sign_in.encode_to_vec());
     kept.unwrap();
     drop(desk);
-    let prompt = wire::PromptInput {
-        text: "Go on.".into(),
-        ..wire::PromptInput::default()
-    };
-    let prompt = wire::AcpInput {
-        of: Some(wire::acp_input::Of::Prompt(prompt)),
-    };
-    let input = wire::Input::new(Uuid::new_v4().as_bytes().to_vec(), prompt);
-    let person = world.net.person("desk").await.unwrap();
-    let sent = person.agent(&world.chat()).send_input(input).await.unwrap();
-    let taken = matches!(sent.of, Some(wire::send_input_response::Of::Accepted(_)));
-    assert!(taken, "{sent:?}");
-    world.until_says("desk", "Reply 2.").await;
+    world.until_says("desk", "Reply 1.").await;
     let held = world.on_machine(&format!("cat ~/{ANTIGRAVITY_AUTH}")).await;
     assert_eq!(held, "google's");
     world.end().await;

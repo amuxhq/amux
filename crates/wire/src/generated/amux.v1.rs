@@ -36302,7 +36302,8 @@ impl ::prost::Name for StopRequests {
 }
 /// The provider reads the sign-in it is given as it starts, and has another now.
 /// An idle agent whose provider holds nothing suspends at once, so that the
-/// next message starts the provider with it. Any other goes on as it is.
+/// next message starts the provider with it. One whose messages wait for a
+/// session the provider would not open asks it again. Any other goes on as it is.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Rest {}
 impl ::prost::Name for Rest {

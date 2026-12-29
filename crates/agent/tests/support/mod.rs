@@ -645,7 +645,7 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    async fn send(&mut self, of: ctl_frame::Of) {
+    pub async fn send(&mut self, of: ctl_frame::Of) {
         agent::write_frame(&mut self.writer, &CtlFrame { of: Some(of) })
             .await
             .expect("ctl.sock takes the frame");

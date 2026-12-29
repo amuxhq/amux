@@ -68,8 +68,8 @@ no ids (they arrive on inputs and facts) and does no I/O. It implements
 An `Event` is a provider `Fact`, a person's `Input`, a person's input to one
 of the agent's [provider subagents](#provider-subagents) (`ChildInput`), an
 agent message with the envelope its daemon set, the daemon's word that a Codex agent was renamed,
-a `Tick`, the provider's exit, the daemon being lost, a stop request, the process
-exiting, or the agent folder's git facts (`Git`, none outside a repository),
+a `Tick`, the provider's exit, the daemon being lost, a stop request, a new sign-in
+(`SignedIn`), the process exiting, or the agent folder's git facts (`Git`, none outside a repository),
 which the shared core publishes on the snapshot. A fact carries its `Channel`: `Stream` for Claude, `Rpc` for Codex
 and ACP agents, and `Agent` for the agent process's own facts.
 

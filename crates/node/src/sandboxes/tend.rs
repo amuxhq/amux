@@ -70,7 +70,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         // stopped, a removed phone say, may not have been passed on.
         if values.as_ref() != Some(&given) {
             device.has_news();
-            values = Some(given);
+            let before = values.replace(given.clone());
+            if before.is_some_and(|before| sign_ins(&before.0).ne(sign_ins(&given.0))) {
+                tokio::spawn(super::wakes_waiting(runtime.clone(), unit.clone()));
+            }
         }
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
         if let Some(script) = said.copy_is_old_for.filter(|_| !is_deleted) {
@@ -261,6 +264,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             }
         }
     }
+}
+
+fn sign_ins(given: &[wire::SharedValue]) -> impl Iterator<Item = &wire::SharedValue> {
+    given.iter().filter(|value| value.name.starts_with(SIGN_IN))
 }
 
 fn entry(sandbox: &SharedSandbox, deleted: bool) -> Entry {

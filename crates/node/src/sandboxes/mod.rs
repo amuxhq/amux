@@ -512,15 +512,7 @@ pub(crate) async fn awake(runtime: &Runtime, host: HostId) -> Result<Option<Want
 /// Waits until a sandbox whose agent is signed out has the sign-ins there are:
 /// a person who has just signed in sends their message at once.
 async fn has_its_sign_in(runtime: &Runtime, unit: &Arc<Unit>) {
-    let Some(me) = runtime.upgrade() else { return };
-    let of = unit.id.as_bytes().to_vec();
-    let rows = me.read_store(|store| store.agents()).await;
-    let is_out = rows.is_ok_and(|rows| {
-        let mut rows = rows.unwrap_or_default().into_iter();
-        rows.any(|row| row.agent.host == of && is_signed_out(&row.status))
-    });
-    drop(me);
-    if !is_out {
+    if signed_out(runtime, unit).await.is_empty() {
         return;
     }
     // How it stands may be as of before the sign-in.
@@ -531,7 +523,28 @@ async fn has_its_sign_in(runtime: &Runtime, unit: &Arc<Unit>) {
     let _ = standing.wait_for(|now| !now.up || !now.is_to_hear).await;
 }
 
-/// Whether the agent's last turn was stopped by its having no sign-in.
+/// Wakes a sandbox whose agent has said nothing yet for want of the sign-in
+/// there is now: its first message waits there.
+async fn wakes_waiting(runtime: Runtime, unit: Arc<Unit>) {
+    let rows = signed_out(&runtime, &unit).await;
+    if rows.iter().any(|row| row.status.line.is_none()) {
+        drop(awake(&runtime, unit.id).await);
+    }
+}
+
+/// The sandbox's agents whose last turn was stopped by their having no
+/// sign-in, or that opened no session for want of one.
+async fn signed_out(runtime: &Runtime, unit: &Unit) -> Vec<store::AgentRow> {
+    let Some(me) = runtime.upgrade() else {
+        return Vec::new();
+    };
+    let of = unit.id.as_bytes().to_vec();
+    let rows = me.read_store(|store| store.agents()).await;
+    let mut rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+    rows.retain(|row| row.agent.host == of && is_signed_out(&row.status));
+    rows
+}
+
 fn is_signed_out(status: &wire::AgentStatus) -> bool {
     let of = status.notice.as_ref().and_then(|notice| notice.of.as_ref());
     matches!(of, Some(wire::notice::Of::Blocked(blocked))

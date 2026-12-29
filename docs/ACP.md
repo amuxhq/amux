@@ -93,9 +93,9 @@ which is a menu in a terminal. What amux knows of whether it worked comes from t
 
 - **At `initialize`**, where a built-in shows it (Grok lists the `cached_token` auth method only while signed in).
 - **From a refused session**: a session refused `AUTH_REQUIRED` does not end the agent. It waits, idle and signed
-  out, holding every prompt in its queue, and each prompt that arrives asks again with the very
-  request that was refused, so a refused resume is asked again as a resume. Once the session opens, the queue
-  drains in order.
+  out, holding every prompt, and each prompt that arrives asks again with the very
+  request that was refused, so a refused resume is asked again as a resume. The daemon's word that the program was
+  signed in asks again too, so what waits needs no further prompt. Once the session opens, the prompts go in order.
 
 The words a person sees for how to sign in, carried as the descriptor's `sign_in_hint`, are the agent's own where
 an auth method's description names a command to run ("Run `opencode auth login` in the terminal"). Where none does

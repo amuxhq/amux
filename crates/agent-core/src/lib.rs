@@ -1066,9 +1066,12 @@ impl<I: Interpreter> Agent<I> {
 
     /// Suspends now where that loses nothing. Housekeeping the interpreter
     /// has yet to do needs the provider's sign-in as much as a turn does, so
-    /// it is not waited for.
+    /// it is not waited for. A provider something waits for is told instead.
     fn rest(&mut self, out: &mut Vec<Output>) {
         if !self.idle() {
+            if self.life.mode == Mode::Running {
+                self.feed(Event::SignedIn, out);
+            }
             return;
         }
         self.cancel_suspension(out);

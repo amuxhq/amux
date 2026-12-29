@@ -1727,6 +1727,11 @@ pub struct Envelope {
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
+    /// The recipient works in a sandbox, which reaches only the agents in it and
+    /// the one it was started for, and the sender is neither: no answer to this
+    /// can come. The recipient's host says so.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
     #[prost(oneof = "envelope::Body", tags = "4, 5, 6")]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -3882,6 +3887,10 @@ pub struct AgentMessage {
     /// For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
     #[prost(message, optional, boxed, tag = "6")]
     pub outcome: ::core::option::Option<::prost::alloc::boxed::Box<ApprovalOutcome>>,
+    /// The recipient works in a sandbox that does not reach the sender, so no
+    /// answer comes. Of a received message, and of a sent one once it was sent.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
 }
 impl ::prost::Name for AgentMessage {
     const NAME: &'static str = "AgentMessage";

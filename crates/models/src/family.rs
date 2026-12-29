@@ -1766,6 +1766,7 @@ impl<'a> Transition<'a> {
                         text: "and the flaky test".into(),
                         attachments: Vec::new(),
                     })),
+                    cannot_answer: false,
                 };
                 self.feed(
                     CHILDS,

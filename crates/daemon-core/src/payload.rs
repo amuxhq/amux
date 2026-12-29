@@ -408,6 +408,7 @@ pub fn report_envelope(
             agent_id: report.parent_agent_id,
         }),
         body: report.report.map(wire::envelope::Body::Report),
+        cannot_answer: false,
     }
 }
 

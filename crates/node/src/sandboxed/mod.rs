@@ -731,6 +731,20 @@ impl Sandboxed {
         }
     }
 
+    /// Whether what an agent here writes to `caller` gets there: it is here
+    /// too, or this is the sandbox it started. A person reads every chat.
+    pub(crate) fn reaches(&self, own: HostId, caller: &crate::api::Caller) -> bool {
+        let crate::api::Caller::Agent { agent, .. } = caller else {
+            return true;
+        };
+        let config = self.config.lock().unwrap();
+        let starter = config.starter.as_ref().and_then(|starter| {
+            let id = starter.agent.as_ref()?;
+            Some((&*starter.host_id, &*id.agent_id))
+        });
+        agent.host == own || starter == Some((agent.host.as_bytes(), agent.agent.as_bytes()))
+    }
+
     /// Tells the agents at work here what they can't see of the sandbox. What
     /// nobody is at work to hear waits for whoever is next.
     async fn tells_agents(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>, free: Option<u64>) {

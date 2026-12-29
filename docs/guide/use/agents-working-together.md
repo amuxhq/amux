@@ -123,6 +123,11 @@ device is off when a subagent finishes, its report waits in the sandbox, and the
 agent gets it when your device is back. An agent in a sandbox can start
 subagents there, but no more sandboxes.
 
+An agent in a sandbox can write to the agents in its sandbox and to the one that
+started it, and to no others. Your other agents can still send it a message. It
+just can't answer, so the message says "can't answer from its sandbox" in the
+sender's chat, and both agents are told. Open its chat to see how it went.
+
 ## An agent of your own
 
 Ask an agent for a new agent of your own and it starts one that stands by

@@ -259,6 +259,56 @@ async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message
     world.end().await;
 }
 
+/// Two agents on the desk write to a subagent in a sandbox: the one that started
+/// it, which it can answer, and another, which it can't. All three are told
+/// which it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_a_sandbox_cannot_answer_says_so_to_both() {
+    // At work throughout: one that is done is written to by its parent alone.
+    let mut world = World::new(&["desk"], quick(), opens_after(600_000)).await;
+    let tells = |words: &str| calls("message_agent", json!({ "to": "scout", "text": words }));
+    lead(&mut world, vec![starts("scout"), tells("Close it.")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_message(&world, "lead", "Close it.", false).await;
+    let other = AgentDecl::new("other", "desk")
+        .prompt("Tell the scout about the floor.")
+        .steps(vec![tells("Sweep it."), text("I told it."), Step::TurnEnd]);
+    world.net.spawn(other).await.unwrap();
+    until_message(&world, "other", "Sweep it.", true).await;
+
+    world.until_says("desk", "Sweep it.").await;
+    let items = items(&world, scout.agent).await;
+    let mut got = items.iter().filter_map(|item| {
+        let message = agent_message(item)?;
+        Some((item.text.as_str(), message.cannot_answer))
+    });
+    assert_eq!(got.next(), Some(("Close it.", false)));
+    assert_eq!(got.next(), Some(("Sweep it.", true)));
+    world.end().await;
+}
+
+fn agent_message(item: &wire::Item) -> Option<wire::AgentMessage> {
+    match wire::ClaudeItem::decode(&*item.body).unwrap().kind {
+        Some(wire::claude_item::Kind::AgentMessage(message)) => Some(message),
+        _ => None,
+    }
+}
+
+/// Waits until `name`'s chat has the message it sent, and reads there whether
+/// an answer can come.
+async fn until_message(world: &World, name: &str, words: &str, cannot_answer: bool) {
+    let key = world.net.agent(name).unwrap().key();
+    let what = format!("{name} to send {words:?}");
+    let sent = world.until(&what, || async {
+        let items = items(world, key.clone()).await;
+        let sent = items.iter().filter(|item| item.text == words);
+        let sent = sent.filter_map(agent_message).next_back();
+        let is_sent = |message: &wire::AgentMessage| message.send_state() == wire::SendState::Sent;
+        sent.filter(is_sent).ok_or(format!("{items:?}"))
+    });
+    assert_eq!(sent.await.unwrap().cannot_answer, cannot_answer);
+}
+
 /// The device is shut while the subagent works. Its report keeps no machine
 /// awake, and is collected once the device is back, with nobody opening the
 /// chat.

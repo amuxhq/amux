@@ -656,6 +656,7 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             to,
             sent,
             rejection,
+            cannot_answer,
         } => {
             let how = match (kind, sent) {
                 (EnvelopeKind::Finished, _) => "finished".to_owned(),
@@ -664,6 +665,7 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
                 (EnvelopeKind::Waits, _) => "waiting for you".to_owned(),
                 (_, SendState::Sending) => "sending".to_owned(),
                 (_, SendState::Rejected) => format!("not delivered · {rejection}"),
+                _ if *cannot_answer => app_core::CANNOT_ANSWER.to_owned(),
                 _ => String::new(),
             };
             let (icon, did, who) = match to.as_str() {

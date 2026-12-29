@@ -48,6 +48,10 @@ message Envelope {
     ChildReport report = 5;
     ApprovalOutcome outcome = 6;
   }
+  // The recipient works in a sandbox, which reaches only the agents in it and
+  // the one it was started for, and the sender is neither: no answer to this
+  // can come. The recipient's host says so.
+  bool cannot_answer = 7;
 }
 
 // What an agent or a person sends.

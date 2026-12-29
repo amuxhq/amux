@@ -134,7 +134,7 @@ fn forgetful() -> Traits {
             memory: Some(Duration::ZERO),
             ..quick.facts
         },
-        starting: Duration::from_secs(3),
+        starting: Duration::from_millis(1_500),
         runs_early: true,
         ..quick
     }
@@ -631,6 +631,21 @@ impl World {
         match self.ground.is_real() {
             true => tokio::time::sleep(by).await,
             false => drop(self.net.advance(by).unwrap()),
+        }
+    }
+
+    /// What `does` comes to, while time goes by fast for the world's devices:
+    /// they are all it waits for.
+    async fn hurried<T>(&self, does: impl Future<Output = T>) -> T {
+        let hurries = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                self.passes(Duration::from_secs(1)).await;
+            }
+        };
+        tokio::select! {
+            comes_to = does => comes_to,
+            () = hurries => unreachable!("time goes on"),
         }
     }
 
@@ -1217,18 +1232,7 @@ async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
     // A device lets one rest for half a minute before it stops it.
-    world
-        .until("a device to stop it", || async {
-            let power = world.machines().await[0].power;
-            if power == Power::Running {
-                world.passes(Duration::from_secs(1)).await;
-            }
-            (power == Power::Asleep)
-                .then_some(())
-                .ok_or(format!("{power:?}"))
-        })
-        .await
-        .unwrap();
+    world.hurried(world.until_power(Power::Asleep)).await;
     // By its own clock, longer than between two looks at that: a shorter
     // sleep leaves its links as they are.
     tokio::time::sleep(Duration::from_secs(6)).await;
@@ -1519,7 +1523,9 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.until_power(Power::Asleep).await;
     let machine = world.machines().await.remove(0);
     world.ground.vanish(&machine.id).await;
-    let refused = world.send("desk", "Close it.").await.unwrap_err();
+    // Its provider may leave one out of a listing or two.
+    let refused = world.hurried(world.send("desk", "Close it.")).await;
+    let refused = refused.unwrap_err();
     assert!(
         refused.to_string().contains("no longer has it"),
         "{refused}"
@@ -1834,7 +1840,8 @@ async fn a_chat_started_as_the_last_is_deleted_is_refused() {
         let sandbox = laptop.host(sandbox.as_bytes());
         sandbox.agents().create(another).await
     });
-    let early = tokio::time::timeout(Duration::from_secs(3), &mut starting).await;
+    // That it waits has no sign of its own.
+    let early = tokio::time::timeout(Duration::from_secs(1), &mut starting).await;
     assert!(early.is_err(), "it was started: {early:?}");
     world.on_machine("touch ~/go").await;
     deleting.await.unwrap().unwrap();
@@ -2552,12 +2559,13 @@ async fn a_message_to_a_sandbox_another_device_deleted_is_refused() {
     }
     world.until_power(Power::Asleep).await;
     // With no amux it links to nobody until the desk has told it what it is,
-    // and that takes longer than all that the laptop does.
+    // and that is answered once the laptop has done all it does.
     folders.kill_programs(&world.machines().await.remove(0).id);
-    folders.rules().answers_after(Duration::from_secs(10));
+    folders.rules().answers_after(Duration::MAX);
     let deletes = async {
         world.until_power(Power::Running).await;
         world.delete("laptop").await;
+        folders.rules().answers_after(Duration::ZERO);
     };
     let (sent, ()) = tokio::join!(world.sends("desk", "Are you there?"), deletes);
     let refused = sent.unwrap_err().to_string();

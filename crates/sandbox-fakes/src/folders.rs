@@ -299,8 +299,11 @@ impl SandboxProvider for Folders {
             let _ = done.send(ran);
         });
         let answer = answer.await;
-        let answering = self.rules().traits().answering;
-        tokio::time::sleep(answering).await;
+        // A story may change how long that is while it goes by.
+        let ran = Instant::now();
+        while ran.elapsed() < self.rules().traits().answering {
+            tokio::time::sleep(LOOK).await;
+        }
         match answer {
             Ok(Ok(ran)) => Ok(ran),
             Ok(Err(error)) => Err(ProviderError::busy(error.to_string())),

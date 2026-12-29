@@ -327,6 +327,28 @@ message HostRemoved {
   bytes host_id = 1;
 }
 
+// A worktree an agent's host made for it, on a branch of its own. Git gives a
+// worktree only what is in Git, so the host copies the ignored files the
+// project needs from the repository's main checkout: what its
+// .worktreeinclude lists, or else its .env files.
+message MadeWorktree {
+  // The branch its own one started from; empty when that was a pull request.
+  string from_branch = 1;
+  // The files copied, by their path in the checkout, with a `/` at the end of
+  // a folder copied whole: the first few, and how many more there were.
+  repeated string copied = 2;
+  uint32 more_copied = 3;
+  // Those the project needs that could not be, in the same way.
+  repeated NotCopied not_copied = 4;
+  uint32 more_not_copied = 5;
+}
+
+message NotCopied {
+  string path = 1;
+  // Why, for a person to read after the path and a colon.
+  string why = 2;
+}
+
 // The inventory row: lifecycle, filing and family from the daemon, and the
 // status its newest snapshot reports, never a snapshot. The agent's host
 // writes two parts of that status itself: the phase of an agent whose
@@ -406,6 +428,9 @@ message Agent {
   // nothing. It stays while the agent's host sleeps, but for what can be read:
   // that ends first.
   optional AgentApprovals approvals = 23;
+  // Set by the agent's host once it has made the worktree the agent was
+  // created in. Absent on an agent created in a folder that was there.
+  optional MadeWorktree worktree = 24;
   // What experiments say about the agent, each entry keyed by an
   // experiment's version (e.g. "sample/1") and holding an encoded
   // amux.experimental message. A build reads and writes only the entries of

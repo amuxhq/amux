@@ -101,8 +101,7 @@ enum Command {
         cwd: Option<PathBuf>,
         /// Start it in a new worktree of the directory's repository, on a
         /// new branch named after it, so it works without touching your
-        /// checkout. A repository that uses wt gets a wt tree, and the
-        /// worktree goes when its last agent is deleted.
+        /// checkout. The worktree goes when its last agent is deleted.
         #[arg(long, group = "apart")]
         worktree: bool,
         /// Start it in a sandbox: a machine of its own in the cloud or on

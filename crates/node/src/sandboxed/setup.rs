@@ -166,7 +166,7 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.prepare(repository)?;
-        let folder = work::check_out_alone(&work_folder(), repository)
+        let folder = work::check_out_alone(&work_folder(), repository, &*self.clock)
             .map_err(|said| secrets::without(&said, &self.secrets(&config, &self.root)))?;
         self.put_files(&config)?;
         Ok(folder)

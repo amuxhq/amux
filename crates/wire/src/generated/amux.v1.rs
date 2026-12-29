@@ -5861,6 +5861,56 @@ impl ::prost::Name for HostRemoved {
         "type.googleapis.com/amux.v1.HostRemoved".into()
     }
 }
+/// A worktree an agent's host made for it, on a branch of its own. Git gives a
+/// worktree only what is in Git, so the host copies the ignored files the
+/// project needs from the repository's main checkout: what its
+/// .worktreeinclude lists, or else its .env files.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MadeWorktree {
+    /// The branch its own one started from; empty when that was a pull request.
+    #[prost(string, tag = "1")]
+    pub from_branch: ::prost::alloc::string::String,
+    /// The files copied, by their path in the checkout, with a `/` at the end of
+    /// a folder copied whole: the first few, and how many more there were.
+    #[prost(string, repeated, tag = "2")]
+    pub copied: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "3")]
+    pub more_copied: u32,
+    /// Those the project needs that could not be, in the same way.
+    #[prost(message, repeated, tag = "4")]
+    pub not_copied: ::prost::alloc::vec::Vec<NotCopied>,
+    #[prost(uint32, tag = "5")]
+    pub more_not_copied: u32,
+}
+impl ::prost::Name for MadeWorktree {
+    const NAME: &'static str = "MadeWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MadeWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MadeWorktree".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotCopied {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Why, for a person to read after the path and a colon.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NotCopied {
+    const NAME: &'static str = "NotCopied";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NotCopied".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NotCopied".into()
+    }
+}
 /// The inventory row: lifecycle, filing and family from the daemon, and the
 /// status its newest snapshot reports, never a snapshot. The agent's host
 /// writes two parts of that status itself: the phase of an agent whose
@@ -5965,6 +6015,10 @@ pub struct Agent {
     /// that ends first.
     #[prost(message, optional, tag = "23")]
     pub approvals: ::core::option::Option<AgentApprovals>,
+    /// Set by the agent's host once it has made the worktree the agent was
+    /// created in. Absent on an agent created in a folder that was there.
+    #[prost(message, optional, tag = "24")]
+    pub worktree: ::core::option::Option<MadeWorktree>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -9030,9 +9084,8 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. The host chooses where it
-    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
     /// agent, when folder is not in a repository. A name whose branch or folder
     /// is taken gets the next free suffix; the call answers as soon as the
     /// agent's row is written and makes the worktree in the background.
@@ -9290,6 +9343,11 @@ pub struct PreviewDeleteResponse {
     /// The working tree against HEAD, untracked files included.
     #[prost(message, optional, tag = "4")]
     pub uncommitted: ::core::option::Option<ChangeTotals>,
+    /// The ignored files the host copied into the worktree as it made it that
+    /// are no longer what the repository's main checkout has. Git shows no
+    /// change to one, and it goes with the worktree.
+    #[prost(string, repeated, tag = "5")]
+    pub changed_copies: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for PreviewDeleteResponse {
     const NAME: &'static str = "PreviewDeleteResponse";

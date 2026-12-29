@@ -268,16 +268,16 @@ don't run without them. On **Sandboxes**, find the repository and choose
 **Share Files**, tick the ones its sandboxes should have, and choose
 **Share**. All its sandboxes get them.
 
-amux looks for these in your checkout:
+amux looks for the files Git ignores in your checkout that the project needs,
+the same ones [a new worktree gets](agents-working-together.md#worktrees):
 
 | File | Ticked for you |
 |---|---|
-| `.env`, and kinds of it such as `.env.local` | Yes |
-| `.dev.vars` (Cloudflare) | Yes |
+| Those your `.worktreeinclude` lists, or without one `.env` and kinds of it such as `.env.local`, in any folder | Yes |
 | `.env.production` and others that look like production | No |
 | `config/master.key` (Rails) | No. It can open production credentials |
 
-It doesn't offer templates such as `.env.example`. For any other file, choose
+For any other file, choose
 **Add a File…**, or type its path in the terminal. It has to be in the
 checkout, at most 64 KB, and not in Git. amux refuses one in a submodule, which
 sandboxes don't fetch. It also refuses one your `.gitignore` tells Git to take

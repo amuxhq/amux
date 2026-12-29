@@ -235,8 +235,7 @@ pub struct Create {
     /// for an unnamed agent, and with `new_worktree` for a named one too.
     pub branches: BTreeSet<String>,
     /// Start in a new worktree of the repository at `folder`, named by the
-    /// agent's name: a wt tree where wt is configured, else a git worktree;
-    /// and where its branch starts.
+    /// agent's name, and where its branch starts.
     pub new_worktree: Option<crate::workspaces::StartFrom>,
     /// With no new worktree, the workspace `folder` is in, as the shell resolved it.
     pub workspace: Option<crate::workspaces::Resolved>,

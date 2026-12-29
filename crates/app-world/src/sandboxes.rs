@@ -36,6 +36,11 @@ pub struct Sandboxes {
     /// something is typed.
     pub sign_ins: BTreeMap<String, Vec<Card>>,
     pub files: BTreeMap<String, wire::FindFilesResponse>,
+    /// What is in each text kept for sandboxes; one that is not here is not
+    /// written yet.
+    pub texts: Vec<(wire::shared_file_name::Name, String)>,
+    /// What the agents of the device in hand are told, and their skills.
+    pub personal: wire::FindPersonalResponse,
     /// The branches and pull requests of a repository or folder; one that
     /// is not here is answered as a device that knows no such call does.
     pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
@@ -130,6 +135,10 @@ pub(crate) fn answer(
             | Request::WantAwake(_)
             | Request::FindFiles(_)
             | Request::FindFile(_)
+            | Request::FindPersonal(_)
+            | Request::ReadSharedFile(_)
+            | Request::SaveSharedFile(_)
+            | Request::ImportPersonal(_)
             | Request::PreviewDeleteSandbox(_)
             | Request::DisconnectSandboxProvider(_)
             | Request::ReadProviderUsage(_)
@@ -370,6 +379,29 @@ pub(crate) fn answer(
             let found = wire::FindFileResponse { file: Some(found) };
             one(async move { Ok(Response::FindFile(Box::new(found))) })
         }
+        Request::FindPersonal(_) => {
+            let found = kept.borrow().personal.clone();
+            one(async move { Ok(Response::FindPersonal(Box::new(found))) })
+        }
+        Request::ReadSharedFile(read) => {
+            let name = read.name.as_ref().and_then(|name| name.name.as_ref());
+            let kept = kept.borrow();
+            let text = kept.texts.iter().find(|(at, _)| Some(at) == name);
+            let text = text.map(|(_, text)| text.clone().into_bytes());
+            one(async move {
+                let contents = text.ok_or_else(|| {
+                    let code = wire::ErrorCode::NotFound;
+                    wire::Error::new(code, "there is no such file")
+                })?;
+                let read = wire::ReadSharedFileResponse {
+                    contents,
+                    executable: false,
+                };
+                Ok(Response::ReadSharedFile(Box::new(read)))
+            })
+        }
+        Request::SaveSharedFile(_) => done!(SaveSharedFile),
+        Request::ImportPersonal(_) => done!(ImportPersonal),
         Request::ShareFiles(_) => done!(ShareFiles),
         Request::ForgetSharedFile(_) => done!(ForgetSharedFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),

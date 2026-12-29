@@ -189,6 +189,7 @@ impl Ask<'_> {
         let (icon, ink) = match &card.body {
             AskBody::Question(_) | AskBody::Form { .. } => (icons::MESSAGE_CIRCLE_QUESTION, YOU),
             AskBody::Key { .. } => (icons::KEY, YOU),
+            AskBody::SetUp { .. } => (icons::SANDBOX, TEXT),
             _ => (icons::SHIELD, YOU),
         };
         // What the card is about is in its title alone.
@@ -196,6 +197,12 @@ impl Ask<'_> {
             AskBody::Key { title, .. } => {
                 words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)).grow()
             }
+            AskBody::SetUp { title, about, .. } => column([
+                words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+                words(span(about.clone(), SMALL, SECONDARY)),
+            ])
+            .gap(2.0)
+            .grow(),
             body => words(span(says::headline(body), SMALL.weight(MEDIUM), SECONDARY)).lines(1),
         };
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
@@ -212,13 +219,17 @@ impl Ask<'_> {
                 said(by.to_owned(), TERTIARY).stiff()
             }),
         };
-        row([
-            mark(icon, 14.0, ink).stiff(),
-            title,
-            space(),
-            aside.stiff(),
-            maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
-        ])
+        let icon = mark(icon, 14.0, ink).stiff();
+        let position = maybe(says::position(card), |at| said(at, TERTIARY).stiff());
+        match &card.body {
+            // Beside the first of its lines.
+            AskBody::SetUp { .. } => {
+                let icon = row([icon]).pads([3.0, 0.0, 0.0, 0.0]);
+                row([icon, title, aside.stiff(), position]).cross(Align::Start)
+            }
+            AskBody::Key { .. } => row([icon, title, aside.stiff(), position]),
+            _ => row([icon, title, space(), aside.stiff(), position]),
+        }
         .gap(8.0)
     }
 
@@ -260,8 +271,10 @@ impl Ask<'_> {
             AskBody::SetUp {
                 summary,
                 path,
+                patch,
                 added,
                 removed,
+                adds,
                 warning,
                 ..
             } => {
@@ -279,9 +292,21 @@ impl Ask<'_> {
                     .gap(10.0)
                     .cross(Align::Start)
                 });
+                let rows = adds.iter().map(|file| {
+                    let said = column([
+                        words(span(file.path.clone(), SMALL_CODE, TEXT)),
+                        prose::line(&LOOK, &file.said, SMALL, SECONDARY),
+                    ]);
+                    row([mark(icons::FILE_TEXT, 14.0, SECONDARY).stiff(), said.grow()]).gap(10.0)
+                });
                 vec![
                     why(summary, PROSE),
-                    column([named, patches.shown(&Rc::new(LOOK.clone()))]).gap(8.0),
+                    maybe((!adds.is_empty()).then_some(rows), |rows| {
+                        column(rows.collect::<Vec<_>>()).gap(10.0)
+                    }),
+                    maybe((!patch.is_empty()).then_some(named), |named| {
+                        column([named, patches.shown(&Rc::new(LOOK.clone()))]).gap(8.0)
+                    }),
                     warning,
                 ]
             }

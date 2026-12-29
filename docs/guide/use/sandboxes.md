@@ -252,7 +252,9 @@ kind of processor, so have it ask `uname -m` where a download is for ARM or x86.
 boat empties `~/.cache` now and then, so install nothing there. Put what has to
 be started each time, such as a database, in `.agents/resume`. If the project
 needs settings that your shared `.env` file hasn't got, add those there too:
-every sandbox gets `.env` as you shared it.
+every sandbox gets `.env` as you shared it. A key doesn't belong there: the file
+may end up in Git. An agent that adds one to `.env` can
+[ask you to share it](#a-key-an-agent-adds) instead.
 
 Before amux keeps the disk, it takes off your sign-ins and the files you shared.
 Each new sandbox gets them again. What your setup itself wrote stays, so have it
@@ -323,7 +325,51 @@ Do this on a computer that has the repository checked out. amux knows the
 folders your agents worked in and those you started a sandbox from; add
 another in **Settings**, under **Repositories**. A phone has no checkout to take
 the files from. A repository with `//` in its address can't
-have files shared for it.
+have files shared for it. All that one repository shares may come to 1 MB.
+
+### Change or remove a file
+
+amux keeps its own copy of what you share. To change it, open **Sandboxes** on
+any device, your phone too, and choose **Edit** beside the file. The values of
+keys are dots until you select their line. **Save** gives it to new sandboxes,
+and to the ones you have: at once if they're awake, or when they next wake. A
+sandbox where the file was changed, by its agent or by you in a terminal, keeps
+its own. **Remove…**, on the same sheet, takes the file away from all of them.
+
+The file on your computer is never touched, and changes you make there don't
+reach amux. Paste them in, or share the file again.
+
+### A key an agent adds
+
+If your agent needs a new key, let it write it in `.env` in its sandbox. When
+later sandboxes need it too, the agent asks you, and the card says "Adds
+`STRIPE_KEY`, as it is in this sandbox". amux shows you the name, never the
+value. **Use This Setup** adds that line to amux's copy, so every later sandbox
+has it. The list then says that the file was changed by an agent. If you choose
+**Don't Use**, amux won't ask about that key in that file again.
+
+## Give agents your instructions and skills
+
+What you tell every agent, such as "keep answers short" or "never force-push",
+can reach the ones in sandboxes too. On **Sandboxes**, choose **Edit** beside
+**Your instructions and skills**.
+
+- **Instructions** are one text for every agent, whichever kind it is. In the
+  desktop app, click into the text and write; **Save** and **Cancel** appear
+  under it. On your phone and in the terminal, choose **Edit** first.
+- **Skills** come with their scripts, and any agent in a sandbox can use them.
+  Edit what one says, or remove it.
+
+On a Mac that has them already, choose **Import from This Mac…**. On a PC it
+says **This PC**. amux finds your `CLAUDE.md`, your `AGENTS.md` and your
+skills, and copies the ones you tick. If the two texts differ, pick one.
+They're copied once: from then on you edit them in amux, and the files on your
+computer stay as they are.
+
+A file may have 64 KB, and all of them together 1 MB. amux says which are too
+large. MCP servers, plugins and hooks aren't copied, because they hold sign-ins
+and paths of one computer. If your `CLAUDE.md` pulls in other files with `@`, paste
+what they say into the text itself.
 
 ## What an agent can read
 
@@ -332,6 +378,7 @@ have files shared for it.
 - the GitHub and coding agent sign-ins you gave sandboxes. The GitHub one
   reaches every repository you can reach, not just the one it's working on.
 - the files you shared for that repository
+- your instructions and skills, so keep keys out of them
 
 So can any code that runs there: a package it installs, or a test in a pull
 request. A sandbox keeps an agent away from your own devices. It doesn't keep
@@ -346,7 +393,8 @@ To keep the risk small:
   the repository, or when it can't tell who wrote it.
 
 Your provider's key never goes into a sandbox. It's kept on your own devices, which
-share it with each other directly, and so are the sign-ins and shared files.
+share it with each other directly, and so are the sign-ins, shared files,
+instructions and skills.
 amux's servers never have them. The provider runs the machines, so what's in a
 sandbox is on its disks.
 

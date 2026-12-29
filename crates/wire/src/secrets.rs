@@ -45,6 +45,7 @@ named_only!(
     GivenSecret,
     ConnectSandboxProviderRequest,
     ReadSharedFileResponse,
+    FoundText,
     SaveSharedFileRequest,
     SetUpSandboxesRequest,
     SignInProgramRequest,

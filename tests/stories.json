@@ -544,6 +544,28 @@
       "clients": ["terminal", "desktop"]
     },
     {
+      "name": "sandboxes.edit-file",
+      "shows": "A file a repository's sandboxes get, open to be changed: its keys are dots.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.personal",
+      "shows": "What the person tells every agent in a sandbox, and their skills.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.personal-changed",
+      "shows": "The same with the instructions changed where they stand, not kept yet.",
+      "clients": ["desktop"],
+      "why": "The others open the text to change it."
+    },
+    {
+      "name": "sandboxes.import",
+      "shows": "Copying those from the computer in hand: which of two texts, and a skill that is too large.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone has none to copy."
+    },
+    {
       "name": "sandboxes.connect",
       "shows": "Connecting a provider with a key of the person's.",
       "clients": ["phone", "terminal", "desktop"]
@@ -576,6 +598,11 @@
     {
       "name": "sandboxes.set-up-change",
       "shows": "An agent asks to change the setup, in a chat that works on a stranger’s pull request.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.add-key",
+      "shows": "An agent asks for a key it added to be in later sandboxes, by its name.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

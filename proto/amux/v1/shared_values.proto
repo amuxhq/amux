@@ -29,7 +29,9 @@ import "amux/v1/records.proto";
 //   repository-size/<address>     SandboxSize
 //   set-up/<address>//<provider>  SharedSetUp
 //   set-up-script/<address>       SharedSetUpScript
-//   set-up-no/<address>//<hash>   SharedSetUpNo
+//   set-up-no/<address>//<hash>   SharedSetUpNo, to a script
+//   set-up-no/<address>//<path>//<setting>   SharedSetUpNo, to one line of a
+//                                 file
 //   set-up-proposal/<sandbox>     SharedSetUpProposal
 //   set-up-answered/<sandbox>     SharedSetUpAnswered
 //   set-up-ready/<sandbox>        SharedSetUpReady
@@ -260,7 +262,8 @@ message SharedSetUpScript {
   bool changed = 4;
 }
 
-// A person said no to the script with this hash, in this repository.
+// A person said no, in this repository, to the script with this hash or to
+// having later sandboxes set this in this file.
 message SharedSetUpNo {
   int64 at_ms = 1;
 }
@@ -289,20 +292,20 @@ message SetUpProposal {
   // Counted from one, over all of the sandbox's.
   uint32 number = 1;
   bytes agent_id = 2;
-  // Absent: the repository cannot be set up, for the reason in `summary`.
+  // Absent with nothing in `adds`: the repository cannot be set up, for the
+  // reason in `summary`.
   SetUpScript script = 3;
   string summary = 4;
-  // What it adds to shared files, for its script to work.
+  // What it adds to shared files, which may be all it proposes.
   repeated AddedToFile adds = 5;
 }
 
-// Lines a setup adds to a shared file. A person is shown the path and the
-// names, and never the lines.
+// Lines a setup adds to a shared file, each `NAME=value`. They go between a
+// person's devices, and until it is answered: a client is told an
+// `AddedNames` in place of them.
 message AddedToFile {
   string path = 1;
-  // What the lines name: `PORT`, `DATABASE_URL`.
-  repeated string names = 2;
-  bytes lines = 3;
+  bytes lines = 2;
 }
 
 // A saved disk with a repository ready to run.

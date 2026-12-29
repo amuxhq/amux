@@ -36,8 +36,8 @@ pub const SIZE: &str = "repository-size/";
 const SET_UP: &str = "set-up/";
 /// Where the script is that a person said yes to, by its repository's address.
 pub const SCRIPT: &str = "set-up-script/";
-/// Where it is which scripts a person said no to, by their repository's
-/// address, `//` and their hash.
+/// Where it is what a person said no to, by its repository's address, `//` and
+/// a script's hash, or the path of a file, `//` and what an agent set in it.
 pub const NO: &str = "set-up-no/";
 /// Where the newest proposal of each sandbox is, which one its person answered
 /// last, and when new sandboxes began to start ready because of one, by its host
@@ -235,6 +235,11 @@ pub fn no_name(address: &str, hash: &str) -> String {
     format!("{NO}{address}//{hash}")
 }
 
+/// The name a no to having `setting` in the file at `path` is kept under.
+pub fn no_to_name(address: &str, path: &str, setting: &str) -> String {
+    no_name(address, &format!("{path}//{setting}"))
+}
+
 /// Whether a person said no to exactly `script`.
 pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
     list.get(&no_name(address, &hash(script))).is_some()
@@ -242,7 +247,8 @@ pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
 
 /// Whether a person said no to any script of the repository at `address`.
 pub fn has_no(list: &List, address: &str) -> bool {
-    list.under(&no_name(address, "")).next().is_some()
+    let nos = no_name(address, "");
+    list.under(&nos).any(|(of, ..)| !of.contains("//"))
 }
 
 /// The most a proposal may be, its scripts and what its agent says of them
@@ -259,10 +265,16 @@ pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {
 
 /// Whether the sandbox `id` proposed its setup before the one in use was
 /// saved. Its agent did not know of that one, and using its own would undo
-/// what a person has since said yes to.
+/// what a person has since said yes to. Lines for a file are added to it as
+/// it is by then.
 pub fn is_older(list: &List, id: HostId) -> bool {
     let proposed = list.entry(&format!("{PROPOSAL}{id}"));
-    let saved = proposal(list, id).and_then(|held| script(list, &held.repository));
+    let held = proposal(list, id);
+    let held = held.filter(|held| {
+        let proposal = held.proposal.as_ref();
+        proposal.is_none_or(|proposal| proposal.script.is_some())
+    });
+    let saved = held.and_then(|held| script(list, &held.repository));
     proposed
         .zip(saved)
         .is_some_and(|(proposed, saved)| proposed.stamp.at_ms < saved.saved_at_ms)

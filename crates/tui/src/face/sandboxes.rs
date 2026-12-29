@@ -11,11 +11,12 @@ use app_term::{Needs, TermIntent};
 use ratatui::style::{Modifier, Style};
 
 use super::doc::{Doc, MARGIN};
+use super::personal;
 use crate::text::{str_width, wrap};
 use crate::theme::Theme;
 
 /// Where what is under a line starts.
-const UNDER: usize = MARGIN + 2;
+pub(super) const UNDER: usize = MARGIN + 2;
 
 /// A button's words as a row's action, which the footer says in lower case.
 pub(super) fn verb(button: &Button) -> String {
@@ -165,6 +166,9 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
 }
 
 pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
+    if let Some(page) = &page.personal_page {
+        return personal::page(doc, page);
+    }
     let theme = doc.theme;
     doc.blank().line().put("Sandboxes", theme.emphasis());
     if page.loading {
@@ -258,6 +262,7 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
             doc.offer(&verb(key), &key.act);
         }
     }
+    personal::row(doc, &page.personal, column);
     doc.para(&page.reads_everything, MARGIN, theme.faint());
     if let Some(title) = &page.unknown_title {
         doc.blank().para(title, MARGIN, theme.muted());
@@ -300,7 +305,9 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
         doc.line()
             .put("  All get  ", theme.faint())
             .put(&file.path, theme.muted())
-            .careful(&verb(&file.remove), &file.remove.act);
+            .put("  ", theme.faint())
+            .put(&file.changed, theme.faint())
+            .offer(&verb(&file.edit), &file.edit.act);
         if let Some(said) = &file.said {
             doc.para(said, MARGIN + "  All get  ".len(), theme.faint());
         }
@@ -392,6 +399,9 @@ pub(super) fn sheet(
         let field = FieldId::SandboxFile(profile.clone());
         fields.put(doc, field, "", Some(TermIntent::Act(add)));
     }
+    if let Some(text) = &it.text {
+        personal::text(doc, profile, text, fields);
+    }
     if let Some(field) = &it.field {
         doc.asking = Some(doc.stops().len());
         doc.blank()
@@ -424,7 +434,10 @@ pub(super) fn sheet(
         false => 0,
     };
     doc.blank();
-    buttons(doc, it.buttons.iter().chain([&it.put_away]));
+    buttons(
+        doc,
+        it.buttons.iter().chain([&it.put_away]).chain(&it.aside),
+    );
     if doc.asking.is_none() {
         doc.asking = match it.loses {
             true => doc.stops().len().checked_sub(1),

@@ -25,6 +25,7 @@ use crate::controls::{
 use crate::does::Shares;
 use crate::fields::{boxed, line_field, refused};
 use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
+use crate::personal::{personal_page, personal_row, text};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::chat::activity;
@@ -44,6 +45,9 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     if page.loading {
         return waiting("Loading sandboxes").grow();
     }
+    if let Some(page) = &page.personal_page {
+        return personal_page(desk, page);
+    }
     let mut parts = Vec::new();
     if let Some(about) = &page.about {
         parts.push(words(span(about.clone(), ROW, SECONDARY)));
@@ -60,6 +64,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
         parts.push(group("Repositories", rows, ""));
     }
     let rows = page.sign_ins.iter().map(signed_in);
+    let rows = rows.chain([personal_row(&page.personal)]);
     parts.push(group("Signed In To", rows, &page.reads_everything));
     if let Some(title) = &page.unknown_title {
         parts.push(group(title, page.unknown.iter().map(unknown), ""));
@@ -205,11 +210,12 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         let said = maybe(file.said.as_ref(), |said| {
             words(span(said.clone(), SMALL, TERTIARY))
         });
+        let changed = words(span(file.changed.clone(), SMALL, TERTIARY));
         row([
             mark(icons::FILE, 12.0, TERTIARY).stiff(),
-            column([path, said]),
+            column([path, changed, said]).gap(1.0),
             space(),
-            quiet(&file.remove).name(format!("Remove {}", file.path)),
+            quiet(&file.edit).name(format!("{} {}", file.edit.label, file.path)),
         ])
         .gap(6.0)
     });
@@ -488,7 +494,10 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         };
         button(&one.label, tone, offer(&one.act))
     });
-    let mut end = vec![space(), harmless(&away.label, offer(&away.act))];
+    let aside = maybe(it.aside.as_ref(), |one| {
+        button(&one.label, Tone::Quiet, offer(&one.act))
+    });
+    let mut end = vec![aside, space(), harmless(&away.label, offer(&away.act))];
     end.extend(does);
     let shown = column([
         words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
@@ -500,6 +509,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         run,
         maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,
+        maybe(it.text.as_ref(), |it| text(desk, &profile, it)),
         field,
         refused(it.problem.clone()),
         working,

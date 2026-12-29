@@ -387,10 +387,7 @@ impl Asks {
                 let Answer::SetUp(answer) = choice.answer else {
                     return;
                 };
-                let opens = matches!(
-                    choice.outcome,
-                    ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
-                );
+                let opens = matches!(choice.outcome, ChoiceOutcome::UseSetUpAndOpenPullRequest);
                 (
                     answer,
                     opens.then(|| words::open_a_pull_request(repository)),

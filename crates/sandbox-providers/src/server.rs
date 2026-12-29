@@ -16,8 +16,7 @@ use wire::{
     CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
     DescribeMachinesRequest, HoldVirtualMachineRequest, ListMachinesRequest, MachineCopy,
     MachinePower, MachineSize, RunInMachineRequest, SaveMachineCopyRequest,
-    StartVirtualMachineRequest,
-    StopVirtualMachineRequest, VirtualMachine,
+    StartVirtualMachineRequest, StopVirtualMachineRequest, VirtualMachine,
 };
 
 use crate::SandboxProvider;

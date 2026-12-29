@@ -277,6 +277,19 @@ fn a_machine_made_after_its_sandbox_was_deleted_and_left_is_caught() {
 }
 
 #[test]
+fn asking_a_computer_that_is_away_is_caught() {
+    finds(
+        Plant::AsksWhileAway,
+        SandboxLife {
+            aways: 1,
+            ..message()
+        },
+        By::Walks,
+        "a computer that is away is asked for nothing, but to delete",
+    );
+}
+
+#[test]
 fn a_sandbox_woken_for_good_by_a_copy_that_is_wrong_is_caught() {
     finds(
         Plant::WakesForNothing,

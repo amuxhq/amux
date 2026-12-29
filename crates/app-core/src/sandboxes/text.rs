@@ -126,7 +126,8 @@ pub(super) struct Writing {
     asked: Option<Asked<wire::ReadSharedFileResponse>>,
     was: Option<Read>,
     pub(super) typed: Field,
-    saving: Option<Saving>,
+    /// What was sent to be kept, until it is.
+    saving: Option<(String, Saving)>,
     failed: Option<String>,
 }
 
@@ -147,8 +148,14 @@ impl std::fmt::Debug for Writing {
 
 impl Writing {
     pub(super) fn begin(profile: &ProfileId, of: SharedText, cx: &mut Cx<'_>) -> Self {
+        let mut it = Self::new(of);
+        it.reads(profile, cx);
+        it
+    }
+
+    pub(super) fn new(of: SharedText) -> Self {
         Self {
-            asked: Some(cx.profile(profile).ask(of.read())),
+            asked: None,
             of,
             was: None,
             typed: Field::default(),
@@ -157,9 +164,32 @@ impl Writing {
         }
     }
 
+    /// Asks how it stands now, which goes over nothing the person wrote.
+    pub(super) fn reads(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        self.asked = Some(cx.profile(profile).ask(self.of.read()));
+    }
+
+    /// It is no longer as it was read.
+    pub(super) fn is_changed(&self) -> bool {
+        let was = self.was.as_ref().and_then(|was| was.as_ref().ok());
+        was.is_some_and(|(was, _)| *was != self.typed.words().text)
+    }
+
+    /// Lets go of what the person wrote.
+    pub(super) fn undo(&mut self) {
+        if let Some(Ok((was, _))) = &self.was {
+            self.typed.give(Words::plain(was.clone()));
+            self.failed = None;
+        }
+    }
+
     /// It is there to be changed.
     pub(super) fn is_open(&self) -> bool {
-        matches!(self.was, Some(Ok(_))) && self.saving.is_none()
+        self.is_read() && self.saving.is_none()
+    }
+
+    pub(super) fn is_read(&self) -> bool {
+        matches!(self.was, Some(Ok(_)))
     }
 
     pub(super) fn is_loading(&self) -> bool {
@@ -189,7 +219,7 @@ impl Writing {
             return true;
         }
         let to = cx.profile(profile);
-        self.saving = Some(match self.of {
+        let sent = match self.of {
             SharedText::Instructions if text.trim().is_empty() => {
                 Saving::Gone(to.change(self.of.forget()))
             }
@@ -198,7 +228,8 @@ impl Writing {
                 contents: text.clone().into_bytes(),
                 executable: *executable,
             })),
-        });
+        };
+        self.saving = Some((text.clone(), sent));
         self.failed = None;
         false
     }
@@ -206,20 +237,31 @@ impl Writing {
     /// Whether it was kept.
     pub(super) fn settle(&mut self, cx: &mut Cx<'_>) -> bool {
         if let Some(came) = cx.landed(&mut self.asked) {
-            let was = read(came);
-            if let Ok((text, _)) = &was {
-                self.typed.give(Words::plain(text.clone()));
+            let is_changed = self.is_changed();
+            match read(came) {
+                Err(why) if self.is_read() => {
+                    self.failed = Some(why);
+                }
+                now => self.was = Some(now),
             }
-            self.was = Some(was);
+            // The caret stays where it is in a text that says the same.
+            if !is_changed && self.is_changed() {
+                self.undo();
+            }
         }
         let came = match &mut self.saving {
             None => None,
-            Some(Saving::Kept(sent)) => cx.heard(sent).map(|came| came.map(drop)),
-            Some(Saving::Gone(sent)) => cx.heard(sent).map(|came| came.map(drop)),
+            Some((_, Saving::Kept(sent))) => cx.heard(sent).map(|came| came.map(drop)),
+            Some((_, Saving::Gone(sent))) => cx.heard(sent).map(|came| came.map(drop)),
         };
         match came {
             None => false,
-            Some(Ok(())) => true,
+            Some(Ok(())) => {
+                if let (Some((text, _)), Some(Ok((was, _)))) = (self.saving.take(), &mut self.was) {
+                    *was = text;
+                }
+                true
+            }
             Some(Err(why)) => {
                 self.saving = None;
                 self.failed = Some(why.to_string());

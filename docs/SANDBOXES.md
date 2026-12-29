@@ -27,19 +27,29 @@ Every one of the person's devices looks after every sandbox, and none is in
 charge. A phone must be able to wake a sandbox with every computer off, so
 there is nowhere to put a leader.
 
-They agree through two things. The shared list has the sandbox's entry: its
-provider, its machine's name and size, whether the provider has had the
+They agree through two things. The shared list says which provider the sandbox
+is at, its machine's name and size, whether the provider has had the
 machine (`seen`), and whether the machine has been handed its work (`told`).
 The provider's own listing has everything else. A device lists, makes one
 call, and lists again. It keeps no progress, so one that restarts, or another
 that takes over, reads the same things and does the same next thing.
 
+The list keeps only the newest change to a name, so a sandbox has a name there
+for each who may write about it at the same time (`shared::sandboxes::Sandbox`):
+
+| | From |
+| --- | --- |
+| `sandbox/<id>`: what it is for, where it runs, what it starts from, its key | The device it was started on, once |
+| `sandbox-machine/<id>`: its machine, `told`, its relay token | Whichever device starts it |
+| `sandbox-filed/<id>`: how its person filed its chat while it could not hear, and since when all its chats are settled | The device they did it on |
+| `sandbox-said/<id>`: its chat as a list shows it, and what is not pushed there | A device that hears it from the sandbox, where it is not what the list has |
+
 **Making one.** The device that starts a task writes everything down before it
 asks for anything: the key it made for the sandbox and the task, in a private
 file; the chat, which opens at once with the message it was started with, whoever
-started it; the entry, last. What the sandbox says of the chat, once it is there,
+started it; its names on the list, `sandbox/` last. What the sandbox says of the chat, once it is there,
 replaces that. It then picks the
-machine's name, keeps it in the entry, and creates the machine by that name.
+machine's name, keeps it in the list, and creates the machine by that name.
 An answer that is lost costs nothing, since asking again by the same name
 finds the machine. Until the sandbox has its work only that device creates or
 tells it: another would make a second machine with nothing to put on it. So a
@@ -86,7 +96,7 @@ name of its computer, and the device refuses `StartTask`.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the
-chat in the list itself (`SharedSandbox.filing_unheard`). Every device shows it
+chat in the list itself (`sandbox-filed/<id>`). Every device shows it
 so, none starts the sandbox for what its agent was at, and the first that links
 to it tells it. A message to the chat before then opens it again.
 
@@ -153,6 +163,11 @@ times over fifteen minutes.
 Once it took it, the device lists once more. The sandbox may have asked to be
 stopped just before, and goes down all the same with its link still up; the
 device then starts it again.
+
+A config says the least form of itself that it takes to act on it
+(`SandboxConfig.needs`). `apply` looks at that before anything else. An amux in
+the sandbox that knows less does nothing and exits with a code of its own; the
+device then installs the newest there and tells it again.
 
 A change to what a sandbox is given is told to one that is up. One that sleeps
 hears it at its next wake.
@@ -284,8 +299,8 @@ asks nothing. The agent's own machine changes nothing for others, so an agent
 misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
 
-**Forgetting starts over** (`ForgetSetUp`). The saved script, every no and the
-copies go, so the next sandbox's first agent is told to work it out. What
+**Forgetting starts over** (`ForgetSetUp`). The saved script, every no, those to
+keys among them, and the copies go, so the next sandbox's first agent is told to work it out. What
 agents proposed before then counts as answered: one that had proposed would
 otherwise keep every later one from trying, and a sandbox that wakes would
 bring its old proposal back.
@@ -411,7 +426,11 @@ that is shared already or a `.env*` file. A yes adds them to amux's copy as it i
 by then, and a name it already has is left alone, so two devices may both say
 yes. The lines leave the shared list with the answer. The setup script need not
 have changed; without one the proposal is of the lines alone, and says nothing
-of whether the repository can be set up.
+of whether the repository can be set up. A no is remembered by the file and the
+name (`set-up-no/<address>//<path>//<name>`), whatever the value: an agent in a
+later sandbox that adds the same key again is told that its person said no.
+Such a no says nothing of how the repository is set up, so its next agent is
+still told to work that out where nobody has.
 
 **Instructions and skills go where each agent looks**
 (`sandbox_guest::personal`):
@@ -448,8 +467,10 @@ account and:
 - notes machines no sandbox accounts for, once they are a day old, or at once
   where the provider doesn't say when it made them. They are never deleted
   unasked: another device may have started one and not met this one since. The
-  person deletes such a machine, or has it asked whose it is
-  (`amux internal sandbox whose`) and taken up as a sandbox again;
+  person deletes such a machine, or has it taken up as a sandbox again. amux writes the
+  repository beside a machine at its provider as it makes it, and shows that and
+  its age. What is on such a machine could say anything, so it is asked only for
+  the key it answers under (`amux internal sandbox whose`);
 - wakes for a moment the sandboxes whose disks the provider may soon clear,
   and uses for a moment the copies it may;
 - deletes copies no repository starts from any more;
@@ -674,6 +695,9 @@ that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
 don't. (At Sprites they are put to sleep cold instead.)
 
+The stories that only a real machine can tell are built with the `live` feature
+alone, into `sandbox_stories_live`, which `just live sandbox-stories` runs.
+
 `spec_set_up` tells how a repository is set up, on the pretend provider. Its
 last story is for real machines alone, and does nothing without: a real Claude
 is given `tasks`, each in a sandbox of its own, one after the other, and what it
@@ -695,9 +719,10 @@ It needs what the story of a real Claude does, with `"works_secs": 90000`,
 `next_day_secs`, how long the settled chats are left, and `next_day`, a file it
 also waits for. A machine whose amux is killed runs until its provider's limit,
 up to two hours; `"limit_now": true` has the provider stop it at once. With
-`AMUX_TEST_TEN_STEPS=<folder>` and nothing else set it is
-told on the pretend provider within three minutes, but for the two steps that
-need a real one.
+`AMUX_TEST_TEN_STEPS=<folder>` and nothing else set,
+`scripts/buck2 run //crates/net-harness:sandbox_stories_live -- the_ten_steps`
+tells it on the pretend provider within three minutes, but for the two steps
+that need a real one.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.

@@ -17,8 +17,6 @@ message SandboxConfig {
   // The host id this machine answers as. A disk carrying another sandbox's
   // identity throws that away first.
   bytes sandbox_id = 1;
-  // The machine's name at its provider.
-  string machine = 2;
   // The devices that control it, and the sign-ins and shared files it may
   // have. Each is kept by its own stamp, so a device that missed a removal
   // cannot undo it by sending something newer beside it.
@@ -37,8 +35,9 @@ message SandboxConfig {
   optional string stay_awake_with = 11;
   // How long with nothing going on before it sleeps.
   uint32 idle_seconds = 12;
-  // The sender's clock as it sent this: a machine's own stands still while
-  // it sleeps.
+  // The sender's clock as it sent this, to set the machine's own by, which
+  // stands still while it sleeps. It never says which of two tellings is the
+  // newer: the last to arrive is.
   int64 sent_at_ms = 13;
   // The key the sandbox answers under. A disk without it is not this
   // sandbox's, whatever the provider says, and is left as it is: a machine
@@ -64,6 +63,19 @@ message SandboxConfig {
   // that sends this is in it. Empty where that device has none of its own: the
   // sandbox then stays in the one it is in.
   string time_zone = 23;
+  // The least form of this message the sandbox's amux has to know, to do as it
+  // says rather than leave out what it doesn't understand. One that knows less
+  // takes nothing of it and says so, and is brought up to date first. A new
+  // field that may not be left out raises it. Today's form is 1.
+  uint32 needs = 24;
+}
+
+// What a sandbox prints, in base64, for `amux internal sandbox whose`: a device
+// asks it of a machine none of its person's devices knows. It is all the
+// machine is asked, since whatever runs there could have it say more.
+message SaysWhose {
+  // As in `SandboxConfig`.
+  bytes pubkey = 1;
 }
 
 // The sandbox links to it over a line inside that computer, which no network
@@ -146,13 +158,13 @@ message UnpushedBranch {
   uint32 commits = 2;
 }
 
-// What a sandbox says of itself.
 // How full a sandbox's own disk is.
 message DiskUse {
   uint32 used_gb = 1;
   uint32 total_gb = 2;
 }
 
+// What a sandbox says of itself.
 message SandboxState {
   SandboxStep step = 1;
   string said = 2;

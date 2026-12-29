@@ -9,9 +9,10 @@ use shared_values::{Entry, List};
 use sign_ins::GITHUB;
 use uuid::Uuid;
 use wire::{
-    ListedSecret, SandboxPurpose, SetUpScript, SharedDevice, SharedRepository, SharedSandbox,
-    SharedSecret, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal, SharedSetUpScript,
-    SharedValue, shared_secret,
+    ListedSecret, SandboxPurpose, SandboxSize, SetUpProposal, SetUpScript, SharedChat,
+    SharedDevice, SharedRepository, SharedSandbox, SharedSandboxFiled, SharedSandboxMachine,
+    SharedSandboxSaid, SharedSecret, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal,
+    SharedSetUpReady, SharedSetUpScript, SharedValue, shared_secret,
 };
 
 use super::devices::{DEVICE, SECRET, STANDING};
@@ -19,23 +20,31 @@ use super::sign_ins::SIGN_IN;
 use super::sync::shared_value;
 use crate::HostId;
 
-/// Where each sandbox is kept, by its host id.
+/// Where each sandbox is kept, by its host id: what it is, its machine, how its
+/// person filed it and what it said ([`Sandbox`]).
 pub const SANDBOX: &str = "sandbox/";
-/// Where what is known of each repository is, by its address.
+pub const MACHINE: &str = "sandbox-machine/";
+pub const FILED: &str = "sandbox-filed/";
+pub const SAID: &str = "sandbox-said/";
+/// Where the provider each repository was last worked on at is, by its address,
+/// and the size a person chose for its new sandboxes.
 pub const REPOSITORY: &str = "repository/";
+pub const SIZE: &str = "repository-size/";
 
 /// Where it is what a repository's new sandboxes at one provider start from
 /// ([`SetUpAt`]).
 const SET_UP: &str = "set-up/";
 /// Where the script is that a person said yes to, by its repository's address.
 pub const SCRIPT: &str = "set-up-script/";
-/// Where it is which scripts a person said no to, by their repository's
-/// address, `//` and their hash.
+/// Where it is what a person said no to, by its repository's address, `//` and
+/// a script's hash, or the path of a file, `//` and what an agent set in it.
 pub const NO: &str = "set-up-no/";
-/// Where the newest proposal of each sandbox is, and what came of its
-/// proposals, by its host id.
+/// Where the newest proposal of each sandbox is, which one its person answered
+/// last, and when new sandboxes began to start ready because of one, by its host
+/// id.
 pub const PROPOSAL: &str = "set-up-proposal/";
 pub const ANSWERED: &str = "set-up-answered/";
+pub const READY: &str = "set-up-ready/";
 
 /// Where a sandbox is told of each of the person's secrets, by its id. The
 /// list itself has none of these.
@@ -53,9 +62,61 @@ pub fn deleted(list: &List) -> impl Iterator<Item = HostId> {
     list.under(DELETED).filter_map(|(id, ..)| id.parse().ok())
 }
 
+/// One sandbox, as the names that are about it have it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sandbox {
+    pub started: SharedSandbox,
+    pub machine: SharedSandboxMachine,
+    pub filed: SharedSandboxFiled,
+    pub said: SharedSandboxSaid,
+}
+
+impl Sandbox {
+    /// Its person filed its chat, and it has yet to hear so.
+    pub fn filing_is_unheard(&self) -> bool {
+        self.filed.filed_at_ms > self.said.heard_filed_at_ms
+    }
+
+    /// Its chat, filed as its person last did.
+    pub fn chat(&self) -> Option<SharedChat> {
+        let mut chat = self.said.chat.clone()?;
+        if self.filing_is_unheard() {
+            chat.filing = self.filed.filing;
+        }
+        Some(chat)
+    }
+}
+
+/// Notes in `filed` whether all the sandbox's chats are settled, as of `now`.
+pub fn note_settled(filed: &mut SharedSandboxFiled, all: bool, now: i64) {
+    filed.settled_at_ms = all.then(|| filed.settled_at_ms.unwrap_or(now));
+}
+
+fn read<M: prost::Message + Default>(list: &List, name: &str) -> Option<M> {
+    M::decode(list.get(name)?).ok()
+}
+
+/// The sandbox `id`, deleted or not.
+pub fn sandbox(list: &List, id: HostId) -> Option<Sandbox> {
+    Some(with_the_rest(
+        list,
+        id,
+        read(list, &format!("{SANDBOX}{id}"))?,
+    ))
+}
+
+fn with_the_rest(list: &List, id: HostId, started: SharedSandbox) -> Sandbox {
+    Sandbox {
+        started,
+        machine: read(list, &format!("{MACHINE}{id}")).unwrap_or_default(),
+        filed: read(list, &format!("{FILED}{id}")).unwrap_or_default(),
+        said: read(list, &format!("{SAID}{id}")).unwrap_or_default(),
+    }
+}
+
 /// The person's sandboxes, from the moment each is asked for until its chat
 /// is deleted.
-pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
+pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, Sandbox)> {
     entries(list).filter(|(id, _)| !is_deleted(list, *id))
 }
 
@@ -70,33 +131,42 @@ pub fn passing(list: &List) -> BTreeSet<HostId> {
 pub fn with_a_chat(list: &List) -> BTreeMap<HostId, Option<String>> {
     let chats = sandboxes(list).filter(|(_, one)| !is_passing(one));
     chats
-        .map(|(id, one)| (id, one.chat.map(|chat| chat.name)))
+        .map(|(id, one)| (id, one.said.chat.map(|chat| chat.name)))
         .collect()
 }
 
-fn is_passing(sandbox: &SharedSandbox) -> bool {
-    matches!(
-        sandbox.purpose(),
-        SandboxPurpose::Copy | SandboxPurpose::SignIn
-    )
+fn is_passing(sandbox: &Sandbox) -> bool {
+    // One for something this amux doesn't know of has no chat either.
+    sandbox.started.purpose() != SandboxPurpose::Chat
 }
 
 /// Every sandbox there may be a machine of, deleted or not: a deleted one is
 /// in the list until its machine is gone.
-pub fn entries(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
-    list.under(SANDBOX)
-        .filter_map(|(id, _, value)| Some((id.parse().ok()?, SharedSandbox::decode(value).ok()?)))
+pub fn entries(list: &List) -> impl Iterator<Item = (HostId, Sandbox)> {
+    list.under(SANDBOX).filter_map(|(id, _, value)| {
+        let id = id.parse().ok()?;
+        let started = SharedSandbox::decode(value).ok()?;
+        Some((id, with_the_rest(list, id, started)))
+    })
 }
 
-/// Every repository a sandbox was started for or a person decided something
-/// about.
-pub fn repositories(list: &List) -> impl Iterator<Item = (&str, SharedRepository)> {
-    list.under(REPOSITORY)
-        .filter_map(|(address, _, value)| Some((address, SharedRepository::decode(value).ok()?)))
+/// Every repository a sandbox was started for or a person chose a size for.
+pub fn repositories(list: &List) -> BTreeSet<&str> {
+    let names = [REPOSITORY, SIZE].into_iter();
+    names
+        .flat_map(|of| list.under(of).map(|(address, ..)| address))
+        .collect()
 }
 
-pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
-    SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
+/// The provider the repository at `address` was last worked on at.
+pub fn last_provider(list: &List, address: &str) -> Option<Vec<u8>> {
+    let held: SharedRepository = read(list, &format!("{REPOSITORY}{address}"))?;
+    Some(held.sandbox_provider_id)
+}
+
+/// The size a person chose for new sandboxes of the repository at `address`.
+pub fn size_of(list: &List, address: &str) -> Option<SandboxSize> {
+    read(list, &format!("{SIZE}{address}"))
 }
 
 /// The provider a sandbox runs on where the person named none: the one the
@@ -106,14 +176,13 @@ pub fn usual_provider(list: &List, address: Option<&str>) -> Option<Vec<u8>> {
     let known: Vec<Vec<u8>> = super::providers::connected(list)
         .map(|(id, _)| id.as_bytes().to_vec())
         .collect();
-    let started = |sandbox: &SharedSandbox| {
-        let chat = sandbox.chat.as_ref();
+    let started = |sandbox: &Sandbox| {
+        let chat = sandbox.said.chat.as_ref();
         chat.map(|chat| chat.created_at_ms)
     };
-    let last = address.and_then(|address| repository(list, address));
-    let last = last.map(|repository| repository.sandbox_provider_id);
+    let last = address.and_then(|address| last_provider(list, address));
     let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
-    let newest = newest.map(|(_, sandbox)| sandbox.sandbox_provider_id);
+    let newest = newest.map(|(_, sandbox)| sandbox.started.sandbox_provider_id);
     (last.into_iter().chain(newest))
         .find(|id| known.contains(id))
         .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
@@ -185,6 +254,11 @@ pub fn no_name(address: &str, hash: &str) -> String {
     format!("{NO}{address}//{hash}")
 }
 
+/// The name a no to having `setting` in the file at `path` is kept under.
+pub fn no_to_name(address: &str, path: &str, setting: &str) -> String {
+    no_name(address, &format!("{path}//{setting}"))
+}
+
 /// Whether a person said no to exactly `script`.
 pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
     list.get(&no_name(address, &hash(script))).is_some()
@@ -192,7 +266,16 @@ pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
 
 /// Whether a person said no to any script of the repository at `address`.
 pub fn has_no(list: &List, address: &str) -> bool {
-    list.under(&no_name(address, "")).next().is_some()
+    let nos = no_name(address, "");
+    list.under(&nos).any(|(of, ..)| !of.contains("//"))
+}
+
+/// The most a proposal may be, its scripts and what its agent says of them
+/// together. All of the person's devices keep it, and a person has to read it.
+const MOST_PROPOSED: usize = 16 * 1024;
+
+pub fn is_too_long(proposal: &SetUpProposal) -> bool {
+    proposal.encoded_len() > MOST_PROPOSED
 }
 
 pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {
@@ -225,10 +308,17 @@ pub fn proposals(list: &List) -> impl Iterator<Item = (HostId, SharedSetUpPropos
         .filter(|(id, _)| !is_deleted(list, *id))
 }
 
-pub fn answered(list: &List, id: HostId) -> SharedSetUpAnswered {
-    let held = list.get(&format!("{ANSWERED}{id}"));
-    held.and_then(|held| SharedSetUpAnswered::decode(held).ok())
-        .unwrap_or_default()
+/// The number of the newest proposal of the sandbox `id` a person answered.
+pub fn answered(list: &List, id: HostId) -> u32 {
+    let held: Option<SharedSetUpAnswered> = read(list, &format!("{ANSWERED}{id}"));
+    held.unwrap_or_default().number
+}
+
+/// Since when new sandboxes start ready because of what the sandbox `id`
+/// proposed.
+pub fn ready_since(list: &List, id: HostId) -> Option<i64> {
+    let held: SharedSetUpReady = read(list, &format!("{READY}{id}"))?;
+    Some(held.at_ms)
 }
 
 /// What agents may know of the secret written as `value`. None for one that a

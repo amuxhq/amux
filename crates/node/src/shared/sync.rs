@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 
-use prost::Message as _;
 use shared_values::{Entry, Stamp};
 use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
@@ -246,12 +245,8 @@ impl ProfileRuntime {
         &self,
         change: impl FnOnce(&mut SharedDevice),
     ) -> Result<bool, SharedError> {
-        self.shared.revise(&device_name(self.host()), |held| {
-            let held = held.and_then(|held| SharedDevice::decode(held).ok());
-            let mut device = held.unwrap_or_default();
-            change(&mut device);
-            device.encode_to_vec()
-        })
+        let own = device_name(self.host());
+        self.shared.revise(&own, |device, _| change(device))
     }
 
     /// Unpairs every device the person removed, on whichever device they

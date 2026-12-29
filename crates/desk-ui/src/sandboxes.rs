@@ -48,7 +48,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
         return waiting("Loading sandboxes").grow();
     }
     if let Some(page) = &page.personal_page {
-        return personal_page(page);
+        return personal_page(desk, page);
     }
     let mut parts = Vec::new();
     if let Some(about) = &page.about {

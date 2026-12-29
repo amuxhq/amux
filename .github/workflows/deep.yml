@@ -2,8 +2,8 @@ name: Deep checks
 
 # Long-running daily verification on main (dispatched at 01:00 UTC by nova's
 # systemd timer, or on demand): protocol models, AddressSanitizer,
-# ThreadSanitizer, fuzz smoke, and quarantined test probe. Runs on `nova` on a
-# runner of its own, so no nightly build waits for it, at low CPU/IO priority
+# ThreadSanitizer, the Mac engine's simulated devices, fuzz smoke, and
+# quarantined test probe. Runs on `nova` on a runner of its own, so no nightly build waits for it, at low CPU/IO priority
 # (`nice -n 15 ionice -c 3`) so interactive builds and `land_queue` always preempt it, with no 6-hour
 # hosted job limit and zero Tailscale setup (docs/CI.md, "Deep checks").
 on:
@@ -64,6 +64,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run ${{ matrix.kind }}
         run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py ${{ matrix.kind }}
+
+  devices:
+    name: Mac engine devices
+    runs-on: [self-hosted, linux, nova-deep]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Realize the toolchain the tests run under
+        run: nix build .#actions --no-link
+      - name: Run the devices from many seeds
+        run: nice -n 15 ionice -c 3 nix develop --command scripts/py scripts/nightly.py devices
 
   fuzz:
     name: Fuzz smoke

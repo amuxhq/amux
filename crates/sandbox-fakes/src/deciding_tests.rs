@@ -143,6 +143,7 @@ impl World {
                     name: asked.name,
                     from: asked.from,
                     size: asked.size,
+                    repository: String::new(),
                 })?;
             }
             Do::Start(id, size) => {
@@ -333,6 +334,29 @@ fn a_machine_that_vanished_is_not_made_again() {
     let _ = world.run(&mut device, true, PATIENCE, |_| false);
     assert_eq!(device.trouble(), Some(&ProviderError::Gone));
     assert_eq!(world.rules.created.len(), 1);
+}
+
+/// Somebody deletes it in the provider's console while it is up. Its link says
+/// nothing of that at first, and nobody asks for it: it is said to be gone soon
+/// after the link is found dead.
+#[test]
+fn a_machine_that_vanished_while_it_was_up_is_said_to_be_gone_unasked() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    world.rules.vanish(&id.unwrap());
+    let stands = |world: &World, device: &Device| {
+        let stands = device.stands(&world.seen(false), true, world.now);
+        (stands.at, stands.trouble)
+    };
+    let _ = world.run(&mut device, false, 30_000, |_| false);
+    assert_eq!(stands(&world, &device), (At::Awake, None));
+    world.links_at = None;
+    let _ = world.run(&mut device, false, 15_000, |_| false);
+    assert_eq!(stands(&world, &device), (At::Gone, Some(Trouble::Gone)));
 }
 
 /// Nobody asks for it, so its provider isn't asked either.
@@ -877,6 +901,7 @@ fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules
                     name: asked.name.clone(),
                     from: asked.from.clone(),
                     size: asked.size,
+                    repository: String::new(),
                 }),
                 Do::Tell { id, .. } => Some(Call::Run { id: id.clone() }),
                 other => panic!("{other:?}"),

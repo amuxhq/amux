@@ -506,7 +506,11 @@ fn said_of(theme: Theme, change: impl FnOnce(&mut SandboxStatus, &AgentKey)) -> 
 }
 
 pub fn set_up(theme: Theme) -> Shown {
-    said_of(theme, |said, agent| shown::proposes(said, &agent.agent)).into()
+    let mut seen = said_of(theme, |said, agent| shown::proposes(said, &agent.agent));
+    seen.here.sandboxes(Sandboxes::shop_is_not_set_up);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
 }
 
 /// The chat works on the pull request of a stranger.

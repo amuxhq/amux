@@ -125,6 +125,7 @@ fn of(status: AuthStatusResponse) -> Result<Option<SharedSignIn>, String> {
     match (Pass::of(&secret), pass::file(&secret)) {
         (Some(pass), Some(file)) => Ok(Some(SharedSignIn {
             ends_at_ms: Some(pass.ends_ms),
+            account: pass.email,
             ..lasting(SignIn::Pass(file))
         })),
         _ => Err(format!(

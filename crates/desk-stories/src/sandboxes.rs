@@ -306,6 +306,10 @@ fn instructions_and_skills(screens: &Screens) {
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.does(SandboxesAct::OpenPersonal);
     at.show(screens, "sandboxes.personal");
+    let told = FieldId::SandboxInstructions(at.window.profile());
+    at.window.app.type_into(&told, "\nAnswer in English.");
+    at.show(screens, "sandboxes.personal-changed");
+    at.does(SandboxesAct::UndoInstructions);
     at.does(SandboxesAct::FindPersonal);
     at.show(screens, "sandboxes.import");
 }
@@ -315,8 +319,10 @@ fn instructions_and_skills(screens: &Screens) {
 fn setting_up(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
     let agent = at.in_chat();
+    at.says(Sandboxes::shop_is_not_set_up);
     at.sandbox_is(|it| shown::proposes(it, &agent.agent));
     at.show(screens, "sandboxes.set-up");
+    at.says(Sandboxes::all_well);
     at.sandbox_is(|it| {
         shown::proposes_a_change(it, &agent.agent);
         it.outside_author = Some("pat-dev".to_owned());

@@ -120,8 +120,26 @@ impl Sandboxes {
                 }
             }
             SandboxesAct::RemoveText(of) => self.sheet = Some(Sheet::RemoveText(of)),
-            SandboxesAct::OpenPersonal => self.personal = Some(Personal::default()),
-            SandboxesAct::ClosePersonal => self.personal = None,
+            SandboxesAct::OpenPersonal => {
+                self.personal.get_or_insert_default();
+                self.personal_open = true;
+            }
+            SandboxesAct::ClosePersonal => self.personal_open = false,
+            SandboxesAct::InstructionsTyped(edit) => {
+                if let Some(personal) = &mut self.personal {
+                    personal.instructions.typed(edit);
+                }
+            }
+            SandboxesAct::SaveInstructions => {
+                if let Some(personal) = &mut self.personal {
+                    personal.instructions.save(profile, cx);
+                }
+            }
+            SandboxesAct::UndoInstructions => {
+                if let Some(personal) = &mut self.personal {
+                    personal.instructions.undo();
+                }
+            }
             SandboxesAct::FindPersonal => {
                 let importing = Importing::find(profile, cx);
                 self.sheet = Some(Sheet::Import(Box::new(importing)));
@@ -422,7 +440,9 @@ impl Sandboxes {
         } else {
             self.sheet = None;
         }
-        if !shown {
+        self.personal_open &= shown;
+        let changed = |personal: &Personal| personal.instructions.is_changed();
+        if !self.personal_open && !self.personal.as_ref().is_some_and(changed) {
             self.personal = None;
         }
         if let Some(personal) = &mut self.personal {

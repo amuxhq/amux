@@ -13,6 +13,8 @@ pub struct Pass {
     pub ends_ms: i64,
     /// The ChatGPT account it is for.
     pub account: Option<String>,
+    /// Its person's address there.
+    pub email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +23,13 @@ struct Claims {
     exp: i64,
     #[serde(rename = "https://api.openai.com/auth", default)]
     auth: Auth,
+    #[serde(rename = "https://api.openai.com/profile", default)]
+    profile: Profile,
+}
+
+#[derive(Default, Deserialize)]
+struct Profile {
+    email: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -47,6 +56,7 @@ impl Pass {
             issued_ms: claims.iat.checked_mul(1000)?,
             ends_ms: claims.exp.checked_mul(1000)?,
             account: claims.auth.chatgpt_account_id,
+            email: claims.profile.email,
         })
     }
 
@@ -91,12 +101,13 @@ mod tests {
     #[test]
     fn a_pass_says_when_it_ends_and_whose_it_is() {
         let token = jwt(
-            r#"{"iat":1766000000,"exp":1766864000,"https://api.openai.com/auth":{"chatgpt_account_id":"acct"}}"#,
+            r#"{"iat":1766000000,"exp":1766864000,"https://api.openai.com/auth":{"chatgpt_account_id":"acct"},"https://api.openai.com/profile":{"email":"ada@example.com"}}"#,
         );
         let pass = Pass::of(&token).unwrap();
         assert_eq!(pass.issued_ms, 1_766_000_000_000);
         assert_eq!(pass.ends_ms, 1_766_864_000_000);
         assert_eq!(pass.account.as_deref(), Some("acct"));
+        assert_eq!(pass.email.as_deref(), Some("ada@example.com"));
         assert_eq!(pass.renew_at_ms(), 1_766_432_000_000);
         assert_eq!(Pass::of("sk-proj-abc"), None);
         assert_eq!(Pass::of(&jwt(r#"{"iat":100}"#)), None);

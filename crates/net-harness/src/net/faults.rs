@@ -325,12 +325,19 @@ impl Net {
                 }
             )));
         }
-        self.take_down(host, false).await?;
+        self.take_down(host, Down::Crash).await?;
         Ok(self.ack(format!("{host}'s daemon killed")))
     }
 
-    /// Shuts a host's daemon down cleanly: flushed, marked clean. Its agent
-    /// processes keep running.
+    /// Has a host's daemon make way for the next as an update does, and starts
+    /// that one.
+    pub async fn update_daemon(&mut self, host: &str) -> Result<Ack, NetError> {
+        self.take_down(host, Down::Restart).await?;
+        self.restart_daemon(host).await
+    }
+
+    /// Stops a host's daemon as its person does: flushed, marked clean, and
+    /// with nothing to follow it. Its agent processes keep running.
     pub async fn stop_daemon(&mut self, host: &str) -> Result<Ack, NetError> {
         if let Some(process) = self.process(host)?.cloned() {
             if !self.is_up(host) {
@@ -345,7 +352,7 @@ impl Net {
             self.withdraw_process(host);
             return Ok(self.ack(format!("{host}'s daemon stopped with amux server stop")));
         }
-        self.take_down(host, true).await?;
+        self.take_down(host, Down::Stop).await?;
         Ok(self.ack(format!("{host}'s daemon stopped")))
     }
 
@@ -436,7 +443,7 @@ impl Net {
             ));
         }
         if self.is_up(host) {
-            self.take_down(host, false).await?;
+            self.take_down(host, Down::Crash).await?;
         }
         let info = self.host(host)?.clone();
         let profile_dir = node::profile_dir(&info.data_dir, info.profile);

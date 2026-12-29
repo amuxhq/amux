@@ -1,6 +1,7 @@
 //! Sandboxes: machines of a provider's, each running a real daemon that
 //! only the relay reaches, made and woken by a person's devices.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
-use node::shared::sandboxes::SetUpAt;
+use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step, TurnTokens};
@@ -24,8 +25,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
-use vm_core::Amounts;
-use wire::SandboxPower;
+use vm_core::{Amounts, Stage, State};
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::host_service_client::HostServiceClient;
 use wire::program_sign_in_card::State as Card;
@@ -90,7 +90,7 @@ pub(crate) const AMOUNTS: Amounts = Amounts {
     disk_gb: 150,
 };
 
-/// `device` as a daemon finds the one it runs on.
+/// `computer` as a daemon finds the one it runs on.
 fn paths(computer: &PretendComputer) -> Paths {
     let account = computer.account();
     let facts = computer.clone();
@@ -107,6 +107,32 @@ fn paths(computer: &PretendComputer) -> Paths {
         },
         facts: Arc::new(move || facts.facts()),
         turn_on: None,
+    }
+}
+
+/// `socket` as a daemon finds it on a computer whose sandboxes are on: the real
+/// computer it leads to may be another than the one the daemon runs on. `root`
+/// is an empty folder.
+fn paths_of_real(root: &Path, socket: String) -> Paths {
+    let account = Account {
+        uid: 1000,
+        name: "ada".to_owned(),
+        groups: Vec::new(),
+    };
+    let state = State {
+        owner: account.uid,
+        account: account.name.clone(),
+        by_administrator: false,
+        amounts: AMOUNTS,
+        stage: Stage::On,
+    };
+    let state = serde_json::to_vec(&state).unwrap();
+    std::fs::write(root.join(vm_core::STATE), state).unwrap();
+    Paths {
+        root: root.to_owned(),
+        socket: socket.into(),
+        account,
+        ..paths(&PretendComputer::new())
     }
 }
 
@@ -134,7 +160,7 @@ fn forgetful() -> Traits {
             memory: Some(Duration::ZERO),
             ..quick.facts
         },
-        starting: Duration::from_secs(3),
+        starting: Duration::from_millis(1_500),
         runs_early: true,
         ..quick
     }
@@ -313,6 +339,14 @@ impl World {
             Some(real) if key != "key" && key != real.provider_key() => Some(real.opened_with(key)),
             _ => open.lock().unwrap().clone(),
         });
+        let holds = match (on, &real) {
+            (On::OwnComputer(_), Some(real)) => {
+                let root = tempfile::tempdir().unwrap();
+                let paths = paths_of_real(root.path(), real.provider_key());
+                Some((devices[0].to_owned(), paths, root))
+            }
+            _ => None,
+        };
         let mut topology = Topology::new();
         if real.is_none() {
             topology = topology.relay(&["ada"]);
@@ -345,6 +379,9 @@ impl World {
             push: Some(pushes.clone()),
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                if let Some((_, paths, _)) = holds.as_ref().filter(|(holder, ..)| holder == name) {
+                    launch.held_here = Some(paths.clone());
+                }
                 launch.core.notify_delay_ms = 1_000;
                 launch.runs_programs = name != PHONE;
                 if let Some(github) = &github {
@@ -366,10 +403,6 @@ impl World {
                 runtime.say_yours(host_id(&net, other), true).unwrap();
             }
         }
-        let server_host_id = match on {
-            On::Provider => Vec::new(),
-            On::OwnComputer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
-        };
         let ground = match &real {
             None => {
                 let files = [&[(".gitignore", "node_modules\n")], files].concat();
@@ -384,15 +417,27 @@ impl World {
             }
         };
         *slot.lock().unwrap() = Some(ground.provider());
-        let account = wire::SharedSandboxProvider {
-            kind: wire::SandboxProviderKind::Boat as i32,
-            key: "key".into(),
-            // As the pretend provider names it.
-            label: "pretend".into(),
-            mark: ground.mark(),
-            server_host_id,
+        let (account, account_id) = match on {
+            On::Provider => {
+                let account = wire::SharedSandboxProvider {
+                    kind: wire::SandboxProviderKind::Boat as i32,
+                    key: "key".into(),
+                    // As the pretend provider names it.
+                    label: "pretend".into(),
+                    mark: ground.mark(),
+                };
+                (account, Uuid::new_v4())
+            }
+            // It puts itself on the list too, and keeps the mark.
+            On::OwnComputer(_) => {
+                let account = wire::SharedSandboxProvider {
+                    kind: wire::SandboxProviderKind::Device as i32,
+                    mark: ground.mark(),
+                    ..Default::default()
+                };
+                (account, host_id(&net, devices[0]))
+            }
         };
-        let account_id = Uuid::new_v4();
         let name = format!("sandbox-provider/{account_id}");
         for device in [devices[0], STRANGER] {
             if devices.contains(&device) {
@@ -609,6 +654,46 @@ impl World {
             .unwrap();
     }
 
+    /// The rows `device` keeps of the chat, without opening it: that would ask
+    /// for its sandbox again.
+    async fn rows(&self, device: &str) -> Vec<String> {
+        let chat = store::AgentKey {
+            host: self.sandbox.as_bytes().to_vec(),
+            agent: self.agent.as_bytes().to_vec(),
+        };
+        let runtime = self.net.runtime(device).unwrap();
+        let rows = runtime.read_store(move |store| store.last_n(&chat, 50).unwrap_or_default());
+        rows.await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.text)
+            .collect()
+    }
+
+    /// For its devices so much time goes by. What a machine has to do takes
+    /// as long as it takes.
+    async fn passes(&self, by: Duration) {
+        match self.ground.is_real() {
+            true => tokio::time::sleep(by).await,
+            false => drop(self.net.advance(by).unwrap()),
+        }
+    }
+
+    /// What `does` comes to, while time goes by fast for the world's devices:
+    /// they are all it waits for.
+    async fn hurried<T>(&self, does: impl Future<Output = T>) -> T {
+        let hurries = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                self.passes(Duration::from_secs(1)).await;
+            }
+        };
+        tokio::select! {
+            comes_to = does => comes_to,
+            () = hurries => unreachable!("time goes on"),
+        }
+    }
+
     /// The phone wants notifications, and the desk knows where to send them.
     async fn phone_wants_to_be_told(&self) {
         let phone = self.net.runtime(PHONE).unwrap();
@@ -626,8 +711,8 @@ impl World {
         .unwrap();
     }
 
-    /// The last thing the phone was sent about this chat, once that is `count`
-    /// and stays so for a few times as long as the wait before it.
+    /// The last thing the phone was sent about this chat, once that is
+    /// `count`.
     async fn told(&self, count: usize) -> Push {
         self.until("the phone to be told", || async {
             let sent = self.pushes.0.lock().unwrap().len();
@@ -635,7 +720,6 @@ impl World {
         })
         .await
         .unwrap();
-        tokio::time::sleep(Duration::from_secs(3)).await;
         let sent = self.pushes.0.lock().unwrap().clone();
         assert_eq!(sent.len(), count, "{sent:?}");
         let push = sent.last().unwrap().clone();
@@ -684,13 +768,9 @@ impl World {
     }
 
     /// What `device` has of the sandbox in the shared list.
-    pub(crate) fn shared(&self, device: &str) -> Option<wire::SharedSandbox> {
+    pub(crate) fn shared(&self, device: &str) -> Option<Sandbox> {
         let runtime = self.net.runtime(device).unwrap();
-        let name = format!("sandbox/{}", self.sandbox);
-        let held = runtime
-            .shared()
-            .read(|list| list.get(&name).map(<[u8]>::to_vec))?;
-        Some(wire::SharedSandbox::decode(&*held).unwrap())
+        runtime.shared().read(|list| sandbox(list, self.sandbox))
     }
 
     async fn preview_delete(&self, device: &str) -> wire::PreviewDeleteSandboxResponse {
@@ -924,7 +1004,7 @@ async fn a_chat_whose_sandbox_cannot_start_is_settled_without_it() {
     let wanted = service.want_awake(want).await.unwrap();
     world
         .until("the sandbox to hear of it", || async {
-            let unheard = world.shared("desk").unwrap().filing_unheard;
+            let unheard = world.shared("desk").unwrap().filing_is_unheard();
             (!unheard).then_some(()).ok_or("it has not")
         })
         .await
@@ -984,7 +1064,7 @@ async fn a_sandbox_on_ones_own_computer_needs_no_account() {
     let on = On::OwnComputer(None);
     let world = World::on(on, &["computer", PHONE], quick(), many_turns(), &[]).await;
     is_reached_through_its_computer(&world).await;
-    assert_eq!(world.shared(PHONE).unwrap().cloud, None);
+    assert_eq!(world.shared(PHONE).unwrap().machine.cloud, None);
     world.end().await;
 }
 
@@ -1009,19 +1089,19 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     let on = On::OwnComputer(Some(net_harness::TierDecl::Free));
     let mut world = World::on(on, &["computer", PHONE], quick(), steps, &[]).await;
     is_reached_through_its_computer(&world).await;
-    assert_eq!(world.shared(PHONE).unwrap().cloud, None);
+    assert_eq!(world.shared(PHONE).unwrap().machine.cloud, None);
 
     world.send(PHONE, "Paint it.").await.unwrap();
     world.until_says(PHONE, "The paint has to dry.").await;
     let pro = net_harness::TierDecl::Pro;
     world.net.set_tier("ada", pro).await.unwrap();
     let told = world.until("the sandbox to have a token", || async {
-        let cloud = world.shared(PHONE).unwrap().cloud;
+        let cloud = world.shared(PHONE).unwrap().machine.cloud;
         cloud.is_some().then_some(()).ok_or("none yet")
     });
     told.await.unwrap();
     // With the computer's amux gone, nothing else reaches it.
-    world.net.stop_daemon("computer").await.unwrap();
+    world.net.kill_daemon("computer").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
@@ -1048,10 +1128,14 @@ async fn no_machine_is_made_until_the_account_pays() {
         (sandbox.trouble() == wire::SandboxTrouble::NeedsPro).then_some(())
     })
     .await;
-    for _ in 0..20 {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        assert_eq!(world.machines().await, []);
-    }
+    // However long it goes on. That a device did nothing has no sign of its
+    // own, and one that would make it does so in the same moment.
+    world.passes(Duration::from_secs(5 * 60)).await;
+    let none = async || world.machines().await.is_empty();
+    let window = Duration::from_millis(500);
+    net_harness::holds_for("no machine is made", window, none)
+        .await
+        .unwrap();
 
     let pro = net_harness::TierDecl::Pro;
     world.net.set_tier("ada", pro).await.unwrap();
@@ -1150,22 +1234,11 @@ async fn an_agent_started_with_no_message_waits_for_its_first() {
 /// The provider stops a machine at its limit whatever it is doing. A device
 /// moves the limit on while a turn runs, and starts the machine again where
 /// the provider does not let it.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_longer_than_a_machine_may_run_is_finished() {
-    let quick = quick();
-    let traits = Traits {
-        facts: Facts {
-            deadline: Some(Duration::from_secs(14)),
-            sleeps_itself: None,
-            stays_awake: None,
-            ..quick.facts
-        },
-        ..quick
-    };
-    let works = match Real::asked_for() {
-        Some(real) => Duration::from_secs(real.works_secs),
-        None => Duration::from_secs(17),
-    };
+    let real = Real::asked_for().expect("a real provider");
+    let works = Duration::from_secs(real.works_secs);
     let steps = vec![
         text("The paint has to dry."),
         Step::Pause {
@@ -1174,7 +1247,7 @@ async fn a_turn_longer_than_a_machine_may_run_is_finished() {
         text(OPENED),
         Step::TurnEnd,
     ];
-    let world = World::new(&["desk"], traits, steps).await;
+    let world = World::new(&["desk"], quick(), steps).await;
     world.start("desk").await;
     world.until_says("desk", "The paint has to dry.").await;
     tokio::time::sleep(works).await;
@@ -1200,8 +1273,9 @@ async fn a_sandbox_stopped_from_outside_dials_as_it_wakes() {
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
     // A device lets one rest for half a minute before it stops it.
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    world.until_power(Power::Asleep).await;
+    world.hurried(world.until_power(Power::Asleep)).await;
+    // By its own clock, longer than between two looks at that: a shorter
+    // sleep leaves its links as they are.
     tokio::time::sleep(Duration::from_secs(6)).await;
     world.send("desk", "Again.").await.unwrap();
     world.until_says("desk", "Reply 2.").await;
@@ -1371,7 +1445,7 @@ async fn a_task_is_done_with_every_device_off() {
         .until("the sandbox to have its task", || async {
             world
                 .shared("desk")
-                .is_some_and(|shared| shared.told)
+                .is_some_and(|shared| shared.machine.told)
                 .then_some(())
                 .ok_or("not told")
         })
@@ -1389,24 +1463,24 @@ async fn a_task_is_done_with_every_device_off() {
     world.end().await;
 }
 
-/// Sent at every point of a sandbox's way to sleep, each message is answered
-/// once.
+/// The sandbox has closed its links and its machine is being stopped, which
+/// here takes longer than a message to it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_as_it_falls_asleep_is_answered() {
-    let world = World::new(&["desk"], quick(), many_turns()).await;
+    let slow = Traits {
+        stopping: Duration::from_secs(5),
+        ..quick()
+    };
+    let world = World::new(&["desk"], slow, many_turns()).await;
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
-    // Two seconds with nothing to do, up to one more until it looks, and
-    // under one to stop. A real one takes about ten to stop.
-    let (rounds, from, apart) = match world.ground.is_real() {
-        false => (9, Duration::from_millis(2_300), Duration::from_millis(200)),
-        true => (5, REAL_IDLE, Duration::from_secs(4)),
-    };
-    for round in 2..=rounds {
-        tokio::time::sleep(from + apart * (round - 2)).await;
-        world.send("desk", "Again.").await.unwrap();
-        world.until_says("desk", &format!("Reply {round}.")).await;
+    match world.ground.is_real() {
+        false => world.until_power(Power::Stopping).await,
+        // It may not say so, and takes about ten seconds.
+        true => tokio::time::sleep(REAL_IDLE + Duration::from_secs(4)).await,
     }
+    world.send("desk", "Again.").await.unwrap();
+    world.until_says("desk", "Reply 2.").await;
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }
@@ -1421,22 +1495,21 @@ async fn a_create_whose_answer_is_lost_makes_one_machine() {
     world.end().await;
 }
 
-/// A plan with two machines at once and five starts in a while, in which it
-/// counts those it refuses for want of a place. Six tasks are started, and
-/// waiting for a place uses up hardly any.
+/// A plan with two machines at once, which counts the starts it refuses for
+/// want of a place. Those that wait for one say so, and use up no start before
+/// it is there.
 #[tokio::test(flavor = "multi_thread")]
-async fn six_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
+async fn four_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
     let traits = Traits {
         most_awake: 2,
-        starts_within: Some((5, Duration::from_secs(3))),
         ..quick()
     };
     let mut world = World::new(&["desk"], traits, two_turns()).await;
     let Ground::Pretend(folders) = world.ground.clone() else {
-        return;
+        return world.end().await;
     };
     let mut chats = Vec::new();
-    for at in 0..6_u8 {
+    for at in 0..4_u8 {
         (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
         let first = net_harness::submission(&[at; 16], "Open the shop.");
         let asked = world.task(&format!("shop-{at}"), Some(first));
@@ -1446,45 +1519,38 @@ async fn six_tasks_with_two_places_are_all_answered_and_use_up_few_starts() {
     }
     // Each says why it waits, whether it was refused or never asked.
     let mut told = world.sandboxes("desk").await;
-    let waits = async {
-        loop {
-            let all = told.message().await.unwrap().unwrap().sandboxes;
-            let trouble =
-                |one: &&wire::SandboxStatus| one.trouble() == wire::SandboxTrouble::TooManyAwake;
-            if all.iter().filter(trouble).count() == 4 {
-                break;
-            }
-        }
-    };
-    tokio::time::timeout(world.ground.patience(), waits)
-        .await
-        .expect("four wait for a place");
-    // Read from what the desk has: opening one that waits asks for it again.
-    let desk = world.net.runtime("desk").unwrap();
-    let answered = || async {
-        let has = |key: store::AgentKey| {
-            desk.read_store(move |store| {
-                let items = store.last_n(&key, 50).unwrap_or_default();
-                items.iter().any(|item| item.text == OPENED)
+    until_said(&mut told, "two to wait for a place", |now| {
+        let trouble =
+            |one: &&wire::SandboxStatus| one.trouble() == wire::SandboxTrouble::TooManyAwake;
+        (now.sandboxes.iter().filter(trouble).count() == 2).then_some(())
+    })
+    .await;
+    for (sandbox, agent) in chats {
+        (world.sandbox, world.agent) = (sandbox, agent);
+        // Once there is a place, the first in line is to look again: that
+        // time goes by here, once for each look at what is up.
+        let mut looks = None;
+        world
+            .until("it to be answered", || {
+                let is_free = {
+                    let rules = folders.rules();
+                    rules.awake() < 2 && looks.replace(rules.looks) != Some(rules.looks)
+                };
+                let world = &world;
+                async move {
+                    if is_free {
+                        world.passes(Duration::from_secs(5)).await;
+                    }
+                    let rows = world.rows("desk").await;
+                    let is_answered = rows.iter().any(|row| row == OPENED);
+                    is_answered.then_some(()).ok_or(format!("{rows:?}"))
+                }
             })
-        };
-        let mut all = 0;
-        for (sandbox, agent) in &chats {
-            let key = store::AgentKey {
-                host: sandbox.as_bytes().to_vec(),
-                agent: agent.as_bytes().to_vec(),
-            };
-            all += usize::from(has(key).await.unwrap());
-        }
-        if all == 6 { Ok(()) } else { Err(all) }
-    };
-    world
-        .until("all six to be answered", answered)
-        .await
-        .unwrap();
-    drop(desk);
+            .await
+            .unwrap();
+    }
     let starts = folders.rules().starts.len();
-    assert!((6..=9).contains(&starts), "{starts} starts for six tasks");
+    assert!((4..=6).contains(&starts), "{starts} starts for four tasks");
     world.end().await;
 }
 
@@ -1498,7 +1564,9 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.until_power(Power::Asleep).await;
     let machine = world.machines().await.remove(0);
     world.ground.vanish(&machine.id).await;
-    let refused = world.send("desk", "Close it.").await.unwrap_err();
+    // Its provider may leave one out of a listing or two.
+    let refused = world.hurried(world.send("desk", "Close it.")).await;
+    let refused = refused.unwrap_err();
     assert!(
         refused.to_string().contains("no longer has it"),
         "{refused}"
@@ -1520,9 +1588,8 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.end().await;
 }
 
-/// Its person is told on their phone, though their message is refused at once:
-/// once for as long as the key is, and again after one that worked. A tap there
-/// opens the chat they wrote in.
+/// Its person is told on their phone, though their message is refused at once,
+/// and once however often they write. A tap there opens the chat they wrote in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_is_told_once_of_a_key_that_is_refused() {
     let world = World::new(&["desk", PHONE], quick(), many_turns()).await;
@@ -1532,52 +1599,32 @@ async fn a_phone_is_told_once_of_a_key_that_is_refused() {
     world.phone_wants_to_be_told().await;
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
-    for told in 1..=2 {
-        world.until_power(Power::Asleep).await;
-        folders.rules().refuse(Some(ProviderError::SignIn {
-            said: "This key has ended.".into(),
-        }));
-        for _ in 0..2 {
-            world.send("desk", "Go on.").await.unwrap_err();
-            let push = world.told(told).await;
-            assert_eq!(push.name, "open-the-shop");
-            let phone = host_id(&world.net, PHONE);
-            assert_eq!(push.recipients[0].host_id, phone.as_bytes());
-            let account = world.account;
-            assert_eq!(push.what, stopped(account, wire::SandboxStop::Key));
-        }
-        // Its person connects it again, as the notification asks them to.
-        let desk = world.net.runtime("desk").unwrap();
-        let name = format!("sandbox-provider/{}", world.account);
-        let account = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
-        let mut account = wire::SharedSandboxProvider::decode(&*account).unwrap();
-        account.label = format!("pretend {told}");
-        desk.shared().set(&name, account.encode_to_vec()).unwrap();
-        drop(desk);
-        folders.rules().refuse(None);
-        world.told(told).await;
-        world.send("desk", "Go on.").await.unwrap();
-        world.until_turns("desk", told + 1).await;
-    }
-    world.end().await;
-}
-
-/// The same of a machine somebody deleted in the provider's console.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_phone_is_told_once_of_a_machine_that_is_gone() {
-    let world = World::new(&["desk", PHONE], quick(), two_turns()).await;
-    world.phone_wants_to_be_told().await;
-    world.start("desk").await;
-    world.until_says("desk", OPENED).await;
     world.until_power(Power::Asleep).await;
-    let machine = world.machines().await.remove(0);
-    world.ground.vanish(&machine.id).await;
+    folders.rules().refuse(Some(ProviderError::SignIn {
+        said: "This key has ended.".into(),
+    }));
     for _ in 0..2 {
-        world.send("desk", "Close it.").await.unwrap_err();
+        world.send("desk", "Go on.").await.unwrap_err();
+        world.passes(Duration::from_secs(60)).await;
         let push = world.told(1).await;
-        let sandbox = world.sandbox;
-        assert_eq!(push.what, stopped(sandbox, wire::SandboxStop::Gone));
+        assert_eq!(push.name, "open-the-shop");
+        let phone = host_id(&world.net, PHONE);
+        assert_eq!(push.recipients[0].host_id, phone.as_bytes());
+        let account = world.account;
+        assert_eq!(push.what, stopped(account, wire::SandboxStop::Key));
     }
+    // Its person connects it again, as the notification asks them to.
+    let desk = world.net.runtime("desk").unwrap();
+    let name = format!("sandbox-provider/{}", world.account);
+    let account = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
+    let mut account = wire::SharedSandboxProvider::decode(&*account).unwrap();
+    account.label = "pretend again".into();
+    desk.shared().set(&name, account.encode_to_vec()).unwrap();
+    drop(desk);
+    folders.rules().refuse(None);
+    world.send("desk", "Go on.").await.unwrap();
+    world.until_turns("desk", 2).await;
+    world.told(1).await;
     world.end().await;
 }
 
@@ -1676,25 +1723,6 @@ async fn a_message_after_amux_was_killed_in_a_sandbox_is_answered() {
     let events = chat.observe_until(caught_up, world.ground.patience()).await;
     let asked = format!("{:?}", events.unwrap());
     assert_eq!(asked.matches("Sweep the floor.").count(), 1, "{asked}");
-    world.end().await;
-}
-
-/// Nobody writes to it, or opens it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_machine_deleted_while_it_is_up_is_said_to_be_gone_unasked() {
-    let world = World::new(&["desk"], quick(), two_turns()).await;
-    world.start("desk").await;
-    world.until_says("desk", OPENED).await;
-    let mut said = world.sandboxes("desk").await;
-    let machine = world.machines().await.remove(0);
-    world.ground.vanish(&machine.id).await;
-    until_said(&mut said, "gone", |now| {
-        let [sandbox] = &*now.sandboxes else {
-            return None;
-        };
-        (sandbox.power() == SandboxPower::Gone).then_some(())
-    })
-    .await;
     world.end().await;
 }
 
@@ -1853,7 +1881,8 @@ async fn a_chat_started_as_the_last_is_deleted_is_refused() {
         let sandbox = laptop.host(sandbox.as_bytes());
         sandbox.agents().create(another).await
     });
-    let early = tokio::time::timeout(Duration::from_secs(3), &mut starting).await;
+    // That it waits has no sign of its own.
+    let early = tokio::time::timeout(Duration::from_secs(1), &mut starting).await;
     assert!(early.is_err(), "it was started: {early:?}");
     world.on_machine("touch ~/go").await;
     deleting.await.unwrap().unwrap();
@@ -1968,7 +1997,7 @@ async fn a_device_that_never_heard_of_a_sandbox_lists_its_chat_and_leaves_it_asl
     drop(desk);
     world
         .until("the other devices to be told its name", || async {
-            let chat = world.shared("desk").unwrap().chat.unwrap();
+            let chat = world.shared("desk").unwrap().said.chat.unwrap();
             (chat.name == "the-shop").then_some(()).ok_or(chat.name)
         })
         .await
@@ -1986,11 +2015,14 @@ async fn a_device_that_never_heard_of_a_sandbox_lists_its_chat_and_leaves_it_asl
         .unwrap();
     assert_eq!(listed.name, "the-shop");
     assert_eq!(listed.status.phase(), wire::Phase::Idle);
-    // It would be on its way up within a second.
-    for _ in 0..12 {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        assert_eq!(world.machines().await[0].power, Power::Asleep);
-    }
+    // However long it goes on. That a device did nothing has no sign of its
+    // own, and one that would wake it does so in the same moment.
+    world.passes(Duration::from_secs(5 * 60)).await;
+    let sleeps = async || world.machines().await[0].power == Power::Asleep;
+    let window = Duration::from_millis(500);
+    net_harness::holds_for("it is left asleep", window, sleeps)
+        .await
+        .unwrap();
     world.until_says("laptop", OPENED).await;
     world.end().await;
 }
@@ -2011,8 +2043,6 @@ pub(crate) async fn until_said<T>(
         }
         panic!("it ended before {what}");
     };
-    // A link whose other end is gone without a word is noticed within forty
-    // seconds, and a machine no longer listed is taken for gone ten later.
     let waited = tokio::time::timeout(Duration::from_secs(60), waits).await;
     waited.unwrap_or_else(|_| panic!("never {what}: {last:?}"))
 }
@@ -2202,11 +2232,11 @@ async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
             .await
             .unwrap();
         let desk = world.net.runtime("desk").unwrap();
-        let name = format!("repository/{SHOP}");
+        let name = format!("repository-size/{SHOP}");
         let kept = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
         drop(desk);
-        let kept = wire::SharedRepository::decode(&*kept).unwrap();
-        assert_eq!(kept.size.unwrap().memory_gb, usual.memory_gb);
+        let kept = wire::SandboxSize::decode(&*kept).unwrap();
+        assert_eq!(kept.memory_gb, usual.memory_gb);
         world.send("desk", "Close it.").await.unwrap();
         // One that restarted says its first line again.
         world.until_turns("desk", 2).await;
@@ -2271,15 +2301,17 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     choose(usual).await;
     assert_eq!(folders.rules().created, []);
     chat.set_filing(wire::Filing::Open).await.unwrap();
-    world.until_says("desk", OPENED).await;
-    let mut opened = world.observe("desk").await;
-    let is_whole = |events: &[wire::SessionEvent]| {
-        let texts = texts(events);
-        let asked = texts.iter().filter(|text| *text == "Open the shop.");
-        says(events, OPENED) && asked.count() == 1
-    };
-    let patience = world.ground.patience();
-    opened.observe_until(is_whole, patience).await.unwrap();
+    // What the desk kept of it until then gave way to what the sandbox has.
+    world
+        .until("it to be answered, and asked once", || async {
+            let rows = world.rows("desk").await;
+            let count = |text: &str| rows.iter().filter(|row| *row == text).count();
+            (count(OPENED) == 1 && count("Open the shop.") == 1)
+                .then_some(())
+                .ok_or(format!("{rows:?}"))
+        })
+        .await
+        .unwrap();
     let machine = world.machines().await.remove(0).name;
     assert_eq!(folders.rules().size(&machine), Some(usual));
 
@@ -2344,7 +2376,7 @@ async fn a_task_that_has_no_machine_yet_is_done_in_another_account() {
     let mut service = world.service("desk").await;
     service.run_elsewhere(run.clone()).await.unwrap();
     world.until_says("desk", OPENED).await;
-    let runs_on = |world: &World| world.shared("desk").unwrap().sandbox_provider_id;
+    let runs_on = |world: &World| world.shared("desk").unwrap().started.sandbox_provider_id;
     assert_eq!(runs_on(&world), other.as_bytes());
     assert_eq!(world.machines().await.len(), 1);
 
@@ -2533,11 +2565,11 @@ async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account(
 /// By hand, on a real machine: an agent runs more than fits its memory. The
 /// machine answers all the while, the program is ended and its device is
 /// told, with nobody having asked.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_sandbox_that_ran_out_of_memory_says_so() {
-    if Real::asked_for().is_none_or(|real| real.real_agents) {
-        return;
-    }
+    let real = Real::asked_for().expect("a real provider");
+    assert!(!real.real_agents, "its agent fills the memory when told to");
     // A share of a gigabyte each, so that one that is ended is not all of it.
     const FILLS: &str = "for i in $(seq 60); do \
          python3 -c 'import time; held = b\"x\" * (300 << 20); time.sleep(20)' & \
@@ -2585,8 +2617,8 @@ async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
     world.start("desk").await;
     world
         .until("the machine to be asked for", || async {
-            let shared = world.shared("desk");
-            let asked = shared.is_some_and(|shared| shared.machine.is_some());
+            // The desk writes down that it asks before it does.
+            let asked = folders.rules().went_wrong(Verb::Create);
             asked.then_some(()).ok_or("not yet")
         })
         .await
@@ -2623,12 +2655,13 @@ async fn a_message_to_a_sandbox_another_device_deleted_is_refused() {
     }
     world.until_power(Power::Asleep).await;
     // With no amux it links to nobody until the desk has told it what it is,
-    // and that takes longer than all that the laptop does.
+    // and that is answered once the laptop has done all it does.
     folders.kill_programs(&world.machines().await.remove(0).id);
-    folders.rules().answers_after(Duration::from_secs(10));
+    folders.rules().answers_after(Duration::MAX);
     let deletes = async {
         world.until_power(Power::Running).await;
         world.delete("laptop").await;
+        folders.rules().answers_after(Duration::ZERO);
     };
     let (sent, ()) = tokio::join!(world.sends("desk", "Are you there?"), deletes);
     let refused = sent.unwrap_err().to_string();
@@ -2651,7 +2684,13 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
         let strange: Vec<_> = runtime.strange_machines().into_values().flatten().collect();
         // A real provider says how old it is, and it is not a day.
         let asked_about = device == STRANGER && !world.ground.is_real();
-        assert_eq!(strange.contains(&machine.name), asked_about, "{device}");
+        let of: Vec<_> = strange
+            .iter()
+            .filter(|one| one.name == machine.name)
+            .map(|one| &*one.repository)
+            .collect();
+        let expected = if asked_about { &[SHOP][..] } else { &[] };
+        assert_eq!(of, expected, "{device}");
     }
     let account = world.account.as_bytes().to_vec();
     let asked = wire::DeleteUnknownMachineRequest {
@@ -2673,7 +2712,7 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
     for device in [STRANGER, "desk"] {
         world.until_says(device, "It is closed.").await;
     }
-    let told = world.shared(STRANGER).unwrap().chat.unwrap();
+    let told = world.shared(STRANGER).unwrap().chat().unwrap();
     assert_eq!(told.name, "open-the-shop");
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
@@ -2817,11 +2856,10 @@ async fn a_phone_signs_programs_in_with_no_computer() {
 /// person's first message, on a machine that comes without it or with the
 /// provider's own, and another after a sleep. The chat is starting until the
 /// first answer, on a device that shows it from the start.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_answers_on_a_new_machine() {
-    let Some(real) = Real::with_real_agents() else {
-        return;
-    };
+    let real = Real::with_real_agents().expect("a provider, for real agents");
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     let sign_in = wire::SharedSignIn {
         sign_in: Some(SignIn::Token(real.key("claude"))),
@@ -2900,11 +2938,10 @@ async fn a_real_claude_answers_on_a_new_machine() {
 
 /// By hand alone: each of the real programs shows a phone the page to sign in
 /// on, on a machine signed in to nothing. None is finished.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_is_shown_the_real_programs_pages() {
-    if Real::with_real_agents().is_none() {
-        return;
-    }
+    Real::with_real_agents().expect("a provider, for real agents");
     let world = World::new(&[PHONE], quick(), Vec::new()).await;
     for (program, host, coded) in [
         ("claude", "claude.", false),

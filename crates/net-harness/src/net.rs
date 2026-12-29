@@ -35,7 +35,7 @@ use wire::{
 };
 
 use crate::binaries::Binaries;
-use crate::clock::DrivenClock;
+use crate::clock::{DrivenClock, WallClock};
 use crate::feed::Feed;
 use crate::gate::{Faults, UdpGate};
 use crate::invariant::{self, BlockViolation};
@@ -73,14 +73,55 @@ pub type EdgeHook = Arc<dyn Fn(&str, &mut EdgeOptions) + Send + Sync>;
 /// retention budget, on everything the host starts with.
 pub type LaunchHook = Arc<dyn Fn(&str, &mut Launch) + Send + Sync>;
 
+/// How a daemon goes down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Down {
+    Crash,
+    /// Shut down for another to take its place.
+    Restart,
+    /// Shut down for good, by somebody.
+    Stop,
+}
+
 /// Which clock the daemons' policy timers run on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClockMode {
     /// A [`DrivenClock`] the specification advances.
     #[default]
     Driven,
-    /// Wall time, for a net served to a person or a journey.
+    /// Wall time, for a net served to a person or a journey, or beside
+    /// machines that keep their own. A specification may put it forward.
     Wall,
+}
+
+/// The clock the net's daemons and relay share.
+#[derive(Clone)]
+enum NetClock {
+    Driven(DrivenClock),
+    Wall(WallClock),
+}
+
+impl NetClock {
+    fn shared(&self) -> Arc<dyn Clock> {
+        match self {
+            NetClock::Driven(clock) => Arc::new(clock.clone()),
+            NetClock::Wall(clock) => Arc::new(clock.clone()),
+        }
+    }
+
+    fn advance(&self, by: Duration) {
+        match self {
+            NetClock::Driven(clock) => clock.advance(by),
+            NetClock::Wall(clock) => clock.advance(by),
+        }
+    }
+
+    fn now_ms(&self) -> i64 {
+        match self {
+            NetClock::Driven(clock) => clock.now_ms(),
+            NetClock::Wall(clock) => clock.now_ms(),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -245,8 +286,6 @@ pub enum NetError {
     Running(String),
     #[error("host {0:?} has no checkpoint to lose power back to; take one first")]
     NoCheckpoint(String),
-    #[error("the net runs on wall time; only a driven net advances its clock")]
-    WallClock,
     #[error("host {host:?} failed to start: {error}")]
     Start { host: String, error: String },
     #[error("host {host:?}: {error}")]
@@ -400,8 +439,7 @@ impl LinkFlip {
 pub struct Net {
     root: tempfile::TempDir,
     topology: Topology,
-    clock: Arc<dyn Clock>,
-    driven: Option<DrivenClock>,
+    clock: NetClock,
     binaries: Binaries,
     bus: ScriptedDiscovery,
     edge_hook: Option<EdgeHook>,
@@ -460,13 +498,9 @@ impl Net {
         topology.check()?;
         crate::link_log::install();
         crate::ssh::install();
-        let driven = match options.clock {
-            ClockMode::Driven => Some(options.driven.unwrap_or_default()),
-            ClockMode::Wall => None,
-        };
-        let clock: Arc<dyn Clock> = match &driven {
-            Some(driven) => Arc::new(driven.clone()),
-            None => Arc::new(agent_dir::SystemClock),
+        let clock = match options.clock {
+            ClockMode::Driven => NetClock::Driven(options.driven.unwrap_or_default()),
+            ClockMode::Wall => NetClock::Wall(WallClock::default()),
         };
         let root = match &options.root_in {
             Some(dir) => tempfile::Builder::new()
@@ -490,7 +524,6 @@ impl Net {
                 ..topology.clone()
             },
             clock,
-            driven,
             binaries: Binaries::built(),
             bus: ScriptedDiscovery::new(),
             edge_hook: options.edge,
@@ -514,7 +547,7 @@ impl Net {
             client_ip: options.client_ip,
         };
         if let Some(relay) = &topology.relay {
-            net.relay = Some(Relay::start(relay, net.clock.clone(), net.client_ip).await?);
+            net.relay = Some(Relay::start(relay, net.clock.shared(), net.client_ip).await?);
             net.write_relay_ca()?;
         }
         for decl in &topology.hosts {
@@ -602,7 +635,7 @@ impl Net {
                         said = format!("{said}; it would not stop ({why}), so it was killed");
                     }
                 }
-                None => self.take_down(name, false).await?,
+                None => self.take_down(name, Down::Crash).await?,
             }
         }
         if let Some(process) = &process {
@@ -755,7 +788,7 @@ impl Net {
     pub async fn add_account(&mut self, account: AccountDecl) -> Result<Ack, NetError> {
         if self.relay.is_none() {
             let relay =
-                Relay::start(&RelayDecl::default(), self.clock.clone(), self.client_ip).await?;
+                Relay::start(&RelayDecl::default(), self.clock.shared(), self.client_ip).await?;
             self.relay = Some(relay);
             self.topology.relay = Some(RelayDecl::default());
             self.write_relay_ca()?;

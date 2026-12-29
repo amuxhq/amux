@@ -645,6 +645,7 @@ async fn restarts_the_daemon_whenever_it_exits_and_stops_it_when_asked() {
     fixture.stop_supervisor().await;
     fixture.nth_stop(1, "1.0.0").await;
     assert!(fixture.supervisor_exit().await.success());
+    assert_eq!(fixture.count("told-for-good", "1.0.0"), 1);
     assert!(!alive(fourth.pid));
     assert!(!locked(&lock), "a stopped supervisor releases its lock");
 }
@@ -706,6 +707,8 @@ async fn installs_a_newer_signed_release_and_execs_it_keeping_pid_child_pipe_and
     let stopped = fixture.nth_stop(1, "1.0.0").await;
     assert!(at(&stopped.what, "1.0.0", old.pid) < at("start", "2.0.0", new.pid));
     assert!(at("go", "2.0.0", new.pid) < at("supervise-inherited", "2.0.0", handed.pid));
+    let told = ["told-restart", "told-for-good"].map(|what| fixture.count(what, "1.0.0"));
+    assert_eq!(told, [1, 0], "its sandboxes are the next daemon's");
     assert_eq!(fixture.installed(), "2.0.0");
     assert!(!fixture.prev().exists(), "activation deleted prev");
     assert!(!fixture.beside().staged.exists());

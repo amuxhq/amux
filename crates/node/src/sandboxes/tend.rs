@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use link_layer::routing::core_host;
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
+    APPLY, Asked, At, CONFIG_FORM, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
+    TOO_OLD, UPDATE,
 };
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
 use sandbox_core::slots::Slots;
@@ -15,7 +16,7 @@ use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, FollowActivityRequest, HoldAwakeRequest, SandboxConfig, SandboxLine,
     SandboxMachine, SandboxPower, SandboxPurpose, SandboxSize, SandboxState, SharedSandbox,
-    WatchSandboxRequest,
+    SharedSandboxMachine, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -23,8 +24,8 @@ use super::unmade::is_settled;
 use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
-use crate::shared::providers::connected;
-use crate::shared::sandboxes::{LISTED, SANDBOX, SetUpAt, sandbox_values};
+use crate::shared::providers::computer;
+use crate::shared::sandboxes::{LISTED, MACHINE, Sandbox, SetUpAt, sandbox_values, size_of};
 use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
@@ -63,14 +64,14 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             return;
         };
         let line = &me.sandboxes;
-        let line = |does: &dyn Fn(&mut Slots<_>)| line.in_line(&sandbox.sandbox_provider_id, does);
-        let account_was = account_id.replace(sandbox.sandbox_provider_id.clone());
-        if let Some(was) = account_was.filter(|was| *was != sandbox.sandbox_provider_id) {
+        let at = &sandbox.started.sandbox_provider_id;
+        let line = |does: &dyn Fn(&mut Slots<_>)| line.in_line(at, does);
+        if let Some(was) = account_id.replace(at.clone()).filter(|was| was != at) {
             // It is to run elsewhere, where nothing is known against it.
             me.sandboxes.in_line(&was, |line| line.leaves(unit.id));
             device = Device::default();
         }
-        let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
+        let given = (me.given_to(&sandbox.started), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.
         if values.as_ref() != Some(&given) {
@@ -82,7 +83,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             me.refresh_copy(unit.id, &sandbox, &script);
         }
         if let Some(proposal) = said.proposal.filter(|_| !is_deleted)
-            && let Err(error) = me.hears_proposal(unit.id, &sandbox, &proposal)
+            && let Err(error) = me.hears_proposal(unit.id, &sandbox.started, &proposal)
         {
             tracing::warn!(error = %error.message, sandbox = %unit.id, "a proposal is not kept");
         }
@@ -96,27 +97,23 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 }
             }
         }
-        if sandbox.filing_unheard && !is_deleted && me.is_linked(unit.id) {
-            match me.says_how_it_is_filed(&unit, &sandbox).await {
-                Ok(()) => continue,
+        if !is_deleted && me.is_linked(unit.id) {
+            let told = match sandbox.filing_is_unheard() {
+                true => {
+                    let told = me.says_how_it_is_filed(unit.id, &sandbox).await;
+                    told.map(|()| true)
+                }
+                false => me.passes_on(&unit, &sandbox).await,
+            };
+            match told {
+                Ok(true) => continue,
+                Ok(false) => {}
                 Err(error) => {
-                    tracing::warn!(error = %error.message, sandbox = %unit.id, "it has yet to hear how its chat is filed")
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "it and the list do not say the same of its chat")
                 }
             }
         }
-        if !is_deleted
-            && !sandbox.filing_unheard
-            && me.is_linked(unit.id)
-            && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
-        {
-            match me.change_sandbox(&unit, |sandbox| sandbox.chat = Some(chat)) {
-                Ok(()) => continue,
-                Err(error) => {
-                    tracing::warn!(%error, sandbox = %unit.id, "the others are not told of its chat")
-                }
-            }
-        }
-        let account = me.account_of(&sandbox.sandbox_provider_id);
+        let account = me.account_of(&sandbox.started.sandbox_provider_id);
         let asked = unit.asked.load(Ordering::Relaxed);
         if device.is_asked_again(asked) {
             line(&|line| line.pressed(unit.id));
@@ -127,7 +124,9 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let now = me.clock_now().max(0) as u64;
         seen.turn = me
             .sandboxes
-            .in_line(&sandbox.sandbox_provider_id, |line| line.turn(unit.id, now));
+            .in_line(&sandbox.started.sandbox_provider_id, |line| {
+                line.turn(unit.id, now)
+            });
         let facts = account.as_ref().map(|(provider, _)| provider.facts());
         let its = entry(&sandbox, is_deleted);
         let next = device.next(&its, &seen, facts.as_ref(), now);
@@ -142,14 +141,14 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         };
         // One with no chat makes a copy or signs a program in, whose own page
         // says what stops it.
-        let is_open = !is_deleted && sandbox.chat.is_some() && !is_settled(&sandbox);
+        let is_open = !is_deleted && sandbox.said.chat.is_some() && !is_settled(&sandbox);
         let trouble = standing.trouble.filter(|_| is_open);
         // Its first message waits for it as any other does.
         let wanted = device.wants(&seen) || seen.has_task;
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
         let tell = me
             .sandboxes
-            .of_tells(&sandbox.sandbox_provider_id, |tells| {
+            .of_tells(&sandbox.started.sandbox_provider_id, |tells| {
                 tells.account_is_of(seen.account_at);
                 if standing.up {
                     tells.is_up(unit.id);
@@ -181,7 +180,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
                 me.has_its_task(unit.id);
-                if let Err(error) = me.shared().delete(&format!("{SANDBOX}{}", unit.id)) {
+                if let Err(error) = me.forget_sandbox(unit.id) {
                     tracing::warn!(%error, sandbox = %unit.id, "a deleted sandbox stays listed");
                     clock.sleep_until(me.clock_now() + 60_000).await;
                 }
@@ -221,7 +220,9 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 });
                 if starts && matches!(done, Ok(Done::Done)) {
                     me.sandboxes
-                        .of_tells(&sandbox.sandbox_provider_id, |tells| tells.started());
+                        .of_tells(&sandbox.started.sandbox_provider_id, |tells| {
+                            tells.started()
+                        });
                 }
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
@@ -267,10 +268,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     }
 }
 
-fn entry(sandbox: &SharedSandbox, deleted: bool) -> Entry {
+fn entry(sandbox: &Sandbox, deleted: bool) -> Entry {
     Entry {
-        asked: sandbox.machine.as_ref().map(asked),
-        told: sandbox.told,
+        asked: sandbox.machine.machine.as_ref().map(asked),
+        told: sandbox.machine.told,
         deleted,
     }
 }
@@ -292,7 +293,7 @@ fn asked(machine: &SandboxMachine) -> Asked {
 }
 
 impl Unit {
-    async fn seen(&self, me: &Arc<ProfileRuntime>, sandbox: &SharedSandbox, asked: u64) -> Seen {
+    async fn seen(&self, me: &Arc<ProfileRuntime>, sandbox: &Sandbox, asked: u64) -> Seen {
         let linked = me.is_linked(self.id);
         let said = self.said.lock().unwrap().clone().unwrap_or_default();
         let at_work = match linked {
@@ -306,15 +307,17 @@ impl Unit {
             wanted,
             asked,
             at_work,
-            has_task: !sandbox.told && me.has_task_for(self.id) && (wanted || !is_settled(sandbox)),
+            has_task: !sandbox.machine.told
+                && me.has_task_for(self.id)
+                && (wanted || !is_settled(sandbox)),
             linked,
             resting: linked && said.resting,
             busy: linked && said.busy,
             paid: me.edge().is_some_and(|edge| edge.pays()),
-            account_at: me.account_changed_at(&sandbox.sandbox_provider_id),
-            being_kept: me.is_being_kept(self.id, sandbox),
-            computer: me.computer_held(sandbox),
-            size: me.size_now(sandbox),
+            account_at: me.account_changed_at(&sandbox.started.sandbox_provider_id),
+            being_kept: me.is_being_kept(self.id, &sandbox.started),
+            computer: me.held_with(&sandbox.started),
+            size: me.size_now(&sandbox.started),
             ..Seen::default()
         }
     }
@@ -365,7 +368,7 @@ impl ProfileRuntime {
         let mut values = self.shared().read(|list| {
             sandbox_values(list, &sandbox.repository, purpose == SandboxPurpose::Copy)
         });
-        if purpose == SandboxPurpose::SignIn {
+        if !matches!(purpose, SandboxPurpose::Chat | SandboxPurpose::Copy) {
             let agents = [SIGN_IN, LISTED];
             values.retain(|value| !agents.iter().any(|of| value.name.starts_with(of)));
         }
@@ -377,20 +380,21 @@ impl ProfileRuntime {
         unit: &Unit,
         provider: &dyn SandboxProvider,
         mark: &str,
-        sandbox: &SharedSandbox,
+        whole: &Sandbox,
         what: Do,
         refused: bool,
     ) -> Result<Done, Failed> {
+        let sandbox = &whole.started;
         // Before it costs anything: with no token nothing would reach it.
         if matches!(what, Do::Create(_) | Do::Start(..)) {
-            self.token_for(unit, sandbox, provider, refused).await?;
+            self.token_for(unit, whole, provider, refused).await?;
         }
         match what {
             Do::Name => {
                 let size = self.size_now(sandbox);
                 let size = wire_size(size.unwrap_or(provider.facts().default_size));
                 let named = |machine: &SandboxMachine| machine.name.clone();
-                let machine = match &sandbox.machine {
+                let machine = match &whole.machine.machine {
                     Some(machine) if machine.seen => SandboxMachine {
                         size: Some(size),
                         ..machine.clone()
@@ -410,23 +414,24 @@ impl ProfileRuntime {
                         seen: false,
                     },
                 };
-                self.change_sandbox(unit, |sandbox| sandbox.machine = Some(machine))?;
+                self.change_machine(unit, |held| held.machine = Some(machine))?;
             }
-            Do::KeepSeen => self.change_sandbox(unit, |sandbox| {
-                if let Some(machine) = &mut sandbox.machine {
+            Do::KeepSeen => self.change_machine(unit, |held| {
+                if let Some(machine) = &mut held.machine {
                     machine.seen = true;
                 }
             })?,
             Do::List => return Ok(Done::Listed(provider.list().await?)),
             Do::Create(asked) => {
-                let made = provider.create(&asked.name, &asked.from, asked.size);
+                let of = &sandbox.repository;
+                let made = provider.create(&asked.name, &asked.from, asked.size, of);
                 match (made.await, &asked.from) {
                     // It starts from another then, or waits for one.
                     (Err(ProviderError::Gone), From::Copy(copy)) => {
                         let busy = |said: String| ProviderError::busy(said);
                         self.copy_is_gone(&SetUpAt::of(sandbox), copy)
                             .map_err(|error| busy(error.message))?;
-                        self.change_sandbox(unit, |sandbox| sandbox.machine = None)?;
+                        self.change_machine(unit, |held| held.machine = None)?;
                         let said = "what its repository's sandboxes start from is gone";
                         return Err(busy(said.into()).into());
                     }
@@ -440,9 +445,16 @@ impl ProfileRuntime {
             Do::Tell { id, fresh_token } => {
                 let config = self.config_for(unit, provider, fresh_token).await?;
                 let config = prost::Message::encode_to_vec(&config);
-                let ran = provider.run(&id, APPLY, &config).await?;
+                let mut ran = provider.run(&id, APPLY, &config).await?;
+                // Once: a release that is too old as well stays so.
+                if ran.exit_code == TOO_OLD && !unit.is_updated.load(Ordering::Relaxed) {
+                    let updated = provider.run(&id, UPDATE, b"").await?;
+                    updated.worked("the amux in the sandbox could not be brought up to date")?;
+                    unit.is_updated.store(true, Ordering::Relaxed);
+                    ran = provider.run(&id, APPLY, &config).await?;
+                }
                 ran.worked("it could not be set up")?;
-                self.change_sandbox(unit, |sandbox| sandbox.told = true)?;
+                self.change_machine(unit, |held| held.told = true)?;
                 self.has_its_task(unit.id);
             }
             Do::Forget => {}
@@ -450,20 +462,12 @@ impl ProfileRuntime {
         Ok(Done::Done)
     }
 
-    /// Changes the sandbox's entry in the list, unless it was deleted.
-    pub(super) fn change_sandbox(
+    fn change_machine(
         &self,
         unit: &Unit,
-        change: impl FnOnce(&mut SharedSandbox),
+        change: impl FnOnce(&mut SharedSandboxMachine),
     ) -> Result<(), ProviderError> {
-        let Some(mut sandbox) = self.shared_sandbox(unit.id) else {
-            return Ok(());
-        };
-        if self.is_deleted(unit.id) {
-            return Ok(());
-        }
-        change(&mut sandbox);
-        self.keep_sandbox(unit.id, &sandbox)
+        self.revise_sandbox(MACHINE, unit.id, change)
             .map_err(|error| ProviderError::busy(error.message))
     }
 
@@ -474,18 +478,17 @@ impl ProfileRuntime {
         provider: &dyn SandboxProvider,
         fresh_token: bool,
     ) -> Result<SandboxConfig, Failed> {
-        let Some(sandbox) = self.shared_sandbox(unit.id) else {
+        let Some(whole) = self.shared_sandbox(unit.id) else {
             return Err(ProviderError::Gone.into());
         };
+        let (sandbox, runs_on) = (&whole.started, &whole.machine);
         let facts = provider.facts();
-        let device = self.line_of(&sandbox, provider);
-        let cloud = self
-            .token_for(unit, &sandbox, provider, fresh_token)
-            .await?;
+        let device = self.line_of(sandbox, provider);
+        let cloud = self.token_for(unit, &whole, provider, fresh_token).await?;
         // Its work, and the key it is to answer under, until it has them. One
         // that answers a link has both, though the device that handed them
         // over may have gone before it wrote so.
-        let mut task = match sandbox.told || self.is_linked(unit.id) {
+        let mut task = match runs_on.told || self.is_linked(unit.id) {
             true => SandboxConfig::default(),
             false => self.task_for(unit.id).ok_or_else(|| {
                 ProviderError::busy("the device that started it has not finished doing so")
@@ -496,12 +499,7 @@ impl ProfileRuntime {
         }
         Ok(SandboxConfig {
             sandbox_id: unit.id.as_bytes().to_vec(),
-            machine: sandbox
-                .machine
-                .as_ref()
-                .map(|machine| machine.name.clone())
-                .unwrap_or_default(),
-            values: self.given_to(&sandbox),
+            values: self.given_to(sandbox),
             cloud,
             device,
             sleep_with: facts.sleeps_itself,
@@ -511,6 +509,7 @@ impl ProfileRuntime {
             sent_at_ms: self.clock_now(),
             time_zone: persons_time_zone(jiff::tz::TimeZone::system().iana_name()),
             pubkey: sandbox.pubkey.clone(),
+            needs: CONFIG_FORM,
             ..task
         })
     }
@@ -532,17 +531,17 @@ impl ProfileRuntime {
     async fn token_for(
         &self,
         unit: &Unit,
-        sandbox: &SharedSandbox,
+        sandbox: &Sandbox,
         provider: &dyn SandboxProvider,
         fresh: bool,
     ) -> Result<Option<CloudToken>, Failed> {
-        let held = sandbox.cloud.clone();
+        let held = sandbox.machine.cloud.clone();
         if held.is_some() && !fresh {
             return Ok(held);
         }
         // Its devices reach it through the computer it runs on. The relay is
         // one more way there, for an account that has it.
-        let has_line = self.line_of(sandbox, provider).is_some();
+        let has_line = self.line_of(&sandbox.started, provider).is_some();
         if has_line && !self.edge().is_some_and(|edge| edge.pays()) {
             return Ok(held);
         }
@@ -551,7 +550,7 @@ impl ProfileRuntime {
             .ok_or_else(|| ProviderError::busy("amux is only just starting"))?;
         match edge.new_sandbox_token(unit.id).await {
             Ok(token) => {
-                self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
+                self.change_machine(unit, |held| held.cloud = Some(token.clone()))?;
                 Ok(Some(token))
             }
             Err(error) if has_line => {
@@ -565,26 +564,21 @@ impl ProfileRuntime {
     /// The paired device `sandbox` runs on, by its id; none for one on a
     /// provider's.
     fn computer_of(&self, sandbox: &SharedSandbox) -> Option<Vec<u8>> {
-        let account = self.shared().read(|list| {
-            connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id)
-        });
-        let computer = account?.1.server_host_id;
-        (!computer.is_empty()).then_some(computer)
+        let (id, account) = self.connected_as(&sandbox.sandbox_provider_id)?;
+        computer(id, &account).map(|computer| computer.as_bytes().to_vec())
     }
 
     /// Whether a sandbox on the person's own computer that has no token could
     /// get one now: the account pays since.
-    fn may_have_a_token(&self, sandbox: &SharedSandbox) -> bool {
-        sandbox.cloud.is_none()
-            && self.computer_of(sandbox).is_some()
+    fn may_have_a_token(&self, sandbox: &Sandbox) -> bool {
+        sandbox.machine.cloud.is_none()
+            && self.computer_of(&sandbox.started).is_some()
             && self.edge().is_some_and(|edge| edge.pays())
     }
 
     /// The size a repository's new sandboxes get, where its person chose one.
     pub(super) fn size_for(&self, repository: &str) -> Option<SandboxSize> {
-        self.shared()
-            .read(|list| crate::shared::sandboxes::repository(list, repository))?
-            .size
+        self.shared().read(|list| size_of(list, repository))
     }
 }
 
@@ -670,15 +664,15 @@ pub(super) async fn hold(runtime: Runtime, unit: Arc<Unit>) {
 /// Says to whatever holds the sandbox's machine that somebody here looks at
 /// it, for as long as they do, whether or not it is up.
 pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
-    let mut wants = unit.wants.subscribe();
+    let mut looks = unit.looks.subscribe();
     loop {
-        if wants.wait_for(|wants| *wants > 0).await.is_err() {
+        if looks.wait_for(|looks| *looks > 0).await.is_err() {
             return;
         }
         let Some(me) = runtime.upgrade() else { return };
         let machine = me.shared_sandbox(unit.id).and_then(|sandbox| {
-            let (provider, _) = me.account_of(&sandbox.sandbox_provider_id)?;
-            Some((provider, MachineName(sandbox.machine?.name)))
+            let (provider, _) = me.account_of(&sandbox.started.sandbox_provider_id)?;
+            Some((provider, MachineName(sandbox.machine.machine?.name)))
         });
         drop(me);
         let watching = async {
@@ -689,7 +683,7 @@ pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
         };
         let let_go = tokio::select! {
             () = watching => false,
-            _ = wants.wait_for(|wants| *wants == 0) => true,
+            _ = looks.wait_for(|looks| *looks == 0) => true,
         };
         if !let_go && !waits(&runtime, &unit).await {
             return;

@@ -2,10 +2,13 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/shared_values.proto";
+
 // The virtual machines a person's own Linux computer holds for sandboxes.
 //
-// `amux vmd`, the root service, answers it on its local socket. The
-// computer's daemon passes the same calls on from the person's other devices.
+// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+// root service. The computer's daemon passes the same calls on from the
+// person's other devices.
 //
 // Each call is one plain request: nothing waits for a machine to reach a
 // state but RunInMachine, which waits for a wake that is under way. Errors
@@ -15,15 +18,6 @@ package amux.v1;
 // each with a sentence for the person.
 service MachineService {
   rpc DescribeMachines(DescribeMachinesRequest) returns (DescribeMachinesResponse);
-  rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
-  // Ends the service and removes every machine, with all that was installed
-  // for them. Answered once that is under way. This and SetMachineLimits are
-  // refused where an administrator set it up.
-  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
-  // Has the service go on as a newer amux, with every machine as it is. It is
-  // taken only as a release amux signed, whoever hands it over, and answered
-  // once it was copied and checked and starting it is under way.
-  rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
   // Every machine and copy.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
@@ -44,9 +38,22 @@ service MachineService {
   rpc DeleteMachineCopy(DeleteMachineCopyRequest) returns (DeleteMachineCopyResponse);
 }
 
-message MachineSize {
-  uint32 cpus = 1;
-  uint32 memory_mib = 2;
+// What only the computer's own daemon asks of whatever holds the machines, on
+// the same local socket. None of it is passed on from anywhere else.
+service MachineAdminService {
+  // Puts every machine to sleep, for a computer or an amux that is about to
+  // stop, and answers once none is on its way there. They are not waited for
+  // to give back memory first, so more of it is written.
+  rpc SleepMachines(SleepMachinesRequest) returns (SleepMachinesResponse);
+  rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
+  // Ends the service and removes every machine, with all that was installed
+  // for them. Answered once that is under way. This and SetMachineLimits are
+  // refused where an administrator set it up.
+  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
+  // Has the service go on as a newer amux, with every machine as it is. It is
+  // taken only as a release amux signed, whoever hands it over, and answered
+  // once it was copied and checked and starting it is under way.
+  rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
 }
 
 enum MachinePower {
@@ -65,9 +72,7 @@ enum MachinePower {
 message Machine {
   string name = 1;
   MachinePower power = 2;
-  MachineSize size = 3;
-  // Its address on the computer, where the computer's own daemon reaches it.
-  string address = 4;
+  SandboxSize size = 3;
   // Why its last start failed. Empty when it did not.
   string problem = 5;
   int64 made_at_ms = 6;
@@ -77,19 +82,18 @@ message Machine {
   // What it has now of the computer's memory, and of the disk for itself alone.
   uint64 held_memory_mib = 8;
   uint64 held_disk_bytes = 9;
+  // As it was made for.
+  string repository = 10;
 }
 
 message DescribeMachinesRequest {}
 
 message DescribeMachinesResponse {
-  string computer_name = 1;
   MachineLimits limits = 2;
   // What awake machines really hold between them, and what machines, copies
   // and the image take on disk.
   uint64 awake_memory_mib = 3;
   uint64 used_disk_bytes = 4;
-  // The largest a machine may be here.
-  MachineSize largest = 5;
   // Set until a machine can start.
   optional MachinesPreparing preparing = 6;
   // The amux the service is.
@@ -151,9 +155,11 @@ message MachineCopy {
 
 message CreateMachineRequest {
   string name = 1;
-  MachineSize size = 2;
+  SandboxSize size = 2;
   // The copy to start from. Absent: the plain image.
   optional string copy = 3;
+  // The repository it is for, to say of it from then on.
+  string repository = 4;
 }
 
 message CreateMachineResponse {
@@ -163,7 +169,7 @@ message CreateMachineResponse {
 message StartMachineRequest {
   string name = 1;
   // The size to have from its next start from disk on.
-  MachineSize size = 2;
+  SandboxSize size = 2;
 }
 
 message StartMachineResponse {}
@@ -173,6 +179,10 @@ message StopMachineRequest {
 }
 
 message StopMachineResponse {}
+
+message SleepMachinesRequest {}
+
+message SleepMachinesResponse {}
 
 message HoldMachineRequest {
   string name = 1;

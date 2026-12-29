@@ -47,6 +47,7 @@ pub enum Call {
         name: MachineName,
         from: From,
         size: Size,
+        repository: String,
     },
     Start {
         id: MachineRef,
@@ -179,6 +180,7 @@ struct Held {
     /// What it was created with: the same name with anything else is refused.
     from: From,
     size: Size,
+    repository: String,
     state: State,
     boot: u32,
     deadline: Option<Duration>,
@@ -212,6 +214,8 @@ pub struct Rules {
     pub created: Vec<MachineName>,
     /// When each start was asked for that counts.
     pub starts: Vec<Duration>,
+    /// How often its machines were listed.
+    pub looks: usize,
 }
 
 fn lost() -> ProviderError {
@@ -231,6 +235,7 @@ impl Rules {
             largest: None,
             created: Vec::new(),
             starts: Vec::new(),
+            looks: 0,
         }
     }
 
@@ -246,6 +251,11 @@ impl Rules {
     /// one verb go wrong one after another.
     pub fn go_wrong(&mut self, verb: Verb, fault: Fault) {
         self.faults.push_back((verb, fault));
+    }
+
+    /// Whether every call that is `verb` and was to go wrong was made.
+    pub fn went_wrong(&self, verb: Verb) -> bool {
+        self.faults.iter().all(|(of, _)| *of != verb)
     }
 
     /// So many may be awake at once from now on.
@@ -271,6 +281,14 @@ impl Rules {
     /// The size the machine called `name` runs at.
     pub fn size(&self, name: &MachineName) -> Option<Size> {
         Some(self.machines[&self.id(name)?].size)
+    }
+
+    /// How many machines are not asleep.
+    pub fn awake(&self) -> usize {
+        let states = self.machines.values().map(|held| held.state);
+        states
+            .filter(|state| !matches!(state, State::Asleep(_)))
+            .count()
     }
 
     /// The machine called `name`, however it is.
@@ -397,6 +415,7 @@ impl Rules {
             said: said.into(),
             made_at: None,
             asleep_since: None,
+            repository: held.repository.clone(),
             ran_out: false,
         }
     }
@@ -419,12 +438,7 @@ impl Rules {
             }
         }
         self.starts.push(now);
-        let awake = self
-            .machines
-            .values()
-            .filter(|held| !matches!(held.state, State::Asleep(_)))
-            .count();
-        if awake < self.traits.most_awake {
+        if self.awake() < self.traits.most_awake {
             return Ok(());
         }
         Err(ProviderError::TooManyAwake {
@@ -439,24 +453,32 @@ impl Rules {
         effects: &mut Vec<Effect>,
     ) -> Result<Answer, ProviderError> {
         match call {
-            Call::List => Ok(Answer::Listing(Listing {
-                machines: self
-                    .machines
-                    .iter()
-                    .map(|(id, held)| self.machine(id, held))
-                    .collect(),
-                copies: self
-                    .copies
-                    .iter()
-                    .map(|(id, name)| SavedCopy {
-                        id: id.clone(),
-                        name: name.clone(),
-                        idle_since: None,
-                        disk_bytes: None,
-                    })
-                    .collect(),
-            })),
-            Call::Create { name, from, size } => {
+            Call::List => {
+                self.looks += 1;
+                Ok(Answer::Listing(Listing {
+                    machines: self
+                        .machines
+                        .iter()
+                        .map(|(id, held)| self.machine(id, held))
+                        .collect(),
+                    copies: self
+                        .copies
+                        .iter()
+                        .map(|(id, name)| SavedCopy {
+                            id: id.clone(),
+                            name: name.clone(),
+                            idle_since: None,
+                            disk_bytes: None,
+                        })
+                        .collect(),
+                }))
+            }
+            Call::Create {
+                name,
+                from,
+                size,
+                repository,
+            } => {
                 if let Some(id) = self.id(name) {
                     let held = &self.machines[&id];
                     if held.from != *from || held.size != *size {
@@ -487,6 +509,7 @@ impl Rules {
                     name: name.clone(),
                     from: from.clone(),
                     size: *size,
+                    repository: repository.clone(),
                     state: State::Running,
                     boot: 1,
                     deadline: self.traits.facts.deadline.map(|ahead| now + ahead),
@@ -613,6 +636,7 @@ mod tests {
             name: MachineName(name.into()),
             from: From::Base,
             size: SIZE,
+            repository: String::new(),
         }
     }
 
@@ -637,6 +661,7 @@ mod tests {
                 cpus: 8,
                 memory_gb: 16,
             },
+            repository: String::new(),
         };
         assert!(
             rules.ask(S * 3, &bigger).0.is_err(),

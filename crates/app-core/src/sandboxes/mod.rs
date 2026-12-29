@@ -11,7 +11,7 @@
 //! - Where the daemon runs none, nothing of any of this shows.
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
-//! it, `connect` and `signing` the two that take several steps, `computer` the
+//! it, `connect` and `signing` the two that take several steps, `device` the
 //! person's own computers, `files` the
 //! files a repository keeps to itself, `text` one of them or another shared
 //! text being changed, `personal` what the person tells every agent and their
@@ -128,6 +128,11 @@ pub enum SandboxesAct {
     /// Opens the page about what every agent is told, and their skills.
     OpenPersonal,
     ClosePersonal,
+    /// The instructions, changed where they stand on that page.
+    InstructionsTyped(Edit),
+    SaveInstructions,
+    /// Lets go of what was typed.
+    UndoInstructions,
     /// Looks for what the computer in hand has of them, to copy.
     FindPersonal,
     /// The text to copy, by its place; empty for none.
@@ -208,8 +213,10 @@ impl From<MachineSize> for wire::SandboxSize {
 #[derive(Debug, Default)]
 pub struct Sandboxes {
     sheet: Option<Sheet>,
-    /// The page about what every agent is told, while it is open.
+    /// The page about what every agent is told: while it is open, and for as
+    /// long as something written there is not kept.
     personal: Option<Personal>,
+    personal_open: bool,
     doing: Vec<Doing>,
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
@@ -350,6 +357,12 @@ impl<'a> Known<'a> {
         repositories.find(|one| one.address == address)
     }
 
+    /// What sets up new sandboxes of the repository, where a person said yes to
+    /// one.
+    fn script_of(self, address: &str) -> Option<&'a wire::SetUpScript> {
+        self.repository(address)?.set_up.as_ref()?.script.as_ref()
+    }
+
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
         match self.provider(id) {
             Some(at) => ProviderKind::of(at.kind()),
@@ -394,7 +407,7 @@ impl<'a> Known<'a> {
             return at.label.clone();
         };
         if kind == ProviderKind::Device {
-            let host = self.fleet.and_then(|fleet| fleet.host(&at.server_host_id));
+            let host = self.fleet.and_then(|fleet| fleet.host(id));
             return host
                 .map(|host| host.name().to_owned())
                 .filter(|name| !name.is_empty())
@@ -419,11 +432,12 @@ impl<'a> Known<'a> {
 
     /// The person's own computer each sandbox is on, of those on one.
     pub(crate) fn run_on(self) -> std::collections::BTreeMap<Vec<u8>, Vec<u8>> {
-        let on = self.said.sandboxes.iter().filter_map(|one| {
-            let computer = &self.provider(&one.sandbox_provider_id)?.server_host_id;
-            (!computer.is_empty()).then(|| (one.sandbox_id.clone(), computer.clone()))
+        let on = self.said.sandboxes.iter().filter(|one| {
+            let provider = self.provider(&one.sandbox_provider_id);
+            provider.is_some_and(|it| it.kind() == wire::SandboxProviderKind::Device)
         });
-        on.collect()
+        on.map(|one| (one.sandbox_id.clone(), one.sandbox_provider_id.clone()))
+            .collect()
     }
 
     /// The title of the chat a sandbox is for.

@@ -18,6 +18,7 @@ use vm_core::{Amounts, Computer};
 use vmd::{Config, Service};
 
 use crate::pretend_host::{Has, PretendHost};
+use crate::programs::lock;
 
 const GIB: u64 = 1 << 30;
 
@@ -277,7 +278,7 @@ impl PretendComputer {
 
 impl Shared {
     fn end(&self) {
-        if let Some(serving) = self.serving.lock().unwrap().take() {
+        if let Some(serving) = lock(&self.serving).take() {
             serving.abort();
         }
         self.host.end();
@@ -379,7 +380,7 @@ mod tests {
     async fn makes(machines: &dyn SandboxProvider, number: u8) -> (MachineName, MachineRef) {
         let name = MachineName::new("test-0", &[number; 16], u32::from(number));
         let made = loop {
-            match machines.create(&name, &From::Base, GB_8).await {
+            match machines.create(&name, &From::Base, GB_8, "").await {
                 // Its image is only just there.
                 Err(ProviderError::Busy { .. }) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -439,7 +440,7 @@ mod tests {
         let one_more = |number: u8| {
             let name = MachineName::new("test-0", &[number; 16], u32::from(number));
             let machines = machines.clone();
-            async move { machines.create(&name, &From::Base, GB_8).await }
+            async move { machines.create(&name, &From::Base, GB_8, "").await }
         };
         let Err(ProviderError::TooManyAwake { said }) = one_more(6).await else {
             panic!("five that may each need two and one that grows to eight are all that fit");
@@ -451,6 +452,31 @@ mod tests {
         computer.host().has_memory(&sixth.0, 7 * GIB_IN_MIB, 0);
         let refused = one_more(7).await;
         assert!(matches!(refused, Err(ProviderError::TooManyAwake { .. })));
+    }
+
+    /// A machine is made well before it starts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_machine_is_said_to_have_holds_from_before_it_starts() {
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
+        let name = MachineName::new("test-0", &[1; 16], 1);
+        computer.host().has_memory(&name.0, 3 * GIB_IN_MIB, 0);
+        computer.host().has_disk(&name.0, 23 * GIB);
+        makes(&*computer.machines(), 1).await;
+        let (mut calls, _) = crate::own_computer::calls(computer.socket().to_str().unwrap());
+        let is_so = async {
+            loop {
+                let told = calls.list_machines(wire::ListMachinesRequest {});
+                let told = told.await.unwrap().into_inner();
+                let held = &told.machines[0];
+                if (held.held_memory_mib, held.held_disk_bytes) == (3 * GIB_IN_MIB, 23 * GIB) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let waited = tokio::time::timeout(Duration::from_secs(20), is_so).await;
+        waited.expect("it has what was said");
     }
 
     /// Has two machines that have been awake for a while, with `gb` for both.
@@ -538,7 +564,7 @@ mod tests {
         let (name, _) = makes(&*machines, 1).await;
         computer.host().has_disk(&name.0, 30 * GIB);
         computer.has_free(200);
-        let mut calls = crate::own_computer::calls(computer.socket().to_str().unwrap());
+        let (mut calls, mut root) = crate::own_computer::calls(computer.socket().to_str().unwrap());
         // It looks at the disk of one that is awake each second.
         let told = loop {
             let told = calls.describe_machines(wire::DescribeMachinesRequest {});
@@ -555,7 +581,7 @@ mod tests {
                 memory_mib: 8 << 10,
                 disk_bytes: disk_gb * GIB,
             });
-            let given = calls.set_machine_limits(wire::SetMachineLimitsRequest { limits });
+            let given = root.set_machine_limits(wire::SetMachineLimitsRequest { limits });
             given
                 .await
                 .map(drop)

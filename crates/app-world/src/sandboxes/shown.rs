@@ -57,7 +57,8 @@ fn set_up(line: &str) -> SetUpScript {
     }
 }
 
-/// `agent` in this sandbox proposes how shop is set up.
+/// `agent` in this sandbox proposes how shop is set up, which it is not
+/// ([`Sandboxes::shop_is_not_set_up`]).
 pub fn proposes(sandbox: &mut SandboxStatus, agent: &[u8]) {
     let summary = "Installs Ruby and Node, runs Postgres and Redis, and fills the database. \
                    Paying at checkout won’t work without a Stripe key.";
@@ -80,7 +81,6 @@ pub fn proposes_a_change(sandbox: &mut SandboxStatus, agent: &[u8]) {
         summary: summary.to_owned(),
         ..SetUpProposal::default()
     });
-    sandbox.proposal_replaces = Some(set_up(""));
 }
 
 /// `agent` in this sandbox added a key that later sandboxes need.
@@ -223,6 +223,16 @@ impl Sandboxes {
             no_pull_requests: None,
         };
         self.start_points.insert(SHOP.to_owned(), from);
+    }
+
+    /// Nobody has said yes to a script for shop.
+    pub fn shop_is_set_up(&mut self) {
+        self.said.repositories[0] = repository(SHOP);
+    }
+
+    pub fn shop_is_not_set_up(&mut self) {
+        let shop = &mut self.said.repositories[0];
+        (shop.at, shop.set_up) = (Vec::new(), None);
     }
 
     /// One repository has two shared files, one of them in Git on a branch, and the other cannot be set up,
@@ -375,7 +385,6 @@ impl Sandboxes {
         });
         let found = wire::FindFilesResponse {
             files: files.collect(),
-            has_script: false,
             root: "/Users/ada/src/shop".to_owned(),
         };
         self.files.insert(SHOP.to_owned(), found);
@@ -715,10 +724,9 @@ pub fn computer(account: &str, standing: Standing) -> wire::SandboxesOnHost {
 /// The devices of this person's know this computer as one that runs them.
 pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
     wire::SandboxProviderStatus {
-        sandbox_provider_id: host.clone(),
+        sandbox_provider_id: host,
         kind: wire::SandboxProviderKind::Device as i32,
         label: name.to_owned(),
-        server_host_id: host,
         ..Default::default()
     }
 }

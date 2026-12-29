@@ -220,6 +220,9 @@ pub enum FieldId {
     /// In one profile, by its id: a text amux keeps for sandboxes, of many
     /// lines.
     SandboxText(ByteKey),
+    /// In one profile, by its id: what every agent in a sandbox is told, on
+    /// the page about it.
+    SandboxInstructions(ByteKey),
     /// In one profile, by its id: one line of a secret as it is written.
     Secret(ByteKey, SecretLine),
     /// In one profile, by its id: what a branch or a pull request to start
@@ -279,6 +282,9 @@ impl FieldId {
             }
             FieldId::SandboxText(profile) => {
                 Act::Sandboxes(profile.clone(), SandboxesAct::TextTyped(edit))
+            }
+            FieldId::SandboxInstructions(profile) => {
+                Act::Sandboxes(profile.clone(), SandboxesAct::InstructionsTyped(edit))
             }
             FieldId::Secret(profile, line) => {
                 let line = *line;

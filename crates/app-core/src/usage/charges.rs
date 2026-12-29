@@ -149,7 +149,7 @@ impl Usage {
         let free = |fleet: &FleetState| {
             let own = known.said.providers.iter();
             let own = own.filter(|at| at.kind() == ProviderKind::Device.wire());
-            own.filter_map(|at| fleet.host(&at.server_host_id))
+            own.filter_map(|at| fleet.host(&at.sandbox_provider_id))
                 .map(|host| {
                     let is_here = fleet
                         .here()

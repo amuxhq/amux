@@ -140,6 +140,15 @@ pub mod amux {
             MachineService
         );
         sized_service!(
+            machine_admin_service_client,
+            machine_admin_service_server,
+            machine_admin_service_client,
+            MachineAdminServiceClient,
+            machine_admin_service_server,
+            MachineAdminServiceServer,
+            MachineAdminService
+        );
+        sized_service!(
             sandbox_service_client,
             sandbox_service_server,
             sandbox_service_client,
@@ -1126,6 +1135,7 @@ mod tests {
         "TerminalControlEvent",
         // What a sandbox is told as it starts, on a command's input.
         "SandboxConfig",
+        "SaysWhose",
         // What one keeps of its part in a setup, on its own disk.
         "SetUpKept",
         // The values on the list a person's devices share.
@@ -1143,7 +1153,11 @@ mod tests {
         "SharedSetUpNo",
         "SharedSetUpProposal",
         "SharedSetUpAnswered",
+        "SharedSetUpReady",
         "SharedSandbox",
+        "SharedSandboxMachine",
+        "SharedSandboxFiled",
+        "SharedSandboxSaid",
         // Named, not encoded: the bits of a number.
         "TerminalMod",
         "TerminalStyleFlag",

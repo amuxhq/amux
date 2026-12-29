@@ -142,6 +142,8 @@ reach any of your computers.
 - **When amux on the computer updates,** its sandboxes get the new version too, and
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
+- **When you stop amux there, or shut the computer down,** its sandboxes go to
+  sleep first. They wake when you next write to them.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
   the computer and their chats, after showing you work in them that isn't pushed. Unpairing the computer doesn't: your
   sandboxes stay on it.
@@ -153,7 +155,8 @@ size. One sandbox may be as large as all you gave them.
 When memory gets short, those with nothing to do sleep sooner than usual. If all
 of them are at work and together outgrow what you gave them, the one growing
 fastest is paused and saved, and goes on by itself, where it was, once there's
-room. It's never the last one running, or one you're using.
+room. It's never the last one running, or one whose chat you have open on any of
+your devices.
 
 When the disk gets short, sandboxes asleep longest start their programs again
 the next time they wake. Their files stay. If that isn't enough, all of them
@@ -371,7 +374,8 @@ If your agent needs a new key, let it write it in `.env` in its sandbox. When
 later sandboxes need it too, the agent asks you, and the card says "Adds
 `STRIPE_KEY`, as it is in this sandbox". amux shows you the name, never the
 value. **Use This Setup** adds that line to amux's copy, so every later sandbox
-has it. The list then says that the file was changed by an agent.
+has it. The list then says that the file was changed by an agent. If you choose
+**Don't Use**, amux won't ask about that key in that file again.
 
 ## Give agents your instructions and skills
 
@@ -379,8 +383,9 @@ What you tell every agent, such as "keep answers short" or "never force-push",
 can reach the ones in sandboxes too. On **Sandboxes**, choose **Edit** beside
 **Your instructions and skills**.
 
-- **Instructions** are one text for every agent, whichever kind it is. Write it
-  there, on any device.
+- **Instructions** are one text for every agent, whichever kind it is. In the
+  desktop app, click into the text and write; **Save** and **Cancel** appear
+  under it. On your phone and in the terminal, choose **Edit** first.
 - **Skills** come with their scripts, and any agent in a sandbox can use them.
   Edit what one says, or remove it.
 

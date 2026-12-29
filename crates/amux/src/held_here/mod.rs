@@ -1,5 +1,5 @@
-//! Where this computer's sandboxes are, where it is one that can have any: a
-//! server's are root's, and a Mac's are held by the daemon.
+//! Where this computer's sandboxes are, where it is one that can have any: on
+//! Linux root holds them, and on a Mac the daemon does.
 
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]

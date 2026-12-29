@@ -1671,7 +1671,7 @@ async fn deletes_everything(day: &mut Day) -> Step {
     let desk = day.world.net.runtime(DESK).map_err(words)?;
     let all: Vec<(Uuid, String)> = desk.shared().read(|list| {
         node::shared::sandboxes::sandboxes(list)
-            .map(|(id, one)| (id, one.chat.map(|chat| chat.name).unwrap_or_default()))
+            .map(|(id, one)| (id, one.said.chat.map(|chat| chat.name).unwrap_or_default()))
             .collect()
     });
     drop(desk);
@@ -1778,9 +1778,7 @@ async fn the_ten_steps_of_a_persons_day() {
     let real = Real::asked_for().filter(|real| real.record.is_some());
     let pretend = std::env::var_os("AMUX_TEST_TEN_STEPS").map(PathBuf::from);
     let folder = real.as_ref().and_then(|real| real.record.clone());
-    let Some(folder) = folder.or(pretend) else {
-        return;
-    };
+    let folder = folder.or(pretend).expect("a folder for its record");
     std::fs::create_dir_all(&folder).unwrap();
     let world = World::with(&[PHONE, DESK], quick(), many_turns(), &[]).await;
     let mut secrets = Vec::new();

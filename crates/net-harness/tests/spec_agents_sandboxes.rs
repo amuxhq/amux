@@ -12,7 +12,9 @@ use sandbox_core::provider::Power;
 use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
 use store::AgentRow;
-use support::ground::{Ground, Real};
+use support::ground::Ground;
+#[cfg(feature = "live")]
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};
@@ -223,7 +225,7 @@ async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message
     assert_eq!(settings.permission.as_deref(), Some("bypassPermissions"));
     assert_eq!(settings.model.as_deref(), Some("claude-newer"));
 
-    let shared = world.shared("desk").unwrap();
+    let shared = world.shared("desk").unwrap().started;
     let parent = shared.parent.unwrap();
     assert_eq!(parent.host_id, lead.host_id.as_bytes());
     assert_eq!(parent.agent_id, lead.id.as_bytes());
@@ -505,7 +507,9 @@ async fn an_app_starts_in_a_new_worktree_on_a_device() {
         let row = rows.find(|row| row.name == "painter").ok_or("no painter")?;
         let open = std::path::Path::new(&row.folder).join("open.txt");
         let said = std::fs::read_to_string(open).map_err(|error| error.to_string())?;
-        Ok::<_, String>((row, said))
+        // The app makes the file before it writes to it.
+        let said = Some(said).filter(|said| !said.is_empty());
+        Ok::<_, String>((row, said.ok_or("nothing is in it")?))
     });
     let (painter, said) = painted.await.unwrap();
     assert_eq!(said, "open on 8412\n");
@@ -608,7 +612,7 @@ async fn a_subagent_with_work_that_is_nowhere_else_outlives_its_parent() {
     world.until_power(Power::Asleep).await;
     world.net.delete("lead").await.unwrap();
     let let_go = world.until("it to be nobody's subagent", || async {
-        let shared = world.shared("desk").ok_or("it is deleted")?;
+        let shared = world.shared("desk").ok_or("it is deleted")?.started;
         shared.parent.is_none().then_some(()).ok_or("it is one yet")
     });
     let_go.await.unwrap();
@@ -631,7 +635,7 @@ async fn an_agent_started_for_the_person_stands_by_itself() {
     until_works(&mut world, "planner").await;
     world.until_says("desk", OPENED).await;
     let lead = world.net.agent("lead").unwrap().clone();
-    let shared = world.shared("desk").unwrap();
+    let shared = world.shared("desk").unwrap().started;
     assert_eq!(shared.parent, None);
     assert_eq!(shared.started_by.unwrap().agent_id, lead.id.as_bytes());
     for device in ["desk", "laptop"] {
@@ -664,13 +668,16 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
 }
 
 /// How long a story of real agents waits for anything of theirs.
+#[cfg(feature = "live")]
 const LONG: Duration = Duration::from_secs(400);
 
 /// A desk with this computer's Claude, connected to a real provider, and a
 /// checkout of the test's repository. No copy is made of how that is set up,
 /// which another story is about.
-async fn real_desk() -> Option<World> {
-    let real = Real::with_real_agents().filter(|real| real.real_devices)?;
+#[cfg(feature = "live")]
+async fn real_desk() -> World {
+    let real = Real::with_real_agents().filter(|real| real.real_devices);
+    let real = real.expect("a provider, for real agents here and there");
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
@@ -682,11 +689,12 @@ async fn real_desk() -> Option<World> {
     desk.shared().set("sign-in/claude", sign_in).unwrap();
     drop(desk);
     checkout(&world, &real.repository);
-    Some(world)
+    world
 }
 
 /// A real Claude, asked for `task` of a subagent in a sandbox. The subagent
 /// is the world's once it is up.
+#[cfg(feature = "live")]
 async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
     let lead = AgentDecl {
         permission: Some("default".into()),
@@ -711,6 +719,7 @@ async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
 }
 
 /// The report the real lead is sent, once there are `wanted`.
+#[cfg(feature = "live")]
 async fn real_report(world: &World, wanted: usize) -> String {
     let sent = until_within("its report", Duration::from_secs(180), || async {
         let items = lead_items(world).await;
@@ -749,11 +758,10 @@ async fn real_report(world: &World, wanted: usize) -> String {
 /// computer gives a subagent of its own a real machine, by its own reading of
 /// the tools. The subagent changes the repository and pushes, reports, and
 /// does more once it is written to.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
-    let Some(mut world) = real_desk().await else {
-        return;
-    };
+    let mut world = real_desk().await;
     let name = format!("amux-test-{:x}", world.net.now_ms());
     let from = std::time::Instant::now();
     let told = |what: &str| println!("{:>5.1} s {what}", from.elapsed().as_secs_f32());
@@ -785,11 +793,10 @@ async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
 /// By hand alone, as it spends its owner's plan: the computer is off while a
 /// real subagent finishes and its machine goes to sleep, and its real parent
 /// gets the report once it is back.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_report_waits_for_a_computer_that_was_off() {
-    let Some(mut world) = real_desk().await else {
-        return;
-    };
+    let mut world = real_desk().await;
     let name = format!("amux-test-{:x}", world.net.now_ms());
     let task = "run the command `sleep 45`, wait for it, and then report the one word walnut.";
     real_lead(&mut world, &name, task).await;

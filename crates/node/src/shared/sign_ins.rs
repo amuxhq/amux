@@ -90,6 +90,7 @@ pub fn sign_in_statuses(list: &List, now_ms: i64) -> Vec<ProgramSignInStatus> {
             ends_at_ms: sign_in.ends_at_ms,
             works: sign_in.ends_at_ms.is_none_or(|ends| ends > now_ms),
             renewed_by_host_id: sign_in.renewed_by_host_id,
+            account: sign_in.account,
         })
         .collect()
 }
@@ -267,10 +268,10 @@ impl ProfileRuntime {
                     return Err("Codex here is signed in to another account".to_owned());
                 }
                 sign_in.renewed_by_host_id = self.host().as_bytes().to_vec();
-                let renewed = self.shared().change(&name, |list| match list.get(&name) {
-                    Some(now) if now == before => Some(sign_in.encode_to_vec()),
-                    now => now.map(<[u8]>::to_vec),
-                });
+                let new = Some(sign_in.encode_to_vec());
+                let renewed = self
+                    .shared()
+                    .set_when(&name, new, |list| list.get(&name) == Some(&before[..]));
                 renewed.map(drop).map_err(|error| error.to_string())
             }
             (None, Some(State::Failed(why))) => Err(why),
@@ -375,6 +376,7 @@ mod tests {
                 sign_in: Some(sign_in),
                 ends_at_ms: Some(300_000),
                 renewed_by_host_id: MAC.as_bytes().to_vec(),
+                account: Some("ada@example.com".to_owned()),
             };
             let value = Some(sign_in.encode_to_vec());
             let entry = list.change("sign-in/codex", value, 1, [1; 16]).unwrap();
@@ -382,7 +384,9 @@ mod tests {
             assert_eq!(renew_at_ms(&list, MAC), expected);
             assert_eq!(renew_at_ms(&list, LAPTOP), None);
         }
-        assert!(sign_in_statuses(&list, 299_999)[0].works);
+        let said = &sign_in_statuses(&list, 299_999)[0];
+        assert!(said.works);
+        assert_eq!(said.account.as_deref(), Some("ada@example.com"));
         assert!(!sign_in_statuses(&list, 300_000)[0].works);
     }
 }

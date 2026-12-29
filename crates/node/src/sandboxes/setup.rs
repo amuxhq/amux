@@ -16,7 +16,7 @@ use sandbox_core::device::{Ms, Trouble};
 use sandbox_core::provider::{CopyName, CopyRef, MachineName, Power, ProviderError, Size};
 use sandbox_core::settings;
 use sandbox_core::setup::{AWAY, Begun, CLEAN, Clean, Copy, Ended, Id, Next, Run, Seen, is_due};
-use sandbox_guest::files::{file_name, is_of_a_setup, names, with_added};
+use sandbox_guest::files::{file_name, is_inside, is_of_a_setup, names, with_added};
 use sandbox_guest::scripts;
 use shared_values::List;
 use wire::sandbox_config::Work;
@@ -25,7 +25,7 @@ use wire::{
     AddedToFile, AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose,
     SandboxState, SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpScript, SetUpStanding,
     SharedFile, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo,
-    SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
+    SharedSetUpProposal, SharedSetUpReady, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -33,12 +33,12 @@ use super::{Runtime, Want, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
-use crate::shared::SharedError;
-use crate::shared::files::inside;
 use crate::shared::sandboxes::{
-    ANSWERED, PROPOSAL, SCRIPT, SetUpAt, answered, has_no, is_older, no_name, proposal, proposals,
-    sandboxes, script, set_up, set_ups, set_ups_of, taken_away_at,
+    ANSWERED, PROPOSAL, READY, SCRIPT, Sandbox, SetUpAt, answered, has_no, is_deleted, is_older,
+    is_too_long, no_name, no_to_name, proposal, proposals, sandbox, sandboxes, script, set_up,
+    set_ups, set_ups_of, taken_away_at,
 };
+use crate::shared::{Changes, SharedError};
 
 /// How long before what failed is tried again.
 const AGAIN: Duration = Duration::from_secs(3);
@@ -149,13 +149,14 @@ fn came_of(said: SandboxState) -> Seen {
 fn forgotten(list: &List, address: &str) -> Vec<(String, Option<Vec<u8>>)> {
     let nos = no_name(address, "");
     let said_no = list.under(&nos).map(|(hash, ..)| format!("{nos}{hash}"));
-    let made = set_ups_of(list, address).map(|(at, _)| at.name());
-    let used = std::iter::once(format!("{SCRIPT}{address}")).chain(made);
+    let set_up = set_ups_of(list, address).map(|(at, _)| at.name());
+    let used = [format!("{SCRIPT}{address}")].into_iter().chain(set_up);
     let gone = used.chain(said_no).map(|name| (name, None));
     let of_it = proposals(list).filter(|(_, held)| held.repository == address);
     let asked = of_it.flat_map(|(id, held)| {
-        let mut came = answered(list, id);
-        came.number = came.number.max(held.proposal.unwrap_or_default().number);
+        let came = SharedSetUpAnswered {
+            number: answered(list, id).max(held.proposal.unwrap_or_default().number),
+        };
         [
             (format!("{ANSWERED}{id}"), Some(came.encode_to_vec())),
             (format!("{PROPOSAL}{id}"), None),
@@ -168,7 +169,7 @@ fn forgotten(list: &List, address: &str) -> Vec<(String, Option<Vec<u8>>)> {
 /// nobody has answered it.
 fn is_unheard(list: &List, id: HostId, number: u32) -> bool {
     let held = proposal(list, id).and_then(|held| held.proposal);
-    held.is_none_or(|held| held.number < number) && answered(list, id).number < number
+    held.is_none_or(|held| held.number < number) && answered(list, id) < number
 }
 
 /// Whether a sandbox may offer `added` for the later ones of the repository at
@@ -176,7 +177,7 @@ fn is_unheard(list: &List, id: HostId, number: u32) -> bool {
 fn may_add(list: &List, address: &str, added: &AddedToFile) -> bool {
     let is_shared = list.get(&file_name(address, &added.path)).is_some();
     names(added).is_some()
-        && inside(&added.path).is_ok()
+        && is_inside(&added.path)
         && settings::takes_lines(&added.path, is_shared)
 }
 
@@ -374,17 +375,14 @@ impl ProfileRuntime {
     /// Goes on with `run`, whose device is away. Should that be at it all the
     /// same, each step finds what the other did.
     fn takes_over(&self, at: &SetUpAt, run: &SetUpRun) -> Result<(), wire::Error> {
-        let Some(mut known) = self.set_up_of(at) else {
-            return Ok(());
-        };
-        if known.run.as_ref() != Some(run) {
-            return Ok(());
-        }
-        known.run = Some(SetUpRun {
-            carried_by_host_id: self.host().as_bytes().to_vec(),
-            ..run.clone()
-        });
-        self.keep_set_up(at, &known)
+        self.revise_set_up(at, |known| {
+            if known.run.as_ref() == Some(run) {
+                known.run = Some(SetUpRun {
+                    carried_by_host_id: self.host().as_bytes().to_vec(),
+                    ..run.clone()
+                });
+            }
+        })
     }
 
     /// Deletes the machines for a copy at `at` that no run goes by: one of a run
@@ -396,8 +394,10 @@ impl ProfileRuntime {
             let starter = HostId::from_slice(&sandbox.started_by_host_id);
             starter.is_ok_and(|starter| starter == me || !self.is_linked(starter))
         };
-        let mut left: Vec<(HostId, SharedSandbox)> =
-            self.shared().read(|list| sandboxes(list).collect());
+        let mut left: Vec<(HostId, SharedSandbox)> = self.shared().read(|list| {
+            let all = sandboxes(list).map(|(id, sandbox)| (id, sandbox.started));
+            all.collect()
+        });
         left.retain(|(id, sandbox)| {
             sandbox.purpose() == SandboxPurpose::Copy
                 && SetUpAt::of(sandbox) == *at
@@ -467,10 +467,8 @@ impl ProfileRuntime {
         next: &Run,
         copy: Option<PreparedCopy>,
     ) -> Result<(), wire::Error> {
-        let Some(mut known) = self.set_up_of(at) else {
-            return Ok(());
-        };
-        if known.run.as_ref() != Some(run) {
+        let is_as_it_was = |known: &SharedSetUp| known.run.as_ref() == Some(run);
+        if !self.set_up_of(at).as_ref().is_some_and(is_as_it_was) {
             return Ok(());
         }
         let mut wrote = written(run, next);
@@ -485,11 +483,12 @@ impl ProfileRuntime {
         if next.ended.is_some() && read(run).is_under_way() {
             self.is_over(&at.address, run, next)?;
         }
-        known.run = Some(wrote);
-        if copy.is_some() {
-            known.copy = copy;
-        }
-        self.keep_set_up(at, &known)
+        self.revise_set_up(at, |known| {
+            if is_as_it_was(known) {
+                known.run = Some(wrote);
+                known.copy = copy.or(known.copy.take());
+            }
+        })
     }
 
     /// Before it is written that `run` ended as `next` says: of a script a
@@ -504,29 +503,22 @@ impl ProfileRuntime {
         let failed = |error: SharedError| error.to_wire();
         match next.ended {
             Some(Ended::Failed) => {
-                let name = format!("{SCRIPT}{address}");
-                let is_used = self.shared().read(|list| script(list, address)) == run.script;
-                match &run.before {
-                    _ if !is_used => {}
-                    Some(before) => {
-                        self.shared()
-                            .set(&name, before.encode_to_vec())
-                            .map_err(failed)?;
-                    }
-                    None => {
-                        self.shared().delete(&name).map_err(failed)?;
-                    }
-                }
+                let before = run.before.as_ref().map(|before| before.encode_to_vec());
+                self.shared()
+                    .set_when(&format!("{SCRIPT}{address}"), before, |list| {
+                        script(list, address) == run.script
+                    })
+                    .map_err(failed)?;
             }
             Some(Ended::Ready) => {
                 let chat = run.script.as_ref().and_then(|script| script.chat.as_ref());
                 let sandbox = chat.and_then(|chat| HostId::from_slice(&chat.host_id).ok());
                 if let Some(sandbox) = sandbox.filter(|id| !self.is_deleted(*id)) {
-                    let mut came = self.shared().read(|list| answered(list, sandbox));
-                    came.ready_at_ms = Some(self.clock_now());
-                    let name = format!("{ANSWERED}{sandbox}");
+                    let ready = SharedSetUpReady {
+                        at_ms: self.clock_now(),
+                    };
                     self.shared()
-                        .set(&name, came.encode_to_vec())
+                        .set(&format!("{READY}{sandbox}"), ready.encode_to_vec())
                         .map_err(failed)?;
                 }
             }
@@ -535,8 +527,12 @@ impl ProfileRuntime {
         Ok(())
     }
 
-    fn keep_set_up(&self, at: &SetUpAt, known: &SharedSetUp) -> Result<(), wire::Error> {
-        let kept = self.shared().set(&at.name(), known.encode_to_vec());
+    fn revise_set_up(
+        &self,
+        at: &SetUpAt,
+        change: impl FnOnce(&mut SharedSetUp),
+    ) -> Result<(), wire::Error> {
+        let kept = self.shared().revise(&at.name(), |known, _| change(known));
         kept.map(drop).map_err(|error| error.to_wire())
     }
 
@@ -552,7 +548,7 @@ impl ProfileRuntime {
             work: Some(Work::MakeCopy(MakeCopyWork { script })),
             ..SandboxConfig::default()
         };
-        self.make_sandbox(HostId::from_bytes(id), sandbox, task, None)
+        self.make_sandbox(HostId::from_bytes(id), sandbox, None, task, None)
             .await
             .map(drop)
     }
@@ -602,7 +598,7 @@ impl ProfileRuntime {
         let account = self.account_of(&at.sandbox_provider_id);
         let (provider, mark) = account.ok_or_else(|| failed("its account is not connected"))?;
         let sandbox = self.shared_sandbox(HostId::from_bytes(id));
-        let machine = sandbox.and_then(|sandbox| sandbox.machine);
+        let machine = sandbox.and_then(|sandbox| sandbox.machine.machine);
         let machine = machine.ok_or(ProviderError::Gone)?;
         let size = machine.size.unwrap_or_default();
         let name = CopyName::new(&mark, &id);
@@ -708,16 +704,14 @@ impl ProfileRuntime {
 
     /// The provider does not have `copy` any more: nothing starts from it.
     pub(super) fn copy_is_gone(&self, at: &SetUpAt, copy: &CopyRef) -> Result<(), wire::Error> {
-        let Some(mut known) = self.set_up_of(at) else {
-            return Ok(());
-        };
-        known.copy = known.copy.filter(|held| held.id != copy.0);
-        if let Some(run) = &mut known.run
-            && run.from_copy == copy.0
-        {
-            run.from_copy.clear();
-        }
-        self.keep_set_up(at, &known)
+        self.revise_set_up(at, |known| {
+            known.copy = known.copy.take().filter(|held| held.id != copy.0);
+            if let Some(run) = &mut known.run
+                && run.from_copy == copy.0
+            {
+                run.from_copy.clear();
+            }
+        })
     }
 
     /// Every copy new sandboxes start from.
@@ -730,28 +724,26 @@ impl ProfileRuntime {
 
     /// Begins to make a copy as `run` says, carried by this device.
     fn begin(&self, at: &SetUpAt, run: SetUpRun) -> Result<(), wire::Error> {
-        let mut known = self.set_up_of(at).unwrap_or_default();
-        known.run = Some(SetUpRun {
+        self.revise_set_up(at, |known| known.run = Some(self.begun(run)))
+    }
+
+    fn begun(&self, run: SetUpRun) -> SetUpRun {
+        SetUpRun {
             carried_by_host_id: self.host().as_bytes().to_vec(),
             began_at_ms: self.clock_now(),
             standing: SetUpStanding::Working as i32,
             ..run
-        });
-        self.keep_set_up(at, &known)
+        }
     }
 
     /// Has the next copy made, where the sandbox `id` started from one that is
     /// behind the default branch, or from none, and that is set up now by the
     /// script that hashes to `script`. The device that started the sandbox does,
     /// or where that is away another.
-    pub(super) fn refresh_copy(
-        self: &Arc<Self>,
-        id: HostId,
-        sandbox: &SharedSandbox,
-        script_hash: &str,
-    ) {
+    pub(super) fn refresh_copy(self: &Arc<Self>, id: HostId, whole: &Sandbox, script_hash: &str) {
+        let sandbox = &whole.started;
         let copy = self.copy_to_start_from(sandbox);
-        let machine = sandbox.machine.clone().unwrap_or_default();
+        let machine = whole.machine.machine.clone().unwrap_or_default();
         // What it says is of the copy it came from itself.
         let is_newest = copy.as_ref().map_or("", |copy| &copy.id) == machine.copy;
         let starter = HostId::from_slice(&sandbox.started_by_host_id);
@@ -789,7 +781,7 @@ impl ProfileRuntime {
         let copy = copy.filter(|copy| read_copy(copy).is_brought_on(&begun));
         // An update that fails says little: the next one is clean, and says
         // whether the script still works.
-        let chat = sandbox.chat.as_ref().filter(|_| copy.is_none());
+        let chat = whole.said.chat.as_ref().filter(|_| copy.is_none());
         let begun = self.begin(
             &at,
             SetUpRun {
@@ -853,11 +845,10 @@ impl ProfileRuntime {
         sandbox: &SharedSandbox,
         heard: &SetUpProposal,
     ) -> Result<(), wire::Error> {
-        let is_new = |list: &List| is_unheard(list, id, heard.number);
-        if !self.shared().read(is_new) {
-            return Ok(());
+        if is_too_long(heard) {
+            return Err(wire_error(ErrorCode::InvalidArgument, "it is too long"));
         }
-        let mut heard = heard.clone();
+        let (number, mut heard) = (heard.number, heard.clone());
         let offers = !heard.adds.is_empty();
         self.shared().read(|list| {
             heard
@@ -872,8 +863,11 @@ impl ProfileRuntime {
             repository: sandbox.repository.clone(),
             proposal: Some(heard),
         };
+        let proposed = Some(proposed.encode_to_vec());
         self.shared()
-            .set(&format!("{PROPOSAL}{id}"), proposed.encode_to_vec())
+            .set_when(&format!("{PROPOSAL}{id}"), proposed, |list| {
+                is_unheard(list, id, number)
+            })
             .map(drop)
             .map_err(|error| error.to_wire())
     }
@@ -882,15 +876,8 @@ impl ProfileRuntime {
     /// it is set up. The copies made of it are deleted as any that is not in
     /// use, and so is a machine one is being made on.
     pub(crate) fn forget_set_up(&self, address: &str) -> Result<(), wire::Error> {
-        let changes = self.shared().read(|list| forgotten(list, address));
-        for (name, value) in changes {
-            let kept = match value {
-                Some(value) => self.shared().set(&name, value).map(drop),
-                None => self.shared().delete(&name).map(drop),
-            };
-            kept.map_err(|error| error.to_wire())?;
-        }
-        Ok(())
+        let kept = self.shared().change_all(|list| forgotten(list, address));
+        kept.map(drop).map_err(|error| error.to_wire())
     }
 
     /// A person answers the proposal with `number` of the sandbox `id`.
@@ -900,30 +887,43 @@ impl ProfileRuntime {
         number: u32,
         answer: SetUpAnswer,
     ) -> Result<(), wire::Error> {
-        let sandbox = self.shared_sandbox(id).filter(|_| !self.is_deleted(id));
-        let (held, mut came) = self
-            .shared()
-            .read(|list| (proposal(list, id), answered(list, id)));
-        let held = held.and_then(|held| Some((held.repository, held.proposal?)));
+        let mut answered = Ok(());
+        let kept = self.shared().change_all(|list| {
+            let changes = self.with_answer(list, id, number, answer);
+            changes.unwrap_or_else(|refused| {
+                answered = Err(refused);
+                Vec::new()
+            })
+        });
+        kept.map_err(|error| error.to_wire())?;
+        answered
+    }
+
+    /// What changes on the list with that answer.
+    fn with_answer(
+        &self,
+        list: &List,
+        id: HostId,
+        number: u32,
+        answer: SetUpAnswer,
+    ) -> Result<Changes, wire::Error> {
+        let cannot = |said: &str| Err(wire_error(ErrorCode::FailedPrecondition, said));
+        let sandbox = sandbox(list, id).filter(|_| !is_deleted(list, id));
+        let held = proposal(list, id).and_then(|held| Some((held.repository, held.proposal?)));
         let (Some(sandbox), Some((address, mut proposal))) = (sandbox, held) else {
             return Err(wire_error(ErrorCode::NotFound, "there is no such proposal"));
         };
+        let is_open = proposal.number == number && answered(list, id) < number;
         let proposed = proposal.script.clone();
-        let asks = proposed.is_some() || !proposal.adds.is_empty();
-        if !asks || proposal.number != number || came.number >= number {
-            return Err(wire_error(
-                ErrorCode::FailedPrecondition,
-                "it was answered, or its agent has proposed another since",
-            ));
-        };
-        if self.shared().read(|list| is_older(list, id)) {
-            return Err(wire_error(
-                ErrorCode::FailedPrecondition,
-                "a newer setup is in use since it was proposed",
-            ));
+        if !is_open || proposed.is_none() && proposal.adds.is_empty() {
+            return cannot("it was answered, or its agent has proposed another since");
         }
-        let failed = |error: SharedError| error.to_wire();
+        if is_older(list, id) {
+            return cannot("a newer setup is in use since it was proposed");
+        }
         let at = self.clock_now();
+        let came = SharedSetUpAnswered { number };
+        let mut changes = vec![(format!("{ANSWERED}{id}"), Some(came.encode_to_vec()))];
         match answer {
             SetUpAnswer::Unspecified => {
                 return Err(wire_error(
@@ -932,63 +932,58 @@ impl ProfileRuntime {
                 ));
             }
             SetUpAnswer::Use => {
-                // First: what is made with the script is given these too.
                 for added in &proposal.adds {
-                    let name = file_name(&address, &added.path);
-                    if !self.shared().read(|list| may_add(list, &address, added)) {
+                    if !may_add(list, &address, added) {
                         continue;
                     }
-                    let revised = self.shared().revise(&name, |held| {
-                        let file = held.and_then(|held| SharedFile::decode(held).ok());
-                        with_added(file.unwrap_or_default(), added).encode_to_vec()
-                    });
-                    revised.map_err(failed)?;
+                    let name = file_name(&address, &added.path);
+                    let held = list.get(&name);
+                    let file = held.and_then(|held| SharedFile::decode(held).ok());
+                    let file = with_added(file.unwrap_or_default(), added);
+                    changes.push((name, Some(file.encode_to_vec())));
                 }
                 if let Some(proposed) = proposed {
-                    let at = SetUpAt::of(&sandbox);
-                    self.uses(&at, proposed, chat_of(id, &proposal))?;
+                    let chat = chat_of(id, &proposal);
+                    let at = SetUpAt::of(&sandbox.started);
+                    changes.extend(self.with_script(list, &at, proposed, chat));
                 }
             }
             SetUpAnswer::DontUse => {
-                if let Some(proposed) = proposed {
-                    let name = no_name(&address, &scripts::hash(&proposed));
-                    let no = SharedSetUpNo { at_ms: at };
-                    self.shared()
-                        .set(&name, no.encode_to_vec())
-                        .map_err(failed)?;
-                }
+                let script = proposed.map(|script| no_name(&address, &scripts::hash(&script)));
+                let settings = proposal.adds.iter().flat_map(|added| {
+                    let names = names(added).unwrap_or_default().into_iter();
+                    names.map(|setting| no_to_name(&address, &added.path, &setting))
+                });
+                let no = SharedSetUpNo { at_ms: at }.encode_to_vec();
+                let names = script.into_iter().chain(settings);
+                changes.extend(names.map(|name| (name, Some(no.clone()))));
             }
             SetUpAnswer::Replied => {}
         }
-        came.number = number;
-        let came: SharedSetUpAnswered = came;
-        self.shared()
-            .set(&format!("{ANSWERED}{id}"), came.encode_to_vec())
-            .map_err(failed)?;
         // What it adds is kept no longer than it takes to answer.
         if !proposal.adds.is_empty() {
-            let name = format!("{PROPOSAL}{id}");
             proposal.adds.clear();
-            let kept = match proposal.script {
-                None => self.shared().delete(&name).map(drop),
-                Some(_) => {
-                    let held = SharedSetUpProposal {
-                        repository: address,
-                        proposal: Some(proposal),
-                    };
-                    self.shared().set(&name, held.encode_to_vec()).map(drop)
-                }
-            };
-            kept.map_err(failed)?;
+            let held = proposal.script.is_some().then(|| SharedSetUpProposal {
+                repository: address,
+                proposal: Some(proposal),
+            });
+            let held = held.map(|held| held.encode_to_vec());
+            changes.push((format!("{PROPOSAL}{id}"), held));
         }
-        Ok(())
+        Ok(changes)
     }
 
-    /// Has new sandboxes of a repository start from `script`, which was
-    /// proposed in `chat`, and tries it where that chat runs.
-    fn uses(&self, at: &SetUpAt, script: SetUpScript, chat: AgentRef) -> Result<(), wire::Error> {
+    /// What changes on the list to have new sandboxes of a repository start
+    /// from `script`, which was proposed in `chat`, and to try it at `at`.
+    fn with_script(
+        &self,
+        list: &List,
+        at: &SetUpAt,
+        script: SetUpScript,
+        chat: AgentRef,
+    ) -> Changes {
         let address = &at.address;
-        let before = self.shared().read(|list| self::script(list, address));
+        let before = self::script(list, address);
         let saved = SharedSetUpScript {
             script: Some(script),
             chat: Some(chat),
@@ -996,24 +991,21 @@ impl ProfileRuntime {
             changed: before.is_some(),
         };
         // Nothing has shown yet that what is being tried works.
-        let tried = self.shared().read(|list| {
-            let mut runs = set_ups_of(list, address).filter_map(|(_, known)| known.run);
-            runs.find(|run| {
-                read(run).is_under_way() && run.script == before && run.before != before
-            })
-        });
+        let mut runs = set_ups_of(list, address).filter_map(|(_, known)| known.run);
+        let tried = runs
+            .find(|run| read(run).is_under_way() && run.script == before && run.before != before);
         let before = tried.map_or(before, |run| run.before);
-        let kept = self
-            .shared()
-            .set(&format!("{SCRIPT}{address}"), saved.encode_to_vec());
-        kept.map_err(|error| error.to_wire())?;
-        let run = SetUpRun {
-            tells: saved.chat.clone(),
-            script: Some(saved),
-            before,
-            ..SetUpRun::default()
+        let script = (format!("{SCRIPT}{address}"), Some(saved.encode_to_vec()));
+        let known = SharedSetUp {
+            run: Some(self.begun(SetUpRun {
+                tells: saved.chat.clone(),
+                script: Some(saved),
+                before,
+                ..SetUpRun::default()
+            })),
+            ..set_up(list, at).unwrap_or_default()
         };
-        self.begin(at, run)
+        vec![script, (at.name(), Some(known.encode_to_vec()))]
     }
 
     /// How big a machine for `sandbox` would be, were it made now.
@@ -1131,6 +1123,11 @@ mod tests {
         assert!(sets_up_first(&list, SHOP));
         assert_eq!(not_set_up(&list, SHOP), None);
         assert!(list.get(&other).is_some(), "of a repository inside it");
+
+        // A no to a key is about no script.
+        let no = no_to_name(SHOP, ".env", "STRIPE_KEY");
+        change(&mut list, no, Some(b"no".to_vec()));
+        assert!(sets_up_first(&list, SHOP));
         let unheard = [(first, 2), (first, 3), (second, 1)];
         let unheard = unheard.map(|(id, number)| is_unheard(&list, id, number));
         assert_eq!(unheard, [false, true, false]);

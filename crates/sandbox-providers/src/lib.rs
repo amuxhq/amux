@@ -52,11 +52,14 @@ pub trait SandboxProvider: Send + Sync {
 
     /// Asks for a machine called `name`. Asked again with everything the
     /// same, it answers the machine that is there, and never makes a second.
+    /// `repository` is noted there for whoever finds the machine and knows
+    /// nothing else of it.
     async fn create(
         &self,
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError>;
 
     /// Starts a sleeping machine, at `size` where one can change. Answers

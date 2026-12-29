@@ -55,13 +55,15 @@ impl Net {
 
     /// The policy clock, when the net is driven.
     pub fn clock(&self) -> Option<&DrivenClock> {
-        self.driven.as_ref()
+        match &self.clock {
+            NetClock::Driven(clock) => Some(clock),
+            NetClock::Wall(_) => None,
+        }
     }
 
-    /// Moves policy time on every host.
+    /// Moves policy time on every host in the net's process.
     pub fn advance(&self, by: Duration) -> Result<Ack, NetError> {
-        let driven = self.driven.as_ref().ok_or(NetError::WallClock)?;
-        driven.advance(by);
+        self.clock.advance(by);
         Ok(self.ack(format!("policy time +{}ms", by.as_millis())))
     }
 
@@ -98,6 +100,15 @@ impl Net {
         self.hosts
             .get(name)
             .is_some_and(|host| host.daemon.is_some() || host.running)
+    }
+
+    /// Whether the daemon keeps its computer awake now.
+    pub fn keeps_awake(&self, name: &str) -> Result<bool, NetError> {
+        let host = self.hosts.get(name);
+        let host = host.ok_or_else(|| NetError::NoHost(name.to_owned()))?;
+        let daemon = host.daemon.as_ref();
+        let daemon = daemon.ok_or_else(|| NetError::Down(name.to_owned()))?;
+        Ok(daemon.lock().unwrap().keeps_awake())
     }
 
     /// How a process host runs, or why `name` is not one.

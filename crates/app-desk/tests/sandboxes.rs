@@ -1651,6 +1651,7 @@ fn a_button_that_was_not_done_says_why() {
 fn a_setup_an_agent_proposes_is_asked_about_as_a_question_is() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     let row = desk
         .app
@@ -1708,6 +1709,7 @@ fn a_setup_an_agent_proposes_is_asked_about_as_a_question_is() {
 fn a_setup_is_answered_in_every_other_way_too() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_set_up);
     desk.sandbox_is(|at| shown::proposes_a_change(at, &agent.agent));
     let card = desk.card().expect("it is asked");
     let AskBody::SetUp {
@@ -1730,6 +1732,7 @@ fn a_setup_is_answered_in_every_other_way_too() {
 
     // Another proposal is another card, though the first was answered.
     desk.press(&card.refusals[0].press);
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| {
         shown::proposes(at, &agent.agent);
         at.proposal.as_mut().expect("just made").number = 2;
@@ -1773,6 +1776,7 @@ fn a_key_an_agent_added_is_offered_by_its_name() {
 fn a_setup_can_be_replied_to_in_words() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     desk.press(&desk.card().expect("it is asked").reply.clone());
     let card = desk.card().expect("they write");
@@ -1795,6 +1799,7 @@ fn a_setup_can_be_replied_to_in_words() {
 fn an_answer_that_is_not_kept_leaves_the_setup_to_be_answered() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     desk.says(|at| at.refuses = Some("The disk is full.".into()));
     desk.press(&desk.card().expect("it is asked").others[0].press.clone());
@@ -1813,6 +1818,7 @@ fn an_answer_that_is_not_kept_leaves_the_setup_to_be_answered() {
 fn a_setup_from_a_strangers_pull_request_says_whose_that_is() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     for (author, says) in [("pat-dev", "by pat-dev, who isn’t"), ("", "can’t tell who")] {
         desk.sandbox_is(|at| {
             shown::proposes(at, &agent.agent);
@@ -2420,6 +2426,30 @@ impl Desk {
         let page = self.page().personal_page.clone();
         page.expect("it is open")
     }
+
+    /// What the page has the person's instructions as, and what may be done
+    /// about how they changed them.
+    fn told(&mut self) -> (String, Vec<String>) {
+        let page = self.personal();
+        let does = page.changed.into_iter().map(|it| it.label);
+        (
+            page.instructions.unwrap().words.text.clone(),
+            does.collect(),
+        )
+    }
+
+    fn tells(&mut self, text: &str) {
+        let field = FieldId::SandboxInstructions(self.profile());
+        self.app.write_over(&field, text);
+    }
+
+    fn told_anew(&mut self, text: &str) {
+        self.says(|at| {
+            at.texts[0].1 = text.into();
+            let personal = at.said.personal.as_mut();
+            personal.expect("it is there").changed_at_ms += 1;
+        });
+    }
 }
 
 #[test]
@@ -2486,7 +2516,7 @@ fn instructions_and_skills_have_a_page_of_their_own() {
     assert_eq!(row.line, "AGENTS.md and 3 skills");
     desk.press(&row.edit.act);
     let page = desk.personal();
-    assert_eq!(page.instructions.as_deref(), Some(shown::TOLD));
+    assert_eq!(desk.told().0, shown::TOLD);
     let release = &page.skills[1];
     assert_eq!(
         (&*release.name, &*release.line),
@@ -2513,17 +2543,49 @@ fn instructions_and_skills_have_a_page_of_their_own() {
     assert_eq!(gone, Some(wire::shared_file_name::Name::Skill(all_of_it)));
 
     // Changed on another device, it is read again.
-    desk.says(|at| {
-        at.texts[0].1 = "Be brief.".into();
-        at.said
-            .personal
-            .as_mut()
-            .expect("it is there")
-            .changed_at_ms += 1;
-    });
-    assert_eq!(desk.personal().instructions.as_deref(), Some("Be brief."));
+    desk.told_anew("Be brief.");
+    assert_eq!(desk.told().0, "Be brief.");
     desk.press(&page.back.act);
     assert_eq!(desk.page().personal_page, None);
+}
+
+#[test]
+fn instructions_are_changed_where_they_stand() {
+    let mut desk = desk();
+    desk.says(|at| at.told());
+    let open = desk.page().personal.edit.clone();
+    desk.press(&open.act);
+    let both = || vec!["Save".to_owned(), "Cancel".to_owned()];
+    assert_eq!(desk.told(), (shown::TOLD.to_owned(), vec![]));
+    desk.tells("Never force-push.");
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+    let cancel = desk.personal().changed.pop().unwrap();
+    desk.press(&cancel.act);
+    assert_eq!(desk.told(), (shown::TOLD.to_owned(), vec![]));
+
+    // Neither a change from another device nor a look at another page goes
+    // over what is being written.
+    desk.tells("Never force-push.");
+    desk.told_anew("Be brief.");
+    let back = desk.personal().back;
+    desk.press(&back.act);
+    desk.press(&open.act);
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+
+    desk.says(|at| at.refuses = Some("It is larger than 64 KB.".into()));
+    let save = desk.personal().changed.remove(0);
+    desk.press(&save.act);
+    let problem = desk.personal().problem.expect("it is said");
+    assert!(problem.contains("64 KB"));
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+
+    desk.says(|at| at.refuses = None);
+    desk.press(&save.act);
+    let Some(Request::SaveSharedFile(saved)) = desk.asked().pop() else {
+        panic!("it is kept");
+    };
+    assert_eq!(saved.contents, b"Never force-push.");
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), vec![]));
 }
 
 #[test]
@@ -2911,7 +2973,7 @@ fn this_mac_is_set_up_without_a_password_and_goes_by_that_name() {
 
 #[test]
 fn this_linux_computer_asks_for_the_password_there() {
-    let mut desk = at_a(World::computer, Some(asks_a_password()));
+    let mut desk = at_a(World::server, Some(asks_a_password()));
     let here = desk.runs("This Computer");
     assert_eq!(here.line, "Free. Works while this computer is on");
     desk.choose(here.button.as_slice(), "Set Up");

@@ -394,9 +394,9 @@ impl Told {
         for (follow, whole) in &mut self.whole {
             while let Some(said) = whole.line.next(flight) {
                 if let (Follow::Sandboxes(profile), Response::Sandboxes(said)) = (follow, &said) {
-                    let proposed = crate::sandboxes::proposed(said);
                     let fleet = self.fleets.get(profile).map(|fleet| &fleet.state);
                     let known = crate::sandboxes::Known { said, fleet };
+                    let proposed = crate::sandboxes::proposed(known);
                     let (stopped, run_on) = (known.stopped(), known.run_on());
                     of_sandboxes.push((profile.clone(), FleetMsg::SetUps(proposed)));
                     of_sandboxes.push((profile.clone(), FleetMsg::RunOn(run_on)));

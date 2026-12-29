@@ -7,6 +7,7 @@ use crate::asks::AsksAct;
 use crate::files::{FilesAct, FilesOf};
 use crate::kit::{ChatId, Told};
 use crate::review::{ReviewAct, ReviewPlace};
+use crate::sandboxes::Known;
 use crate::sandboxes::proposal::refused;
 use crate::secrets::once::{beside_its_name, opened_by};
 use crate::secrets::{SecretLine, SheetLine};
@@ -679,7 +680,14 @@ fn folder(run: &RunCommand, chat: &ChatId, told: &Told) -> String {
 /// What is to be known of the project's file that a command names.
 fn script(run: &RunCommand, chat: &ChatId, told: &Told) -> Option<KeyScript> {
     let script = run.script.as_ref()?;
-    let (said, label) = match script.standing() {
+    let sandboxes = Known::of(&chat.profile, told);
+    let is_in_one = sandboxes.is_some_and(|all| all.sandbox(&chat.agent.host).is_some());
+    let standing = match script.standing() {
+        // An agent has root in its sandbox, and could have it say so.
+        ScriptStanding::Same if is_in_one => ScriptStanding::Unknown,
+        standing => standing,
+    };
+    let (said, label) = match standing {
         ScriptStanding::Unspecified | ScriptStanding::Same => return None,
         ScriptStanding::Changed => words::CHANGED,
         ScriptStanding::NotInGit => words::NOT_IN_GIT,
@@ -693,7 +701,7 @@ fn script(run: &RunCommand, chat: &ChatId, told: &Told) -> Option<KeyScript> {
     let fleet = told.fleet_so_far(&chat.profile)?;
     let is_agents = fleet.agent(&chat.agent).is_some();
     let in_review = checkout(chat, told).and_then(|at| within(&script.path, &at.root));
-    if let (ScriptStanding::Changed, Some(path)) = (script.standing(), in_review) {
+    if let (ScriptStanding::Changed, Some(path)) = (standing, in_review) {
         let place = ReviewPlace {
             path: path.replace('\\', "/"),
             line: None,

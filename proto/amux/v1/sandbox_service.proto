@@ -137,8 +137,10 @@ enum SandboxTrouble {
 }
 
 message SandboxProviderStatus {
+  // For a person's own computer, its host id.
   bytes sandbox_provider_id = 1;
   SandboxProviderKind kind = 2;
+  // The account as the provider names it, or the computer's name.
   string label = 3;
   SandboxTrouble trouble = 4;
   // The provider's own words for the trouble; empty where it had none.
@@ -148,13 +150,11 @@ message SandboxProviderStatus {
   // A machine that is there can take another size. Otherwise a size is for
   // the next one.
   bool resizes = 8;
-  // The paired host it is, for a person's own computer.
-  bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
-  optional int64 starts_from_ms = 10;
+  optional int64 starts_from_ms = 9;
   // What it costs and has left, as this device last read it there; absent for
   // a person's own computer, and with only the page until it has been read.
-  SandboxProviderUsage usage = 11;
+  SandboxProviderUsage usage = 10;
 }
 
 // What an account at a provider costs and has left. Each is absent where the
@@ -268,6 +268,8 @@ message ProgramSignInStatus {
   bool works = 3;
   // The host that gets the next one before this ends; empty when none does.
   bytes renewed_by_host_id = 4;
+  // As on `SharedSignIn`.
+  optional string account = 5;
 }
 
 // Where a sandbox's machine is, as a person would say it.
@@ -291,37 +293,35 @@ message SandboxStatus {
   // it had none.
   string said = 8;
   SandboxSize size = 9;
-  // A setup its agent proposes, while nobody has answered. What it adds to
-  // files is in `proposal_adds`.
+  // A setup its agent proposes, while nobody has answered. It would replace its
+  // repository's `set_up`. What it adds to files is in `proposal_adds`.
   SetUpProposal proposal = 10;
-  // What that would replace; absent where the repository is not set up.
-  SetUpScript proposal_replaces = 11;
   // Who wrote the pull request it starts from, where they cannot push to the
   // repository; empty where nobody could say.
-  optional string outside_author = 12;
-  SetUpReady set_up_ready = 13;
+  optional string outside_author = 11;
+  SetUpReady set_up_ready = 12;
   // When the next start is to be had, where they are used up.
-  optional int64 starts_from_ms = 14;
+  optional int64 starts_from_ms = 13;
   // Since when it has been starting with nothing known to be in its way.
-  optional int64 starting_since_ms = 15;
+  optional int64 starting_since_ms = 14;
   // The memory its machine really holds, and the room its disk really takes,
   // where the device that runs it says.
-  optional uint64 held_memory_mib = 16;
-  optional uint64 disk_bytes = 17;
+  optional uint64 held_memory_mib = 15;
+  optional uint64 disk_bytes = 16;
   // When it goes by itself; absent while it is kept.
-  optional int64 deletes_at_ms = 18;
+  optional int64 deletes_at_ms = 17;
   // What would be lost with it, as it said last, which may be long ago.
-  repeated UnpushedWork unpushed = 19;
+  repeated UnpushedWork unpushed = 18;
   // Since when it is awake with nothing to do; absent while it works or
   // sleeps.
-  optional int64 idle_since_ms = 20;
+  optional int64 idle_since_ms = 19;
   // The plan that has no machine of its size, where it was refused for that.
-  optional SandboxPlan plan = 21;
-  repeated AddedNames proposal_adds = 22;
+  optional SandboxPlan plan = 20;
+  repeated AddedNames proposal_adds = 21;
   // No machine was made for it yet, so it may still run elsewhere.
-  bool is_unmade = 23;
+  bool is_unmade = 22;
   // Of its own disk, while that is nearly full.
-  optional DiskUse nearly_full = 24;
+  optional DiskUse nearly_full = 23;
 }
 
 // What a proposed setup adds to a file later sandboxes get, as it is in the
@@ -343,7 +343,7 @@ message SandboxPlan {
 message UnknownMachine {
   bytes sandbox_provider_id = 1;
   string name = 2;
-  // Whose work is on it; empty where the machine has not said.
+  // The repository it was made for; empty where its provider kept no note.
   string repository = 3;
   // Absent where the provider does not say.
   optional int64 made_at_ms = 4;
@@ -406,10 +406,11 @@ message WantAwakeRequest {
   bytes sandbox_id = 1;
 }
 
+// What came of wanting it: never how it stood before, which the list of
+// sandboxes may still say.
 message WantAwakeResponse {
   SandboxPower power = 1;
   SandboxTrouble trouble = 2;
-  string said = 3;
 }
 
 message ProposeSetUpRequest {
@@ -533,11 +534,8 @@ message FindFilesRequest {
 message FindFilesResponse {
   // Empty where this device has no checkout of the repository.
   repeated FoundFile files = 1;
-  // That checkout says itself how to set the repository up, in
-  // `.agents/setup`.
-  bool has_script = 2;
   // Where that checkout is.
-  string root = 3;
+  string root = 2;
 }
 
 message FindFileRequest {

@@ -51,6 +51,7 @@ const SIZES: [(&str, Size); 4] = [
 const OURS: &str = "amux";
 const NAME: &str = "amux-name";
 const COPY: &str = "amux-copy";
+const REPOSITORY: &str = "amux-repository";
 
 /// The longest boat lets one command run.
 const RUN_WITHIN: u64 = 600;
@@ -308,6 +309,7 @@ impl Sandbox {
         Some(Machine {
             name: MachineName(self.label(NAME)?.clone()),
             power: self.power(),
+            repository: self.label(REPOSITORY).cloned().unwrap_or_default(),
             id: MachineRef(self.id),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: ms(self.stopped_at.as_deref()),
@@ -466,6 +468,7 @@ impl SandboxProvider for Boat {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         // boat knows a create asked for again only for a day, and only at
         // the same size.
@@ -477,6 +480,9 @@ impl SandboxProvider for Boat {
             "ttlSeconds": DEADLINE.as_secs(),
             "labels": {OURS: "1", NAME: name.0},
         });
+        if !repository.is_empty() {
+            asked["labels"][REPOSITORY] = json!(repository);
+        }
         let path = match from {
             From::Base => {
                 asked["name"] = json!(name.0);
@@ -519,6 +525,7 @@ impl SandboxProvider for Boat {
             id: MachineRef(made.sandbox.id),
             made_at: ms(made.sandbox.created_at.as_deref()),
             asleep_since: None,
+            repository: repository.to_owned(),
             ran_out: false,
             said: made.sandbox.state,
         })

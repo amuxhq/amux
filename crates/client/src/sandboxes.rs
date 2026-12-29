@@ -2,12 +2,19 @@
 //! in one. Answered by the client's own node. A chat in a sandbox is an
 //! ordinary agent's, reached as any other is.
 
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use tokio::sync::mpsc::UnboundedReceiver;
 use wire::connect_sandbox_provider_request::Step;
 use wire::sandbox_service_client::SandboxServiceClient;
 use wire::{ErrorCode, SubscribeSandboxesResponse, connect_sandbox_provider_response};
 
 use crate::{Conn, EventStream, RpcError, held_events, stub};
+
+/// A sandbox and what would go with it.
+pub type WouldLose = (wire::SandboxStatus, wire::PreviewDeleteSandboxResponse);
+
+/// How many sandboxes are woken together to say what they hold.
+const AWAKE_TOGETHER: usize = 4;
 
 #[derive(Clone)]
 pub struct Sandboxes {
@@ -74,5 +81,26 @@ impl Sandboxes {
         let request = wire::DeleteSandboxRequest { sandbox_id };
         self.stub().delete_sandbox(request).await?;
         Ok(())
+    }
+
+    /// What deleting the sandboxes on the host `host` would lose, each asked
+    /// itself: one that sleeps is woken for it, so this may take minutes.
+    pub async fn would_lose(&self, host: &[u8]) -> Result<Vec<WouldLose>, RpcError> {
+        let all = self.now().await?.unwrap_or_default().sandboxes;
+        let there = all
+            .into_iter()
+            .filter(|one| one.sandbox_provider_id == host);
+        let asked = there.map(|sandbox| async {
+            let request = wire::PreviewDeleteSandboxRequest {
+                sandbox_id: sandbox.sandbox_id.clone(),
+            };
+            let preview = self.stub().preview_delete_sandbox(request).await?;
+            Ok((sandbox, preview.into_inner()))
+        });
+        // Not all at once: each needs room to wake.
+        futures_util::stream::iter(asked)
+            .buffered(AWAKE_TOGETHER)
+            .try_collect()
+            .await
     }
 }

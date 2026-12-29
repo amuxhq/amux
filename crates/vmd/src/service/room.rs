@@ -478,6 +478,9 @@ impl Service {
             held.machine.is_to_go_on(false)?;
             return Err(error);
         }
+        // Its devices would wait for an answer until they gave up on one, and
+        // say nothing of why it stands still.
+        held.cut.notify_waiters();
         drop(turn);
         self.carry(held, Want::Asleep);
         Ok(())

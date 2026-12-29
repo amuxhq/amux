@@ -84,7 +84,7 @@ impl Crew {
             std::thread::Builder::new()
                 .name(format!("processor {number}"))
                 .spawn(move || {
-                    raise_priority();
+                    give_way();
                     if let Err(error) = theirs.serve(number, board) {
                         eprintln!("processor {number}: {error:#}");
                         std::process::exit(1);
@@ -220,8 +220,9 @@ impl Crew {
     }
 }
 
-/// A build inside is something a person waits for.
-fn raise_priority() {
+/// What a person does on the Mac comes first, a build of their own included,
+/// which runs at the class above.
+fn give_way() {
     // SAFETY: it is about this thread only.
-    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0) };
+    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
 }

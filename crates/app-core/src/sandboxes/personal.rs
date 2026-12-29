@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use super::text::{SharedText, read};
+use super::text::{SharedText, Writing};
 use super::view::{Amount, FileTick, SizeChoice};
 use super::{Known, Sandboxes, SandboxesAct, Sent, ready, words};
-use crate::kit::{Asked, Cx, Failure, Outcome, ProfileId};
+use crate::kit::{Asked, Cx, Failure, Given, Outcome, ProfileId};
 use crate::{Button, Offer, Why};
 
 /// The line that stands for all of it, where everything sandboxes have is
@@ -29,11 +29,17 @@ pub struct PersonalPage {
     pub instructions_title: String,
     /// Not on a phone, which has none to copy.
     pub import: Option<Button>,
-    /// The text; empty while there is none, and absent while it is read.
-    pub instructions: Option<String>,
+    /// The text, as the person has it there; empty while there is none, and
+    /// absent while it is read.
+    pub instructions: Option<Given>,
+    /// Why it could not be read, or kept.
+    pub problem: Option<String>,
+    /// Keeps what the person wrote where the text stands, and lets go of it:
+    /// while there is any.
+    pub changed: Vec<Button>,
     /// In place of the text while there is none.
     pub no_instructions: String,
-    /// Opens the text to be changed.
+    /// Opens the text to be changed, where that is not done on the page.
     pub edit: Button,
     pub skills_title: String,
     pub skills: Vec<SkillRow>,
@@ -53,43 +59,33 @@ pub struct SkillRow {
     pub remove: Button,
 }
 
-/// The page while it is open: the text on it, read anew once it changed.
-#[derive(Default)]
+/// The page while it is open, and what the person wrote there until it is kept
+/// or let go: they may look at something else in between.
+#[derive(Debug)]
 pub(super) struct Personal {
-    asked: Option<Asked<wire::ReadSharedFileResponse>>,
-    /// When what was last asked for was written, by whoever wrote it.
-    of_ms: Option<i64>,
-    text: Option<String>,
+    pub(super) instructions: Writing,
+    /// When what was last asked for was written, by whoever wrote it, if there
+    /// was any.
+    of_ms: Option<Option<i64>>,
 }
 
-/// Without what is in it.
-impl std::fmt::Debug for Personal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Personal").finish_non_exhaustive()
+impl Default for Personal {
+    fn default() -> Self {
+        Self {
+            instructions: Writing::new(SharedText::Instructions),
+            of_ms: None,
+        }
     }
 }
 
 impl Personal {
     pub(super) fn settle(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
-        if let Some(came) = cx.landed(&mut self.asked) {
-            self.text = Some(match read(came) {
-                Ok((text, _)) => text,
-                Err(why) => why,
-            });
-        }
+        self.instructions.settle(cx);
         let said = Known::of(profile, cx.told()).and_then(|known| known.said.personal.clone());
-        let Some(said) = said else {
-            return;
-        };
-        let of_ms = said.has_instructions.then_some(said.changed_at_ms);
-        if of_ms.is_none() {
-            *self = Self {
-                text: Some(String::new()),
-                ..Self::default()
-            };
-        } else if of_ms != self.of_ms {
+        let of_ms = said.map(|said| said.has_instructions.then_some(said.changed_at_ms));
+        if of_ms.is_some() && of_ms != self.of_ms {
             self.of_ms = of_ms;
-            self.asked = Some(cx.profile(profile).ask(SharedText::Instructions.read()));
+            self.instructions.reads(profile, cx);
         }
     }
 }
@@ -307,7 +303,7 @@ impl Sandboxes {
 
     /// Whether the page is open, over the one about sandboxes.
     pub fn personal_open(&self) -> bool {
-        self.personal.is_some()
+        self.personal_open
     }
 
     pub(super) fn personal_row(&self, profile: &ProfileId, known: Known<'_>) -> PersonalRow {
@@ -327,7 +323,8 @@ impl Sandboxes {
         profile: &ProfileId,
         known: Known<'_>,
     ) -> Option<PersonalPage> {
-        let page = self.personal.as_ref()?;
+        let page = self.personal.as_ref().filter(|_| self.personal_open)?;
+        let text = &page.instructions;
         let button = |label: &str, act| self.button(profile, label, act);
         let here = known.fleet.and_then(|fleet| fleet.here());
         let this = here.and_then(|host| host.platform().this());
@@ -341,7 +338,22 @@ impl Sandboxes {
                 let label = format!("Import from {}…", this.name);
                 button(&label, SandboxesAct::FindPersonal)
             }),
-            instructions: page.text.clone(),
+            instructions: text.is_read().then(|| text.typed.given()),
+            problem: text.problem(),
+            changed: [
+                ("Save", SandboxesAct::SaveInstructions),
+                ("Cancel", SandboxesAct::UndoInstructions),
+            ]
+            .into_iter()
+            .filter(|_| text.is_saving() || text.is_changed())
+            .map(|(label, act)| Button {
+                label: label.to_owned(),
+                act: match text.is_saving() {
+                    true => Offer::Disabled(Why::Working),
+                    false => ready(profile, act),
+                },
+            })
+            .collect(),
             no_instructions: "What every agent in a sandbox is told".to_owned(),
             edit: button("Edit", SandboxesAct::EditText(SharedText::Instructions)),
             skills_title: "Skills".to_owned(),

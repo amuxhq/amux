@@ -652,8 +652,9 @@ from amux. It also offers the keys the agent added to `.env` files where it
 works, by their names and without a script having changed: that is how a later
 sandbox gets one. With neither a script nor a key the repository can't be set up,
 and the summary is why. It refuses a script with one of the sandbox's secrets in
-it. Where the repository has its own `.agents/setup` in Git only keys are
-offered.
+it, and a proposal of more than 16 KB: the script, `.agents/resume`, the summary
+and what was added to `.env` files. Where the repository has its own
+`.agents/setup` in Git only keys are offered.
 See [sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
 
 ## What the interpreter makes of the calls

@@ -491,8 +491,18 @@ pub fn origin(cwd: &Path) -> Option<String> {
 /// writing it: `host/owner/name`, with no scheme, credentials, port or
 /// trailing `.git`, the host in lower case. `git@github.com:amuxhq/amux.git`
 /// and `https://token@github.com/amuxhq/amux` are both
-/// `github.com/amuxhq/amux`. A local remote is its path.
+/// `github.com/amuxhq/amux`. GitHub takes any case for a name, so all of it is
+/// in lower case there. What this answers it answers again unchanged. A local
+/// remote is its path.
 pub fn remote_identity(url: &str) -> String {
+    let written = as_written(url);
+    match written.split_once('/') {
+        Some((host, _)) if host.eq_ignore_ascii_case("github.com") => written.to_ascii_lowercase(),
+        _ => written,
+    }
+}
+
+fn as_written(url: &str) -> String {
     let url = url.trim();
     let trimmed = |path: &str| {
         let path = path.trim_end_matches(['/', '\\']);
@@ -2072,6 +2082,9 @@ mod tests {
             "https://x-access-token:secret@github.com/amuxhq/amux.git/",
             "ssh://git@GitHub.com:22/amuxhq/amux.git",
             "git://github.com/amuxhq/amux",
+            "https://github.com/AmuxHQ/Amux",
+            "GitHub.com/amuxhq/AMUX",
+            "github.com/amuxhq/amux",
         ] {
             assert_eq!(
                 super::remote_identity(url),
@@ -2085,8 +2098,8 @@ mod tests {
             "/srv/git/amux"
         );
         assert_eq!(
-            super::remote_identity("https://gitlab.example.com/group/sub/tool.git"),
-            "gitlab.example.com/group/sub/tool"
+            super::remote_identity("https://gitlab.example.com/Group/sub/tool.git"),
+            "gitlab.example.com/Group/sub/tool"
         );
         assert_eq!(
             super::remote_identity(r"C:\Users\ada\src\amux.git"),

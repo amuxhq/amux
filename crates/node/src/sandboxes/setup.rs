@@ -18,9 +18,10 @@ use shared_values::List;
 use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxTrouble, SetUpAnswer,
-    SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp, SharedSetUpAnswered,
-    SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
+    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxState, SandboxStep,
+    SandboxTrouble, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox,
+    SharedSetUp, SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript,
+    TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -118,6 +119,18 @@ pub(super) fn not_set_up(list: &List, address: &str) -> Option<(String, AgentRef
         let chat = run.script?.chat?;
         failed.then(|| ("Its setup did not work on a clean machine.".into(), chat))
     })
+}
+
+/// What a clean machine that says `said` has come to.
+fn came_of(said: SandboxState) -> Seen {
+    let failed = said.step() == SandboxStep::Failed;
+    match said.outcome.and_then(|outcome| outcome.of) {
+        Some(Came::Ran(_)) => Seen::Ran,
+        Some(Came::Failed(said)) => Seen::Failed(said),
+        // Before its script began: GitHub was down, say.
+        None if failed => Seen::Lost(said.said),
+        None => Seen::Unheard,
+    }
 }
 
 fn chat_of(sandbox: HostId, proposal: &SetUpProposal) -> AgentRef {
@@ -330,11 +343,8 @@ impl ProfileRuntime {
         if self.shared_sandbox(id).is_none() {
             return Seen::Unmade;
         }
-        match self.outcome_of(id) {
-            None => Seen::Unheard,
-            Some(Came::Ran(_)) => Seen::Ran,
-            Some(Came::Failed(said)) => Seen::Failed(said),
-        }
+        let heard = unit.and_then(|unit| unit.heard.lock().unwrap().clone());
+        came_of(heard.unwrap_or_default())
     }
 
     fn outcome_of(&self, id: HostId) -> Option<Came> {

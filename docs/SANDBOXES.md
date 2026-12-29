@@ -265,7 +265,10 @@ of somebody who cannot push to the repository, the card says whose it is.
 agent was ever on, with a clone of the default branch. If it works that disk
 is cleaned and kept, and the chat says that new sandboxes start ready. If it
 does not, what was saved before is used again, with its copy, and the agent is
-sent the end of the output as a message. The disk of the agent that proposed it
+sent the end of the output as a message. What goes wrong before the script
+starts, a clone that fails or a shared file that cannot be written, says nothing
+of the script: that machine counts as lost, another is tried, up to three, and
+what was accepted stays. The disk of the agent that proposed it
 is never kept: what it did by hand is on it, and so are its sign-ins. A task
 that starts between the yes and the copy runs the script on its own machine.
 

@@ -118,7 +118,9 @@ impl Sandboxed {
     }
 
     /// Sets the repository up on this clean machine and keeps what came of it,
-    /// unless it did or is at it.
+    /// unless it did or is at it. One that never got as far as the script has
+    /// nothing to say of it: its step says that it failed, and another machine
+    /// tries.
     pub(super) fn makes_copy(self: &Arc<Self>, known: Option<SetUpScript>) {
         let done = self.part.lock().unwrap().outcome.is_some();
         if done || self.trying.swap(true, Ordering::Relaxed) {
@@ -135,9 +137,15 @@ impl Sandboxed {
         // A thread of its own: it may take half an hour, and the daemon does
         // not wait for it to stop.
         std::thread::spawn(move || {
-            let ran = sandboxed
-                .has_repository()
-                .and_then(|folder| sandboxed.runs_once(&folder, known));
+            let folder = match sandboxed.has_repository() {
+                Ok(folder) => folder,
+                Err(why) => {
+                    tracing::warn!(why, "the clean machine has no repository");
+                    sandboxed.at_step(SandboxStep::Failed, why);
+                    return;
+                }
+            };
+            let ran = sandboxed.runs_once(&folder, known);
             let outcome = SetUpOutcome {
                 of: Some(ran.map_or_else(Came::Failed, Came::Ran)),
             };

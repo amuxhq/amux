@@ -224,7 +224,8 @@ impl Walk<'_> {
         self.say(
             "a good key says whose account it opens",
             match label {
-                Ok(label) if !label.is_empty() => Ok(()),
+                // A device is no account: its person has a name for it.
+                Ok(label) if !label.is_empty() || facts.links_with.is_some() => Ok(()),
                 other => Err(format!("{other:?}")),
             },
         )?;

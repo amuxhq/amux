@@ -132,8 +132,10 @@ where
     async fn check(&self) -> Result<Account, ProviderError> {
         let mut calls = self.calls.clone();
         let told = calls.describe_machines(DescribeMachinesRequest {}).await;
+        told.map_err(error)?;
+        // It is called what the person calls that device.
         Ok(Account {
-            label: told.map_err(error)?.into_inner().computer_name,
+            label: String::new(),
         })
     }
 

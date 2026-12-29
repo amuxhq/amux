@@ -81,13 +81,7 @@ pub async fn main() -> Result<()> {
                 .await?
                 .into_inner();
             for each in all.machines {
-                println!(
-                    "{} {:?} {} {}",
-                    each.name,
-                    each.power(),
-                    each.address,
-                    each.problem
-                );
+                println!("{} {:?} {}", each.name, each.power(), each.problem);
             }
             println!("copies: {:?}", all.copies);
             Ok(())

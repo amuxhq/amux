@@ -328,7 +328,6 @@ fn on_the_wire(told: Told) -> Machine {
             cpus: told.size.cpus,
             memory_mib: told.size.memory_mib,
         }),
-        address: told.address,
         problem: told.problem,
         made_at_ms: told.made_at_ms,
         repository: told.repository,
@@ -349,7 +348,6 @@ impl MachineService for Calls {
             let config = service.config();
             let largest = service.largest();
             Ok(DescribeMachinesResponse {
-                computer_name: os::system::computer_name().unwrap_or_default(),
                 limits: Some(MachineLimits {
                     memory_mib: config.memory_mib,
                     disk_bytes: config.disk_bytes,

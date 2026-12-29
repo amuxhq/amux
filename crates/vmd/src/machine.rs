@@ -90,8 +90,6 @@ pub trait Host: Send + Sync {
     fn free_disk(&self, store: &Path) -> io::Result<u64> {
         os::fs::free_space(store)
     }
-    /// Where the machine is on its network.
-    fn address(&self, machine: &Machine) -> String;
     /// Whether the machine's process, or anything it left, is alive.
     fn is_alive(&self, machine: &Machine) -> bool;
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()>;
@@ -189,10 +187,6 @@ impl Machine {
     /// What the system inside is known by, for as long as the machine lives.
     pub fn id(&self) -> String {
         hex(&Sha256::digest(self.name.as_bytes())[..16])
-    }
-
-    pub fn address(&self) -> String {
-        self.host.address(self)
     }
 
     /// Makes a machine whole or not at all, from the disk and kernel in the

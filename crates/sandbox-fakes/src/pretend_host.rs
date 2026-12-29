@@ -305,10 +305,6 @@ impl Host for PretendHost {
         Ok(self.has().free_disk)
     }
 
-    fn address(&self, machine: &Machine) -> String {
-        format!("10.213.0.{}", machine.number)
-    }
-
     fn is_alive(&self, machine: &Machine) -> bool {
         self.process(machine).is_some()
     }

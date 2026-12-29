@@ -17,8 +17,6 @@ message SandboxConfig {
   // The host id this machine answers as. A disk carrying another sandbox's
   // identity throws that away first.
   bytes sandbox_id = 1;
-  // The machine's name at its provider.
-  string machine = 2;
   // The devices that control it, and the sign-ins and shared files it may
   // have. Each is kept by its own stamp, so a device that missed a removal
   // cannot undo it by sending something newer beside it.

@@ -494,11 +494,6 @@ impl ProfileRuntime {
         }
         Ok(SandboxConfig {
             sandbox_id: unit.id.as_bytes().to_vec(),
-            machine: runs_on
-                .machine
-                .as_ref()
-                .map(|machine| machine.name.clone())
-                .unwrap_or_default(),
             values: self.given_to(sandbox),
             cloud,
             device,

@@ -19429,9 +19429,6 @@ pub struct Machine {
     pub power: i32,
     #[prost(message, optional, tag = "3")]
     pub size: ::core::option::Option<MachineSize>,
-    /// Its address on the computer, where the computer's own daemon reaches it.
-    #[prost(string, tag = "4")]
-    pub address: ::prost::alloc::string::String,
     /// Why its last start failed. Empty when it did not.
     #[prost(string, tag = "5")]
     pub problem: ::prost::alloc::string::String,
@@ -19469,8 +19466,6 @@ impl ::prost::Name for DescribeMachinesRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DescribeMachinesResponse {
-    #[prost(string, tag = "1")]
-    pub computer_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub limits: ::core::option::Option<MachineLimits>,
     /// What awake machines have between them, and what machines, copies and
@@ -21365,9 +21360,6 @@ pub struct SandboxConfig {
     /// identity throws that away first.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    /// The machine's name at its provider.
-    #[prost(string, tag = "2")]
-    pub machine: ::prost::alloc::string::String,
     /// The devices that control it, and the sign-ins and shared files it may
     /// have. Each is kept by its own stamp, so a device that missed a removal
     /// cannot undo it by sending something newer beside it.

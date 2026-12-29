@@ -459,10 +459,6 @@ impl Computer {
 }
 
 impl Host for Computer {
-    fn address(&self, machine: &Machine) -> String {
-        self.place(machine).inside()
-    }
-
     fn is_alive(&self, machine: &Machine) -> bool {
         self.place(machine).is_alive()
     }

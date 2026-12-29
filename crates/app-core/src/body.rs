@@ -948,12 +948,9 @@ impl Body {
             secrets: of(Page::Secrets).map(|(id, at)| at.secrets.page(id, told)),
             secrets_offered: current.is_some_and(|(id, _)| crate::secrets::offered(id, told)),
             sandboxes_around: current
-                .map(|(id, at)| {
-                    let mut around = at.sandboxes.around(id, told);
-                    around.notices.extend(at.secrets.asks(id, told));
-                    around
-                })
+                .map(|(id, at)| at.sandboxes.around(id, told))
                 .unwrap_or_default(),
+            notices: self.notices(told),
             typed: self.typed(told),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
@@ -976,6 +973,20 @@ impl Body {
             pro: has(Page::Pro).map(|()| self.buying.view(pro)),
             keys: keys.wanted(),
         }
+    }
+
+    /// What there is to say to the person wherever they are. Clients show the
+    /// first, so what waits for their answer comes before what stays as it is.
+    pub fn notices(&self, told: &Told) -> Vec<crate::Notice> {
+        let front = self.accounts.current();
+        let Some((id, at)) = front.and_then(|id| Some((id, self.profiles.get(id)?))) else {
+            return Vec::new();
+        };
+        let questions = at.secrets.question(id, told).into_iter();
+        let questions = questions.chain(at.sandboxes.questions(id, told));
+        let states = at.secrets.states(id).into_iter();
+        let states = states.chain(at.sandboxes.states(id, told));
+        questions.chain(states).collect()
     }
 
     /// The asks to pair waiting in every profile, each naming its profile

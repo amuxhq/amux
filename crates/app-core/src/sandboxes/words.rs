@@ -175,8 +175,13 @@ pub(super) fn starts_used(provider: &str) -> String {
     format!("You’ve used all the starts your {provider} plan includes for now.")
 }
 
+/// Of a device that nobody has said is the person's.
+pub(super) const IF_IT_IS_YOURS: &str = "If it is, it can start your sandboxes and offer your \
+     secrets by name, and it holds your sandboxes’ sign-ins and shared files. It can’t open a \
+     secret by itself.";
+
 /// `at` is a time of day.
-pub(super) fn starts_from(at: &str) -> String {
+pub(crate) fn starts_from(at: &str) -> String {
     format!("This can start from {at}.")
 }
 

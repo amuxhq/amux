@@ -4,10 +4,10 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
-    SandboxWait, SandboxesPage, SignInRow, UnknownRow,
+    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait, SandboxesPage,
+    SignInRow, UnknownRow,
 };
-use app_core::{ByteKey, FieldId};
+use app_core::{Button, ByteKey, FieldId, Notice};
 use gui::code::code;
 use gui::color::Shade;
 use gui::el::{
@@ -38,7 +38,7 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
     let mut parts = Vec::new();
     parts.extend(page_of.about.as_ref().map(|about| margin([quiet(about)])));
     parts.extend(page_of.yours.iter().map(|row| {
-        let notice = SandboxNotice {
+        let notice = Notice {
             title: row.title.clone(),
             detail: Some(row.detail.clone()),
             waits: false,
@@ -89,7 +89,7 @@ fn side(look: &Look) -> f32 {
 }
 
 /// A button of the core's at the end of a row.
-fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
+fn small(look: &Look, it: &Button, of: &str, ink: Shade) -> El<Do> {
     let does = offer(&it.act);
     if does == Offer::Hidden {
         return nothing();
@@ -301,7 +301,7 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
 
 /// What is said, with what can be done about it under it. The one to press
 /// is at the end, as on every sheet.
-fn said(look: &Look, notice: &SandboxNotice) -> El<Do> {
+fn said(look: &Look, notice: &Notice) -> El<Do> {
     let does = notice.buttons.iter().enumerate().rev().map(|(at, it)| {
         let first = at == 0 && !notice.waits;
         let tone = if first { Tone::First } else { Tone::Beside };
@@ -328,7 +328,7 @@ fn said(look: &Look, notice: &SandboxNotice) -> El<Do> {
 
 /// Something wrong, or waited for, on a card of its own: over the message in
 /// a chat and on the New Agent page.
-pub fn notice_panel(look: &Look, notice: &SandboxNotice) -> El<Do> {
+pub fn notice_panel(look: &Look, notice: &Notice) -> El<Do> {
     let (icon, ink) = match notice.waits {
         true => (icons::CLOCK, MUTED),
         false => (icons::TRIANGLE_ALERT, REMOVED),
@@ -514,7 +514,7 @@ pub fn title(look: &Look, said: &str) -> El<Do> {
 pub fn replaces(it: &ReplaceView, app: &FromApp) -> El<Do> {
     let look = app.look;
     let rows = it.things.iter().map(|thing| {
-        let open = SandboxButton {
+        let open = Button {
             label: "Open Page".to_owned(),
             act: thing.open.clone(),
         };

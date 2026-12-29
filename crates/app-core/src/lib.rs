@@ -28,6 +28,7 @@ pub mod kit;
 pub mod message;
 pub mod network;
 pub mod new_agent;
+pub mod notice;
 pub mod notifications;
 pub mod pane;
 pub mod previews;
@@ -112,6 +113,7 @@ pub use fleet::status::{
     NoticeDisplay, PermissionDetail, ReadingState, SettleCuts, Tone, activity_notice, chat_problem,
     compaction_kind, composer_wait, notice_display, permission_detail, reading_state, settle_cuts,
 };
+pub use notice::{Button, Notice};
 pub use pane::{
     ChatPane, ChatPart, ChatParts, NativeChat, NativeCopy, NativePages, Page, PagePart, Pages,
     Screen, ScreenMoved, SharedMoved, Tool,

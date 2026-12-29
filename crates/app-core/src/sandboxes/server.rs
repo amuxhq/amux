@@ -10,11 +10,11 @@ use wire::{
 
 use super::view::{Amount, SheetField};
 use super::{
-    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxButton, SandboxSheet, Sandboxes,
-    SandboxesAct, SizeChoice, words,
+    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct,
+    SizeChoice, words,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{Button, Offer, Why};
 
 /// Set up for as many sandboxes as this at once, where there is the room.
 const SANDBOXES: [u32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64];
@@ -78,11 +78,11 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
 }
 
 /// Turns them on there, where that can be done and nobody has.
-pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<SandboxButton> {
+pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<Button> {
     let known = Known::of(profile, told)?;
     let host = known.fleet?.host(host)?;
     let can = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-    can.then(|| SandboxButton {
+    can.then(|| Button {
         label: "Set Up".to_owned(),
         act: super::ready(
             profile,
@@ -322,10 +322,10 @@ impl Sandboxes {
         host: &HostEntry,
         label: &str,
         act: SandboxesAct,
-    ) -> SandboxButton {
+    ) -> Button {
         match host.reachable() {
             true => self.button(profile, label, act),
-            false => SandboxButton {
+            false => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(Why::OutOfReach),
             },
@@ -531,7 +531,7 @@ impl Sandboxes {
             () => None,
         };
         sheet.buttons.push(match why {
-            Some(why) => SandboxButton {
+            Some(why) => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(why),
             },

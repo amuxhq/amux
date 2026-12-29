@@ -7,8 +7,8 @@ use super::rules::{devices, plan_after, platform};
 use super::{Device, FoldersAct, Manner, NewAgent, NewAgentAct, RunsIn, WhyNot};
 use crate::kit::{Given, ProfileId, Shared, Told};
 use crate::message::{Chip, NotAttached};
-use crate::sandboxes::{SandboxNotice, Sandboxes};
-use crate::{Act, FieldId, NewAgentPick, Offer, Reach, SettingChange, Why};
+use crate::sandboxes::Sandboxes;
+use crate::{Act, FieldId, NewAgentPick, Notice, Offer, Reach, SettingChange, Why};
 
 /// The page an agent is started from.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +49,7 @@ pub struct NewAgentView {
     /// Absent unless it runs in one.
     pub sandbox: Option<NewSandboxView>,
     /// What keeps it from starting, or will hold it up.
-    pub notice: Option<SandboxNotice>,
+    pub notice: Option<Notice>,
     /// Steps through the permissions that still ask, and planning: the
     /// terminal's Shift+Tab. Tab is never it: it goes on to what is next.
     pub step: Offer,

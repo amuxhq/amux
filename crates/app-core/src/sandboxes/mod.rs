@@ -44,40 +44,7 @@ pub use view::{
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
 use crate::kit::{Edit, Failure, Listening, Outcome, ProfileId, Told};
-use crate::{ActivityNotice, Offer, Why};
-
-/// A label, and what pressing it does.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct SandboxButton {
-    pub label: String,
-    pub act: Offer,
-}
-
-/// Something said, with what can be done about it: drawn as given.
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
-pub struct SandboxNotice {
-    pub title: String,
-    pub detail: Option<String>,
-    /// When what waits may go on, which is said once a client has written the
-    /// time ([`Self::dated`]).
-    pub starts_from_ms: Option<i64>,
-    /// It mends itself: nobody has to do anything.
-    pub waits: bool,
-    /// The first is the one to draw loudest.
-    pub buttons: Vec<SandboxButton>,
-}
-
-impl SandboxNotice {
-    /// The same as it is drawn. `clock` writes a time as the person does.
-    pub fn dated(&self, clock: impl FnOnce(i64) -> String) -> Self {
-        let from = self.starts_from_ms.map(|at| words::starts_from(&clock(at)));
-        Self {
-            detail: from.or_else(|| self.detail.clone()),
-            starts_from_ms: None,
-            ..self.clone()
-        }
-    }
-}
+use crate::{ActivityNotice, Button, Notice, Offer, Why};
 
 /// What stands where a terminal, files, changes or a page would be, while the
 /// sandbox they are in is not up. One of the two is there, or both.
@@ -85,7 +52,7 @@ impl SandboxNotice {
 pub struct SandboxWait {
     /// That it is on its way, as the chat says it of a message that waits.
     pub starting: Option<ActivityNotice>,
-    pub notice: Option<SandboxNotice>,
+    pub notice: Option<Notice>,
 }
 
 /// Where sandboxes run.
@@ -433,8 +400,8 @@ impl Sandboxes {
         profile: &ProfileId,
         label: impl Into<String>,
         act: SandboxesAct,
-    ) -> SandboxButton {
-        SandboxButton {
+    ) -> Button {
+        Button {
             label: label.into(),
             act: match self.busy(&act) {
                 true => Offer::Disabled(Why::Working),

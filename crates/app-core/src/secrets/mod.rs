@@ -244,6 +244,11 @@ pub(crate) fn only_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<S
     once::only_it_opens(said(profile, told)?, host)
 }
 
+/// Whether there are any.
+pub(crate) fn any(profile: &ProfileId, told: &Told) -> bool {
+    said(profile, told).is_some_and(|said| !said.secrets.is_empty())
+}
+
 /// Whether this daemon keeps secrets.
 pub fn offered(profile: &ProfileId, told: &Told) -> bool {
     said(profile, told).is_some()

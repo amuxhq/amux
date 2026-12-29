@@ -3,9 +3,8 @@
 
 use app_core::devices::DevicesAct;
 use app_core::kit::{Effect, HostNews, LetInWent};
-use app_core::sandboxes::SandboxNotice;
 use app_core::secrets::{SecretLine, SecretSheet, SecretsAct, SecretsPage};
-use app_core::{Act, FieldId, Offer, Page, Why};
+use app_core::{Act, FieldId, Notice, Offer, Page, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, VAULT, World, secret};
@@ -101,9 +100,9 @@ impl Desk {
     }
 
     /// What is asked wherever the person is.
-    fn asks(&self) -> Option<SandboxNotice> {
-        let around = &self.app.screen().pages.sandboxes_around;
-        around.notices.first().cloned()
+    fn asks(&self) -> Option<Notice> {
+        let pages = &self.app.screen().pages;
+        pages.notices.first().cloned()
     }
 
     /// Presses one of the buttons of what is asked.
@@ -343,7 +342,7 @@ fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
     let (to, why) = desk.lets_in().expect("the driver is to let it in");
     assert_eq!(why, "let iPhone use your secrets");
     let asks = desk.asks().expect("until it is in");
-    let working = |it: &app_core::sandboxes::SandboxButton| it.act == Offer::Disabled(Why::Working);
+    let working = |it: &app_core::Button| it.act == Offer::Disabled(Why::Working);
     assert!(asks.buttons.iter().all(working));
 
     // Saying no to the device's own question leaves this one as it was.
@@ -405,6 +404,47 @@ fn a_device_that_opens_none_or_guards_none_lets_nobody_in() {
     assert_eq!(desk.page().opens.len(), 1);
     let desk = guarding(|at, all| at.one_opens(&[all[1].clone(), all[0].clone()]));
     assert_eq!(desk.asks(), None, "the iPhone is to be asked, not the Mac");
+}
+
+/// Clients show the first notice. One that stays until somebody mends it would
+/// hide a question for good.
+#[test]
+fn a_question_comes_before_what_stays_as_it_is() {
+    let mut desk = guarding(Secrets::one_opens);
+    let atlas = desk.w.machine("atlas");
+    desk.w.pair(desk.mac, atlas);
+    desk.mac.sandboxes(|at| {
+        at.on = true;
+        at.said.ask_about_host_ids = vec![atlas.host_id()];
+        at.said.sign_ins = vec![wire::ProgramSignInStatus {
+            program: "codex".to_owned(),
+            works: false,
+            ..Default::default()
+        }];
+    });
+    desk.app = desk.w.relaunch_with(desk.app, guards());
+    desk.w.settle();
+    let titles = |desk: &Desk| -> Vec<String> {
+        let notices = desk.app.screen().pages.notices.iter();
+        notices.map(|it| it.title.clone()).collect()
+    };
+    let signed_out = "Sandboxes are signed out of Codex.";
+    assert_eq!(
+        titles(&desk),
+        [
+            "Let iPhone use your secrets?",
+            "Is atlas yours?",
+            signed_out
+        ]
+    );
+    // Secrets are enough to ask whose a computer is: a command typed there is
+    // offered them by name once it is the person's.
+    desk.mac.sandboxes(|at| at.said.sign_ins.clear());
+    desk.w.settle();
+    assert_eq!(titles(&desk)[1..], ["Is atlas yours?"]);
+    desk.mac.secrets(|at| at.said.secrets.clear());
+    desk.w.settle();
+    assert_eq!(titles(&desk), [""; 0], "there is nothing to share with it");
 }
 
 #[test]

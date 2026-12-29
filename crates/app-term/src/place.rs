@@ -560,11 +560,7 @@ impl Place {
                 let pane = body.pane(chat, told);
                 pane.as_ref().map(Needs::of_chat).unwrap_or_default()
             }
-            At::Home(_) => {
-                let at = body.profiles.get(profile);
-                let around = at.map(|at| at.sandboxes.around(profile, told));
-                Needs::of_notice(around.as_ref().and_then(|around| around.notices.first()))
-            }
+            At::Home(_) => Needs::of_notice(body.notices(told).first()),
             At::Page(..) => Needs::default(),
         };
         let last = needs.presses().len().checked_sub(1);

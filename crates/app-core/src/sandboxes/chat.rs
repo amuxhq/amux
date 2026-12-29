@@ -9,11 +9,10 @@ use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
 };
 
-use super::{Known, ProviderKind, SandboxNotice, SandboxWait, Sandboxes, SandboxesAct, words};
+use super::{Known, ProviderKind, SandboxWait, Sandboxes, SandboxesAct, words};
 use crate::accounts::AccountsAct;
 use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, SessionFollow, Told};
-use crate::sandboxes::SandboxButton;
-use crate::{Act, ActivityNotice, Offer};
+use crate::{Act, ActivityNotice, Button, Notice, Offer};
 
 /// How long after a letter its sandbox is still wanted awake.
 const TYPING_MS: Ms = 2 * 60 * 1000;
@@ -236,7 +235,7 @@ impl Known<'_> {
         profile: &ProfileId,
         id: &[u8],
         sandboxes: &Sandboxes,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let at = self.provider(id)?;
         let waits = self.said.sandboxes.iter();
         let mut waits = waits.filter(|one| one.provider_id == id && one.trouble == at.trouble);
@@ -278,7 +277,7 @@ impl Known<'_> {
         id: &[u8],
         wrong: Wrong<'_>,
         sandboxes: &Sandboxes,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let name = self.provider_name(id);
         let kind = self.kind(id);
         let pages = kind.and_then(ProviderKind::pages);
@@ -290,11 +289,11 @@ impl Known<'_> {
             let again = wrong.sandbox.map(|id| button("Try Now", again(id)));
             url.into_iter().chain(again).collect()
         };
-        let notice = |title: String, detail, buttons| SandboxNotice {
+        let notice = |title: String, detail, buttons| Notice {
             title,
             detail,
             buttons,
-            ..SandboxNotice::default()
+            ..Notice::default()
         };
         let said = self.provider_says(id, wrong.said);
         Some(match wrong.trouble {
@@ -307,7 +306,7 @@ impl Known<'_> {
                 let billing = go("Open Billing", pages.map(|pages| pages.billing));
                 notice(words::plan_refuses(&name), said, billing)
             }
-            SandboxTrouble::StartsUsed => SandboxNotice {
+            SandboxTrouble::StartsUsed => Notice {
                 waits: true,
                 starts_from_ms: wrong.starts_from_ms,
                 ..notice(
@@ -316,7 +315,7 @@ impl Known<'_> {
                     go("Open Billing", pages.map(|pages| pages.billing)),
                 )
             },
-            SandboxTrouble::Busy => SandboxNotice {
+            SandboxTrouble::Busy => Notice {
                 waits: true,
                 ..notice(
                     words::slow(&name),
@@ -324,20 +323,20 @@ impl Known<'_> {
                     go("Check Status", pages.map(|pages| pages.status)),
                 )
             },
-            SandboxTrouble::ServerOffline => SandboxNotice {
+            SandboxTrouble::ServerOffline => Notice {
                 waits: true,
                 ..notice(words::server_offline(&name), None, Vec::new())
             },
             SandboxTrouble::ServerGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
-                SandboxNotice {
+                Notice {
                     waits: true,
                     ..notice(words::server_unready(&name, downloaded), None, Vec::new())
                 }
             }
             SandboxTrouble::NeedsPro => {
                 let pro = AccountsAct::GetPro(ByteKey(profile.clone()));
-                let see = SandboxButton {
+                let see = Button {
                     label: "See Pro".to_owned(),
                     act: Offer::Ready(Act::Accounts(pro)),
                 };
@@ -363,7 +362,7 @@ impl Known<'_> {
         provider: &[u8],
         said: Option<String>,
         sandboxes: &Sandboxes,
-    ) -> SandboxNotice {
+    ) -> Notice {
         let server = self
             .provider(provider)
             .is_some_and(|at| at.kind() == SandboxProviderKind::Server);
@@ -375,7 +374,7 @@ impl Known<'_> {
         let raise = (self.held(provider).filter(|held| !held.by_administrator)).map(|_| {
             sandboxes.button(profile, "Raise the Limit", SandboxesAct::ChangeServer(id()))
         });
-        SandboxNotice {
+        Notice {
             // A server's words are ours, and say which of its limits it is.
             title: said
                 .filter(|_| server)
@@ -383,7 +382,7 @@ impl Known<'_> {
             detail: (!idle).then(|| words::NONE_IDLE.to_owned()),
             waits: true,
             buttons: sleep.into_iter().chain(raise).collect(),
-            ..SandboxNotice::default()
+            ..Notice::default()
         }
     }
 
@@ -393,7 +392,7 @@ impl Known<'_> {
         profile: &ProfileId,
         sandbox: &SandboxStatus,
         sandboxes: &Sandboxes,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let id = || ByteKey(sandbox.sandbox_id.clone());
         let repository = words::repository(&sandbox.repository);
         let trouble = trouble(sandbox);
@@ -416,19 +415,19 @@ impl Known<'_> {
             SandboxTrouble::TooManyAwake => {
                 self.waits_for_a_place(profile, &sandbox.provider_id, said, sandboxes)
             }
-            SandboxTrouble::Gone => SandboxNotice {
+            SandboxTrouble::Gone => Notice {
                 title: words::gone(&self.provider_name(&sandbox.provider_id)),
                 buttons: vec![button(
                     "Start a New Agent",
                     SandboxesAct::StartAnother(id()),
                 )],
-                ..SandboxNotice::default()
+                ..Notice::default()
             },
-            SandboxTrouble::SetUpFailed => SandboxNotice {
+            SandboxTrouble::SetUpFailed => Notice {
                 title: words::not_set_up(repository),
                 detail: said,
                 buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
-                ..SandboxNotice::default()
+                ..Notice::default()
             },
             SandboxTrouble::OutOfMemory => {
                 let next = self.next_size(sandbox);
@@ -438,11 +437,11 @@ impl Known<'_> {
                 let bigger =
                     next.map(|_| button("Use a Bigger Machine", SandboxesAct::UseBigger(id())));
                 let not_now = button("Not Now", SandboxesAct::NotNow(id()));
-                SandboxNotice {
+                Notice {
                     title: words::out_of_memory(sandbox.size.as_ref()),
                     detail: next.map(|to| words::bigger(to, repository, resizes)),
                     buttons: bigger.into_iter().chain([not_now]).collect(),
-                    ..SandboxNotice::default()
+                    ..Notice::default()
                 }
             }
             // Mostly for its size, which the provider's own words say.
@@ -454,22 +453,22 @@ impl Known<'_> {
                     };
                     button(&words::smaller(size), set)
                 });
-                SandboxNotice {
+                Notice {
                     title: words::refused(&self.provider_name(&sandbox.provider_id)),
                     detail: self.provider_says(&sandbox.provider_id, &sandbox.said),
                     buttons: smaller.into_iter().collect(),
-                    ..SandboxNotice::default()
+                    ..Notice::default()
                 }
             }
-            SandboxTrouble::NeverAnswered => SandboxNotice {
+            SandboxTrouble::NeverAnswered => Notice {
                 title: words::NEVER_ANSWERED.to_owned(),
                 buttons: vec![button("Try Again", SandboxesAct::TryAgain(id()))],
-                ..SandboxNotice::default()
+                ..Notice::default()
             },
-            SandboxTrouble::DiskNearlyFull => SandboxNotice {
+            SandboxTrouble::DiskNearlyFull => Notice {
                 title: words::NEARLY_FULL.to_owned(),
                 buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
-                ..SandboxNotice::default()
+                ..Notice::default()
             },
             _ => return None,
         })
@@ -491,7 +490,7 @@ struct Wrong<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct Between {
     pub(crate) line: Option<ActivityNotice>,
-    pub(crate) notice: Option<SandboxNotice>,
+    pub(crate) notice: Option<Notice>,
 }
 
 impl Sandboxes {
@@ -510,11 +509,11 @@ impl Sandboxes {
             let status = known.kind(id).and_then(ProviderKind::pages);
             let status = status.map(|pages| SandboxesAct::GoTo(pages.status.to_owned()));
             let status = status.map(|go| self.button(&chat.profile, "Check Status", go));
-            SandboxNotice {
+            Notice {
                 title: words::takes_long(&known.provider_name(id)),
                 waits: true,
                 buttons: status.into_iter().collect(),
-                ..SandboxNotice::default()
+                ..Notice::default()
             }
         });
         Between {

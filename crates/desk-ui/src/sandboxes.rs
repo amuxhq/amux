@@ -4,10 +4,10 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice,
-    SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
+    AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait,
+    SandboxesAct, SignInRow, UnknownRow,
 };
-use app_core::{Act, FieldId, Why};
+use app_core::{Act, Button, FieldId, Notice, Why};
 use app_desk::DeskScreen;
 use gui::code::code;
 use gui::el::{
@@ -48,7 +48,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
         parts.push(words(span(about.clone(), ROW, SECONDARY)));
     }
     let yours = page.yours.iter().map(|row| {
-        let notice = SandboxNotice {
+        let notice = Notice {
             title: row.title.clone(),
             detail: Some(row.detail.clone()),
             waits: false,
@@ -78,7 +78,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
 }
 
 /// A button of the core's: the label, and what it does.
-fn quiet(it: &SandboxButton) -> El<Do> {
+fn quiet(it: &Button) -> El<Do> {
     small_button(&it.label, Tone::Quiet, offer(&it.act))
 }
 
@@ -270,7 +270,7 @@ fn unknown(it: &UnknownRow) -> El<Do> {
 }
 
 /// What is said, with what can be done about it under it.
-fn said(notice: &SandboxNotice, set: gui::text::Type) -> El<Do> {
+fn said(notice: &Notice, set: gui::text::Type) -> El<Do> {
     let ink = if notice.waits { SECONDARY } else { TEXT };
     let detail = maybe(notice.detail.as_ref(), |detail| {
         words(span(detail.clone(), SMALL, SECONDARY)).selects()
@@ -290,7 +290,7 @@ fn said(notice: &SandboxNotice, set: gui::text::Type) -> El<Do> {
 
 /// Something wrong, or waited for, on a card of its own: over the message in
 /// a chat and on the New Agent page, and at the foot of the list of agents.
-pub fn notice_card(notice: &SandboxNotice) -> El<Do> {
+pub fn notice_card(notice: &Notice) -> El<Do> {
     let (icon, ink) = match notice.waits {
         true => (icons::CLOCK, SECONDARY),
         false => (icons::CIRCLE_ALERT, CAUTION),
@@ -376,8 +376,8 @@ pub fn sandbox_wait(wait: &SandboxWait, now: &Now) -> El<Do> {
 
 /// What there is to say wherever the person is, at the foot of the list of
 /// agents.
-pub fn sandbox_notices(desk: &DeskScreen) -> El<Do> {
-    let notices = &desk.pages.sandboxes_around.notices;
+pub fn notices(desk: &DeskScreen) -> El<Do> {
+    let notices = &desk.pages.notices;
     maybe(notices.first(), |notice| {
         column([notice_card(notice)]).pads([0.0, 8.0, 8.0, 8.0])
     })

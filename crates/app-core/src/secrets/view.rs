@@ -4,8 +4,7 @@ use super::letting::{self, Standing};
 use super::once::{about, beside_its_name, opened_by};
 use super::{SecretLine, Secrets, SecretsAct, Sheet, Writing, said, words};
 use crate::kit::{Given, ProfileId, Told};
-use crate::sandboxes::{SandboxButton, SandboxNotice};
-use crate::{Act, Offer, Why};
+use crate::{Act, Button, Notice, Offer, Why};
 
 /// The page about secrets.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +17,7 @@ pub struct SecretsPage {
     pub secrets: Vec<SecretRow>,
     /// Said under them.
     pub kept: Option<String>,
-    pub add: SandboxButton,
+    pub add: Button,
     /// Why none can be added here yet.
     pub cannot_add: Option<String>,
     /// Those no device of the person's can open, and what is said of them.
@@ -30,7 +29,7 @@ pub struct SecretsPage {
     /// What devices the person removed could open, and what to do about it if
     /// somebody else has one. Said last, and quietly: most were only replaced.
     pub removed: Vec<String>,
-    pub trouble: Option<SandboxNotice>,
+    pub trouble: Option<Notice>,
     pub sheet: Option<SecretSheet>,
 }
 
@@ -41,7 +40,7 @@ pub struct SecretRow {
     /// Where it may be sent, and what it says of itself.
     pub line: String,
     /// What there is to do with it.
-    pub does: Vec<SandboxButton>,
+    pub does: Vec<Button>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,7 +50,7 @@ pub struct OpensRow {
     pub name: String,
     /// How it asks who its person is, or that it opens none yet.
     pub line: String,
-    pub let_in: Option<SandboxButton>,
+    pub let_in: Option<Button>,
 }
 
 /// Asked over the page, drawn from top to bottom as it stands here.
@@ -62,10 +61,10 @@ pub struct SecretSheet {
     pub lines: Vec<SheetLine>,
     pub problem: Option<String>,
     /// What the sheet is for.
-    pub does: SandboxButton,
+    pub does: Button,
     /// That loses something for good.
     pub loses: bool,
-    pub put_away: SandboxButton,
+    pub put_away: Button,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -81,8 +80,8 @@ pub struct SheetLine {
     pub note: Option<String>,
 }
 
-fn button(profile: &ProfileId, label: &str, act: SecretsAct) -> SandboxButton {
-    SandboxButton {
+fn button(profile: &ProfileId, label: &str, act: SecretsAct) -> Button {
+    Button {
         label: label.to_owned(),
         act: Offer::Ready(Act::Secrets(ByteKey(profile.clone()), act)),
     }
@@ -208,14 +207,13 @@ impl Secrets {
         page
     }
 
-    fn troubled(&self, profile: &ProfileId) -> Option<SandboxNotice> {
+    fn troubled(&self, profile: &ProfileId) -> Option<Notice> {
         let (title, why) = self.trouble.as_ref()?;
-        Some(SandboxNotice {
+        Some(Notice {
             title: title.clone(),
             detail: Some(why.clone()),
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![button(profile, "OK", SecretsAct::PutAwayTrouble)],
+            ..Notice::default()
         })
     }
 
@@ -225,29 +223,30 @@ impl Secrets {
         others.any(|(it, at)| it.host_id == host.0 && at != Standing::In)
     }
 
-    /// What is said wherever the person is: that a device was not let in,
-    /// where they are not on the page that says so; or whether one may be.
-    pub fn asks(&self, profile: &ProfileId, told: &Told) -> Option<SandboxNotice> {
-        let troubled = self.troubled(profile).filter(|_| !self.shown);
-        troubled.or_else(|| {
-            let device = self.letting.asks(profile, told)?;
-            let host = || ByteKey(device.host_id.clone());
-            let mut buttons = vec![
-                button(profile, "Allow", SecretsAct::LetIn(host())),
-                button(profile, "Not Now", SecretsAct::NotNow(host())),
-            ];
-            if self.letting.going(&device.host_id) {
-                for one in &mut buttons {
-                    one.act = Offer::Disabled(Why::Working);
-                }
+    /// That a device was not let in, where the person is not on the page that
+    /// says so.
+    pub(crate) fn states(&self, profile: &ProfileId) -> Option<Notice> {
+        self.troubled(profile).filter(|_| !self.shown)
+    }
+
+    /// Whether another device may use them, wherever the person is.
+    pub(crate) fn question(&self, profile: &ProfileId, told: &Told) -> Option<Notice> {
+        let device = self.letting.asks(profile, told)?;
+        let host = || ByteKey(device.host_id.clone());
+        let mut buttons = vec![
+            button(profile, "Allow", SecretsAct::LetIn(host())),
+            button(profile, "Not Now", SecretsAct::NotNow(host())),
+        ];
+        if self.letting.going(&device.host_id) {
+            for one in &mut buttons {
+                one.act = Offer::Disabled(Why::Working);
             }
-            Some(SandboxNotice {
-                title: words::may_it(&device.name),
-                detail: Some(words::all_of_them(device)),
-                waits: false,
-                starts_from_ms: None,
-                buttons,
-            })
+        }
+        Some(Notice {
+            title: words::may_it(&device.name),
+            detail: Some(words::all_of_them(device)),
+            buttons,
+            ..Notice::default()
         })
     }
 
@@ -296,7 +295,7 @@ impl Secrets {
 }
 
 impl Writing {
-    fn sheet(&self, profile: &ProfileId, put_away: SandboxButton) -> SecretSheet {
+    fn sheet(&self, profile: &ProfileId, put_away: Button) -> SecretSheet {
         let replaces = self.replaces.is_some();
         let line = |line, label: &str, empty: &str, field: &crate::kit::Field| SheetLine {
             line,

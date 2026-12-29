@@ -6,8 +6,8 @@ use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
 use app_core::previews::PreviewsAct;
-use app_core::sandboxes::{ProviderKind, SandboxButton, SandboxesAct};
-use app_core::{Act, FieldId, Page};
+use app_core::sandboxes::{ProviderKind, SandboxesAct};
+use app_core::{Act, Button, FieldId, Page};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
@@ -74,7 +74,7 @@ impl Boxed {
         self.window.show(screens, name);
     }
 
-    fn choose(&mut self, buttons: &[SandboxButton], label: &str) {
+    fn choose(&mut self, buttons: &[Button], label: &str) {
         let button = buttons.iter().find(|button| button.label == label);
         let act = button.expect("the button is there").act.clone();
         self.window.press(&act);

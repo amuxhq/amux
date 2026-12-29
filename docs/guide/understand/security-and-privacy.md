@@ -83,7 +83,9 @@ Two more things to keep in mind:
 - Agents load a folder's own Claude settings and hooks, so start agents only
   in folders whose code you'd be happy to run.
 - Profiles keep amux's own state apart, but they don't sandbox your agents.
-  Every agent runs as your user, with your user's access to the device.
+  Every agent runs as your user, with your user's access to the device. To keep
+  one away from your files and programs, run it in a
+  [sandbox](../use/sandboxes.md#what-a-sandbox-can-and-cant-reach).
 
 Agents can use the keys you save as [secrets](../use/secrets.md) only when you
 allow it, and never see one. A saved secret opens only on a device you let in,

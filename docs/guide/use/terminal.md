@@ -388,7 +388,8 @@ Press `,` on home for settings:
 
 - this device's name, as your phone and other devices see it
 - whether amux starts when you log in
-- whether amux keeps this device awake while it's plugged in
+- whether amux keeps this device awake, while it's plugged in and while an
+  agent works on battery
 - your repositories, the folders offered first when you start an agent
 - whether selecting text copies it; turned off, press **C** to copy
 - usage counts and automatic reports ([What amux sends](../understand/what-amux-sends.md))

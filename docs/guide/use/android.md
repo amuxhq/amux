@@ -8,8 +8,8 @@ sidebar:
 The amux Android app is your fleet in your pocket. It shows every agent on every
 device you've paired. You can start new agents from it, answer their
 questions, review what they changed and keep the conversation going. Your
-agents run on your Mac, Linux or Windows machines, never on the phone, so they
-keep working when you put it away.
+agents run on your computers or in [sandboxes](sandboxes.md), never on the phone,
+so they keep working when you put it away.
 
 The app runs on Android phones with Android 14 or newer (portrait orientation).
 You don't need an account to use it on your local network.
@@ -60,7 +60,8 @@ each, since there's nothing to do for them yet.
 
 Tap your picture at the top right to switch accounts, or to open **Settings** or
 [**Usage**](usage.md), which shows how much of your Claude, Codex or
-Antigravity limits is left.
+Antigravity limits is left. [**Sandboxes**](#sandboxes) and
+[**Secrets**](#secrets) are there too.
 
 Cards above the list offer things to do, such as turning on notifications, or
 say something is wrong, such as a device being out of reach. Tap **✕** to put
@@ -79,11 +80,13 @@ then ones you used outside amux). Type part of a name to find one
 or a path to go straight there, or tap **Browse** to go through the device's
 folders. Touch and hold a folder to
 keep it among that device's repositories, or to take it out of them or of the
-recent ones; it comes back there the next time an agent starts in it. Then tap **Agent** to pick Claude or Codex, and pick its model,
-effort and permission. **Runs In** says where in the folder it works: **This
+recent ones; it comes back there the next time an agent starts in it. Then tap **Agent** to pick one, such as Claude or Codex, and pick its
+model, effort and permission. **Runs In** says where in the folder it works: **This
 Folder** is your checkout itself, and **New Worktree** gives the agent its own
 copy of the repository, so it can work without touching your checkout. **Start
-From** picks the branch or pull request a new worktree starts from. The device says
+From** picks the branch or pull request a new worktree starts from. **New
+Sandbox** gives the agent [a machine of its own](#sandboxes), and you pick a
+repository instead of a folder. The device says
 which agents are signed in there, and the app offers to sign in one that
 isn't. The agent's chat opens as soon as you start it, with the keyboard
 up for your first message.
@@ -194,6 +197,31 @@ Choose **Terminal** from a chat's menu to open a shell in the folder that
 agent works in. [Terminals](terminals.md) covers switching them on, the keys
 above the keyboard, and sending a command's output into the chat.
 
+## Sandboxes
+
+An agent in a [sandbox](sandboxes.md) has a Linux machine of its own, on one of your
+computers or in the cloud. In the cloud it goes on with your computers off.
+
+- **Start one:** in New Agent, tap **Runs In** and choose where under **New
+  Sandbox**. Pick the repository and what to start from, and tap **Start in a New
+  Sandbox**. Its chat opens for your first message. If something is missing, such
+  as a sign-in, the page has the button for it.
+- **Set up:** open **Sandboxes** from your picture. You can turn them on for a
+  computer you've paired, connect a provider, and sign in to Claude, Codex or
+  GitHub in the phone's browser.
+- **Change what they get:** the files you share, your instructions and your skills
+  can all be edited here. To share a file for the first time, use the computer
+  that has it.
+
+A message to a sandbox that's asleep goes once it's awake. You can switch apps
+meanwhile: amux goes on for up to 25 seconds, which is usually enough.
+
+## Secrets
+
+When an agent needs a key, its card in the chat says what for. Allow it, and prove
+it's you with your fingerprint, face or screen lock. The agent never sees the key.
+**Secrets**, from your picture, has the ones you saved. See [Secrets](secrets.md).
+
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, **Review
@@ -288,6 +316,10 @@ Pro plan on [amux.sh](https://amux.sh/docs/account/plans-and-billing/), and
 your plan carries over to your Android phone automatically.
 
 ## Notifications
+
+Your phone tells you when an agent needs you: to allow something, to answer a
+question, or because its [sandbox](sandboxes.md#when-something-goes-wrong) can't
+start until you do something.
 
 When your phone can receive notifications from amux, **Settings** shows
 **Notifications** under **This Phone**, **On** or **Off** as Android has it.

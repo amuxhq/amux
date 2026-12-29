@@ -94,12 +94,13 @@ without a `state.json` as it starts, and goes on deleting.
 
 ## The image
 
-A Mac can't make a Linux filesystem. So [`sandbox-image.yml`](../.github/workflows/sandbox-image.yml),
-which builds the image for Linux computers and providers, also builds it for ARM and makes
-the disk and the kernel of it that a Linux computer makes for itself (`sandbox/disk.sh`).
-Both are published, compressed, as one version of `ghcr.io/amuxhq/sandbox`, and
-`sandbox/mac-image.txt` names it by digest. While that is empty a Mac offers no
-sandboxes, unless one is named for it (below).
+A Mac can't make a Linux filesystem. So
+[`sandbox-image.yml`](../.github/workflows/sandbox-image.yml), which builds the
+image for Linux computers and providers, also builds it for ARM and makes the
+disk and the kernel of it that a Linux computer makes for itself
+(`sandbox/disk.sh`). Both are published, compressed, as one version of
+`ghcr.io/amuxhq/sandbox`, and `sandbox/mac-image.txt` names it by digest. While
+that is empty a Mac offers no sandboxes, unless one is named for it (below).
 
 A Mac downloads the two once. It goes on where it was after a cut, checks both,
 and writes the disk without its empty parts: of 100 GB it takes about 4. Each
@@ -149,13 +150,14 @@ amux setup sandboxes
 ```
 
 Unpacked so, the disk takes about 14 GB, as `zstd` fills the smaller gaps; a Mac
-that fetches it leaves them out. A nightly's build job leaves `amux-linux-arm64` among its files too. On ARM Linux
-with Docker, `sandbox/build.sh` and then `sandbox/disk.sh <folder>` make the same
-image, and a sandbox is such a computer.
+that fetches it leaves them out. A nightly's build job leaves `amux-linux-arm64`
+among its files too. On ARM Linux with Docker, `sandbox/build.sh` and then
+`sandbox/disk.sh <folder>` make the same image, and a sandbox is such a
+computer.
 
 `vmd-proof` holds sandboxes without a daemon. `$VMD_SOCKET` is `service.sock` in
 the folder they are in, for every other command of it
-([the list](SANDBOX_COMPUTERS.md)):
+([the list](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)):
 
 ```sh
 vmd-proof mac-on /tmp/sandboxes /tmp/image 16 60

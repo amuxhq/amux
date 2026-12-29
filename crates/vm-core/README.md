@@ -1,6 +1,6 @@
 # vm-core
 
-What `vmd`, the service that turns a Linux computer into a place for
+What `vmd`, the service that turns a person's own computer into a place for
 sandboxes, decides. Pure functions, given what was found and the time:
 
 - `next` says the one step that brings a machine closer to awake or asleep,

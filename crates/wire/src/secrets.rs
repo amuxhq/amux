@@ -38,6 +38,7 @@ named_only!(
     SharedSignIn,
     SharedSandboxProvider,
     SharedFile,
+    AddedToFile,
     SharedSecret,
     SealedVault,
     CloudToken,

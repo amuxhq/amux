@@ -188,6 +188,7 @@ impl ProfileRuntime {
             set_up_ready: ready,
             starts_from_ms: standing.starts_from,
             starting_since_ms: standing.starting_since,
+            ..SandboxStatus::default()
         }
     }
 
@@ -228,6 +229,7 @@ impl ProfileRuntime {
                 .unwrap_or_default(),
             server_host_id: account.server_host_id,
             starts_from_ms,
+            ..SandboxProviderStatus::default()
         }
     }
 
@@ -282,6 +284,7 @@ impl ProfileRuntime {
                     names.into_iter().map(move |name| UnknownMachine {
                         provider_id: account.clone(),
                         name: name.0,
+                        ..UnknownMachine::default()
                     })
                 })
                 .collect(),

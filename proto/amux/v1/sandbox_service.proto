@@ -131,6 +131,35 @@ message SandboxProviderStatus {
   bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
   optional int64 starts_from_ms = 10;
+  // What it costs and has left, as this device last read it there; absent for
+  // a person's own server and until it has been read.
+  SandboxProviderUsage usage = 11;
+}
+
+// What an account at a provider costs and has left. Each is absent where the
+// provider does not say.
+message SandboxProviderUsage {
+  // As the provider calls it.
+  string plan = 1;
+  // In millionths of a dollar.
+  optional int64 spent_today_micros = 2;
+  optional int64 spent_week_micros = 3;
+  optional int64 spent_month_micros = 4;
+  // The provider only says what was used: the sums are that times its prices.
+  bool is_reckoned = 5;
+  SandboxAllowance allowance = 6;
+  int64 read_at_ms = 7;
+  // The page with the provider's own figures, of the organisation the key is
+  // for.
+  string billing_url = 8;
+}
+
+// The hours a plan includes.
+message SandboxAllowance {
+  double hours_left = 1;
+  double hours = 2;
+  // When they are all to be had again.
+  int64 renews_at_ms = 3;
 }
 
 message SandboxRepositoryStatus {
@@ -229,11 +258,26 @@ message SandboxStatus {
   optional int64 starts_from_ms = 14;
   // Since when it has been starting with nothing known to be in its way.
   optional int64 starting_since_ms = 15;
+  // The memory its machine really holds, and the room its disk really takes,
+  // where the device that runs it says.
+  optional uint64 held_memory_mib = 16;
+  optional uint64 disk_bytes = 17;
+  // When it goes by itself; absent while it is kept.
+  optional int64 deletes_at_ms = 18;
+  // What would be lost with it, as it said last, which may be long ago.
+  repeated UnpushedWork unpushed = 19;
+  // Since when it is awake with nothing to do; absent while it works or
+  // sleeps.
+  optional int64 idle_since_ms = 20;
 }
 
 message UnknownMachine {
   bytes provider_id = 1;
   string name = 2;
+  // Whose work is on it; empty where the machine has not said.
+  string repository = 3;
+  // Absent where the provider does not say.
+  optional int64 made_at_ms = 4;
 }
 
 message ConnectSandboxProviderRequest {

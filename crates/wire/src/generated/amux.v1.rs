@@ -5506,6 +5506,12 @@ pub struct SandboxesHeld {
     pub used_disk_gb: u32,
     #[prost(uint32, tag = "8")]
     pub awake: u32,
+    /// The memory those that are awake really hold.
+    #[prost(uint32, tag = "9")]
+    pub used_memory_gb: u32,
+    /// No sandbox can start until some of the disk is free again.
+    #[prost(bool, tag = "10")]
+    pub disk_nearly_full: bool,
 }
 impl ::prost::Name for SandboxesHeld {
     const NAME: &'static str = "SandboxesHeld";
@@ -5788,6 +5794,10 @@ pub struct ProviderOnHost {
     /// a reset is granted), else at most once a minute.
     #[prost(message, repeated, tag = "8")]
     pub accounts: ::prost::alloc::vec::Vec<AccountOnHost>,
+    /// A newer version of the program than the host has; empty where none is
+    /// known of.
+    #[prost(string, tag = "9")]
+    pub newest_version: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ProviderOnHost {
     const NAME: &'static str = "ProviderOnHost";
@@ -10868,7 +10878,7 @@ impl ::prost::Name for SharedSetUpNo {
 }
 /// The newest proposal of a sandbox's agents, as a device heard it, so that it
 /// can be answered while the sandbox sleeps.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SharedSetUpProposal {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
@@ -10907,7 +10917,7 @@ impl ::prost::Name for SharedSetUpAnswered {
     }
 }
 /// A setup an agent proposes to its person.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetUpProposal {
     /// Counted from one, over all of the sandbox's.
     #[prost(uint32, tag = "1")]
@@ -10919,6 +10929,9 @@ pub struct SetUpProposal {
     pub script: ::core::option::Option<SetUpScript>,
     #[prost(string, tag = "4")]
     pub summary: ::prost::alloc::string::String,
+    /// What it adds to shared files, for its script to work.
+    #[prost(message, repeated, tag = "5")]
+    pub adds: ::prost::alloc::vec::Vec<AddedToFile>,
 }
 impl ::prost::Name for SetUpProposal {
     const NAME: &'static str = "SetUpProposal";
@@ -10928,6 +10941,29 @@ impl ::prost::Name for SetUpProposal {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SetUpProposal".into()
+    }
+}
+/// Lines a setup adds to a shared file. A person is shown the path and the
+/// names, and never the lines.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct AddedToFile {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// What the lines name: `PORT`, `DATABASE_URL`.
+    #[prost(string, repeated, tag = "2")]
+    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bytes = "vec", tag = "3")]
+    pub lines: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for AddedToFile {
+    const NAME: &'static str = "AddedToFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddedToFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddedToFile".into()
     }
 }
 /// A saved disk with a repository ready to run, at one provider.
@@ -21047,7 +21083,7 @@ impl ::prost::Name for SetUpOutcome {
     }
 }
 /// What a sandbox keeps on its disk about its repository's setup.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetUpKept {
     #[prost(message, optional, tag = "1")]
     pub proposal: ::core::option::Option<SetUpProposal>,
@@ -21938,6 +21974,10 @@ pub struct SandboxProviderStatus {
     /// When the next start is to be had, where they are used up.
     #[prost(int64, optional, tag = "10")]
     pub starts_from_ms: ::core::option::Option<i64>,
+    /// What it costs and has left, as this device last read it there; absent for
+    /// a person's own server and until it has been read.
+    #[prost(message, optional, tag = "11")]
+    pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
 impl ::prost::Name for SandboxProviderStatus {
     const NAME: &'static str = "SandboxProviderStatus";
@@ -21947,6 +21987,63 @@ impl ::prost::Name for SandboxProviderStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxProviderStatus".into()
+    }
+}
+/// What an account at a provider costs and has left. Each is absent where the
+/// provider does not say.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SandboxProviderUsage {
+    /// As the provider calls it.
+    #[prost(string, tag = "1")]
+    pub plan: ::prost::alloc::string::String,
+    /// In millionths of a dollar.
+    #[prost(int64, optional, tag = "2")]
+    pub spent_today_micros: ::core::option::Option<i64>,
+    #[prost(int64, optional, tag = "3")]
+    pub spent_week_micros: ::core::option::Option<i64>,
+    #[prost(int64, optional, tag = "4")]
+    pub spent_month_micros: ::core::option::Option<i64>,
+    /// The provider only says what was used: the sums are that times its prices.
+    #[prost(bool, tag = "5")]
+    pub is_reckoned: bool,
+    #[prost(message, optional, tag = "6")]
+    pub allowance: ::core::option::Option<SandboxAllowance>,
+    #[prost(int64, tag = "7")]
+    pub read_at_ms: i64,
+    /// The page with the provider's own figures, of the organisation the key is
+    /// for.
+    #[prost(string, tag = "8")]
+    pub billing_url: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SandboxProviderUsage {
+    const NAME: &'static str = "SandboxProviderUsage";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxProviderUsage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxProviderUsage".into()
+    }
+}
+/// The hours a plan includes.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SandboxAllowance {
+    #[prost(double, tag = "1")]
+    pub hours_left: f64,
+    #[prost(double, tag = "2")]
+    pub hours: f64,
+    /// When they are all to be had again.
+    #[prost(int64, tag = "3")]
+    pub renews_at_ms: i64,
+}
+impl ::prost::Name for SandboxAllowance {
+    const NAME: &'static str = "SandboxAllowance";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxAllowance".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxAllowance".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -22099,7 +22196,7 @@ impl ::prost::Name for ProgramSignInStatus {
         "type.googleapis.com/amux.v1.ProgramSignInStatus".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxStatus {
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
@@ -22139,6 +22236,22 @@ pub struct SandboxStatus {
     /// Since when it has been starting with nothing known to be in its way.
     #[prost(int64, optional, tag = "15")]
     pub starting_since_ms: ::core::option::Option<i64>,
+    /// The memory its machine really holds, and the room its disk really takes,
+    /// where the device that runs it says.
+    #[prost(uint64, optional, tag = "16")]
+    pub held_memory_mib: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "17")]
+    pub disk_bytes: ::core::option::Option<u64>,
+    /// When it goes by itself; absent while it is kept.
+    #[prost(int64, optional, tag = "18")]
+    pub deletes_at_ms: ::core::option::Option<i64>,
+    /// What would be lost with it, as it said last, which may be long ago.
+    #[prost(message, repeated, tag = "19")]
+    pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
+    /// Since when it is awake with nothing to do; absent while it works or
+    /// sleeps.
+    #[prost(int64, optional, tag = "20")]
+    pub idle_since_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -22156,6 +22269,12 @@ pub struct UnknownMachine {
     pub provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
+    /// Whose work is on it; empty where the machine has not said.
+    #[prost(string, tag = "3")]
+    pub repository: ::prost::alloc::string::String,
+    /// Absent where the provider does not say.
+    #[prost(int64, optional, tag = "4")]
+    pub made_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for UnknownMachine {
     const NAME: &'static str = "UnknownMachine";

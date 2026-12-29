@@ -1915,6 +1915,7 @@ fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
         let machine = |name: &str| wire::UnknownMachine {
             provider_id: b"boat".to_vec(),
             name: name.into(),
+            ..wire::UnknownMachine::default()
         };
         at.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
     });

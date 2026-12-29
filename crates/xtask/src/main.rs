@@ -240,6 +240,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.SharedSignIn",
         ".amux.v1.SharedSandboxProvider",
         ".amux.v1.SharedFile",
+        ".amux.v1.AddedToFile",
         ".amux.v1.SharedSecret",
         ".amux.v1.SealedVault",
         ".amux.v1.CloudToken",

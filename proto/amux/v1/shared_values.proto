@@ -256,6 +256,17 @@ message SetUpProposal {
   // Absent: the repository cannot be set up, for the reason in `summary`.
   SetUpScript script = 3;
   string summary = 4;
+  // What it adds to shared files, for its script to work.
+  repeated AddedToFile adds = 5;
+}
+
+// Lines a setup adds to a shared file. A person is shown the path and the
+// names, and never the lines.
+message AddedToFile {
+  string path = 1;
+  // What the lines name: `PORT`, `DATABASE_URL`.
+  repeated string names = 2;
+  bytes lines = 3;
 }
 
 // A saved disk with a repository ready to run, at one provider.

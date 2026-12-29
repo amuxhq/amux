@@ -60,6 +60,7 @@ pub fn proposes(sandbox: &mut SandboxStatus, agent: &[u8]) {
         agent_id: agent.to_vec(),
         script: Some(set_up("")),
         summary: summary.to_owned(),
+        ..SetUpProposal::default()
     });
 }
 
@@ -71,6 +72,7 @@ pub fn proposes_a_change(sandbox: &mut SandboxStatus, agent: &[u8]) {
         agent_id: agent.to_vec(),
         script: Some(set_up("sudo apt-get install -y libvips\n")),
         summary: summary.to_owned(),
+        ..SetUpProposal::default()
     });
     sandbox.proposal_replaces = Some(set_up(""));
 }
@@ -164,6 +166,7 @@ impl Sandboxes {
         let machine = |name: &str| wire::UnknownMachine {
             provider_id: BOAT.to_vec(),
             name: name.to_owned(),
+            ..wire::UnknownMachine::default()
         };
         self.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
     }

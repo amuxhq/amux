@@ -2274,9 +2274,15 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     world.until_says("desk", OPENED).await;
     let mut opened = world.observe("desk").await;
     let is_whole = |events: &[wire::SessionEvent]| {
-        let texts = texts(events);
-        let asked = texts.iter().filter(|text| *text == "Open the shop.");
-        says(events, OPENED) && asked.count() == 1
+        // A turn that ends while it is watched has its items once more.
+        let items = events.iter().flat_map(|event| match &event.of {
+            Some(wire::session_event::Of::Item(item)) => std::slice::from_ref(item),
+            Some(wire::session_event::Of::Turn(turn)) => &turn.shown[..],
+            _ => &[],
+        });
+        let asked = items.filter(|item| item.text == "Open the shop.");
+        let asked: std::collections::BTreeSet<_> = asked.map(|item| &item.key).collect();
+        says(events, OPENED) && asked.len() == 1
     };
     let patience = world.ground.patience();
     opened.observe_until(is_whole, patience).await.unwrap();

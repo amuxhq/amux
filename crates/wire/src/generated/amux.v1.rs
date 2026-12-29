@@ -20952,6 +20952,11 @@ pub struct SandboxConfig {
     /// person's own server.
     #[prost(message, optional, tag = "22")]
     pub server: ::core::option::Option<SandboxLine>,
+    /// The person's time zone, by its IANA name (`Europe/Oslo`), as the device
+    /// that sends this is in it. Empty where that device has none of its own: the
+    /// sandbox then stays in the one it is in.
+    #[prost(string, tag = "23")]
+    pub time_zone: ::prost::alloc::string::String,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,

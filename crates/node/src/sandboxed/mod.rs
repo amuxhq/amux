@@ -25,8 +25,8 @@ use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
-use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
+use sandbox_guest::{clock, programs};
 use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
@@ -95,6 +95,9 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
     // which only root may.
     if std::fs::read("/etc/machine-id").is_ok_and(|held| held.is_empty()) {
         let _ = std::process::Command::new("systemd-machine-id-setup").output();
+    }
+    if let Err(error) = clock::set_zone(&disk(), &config.time_zone) {
+        tracing::warn!(%error, zone = config.time_zone, "the time zone is not the person's");
     }
     let mut profiles = crate::profiles::list(root)?.into_iter();
     if !profiles.any(|profile| profile.id == id) {

@@ -60,6 +60,10 @@ message SandboxConfig {
   // The paired device whose virtual machine this is, for a sandbox on a
   // person's own server.
   optional SandboxLine server = 22;
+  // The person's time zone, by its IANA name (`Europe/Oslo`), as the device
+  // that sends this is in it. Empty where that device has none of its own: the
+  // sandbox then stays in the one it is in.
+  string time_zone = 23;
 }
 
 // The sandbox links to it over a line inside that computer, which no network

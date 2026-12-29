@@ -120,8 +120,10 @@ name on the screen and none of the work.
 **Telling.** After every start the device runs `amux internal sandbox apply`
 on the machine through the provider, with the sandbox's `SandboxConfig` on
 standard input. The first time that hands it its key and its work; each time
-it says who controls the sandbox, what it may sign in with, and how it sleeps
-on this provider. `apply` starts the daemon if none runs. It refuses on a disk
+it says who controls the sandbox, what it may sign in with, how it sleeps
+on this provider, and the time zone its person is in, by the device's own. A
+server left in UTC says none, or a laptop and a server that take turns would
+move the sandbox's clock back and forth. `apply` starts the daemon if none runs. It refuses on a disk
 that is not this sandbox's: some providers answer commands before the disk is
 back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,

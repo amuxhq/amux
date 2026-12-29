@@ -116,7 +116,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-flows.json",
       "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "At a usage limit the composer says so and when the limit resets, and a prompt still goes and is answered. Refused its credential, Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
+      "claim": "At a usage limit the composer says so and when the limit resets, and a prompt still goes and is answered. Refused its credential, Claude's chat puts a card with Sign In, naming the host Claude isn't signed in on, over a composer that still sends; signed in again, in the terminal by that button and the code its page gives, a message sent from it is answered and the card is gone. The host holds each prompt once."
     },
     {
       "id": "new-agent-worktree",

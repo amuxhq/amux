@@ -244,14 +244,18 @@ impl Held {
             let made = lock(&self.made);
             (made.size, made.at_ms)
         };
+        let (problem, ran_out) = {
+            let work = lock(&self.work);
+            (work.problem.clone(), work.ran_out)
+        };
         Told {
             name: self.machine.name.clone(),
             power: self.power(),
             size,
             address: self.machine.address(),
-            problem: lock(&self.work).problem.clone(),
+            problem,
             made_at_ms,
-            ran_out: lock(&self.work).ran_out,
+            ran_out,
         }
     }
 }

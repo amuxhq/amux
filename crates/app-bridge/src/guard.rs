@@ -6,6 +6,7 @@ use std::sync::Arc;
 use app_driver::{Chip, GuardFailed, Plain};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
+use wire::PersonShows;
 use zeroize::Zeroizing;
 
 /// What came of locking or opening.
@@ -19,12 +20,24 @@ pub enum LockWent {
     Failed(String),
 }
 
+/// What the person shows the phone to have it opened, as it is set up now.
+#[derive(uniffi::Enum)]
+pub enum LockShown {
+    Fingerprint,
+    Face,
+    /// Either: the phone doesn't say which.
+    FingerprintOrFace,
+    ScreenLock,
+}
+
 /// A key of the phone's own that is used only once the person showed that it
 /// is them. Called where it may wait for them, and never on the main thread.
 #[uniffi::export(with_foreign)]
 pub trait SecretLock: Send + Sync {
     /// Whether the key that locked `locked` is still there. Nobody is asked.
     fn opens(&self, locked: Vec<u8>) -> bool;
+    /// Nobody is asked for this either.
+    fn shown(&self) -> LockShown;
     fn lock(&self, plain: Vec<u8>) -> LockWent;
     /// Opens each of `locked`, having asked the person whether they allow
     /// `why`. Not called `open`, which Swift keeps for itself.
@@ -55,6 +68,15 @@ impl Phones {
 impl Chip for Phones {
     fn opens(&self, locked: &[u8]) -> bool {
         self.0.opens(locked.to_vec())
+    }
+
+    fn person_shows(&self) -> PersonShows {
+        match self.0.shown() {
+            LockShown::Fingerprint => PersonShows::Fingerprint,
+            LockShown::Face => PersonShows::Face,
+            LockShown::FingerprintOrFace => PersonShows::FingerprintOrFace,
+            LockShown::ScreenLock => PersonShows::Unlocking,
+        }
     }
 
     fn lock(&self, plain: Plain) -> BoxFuture<'static, Result<Vec<u8>, GuardFailed>> {

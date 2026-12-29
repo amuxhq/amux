@@ -10,6 +10,7 @@
 
 use app_core::approvals::{KeyLine, KeyLineKind, KeyView};
 use app_core::asks::{AnswerOffer, AskField, AsksView, FormEntry, PickOffer, QuestionsView};
+use app_core::files::FilesOf;
 use app_core::kit::ChatId;
 use app_core::{
     Act, AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldId, FieldProblem,
@@ -1075,6 +1076,23 @@ impl At<'_> {
             self.doc.bare();
             self.wrapped(warning, theme.warning());
         }
+        if let Some(script) = &key.script {
+            self.doc.bare();
+            self.wrapped(&script.said, theme.warning());
+            // A terminal looks through no device's own files.
+            let open = script.open.ready();
+            let open = open.filter(|act| !matches!(act, Act::Files(FilesOf::Device { .. }, _)));
+            if let Some(open) = open {
+                let press = TermIntent::Act(open.clone());
+                self.doc.bare().press(
+                    &script.label,
+                    theme
+                        .text()
+                        .add_modifier(ratatui::style::Modifier::UNDERLINED),
+                    press,
+                );
+            }
+        }
         if self.asks.mode == AskMode::Normal {
             self.key_entered(key);
         }
@@ -1291,7 +1309,7 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         ChoiceOutcome::UseSetUp => "Use this setup".to_owned(),
         ChoiceOutcome::UseSetUpAndOpenPullRequest => "Use and open a pull request".to_owned(),
         ChoiceOutcome::DontUseSetUp => "Don’t use".to_owned(),
-        ChoiceOutcome::AllowKey => "Allow".to_owned(),
+        ChoiceOutcome::AllowKey { label } => label.clone(),
         ChoiceOutcome::AllowKeyToRead => "Allow only reading".to_owned(),
         ChoiceOutcome::SendWithKey => "Send".to_owned(),
         ChoiceOutcome::RunWithKey => "Run".to_owned(),
@@ -1340,7 +1358,7 @@ fn box_label(choice: &Choice) -> String {
         ChoiceOutcome::UseSetUp
         | ChoiceOutcome::UseSetUpAndOpenPullRequest
         | ChoiceOutcome::DontUseSetUp
-        | ChoiceOutcome::AllowKey
+        | ChoiceOutcome::AllowKey { .. }
         | ChoiceOutcome::AllowKeyToRead
         | ChoiceOutcome::SendWithKey
         | ChoiceOutcome::RunWithKey

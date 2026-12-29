@@ -114,6 +114,9 @@ pub enum Power {
     Running,
     Stopping,
     Asleep,
+    /// It was stopped in the middle of its work for want of memory, and goes
+    /// on by itself. Only a person's own computer does that.
+    Paused,
     /// It neither runs nor can be started, and the provider still lists it.
     Broken,
 }
@@ -125,6 +128,8 @@ pub struct SavedCopy {
     /// Since when, in ms since 1970, nothing has used it, at a provider that
     /// clears a disk left alone.
     pub idle_since: Option<Ms>,
+    /// What it takes, at one that says so.
+    pub disk_bytes: Option<u64>,
 }
 
 /// Every machine and copy in the account whose name is amux's. Whole, but
@@ -146,6 +151,42 @@ impl Listing {
 pub struct Account {
     /// As the provider names it.
     pub label: String,
+}
+
+/// When each stretch money is added up over began. All go on until now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Since {
+    pub today: Ms,
+    pub week: Ms,
+    pub month: Ms,
+}
+
+impl Since {
+    pub fn each<T>(self, of: impl FnMut(Ms) -> T) -> [T; 3] {
+        [self.today, self.week, self.month].map(of)
+    }
+}
+
+/// What an account says it charged for amux's machines, deleted ones too, and
+/// what is left of its plan. None is what the provider does not say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// As people name it: "$20 plan".
+    pub plan: Option<String>,
+    /// For each stretch of [`Since`], in millionths of a dollar.
+    pub spent: [Option<u64>; 3],
+    /// amux multiplied what they measured by their price list, which knows of
+    /// no credit.
+    pub is_reckoned: bool,
+    pub left: Option<Allowance>,
+}
+
+/// The hours a plan has for each period.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Allowance {
+    pub hours_left: f64,
+    pub hours: f64,
+    pub renews_at: Ms,
 }
 
 /// What a script run inside a machine left.
@@ -285,6 +326,12 @@ pub struct Facts {
     /// A machine takes the size it is started at. Where it does not, a size
     /// is for good.
     pub resizes: bool,
+    /// What a new machine begins as, by a name another has not. None where
+    /// nothing says when that changes.
+    pub base: Option<String>,
+    /// How often a copy may be made of a machine made from the last one. None:
+    /// no end to it is known.
+    pub updates: Option<u32>,
 }
 
 impl Facts {
@@ -334,6 +381,8 @@ mod tests {
             default_size: size(2, 4),
             sizes: vec![size(2, 4), size(4, 8), size(8, 16)],
             resizes: true,
+            base: None,
+            updates: None,
         };
         for (asked, given) in [(4, 4), (6, 8), (8, 8), (64, 16)] {
             assert_eq!(facts.nearest(size(1, asked)).memory_gb, given);

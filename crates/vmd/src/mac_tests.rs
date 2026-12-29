@@ -84,7 +84,7 @@ fn an_image_is_taken_in_once() {
 
 /// Why there is no disk of amux and the agents is told from how the engine
 /// ended and what it said.
-#[cfg(target_os = "macos")] // out of scope elsewhere: it packs with the Mac's tar
+#[cfg(target_os = "macos")] // macOS only by nature: it packs with the Mac's tar
 #[test]
 fn a_tools_disk_that_wasnt_made_says_how_it_ended() {
     let dir = folder("tools");

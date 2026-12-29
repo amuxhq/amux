@@ -9,13 +9,15 @@ use std::{fs, io};
 
 use anyhow::{Context as _, Result, bail};
 use futures_util::future::BoxFuture;
-use vm_core::Process;
+use semver::Version;
+use vm_core::{Pressure, Process};
 
-use crate::firecracker;
 use crate::image::{self, make_filesystem};
 use crate::machine::{First, Host, Machine};
+use crate::service::{Config, Done};
 use crate::setup::{self, set_mode};
-use crate::tools::{self, Architecture};
+use crate::update::{self, Parts};
+use crate::{firecracker, tools};
 
 /// The user Firecracker runs as, which owns nothing else.
 pub const VM_USER: &str = "amux-vm";
@@ -135,13 +137,12 @@ impl Place {
         Some(Path::new("/proc").join(processes.lines().next()?))
     }
 
-    /// What its process has of the server's memory, in MiB.
+    /// What it has of the server's memory, in MiB. Pages it only read from
+    /// its memory file are not among that: the kernel takes them when it needs
+    /// them.
     pub fn holds_mib(self) -> Option<u64> {
-        let status = fs::read_to_string(self.process()?.join("status")).ok()?;
-        let held = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmRSS:"))?;
-        Some(held.split_whitespace().next()?.parse::<u64>().ok()? / 1024)
+        let stat = fs::read_to_string(self.group().join("memory.stat")).ok()?;
+        Some(number(&stat, "anon ")? >> 20)
     }
 
     /// Empties the parts of `memory`, a clone of the machine's last memory
@@ -257,20 +258,10 @@ fn given_back(maps: &str, size: u64) -> Vec<Range<u64>> {
     given
 }
 
-/// What all machines could have between them now, in MiB: what is free, and
-/// what they hold already. Pages they only read from their memory files count
-/// as free.
-pub fn memory_for_machines() -> Result<u64> {
-    let of = |text: &str, name: &str| -> Option<u64> {
-        let line = text.lines().find_map(|line| line.strip_prefix(name))?;
-        line.split_whitespace().next()?.parse().ok()
-    };
-    let free = of(&fs::read_to_string("/proc/meminfo")?, "MemAvailable:");
-    let free = free.context("how much memory is free")?;
-    // There is no such group until the first machine starts.
-    let held = fs::read_to_string(format!("/sys/fs/cgroup/{SLICE}/memory.stat"));
-    let held = held.ok().and_then(|held| of(&held, "anon ")).unwrap_or(0);
-    Ok(free / 1024 + (held >> 20))
+/// The number after `name` in one of the kernel's lists of them.
+fn number(list: &str, name: &str) -> Option<u64> {
+    let line = list.lines().find_map(|line| line.strip_prefix(name))?;
+    line.split_whitespace().next()?.parse().ok()
 }
 
 /// How many of a group's processes the kernel ended for want of memory, by the
@@ -434,10 +425,7 @@ impl Server {
         let machines = store.join("machines");
         set_mode(store, 0o711)?;
         set_mode(&machines, 0o711)?;
-        command(
-            "systemctl",
-            &["set-property", "--runtime", SLICE, "CPUWeight=20"],
-        )?;
+        set_of_slice(&["CPUWeight=20"])?;
         set_rules(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
         Ok(Server {
@@ -528,8 +516,21 @@ impl Host for Server {
         std::os::unix::fs::chown(path, Some(self.user.0), Some(self.user.1))
     }
 
-    fn free_memory_mib(&self, _: &[&Machine]) -> Result<u64> {
-        memory_for_machines()
+    fn free_memory(&self) -> Result<(u64, Pressure)> {
+        let free = number(&fs::read_to_string("/proc/meminfo")?, "MemAvailable:");
+        let free = free.context("how much memory is free")?;
+        Ok((free / 1024, Pressure::None))
+    }
+
+    /// Past the first of these the kernel slows them down and takes what they
+    /// can do without, and past the second it ends one of them. Without that
+    /// it would choose among all that runs here.
+    fn hold_to(&self, mib: u64) -> Result<()> {
+        let (high, most) = (mib, mib + 1024);
+        set_of_slice(&[
+            &format!("MemoryHigh={high}M"),
+            &format!("MemoryMax={most}M"),
+        ])
     }
 
     fn image<'a>(
@@ -541,16 +542,14 @@ impl Host for Server {
         Box::pin(image::ready(images, name, downloaded))
     }
 
-    fn architecture(&self) -> &'static Architecture {
-        &tools::X86_64
-    }
-
-    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>> {
-        Box::pin(async { Ok(std::env::current_exe()?) })
-    }
-
-    fn make_tools(&self, _: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
-        make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
+    fn tools<'a>(&'a self, tools: &'a Path, _: &'a Path) -> BoxFuture<'a, Result<PathBuf>> {
+        Box::pin(async move {
+            let amux = std::env::current_exe()?;
+            let make = |from: &Path, disk: &Path, mib| {
+                make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
+            };
+            tools::ready(tools, &amux, &tools::X86_64, make).await
+        })
     }
 
     fn ended_for_memory(&self) -> u64 {
@@ -559,13 +558,25 @@ impl Host for Server {
         ended_in(&events.unwrap_or_default())
     }
 
-    fn takes_updates(&self) -> bool {
-        true
+    fn take_up<'a>(
+        &'a self,
+        version: &'a Version,
+        config: &'a Config,
+        parts: Parts,
+    ) -> BoxFuture<'a, Done<()>> {
+        Box::pin(update::take_up(version, config, parts))
     }
 
     fn begin_turning_off(&self, _: &Path, account: &str) -> Result<()> {
         setup::begin_turning_off(account)
     }
+}
+
+/// Sets what all machines have together, until the server restarts.
+fn set_of_slice(properties: &[&str]) -> Result<()> {
+    let set = ["set-property", "--runtime", SLICE];
+    command("systemctl", &[&set[..], properties].concat())?;
+    Ok(())
 }
 
 fn text(path: &Path) -> Result<&str> {

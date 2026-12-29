@@ -11,11 +11,11 @@ use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 
 /// Whether the person may be sent there from what is shown here.
-fn may_go(url: &str) -> bool {
+fn may_go(url: &str, known: Known<'_>) -> bool {
     let kinds = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
-    let pages = kinds.into_iter().filter_map(ProviderKind::pages);
-    let mut urls = pages.flat_map(|pages| [pages.billing, pages.status]);
-    urls.any(|one| one == url)
+    let mut status = kinds.into_iter().filter_map(ProviderKind::status_page);
+    let mut billing = known.companies().map(|at| known.billing(&at.provider_id));
+    status.any(|one| one == url) || billing.any(|one| one == Some(url))
 }
 
 impl Sandboxes {
@@ -217,7 +217,7 @@ impl Sandboxes {
                 self.goes(SandboxesAct::Yours { device, yours }, not_done, sent);
             }
             SandboxesAct::GoTo(url) => {
-                if may_go(&url) {
+                if Known::of(profile, cx.told()).is_some_and(|known| may_go(&url, known)) {
                     cx.effect(Effect::OpenUrl(url));
                 }
             }
@@ -433,7 +433,7 @@ impl Sandboxes {
     fn try_again(&mut self, cx: &mut Cx<'_>) {
         self.trying.retain_mut(|one| {
             while let Some(now) = cx.next(&mut one.wanted) {
-                if now.power() == SandboxPower::Awake || words::needs_them(now.trouble()) {
+                if now.power() == SandboxPower::Awake || words::is_hopeless(now.trouble()) {
                     return false;
                 }
                 one.answered = now.trouble() != SandboxTrouble::Unspecified;

@@ -1,8 +1,6 @@
-//! Starting agents in new workspaces, against real repositories and wt
-//! homes in temporary folders: the row is the answer and the workspace is
-//! made after it, a git worktree carries this host's marker and a wt tree
-//! its owner, a wt tree's environment reaches the provider and its hooks run
-//! with its agents, and each workspace goes with its last agent.
+//! Starting agents in new worktrees, against real repositories in temporary
+//! folders: the row is the answer and the worktree is made after it, carries
+//! this host's marker and goes with its last agent.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,49 +55,8 @@ fn repository(install: &Install) -> PathBuf {
     repo
 }
 
-/// The `.wt.toml` a wt repository commits: an environment, and hooks that
-/// record each run in the tree.
-const WT_CONFIG: &str = r#"
-[env]
-SHOP_MODE = "tree-{{name}}"
-
-[lifecycle]
-create = "echo created >> .wt/ran"
-start = "echo started >> .wt/ran"
-stop = "echo stopped >> .wt/ran"
-"#;
-
-/// A repository named `shop` on `main`, configured for wt, with a bare
-/// `origin` whose default branch is `main`.
-fn wt_repository(install: &Install) -> PathBuf {
-    wt_repository_with(install, WT_CONFIG)
-}
-
-fn wt_repository_with(install: &Install, config: &str) -> PathBuf {
-    let repo = place(install, "shop");
-    git(&repo, &["init", "-q", "-b", "main"]);
-    std::fs::write(repo.join(".wt.toml"), config).unwrap();
-    git(&repo, &["add", ".wt.toml"]);
-    git(&repo, &["commit", "-q", "-m", "wt"]);
-    let origin = install.path("origin.git");
-    git(
-        &install.path(""),
-        &["init", "-q", "--bare", "-b", "main", "origin.git"],
-    );
-    git(
-        &repo,
-        &["remote", "add", "origin", &origin.to_string_lossy()],
-    );
-    git(&repo, &["push", "-q", "-u", "origin", "main"]);
-    git(&repo, &["remote", "set-head", "origin", "main"]);
-    repo
-}
-
-/// What an agent launches with: wt's home in the installation's scratch folder.
 fn launch(install: &Install) -> node::Launch {
-    let mut launch = install.launch("idle", vec![]);
-    launch.wt_home = Some(place(install, "wt-home"));
-    launch
+    install.launch("idle", vec![])
 }
 
 fn in_new_worktree(cwd: &Path, name: &str) -> wire::CreateAgentRequest {
@@ -187,27 +144,6 @@ async fn gone(path: &Path) {
             Err(format!("{} is still there", path.display()))
         } else {
             Ok(())
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// What the tree's hooks have recorded.
-#[cfg(not(windows))] // out of scope on Windows: wt
-fn ran(tree: &Path) -> String {
-    std::fs::read_to_string(tree.join(".wt/ran")).unwrap_or_default()
-}
-
-/// Waits for the tree's hooks to have recorded `what` `times` times.
-#[cfg(not(windows))] // out of scope on Windows: wt
-async fn hook_ran(tree: &Path, what: &str, times: usize) {
-    until(&format!("{what} to run {times} times"), || async {
-        let ran = ran(tree);
-        if ran.lines().filter(|line| *line == what).count() >= times {
-            Ok(())
-        } else {
-            Err(ran)
         }
     })
     .await
@@ -359,134 +295,43 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
     daemon.shutdown().await.unwrap();
 }
 
-// wt and its backend are Unix-only.
-#[cfg(not(windows))] // out of scope on Windows: wt
+/// A worktree some other program made, with an agent of an earlier daemon in
+/// it: the profile opens, the agent goes on there, and the worktree stays
+/// when its last agent is deleted.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_agents() {
+async fn a_worktree_amux_did_not_make_outlives_the_agents_in_it() {
     let install = Install::new();
-    let repo = wt_repository(&install);
-    let wt_home = place(&install, "wt-home");
-    // The agent's process takes a while to start, as on a first launch
-    // that macOS checks: the daemon below stops before it has its lock.
-    let slow = install.path("slow-amux");
-    let program = format!(
-        "#!/bin/sh\nsleep 1\nexec '{}' \"$@\"\n",
-        amux_binary().display()
-    );
-    std::fs::write(&slow, program).unwrap();
-    os::fs::make_executable(&slow).unwrap();
-    let mut slowly = launch(&install);
-    slowly.install_path = slow;
-    let daemon = install.start("boot-1", slowly).await;
-    let runtime = runtime(&daemon, &install);
+    let repo = repository(&install);
+    let theirs = install.path("theirs");
+    let at = theirs.to_string_lossy().into_owned();
+    git(&repo, &["worktree", "add", "-q", "-b", "theirs", &at]);
+    let agent = {
+        let daemon = install.start("boot-1", launch(&install)).await;
+        let runtime = runtime(&daemon, &install);
+        let agent = runtime.spawn(create(&theirs, "guest", None), None).await;
+        let agent = agent.unwrap();
+        running(&runtime, &agent).await;
+        kill_all(&runtime).await;
+        drop(runtime);
+        daemon.shutdown().await.unwrap();
+        agent
+    };
 
-    let agent = runtime
-        .spawn(in_new_worktree(&repo, "fix-scroll"), None)
-        .await
-        .unwrap();
-    let tree = wt_home.join("trees").join("shop").join("fix-scroll");
-    assert_eq!(Path::new(&agent.folder), tree);
-    running(&runtime, &agent).await;
-    assert_eq!(
-        std::fs::read_to_string(tree.join(".wt/owner")).unwrap(),
-        format!("amux:{}", runtime.host())
-    );
-    // From origin's default branch, since the creating folder was on it.
-    assert_eq!(git(&tree, &["branch", "--show-current"]), "fix-scroll");
-    assert_eq!(spec(&install, &agent).base_branch.as_deref(), Some("main"));
-
-    // The provider runs in the tree's environment.
-    let env = spec(&install, &agent).provider_env;
-    assert_eq!(env["SHOP_MODE"], "tree-fix-scroll");
-    assert_eq!(env["WT_TREE"], "shop/fix-scroll");
-    let bin = tree.join(".wt/bin").to_string_lossy().into_owned();
-    assert!(
-        env["PATH"].starts_with(&format!("{bin}:")),
-        "{}",
-        env["PATH"]
-    );
-    hook_ran(&tree, "created", 1).await;
-    hook_ran(&tree, "started", 1).await;
-    assert!(!ran(&tree).contains("stopped"));
-
-    // A restart takes its claim again and starts the tree again, the agent
-    // still running.
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
     let daemon = install.start("boot-2", launch(&install)).await;
     let runtime = support::runtime(&daemon, &install);
+    runtime.resume(id_of(&agent), None).await.unwrap();
     running(&runtime, &agent).await;
-    hook_ran(&tree, "started", 2).await;
-    assert!(!ran(&tree).contains("stopped"), "{}", ran(&tree));
-
-    // Its agent stopped, nothing holds the tree and it stops.
     kill_all(&runtime).await;
-    hook_ran(&tree, "stopped", 1).await;
-    println!("{} in {}: {:?}", agent.name, agent.folder, ran(&tree));
-
-    // Deleted, its clean tree goes.
-    runtime.delete(id_of(&agent)).await.unwrap();
-    gone(&tree).await;
-
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
-}
-
-/// A delete that lands while the tree's stop hook runs, as `amux rm` of an
-/// agent whose process just ended does: wt refuses a removal under the
-/// hook's exclusive hold, so the delete waits for the stop, and the tree
-/// goes rather than staying on disk, nobody's.
-#[cfg(not(windows))] // out of scope on Windows: wt
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wt_tree_deleted_while_its_stop_hook_runs_goes_once_the_stop_ends() {
-    /// A stop hook slow enough to delete the tree's agent while it runs,
-    /// which says when it begins.
-    const SLOW_STOP_CONFIG: &str = r#"
-[lifecycle]
-start = "echo started >> .wt/ran"
-stop = "echo stopping >> .wt/ran; sleep 3; echo stopped >> .wt/ran"
-"#;
-
-    let install = Install::new();
-    let repo = wt_repository_with(&install, SLOW_STOP_CONFIG);
-    let wt_home = place(&install, "wt-home");
-    let daemon = install.start("boot-1", launch(&install)).await;
-    let runtime = runtime(&daemon, &install);
-
-    let agent = runtime
-        .spawn(in_new_worktree(&repo, "fix-scroll"), None)
+    let asked = runtime.preview_delete(id_of(&agent)).await.unwrap();
+    assert!(!asked.removes_workspace, "{asked:?}");
+    runtime
+        .delete_discarding(id_of(&agent), true)
         .await
         .unwrap();
-    let tree = wt_home.join("trees").join("shop").join("fix-scroll");
-    running(&runtime, &agent).await;
-    hook_ran(&tree, "started", 1).await;
-
-    kill_all(&runtime).await;
-    hook_ran(&tree, "stopping", 1).await;
-    assert!(
-        !ran(&tree).contains("stopped"),
-        "the stop hook already ended"
-    );
-    // What a delete's warning asks the host: its branch has no commits of
-    // its own, so it goes with the tree.
-    let asked = runtime.preview_delete(id_of(&agent)).await.unwrap();
-    assert_eq!(asked.own_commits, Some(0));
-    runtime.delete(id_of(&agent)).await.unwrap();
-    gone(&tree).await;
-    // Its branch, with no commits of its own, goes too, just after the tree.
-    until("its empty branch to go", || async {
-        let branches = branches(&repo);
-        if branches.contains(&"fix-scroll".to_owned()) {
-            Err(format!("{branches:?}"))
-        } else {
-            Ok(())
-        }
-    })
-    .await
-    .unwrap();
-
     drop(runtime);
     daemon.shutdown().await.unwrap();
+    assert!(theirs.join("feature.txt").is_file());
+    assert!(branches(&repo).contains(&"theirs".to_owned()));
 }
 
 /// Every agent there settled for over an hour, a worktree loses its build

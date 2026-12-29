@@ -67,6 +67,7 @@ On home:
 | `p` | Pin or unpin the agent |
 | `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline`. **Enter** pairs with one that is ready to pair, or adds a machine you reach with SSH, and `a` shows a QR code for a phone |
 | `w` | [Sandboxes](sandboxes.md): what they run on, your repositories and sign-ins |
+| `v` | [Secrets](secrets.md): the keys and passwords your agents can ask to use |
 | `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |
@@ -119,10 +120,11 @@ amux new claude --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
 `--worktree` starts the agent in a new worktree of the folder's repository, on
-a new branch named after it, and amux says where the worktree is. `--sandbox`
-starts it in a [sandbox](sandboxes.md) of that repository instead, so it needs
-its `--prompt` there and then, and `--on` says what the sandbox runs on. With
-either, `--branch` or `--pr` says what the work starts from, and amux asks first
+a new branch named after it. Once the worktree is made, amux says where it is
+and which [files Git ignores](agents-working-together.md#worktrees) it copied
+there from your checkout. `--sandbox` starts it in a [sandbox](sandboxes.md) of
+that repository instead, so it needs its `--prompt` there and then, and `--on`
+says what the sandbox runs on. With either, `--branch` or `--pr` says what the work starts from, and amux asks first
 about a pull request written by someone who can't push to the repository, or
 one it can't find. `--permission` and
 `--mode` take the agent program's own values: `--mode plan` starts it planning,
@@ -394,7 +396,7 @@ Press `,` on home for settings:
 - experiments (when a build has any): features still taking shape, which you
   can try before they settle. Each is on or off for the whole device. When you
   switch one, amux restarts itself to apply it, a few seconds later, or once
-  it has finished making a worktree or running a worktree's hook; the switch
+  it has finished making a worktree; the switch
   says `applying…` until then. Your agents keep running, as they do whenever
   amux restarts. An experiment may change or go in any release, and what it
   keeps may be lost when amux updates.
@@ -465,7 +467,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
 | `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on: `boat`, `sprites` or `e2b` |
 | `amux sandbox list` | How many sandboxes each repository has, and what they run on |
-| `amux secret add <name>` | Save a key or a password your agents can ask to use. amux asks for it without showing it, or reads it from a file, which a very long one needs: `amux secret add <name> < key.pem`. `--website` says where it may be sent, and `--description` what it's for |
+| `amux secret add <name>` | Save a key or a password your agents can ask to use. amux asks for it without showing it, or reads it from a file, which a very long one needs: `amux secret add <name> < key.pem`. `--website` says where it may be sent, and `--description` what it's for. With a name you have, it replaces the key and keeps the rest |
 | `amux secret run --env <VARIABLE>=<name> -- <command>` | Run a command with a secret, once you [allow it](./secrets.md#from-a-terminal) on one of your devices |
 | `amux secret list` | Your saved secrets, and which of your devices can open each |
 | `amux secret rm <name>` | Delete a secret |

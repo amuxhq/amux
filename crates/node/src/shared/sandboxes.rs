@@ -7,10 +7,11 @@ use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name};
 use sandbox_guest::scripts::hash;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
+use uuid::Uuid;
 use wire::{
-    ListedSecret, SetUpScript, SharedDevice, SharedRepository, SharedSandbox, SharedSecret,
-    SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal, SharedSetUpScript, SharedValue,
-    shared_secret,
+    ListedSecret, SandboxPurpose, SetUpScript, SharedDevice, SharedRepository, SharedSandbox,
+    SharedSecret, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal, SharedSetUpScript,
+    SharedValue, shared_secret,
 };
 
 use super::devices::{DEVICE, SECRET, STANDING};
@@ -23,9 +24,9 @@ pub const SANDBOX: &str = "sandbox/";
 /// Where what is known of each repository is, by its address.
 pub const REPOSITORY: &str = "repository/";
 
-/// Where it is what each repository's new sandboxes start from, by its
-/// address.
-pub const SET_UP: &str = "set-up/";
+/// Where it is what a repository's new sandboxes at one provider start from
+/// ([`SetUpAt`]).
+const SET_UP: &str = "set-up/";
 /// Where the script is that a person said yes to, by its repository's address.
 pub const SCRIPT: &str = "set-up-script/";
 /// Where it is which scripts a person said no to, by their repository's
@@ -74,7 +75,10 @@ pub fn with_a_chat(list: &List) -> BTreeMap<HostId, Option<String>> {
 }
 
 fn is_passing(sandbox: &SharedSandbox) -> bool {
-    sandbox.for_copy || sandbox.for_sign_in
+    matches!(
+        sandbox.purpose(),
+        SandboxPurpose::Copy | SandboxPurpose::SignIn
+    )
 }
 
 /// Every sandbox there may be a machine of, deleted or not: a deleted one is
@@ -95,14 +99,61 @@ pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
     SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
 }
 
-/// How each repository that was ever set up, or is being, is.
-pub fn set_ups(list: &List) -> impl Iterator<Item = (&str, SharedSetUp)> {
-    list.under(SET_UP)
-        .filter_map(|(address, _, value)| Some((address, SharedSetUp::decode(value).ok()?)))
+/// One repository, by its address, at one provider.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SetUpAt {
+    pub address: String,
+    pub provider_id: Vec<u8>,
 }
 
-pub fn set_up(list: &List, address: &str) -> Option<SharedSetUp> {
-    SharedSetUp::decode(list.get(&format!("{SET_UP}{address}"))?).ok()
+impl SetUpAt {
+    pub fn of(sandbox: &SharedSandbox) -> Self {
+        Self {
+            address: sandbox.repository.clone(),
+            provider_id: sandbox.provider_id.clone(),
+        }
+    }
+
+    /// The name of its entry.
+    pub fn name(&self) -> String {
+        let provider = Uuid::from_slice(&self.provider_id).unwrap_or_default();
+        format!("{SET_UP}{}//{provider}", self.address)
+    }
+
+    fn read(name: &str) -> Option<Self> {
+        let (address, provider) = name.rsplit_once("//")?;
+        Some(Self {
+            address: address.to_owned(),
+            provider_id: Uuid::parse_str(provider).ok()?.into_bytes().to_vec(),
+        })
+    }
+}
+
+/// How each repository is at each provider it was ever set up at, or is being.
+pub fn set_ups(list: &List) -> impl Iterator<Item = (SetUpAt, SharedSetUp)> {
+    list.under(SET_UP)
+        .filter_map(|(at, _, value)| Some((SetUpAt::read(at)?, SharedSetUp::decode(value).ok()?)))
+}
+
+/// The same of the repository at `address`.
+pub fn set_ups_of(list: &List, address: &str) -> impl Iterator<Item = (SetUpAt, SharedSetUp)> {
+    set_ups(list).filter(move |(at, _)| at.address == address)
+}
+
+pub fn set_up(list: &List, at: &SetUpAt) -> Option<SharedSetUp> {
+    SharedSetUp::decode(list.get(&at.name())?).ok()
+}
+
+/// When something that is on every machine of the repository at `address` was
+/// last taken away from sandboxes: a shared file, or GitHub's sign-in.
+pub fn taken_away_at(list: &List, address: &str) -> Option<i64> {
+    let (files, github) = (file_name(address, ""), format!("{SIGN_IN}{GITHUB}"));
+    list.entries()
+        .filter(|(name, entry)| {
+            entry.value.is_none() && (name.starts_with(&files) || **name == *github)
+        })
+        .map(|(_, entry)| entry.stamp.at_ms)
+        .max()
 }
 
 pub fn script(list: &List, address: &str) -> Option<SharedSetUpScript> {
@@ -167,7 +218,7 @@ pub fn listed(value: &[u8]) -> Option<ListedSecret> {
     let about = shared_secret::About::decode(&*secret.about).ok()?;
     (!about.name.is_empty()).then_some(ListedSecret {
         name: about.name,
-        description: about.description,
+        description: secret.description,
         websites: about.websites,
     })
 }
@@ -180,8 +231,8 @@ pub fn listed(value: &[u8]) -> Option<ListedSecret> {
 ///
 /// Never a secret itself, locked or not, nor which vaults there are, and never what opens an account at a
 /// provider: an agent reads all its sandbox
-/// holds, and could make machines on its person's bill. A clean machine
-/// (`for_copy`) runs no agent, so it gets GitHub's sign-in and no other, and is
+/// holds, and could make machines on its person's bill. A machine a copy is
+/// made of (`for_copy`) runs no agent, so it gets GitHub's sign-in and no other, and is
 /// told what to run.
 pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<SharedValue> {
     let files = file_name(repository, "");
@@ -233,7 +284,6 @@ mod tests {
     fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key_or_secret() {
         let about = shared_secret::About {
             name: "Hetzner".to_owned(),
-            description: "Read-only".to_owned(),
             websites: vec!["api.hetzner.cloud".to_owned()],
             key_saved_at_ms: 1,
         };
@@ -241,6 +291,7 @@ mod tests {
             vault: b"VAULT".to_vec(),
             about: about.encode_to_vec(),
             locked: b"LOCKED".to_vec(),
+            description: "Read-only".to_owned(),
         };
         let secret = String::from_utf8(secret.encode_to_vec()).unwrap();
         let mut list = List::default();
@@ -256,7 +307,7 @@ mod tests {
             // A repository may be inside another's address.
             ("file/github.com/acme/shop/web//.env", Some("C=1")),
             ("repository/github.com/acme/shop", Some("size")),
-            ("set-up/github.com/acme/shop", Some("copies")),
+            ("set-up/github.com/acme/shop//5e1f", Some("copies")),
             ("set-up-script/github.com/acme/shop", Some("script")),
             ("set-up-script/github.com/acme/shop-two", Some("script")),
             ("set-up-no/github.com/acme/shop//5e1f", Some("no")),
@@ -310,7 +361,7 @@ mod tests {
             told,
             ListedSecret {
                 name: about.name,
-                description: about.description,
+                description: "Read-only".to_owned(),
                 websites: about.websites,
             }
         );

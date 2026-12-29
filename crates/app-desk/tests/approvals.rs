@@ -3,13 +3,15 @@
 
 use app_core::approvals::{Answer, GivenKey, KeySlot, KeyView};
 use app_core::asks::{AskField, AsksAct, AsksView};
-use app_core::kit::Effect;
+use app_core::files::FileShows;
+use app_core::kit::{Effect, HostNews};
+use app_core::review::ReviewAct;
 use app_core::secrets::SecretLine;
 use app_core::{
     Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, Page, RowKind,
     RowState, SecondLine, Why,
 };
-use app_desk::{DeskConfig, DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, Noticed};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
 use prost::Message as _;
@@ -57,6 +59,8 @@ fn desk_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
         );
     });
     mac.write("shop/README.md", "# Shop\n");
+    mac.write("shop/scripts/deploy.sh", "fly deploy --app shop\n");
+    mac.repo("shop");
     let agent = mac.agent_of("claude", "slow-shop", "~/shop");
     let config = DeskConfig {
         guards_secrets,
@@ -71,6 +75,20 @@ fn desk_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
 }
 
 impl Desk {
+    /// The project its agent works in.
+    fn shop(&self) -> std::path::PathBuf {
+        self.mac.home().join("shop")
+    }
+
+    /// The one file that is open.
+    fn reads(&self) -> String {
+        let shown = self.app.screen().files.values();
+        let mut files = shown.flat_map(|shown| &shown.open);
+        let file = files.next().expect("a file is open");
+        assert!(matches!(file.shows, FileShows::Lines(_)), "{file:?}");
+        file.path.clone()
+    }
+
     fn go(&mut self, intent: impl Into<DeskIntent>) {
         self.app.press_stale(intent);
         self.w.settle();
@@ -133,6 +151,17 @@ impl Desk {
             .expect("it is offered");
         let press = press.press.clone();
         self.press(&press);
+    }
+
+    /// Says yes to reading. Answers what that button said.
+    fn allows(&mut self) -> String {
+        let main = self.card().main.clone().expect("yes is offered");
+        let ChoiceOutcome::AllowKey { label } = &main.outcome else {
+            panic!("it reads: {main:?}");
+        };
+        let label = label.clone();
+        self.press(&main.press);
+        label
     }
 
     /// What is said beside the line of this label.
@@ -236,6 +265,7 @@ fn a_key_nobody_saved_is_pasted_saved_and_used() {
     assert_eq!(row.card.state, RowState::NeedsYou);
     let said = SecondLine::Said(Said::KeyWanted {
         key: "Hetzner key".into(),
+        new: true,
         changes: String::new(),
         command: String::new(),
     });
@@ -287,7 +317,7 @@ fn a_pasted_key_is_only_used_where_the_person_does_not_keep_it() {
     desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.turns();
-    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.allows(), "Allow", "the Mac asks for nothing");
     assert!(desk.saved().is_empty());
     assert_eq!(key(&desk.answered()[0]), &typed(false));
 }
@@ -299,13 +329,13 @@ fn nothing_is_answered_with_a_key_that_could_not_be_saved() {
     desk.pastes(0, KEY);
     desk.mac
         .secrets(|at| at.refuses = Some("The disk is full.".into()));
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.answered().is_empty());
     let CardState::Rejected(why) = &desk.card().card.state else {
         panic!("{:?}", desk.card().card.state);
     };
     assert_eq!(why.detail.as_deref(), Some("The disk is full."));
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY], "what was pasted is still there");
     assert_eq!(to(&desk.answered()[0]), [(1, true)]);
 }
@@ -319,7 +349,7 @@ fn the_saved_one_that_is_asked_for_is_chosen_and_named() {
     let slot = desk.slot(0);
     assert!(slot.picks.is_empty() && slot.lines.is_empty());
     assert_eq!(desk.key().tick, None);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.allows(), "Allow with Touch ID");
     let answered = desk.answered();
     assert!(matches!(key(&answered[0]), GivenKey::Saved(_)));
     assert_eq!(answered[0].why, "use Hetzner at api.hetzner.cloud");
@@ -339,12 +369,12 @@ fn of_two_of_one_name_the_person_says_which() {
     let site = "api.hetzner.cloud";
     assert_eq!(
         abouts,
-        [format!("{site} · {changes}"), format!("{site} · {reads}")]
+        [format!("{changes} · {site}"), format!("{reads} · {site}")]
     );
     assert_eq!(desk.main(), Offer::Disabled(Why::NoKeyChosen));
     desk.picks_one(0, 1);
     assert_eq!(desk.picks(0), [("Hetzner", false), ("Hetzner", true)]);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
 
@@ -361,7 +391,7 @@ fn another_saved_one_is_given_for_the_one_that_is_asked_for() {
     assert_eq!(desk.card().main, None);
     desk.picks_one(0, 0);
     assert_eq!(desk.title(), "Use your Hetzner key?");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.answered()[0].why, "use Hetzner at api.hetzner.cloud");
 }
 
@@ -401,7 +431,7 @@ fn a_new_one_is_pasted_whatever_is_saved_until_the_person_turns_to_that() {
 
     desk.turns_to(0, "Choose a Saved One…");
     desk.picks_one(0, 0);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.saved().is_empty());
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
@@ -413,7 +443,7 @@ fn what_the_agent_says_of_a_new_one_is_corrected_before_it_is_saved() {
     desk.pastes(0, KEY);
     desk.types(0, SecretLine::Name, ", shop");
     desk.types(0, SecretLine::Description, ", and its disks");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     let (name, description) = ("Hetzner, shop", format!("{DESCRIPTION}, and its disks"));
     let corrected = GivenKey::Typed {
         name: name.to_owned(),
@@ -452,7 +482,7 @@ fn a_saved_one_that_is_deleted_while_the_card_waits_is_asked_for_as_new() {
         ]
     );
     desk.pastes(0, KEY);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY]);
     assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
@@ -484,10 +514,10 @@ fn an_answer_that_was_not_taken_is_given_again_with_what_was_saved() {
     desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.mac.loses_an_answer();
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(matches!(desk.card().card.state, CardState::Rejected(_)));
     assert_eq!(desk.picks(0), [("Hetzner", true)]);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY], "once");
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
@@ -562,6 +592,17 @@ fn what_is_sent_beside_a_key_in_a_header_is_shown() {
             "Content-Type: application/json; v=2"
         ]
     );
+}
+
+#[test]
+fn a_saved_one_is_found_whatever_its_capitals() {
+    let mut desk = desk(Secrets::in_use);
+    let mut asks = asked::servers(1);
+    asks.secrets[0].name = "hetzner".to_owned();
+    desk.waits(&[asks]);
+    assert_eq!(desk.title(), "Use your Hetzner key?");
+    desk.allows();
+    assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
 
 #[test]
@@ -654,7 +695,7 @@ fn a_device_that_opens_none_says_which_does_and_takes_one_for_once() {
     assert_eq!(desk.key().warning.as_deref(), Some(warning));
     assert_eq!(desk.key().tick, None, "it is saved already");
     desk.pastes(0, KEY);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.saved().is_empty());
     assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
@@ -690,7 +731,7 @@ fn two_keys_are_pasted_on_one_card() {
     desk.pastes(0, KEY);
     assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
     desk.pastes(1, "another");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     let mut saved = desk.saved();
     saved.sort();
     assert_eq!(saved, ["another", KEY], "each by itself");
@@ -720,16 +761,20 @@ fn words_in_place_of_an_answer_refuse_it_and_reach_the_agent() {
 #[test]
 fn a_command_is_read_whole_before_it_is_run() {
     let mut desk = desk(Secrets::in_use);
-    desk.waits(&[asked::deploys(1), asked::runs_a_script(2)]);
+    let shop = desk.shop();
+    let [deploys, script] = [asked::deploys(1), asked::runs_a_script(2)];
+    desk.waits(&[
+        asked::in_shop(deploys, &shop),
+        asked::in_shop(script, &shop),
+    ]);
     assert_eq!(desk.title(), "Run a command with your Hetzner key?");
     assert_eq!(
         desk.lines(),
         [
             "Runs: hcloud server change-type shop-1 cpx31",
-            "In: /home/jo/shop",
-            "Key: Hetzner, as HCLOUD_TOKEN",
+            "In: shop, on mac",
+            "Gets: Hetzner, as HCLOUD_TOKEN",
             "Description: Read-only",
-            "Gets the key: The program, which could keep it or send it on",
         ]
     );
     assert_eq!(desk.key().warning, None);
@@ -743,28 +788,60 @@ fn a_command_is_read_whole_before_it_is_run() {
     assert_eq!(
         desk.lines(),
         [
-            "Runs: npm run deploy -- --note 'It'\\''s quicker'",
-            "In: /home/jo/shop",
+            "Runs: ./scripts/deploy.sh --note 'It'\\''s quicker'",
+            "In: shop, on mac",
             "With: REGION=fsn1",
-            "Starts: /home/jo/shop/.tools/bin/npm",
-            "Key: Hetzner, in a file whose path is in HCLOUD_TOKEN",
+            "Gets: Hetzner, in a file whose path is in HCLOUD_TOKEN",
             "Description: Read-only",
-            "Gets the key: The program, which could keep it or send it on",
         ]
     );
-    let warning = "This can run code from the project, which an agent may have changed.";
-    assert_eq!(desk.key().warning.as_deref(), Some(warning));
-    assert_eq!(desk.beside("Starts"), "", "the warning says it");
     desk.answers(&ChoiceOutcome::NotNow);
     assert_eq!(to(&desk.answered()[1]), [(2, false)]);
 
-    let mut elsewhere = asked::runs_a_script(3);
+    let mut elsewhere = asked::deploys(3);
     if let Some(wire::approval_request::Wants::Run(run)) = &mut elsewhere.wants {
-        run.program = "/home/jo/shop-tools/npm".to_owned();
+        run.program = "/home/jo/shop/.tools/hcloud".to_owned();
+        run.folder = "/home/jo".to_owned();
     }
     desk.waits(&[elsewhere]);
     let unusual = "Not the one your own terminal would start";
     assert_eq!(desk.beside("Starts"), unusual);
+    assert_eq!(desk.lines()[1], "In: /home/jo, on mac");
+}
+
+/// Only what is not as everybody has it is said, and leads to what there is to
+/// see: the review where the branch changed it, or the file.
+#[test]
+fn a_script_of_the_project_says_how_it_stands() {
+    let mut desk = desk(Secrets::in_use);
+    let shop = desk.shop();
+    let mut stands = |number, standing| {
+        let mut asks = asked::runs_a_script(number);
+        if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
+            run.script = Some(asked::script(standing));
+        }
+        desk.waits(&[asked::in_shop(asks, &shop)]);
+        let script = desk.key().script.clone();
+        script.map(|it| (it.said, it.label, it.open.ready().cloned()))
+    };
+    use wire::ScriptStanding::{Changed, NotInGit, Same, Unknown};
+
+    assert_eq!(stands(1, Same), None);
+    let (said, label, opens) = stands(2, Changed).unwrap();
+    assert_eq!(said, "This script was changed on this branch.");
+    assert_eq!(label, "See Changes");
+    let Some(Act::Review(_, ReviewAct::Open(Some(place)))) = opens else {
+        panic!("{opens:?}");
+    };
+    assert_eq!(place.path, "scripts/deploy.sh");
+    let (said, label, _) = stands(3, Unknown).unwrap();
+    assert_eq!(said, "This script couldn’t be compared with GitHub.");
+    assert_eq!(label, "Read It");
+    let (said, label, opens) = stands(4, NotInGit).unwrap();
+    assert_eq!(said, "This script isn’t in Git.");
+    assert_eq!(label, "Read It");
+    desk.go(opens.unwrap());
+    assert!(desk.reads().ends_with("shop/scripts/deploy.sh"));
 }
 
 /// A key that is pasted for a command is saved for commands alone, and what
@@ -853,7 +930,8 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     desk.go(DeskIntent::OpenPage(Page::NewAgent));
     let shown = |desk: &Desk| desk.app.screen().pages.typed.clone();
     assert_eq!(shown(&desk), None);
-    let mut asked = [asked::runs_a_script(1), asked::deploys(2)];
+    let script = asked::in_shop(asked::runs_a_script(1), &desk.shop());
+    let mut asked = [script, asked::deploys(2)];
     for (at, one) in (1..).zip(&mut asked) {
         one.from = Some(From::Command(FromCommand {}));
         one.why.clear();
@@ -872,8 +950,12 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     assert_eq!(typed.asks.reply, Offer::Hidden, "nobody would read it");
     assert!(!typed.asks.takes_keys);
     let key = typed.asks.key.as_ref().unwrap();
-    assert!(key.warning.is_some(), "it is a script of the project");
+    let script = key.script.as_ref().expect("it was changed");
+    assert_eq!(script.label, "Read It", "a terminal has no review");
+    let read = script.open.clone();
     let main = typed.asks.main.as_ref().unwrap().press.clone();
+    desk.press(&read);
+    assert!(desk.reads().ends_with("shop/scripts/deploy.sh"));
     desk.press(&main);
     assert_eq!(to(&desk.answered()[0]), [(1, true)]);
 
@@ -882,6 +964,76 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     desk.press(&no);
     assert_eq!(to(&desk.answered()[1]), [(2, false)]);
     assert_eq!(shown(&desk), None);
+}
+
+/// What the system is to say of commands, each a title and a line.
+fn told(desk: &Desk) -> Vec<(String, String)> {
+    let notices = desk.app.screen().frame.notices.iter();
+    let said = notices.map(|notice| match &notice.of {
+        Noticed::Command(one) => (one.title.clone(), one.line.clone()),
+        Noticed::Pairing(_) => panic!("a command waits: {notice:?}"),
+    });
+    said.collect()
+}
+
+fn by_hand(number: u8) -> ApprovalRequest {
+    ApprovalRequest {
+        from: Some(From::Command(FromCommand {})),
+        why: String::new(),
+        ..asked::deploys(number)
+    }
+}
+
+const NEEDS_KEY: &str = "A command on mac needs your Hetzner key";
+
+#[test]
+fn a_command_that_waits_while_amux_is_hidden_is_told_of_until_it_is_answered() {
+    let mut desk = desk(Secrets::in_use);
+    desk.mac.waits_in_terminals(vec![by_hand(1)]);
+    desk.w.settle();
+    assert_eq!(told(&desk), [], "its card is in front of them");
+    desk.app.host(HostNews::Active(false));
+    desk.mac.waits_in_terminals(vec![by_hand(1), by_hand(2)]);
+    desk.w.settle();
+    let line = "hcloud server change-type shop-1 cpx31";
+    assert_eq!(told(&desk), [(NEEDS_KEY.to_owned(), line.to_owned())]);
+    desk.mac.waits_in_terminals(Vec::new());
+    desk.w.settle();
+    assert_eq!(told(&desk), []);
+}
+
+#[test]
+fn a_command_of_a_profile_that_is_not_in_front_is_told_of_and_opened_there() {
+    let mut desk = desk(Secrets::in_use);
+    let work = desk.mac.add_profile("work");
+    work.waits_in_terminals(vec![by_hand(1)]);
+    desk.w.settle();
+    assert_eq!(desk.app.screen().pages.typed, None);
+    let line = "hcloud server change-type shop-1 cpx31 · work";
+    assert_eq!(told(&desk), [(NEEDS_KEY.to_owned(), line.to_owned())]);
+    let open = desk.app.screen().frame.notices[0].open.clone();
+    desk.app.press(&open);
+    desk.w.settle();
+    assert_eq!(told(&desk), []);
+    let typed = desk.app.screen().pages.typed.as_ref();
+    let place = &typed.expect("its card is over the window").place;
+    assert_eq!(place.profile, work.profile());
+}
+
+/// The system asks the person whether amux may, so it is asked once they have
+/// a key that a command could wait for.
+#[test]
+fn the_system_is_asked_to_let_amux_tell_of_commands_once_a_key_is_saved() {
+    let asks = |desk: &mut Desk| {
+        let effects = desk.app.effects().into_iter();
+        effects.filter(|one| *one == Effect::AskToNotify).count()
+    };
+    let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
+    assert_eq!(asks(&mut desk), 0);
+    let devices = [desk.mac.as_opener()];
+    desk.mac.secrets(|at| at.in_use(&devices));
+    desk.w.settle();
+    assert_eq!(asks(&mut desk), 1);
 }
 
 #[test]

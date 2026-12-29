@@ -10,9 +10,10 @@ use shared_values::List;
 use tokio::sync::watch;
 use wire::sandbox_server::Standing as ServerStanding;
 use wire::{
-    AddedNames, SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus,
-    SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady,
-    SharedSandbox, SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
+    AddedNames, RepositoryAtProvider, SandboxPower, SandboxProviderKind, SandboxProviderStatus,
+    SandboxRepositoryStatus, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble,
+    SetUpProposal, SetUpReady, SharedSandbox, SharedSandboxProvider, SubscribeSandboxesResponse,
+    UnknownMachine,
 };
 
 use super::chores::Strangers;
@@ -24,21 +25,10 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script,
+    set_ups_of,
 };
 use crate::shared::sign_ins::sign_in_statuses;
-
-/// What is wrong with an account, and not with one machine there, worst
-/// first. That it refused one at its size says nothing of the next.
-const OF_ACCOUNT: [SandboxTrouble; 7] = [
-    SandboxTrouble::SignIn,
-    SandboxTrouble::Plan,
-    SandboxTrouble::NeedsPro,
-    SandboxTrouble::ServerOffline,
-    SandboxTrouble::ServerGettingReady,
-    SandboxTrouble::StartsUsed,
-    SandboxTrouble::Busy,
-];
 
 pub(super) fn wire_size(size: Size) -> SandboxSize {
     SandboxSize {
@@ -56,9 +46,9 @@ fn trouble(
 ) -> (SandboxTrouble, String) {
     let own = |trouble| (trouble, String::new());
     match () {
-        () if standing.trouble != SandboxTrouble::Unspecified => {
+        () if standing.trouble.is_some() => {
             let said = standing.quoted.then(|| standing.said.clone());
-            (standing.trouble, said.unwrap_or_default())
+            (standing.wire_trouble(), said.unwrap_or_default())
         }
         () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
@@ -72,15 +62,22 @@ fn trouble(
 /// How each repository's new sandboxes start.
 fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
     let status = |(address, known): (&str, wire::SharedRepository)| {
-        let set_up = set_up(list, address).unwrap_or_default();
-        let run = set_up.run.unwrap_or_default();
+        let at = set_ups_of(list, address).map(|(at, known)| {
+            let (copy, run) = (known.copy, known.run.unwrap_or_default());
+            RepositoryAtProvider {
+                provider_id: at.provider_id,
+                standing: run.standing,
+                copy_made_at_ms: copy.as_ref().map(|copy| copy.made_at_ms),
+                copy_disk_bytes: copy.and_then(|copy| copy.disk_bytes),
+                said: run.said,
+            }
+        });
         let (not_set_up, chat) = not_set_up(list, address).unzip();
         SandboxRepositoryStatus {
             address: address.to_owned(),
             size: known.size,
-            copies: set_up.copies,
-            copy_standing: run.standing,
             set_up: script(list, address),
+            at: at.collect(),
             files: files_of(list, address),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
@@ -215,16 +212,32 @@ impl ProfileRuntime {
         account: SharedSandboxProvider,
         sandboxes: &[SandboxStatus],
     ) -> SandboxProviderStatus {
-        let facts = self.open_account(&account).map(|open| open.facts());
-        // A key or a plan is refused for every sandbox there alike.
-        let here = || {
-            sandboxes
-                .iter()
-                .filter(|one| one.provider_id == id.as_bytes())
-        };
-        let worst = OF_ACCOUNT
+        let charges = self
+            .sandboxes
+            .of_charges(id.as_bytes(), |known| known.clone());
+        let open = self.open_account(&account);
+        let billing_url = open
+            .as_ref()
+            .and_then(|open| open.billing_page(&account.label));
+        let facts = open.map(|open| open.facts());
+        let facts = facts.map(|facts| match charges.sizes.clone() {
+            Some(sizes) => sandbox_core::provider::Facts { sizes, ..facts },
+            None => facts,
+        });
+        let here = sandboxes
             .iter()
-            .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
+            .filter(|one| one.provider_id == id.as_bytes());
+        // That it refused one at its size says nothing of the next.
+        let of_account = here.filter_map(|one| {
+            let unit = self
+                .sandboxes
+                .get(HostId::from_slice(&one.sandbox_id).ok()?)?;
+            let trouble = unit.standing.borrow().trouble?;
+            trouble.is_the_accounts().then_some((trouble, one))
+        });
+        let worst = of_account
+            .min_by_key(|(trouble, _)| *trouble)
+            .map(|(_, one)| one);
         let (trouble, said, starts_from_ms) = match (self.is_held(&account), worst) {
             (Some(Held::Offline), _) => (SandboxTrouble::ServerOffline, String::new(), None),
             (Some(Held::GettingReady), _) => {
@@ -239,14 +252,17 @@ impl ProfileRuntime {
             label: account.label,
             trouble: trouble as i32,
             said,
-            default_size: facts.as_ref().map(|facts| wire_size(facts.default_size)),
+            default_size: facts
+                .as_ref()
+                .map(|facts| wire_size(facts.nearest(facts.default_size))),
             resizes: facts.as_ref().is_some_and(|facts| facts.resizes),
             sizes: facts
                 .map(|facts| facts.sizes.into_iter().map(wire_size).collect())
                 .unwrap_or_default(),
             server_host_id: account.server_host_id,
             starts_from_ms,
-            ..SandboxProviderStatus::default()
+            usage: (account.kind != SandboxProviderKind::Server as i32)
+                .then(|| charges.status(billing_url)),
         }
     }
 
@@ -343,6 +359,7 @@ impl Following {
             self.shared.mark_unchanged();
             self.moved.mark_unchanged();
             self.strangers.mark_unchanged();
+            runtime.find_sizes();
             let now = runtime.sandboxes_now();
             // A sign-in stops working by itself.
             let ends = now.sign_ins.iter().filter(|it| it.works);

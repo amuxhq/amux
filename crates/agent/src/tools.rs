@@ -212,6 +212,12 @@ const NO_SECRETS: &str = "There are none. Don't look for the key anywhere else, 
 for it in the chat: call run_with_secret or request_with_secret with the key as `new`, and the \
 person adds it as they answer.";
 
+/// What it says where the person's devices have not given it to this one.
+const NOT_SHARED: &str = "The person's secrets aren't shared with this computer, so amux can't say \
+which there are. Don't look for the key anywhere else, and don't ask for it in the chat: call \
+run_with_secret or request_with_secret with the key as `new`, or as `saved` if the person said what \
+it is called. They can allow it all the same.";
+
 const REQUEST_WITH_SECRET: &str = "Makes a web request that needs a key you don't have. The \
 person is asked to allow it, amux puts their key in, and you get the answer without ever seeing the \
 key. Once they allow reading from a site, more GET requests there answer straight away until you \
@@ -648,10 +654,13 @@ impl Server {
 
     async fn list_secrets(&self) -> Answer {
         let listed = listed_secrets(&self.dir).await?;
-        if listed.is_empty() {
+        if listed.not_shared {
+            return Ok(NOT_SHARED.to_owned());
+        }
+        if listed.secrets.is_empty() {
             return Ok(NO_SECRETS.to_owned());
         }
-        let each = listed.into_iter().map(|one| {
+        let each = listed.secrets.into_iter().map(|one| {
             json!({ "name": one.name, "description": one.description, "websites": one.websites })
         });
         Ok(Value::Array(each.collect()).to_string())
@@ -1192,14 +1201,13 @@ pub(crate) async fn create(dir: &Path, asked: SpawnAsk) -> (Spawned, Spawn) {
 
 /// What the agent in `dir` may know of its person's secrets, as its daemon
 /// has them now, or why not, in the words the model reads.
-pub(crate) async fn listed_secrets(dir: &Path) -> Result<Vec<wire::ListedSecret>, String> {
+pub(crate) async fn listed_secrets(dir: &Path) -> Result<wire::ListSecretsResponse, String> {
     let listed = |mut stubs: Stubs| async move {
         let asked = wire::ListSecretsRequest {};
         stubs.approvals.list_secrets(asked).await
     };
     let listed = dial(dir, To::Here, listed, true).await;
-    let listed = listed.map_err(|(status, _)| plain(&status))?;
-    Ok(listed.secrets)
+    listed.map_err(|(status, _)| plain(&status))
 }
 
 /// The host an id names, as a call to it is addressed.
@@ -1752,7 +1760,7 @@ fn definitions() -> Value {
     // they go.
     let secrets = |words: &str, more: Value| {
         let mut one = json!({
-            "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
+            "saved": { "type": "string", "description": "For one in list_secrets: its name there." },
             "new": {
                 "type": "object",
                 "description": "For one that isn't in list_secrets. The person adds it as they answer.",

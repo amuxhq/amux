@@ -225,7 +225,7 @@ impl ProfileRuntime {
     fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> Is {
         let told = self.shared_sandbox(unit.id).is_some_and(|it| it.told);
         let standing = unit.standing().borrow().clone();
-        if standing.hopeless() || standing.never_answered() {
+        if standing.is_hopeless() {
             return Is::Asleep;
         }
         if !told || *unit.wants.borrow() > 0 {

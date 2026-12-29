@@ -17,8 +17,8 @@ use app_core::{
 };
 use gui::code::code;
 use gui::el::{
-    Align, El, Item, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space,
-    words,
+    Align, El, Item, Link, Offer, by_hand, column, layers, mark, maybe, nothing, rich, row, scroll,
+    space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -375,18 +375,27 @@ impl Ask<'_> {
 
     /// Which key it is to be, or where one is pasted, and what is kept of it.
     fn key_entered(&self, key: &KeyView) -> El<Do> {
-        let warning = maybe(key.warning.as_ref(), |warning| {
+        let warned = |said: El<Do>| {
             row([
                 column([mark(icons::CIRCLE_ALERT, 14.0, CAUTION)])
                     .pads([1.0, 0.0, 0.0, 0.0])
                     .stiff(),
-                words(span(warning.clone(), SMALL, CAUTION))
-                    .leading(4.0)
-                    .selects()
-                    .grow(),
+                said.leading(4.0).selects().grow(),
             ])
             .gap(10.0)
             .cross(Align::Start)
+        };
+        let warning = maybe(key.warning.as_ref(), |warning| {
+            warned(words(span(warning.clone(), SMALL, CAUTION)))
+        });
+        let script = maybe(key.script.as_ref(), |it| {
+            let said = span(format!("{} ", it.said), SMALL, CAUTION);
+            let more = span(it.label.clone(), SMALL, ACCENT).link(0);
+            warned(rich([said, more]).links([Link {
+                press: offer(&it.open),
+                help: String::new(),
+                menu: Vec::new(),
+            }]))
         });
         let slots = key.slots.iter().map(|slot| self.key_slot(slot));
         let slots: Vec<_> = slots.collect();
@@ -396,7 +405,7 @@ impl Ask<'_> {
         let tick = maybe(key.tick.as_ref(), |it| {
             tick(&it.label, "", it.on, offer(&it.turn))
         });
-        let all: Vec<_> = [warning, slots, tick]
+        let all: Vec<_> = [warning, script, slots, tick]
             .into_iter()
             .filter(|one| !one.is_nothing())
             .collect();

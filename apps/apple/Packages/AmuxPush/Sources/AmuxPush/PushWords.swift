@@ -33,7 +33,12 @@ public enum PushWords {
             return changes
                 ? String(localized: "Wants to change how sandboxes start")
                 : String(localized: "Wants to set up sandboxes for \(repository)")
-        case .keyWanted(let key, let changes, let command):
+        case .keyWanted(let key, let new, let changes, let command):
+            if new {
+                return "AEIOUaeiou".contains(key.prefix(1)) && !key.isEmpty
+                    ? String(localized: "Needs an \(key)")
+                    : String(localized: "Needs a \(key)")
+            }
             if !changes.isEmpty {
                 return String(localized: "Wants to change something at \(changes)")
             }

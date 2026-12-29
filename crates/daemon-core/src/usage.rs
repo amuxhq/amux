@@ -9,9 +9,9 @@
 //! sign-in); the rest follows at most once a minute.
 
 use serde::{Deserialize, Serialize};
-use wire::{AccountOnHost, Limits, ProviderAccount};
+use wire::{AccountOnHost, FollowActivityResponse, Limits, ProviderAccount};
 
-use crate::ids::TimerId;
+use crate::ids::{HostId, TimerId};
 use crate::io::Output;
 use crate::{Daemon, codec};
 
@@ -75,6 +75,19 @@ impl Daemon {
         }
     }
 
+    /// A sandbox this host controls said what its agents used.
+    pub(crate) fn sandbox_activity(
+        &mut self,
+        sandbox: HostId,
+        said: &FollowActivityResponse,
+        out: &mut Vec<Output>,
+    ) {
+        match self.store.keep_sandbox_activity(&sandbox.0, said) {
+            Ok(()) => self.accounts_moved(out),
+            Err(error) => tracing::warn!(%error, "keeping what a sandbox used failed"),
+        }
+    }
+
     /// The accounts held may have moved: says them now when a person would
     /// act on the difference, else once a minute has passed since the last.
     pub(crate) fn accounts_moved(&mut self, out: &mut Vec<Output>) {
@@ -122,11 +135,11 @@ impl Daemon {
             });
         }
         let since = self.timers.now_ms as i64 - RECENT_MS;
-        let read = self
-            .store
-            .accounts()
-            .and_then(|held| Ok((held, self.store.tokens_since(since)?)));
-        let (held, recent) = match read {
+        let read = self.store.accounts().and_then(|held| {
+            let own = self.store.tokens_since(since, false)?;
+            Ok((held, own, self.store.tokens_since(since, true)?))
+        });
+        let (held, own, in_sandboxes) = match read {
             Ok(read) => read,
             Err(error) => return tracing::warn!(%error, "reading the accounts failed"),
         };
@@ -140,7 +153,8 @@ impl Daemon {
             }
             let of = said.last_mut().expect("one was pushed");
             of.accounts.push(AccountOnHost {
-                tokens_7d: recent.get(&held.key).copied().unwrap_or(0),
+                tokens_7d: own.get(&held.key).copied().unwrap_or(0),
+                sandbox_tokens_7d: in_sandboxes.get(&held.key).copied().unwrap_or(0),
                 key: held.key,
                 account: Some(held.account),
                 limits: held.limits,

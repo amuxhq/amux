@@ -639,7 +639,6 @@ of what differs.
 
 **Left out by choice**, each a module or test gated whole and saying so:
 
-- **The wt workspace backend.**
 - **The browser extension's native host.**
 - **SSH with a Windows machine at the far end.** A Windows host dials out
   over SSH with the system's `ssh.exe`, but binds no `link.sock`, so a host
@@ -830,7 +829,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
 | [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
-| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. Composed into `daemon-core`. |
+| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made and removed, and when a member may launch. Composed into `daemon-core`. |
 | [`sandbox-core`](../crates/sandbox-core/README.md) | Every decision about sandboxes: what a device does next for one, when one sleeps, and what a provider is and says, as data. |
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
 | [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
@@ -843,7 +842,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`secret-core`](../crates/secret-core/README.md) | What an agent may use a person's key for: which calls an answer covers and when that ends, what a web request does, and hiding a key in what comes back. |
 | [`secret-lock`](../crates/secret-lock/README.md) | The lock on the keys a person saves for their agents, and handing what opens them to another of their devices. |
 | [`sign-ins`](../crates/sign-ins/README.md) | What a sandbox may have of a program's sign-in: reading it, when it is renewed, and where it goes in the sandbox. |
-| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, for tests. |
+| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, and a pretend computer for `vmd` to hold such machines on, for tests. |
 
 **The UI library** — reaches the daemon only through `client`.
 
@@ -939,11 +938,10 @@ mirroring every crate's `Cargo.toml` edge list):
    platform-home crates may depend directly on `libc` or `windows-sys`. `just
    cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
-5. **Every dependency comes from crates.io, but rustls and wt.** The sources
+5. **Every dependency comes from crates.io, but rustls.** The sources
    table in `deny.toml` holds it, and CI checks it: rustls may come from git
-   only from the fork that carries the patch below, and wt, whose library
-   makes, holds and stops wt's trees, only from its own repository, each at
-   whatever commit the lockfile pins.
+   only from the fork that carries the patch below, at whatever commit the
+   lockfile pins.
 
 The allowed sets encode the layering above:
 
@@ -974,7 +972,7 @@ The allowed sets encode the layering above:
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `secret-core` | at most `wire` | the request it judges is the one kept on an agent's row, and read there by whoever allows it |
 | `secret-lock` | nothing in the workspace | `client` locks and opens secrets with it for every app and command, and no daemon ever does |
-| `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
+| `sign-ins` | `wire` | it reads the one form a shared sign-in has; the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `secret-core`, `sign-ins`, `terminal`, `tls`, `wire` | the agent core's driver with each provider's host inside it, what makes the web requests and runs the commands that take a person's key, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |

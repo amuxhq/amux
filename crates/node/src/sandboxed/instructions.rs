@@ -20,33 +20,57 @@ pub(super) enum Stands {
 /// How a key gets to later sandboxes. A script may end up in Git.
 const ADD_A_KEY: &str = "
 If you add a key to a `.env` file that later sandboxes need too, leave it where you work, write it \
-in no script, and call `propose_setup`: the person is asked about it by its name. A plain setting \
-can go in `.agents/resume`.
+in no script, and call `propose_setup`: the person is asked about it by its name.
+";
+
+/// This machine's, as people call it.
+pub(super) fn processor() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "ARM",
+        _ => "x86",
+    }
+}
+
+/// What holds for every script, whoever writes it and wherever it is kept.
+const RULES: &str = "\
+- `.agents/setup` works on a fresh machine without you, and again on one it already set up: there \
+it skips large data that is already loaded, such as a database dump.
+- `.agents/resume` runs each time a machine starts, and is safe to run twice. Put there what has to \
+start again, and any plain setting you add to a `.env` file, because every new sandbox gets a \
+fresh one.
+- Both work on ARM and on x86: ask `uname -m` where a download differs.
+- Keep secrets out of both.
+- Some machines don't keep `~/.cache`: install nothing there that a later start needs.
 ";
 
 /// `repository` is none for a sandbox that has none.
 pub(super) fn text(repository: Option<Stands>) -> String {
     let set_up = match repository {
         None => String::new(),
-        Some(Stands::SaysItself) => ADD_A_KEY.to_owned(),
+        Some(Stands::SaysItself) => format!(
+            "
+New sandboxes here start from `.agents/setup` in this repository. If it's wrong, or you added \
+something every future agent would benefit from, change it with your work:
+
+{RULES}{ADD_A_KEY}"
+        ),
         Some(Stands::Saved) => format!(
             "
 New sandboxes here start from `.agents/setup`. If it's wrong, or you added something every future \
-agent would benefit from, update it and call `propose_setup` once, just before you end your turn.
-{ADD_A_KEY}"
+agent would benefit from, update it and call `propose_setup` once, just before you end your turn:
+
+{RULES}{ADD_A_KEY}"
         ),
-        Some(Stands::First) => "
+        Some(Stands::First) => format!(
+            "
 The rest is for the agent the person talks to. If another agent started you, you are a subagent: \
 skip it, and install what your work needs.
 
 This repository isn't set up yet. Do that first, then the task.
 
 - Work out the steps the setup needs and track them in your task list, with the person's task last.
-- Get the project running here, and write what it took in `.agents/setup`, so it works on a fresh \
-machine without you, and again on one it already set up, where it skips large data that is already \
-loaded, such as a database dump. `.agents/resume` runs each time a machine \
-starts: put there what has to start again, and any plain setting you add to a `.env` file, because \
-every new sandbox gets a fresh one. It must be safe to run twice. Keep secrets out of both.
+- Get the project running here, and write what it took in `.agents/setup`.
+{RULES}\
 - A key later sandboxes need goes in the `.env` file where you work, and nowhere else. \
 `propose_setup` offers it to the person by its name.
 - Stop once you're fairly confident another agent could start work: it builds, the app starts, and \
@@ -57,7 +81,7 @@ later agent can propose a fix.
 
 If the person asks you to skip this, skip it.
 "
-        .to_owned(),
+        ),
         Some(Stands::NotSetUp) => format!(
             "
 This repository isn't set up. Install what your work needs, and call `propose_setup` only if the \

@@ -4,19 +4,17 @@
 
 use std::collections::BTreeMap;
 
+use sandbox_core::device::Trouble;
 use wire::list_start_points_request::Of;
-use wire::{ByteKey, SandboxTrouble, start_from};
+use wire::{ByteKey, start_from};
 
 use super::folders::in_repository;
 use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
-use crate::sandboxes::{
-    AddsFile, FileTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes,
-    SandboxesAct, words,
-};
-use crate::{NewAgentChoices, Offer, Why};
+use crate::sandboxes::{AddsFile, FileTick, Known, ProviderOffer, Sandboxes, SandboxesAct, words};
+use crate::{Button, NewAgentChoices, Notice, Offer, Why};
 
 /// How long the branches are waited for before the menu stops saying so.
 /// One can always be typed.
@@ -336,10 +334,9 @@ impl NewAgent {
         }
         let provider = self.provider(known).ok_or(Why::NoProvider)?;
         let trouble = known.provider(&provider).map(|at| at.trouble());
+        let trouble = trouble.and_then(words::known);
         // What passes by itself holds nothing up: the chat says it waits.
-        if let Some(SandboxTrouble::SignIn | SandboxTrouble::Plan | SandboxTrouble::NeedsPro) =
-            trouble
-        {
+        if trouble.is_some_and(Trouble::only_the_person_can_fix_it) {
             return Err(Why::ProviderInTrouble);
         }
         let agent = self.page.agent.as_ref();
@@ -431,19 +428,18 @@ impl NewAgent {
         known: Known<'_>,
         program: &str,
         sandboxes: &Sandboxes,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let title = match Self::signed_in(known, program) {
             Some(true) => return None,
             Some(false) => words::signed_out(program),
             None => words::not_signed_in(program),
         };
         let sign_in = SandboxesAct::SignIn(program.to_owned());
-        Some(SandboxNotice {
+        Some(Notice {
             title,
             detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
+            ..Notice::default()
         })
     }
 
@@ -527,7 +523,13 @@ impl NewAgent {
             format!("Works in it as it is, {there}"),
         )];
         if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
-            let detail = format!("Its own branch, {there}");
+            let there = match host {
+                Some(host) if host.here() && host.platform() == wire::Platform::Macos => {
+                    "on this Mac"
+                }
+                _ => &there,
+            };
+            let detail = format!("Its own folder and branch, {there}");
             choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
         }
         if known.is_some() {
@@ -696,25 +698,23 @@ impl NewAgent {
         profile: &ProfileId,
         sandboxes: &Sandboxes,
         told: &Told,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let of = |does| Offer::Ready(act(profile, does));
         // Who wrote it may still be on its way.
         let outside = self.outside_pull().filter(|_| !self.points.looking());
-        let asks = outside.map(|(number, title)| SandboxNotice {
+        let asks = outside.map(|(number, title)| Notice {
             title,
-            detail: None,
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![
-                SandboxButton {
+                Button {
                     label: "Use It".to_owned(),
                     act: of(NewAgentAct::AllowOutside(number)),
                 },
-                SandboxButton {
+                Button {
                     label: "Choose Another".to_owned(),
                     act: of(NewAgentAct::ChoosingFrom(true)),
                 },
             ],
+            ..Notice::default()
         });
         match self.place(profile, told) {
             RunsIn::Folder => None,

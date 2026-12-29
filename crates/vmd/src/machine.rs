@@ -8,7 +8,9 @@
 //!   kernel         what it boots, which its disk has the modules of
 //!   disk.before    the disk as it was before a wake that isn't over
 //!   tools          the disk amux and the agents are on, as it was at boot
-//!   memory/        what it slept with: memory, state, made-on, used
+//!   memory/        what it slept with: memory, state, made-on, used, and
+//!                  how many MiB it held
+//!   paused         it was stopped to make room, and goes on by itself
 //!   api, vsock     the running process's sockets
 //! ```
 
@@ -20,14 +22,16 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use futures_util::future::BoxFuture;
-use os::fs::{clone_file, exchange, sync_dir, write_durably};
+use os::fs::{exchange, sync_dir, write_durably};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use vm_core::{Answer, Memory, Process, Seen, Step, Want};
+use vm_core::{Answer, Memory, Pressure, Process, Seen, Step, Want};
 
 use crate::guest;
 use crate::image::hex;
-use crate::tools::Architecture;
+use crate::service::{Config, Done};
+use crate::update::Parts;
 
 /// A machine that was loaded answers in under a second, unless a busy server
 /// or a slow disk is late with its memory. Giving up costs its programs.
@@ -76,6 +80,19 @@ pub enum First<'a> {
 /// Firecracker or a Mac with amux's own engine. Each has a process for every
 /// machine, which outlives this service.
 pub trait Host: Send + Sync {
+    /// Makes `to` a copy of a disk or a memory file that takes no room until
+    /// one of the two is written to.
+    fn clone_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+        os::fs::clone_file(from, to)
+    }
+    /// What is free on the disk that `folder` is on.
+    fn free_disk(&self, folder: &Path) -> io::Result<u64> {
+        os::fs::free_space(folder)
+    }
+    /// What a file has on the disk that no other file shares.
+    fn own_size(&self, file: &Path) -> io::Result<u64> {
+        os::fs::own_size(file)
+    }
     /// Where the machine is on its network.
     fn address(&self, machine: &Machine) -> String;
     /// Whether the machine's process, or anything it left, is alive.
@@ -93,7 +110,8 @@ pub trait Host: Send + Sync {
     fn save(&self, machine: &Machine, folder: &Path) -> Result<()>;
     /// Does that backwards, and runs it.
     fn load(&self, machine: &Machine, folder: &Path) -> Result<()>;
-    /// What the machine has of the computer's memory now, in MiB.
+    /// What the machine has of the computer's memory now, in MiB: what is
+    /// written nowhere, and so what a sleep saves and gives back.
     fn held_mib(&self, machine: &Machine) -> Option<u64>;
     /// Readies `memory`, a clone of the file the machine was loaded from,
     /// for what `save` writes into it.
@@ -105,9 +123,18 @@ pub trait Host: Send + Sync {
     /// Gives a file to whom the machines' processes run as, and to nobody
     /// else.
     fn hand_over(&self, path: &Path) -> io::Result<()>;
-    /// What all machines could have between them now, in MiB: what is free,
-    /// and what they hold already.
-    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64>;
+    /// What is free of the computer's memory, in MiB, beside what the
+    /// machines hold, and what its system says of that.
+    fn free_memory(&self) -> Result<(u64, Pressure)>;
+    /// All the memory the computer has.
+    fn all_memory(&self) -> io::Result<u64> {
+        os::system::total_memory_bytes()
+    }
+    /// Has the computer's own system hold all machines to `mib` between them,
+    /// where it can.
+    fn hold_to(&self, _mib: u64) -> Result<()> {
+        Ok(())
+    }
     /// How many machines the kernel ended for want of memory, ever. Zero on a
     /// computer whose kernel doesn't say.
     fn ended_for_memory(&self) -> u64 {
@@ -122,15 +149,18 @@ pub trait Host: Send + Sync {
         name: &'a str,
         downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>>;
-    /// The processor machines have, and the amux that goes into them.
-    fn architecture(&self) -> &'static Architecture;
-    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>>;
-    /// Makes `disk`, of `mib`, hold what is in the folder `from`.
-    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()>;
+    /// The disk in `tools` with the newest amux and agents for machines that
+    /// start from `image`, made unless it is there.
+    fn tools<'a>(&'a self, tools: &'a Path, image: &'a Path) -> BoxFuture<'a, Result<PathBuf>>;
 
-    /// Whether this service is an amux of its own, which takes newer ones
-    /// from the amux of whoever has it.
-    fn takes_updates(&self) -> bool;
+    /// Has a service that is an amux of its own, `version`, go on as the
+    /// newer one whoever has it hands over.
+    fn take_up<'a>(
+        &'a self,
+        version: &'a Version,
+        config: &'a Config,
+        parts: Parts,
+    ) -> BoxFuture<'a, Done<()>>;
     /// Has the service, its machines and all they have go.
     fn begin_turning_off(&self, root: &Path, account: &str) -> Result<()>;
 }
@@ -184,7 +214,8 @@ impl Machine {
         let new = shared.machines.join(format!(".new-{name}"));
         clear(&new)?;
         fs::create_dir(&new)?;
-        clone_file(&from.join("disk"), &new.join("disk"))
+        (shared.host)
+            .clone_file(&from.join("disk"), &new.join("disk"))
             .context("the disk could not be cloned")?;
         fs::hard_link(from.join("kernel"), new.join("kernel"))?;
         write_durably(&new.join("made.json"), &serde_json::to_vec(made)?)?;
@@ -250,16 +281,41 @@ impl Machine {
         }
     }
 
-    /// When it went to sleep and the bytes its memory takes, for one that
-    /// sleeps with its memory.
+    /// When it went to sleep and the bytes that go with its memory, for one
+    /// that sleeps with it.
     pub fn asleep_with(&self) -> Option<(SystemTime, u64)> {
-        use std::os::unix::fs::MetadataExt as _;
-
         if self.memory() != Memory::Ready || self.is_alive() {
             return None;
         }
-        let meta = fs::metadata(self.file("memory/memory")).ok()?;
-        Some((meta.modified().ok()?, meta.blocks() * 512))
+        let memory = self.file("memory/memory");
+        let since = fs::metadata(&memory).ok()?.modified().ok()?;
+        Some((since, self.host.own_size(&memory).ok()?))
+    }
+
+    /// What it held of the computer's memory as it last fell asleep, in MiB,
+    /// where it wakes with that.
+    pub fn slept_with(&self) -> Option<u64> {
+        let held = fs::read_to_string(self.file("memory/held")).ok()?;
+        held.parse().ok().filter(|_| self.memory() == Memory::Ready)
+    }
+
+    /// Since when it has waited to go on, for one that was stopped to make
+    /// room.
+    pub fn paused_since(&self) -> Option<SystemTime> {
+        fs::metadata(self.file("paused")).ok()?.modified().ok()
+    }
+
+    pub fn is_to_go_on(&self, by_itself: bool) -> io::Result<()> {
+        match by_itself {
+            true => write_durably(&self.file("paused"), b""),
+            false => clear(&self.file("paused")),
+        }
+    }
+
+    /// What its files have on the disk that no other has. One that several
+    /// share is counted in parts.
+    pub fn disk_bytes(&self) -> u64 {
+        bytes_in(&self.dir, &|file, _| self.host.own_size(file).unwrap_or(0))
     }
 
     pub fn process(&self) -> Result<Process> {
@@ -326,7 +382,7 @@ impl Machine {
             Step::KeepDisk => {
                 let new = self.file("disk.new");
                 clear(&new)?;
-                clone_file(&disk, &new)?;
+                self.host.clone_file(&disk, &new)?;
                 self.host.hand_over(&new)?;
                 fs::rename(&new, &before)?;
                 sync_dir(&self.dir)?;
@@ -415,16 +471,20 @@ impl Machine {
         self.host.hand_over(&new)?;
         let had = memory.exists();
         if had {
-            clone_file(&memory.join("memory"), &new.join("memory"))?;
+            (self.host).clone_file(&memory.join("memory"), &new.join("memory"))?;
             self.host.hand_over(&new.join("memory"))?;
             // It is only larger with them.
             if let Err(error) = self.host.before_save(self, &new.join("memory")) {
                 tracing::warn!(machine = self.name, "its memory file: {error:#}");
             }
         }
+        let held = self.host.held_mib(self);
         if let Err(error) = self.host.save(self, &new) {
             clear(&new)?;
             return Err(error);
+        }
+        if let Some(held) = held {
+            fs::write(new.join("held"), held.to_string())?;
         }
         write_durably(&new.join("made-on"), shared.fingerprint.as_bytes())?;
         File::open(self.file("disk"))?.sync_all()?;
@@ -449,7 +509,7 @@ impl Machine {
         if running {
             guest::freeze(&self.socket("vsock")?)?;
         }
-        let cloned = clone_file(&self.file("disk"), &new.join("disk"));
+        let cloned = (self.host).clone_file(&self.file("disk"), &new.join("disk"));
         // It undoes its own freeze if this doesn't reach it.
         if running {
             guest::answers(&self.socket("vsock")?);
@@ -491,6 +551,24 @@ impl Falls {
         }
         at < GIVES_BACK_WITHIN && at < since + GIVES_BACK_EVERY
     }
+}
+
+/// What the files in `folder` come to by `size`, which is asked of each. One
+/// with several names counts for each of them by its share.
+pub fn bytes_in(folder: &Path, size: &dyn Fn(&Path, &fs::Metadata) -> u64) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    // One that goes meanwhile has nothing.
+    let all = entries.filter_map(|entry| {
+        let meta = entry.metadata().ok()?;
+        Some(match () {
+            () if meta.is_dir() => bytes_in(&entry.path(), size),
+            () if meta.is_file() => size(&entry.path(), &meta) / meta.nlink().max(1),
+            () => 0,
+        })
+    });
+    all.sum()
 }
 
 /// Removes a file or a folder, or nothing where there is none.

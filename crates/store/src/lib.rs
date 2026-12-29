@@ -211,6 +211,8 @@ pub struct AgentRow {
     /// [`Sqlite::set_approvals`] took away once that was gone, and a registry
     /// write leaves it.
     pub approvals: Option<wire::AgentApprovals>,
+    /// The worktree its host made for it; none in a folder that was there.
+    pub worktree: Option<wire::MadeWorktree>,
     /// Which agent program the agent runs, by its provider id (`claude`,
     /// `codex`, an ACP agent's). The registry owns it; a replica copies its
     /// origin's.
@@ -308,6 +310,7 @@ impl AgentRow {
             experimental: std::collections::BTreeMap::new(),
             review: None,
             approvals: None,
+            worktree: None,
             provider: String::new(),
             parent_incarnation: 0,
             started_by: None,

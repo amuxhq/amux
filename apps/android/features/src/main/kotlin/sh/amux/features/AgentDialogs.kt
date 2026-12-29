@@ -72,6 +72,7 @@ internal fun DeleteAgentCard(
     onConfirm: (discardingChanges: Boolean) -> Unit,
     descendants: Int = 0,
     warning: DeleteWarning? = null,
+    copies: String? = null,
     sandbox: SandboxGoes? = null,
 ) {
     val lines = DeleteWords.lines(warning)
@@ -114,6 +115,7 @@ internal fun DeleteAgentCard(
             lines.branch?.let { branch ->
                 ConsequenceRow(kept = lines.branchKept, text = branch)
             }
+            copies?.let { ConsequenceRow(kept = false, text = it) }
         }
     }
 }

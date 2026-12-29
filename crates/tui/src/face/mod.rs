@@ -1962,8 +1962,9 @@ impl Face {
     }
 
     fn draw_help(&mut self, paint: &mut Paint<'_>, area: Rect) {
-        let sandboxes = self.screen.frame.sandboxes;
-        let lines = help::lines(self.leader, sandboxes, usize::from(area.width), self.theme);
+        let secrets = self.screen.pages.secrets_offered;
+        let pages = [self.screen.frame.sandboxes, secrets];
+        let lines = help::lines(self.leader, pages, usize::from(area.width), self.theme);
         self.help_scroll = self
             .help_scroll
             .min(lines.len().saturating_sub(usize::from(area.height)));

@@ -9,25 +9,29 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
-use vm_core::{Admission, Amounts, Asleep, Ended, Full, Limits, Process, Stage, State, Want};
+use vm_core::{Amounts, Ended, Process, Stage, State, Want};
 use wire::MachinesPreparing;
 
 use crate::host::PLACES;
 use crate::machine::{self, Host, Machine, Made, Shared, Size, clear};
 use crate::{guest, setup};
 
+mod room;
+
+use room::Found;
+pub use room::{Looked, Watched};
+
 pub const FIRECRACKER: &str = "1.19.0";
-/// More than this helps no build, and takes its memory from other machines.
-const LARGEST: Size = Size {
-    cpus: 8,
-    memory_mib: 8192,
-};
+/// More than this helps no build.
+const MOST_CPUS: u32 = 8;
 
 /// What was decided when this was turned on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,11 +39,6 @@ pub struct Config {
     pub memory_mib: u64,
     /// What sandboxes may take on disk, as the person said it.
     pub disk_bytes: u64,
-    /// What was free beyond that where the machines are, and stays free:
-    /// none in a filesystem of their own. What is free is what is checked,
-    /// because clones share blocks and adding up files would count them many
-    /// times.
-    pub leave_free: u64,
     pub network: [u8; 2],
     /// The sandbox image, by a name that never changes what it means.
     pub image: String,
@@ -53,38 +52,10 @@ pub struct Config {
 }
 
 impl Config {
-    fn limits(&self) -> Limits {
-        Limits {
-            memory_mib: self.memory_mib,
-            disk_bytes: self.disk_bytes,
-            leave_free: self.leave_free,
-        }
-    }
-
     pub fn read(root: &Path) -> Result<Self> {
         Ok(serde_json::from_slice(&fs::read(
             root.join("config.json"),
         )?)?)
-    }
-
-    /// Gives sandboxes other limits, making the room for them now.
-    pub fn resize(&mut self, root: &Path, memory_mib: u64, disk_bytes: u64) -> Done<()> {
-        if disk_bytes < self.disk_bytes {
-            return Err(Failed::Refused(
-                "The disk sandboxes have can only be made larger.".into(),
-            ));
-        }
-        if disk_bytes != self.disk_bytes {
-            if root.join("pool").exists() {
-                setup::grow_pool(root, disk_bytes)?;
-            } else {
-                // The same change, seen from what stays free.
-                self.leave_free = (self.leave_free + self.disk_bytes).saturating_sub(disk_bytes);
-            }
-        }
-        self.memory_mib = memory_mib;
-        self.disk_bytes = disk_bytes;
-        Ok(())
     }
 
     pub fn write(&self, root: &Path) -> Result<()> {
@@ -138,6 +109,15 @@ pub struct Service {
     ready: Mutex<Ready>,
     /// When there was last too little room for one, or for those awake.
     short_at: Mutex<Option<Instant>>,
+    /// There is too little memory for those that are awake.
+    is_tight: AtomicBool,
+    /// What images, copies and tools have on the disk.
+    others_bytes: AtomicU64,
+    /// What the computer's own system holds machines to, in MiB, once that
+    /// was said.
+    held_to: AtomicU64,
+    /// The file machines are in grows once at a time.
+    growing: Mutex<()>,
     ended: Mutex<Ended>,
 }
 
@@ -153,6 +133,7 @@ struct Held {
     machine: Machine,
     made: Mutex<Made>,
     work: Mutex<Work>,
+    found: Mutex<Found>,
     settled: Condvar,
     /// One thread at a time takes steps.
     turn: Mutex<()>,
@@ -176,6 +157,8 @@ pub struct Told {
     pub address: String,
     pub problem: String,
     pub made_at_ms: i64,
+    pub held_mib: u64,
+    pub disk_bytes: u64,
     pub ran_out: bool,
 }
 
@@ -185,7 +168,15 @@ pub enum Power {
     Running,
     Stopping,
     Asleep,
+    /// It was stopped to make room, and goes on by itself.
+    Paused,
     Broken,
+}
+
+/// What the kept disk in `copy` takes. Clones share what neither has changed,
+/// which counts in both.
+fn taken_by(copy: &Path) -> Result<u64> {
+    Ok(fs::metadata(copy.join("disk"))?.blocks() * 512)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -204,6 +195,7 @@ impl Held {
                 problem: String::new(),
                 ran_out: false,
             }),
+            found: Mutex::default(),
             settled: Condvar::new(),
             turn: Mutex::new(()),
         })
@@ -211,7 +203,9 @@ impl Held {
 
     fn power(&self) -> Power {
         let work = lock(&self.work);
+        let is_paused = work.want == Want::Asleep && self.machine.paused_since().is_some();
         match (work.under_way, work.want) {
+            _ if is_paused => Power::Paused,
             (1.., Want::Awake) => Power::Starting,
             (1.., Want::Asleep) => Power::Stopping,
             _ if self.machine.is_alive() => Power::Running,
@@ -244,14 +238,24 @@ impl Held {
             let made = lock(&self.made);
             (made.size, made.at_ms)
         };
+        let (held_mib, disk_bytes) = {
+            let found = lock(&self.found);
+            (found.held_mib, found.disk_bytes)
+        };
+        let (problem, ran_out) = {
+            let work = lock(&self.work);
+            (work.problem.clone(), work.ran_out)
+        };
         Told {
             name: self.machine.name.clone(),
             power: self.power(),
             size,
             address: self.machine.address(),
-            problem: lock(&self.work).problem.clone(),
+            problem,
             made_at_ms,
-            ran_out: lock(&self.work).ran_out,
+            held_mib,
+            disk_bytes,
+            ran_out,
         }
     }
 }
@@ -291,6 +295,10 @@ impl Service {
             door: Mutex::default(),
             ready: Mutex::default(),
             short_at: Mutex::default(),
+            is_tight: AtomicBool::default(),
+            others_bytes: AtomicU64::default(),
+            held_to: AtomicU64::default(),
+            growing: Mutex::default(),
             ended: Mutex::new(ended),
         });
         for entry in fs::read_dir(&service.shared.machines)? {
@@ -312,23 +320,13 @@ impl Service {
         lock(&self.config).clone()
     }
 
+    /// One may have all that sandboxes have between them.
     pub fn largest(&self) -> Size {
         let cpus = std::thread::available_parallelism().map_or(1, |cpus| cpus.get() as u32);
-        let memory = lock(&self.config).memory_mib.min(LARGEST.memory_mib.into());
         Size {
-            cpus: cpus.min(LARGEST.cpus),
-            memory_mib: memory as u32,
+            cpus: cpus.min(MOST_CPUS),
+            memory_mib: u32::try_from(self.config().memory_mib).unwrap_or(u32::MAX),
         }
-    }
-
-    /// Changes what sandboxes may have. What is awake stays awake.
-    pub fn set_limits(&self, memory_mib: u64, disk_bytes: u64) -> Done<()> {
-        self.changeable()?;
-        let mut config = self.config();
-        config.resize(&self.root, memory_mib, disk_bytes)?;
-        config.write(&self.root)?;
-        *lock(&self.config) = config;
-        Ok(())
     }
 
     /// The account these are for is somebody's whose agents could ask too, so
@@ -361,131 +359,17 @@ impl Service {
         machines.iter().map(|held| held.told()).collect()
     }
 
-    pub fn copies(&self) -> Result<Vec<String>> {
-        let mut names = Vec::new();
+    /// The kept disks, by name, and what each takes.
+    pub fn copies(&self) -> Result<Vec<(String, u64)>> {
+        let mut copies = Vec::new();
         for entry in fs::read_dir(self.store().join("copies"))? {
-            names.push(entry?.file_name().to_string_lossy().into_owned());
-        }
-        names.retain(|name| !name.starts_with('.'));
-        Ok(names)
-    }
-
-    pub fn awake_mib(&self) -> u64 {
-        let machines = lock(&self.machines);
-        let awake = machines.values().filter(|held| held.is_counted());
-        awake
-            .map(|held| u64::from(lock(&held.made).size.memory_mib))
-            .sum()
-    }
-
-    /// What is free on the filesystem the machines are on.
-    fn free(&self) -> Result<u64> {
-        Ok(os::fs::free_space(&self.store())?)
-    }
-
-    pub fn used(&self) -> Result<u64> {
-        let config = self.config();
-        let left = self.free()?.saturating_sub(config.leave_free);
-        Ok(config.disk_bytes.saturating_sub(left))
-    }
-
-    /// Whether somebody waits for what a machine on its way to sleep gives up.
-    fn is_short(&self) -> bool {
-        lock(&self.short_at).is_some_and(|at| at.elapsed() < SHORT_FOR)
-    }
-
-    /// Whether `held` may start beside those awake, making room for it if
-    /// that takes only memory files nobody has woken for a day.
-    fn admit(&self, except: &str, size: Size) -> Done<()> {
-        let config = self.config();
-        let limits = config.limits();
-        let others: Vec<_> = {
-            let machines = lock(&self.machines);
-            let others = machines.values().filter(|held| held.machine.name != except);
-            others.cloned().collect()
-        };
-        let awake = others
-            .iter()
-            .filter(|held| held.is_counted())
-            .map(|held| u64::from(lock(&held.made).size.memory_mib))
-            .sum();
-        let machines: Vec<_> = others.iter().map(|held| &held.machine).collect();
-        let now = SystemTime::now();
-        let asleep: Vec<(&Arc<Held>, Asleep)> = others
-            .iter()
-            .filter_map(|held| {
-                let (at, bytes) = held.machine.asleep_with()?;
-                let since = now.duration_since(at).unwrap_or_default();
-                Some((held, Asleep { since, bytes }))
-            })
-            .collect();
-        let files: Vec<Asleep> = asleep.iter().map(|(_, file)| *file).collect();
-        let admission = vm_core::admit(
-            limits,
-            awake,
-            self.shared.host.free_memory_mib(&machines)?,
-            &files,
-            self.free()?,
-            size.memory_mib.into(),
-        );
-        if let Admission::Wait(Full::Memory | Full::Server) = admission {
-            *lock(&self.short_at) = Some(Instant::now());
-        }
-        match admission {
-            Admission::Go => Ok(()),
-            Admission::Drop(which) => {
-                for at in which {
-                    let held = asleep[at].0;
-                    // One that is busy is on its way to waking.
-                    let Ok(_turn) = held.turn.try_lock() else {
-                        continue;
-                    };
-                    if held.machine.asleep_with().is_some() {
-                        held.machine.drop_memory()?;
-                    }
-                }
-                Ok(())
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') {
+                copies.push((name, taken_by(&entry.path())?));
             }
-            Admission::Wait(Full::Memory) => Err(Failed::Full(format!(
-                "Your sandboxes are using all the memory they may, {} GB. This starts when \
-                 another sleeps.",
-                config.memory_mib.div_ceil(1024)
-            ))),
-            Admission::Wait(Full::Server) => Err(Failed::Full(
-                "This server's memory is in use by its other programs. This starts when \
-                 there is room."
-                    .into(),
-            )),
-            Admission::Wait(Full::Disk) => Err(Failed::Full(format!(
-                "Your sandboxes have used {} of {} GB on this server's disk. This starts when \
-                 another is deleted.",
-                self.used()? >> 30,
-                config.disk_bytes >> 30
-            ))),
         }
-    }
-
-    /// Puts every machine to sleep when the disk is about to run out. None
-    /// wakes again until something is deleted.
-    pub fn keep_room(self: &Arc<Self>) -> Result<()> {
-        let awake: Vec<_> = {
-            let machines = lock(&self.machines);
-            let awake = machines
-                .values()
-                .filter(|held| lock(&held.work).want == Want::Awake && held.machine.is_alive());
-            awake.cloned().collect()
-        };
-        let sizes = awake.iter().map(|held| lock(&held.made).size.memory_mib);
-        let mib = sizes.map(u64::from).sum();
-        if !vm_core::is_running_out(self.config().limits(), mib, self.free()?) {
-            return Ok(());
-        }
-        *lock(&self.short_at) = Some(Instant::now());
-        for held in &awake {
-            tracing::warn!(machine = held.machine.name, "asleep: the disk is full");
-            self.carry(held, Want::Asleep);
-        }
-        Ok(())
+        Ok(copies)
     }
 
     /// Finds the machines that ended by themselves, and whether that was for
@@ -551,6 +435,8 @@ impl Service {
         let (service, held) = (self.clone(), held.clone());
         std::thread::spawn(move || {
             let done = first(&held).and_then(|()| service.drive(&held));
+            let is_up = done.is_ok() && lock(&held.work).want == Want::Awake;
+            let done = done.and_then(|()| if is_up { held.went_on() } else { Ok(()) });
             let mut work = lock(&held.work);
             work.under_way -= 1;
             work.counted = false;
@@ -581,7 +467,7 @@ impl Service {
                 let _door = lock(&self.door);
                 match self.admit(&held.machine.name, made.size) {
                     Ok(()) => {
-                        lock(&held.work).counted = true;
+                        held.is_let_in();
                         Ok(())
                     }
                     Err(Failed::Full(said) | Failed::Refused(said)) => Err(anyhow!(said)),
@@ -628,7 +514,7 @@ impl Service {
         if !from.exists() {
             return Err(Failed::Gone);
         }
-        let size = self.fit(asked);
+        let size = self.fit(asked)?;
         self.admit(name, size)?;
         let taken: Vec<u16> = {
             let machines = lock(&self.machines);
@@ -649,26 +535,29 @@ impl Service {
         };
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);
-        lock(&held.work).counted = true;
+        held.is_let_in();
         lock(&self.machines).insert(name.to_owned(), held.clone());
         self.carry(&held, Want::Awake);
         Ok(held.told())
     }
 
-    /// A size this server can give. Zero asks for its largest.
-    fn fit(&self, asked: Size) -> Size {
+    /// A size this server can give. Zero asks for what suits most.
+    fn fit(&self, asked: Size) -> Result<Size> {
         let largest = self.largest();
-        let within = |asked: u32, most: u32| if asked == 0 { most } else { asked.min(most) };
-        Size {
-            cpus: within(asked.cpus, largest.cpus),
-            memory_mib: within(asked.memory_mib, largest.memory_mib),
-        }
+        let within = |asked: u32, usual: u32, most: u32| match asked {
+            0 => usual.min(most),
+            asked => asked.min(most),
+        };
+        Ok(Size {
+            cpus: within(asked.cpus, MOST_CPUS, largest.cpus),
+            memory_mib: within(asked.memory_mib, self.usual_mib()?, largest.memory_mib),
+        })
     }
 
     pub fn start(self: &Arc<Self>, name: &str, asked: Size) -> Done<()> {
         let held = self.held(name)?;
         self.find_ended();
-        let size = self.fit(asked);
+        let size = self.fit(asked)?;
         if !held.machine.is_alive() {
             {
                 let _door = lock(&self.door);
@@ -698,7 +587,10 @@ impl Service {
     }
 
     pub fn stop(self: &Arc<Self>, name: &str) -> Done<()> {
-        self.carry(&self.held(name)?, Want::Asleep);
+        let held = self.held(name)?;
+        // Somebody would have it asleep, and not only until there is room.
+        held.machine.is_to_go_on(false)?;
+        self.carry(&held, Want::Asleep);
         Ok(())
     }
 
@@ -727,16 +619,17 @@ impl Service {
         Ok(guest::run(&held.machine.socket("vsock")?, script, input)?)
     }
 
-    pub fn save_copy(&self, name: &str, copy: &str) -> Done<()> {
+    /// Answers what it takes.
+    pub fn save_copy(&self, name: &str, copy: &str) -> Done<u64> {
         check_name(copy)?;
         let held = self.held(name)?;
         let copies = self.store().join("copies");
-        if copies.join(copy).exists() {
-            return Ok(());
+        if !copies.join(copy).exists() {
+            held.settle();
+            let _turn = lock(&held.turn);
+            held.machine.copy_to(&copies, copy)?;
         }
-        held.settle();
-        let _turn = lock(&held.turn);
-        Ok(held.machine.copy_to(&copies, copy)?)
+        Ok(taken_by(&copies.join(copy))?)
     }
 
     pub fn delete_copy(&self, copy: &str) -> Done<()> {
@@ -846,9 +739,6 @@ fn check_name(name: &str) -> Done<()> {
 
 /// How long until the newest amux and agents are looked for again.
 pub const TOOLS_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
-/// How long after somebody was told to wait for room they are taken to still:
-/// a device asks again within a minute.
-const SHORT_FOR: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 mod tests {

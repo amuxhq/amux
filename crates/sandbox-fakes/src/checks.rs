@@ -1,7 +1,7 @@
 //! What every provider has to do for a sandbox, checked once for all of
 //! them: the pretend one, an adapter before a stub, and the real ones.
 //!
-//! One walk through the lives of two machines, because a real machine costs
+//! One walk through the lives of three machines, because a real machine costs
 //! money and minutes. What it finds wrong it writes down and goes on, unless
 //! nothing after it could mean anything.
 
@@ -404,7 +404,10 @@ impl Walk<'_> {
     /// What tells one boot from the next: the kernel's own id, or the pretend
     /// machine's.
     async fn boot(&self, id: &MachineRef) -> Result<String, String> {
-        let ask = "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\"";
+        // A pretend machine says which it is on itself: on Linux it would
+        // otherwise be the one of the computer that runs this.
+        let ask = "[ -n \"${AMUX_TEST_BOOT_ID:-}\" ] && echo \"$AMUX_TEST_BOOT_ID\" || \
+                   cat /proc/sys/kernel/random/boot_id";
         self.says(id, ask).await
     }
 
@@ -646,20 +649,18 @@ impl Walk<'_> {
             "and is a machine of its own",
             is(made != *id, || format!("{made:?} twice")),
         );
-        // It may be kept for as long as something made from it is there.
-        let deleted = provider.delete_copy(&saved.id).await;
-        let _ = self.say(
-            "a copy still used is deleted, or kept until it is not",
-            match deleted {
-                Ok(()) | Err(ProviderError::Busy { .. }) => Ok(()),
-                other => Err(format!("{other:?}")),
+        let keeps = format!("echo further > \"{HERE}/further\"; sync");
+        let kept = self.says(&made, &keeps).await.map(drop);
+        let next = CopyName(format!("amux-{}-copy-2", self.bench.mark));
+        let brought_on = self.patient(|| provider.save_copy(&made, &next)).await;
+        self.say(
+            "a machine that came from a copy is saved as another",
+            match &brought_on {
+                Ok(copy) => kept.and(same(&copy.name, &next)),
+                Err(error) => Err(error.to_string()),
             },
-        );
-        let still = self.says(&made, &format!("cat \"{HERE}/kept\"")).await;
-        let _ = self.say(
-            "the machine made from it goes on",
-            same(&still, &Ok("later".into())),
-        );
+        )?;
+        let brought_on = brought_on.map_err(|_| Over)?;
         for check in [
             "a machine is deleted as it runs",
             "and deleted again is no error",
@@ -669,11 +670,65 @@ impl Walk<'_> {
         }
         let gone = self.goes(&second).await;
         self.say("it is listed no more", gone)?;
+        let third = self.name(4);
+        let from = From::Copy(brought_on.id.clone());
+        let made = self.patient(|| provider.create(&third, &from, size)).await;
+        let up = self
+            .comes_to(&third, &[Power::Starting], Power::Running)
+            .await;
+        self.say(
+            "a machine is made from the copy of a copy",
+            made.as_ref()
+                .map(drop)
+                .map_err(|error| error.to_string())
+                .and(up),
+        )?;
+        let made = made.map_err(|_| Over)?.id;
+        let both = format!("cat \"{HERE}/kept\" \"{HERE}/further\"");
+        let had = self.says(&made, &both).await;
+        let wanted = Ok("later\nfurther".to_owned());
+        let _ = self.say("it has what was on both", same(&had, &wanted));
+        let stopped = self.patient(|| provider.stop(&made)).await;
+        let asleep = self
+            .comes_to(&third, &[Power::Running, Power::Stopping], Power::Asleep)
+            .await;
+        // It may be kept for as long as something that began as it is there.
+        let deleted = provider.delete_copy(&saved.id).await;
+        if self.bench.real {
+            println!("        the first copy: {deleted:?}");
+        }
+        let _ = self.say(
+            "as it sleeps the first copy is deleted, or kept until it is gone",
+            match (stopped, deleted) {
+                (Ok(()), Ok(()) | Err(ProviderError::Busy { .. })) => asleep,
+                other => Err(format!("{other:?}")),
+            },
+        );
+        let started = self.patient(|| provider.start(&made, size)).await;
+        let up = self
+            .comes_to(&third, &[Power::Asleep, Power::Starting], Power::Running)
+            .await;
+        let still = self.says(&made, &both).await;
+        let _ = self.say(
+            "and it wakes with its disk whole",
+            started
+                .map_err(|error| error.to_string())
+                .and(up)
+                .and(same(&still, &wanted)),
+        );
+        let deleted = self.patient(|| provider.delete(&made)).await;
+        let gone = self.goes(&third).await;
+        self.say(
+            "it is deleted too",
+            deleted.map_err(|error| error.to_string()).and(gone),
+        )?;
         for check in [
-            "a copy nothing uses is deleted",
+            "copies nothing uses are deleted",
             "and deleted once more is no error",
         ] {
-            let deleted = self.patient(|| provider.delete_copy(&saved.id)).await;
+            let deleted = self.patient(|| provider.delete_copy(&brought_on.id)).await;
+            let first = self.patient(|| provider.delete_copy(&saved.id)).await;
+            let deleted = deleted.and(first);
             let _ = self.say(check, deleted.map_err(|error| error.to_string()));
         }
         let gone = |found: Result<(), ProviderError>| match found {

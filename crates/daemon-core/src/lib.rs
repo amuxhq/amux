@@ -237,9 +237,6 @@ impl Daemon {
                     self.registry_job(job, result, out);
                 }
             }
-            Input::WorkspaceEnvironment { agent, problem } => {
-                self.workspace_environment(agent, problem.map_or(Ok(()), Err), out)
-            }
             Input::Nudge { agent } => self.ingest(agent, out),
             Input::JournalFrames {
                 agent,
@@ -381,6 +378,9 @@ impl Daemon {
             Input::ChannelAnswered { channel } => self.channel_answered(channel, out),
             Input::OwnHost(entry) => self.own_host_said(*entry),
             Input::AccountRead(read) => self.account_read(&read, out),
+            Input::SandboxActivity { sandbox, said } => {
+                self.sandbox_activity(sandbox, &said, out);
+            }
             Input::Timer {
                 id: TimerId::Accounts,
             } => self.accounts_due(out),

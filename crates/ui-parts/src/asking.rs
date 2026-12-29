@@ -92,7 +92,7 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         ChoiceOutcome::UseSetUp => "Use This Setup",
         ChoiceOutcome::UseSetUpAndOpenPullRequest => "Use and Open a Pull Request",
         ChoiceOutcome::DontUseSetUp => "Don’t Use",
-        ChoiceOutcome::AllowKey => "Allow",
+        ChoiceOutcome::AllowKey { label } => label,
         ChoiceOutcome::AllowKeyToRead => "Allow Only Reading",
         ChoiceOutcome::SendWithKey => "Send",
         ChoiceOutcome::RunWithKey => "Run",

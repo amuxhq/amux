@@ -69,10 +69,7 @@ async fn made(host: &Host, agent: uuid::Uuid) -> PathBuf {
 async fn a_delete_takes_uncommitted_work_only_with_consent() {
     let setup = Setup::new();
     let repo = repository(&setup.install);
-    let mut launch = setup.install.launch("idle", vec![]);
-    let wt_home = setup.install.path("wt-home");
-    std::fs::create_dir_all(&wt_home).unwrap();
-    launch.wt_home = Some(wt_home);
+    let launch = setup.install.launch("idle", vec![]);
     let host = setup
         .start_with(move |options| options.launch = launch)
         .await;

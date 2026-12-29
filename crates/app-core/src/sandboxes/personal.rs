@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use super::text::{SharedText, read};
 use super::view::{Amount, FileTick, SizeChoice};
-use super::{Known, SandboxButton, Sandboxes, SandboxesAct, ready, words};
+use super::{Known, Sandboxes, SandboxesAct, ready, words};
 use crate::kit::{Asked, Cx, Failure, Outcome, ProfileId};
-use crate::{Offer, Why};
+use crate::{Button, Offer, Why};
 
 /// The line that stands for all of it, where everything sandboxes have is
 /// listed.
@@ -16,25 +16,25 @@ pub struct PersonalRow {
     pub title: String,
     /// "AGENTS.md and 6 skills".
     pub line: String,
-    pub edit: SandboxButton,
+    pub edit: Button,
 }
 
 /// The page, from top to bottom.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PersonalPage {
     /// Back to the page about sandboxes.
-    pub back: SandboxButton,
+    pub back: Button,
     pub title: String,
     pub about: String,
     pub instructions_title: String,
     /// Not on a phone, which has none to copy.
-    pub import: Option<SandboxButton>,
+    pub import: Option<Button>,
     /// The text; empty while there is none, and absent while it is read.
     pub instructions: Option<String>,
     /// In place of the text while there is none.
     pub no_instructions: String,
     /// Opens the text to be changed.
-    pub edit: SandboxButton,
+    pub edit: Button,
     pub skills_title: String,
     pub skills: Vec<SkillRow>,
     /// In place of the skills while there are none.
@@ -48,9 +48,9 @@ pub struct SkillRow {
     pub name: String,
     /// What it is for, in its own words, and how many scripts it has.
     pub line: String,
-    pub edit: SandboxButton,
+    pub edit: Button,
     /// Asks first.
-    pub remove: SandboxButton,
+    pub remove: Button,
 }
 
 /// The page while it is open: the text on it, read anew once it changed.

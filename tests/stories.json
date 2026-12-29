@@ -432,6 +432,11 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "usage.sandboxes",
+      "shows": "What the companies sandboxes run at charge, two by use and one with hours left in its plan, beside two subscriptions, and what agents used with those in sandboxes.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "usage.today",
       "shows": "Accounts well within their limits, and today's use by the hour.",
       "clients": ["phone", "terminal", "desktop"]
@@ -761,6 +766,11 @@
       "shows": "No secrets on a device that can't lock one: where the first is added.",
       "clients": ["terminal", "desktop"],
       "why": "Every phone can lock one."
+    },
+    {
+      "name": "secrets.is-it-yours",
+      "shows": "Asking whose the Linux computer is that was paired, as there are secrets to offer there.",
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "secrets.add",

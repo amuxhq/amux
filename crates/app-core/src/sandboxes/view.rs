@@ -5,12 +5,9 @@ use wire::{ByteKey, SandboxPower, SandboxTrouble, SetUpStanding};
 use super::connect::Stage;
 use super::personal::{PersonalPage, PersonalRow};
 use super::text::SharedText;
-use super::{
-    Known, MachineSize, ProviderKind, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, Sheet,
-    ready, words,
-};
+use super::{Known, MachineSize, ProviderKind, Sandboxes, SandboxesAct, Sheet, ready, words};
 use crate::kit::{Given, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{Button, Notice, Offer, Why};
 
 /// The page about sandboxes. It lists no sandbox: each has its chat.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +29,7 @@ pub struct SandboxesPage {
     /// Said under the sign-ins.
     pub reads_everything: String,
     /// Paired devices nobody has said are this person's.
-    pub yours: Vec<YoursRow>,
+    pub yours: Vec<Notice>,
     /// Machines in the person's accounts that no device of theirs knows,
     /// and what is said over them.
     pub unknown: Vec<UnknownRow>,
@@ -50,11 +47,11 @@ pub struct ProviderRow {
     pub at_work: bool,
     /// The line is about something that went wrong.
     pub failed: bool,
-    pub notice: Option<SandboxNotice>,
+    pub notice: Option<Notice>,
     /// Asks first. A server is there for as long as sandboxes are on there.
-    pub button: Option<SandboxButton>,
+    pub button: Option<Button>,
     /// What else there is to do with it.
-    pub menu: Vec<SandboxButton>,
+    pub menu: Vec<Button>,
     /// Who else changes it, where this person can't.
     pub note: Option<String>,
 }
@@ -67,7 +64,7 @@ pub struct ProviderOffer {
     pub name: String,
     pub about: String,
     /// None on a server that can't.
-    pub connect: Option<SandboxButton>,
+    pub connect: Option<Button>,
     /// The same in a new agent's menu, "Connect boat…", where it goes there.
     pub choose: Option<String>,
     /// It was tried, and `about` is why it isn't one.
@@ -88,8 +85,8 @@ pub struct RepositoryRow {
     /// It could not be set up, said before its line, which is why.
     pub trouble: Option<String>,
     /// To the chat that says more of why.
-    pub why: Option<SandboxButton>,
-    pub buttons: Vec<SandboxButton>,
+    pub why: Option<Button>,
+    pub buttons: Vec<Button>,
     /// The sizes its new sandboxes can have.
     pub sizes: Vec<SizeChoice>,
     /// The files its sandboxes get.
@@ -104,7 +101,7 @@ pub struct SharedFileRow {
     /// Where it is not what a sandbox works with.
     pub said: Option<String>,
     /// Opens it to be changed, or taken away.
-    pub edit: SandboxButton,
+    pub edit: Button,
 }
 
 /// A setup that is another than it was not long ago: the words, and then the
@@ -112,7 +109,7 @@ pub struct SharedFileRow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetUpChanged {
     pub words: String,
-    pub chat: SandboxButton,
+    pub chat: Button,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,25 +130,16 @@ pub struct SignInRow {
     pub works: bool,
     /// It worked, and has stopped.
     pub stopped: bool,
-    pub sign_in: SandboxButton,
+    pub sign_in: Button,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnknownRow {
     pub name: String,
     pub provider: String,
-    pub recover: SandboxButton,
+    pub recover: Button,
     /// Asks first.
-    pub delete: SandboxButton,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct YoursRow {
-    pub device: ByteKey,
-    pub title: String,
-    pub detail: String,
-    pub yes: SandboxButton,
-    pub no: SandboxButton,
+    pub delete: Button,
 }
 
 /// A file there is to share.
@@ -199,12 +187,12 @@ pub struct SandboxSheet {
     pub working: Option<String>,
     pub problem: Option<String>,
     /// The first is what the sheet is for.
-    pub buttons: Vec<SandboxButton>,
+    pub buttons: Vec<Button>,
     /// The first loses something for good.
     pub loses: bool,
     /// Another thing to do with what the sheet is about, apart from those.
-    pub aside: Option<SandboxButton>,
-    pub put_away: SandboxButton,
+    pub aside: Option<Button>,
+    pub put_away: Button,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,9 +240,6 @@ pub struct SandboxesAround {
     /// This daemon runs them: the way to their page is shown.
     pub offered: bool,
     pub sheet: Option<SandboxSheet>,
-    /// What stopped working and only the person can mend, said once; and
-    /// whether another device may use their secrets.
-    pub notices: Vec<SandboxNotice>,
 }
 
 impl Sandboxes {
@@ -408,14 +393,17 @@ impl Sandboxes {
             Some(self.button(profile, label, open))
         };
         let script = at.set_up.as_ref();
-        let line = match at.copy_standing() {
-            _ if !at.not_set_up.is_empty() => at.not_set_up.clone(),
-            _ if !at.copies.is_empty() => words::STARTS_READY.to_owned(),
-            SetUpStanding::Working => words::GETTING_READY.to_owned(),
-            SetUpStanding::Lost if script.is_some() => words::NONE_KEPT.to_owned(),
-            _ if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
-            _ if at.sets_up_first => "Set up with its first sandbox".to_owned(),
-            _ => "Isn’t set up".to_owned(),
+        let anywhere = |standing| at.at.iter().any(|at| at.standing() == standing);
+        let line = match () {
+            () if !at.not_set_up.is_empty() => at.not_set_up.clone(),
+            () if at.at.iter().any(|at| at.copy_made_at_ms.is_some()) => {
+                words::STARTS_READY.to_owned()
+            }
+            () if anywhere(SetUpStanding::Working) => words::GETTING_READY.to_owned(),
+            () if anywhere(SetUpStanding::Lost) && script.is_some() => words::NONE_KEPT.to_owned(),
+            () if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
+            () if at.sets_up_first => "Set up with its first sandbox".to_owned(),
+            () => "Isn’t set up".to_owned(),
         };
         let by = script.and_then(|script| script.chat.as_ref());
         let changed = script.filter(|script| script.changed).and_then(|script| {
@@ -524,7 +512,7 @@ impl Sandboxes {
         }
     }
 
-    fn yours(&self, profile: &ProfileId, known: Known<'_>) -> Vec<YoursRow> {
+    fn yours(&self, profile: &ProfileId, known: Known<'_>) -> Vec<Notice> {
         let Some(fleet) = known.fleet else {
             return Vec::new();
         };
@@ -536,14 +524,15 @@ impl Sandboxes {
                     device: device.clone(),
                     yours,
                 };
-                YoursRow {
+                Notice {
                     title: format!("Is {} yours?", fleet.device_name(host)),
-                    detail: "Your own devices hold your sandboxes’ sign-ins, keys and shared \
-                             files, so each can start and wake them."
-                        .to_owned(),
-                    yes: self.button(profile, "It’s Mine", answer(true)),
-                    no: self.button(profile, "It’s Someone Else’s", answer(false)),
-                    device,
+                    detail: Some(words::IF_IT_IS_YOURS.to_owned()),
+                    asks: true,
+                    buttons: vec![
+                        self.button(profile, "It’s Mine", answer(true)),
+                        self.button(profile, "Not Mine", answer(false)),
+                    ],
+                    ..Notice::default()
                 }
             })
             .collect()
@@ -551,50 +540,58 @@ impl Sandboxes {
 
     pub fn around(&self, profile: &ProfileId, told: &Told) -> SandboxesAround {
         let known = Known::of(profile, told);
+        SandboxesAround {
+            offered: known.is_some(),
+            sheet: self.sheet(profile, known),
+        }
+    }
+
+    /// Whose the devices are that nobody has said, once something would be
+    /// shared with one: a server a person types `amux secret run` on has to
+    /// be asked about where they have only secrets.
+    pub(crate) fn questions(&self, profile: &ProfileId, told: &Told) -> Vec<Notice> {
+        let Some(known) = Known::of(profile, told) else {
+            return Vec::new();
+        };
+        let shares = !known.said.providers.is_empty()
+            || !known.said.sign_ins.is_empty()
+            || crate::secrets::any(profile, told);
+        match shares {
+            true => self.yours(profile, known),
+            false => Vec::new(),
+        }
+    }
+
+    /// What was not done, and what stopped working and only the person can
+    /// mend.
+    pub(crate) fn states(&self, profile: &ProfileId, told: &Told) -> Vec<Notice> {
         let mut notices = Vec::new();
         if let Some((title, why)) = self.troubles.front() {
-            notices.push(SandboxNotice {
+            notices.push(Notice {
                 title: title.clone(),
                 detail: Some(why.clone()),
-                waits: false,
-                starts_from_ms: None,
                 buttons: vec![self.button(profile, "OK", SandboxesAct::PutAwayTrouble)],
+                ..Notice::default()
             });
         }
-        if let Some(known) = known {
+        if let Some(known) = Known::of(profile, told) {
             let stopped = known.said.sign_ins.iter().filter(|at| !at.works);
-            notices.extend(stopped.map(|at| SandboxNotice {
+            notices.extend(stopped.map(|at| Notice {
                 title: words::signed_out(&at.program),
-                detail: None,
-                waits: false,
-                starts_from_ms: None,
                 buttons: vec![self.button(
                     profile,
                     "Sign In",
                     SandboxesAct::SignIn(at.program.clone()),
                 )],
+                ..Notice::default()
             }));
             let ended = known.said.providers.iter();
             let ended = ended.filter(|at| at.trouble() == SandboxTrouble::SignIn);
             notices.extend(
                 ended.filter_map(|at| known.provider_notice(profile, &at.provider_id, self)),
             );
-            // It matters once something would be shared.
-            let shares = !known.said.providers.is_empty() || !known.said.sign_ins.is_empty();
-            let asks = self.yours(profile, known).into_iter().filter(|_| shares);
-            notices.extend(asks.map(|row| SandboxNotice {
-                title: row.title,
-                detail: Some(row.detail),
-                waits: false,
-                starts_from_ms: None,
-                buttons: vec![row.yes, row.no],
-            }));
         }
-        SandboxesAround {
-            offered: known.is_some(),
-            sheet: self.sheet(profile, known),
-            notices,
-        }
+        notices
     }
 
     pub(super) fn sheet(
@@ -629,7 +626,7 @@ impl Sandboxes {
         };
         match self.sheet.as_ref()? {
             Sheet::Connect(it) => {
-                let off = |why, label: &str| SandboxButton {
+                let off = |why, label: &str| Button {
                     label: label.to_owned(),
                     act: Offer::Disabled(why),
                 };
@@ -741,7 +738,7 @@ impl Sandboxes {
                     sheet.words.push(words::READS_EVERYTHING.to_owned());
                     sheet.ticks_title = Some(words::GIT_HAS_NOT.to_owned());
                     sheet.buttons.push(match files.picked().is_empty() {
-                        true => SandboxButton {
+                        true => Button {
                             label: "Share".to_owned(),
                             act: Offer::Disabled(Why::NotFilledIn),
                         },
@@ -846,7 +843,7 @@ impl Sandboxes {
                 }
                 sheet.words.push(words::COPIED_ONCE.to_owned());
                 sheet.buttons.push(match it.request() {
-                    None => SandboxButton {
+                    None => Button {
                         label: "Import".to_owned(),
                         act: Offer::Disabled(Why::NotFilledIn),
                     },

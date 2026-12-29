@@ -130,6 +130,7 @@ mod tests {
             id: CopyRef(format!("{mark}{trial}")),
             name: CopyName::new(mark, &[trial; 16]),
             idle_since,
+            disk_bytes: None,
         };
         let listing = Listing {
             copies: vec![

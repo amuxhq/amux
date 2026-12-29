@@ -49,45 +49,12 @@ use ui_state::FleetState;
 pub use view::{
     AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
     SandboxesAround, SandboxesPage, SetUpChanged, SharedFileRow, SheetText, SignInRow, SizeChoice,
-    UnknownRow, YoursRow,
+    UnknownRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
 use crate::kit::{Edit, Failure, Listening, Outcome, ProfileId, Told};
-use crate::{ActivityNotice, Offer, Why};
-
-/// A label, and what pressing it does.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct SandboxButton {
-    pub label: String,
-    pub act: Offer,
-}
-
-/// Something said, with what can be done about it: drawn as given.
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
-pub struct SandboxNotice {
-    pub title: String,
-    pub detail: Option<String>,
-    /// When what waits may go on, which is said once a client has written the
-    /// time ([`Self::dated`]).
-    pub starts_from_ms: Option<i64>,
-    /// It mends itself: nobody has to do anything.
-    pub waits: bool,
-    /// The first is the one to draw loudest.
-    pub buttons: Vec<SandboxButton>,
-}
-
-impl SandboxNotice {
-    /// The same as it is drawn. `clock` writes a time as the person does.
-    pub fn dated(&self, clock: impl FnOnce(i64) -> String) -> Self {
-        let from = self.starts_from_ms.map(|at| words::starts_from(&clock(at)));
-        Self {
-            detail: from.or_else(|| self.detail.clone()),
-            starts_from_ms: None,
-            ..self.clone()
-        }
-    }
-}
+use crate::{ActivityNotice, Button, Notice, Offer, Why};
 
 /// What stands where a terminal, files, changes or a page would be, while the
 /// sandbox they are in is not up. One of the two is there, or both.
@@ -95,7 +62,7 @@ impl SandboxNotice {
 pub struct SandboxWait {
     /// That it is on its way, as the chat says it of a message that waits.
     pub starting: Option<ActivityNotice>,
-    pub notice: Option<SandboxNotice>,
+    pub notice: Option<Notice>,
 }
 
 /// Where sandboxes run.
@@ -336,6 +303,18 @@ impl<'a> Known<'a> {
         self.said.providers.iter().find(|one| one.provider_id == id)
     }
 
+    /// Those that are somebody else's, who charges for them.
+    pub(crate) fn companies(self) -> impl Iterator<Item = &'a wire::SandboxProviderStatus> {
+        let providers = self.said.providers.iter();
+        providers.filter(|at| at.kind() != wire::SandboxProviderKind::Server)
+    }
+
+    /// Where a provider shows its bills.
+    pub(crate) fn billing(self, id: &[u8]) -> Option<&'a str> {
+        let url = &*self.provider(id)?.usage.as_ref()?.billing_url;
+        Some(url).filter(|url| !url.is_empty())
+    }
+
     pub(crate) fn repository(self, address: &str) -> Option<&'a wire::SandboxRepositoryStatus> {
         let mut repositories = self.said.repositories.iter();
         repositories.find(|one| one.address == address)
@@ -388,6 +367,27 @@ impl<'a> Known<'a> {
             true => format!("{} ({})", kind.name(), at.label),
             false => kind.name().to_owned(),
         }
+    }
+
+    /// What the computer that is `provider` goes by, where it `starts` a
+    /// sentence or doesn't.
+    pub(crate) fn computer(self, provider: &[u8], starts: bool) -> String {
+        let here = self.fleet.and_then(FleetState::here);
+        let is_here = here.is_some_and(|here| {
+            here.host_id() == provider && here.platform() == wire::Platform::Macos
+        });
+        match (is_here, starts) {
+            (true, true) => "This Mac".to_owned(),
+            (true, false) => "this Mac".to_owned(),
+            _ => self.provider_name(provider),
+        }
+    }
+
+    /// The title of the chat a sandbox is for.
+    fn chat_name(self, sandbox: &[u8]) -> Option<String> {
+        let chat = self.chat_of(sandbox)?;
+        let agent = self.fleet?.agent(&chat)?;
+        Some(ui_state::shown_name(agent).to_owned())
     }
 
     /// The chat a sandbox is for: the oldest of its own.
@@ -462,8 +462,8 @@ impl Sandboxes {
         profile: &ProfileId,
         label: impl Into<String>,
         act: SandboxesAct,
-    ) -> SandboxButton {
-        SandboxButton {
+    ) -> Button {
+        Button {
             label: label.into(),
             act: match self.busy(&act) {
                 true => Offer::Disabled(Why::Working),

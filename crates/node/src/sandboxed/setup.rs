@@ -30,16 +30,41 @@ use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::find;
 use crate::shared::sandboxes::{has_no, said_no, script};
+use crate::workspaces::git;
 
 /// The file, in the installation's root.
 pub(super) const KEPT: &str = "set-up-part";
-/// In the root, once the repository was set up on this disk: a hash of the
-/// packages that installed.
+/// In the root, once the repository was set up on this disk ([`Done`]).
 pub const IS_SET_UP: &str = "set-up";
 /// What the scripts print, in the root.
 const LOG: &str = "set-up.log";
 /// The longest setting up may take.
 const WITHIN: Duration = Duration::from_secs(30 * 60);
+
+/// What the disk says of the setup it has.
+struct Done {
+    /// A hash of the packages that installed.
+    packages: String,
+    /// The default branch as it was when the copy this disk began as was made;
+    /// empty for a disk that began as none.
+    copied_at: String,
+}
+
+impl Done {
+    fn read(root: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(root.join(IS_SET_UP)).ok()?;
+        let (packages, copied_at) = text.split_once('\n')?;
+        Some(Self {
+            packages: packages.into(),
+            copied_at: copied_at.into(),
+        })
+    }
+
+    fn keep(&self, root: &Path) -> std::io::Result<()> {
+        let text = format!("{}\n{}", self.packages, self.copied_at);
+        os::fs::write_durably(&root.join(IS_SET_UP), text.as_bytes())
+    }
+}
 
 /// What this sandbox kept of its part; nothing for one that has none.
 pub(super) fn kept(root: &Path) -> std::io::Result<SetUpKept> {
@@ -54,7 +79,7 @@ pub(super) fn kept(root: &Path) -> std::io::Result<SetUpKept> {
 pub(super) fn says(kept: &SetUpKept, state: &mut SandboxState) {
     state.proposal = kept.proposal.clone();
     state.outcome = kept.outcome.clone();
-    state.copy_is_old = kept.copy_is_old;
+    state.copy_is_old_for = kept.copy_is_old_for.clone();
 }
 
 fn cannot(said: impl Into<String>) -> wire::Error {
@@ -167,14 +192,14 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.prepare(repository)?;
-        let folder = work::check_out_alone(&work_folder(), repository)
+        let folder = work::check_out_alone(&work_folder(), repository, &*self.clock)
             .map_err(|said| secrets::without(&said, &self.secrets(&config, &self.root)))?;
         self.put_files(&config)?;
         Ok(folder)
     }
 
     /// Runs what sets the project up: its own script, else `known`. Answers
-    /// the hash of its packages.
+    /// that script's hash.
     fn runs_once(&self, folder: &Path, known: Option<SetUpScript>) -> Result<String, String> {
         self.at_step(SandboxStep::SettingUp, String::new());
         let io = |error: std::io::Error| format!("setting it up: {error}");
@@ -184,9 +209,12 @@ impl Sandboxed {
             let changed = scripts::put(folder, &script).map_err(io)?;
             self.runs_script(&self.runs(folder), SET_UP)?;
             scripts::put_back(folder, &changed).map_err(io)?;
-            let packages = scripts::packages(folder, &script).map_err(io)?;
-            os::fs::write_durably(&self.root.join(IS_SET_UP), packages.as_bytes()).map_err(io)?;
-            Ok(packages)
+            let done = Done {
+                packages: scripts::packages(folder, &script).map_err(io)?,
+                copied_at: default_commit(folder)?,
+            };
+            done.keep(&self.root).map_err(io)?;
+            Ok(scripts::hash(&script))
         };
         ran().map_err(|said: String| self.told(folder, &said))
     }
@@ -201,23 +229,69 @@ impl Sandboxed {
     /// Sets up what has changed in a task's checkout since the copy its disk
     /// comes from was made, and starts what the project needs running.
     pub(super) fn brings_up_to_date(&self, folder: &Path, from: &StartFrom) -> Result<(), String> {
-        let own = scripts::own(folder, "HEAD")
-            .map_err(|error| format!("reading how it is set up: {error}"))?;
-        let Some(script) = own.or_else(|| self.saved()?.script) else {
+        let Some(script) = self.script_in(folder)? else {
             return Ok(());
         };
-        self.updates(folder, &script, from)
-            .map_err(|said| self.told(folder, &said))
+        let updated = self.updates(folder, &script);
+        if *from == StartFrom::DefaultBranch {
+            self.finds_copy_old(folder)?;
+        }
+        updated.map_err(|said| self.told(folder, &said))
     }
 
-    fn updates(&self, folder: &Path, script: &SetUpScript, from: &StartFrom) -> Result<(), String> {
+    /// What sets up the checkout in `folder`: its own script, else the saved
+    /// one.
+    fn script_in(&self, folder: &Path) -> Result<Option<SetUpScript>, String> {
+        let own = scripts::own(folder, "HEAD")
+            .map_err(|error| format!("reading how it is set up: {error}"))?;
+        Ok(own.or_else(|| self.saved()?.script))
+    }
+
+    /// Says so where the default branch has moved on since the copy this disk
+    /// began as was made, or it began as none.
+    fn finds_copy_old(&self, folder: &Path) -> Result<(), String> {
+        let Some(done) = Done::read(&self.root) else {
+            return Ok(());
+        };
+        let said = self.part.lock().unwrap().copy_is_old_for.is_some();
+        if said || default_commit(folder)? == done.copied_at {
+            return Ok(());
+        }
+        let script = self.script_in(folder)?;
+        self.keep_part(|part| part.copy_is_old_for = script.as_ref().map(scripts::hash))
+    }
+
+    /// The same once more as it is about to rest: what its start fetched may
+    /// have come after its agent began.
+    pub(super) fn looks_at_its_copy(&self) {
+        let config = self.config.lock().unwrap().clone();
+        let Some(repository) = &config.repository else {
+            return;
+        };
+        let begins_at = repository
+            .start_from
+            .as_ref()
+            .and_then(|from| from.at.as_ref());
+        if !matches!(
+            begins_at,
+            None | Some(wire::start_from::At::DefaultBranch(_))
+        ) {
+            return;
+        }
+        let looked =
+            checkout(&work_folder(), repository).and_then(|folder| self.finds_copy_old(&folder));
+        if let Err(why) = looked {
+            tracing::warn!(why, "whether its copy is old is not known");
+        }
+    }
+
+    fn updates(&self, folder: &Path, script: &SetUpScript) -> Result<(), String> {
         let io = |error: std::io::Error| format!("setting it up: {error}");
-        let done = self.root.join(IS_SET_UP);
         let packages = scripts::packages(folder, script).map_err(io)?;
-        let had = std::fs::read_to_string(&done).ok();
+        let had = Done::read(&self.root);
         let runs = self.runs(folder);
         let changed = scripts::put(folder, script).map_err(io)?;
-        if had.as_ref() != Some(&packages) {
+        if had.as_ref().is_none_or(|had| had.packages != packages) {
             self.at_step(
                 match had {
                     Some(_) => SandboxStep::Updating,
@@ -226,10 +300,12 @@ impl Sandboxed {
                 String::new(),
             );
             self.runs_script(&runs, SET_UP)?;
-            os::fs::write_durably(&done, packages.as_bytes()).map_err(io)?;
-            if *from == StartFrom::DefaultBranch {
-                self.keep_part(|part| part.copy_is_old = true)?;
-            }
+            let copied_at = had.map(|had| had.copied_at).unwrap_or_default();
+            let done = Done {
+                packages,
+                copied_at,
+            };
+            done.keep(&self.root).map_err(io)?;
         }
         if folder.join(RESUME).is_file() {
             self.runs_script(&runs, RESUME)?;
@@ -463,13 +539,23 @@ impl Sandboxed {
         id.update(told.began_at_ms.to_be_bytes());
         id.update(&told.failed);
         let agent = crate::changes::named_agent(&told.agent_id)?;
-        let text = format!(
-            "Your person said yes to the setup you proposed, but it did not work on a clean \
-             machine, with nothing on it but a clone of the default branch:\n\n{}\n\nNew \
-             sandboxes don't use it. Find out why, change `{SET_UP}` or `{RESUME}`, and call \
-             propose_setup again.",
-            told.failed
-        );
+        let machine = instructions::processor();
+        let failed = &told.failed;
+        let text = match told.is_in_use {
+            false => format!(
+                "Your person said yes to the setup you proposed, but it did not work on a clean \
+                 {machine} machine, with nothing on it but a clone of the default \
+                 branch:\n\n{failed}\n\nNew sandboxes don't use it. Find out why, change \
+                 `{SET_UP}` or `{RESUME}`, and call propose_setup again."
+            ),
+            true => format!(
+                "This repository's setup did not work on a clean {machine} machine, with nothing \
+                 on it but a clone of the default branch:\n\n{failed}\n\nIt may have been \
+                 written on another kind of machine. Find out why and change `{SET_UP}` or \
+                 `{RESUME}`, so that it works on ARM and on x86. Then call propose_setup, or, if \
+                 the repository has them in Git, change them there with your work."
+            ),
+        };
         // Told twice, the agent has it once.
         let id = id.finalize()[..16].to_vec();
         let body = wire::envelope::Body::Message(wire::MessageBody {
@@ -483,6 +569,11 @@ impl Sandboxed {
 
 /// The repository's default branch as it was fetched.
 const DEFAULT_BRANCH: &str = "refs/remotes/origin/HEAD";
+
+/// The commit that is at.
+fn default_commit(folder: &Path) -> Result<String, String> {
+    git(folder, &["rev-parse", DEFAULT_BRANCH])
+}
 
 /// Whether the repository in `folder` has a script on its default branch, and
 /// so changes it through Git. Not what is checked out: an agent whose person

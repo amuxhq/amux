@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::host::command;
 use crate::image::{client, download, hex};
-use crate::machine::{Host, clear};
+use crate::machine::clear;
 use crate::setup::set_mode;
 
 const NPM: &str = "https://registry.npmjs.org";
@@ -68,11 +68,14 @@ fn disks(tools: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// Makes the newest tools' disk, unless it is there, and answers it. `image`
-/// is what the machines that read it start from.
-pub async fn ready(host: &dyn Host, tools: &Path, image: &Path) -> Result<PathBuf> {
-    let amux = &host.amux().await?;
-    let Architecture { npm, rust } = host.architecture();
+/// Makes the newest tools' disk, unless it is there, and answers it. `make`
+/// has a disk, of so many MiB, hold what is in a folder.
+pub async fn ready(
+    tools: &Path,
+    amux: &Path,
+    Architecture { npm, rust }: &Architecture,
+    make: impl Fn(&Path, &Path, u64) -> Result<()>,
+) -> Result<PathBuf> {
     let client = client()?;
     let ask = |url: String| {
         let client = client.clone();
@@ -137,7 +140,7 @@ pub async fn ready(host: &dyn Host, tools: &Path, image: &Path) -> Result<PathBu
     let made = new.join("disk");
     let size = command("du", &["-sm", root.to_str().context("a path")?])?;
     let mib: u64 = size.split_whitespace().next().context("no size")?.parse()?;
-    host.make_tools(image, &root, &made, mib + mib / 8 + 32)?;
+    make(&root, &made, mib + mib / 8 + 32)?;
     set_mode(&made, 0o644)?;
     fs::rename(&made, &disk)?;
     clear(&new)?;

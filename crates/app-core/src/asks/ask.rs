@@ -294,7 +294,10 @@ pub enum ChoiceOutcome {
     UseSetUpAndOpenPullRequest,
     DontUseSetUp,
     /// The agent may read a website with the person's key, until it is done.
-    AllowKey,
+    /// `label` says what the device then asks the person for.
+    AllowKey {
+        label: String,
+    },
     /// The same, and nothing that waits to change something there is sent.
     AllowKeyToRead,
     /// What the card shows is sent with the key.
@@ -331,7 +334,7 @@ impl ChoiceOutcome {
             | Self::GrantForSession
             | Self::UseSetUp
             | Self::UseSetUpAndOpenPullRequest
-            | Self::AllowKey
+            | Self::AllowKey { .. }
             | Self::AllowKeyToRead
             | Self::SendWithKey
             | Self::RunWithKey => false,

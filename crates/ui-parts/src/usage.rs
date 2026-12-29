@@ -1,6 +1,6 @@
 //! How what is left of a subscription, and what the agents used, are said.
 
-use app_core::usage::{ActivityPage, Summed};
+use app_core::usage::{AccountLine, ActivityPage, HoursLeft, Summed};
 use app_core::{
     AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ResetRedeemed,
     ResetView, UsageAccount, UsedView,
@@ -51,6 +51,17 @@ pub fn pace(limit: &LimitView, now: &Now) -> Option<String> {
     ))
 }
 
+/// "Resets 3 Jan": what is there for a month comes back on a day.
+pub fn renews(hours: &HoursLeft, now: &Now) -> String {
+    let at = now.there(hours.renews_at_ms);
+    format!("Resets {}", at.strftime("%-d %b"))
+}
+
+/// Under a plan's hours: when they run out, or what they are of.
+pub fn of_hours(hours: &HoursLeft, now: &Now) -> String {
+    pace(&hours.window, now).unwrap_or_else(|| hours.of.clone())
+}
+
 /// The clock within half a day, which leaves no doubt which day's; the
 /// weekday with it this week, the date later on.
 fn moment(at_ms: i64, now: &Now) -> String {
@@ -97,6 +108,7 @@ pub fn detail(account: &UsageAccount) -> String {
         },
         AccountOn::ThisDevice => "This device".to_owned(),
         AccountOn::Device { name } => device(name).to_owned(),
+        AccountOn::Sandboxes => "In sandboxes".to_owned(),
     };
     let mut parts = vec![who];
     if !account.plan.is_empty() {
@@ -108,11 +120,22 @@ pub fn detail(account: &UsageAccount) -> String {
     parts.join(" · ")
 }
 
+/// An account beside its provider's name, where there may be little room: its
+/// plan says enough of the only one there.
+pub fn short_detail(account: &UsageAccount, all: &[AccountLine]) -> String {
+    let same = all.iter().map(|line| &line.account);
+    let same = same.filter(|it| it.provider == account.provider && it.signed_in);
+    match same.count() == 1 && account.signed_in && !account.plan.is_empty() {
+        true => account.plan.clone(),
+        false => detail(account),
+    }
+}
+
 /// Why an account shows no windows: an ordinary way to sign in, not
 /// something gone wrong.
 pub fn no_limits(account: &UsageAccount) -> &'static str {
     match account.on {
-        AccountOn::AnyDevice => "No limits reported",
+        AccountOn::AnyDevice | AccountOn::Sandboxes => "No limits reported",
         _ => "Paid by use, so no limits",
     }
 }
@@ -229,7 +252,7 @@ pub fn cost(used: &UsedView) -> String {
 /// What the money tile stands for, and that some of it has no price.
 pub fn cost_note(used: &UsedView) -> Option<&'static str> {
     match (used.unpriced, used.cost_micros) {
-        (false, _) => Some("Not what you pay"),
+        (false, _) => Some("What it would have cost"),
         (true, Some(_)) => Some("Some isn’t priced"),
         (true, None) => None,
     }
@@ -286,10 +309,11 @@ pub fn nothing_used(activity: &ActivityPage) -> &'static str {
     }
 }
 
-/// "2 of 3 devices, not build-box"; nothing when every device answered.
-pub fn missing(activity: &ActivityPage) -> Option<String> {
+/// Whose work it is: "2 of 3 devices, not build-box" where a device didn't
+/// answer.
+pub fn whose(activity: &ActivityPage) -> Option<String> {
     let [one, rest @ ..] = &activity.missing[..] else {
-        return None;
+        return activity.whose();
     };
     let answered = activity.devices as usize - activity.missing.len();
     let devices = format!("{answered} of {}", count_of(activity.devices, "device"));

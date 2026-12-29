@@ -15,23 +15,23 @@ import "amux/v1/records.proto";
 // sandbox is given the few of these it may have, under the same names and
 // stamps, and takes them by the same rule.
 //
-//   device/<host id>             SharedDevice
-//   standing/<host id>           SharedStanding
-//   sandbox-provider/<id>        SharedSandboxProvider
-//   sign-in/<program>            SharedSignIn
-//   file/<repository>//<path>    SharedFile
-//   instructions                 SharedFile
-//   skill/<name>//<path>         SharedFile
-//   secret/<random id>           SharedSecret
-//   listed-secret/<random id>    ListedSecret, only ever given to a sandbox
-//   repository/<address>         SharedRepository
-//   set-up/<address>             SharedSetUp
-//   set-up-script/<address>      SharedSetUpScript
-//   set-up-no/<address>//<hash>  SharedSetUpNo
-//   set-up-proposal/<sandbox>    SharedSetUpProposal
-//   set-up-answered/<sandbox>    SharedSetUpAnswered
-//   sandbox/<id>                 SharedSandbox
-//   deleted/<id>                 SharedDeleted
+//   device/<host id>              SharedDevice
+//   standing/<host id>            SharedStanding
+//   sandbox-provider/<id>         SharedSandboxProvider
+//   sign-in/<program>             SharedSignIn
+//   file/<repository>//<path>     SharedFile
+//   instructions                  SharedFile
+//   skill/<name>//<path>          SharedFile
+//   secret/<random id>            SharedSecret
+//   listed-secret/<random id>     ListedSecret, only ever given to a sandbox
+//   repository/<address>          SharedRepository
+//   set-up/<address>//<provider>  SharedSetUp
+//   set-up-script/<address>       SharedSetUpScript
+//   set-up-no/<address>//<hash>   SharedSetUpNo
+//   set-up-proposal/<sandbox>     SharedSetUpProposal
+//   set-up-answered/<sandbox>     SharedSetUpAnswered
+//   sandbox/<id>                  SharedSandbox
+//   deleted/<id>                  SharedDeleted
 //
 // Ids in names are written as a call's authority writes a host's.
 
@@ -73,6 +73,22 @@ message SharedDevice {
 // of these name.
 message GuardedVaults {
   repeated bytes vaults = 1;
+  PersonShows person_shows = 2;
+}
+
+// What a device's person shows it before it opens a vault, as the device is
+// set up now.
+enum PersonShows {
+  PERSON_SHOWS_UNSPECIFIED = 0;
+  PERSON_SHOWS_TOUCH_ID = 1;
+  PERSON_SHOWS_FACE_ID = 2;
+  PERSON_SHOWS_FINGERPRINT = 3;
+  PERSON_SHOWS_FACE = 4;
+  // Either: the device doesn't say which is set up.
+  PERSON_SHOWS_FINGERPRINT_OR_FACE = 5;
+  // Nothing else is set up than the password, passcode or screen lock that
+  // unlocks it, which does in place of each of the others too.
+  PERSON_SHOWS_UNLOCKING = 6;
 }
 
 enum DeviceStanding {
@@ -168,18 +184,18 @@ message SharedDeleted {
 }
 
 // A key or a password of the person's that agents may ask to use. No sandbox
-// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
-// under a name of its own and then this one is deleted, so two devices that
-// change one while apart lose neither.
+// is ever given one, only what a ListedSecret says of it. Nothing but its
+// description is ever changed: another in its place is written under a name of
+// its own and then this one is deleted, so two devices that change one while
+// apart lose neither.
 message SharedSecret {
   message About {
     string name = 1;
-    string description = 2;
     // The websites it is for.
-    repeated string websites = 3;
+    repeated string websites = 2;
     // When the key itself was typed in. A change that keeps the key keeps
     // this, so it says which keys a lost device had.
-    int64 key_saved_at_ms = 4;
+    int64 key_saved_at_ms = 3;
   }
   // The public key it is locked to. Only a device with that vault's private
   // half can open it.
@@ -188,6 +204,10 @@ message SharedSecret {
   bytes about = 2;
   // The key, locked.
   bytes locked = 3;
+  // What the key is and can do. The lock isn't bound to it, as it is to the
+  // name and the websites, which decide what a person allows: it can be put
+  // right on a device that can't open the key.
+  string description = 4;
 }
 
 // What agents may know of a secret: they see the whole list, to ask for one by
@@ -269,18 +289,25 @@ message AddedToFile {
   bytes lines = 2;
 }
 
-// A saved disk with a repository ready to run, at one provider.
+// A saved disk with a repository ready to run.
 message PreparedCopy {
-  bytes provider_id = 1;
   // The provider's own id for it.
-  string id = 2;
-  // A hash of what decided its contents: a task whose checkout hashes
-  // otherwise runs setup again.
-  string inputs_hash = 3;
-  int64 made_at_ms = 4;
+  string id = 1;
   // The size of the machine it was saved from. Where a machine keeps its size
   // for good, one made from it has this one.
-  SandboxSize size = 5;
+  SandboxSize size = 2;
+  // A hash of the script that set it up.
+  string script_hash = 3;
+  int64 made_at_ms = 4;
+  // When the last one was made that began as a new machine does, and how often
+  // that was brought up to date since to come to this one.
+  int64 clean_at_ms = 5;
+  uint32 updates = 6;
+  // What that one began as. Empty where the provider doesn't say when that is
+  // another.
+  string base = 7;
+  // What it takes on the provider's disk, where that is known.
+  optional uint64 disk_bytes = 8;
 }
 
 // What the person's devices know of one repository, by its address
@@ -292,39 +319,41 @@ message SharedRepository {
   SandboxSize size = 2;
 }
 
-// What a repository's new sandboxes start from, and the making of the next
-// one.
+// What a repository's new sandboxes at one provider start from, and the making
+// of the next one there.
 message SharedSetUp {
-  repeated PreparedCopy copies = 1;
-  // The copy being made, or the last one that was.
+  PreparedCopy copy = 1;
+  // The making of the next one, or of the last.
   SetUpRun run = 2;
 }
 
-// A repository set up once on a clean machine, whose disk is kept
+// A repository set up on a machine no agent was on, whose disk is kept
 // (`sandbox_core::setup::Run`).
 message SetUpRun {
-  // The device that carries it from step to step.
+  // The device that carries it from step to step. Another takes over from one
+  // that is away.
   bytes carried_by_host_id = 1;
-  bytes provider_id = 2;
-  int64 began_at_ms = 3;
+  int64 began_at_ms = 2;
   // What it runs; absent for what the repository has itself.
-  SharedSetUpScript script = 4;
+  SharedSetUpScript script = 3;
   // What is used again if this does not work.
-  SharedSetUpScript before = 5;
-  // The sandbox that is the clean machine, while there is one.
-  bytes sandbox_id = 6;
+  SharedSetUpScript before = 4;
+  // The sandbox that is the machine, while there is one.
+  bytes sandbox_id = 5;
+  // The copy its machine starts from, which this brings up to date; empty for
+  // one that starts as a new machine does.
+  string from_copy = 6;
   // It ran, and its disk is being cleaned and kept.
   bool ran = 7;
-  // Then: what its packages hash to.
-  string inputs_hash = 8;
+  // Then: a hash of the script that did.
+  string script_hash = 8;
   // Machines lost under it.
   uint32 losses = 9;
   SetUpStanding standing = 10;
   // Why it did not work.
   string said = 11;
-  // The chat that proposed it is still to be told so.
-  bool tells = 12;
-  int64 ended_at_ms = 13;
+  // The chat that is still to be told so.
+  AgentRef tells = 12;
 }
 
 enum SetUpStanding {
@@ -336,6 +365,16 @@ enum SetUpStanding {
   SET_UP_STANDING_FAILED = 3;
   // No machine lasted for it, which says nothing of the script.
   SET_UP_STANDING_LOST = 4;
+}
+
+// What a sandbox is there for. Only one for a chat is in any list.
+enum SandboxPurpose {
+  SANDBOX_PURPOSE_UNSPECIFIED = 0;
+  SANDBOX_PURPOSE_CHAT = 1;
+  // Its disk is made into a repository's copy, and it goes once that is kept.
+  SANDBOX_PURPOSE_COPY = 2;
+  // A program is signed in on it, and it is deleted once that is over.
+  SANDBOX_PURPOSE_SIGN_IN = 3;
 }
 
 // One sandbox, from the moment a person asks for it until they delete its
@@ -360,24 +399,19 @@ message SharedSandbox {
   // Absent for one that has none.
   SharedChat chat = 8;
   bytes started_by_host_id = 9;
-  // It is the clean machine a copy is made of: it has no chat, no list shows
-  // it, and it goes once its disk is kept.
-  bool for_copy = 10;
+  SandboxPurpose purpose = 10;
   // Who wrote the pull request it starts from, where they cannot push to the
   // repository; empty where nobody could say.
   optional string outside_author = 11;
-  // It is there to sign a program in and for nothing else: it has no chat, no
-  // list shows it, and it is deleted once that is over.
-  bool for_sign_in = 12;
   // The agent that started its chat, when one did, as `Agent.parent` and
   // `Agent.started_by` say it. From the device that agent is on: of what the
   // sandbox says itself nothing else is believed.
-  optional AgentRef parent = 13;
-  optional AgentRef started_by = 14;
+  optional AgentRef parent = 12;
+  optional AgentRef started_by = 13;
   // Its person filed the chat while the sandbox could not be started to do it:
   // `chat.filing` is what they said, and the device that next links to the
   // sandbox tells it.
-  bool filing_unheard = 15;
+  bool filing_unheard = 14;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

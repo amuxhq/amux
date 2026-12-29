@@ -27,6 +27,7 @@ use sandbox_core::provider::{
 use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::own_server;
+use sandbox_fakes::pretend_server::PretendServer;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 use serde::Deserialize;
@@ -153,6 +154,8 @@ impl Real {
 #[derive(Clone)]
 pub enum Ground {
     Pretend(Arc<Folders>),
+    /// A server of the person's own, which holds them itself.
+    Server(PretendServer),
     Real(Arc<OnReal>),
 }
 
@@ -160,6 +163,7 @@ impl Ground {
     pub fn provider(&self) -> Arc<dyn SandboxProvider> {
         match self {
             Ground::Pretend(folders) => folders.clone(),
+            Ground::Server(server) => server.machines(),
             Ground::Real(real) => real.clone(),
         }
     }
@@ -171,7 +175,7 @@ impl Ground {
     /// How long a story waits for anything.
     pub fn patience(&self) -> Duration {
         match self {
-            Ground::Pretend(_) => PATIENCE,
+            Ground::Pretend(_) | Ground::Server(_) => PATIENCE,
             // Until the image is published a Sprite installs what is on it
             // before its first turn, for up to two and a half minutes.
             Ground::Real(_) => Duration::from_secs(240),
@@ -200,6 +204,7 @@ impl Ground {
             Ground::Pretend(folders) => {
                 folders.rules().go_wrong(Verb::Create, Fault::AnswerLost);
             }
+            Ground::Server(_) => unimplemented!("a server's answer is lost with its link"),
             Ground::Real(real) => real.loses_create.store(true, Relaxed),
         }
     }
@@ -208,6 +213,7 @@ impl Ground {
     pub fn mark(&self) -> String {
         match self {
             Ground::Pretend(_) => "abc123".to_owned(),
+            Ground::Server(_) => unimplemented!("a server picks its own"),
             Ground::Real(real) => real.mark.clone(),
         }
     }
@@ -216,6 +222,10 @@ impl Ground {
     pub async fn vanish(&self, id: &MachineRef) {
         match self {
             Ground::Pretend(folders) => folders.vanish(id),
+            Ground::Server(server) => {
+                let gone = server.machines().delete(id).await;
+                gone.expect("the machine goes");
+            }
             Ground::Real(real) => real.at.delete(id).await.expect("the machine goes"),
         }
     }
@@ -226,6 +236,7 @@ impl Ground {
         match self {
             // Its programs are this computer's, so never by their names.
             Ground::Pretend(folders) => folders.kill_programs(id),
+            Ground::Server(server) => server.host().kill_programs(&id.0),
             Ground::Real(real) => {
                 let kills = "for try in 1 2 3; do pkill -9 -x amux; sleep 1; done; true";
                 let killed = real.at.run(id, kills, b"").await;
@@ -238,6 +249,7 @@ impl Ground {
     pub fn end(&self) {
         match self {
             Ground::Pretend(folders) => folders.end(),
+            Ground::Server(server) => server.end(),
             Ground::Real(real) => real.end(),
         }
     }

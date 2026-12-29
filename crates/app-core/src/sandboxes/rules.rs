@@ -34,7 +34,8 @@ impl Sandboxes {
             SandboxesAct::Copied(text) => self.connecting(|it| it.copied(&text, cx)),
             SandboxesAct::Disconnect(id) => self.sheet = Some(Sheet::Disconnect(id.0)),
             SandboxesAct::SignIn(program) => {
-                let signing = Signing::begin(profile, program, cx);
+                let here = cx.told().fleet_so_far(profile)?.here()?.host_id().to_vec();
+                let signing = Signing::begin(profile, &here, program, cx);
                 self.sheet = Some(Sheet::SignIn(Box::new(signing)));
             }
             SandboxesAct::OpenSignInPage => self.signing(|it| it.open_page(cx)),
@@ -87,12 +88,16 @@ impl Sandboxes {
                 }
             }
             SandboxesAct::ForgetFile { repository, path } => {
-                let forget = wire::SetFileRequest {
+                let file = wire::RepositoryFile {
                     repository: repository.clone(),
                     path: path.clone(),
-                    contents: None,
                 };
-                let sent = Sent::SetFile(cx.profile(profile).change(forget));
+                let forget = wire::ForgetSharedFileRequest {
+                    name: Some(wire::SharedFileName {
+                        name: Some(wire::shared_file_name::Name::File(file)),
+                    }),
+                };
+                let sent = Sent::ForgetFile(cx.profile(profile).change(forget));
                 let not_done = format!("{path} wasn’t removed.");
                 self.goes(
                     SandboxesAct::ForgetFile { repository, path },

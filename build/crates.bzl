@@ -1707,6 +1707,7 @@ CRATES = {
     "sign-ins": {
         "version": "0.1.0",
         "deps": [
+            "//crates/wire:wire",
             "//third-party/rust:base64",
             "//third-party/rust:jiff",
             "//third-party/rust:serde",

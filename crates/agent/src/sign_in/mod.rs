@@ -14,6 +14,7 @@ mod github;
 
 use tokio::io::{AsyncBufReadExt as _, BufReader, Lines, Stdin, Stdout};
 use wire::program_sign_in_card::State;
+use wire::shared_sign_in::SignIn;
 use wire::{ProgramSignInCard, ProgramSignInPage, SharedSignIn, SignInProgramResponse};
 
 /// Which sign-in is wanted.
@@ -119,9 +120,9 @@ fn not_started(name: &str, error: &std::io::Error) -> String {
 }
 
 /// A sign-in that ends at no time it says.
-fn lasting(secret: impl Into<String>) -> SharedSignIn {
+fn lasting(sign_in: SignIn) -> SharedSignIn {
     SharedSignIn {
-        secret: secret.into(),
+        sign_in: Some(sign_in),
         ..Default::default()
     }
 }

@@ -13,12 +13,13 @@ use futures_util::{Stream, StreamExt as _};
 use link_layer::net_error::from_status;
 use tokio::sync::mpsc;
 use tonic::Status;
-use wire::sign_in_program_request::Step;
+use wire::sign_in_program_request::{Begin, Step};
 use wire::{
-    ErrorCode, SandboxConfig, SandboxPurpose, SharedSandbox, SignInProgramRequest,
+    ErrorCode, SandboxConfig, SandboxPurpose, SharedSandbox, SignInFor, SignInProgramRequest,
     SignInProgramResponse,
 };
 
+use super::family::by_its_person;
 use super::{Runtime, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
@@ -165,10 +166,14 @@ async fn follows(
     drop(me);
     let (says, mut said) = mpsc::channel(4);
     let asked = |step| SignInProgramRequest { step: Some(step) };
-    let _ = says.try_send(asked(Step::Program(program.to_owned())));
+    let begin = Begin {
+        program: program.to_owned(),
+        what_for: SignInFor::Sandboxes as i32,
+    };
+    let _ = says.try_send(asked(Step::Begin(begin)));
     let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
-    let steps = wire::sandbox_control_service_client(channel)
-        .sign_in_program(said)
+    let steps = wire::host_service_client(channel)
+        .sign_in_program(by_its_person(said))
         .await?;
     let mut steps = steps.into_inner();
     loop {

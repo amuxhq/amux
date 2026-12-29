@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use prost::Message as _;
 use wire::{
-    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SleepRequest, UnpushedWork,
-    WatchSandboxRequest,
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SharedDeleted, SleepRequest,
+    UnpushedWork, WatchSandboxRequest,
 };
 
 use super::unmade::is_unmade;
@@ -62,9 +63,11 @@ impl ProfileRuntime {
     }
 
     pub(crate) fn mark_deleted(&self, id: HostId) -> Result<(), wire::Error> {
-        let at = self.clock_now().to_be_bytes();
+        let deleted = SharedDeleted {
+            at_ms: self.clock_now(),
+        };
         self.shared()
-            .set(&format!("{DELETED}{id}"), at.to_vec())
+            .set(&format!("{DELETED}{id}"), deleted.encode_to_vec())
             .map_err(|error| error.to_wire())?;
         // Nobody can answer it, or be told more by its chat.
         for of in [PROPOSAL, ANSWERED] {

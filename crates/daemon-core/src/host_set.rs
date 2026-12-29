@@ -86,6 +86,9 @@ pub struct HostSet {
     candidates: Vec<Candidate>,
     /// The other profiles this machine runs, by their host ids.
     own_profiles: BTreeSet<HostId>,
+    /// Whether each device is the person's own, of those they said it of.
+    #[serde(default)]
+    said_yours: BTreeMap<HostId, bool>,
     /// Whether the account pays for what the relay carries between its
     /// hosts, as the relay last said; None before it has.
     pays: Option<bool>,
@@ -107,6 +110,15 @@ pub struct HostSet {
     /// The set as last published, by host id.
     #[serde(with = "codec::messages")]
     published: Vec<HostEntry>,
+}
+
+/// Whether a paired device is the person's own; None where they are to be
+/// asked. A phone or a computer on the same amux account is theirs. A server
+/// on it is too, but an agent there may be running for others, so they are
+/// asked once, as they are of any device off the account.
+pub fn is_yours(said: Option<bool>, on_account: bool, platform: wire::Platform) -> Option<bool> {
+    let known = on_account && platform != wire::Platform::Linux;
+    said.or_else(|| known.then_some(true))
 }
 
 impl HostSet {
@@ -172,6 +184,12 @@ impl Daemon {
     /// The other profiles this machine runs now.
     pub(crate) fn own_profiles(&mut self, hosts: Vec<HostId>) {
         self.host_set.own_profiles = hosts.into_iter().collect();
+        self.touched.host_set = true;
+    }
+
+    /// Everything the person said of whose their devices are.
+    pub(crate) fn said_yours(&mut self, said: BTreeMap<HostId, bool>) {
+        self.host_set.said_yours = said;
         self.touched.host_set = true;
     }
 
@@ -489,6 +507,14 @@ impl Daemon {
                             .unwrap_or_default(),
                         sandbox: matches!(trusted.role, Role::Sandbox { .. }),
                         controls: trusted.role == Role::Controller,
+                        yours: match trusted.role {
+                            Role::Peer => is_yours(
+                                self.host_set.said_yours.get(&host).copied(),
+                                trusted.on_account,
+                                trusted.platform,
+                            ),
+                            _ => None,
+                        },
                     })),
                     push_key: None,
                     fresh: !trusted.seen && !matches!(trusted.role, Role::Sandbox { .. }),
@@ -531,6 +557,7 @@ impl Daemon {
         own.standing = Some(Standing::Trusted(wire::Trusted {
             reach: Some(trusted::Reach::Here(wire::Here {})),
             current: true,
+            yours: Some(true),
             ..wire::Trusted::default()
         }));
         fresh.insert(own_host, own);

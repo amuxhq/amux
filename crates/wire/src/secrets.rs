@@ -11,6 +11,18 @@ impl std::fmt::Debug for crate::SharedValue {
     }
 }
 
+/// Which kind it is, and nothing of it.
+impl std::fmt::Debug for crate::shared_sign_in::SignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Token(_) => "Token",
+            Self::ApiKey(_) => "ApiKey",
+            Self::Pass(_) => "Pass",
+            Self::Variables(_) => "Variables",
+        })
+    }
+}
+
 /// Messages whose secret is most of what they say print as their names.
 macro_rules! named_only {
     ($($message:ident),* $(,)?) => {$(
@@ -26,13 +38,14 @@ named_only!(
     SharedSignIn,
     SharedSandboxProvider,
     SharedFile,
+    AddedToFile,
     SharedSecret,
     SealedVault,
     CloudToken,
     GivenSecret,
     ConnectSandboxProviderRequest,
-    SetFileRequest,
+    ReadSharedFileResponse,
+    SaveSharedFileRequest,
     SetUpSandboxServerRequest,
-    SignInForSandboxesRequest,
     SignInProgramRequest,
 );

@@ -9,18 +9,22 @@
 
 use std::sync::{Arc, Weak};
 
+use futures_util::StreamExt as _;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::host_service_server::HostService;
+use wire::sign_in_program_request::Step;
 use wire::{
     ChangeSandboxServerRequest, ChangeSandboxServerResponse, ErrorCode, GetActivityRequest,
     GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, ListStartPointsRequest,
     ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
     RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
-    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse, TakeVaultsRequest,
-    TakeVaultsResponse, TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
+    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse, SignInFor,
+    SignInProgramRequest, SignInProgramResponse, TakeVaultsRequest, TakeVaultsResponse,
+    TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
 };
 
+use super::sandboxes::{first_names, typed};
 use crate::api::Entry;
 use crate::api::caller::{At, Caller, for_a_caller};
 use crate::grpc::{EventStream, settings_status, status, upgrade, wire_error};
@@ -203,6 +207,44 @@ impl HostService for Offers {
         let runtime = upgrade(&self.runtime)?;
         let said = runtime.take_vaults(from, request.into_inner());
         said.map(Response::new).map_err(status)
+    }
+
+    type SignInProgramStream = EventStream<SignInProgramResponse>;
+
+    async fn sign_in_program(
+        &self,
+        request: Request<Streaming<SignInProgramRequest>>,
+    ) -> Result<Response<Self::SignInProgramStream>, Status> {
+        let Caller::Person { at, .. } = Caller::of(&request)? else {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person signs a program in",
+            )));
+        };
+        let runtime = upgrade(&self.runtime)?;
+        let mut asked = request.into_inner();
+        let Some(Step::Begin(begin)) = asked.message().await?.and_then(|asked| asked.step) else {
+            return Err(first_names("program"));
+        };
+        let what_for = begin.what_for();
+        let answers = typed(asked, |asked| match asked.step {
+            Some(Step::Typed(typed)) => Some(typed),
+            _ => None,
+        });
+        let steps = match (what_for, at) {
+            (SignInFor::ThisHost, _) => Err(wire_error(
+                ErrorCode::FailedPrecondition,
+                format!("amux can’t sign {} in on this computer yet", begin.program),
+            )),
+            (SignInFor::Sandboxes, At::Here) => {
+                runtime.sign_in_for_sandboxes(begin.program, answers.boxed())
+            }
+            (SignInFor::Sandboxes, At::Paired(from)) => {
+                runtime.sign_in_for_controller(from, &begin.program, answers.boxed())
+            }
+            (SignInFor::Unspecified, _) => return Err(first_names("use of the sign-in")),
+        };
+        steps.map(Response::new).map_err(status)
     }
 
     type ListStartPointsStream = EventStream<ListStartPointsResponse>;

@@ -10,9 +10,9 @@ use wire::{
     GetDeviceIdentityRequest, GetDeviceIdentityResponse, InviteRequest, InviteResponse,
     ListPeersRequest, ListPeersResponse, ListSshMachinesRequest, ListSshMachinesResponse,
     OfferSignInRequest, OfferSignInResponse, RedeemSignInRequest, RedeemSignInResponse,
-    SetIgnoredRequest, SetIgnoredResponse, SignOutRequest, SignOutResponse,
-    SubscribeSignInOffersRequest, SubscribeSignInOffersResponse, TrustSshPeerRequest,
-    TrustSshPeerResponse, UnpairRequest, UnpairResponse,
+    SetDeviceYoursRequest, SetDeviceYoursResponse, SetIgnoredRequest, SetIgnoredResponse,
+    SignOutRequest, SignOutResponse, SubscribeSignInOffersRequest, SubscribeSignInOffersResponse,
+    TrustSshPeerRequest, TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
 use crate::account_service::OverHttps;
@@ -227,6 +227,19 @@ impl ProfileAdminService for ProfileAdmin {
         let runtime = self.registry.runtime(self.profile)?;
         let unpaired = runtime.unpair(request.into_inner()).await;
         unpaired.map(Response::new).map_err(status)
+    }
+
+    async fn set_device_yours(
+        &self,
+        request: Request<SetDeviceYoursRequest>,
+    ) -> Result<Response<SetDeviceYoursResponse>, Status> {
+        let SetDeviceYoursRequest { host_id, yours } = request.into_inner();
+        let host = pairing::named_host(&host_id).map_err(status)?;
+        self.registry
+            .runtime(self.profile)?
+            .say_yours(host, yours)
+            .map_err(|error| status(error.to_wire()))?;
+        Ok(Response::new(SetDeviceYoursResponse {}))
     }
 
     async fn set_ignored(

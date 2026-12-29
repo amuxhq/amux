@@ -158,7 +158,8 @@ fn left_over(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
     let studio = at.p.w.machine("studio");
     at.p.w.pair(at.p.phone, studio);
-    at.says(|it| it.left_over(studio.host_id()));
+    at.p.w.nobody_said_whose(at.p.phone, studio);
+    at.says(Sandboxes::left_over);
     at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
     at.show(screens, "sandboxes.left-over");
 }

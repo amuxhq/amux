@@ -3,6 +3,7 @@
 
 use base64::Engine as _;
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 /// What the pass says of itself. Its signature is not checked: it came from
 /// the person's own Codex, and only when it ends is read from it.
@@ -28,9 +29,15 @@ struct Auth {
 }
 
 impl Pass {
-    /// Reads `secret`, a JWT; none for anything else, as an API key is.
-    pub fn read(secret: &str) -> Option<Pass> {
-        let mut parts = secret.split('.');
+    /// What `file`, one that [`file`] made, holds.
+    pub fn read(file: &[u8]) -> Option<Pass> {
+        let auth: Value = serde_json::from_slice(file).ok()?;
+        Pass::of(auth["tokens"]["access_token"].as_str()?)
+    }
+
+    /// Reads `token`, a JWT; none for anything else, as an API key is.
+    pub fn of(token: &str) -> Option<Pass> {
+        let mut parts = token.split('.');
         let (_, claims, _) = (parts.next()?, parts.next()?, parts.next()?);
         let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(claims)
@@ -51,6 +58,27 @@ impl Pass {
     }
 }
 
+/// Codex's sign-in file for `token`, a pass, with nothing where what gets the
+/// next one would be.
+pub fn file(token: &str) -> Option<Vec<u8>> {
+    let pass = Pass::of(token)?;
+    let issued = jiff::Timestamp::from_millisecond(pass.issued_ms).ok()?;
+    let auth = json!({
+        "auth_mode": "chatgpt",
+        "OPENAI_API_KEY": null,
+        "tokens": {
+            // Codex reads its person's plan and account from this one, and
+            // the pass says the same of them.
+            "id_token": token,
+            "access_token": token,
+            "refresh_token": "",
+            "account_id": pass.account,
+        },
+        "last_refresh": issued.to_string(),
+    });
+    Some(auth.to_string().into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,14 +90,23 @@ mod tests {
 
     #[test]
     fn a_pass_says_when_it_ends_and_whose_it_is() {
-        let pass = Pass::read(&jwt(
-            r#"{"iat":100,"exp":300,"https://api.openai.com/auth":{"chatgpt_account_id":"acct"}}"#,
-        ))
-        .unwrap();
-        assert_eq!((pass.issued_ms, pass.ends_ms), (100_000, 300_000));
+        let token = jwt(
+            r#"{"iat":1766000000,"exp":1766864000,"https://api.openai.com/auth":{"chatgpt_account_id":"acct"}}"#,
+        );
+        let pass = Pass::of(&token).unwrap();
+        assert_eq!(pass.issued_ms, 1_766_000_000_000);
+        assert_eq!(pass.ends_ms, 1_766_864_000_000);
         assert_eq!(pass.account.as_deref(), Some("acct"));
-        assert_eq!(pass.renew_at_ms(), 200_000);
-        assert_eq!(Pass::read("sk-proj-abc"), None);
-        assert_eq!(Pass::read(&jwt(r#"{"iat":100}"#)), None);
+        assert_eq!(pass.renew_at_ms(), 1_766_432_000_000);
+        assert_eq!(Pass::of("sk-proj-abc"), None);
+        assert_eq!(Pass::of(&jwt(r#"{"iat":100}"#)), None);
+
+        let file = file(&token).unwrap();
+        assert_eq!(Pass::read(&file), Some(pass));
+        let auth: Value = serde_json::from_slice(&file).unwrap();
+        assert_eq!(auth["tokens"]["access_token"], token);
+        assert_eq!(auth["tokens"]["refresh_token"], "");
+        assert_eq!(auth["tokens"]["account_id"], "acct");
+        assert_eq!(auth["last_refresh"], "2025-12-17T19:33:20Z");
     }
 }

@@ -131,8 +131,12 @@ message SandboxesHeld {
   string problem = 6;
   uint32 used_disk_gb = 7;
   uint32 awake = 8;
+  // The memory those that are awake really hold.
+  uint32 used_memory_gb = 9;
+  // No sandbox can start until some of the disk is free again.
+  bool disk_nearly_full = 10;
   // What new ones begin as.
-  string base = 9;
+  string base = 11;
 }
 
 // A folder a host offers to start an agent in.
@@ -211,6 +215,11 @@ message Trusted {
   bool sandbox = 10;
   // It controls this machine, which is a sandbox, and starts nothing for it.
   bool controls = 11;
+  // It is this person's own device, and so may hold what their devices share:
+  // sign-ins, provider keys, files and locked secrets. Unset where nobody has
+  // said and it is to be asked, which a phone or a computer on the same
+  // account never is, and for a sandbox.
+  optional bool yours = 12;
 }
 
 message Here {}
@@ -283,6 +292,9 @@ message ProviderOnHost {
   // what a person would act on changes (a window reaches a limit or resets,
   // a reset is granted), else at most once a minute.
   repeated AccountOnHost accounts = 8;
+  // A newer version of the program than the host has; empty where none is
+  // known of.
+  string newest_version = 9;
 }
 
 // What a client needs to name a provider and start one of its agents,

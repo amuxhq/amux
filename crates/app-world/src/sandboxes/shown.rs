@@ -2,13 +2,14 @@
 //! sandboxes of two repositories.
 
 use wire::sandbox_server::Standing;
+use wire::to_replace::What;
 use wire::{
     SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal,
     SetUpScript,
 };
 
 use super::Sandboxes;
-use crate::secrets::{VAULT, in_the_list, secret};
+use crate::secrets::{VAULT, secret};
 use crate::{Machine, World};
 
 pub const SHOP: &str = "github.com/acme/shop";
@@ -62,6 +63,7 @@ pub fn proposes(sandbox: &mut SandboxStatus, agent: &[u8]) {
         agent_id: agent.to_vec(),
         script: Some(set_up("")),
         summary: summary.to_owned(),
+        ..SetUpProposal::default()
     });
 }
 
@@ -73,6 +75,7 @@ pub fn proposes_a_change(sandbox: &mut SandboxStatus, agent: &[u8]) {
         agent_id: agent.to_vec(),
         script: Some(set_up("sudo apt-get install -y libvips\n")),
         summary: summary.to_owned(),
+        ..SetUpProposal::default()
     });
     sandbox.proposal_replaces = Some(set_up(""));
 }
@@ -126,8 +129,12 @@ impl Sandboxes {
         self.all_well();
         self.said.sign_ins[1].works = false;
         let settings = "config/settings.json".to_owned();
-        self.said.repositories[0].file_paths = vec![".env".to_owned(), settings.clone()];
-        self.said.repositories[0].files_in_git = vec![settings];
+        let file = |path: &str, in_git| wire::SharedFileStatus {
+            path: path.to_owned(),
+            in_git,
+            ..wire::SharedFileStatus::default()
+        };
+        self.said.repositories[0].files = vec![file(".env", false), file(&settings, true)];
         let site = &mut self.said.repositories[1];
         (site.at, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();
@@ -156,16 +163,15 @@ impl Sandboxes {
         self.said.providers.push(runs_on(host, name));
     }
 
-    /// Nobody has said whose this device is, and boat has machines from
-    /// another setup.
-    pub fn left_over(&mut self, device: Vec<u8>) {
+    /// Boat has machines from another setup.
+    pub fn left_over(&mut self) {
         self.all_well();
         let machine = |name: &str| wire::UnknownMachine {
             provider_id: BOAT.to_vec(),
             name: name.to_owned(),
+            ..wire::UnknownMachine::default()
         };
         self.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
-        self.said.ask_about_host_ids = vec![device];
     }
 
     /// Codex was never signed in, Claude's sign-in asks for a code its page
@@ -239,13 +245,15 @@ impl Sandboxes {
     /// A device unpaired everywhere had something of every kind.
     pub fn had_everything(&mut self) {
         self.all_well();
-        let boat: String = BOAT.iter().map(|byte| format!("{byte:02x}")).collect();
         self.to_replace = vec![
-            "sign-in/claude".to_owned(),
-            "sign-in/github".to_owned(),
-            format!("sandbox-provider/{boat}"),
-            format!("file/{SHOP}//.env"),
-            in_the_list(&secret("Hetzner", "", &[], VAULT)),
+            What::SignIn("claude".to_owned()),
+            What::SignIn("github".to_owned()),
+            What::SandboxProviderId(BOAT.to_vec()),
+            What::File(wire::RepositoryFile {
+                repository: SHOP.to_owned(),
+                path: ".env".to_owned(),
+            }),
+            What::SecretId(secret("Hetzner", "", &[], VAULT).id),
         ];
     }
 }

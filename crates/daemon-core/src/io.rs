@@ -1,5 +1,6 @@
 //! The daemon's inputs, outputs and jobs.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -199,6 +200,11 @@ pub enum Input {
     OwnProfiles {
         hosts: Vec<HostId>,
     },
+    /// Everything the person said of whose their devices are: whether each is
+    /// theirs, on whichever of them they said it.
+    SaidYours {
+        devices: BTreeMap<HostId, bool>,
+    },
     /// A connection to the agent's process said Hello.
     AgentHello {
         agent: AgentId,
@@ -340,6 +346,7 @@ impl Input {
             Input::ChannelClosed { .. } => "ChannelClosed",
             Input::Plan { .. } => "Plan",
             Input::OwnProfiles { .. } => "OwnProfiles",
+            Input::SaidYours { .. } => "SaidYours",
 
             Input::HostForgotten { .. } => "HostForgotten",
             Input::Started => "Started",

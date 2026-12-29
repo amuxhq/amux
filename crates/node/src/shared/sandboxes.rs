@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
-use sandbox_guest::files::file_name;
+use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name};
 use sandbox_guest::scripts::hash;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
@@ -41,9 +41,7 @@ pub const ANSWERED: &str = "set-up-answered/";
 /// list itself has none of these.
 pub const LISTED: &str = "listed-secret/";
 
-/// Where it is kept that a sandbox was deleted, by its host id. It is only
-/// ever set: a device that has not heard writes on in the sandbox's own entry,
-/// and what is newest there would bring the sandbox back.
+/// Where it is kept that a sandbox was deleted, by its host id.
 pub const DELETED: &str = "deleted/";
 
 pub fn is_deleted(list: &List, id: HostId) -> bool {
@@ -221,8 +219,8 @@ pub fn listed(value: &[u8]) -> Option<ListedSecret> {
 
 /// What of the list a sandbox for the repository at `repository` may have:
 /// which devices control it, the sign-ins it works with, that repository's
-/// `.env` files and how it is set up, and what its agent may ask to use a
-/// secret by. Each comes with its stamp, and deleted ones as
+/// `.env` files and how it is set up, what the person tells every agent and
+/// their skills, and what its agent may ask to use a secret by. Each comes with its stamp, and deleted ones as
 /// deleted, so one a sandbox already has is taken away.
 ///
 /// Never a secret itself, locked or not, nor which vaults there are, and never what opens an account at a
@@ -239,7 +237,11 @@ pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<Shar
             [DEVICE, STANDING, &files]
                 .iter()
                 .any(|of| name.starts_with(of))
-                || !for_copy && (name == script || name.starts_with(&no))
+                || !for_copy
+                    && (name == script
+                        || name.starts_with(&no)
+                        || name == INSTRUCTIONS
+                        || name.starts_with(SKILL))
         }
     };
     let as_it_is =
@@ -308,6 +310,8 @@ mod tests {
             ("sandbox/s", Some("relay token")),
             ("secret/5e", Some(&*secret)),
             ("secret/6f", None),
+            ("instructions", Some("be brief")),
+            ("skill/ship//SKILL.md", Some("---")),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());
             // Deleted before it was ever set is no change, so set it first.
@@ -332,11 +336,13 @@ mod tests {
             pairs(&[
                 ("device/a", true),
                 ("file/github.com/acme/shop//.env", true),
+                ("instructions", true),
                 ("set-up-no/github.com/acme/shop//5e1f", true),
                 ("set-up-script/github.com/acme/shop", true),
                 ("sign-in/claude", true),
                 ("sign-in/codex", false),
                 ("sign-in/github", true),
+                ("skill/ship//SKILL.md", true),
                 ("standing/b", true),
                 ("listed-secret/5e", true),
                 ("listed-secret/6f", false),

@@ -128,8 +128,10 @@ name on the screen and none of the work.
 **Telling.** After every start the device runs `amux internal sandbox apply`
 on the machine through the provider, with the sandbox's `SandboxConfig` on
 standard input. The first time that hands it its key and its work; each time
-it says who controls the sandbox, what it may sign in with, and how it sleeps
-on this provider. `apply` starts the daemon if none runs. It refuses on a disk
+it says who controls the sandbox, what it may sign in with, how it sleeps
+on this provider, and the time zone its person is in, by the device's own. A
+server left in UTC says none, or a laptop and a server that take turns would
+move the sandbox's clock back and forth. `apply` starts the daemon if none runs. It refuses on a disk
 that is not this sandbox's: some providers answer commands before the disk is
 back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,
@@ -268,6 +270,12 @@ for exactly that script, by its hash. A script that says what is already saved
 asks nothing. The agent's own machine changes nothing for others, so an agent
 misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
+
+**Forgetting starts over** (`ForgetSetUp`). The saved script, every no and the
+copies go, so the next sandbox's first agent is told to work it out. What
+agents proposed before then counts as answered: one that had proposed would
+otherwise keep every later one from trying, and a sandbox that wakes would
+bring its old proposal back.
 
 **A yes is tried before it is used.** It runs once, on a clean machine that no
 agent was ever on, with a clone of the default branch. If it works that disk

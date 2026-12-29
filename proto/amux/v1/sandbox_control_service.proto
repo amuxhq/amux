@@ -3,7 +3,6 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/sandbox.proto";
-import "amux/v1/shared_values.proto";
 
 // What a device asks a sandbox it controls that no ordinary computer is
 // ever asked.
@@ -25,11 +24,6 @@ service SandboxControlService {
   // Tells an agent there that the setup it proposed does not work, as a message
   // in its chat. Told twice, it is there once.
   rpc TellSetUp(TellSetUpRequest) returns (TellSetUpResponse);
-  // Signs a program in there with the person's answers: Claude, Codex or
-  // GitHub, for someone with no computer to do it on. The sign-in outlives
-  // the call: asked again for the same program, it answers with the card the
-  // sign-in is at. Opening a page closes a phone's links.
-  rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
 }
 
 message WatchSandboxRequest {}
@@ -58,20 +52,3 @@ message TellSetUpRequest {
 }
 
 message TellSetUpResponse {}
-
-message SignInProgramRequest {
-  oneof step {
-    // Begin, for `claude`, `codex` or `github`. The first message.
-    string program = 1;
-    // What the person pasted or typed.
-    string typed = 2;
-  }
-}
-
-message SignInProgramResponse {
-  ProgramSignInCard card = 1;
-  // With the card that says it is done: what a sandbox may have of the
-  // sign-in, for the device that asked to share. The sandbox keeps nothing
-  // of it.
-  SharedSignIn sign_in = 2;
-}

@@ -13,9 +13,10 @@ use support::synthetic::quiet_launch;
 use support::*;
 use tokio::sync::mpsc;
 use wire::program_sign_in_card::State;
-use wire::sign_in_for_sandboxes_request::Step;
+use wire::shared_sign_in::SignIn;
+use wire::sign_in_program_request::{Begin, Step};
 use wire::{
-    ProgramSignInPage, SharedSignIn, SignInForSandboxesRequest, SignInForSandboxesResponse,
+    ProgramSignInPage, SharedSignIn, SignInFor, SignInProgramRequest, SignInProgramResponse,
 };
 
 use crate::support;
@@ -81,11 +82,14 @@ impl Device {
     }
 }
 
+/// `pass` as every sandbox is to have it.
+fn shared_pass(pass: &str) -> SignIn {
+    SignIn::Pass(sign_ins::pass::file(pass).unwrap())
+}
+
 /// The next card, as a person sees it.
 async fn card(
-    cards: &mut (
-             impl futures_util::Stream<Item = Result<SignInForSandboxesResponse, tonic::Status>> + Unpin
-         ),
+    cards: &mut (impl futures_util::Stream<Item = Result<SignInProgramResponse, tonic::Status>> + Unpin),
 ) -> State {
     let next = tokio::time::timeout(PATIENCE, cards.next()).await;
     let card = next.expect("a card in time").expect("a card").unwrap();
@@ -98,29 +102,34 @@ async fn card(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_computer_signs_its_programs_in_for_sandboxes() {
     let mac = Device::start().await;
-    let mut service = wire::sandbox_service_client(addressed(&mac.runtime, "amux.local").await);
-    let begin = |program: &str| {
+    let mut service = wire::host_service_client(addressed(&mac.runtime, "amux.local").await);
+    let begins = |program: &str, what_for: SignInFor| {
         let (steps, asked) = mpsc::channel(4);
-        let first = Step::Program(program.to_owned());
+        let first = Step::Begin(Begin {
+            program: program.to_owned(),
+            what_for: what_for as i32,
+        });
         steps
-            .try_send(SignInForSandboxesRequest { step: Some(first) })
+            .try_send(SignInProgramRequest { step: Some(first) })
             .unwrap();
         (steps, tokio_stream(asked))
     };
+    let begin = |program: &str| begins(program, SignInFor::Sandboxes);
+
+    // Its own programs are not signed in this way yet, and it says so.
+    let (_steps, asked) = begins("claude", SignInFor::ThisHost);
+    let refused = service.sign_in_program(asked).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
 
     let (steps, asked) = begin("claude");
-    let mut cards = service
-        .sign_in_for_sandboxes(asked)
-        .await
-        .unwrap()
-        .into_inner();
+    let mut cards = service.sign_in_program(asked).await.unwrap().into_inner();
     let page = ProgramSignInPage {
         url: "https://claude.ai/oauth/authorize?abc".into(),
         wants_answer: true,
         ..Default::default()
     };
     assert_eq!(card(&mut cards).await, State::Page(page.clone()));
-    let paste = |code: &str| SignInForSandboxesRequest {
+    let paste = |code: &str| SignInProgramRequest {
         step: Some(Step::Typed(code.to_owned())),
     };
     steps.send(paste("half")).await.unwrap();
@@ -132,7 +141,7 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
     steps.send(paste(CLAUDE_CODE)).await.unwrap();
     assert_eq!(card(&mut cards).await, State::Done(true));
     let kept = mac.kept("claude").unwrap();
-    assert_eq!(kept.secret, claude_token());
+    assert_eq!(kept.sign_in, Some(SignIn::Token(claude_token())));
     let year = 365 * DAY_S * 1000;
     let left = kept.ends_at_ms.unwrap() - jiff::Timestamp::now().as_millisecond();
     assert!((year - 600_000..=year).contains(&left), "{left}");
@@ -141,11 +150,14 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
     let pass = codex_pass(now - DAY_S, now + 9 * DAY_S);
     mac.vendor.signed_in_to_codex(&pass);
     mac.vendor.signed_in_to_github("gho_held");
-    for (program, secret) in [("codex", pass.as_str()), ("github", "gho_held")] {
+    for (program, sign_in) in [
+        ("codex", shared_pass(&pass)),
+        ("github", SignIn::Token("gho_held".into())),
+    ] {
         let (_steps, asked) = begin(program);
-        let cards = service.sign_in_for_sandboxes(asked).await.unwrap();
+        let cards = service.sign_in_program(asked).await.unwrap();
         assert_eq!(card(&mut cards.into_inner()).await, State::Done(true));
-        assert_eq!(mac.kept(program).unwrap().secret, secret);
+        assert_eq!(mac.kept(program).unwrap().sign_in, Some(sign_in));
     }
     let codex = mac.kept("codex").unwrap();
     assert_eq!(codex.ends_at_ms, Some((now + 9 * DAY_S) * 1000));
@@ -173,7 +185,7 @@ async fn the_owning_computer_renews_codexs_pass_once() {
     mac.vendor.next_codex_pass(&next);
     let mut changes = mac.runtime.shared().changes();
     let sign_in = SharedSignIn {
-        secret: old,
+        sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
     };
@@ -182,7 +194,7 @@ async fn the_owning_computer_renews_codexs_pass_once() {
         .set("sign-in/codex", sign_in.encode_to_vec())
         .unwrap();
     tokio::time::timeout(PATIENCE, async {
-        while mac.kept("codex").unwrap().secret != next {
+        while mac.kept("codex").unwrap().sign_in != Some(shared_pass(&next)) {
             changes.changed().await.unwrap();
         }
     })
@@ -206,7 +218,7 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
     let next = codex_pass_of("work", now, now + 10 * DAY_S);
     mac.vendor.next_codex_pass(&next);
     let sign_in = SharedSignIn {
-        secret: old.clone(),
+        sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
     };
@@ -222,6 +234,6 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
     .await
     .expect("Codex to be asked");
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(mac.kept("codex").unwrap().secret, old);
+    assert_eq!(mac.kept("codex").unwrap().sign_in, Some(shared_pass(&old)));
     mac.stop().await;
 }

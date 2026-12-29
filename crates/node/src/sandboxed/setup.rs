@@ -450,6 +450,7 @@ impl Sandboxed {
                 agent_id: agent.clone(),
                 script,
                 summary,
+                ..SetUpProposal::default()
             });
         })
         .map_err(cannot)?;

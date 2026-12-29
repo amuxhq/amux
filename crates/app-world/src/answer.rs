@@ -118,7 +118,10 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             let mut unpaired = pairing::unpair(&here, *request).await?;
             if lost {
                 let had = &here.shell.sandboxes.borrow().to_replace;
-                unpaired.to_replace.clone_from(had);
+                let had = had.iter().map(|what| wire::ToReplace {
+                    what: Some(what.clone()),
+                });
+                unpaired.to_replace = had.collect();
             }
             Ok(Response::Unpair(Box::new(unpaired)))
         }),

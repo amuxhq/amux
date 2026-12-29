@@ -6,6 +6,7 @@ import "amux/v1/dump.proto";
 import "amux/v1/installation_service.proto";
 import "amux/v1/link.proto";
 import "amux/v1/pairing_service.proto";
+import "amux/v1/shared_values.proto";
 
 // One profile's administration: its account connection, the devices it asks
 // and invites to pair, the hosts it trusts, and its diagnostic dump.
@@ -41,6 +42,8 @@ service ProfileAdminService {
   rpc RedeemSignIn(RedeemSignInRequest) returns (RedeemSignInResponse);
   rpc ListPeers(ListPeersRequest) returns (ListPeersResponse);
   rpc Unpair(UnpairRequest) returns (UnpairResponse);
+  // Says whether a paired device is this person's own (`Trusted.yours`).
+  rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
   // Ignores a host this machine is not paired with, or stops ignoring it.
   rpc SetIgnored(SetIgnoredRequest) returns (SetIgnoredResponse);
   // The person looked at the device list: nothing on it is new any more.
@@ -291,11 +294,28 @@ message UnpairRequest {
 message UnpairResponse {
   Peer peer = 1;
   // Removed from the devices that share the person's secrets: every one it
-  // had, by its name on the shared list (`sign-in/claude`,
-  // `sandbox-provider/<id>`, `file/<repository>//<path>`), which only
-  // replacing it where it came from takes back.
-  repeated string to_replace = 2;
+  // had, which only replacing it where it came from takes back.
+  repeated ToReplace to_replace = 2;
 }
+
+// Something a lost device had.
+message ToReplace {
+  oneof what {
+    // A program's sign-in, by the program's name.
+    string sign_in = 1;
+    // The key of an account sandboxes run on.
+    bytes sandbox_provider_id = 2;
+    RepositoryFile file = 3;
+    bytes secret_id = 4;
+  }
+}
+
+message SetDeviceYoursRequest {
+  bytes host_id = 1;
+  bool yours = 2;
+}
+
+message SetDeviceYoursResponse {}
 
 message SetIgnoredRequest {
   bytes host_id = 1;

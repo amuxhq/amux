@@ -447,15 +447,15 @@ impl Sandboxes {
                     }
                 })
                 .collect(),
-            files: (at.file_paths.iter())
-                .map(|path| {
+            files: (at.files.iter())
+                .map(|file| {
                     let forget = SandboxesAct::ForgetFile {
                         repository: address(),
-                        path: path.clone(),
+                        path: file.path.clone(),
                     };
                     SharedFileRow {
-                        path: path.clone(),
-                        said: (at.files_in_git.contains(path)).then(|| words::GIT_HAS.to_owned()),
+                        path: file.path.clone(),
+                        said: (file.in_git).then(|| words::GIT_HAS.to_owned()),
                         remove: self.button(profile, "Remove", forget),
                     }
                 })
@@ -496,8 +496,7 @@ impl Sandboxes {
         let Some(fleet) = known.fleet else {
             return Vec::new();
         };
-        let asked = known.said.ask_about_host_ids.iter();
-        let hosts = asked.filter_map(|id| fleet.host(id));
+        let hosts = fleet.hosts().filter(|host| host.asks_whose());
         hosts
             .map(|host| {
                 let device = ByteKey(host.host_id().to_vec());

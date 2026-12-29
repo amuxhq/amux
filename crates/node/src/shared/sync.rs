@@ -18,13 +18,14 @@ use shared_values::{Entry, Stamp};
 use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tonic::Status;
+use wire::sync_shared_response::News;
 use wire::{
     DeviceStanding as Standing, HostEntry, SharedDevice, SharedStamp, SharedValue,
     SyncSharedRequest, SyncSharedResponse,
 };
 
 use super::devices::{
-    Sharing, device_name, devices, sharing, standing, standing_name, standing_value,
+    Sharing, device_name, devices, said_yours, sharing, standing, standing_name, standing_value,
     still_to_replace,
 };
 use super::{Shared, SharedError};
@@ -95,16 +96,6 @@ impl ProfileRuntime {
         sharing(said, on_account, platform)
     }
 
-    /// The paired devices the person has still to say are theirs or not.
-    pub fn devices_to_ask_about(&self) -> Vec<HostId> {
-        let paired = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
-        paired
-            .into_iter()
-            .map(|(host, ..)| host)
-            .filter(|host| self.sharing_with(*host) == Sharing::Ask)
-            .collect()
-    }
-
     /// The person said whether `host` is theirs.
     pub fn say_yours(&self, host: HostId, yours: bool) -> Result<(), SharedError> {
         let said = match yours {
@@ -172,10 +163,17 @@ impl ProfileRuntime {
         tokio::spawn(async move {
             let mut following: HashMap<HostId, AbortHandle> = HashMap::new();
             let mut tasks = JoinSet::new();
+            let mut told = None;
             loop {
                 hosts.borrow_and_update();
                 changes.borrow_and_update();
                 let Some(me) = runtime.upgrade() else { return };
+                let said = me.shared.read(said_yours);
+                if told.as_ref() != Some(&said) {
+                    told = Some(said.clone());
+                    let said = daemon_core::Input::SaidYours { devices: said };
+                    me.driver().report(said);
+                }
                 me.describe_own_device();
                 me.forget_removed_devices().await;
                 let linked = me.linked_devices();
@@ -288,16 +286,17 @@ impl ProfileRuntime {
             shared: self.shared.clone(),
             hosts: self.subscribe_hosts(),
             changes: self.shared.changes(),
+            opened: self.vaults.changes(),
             to: from,
             held,
             next: VecDeque::new(),
+            can_be_let_in: false,
         };
         Box::pin(futures_util::stream::unfold(
             sending,
             |mut sending| async move {
-                let (name, entry) = sending.next().await?;
-                let value = Some(shared_value(name, entry));
-                let response = SyncSharedResponse { value };
+                let news = Some(sending.next().await?);
+                let response = SyncSharedResponse { news };
                 Some((Ok(response), sending))
             },
         ))
@@ -324,21 +323,32 @@ struct Sending {
     shared: Arc<Shared>,
     hosts: watch::Receiver<Vec<HostEntry>>,
     changes: watch::Receiver<u64>,
+    /// Rings as amux opens or closes here.
+    opened: watch::Receiver<u64>,
     to: HostId,
     /// What it holds, and has been sent.
     held: BTreeMap<String, Stamp>,
     next: VecDeque<(String, Entry)>,
+    /// What it was told last of whether this device can be let in.
+    can_be_let_in: bool,
 }
 
 impl Sending {
-    /// The next change to send; none once there is nobody to send from.
-    async fn next(&mut self) -> Option<(String, Entry)> {
+    /// The next thing to send; none once there is nobody to send from.
+    async fn next(&mut self) -> Option<News> {
         loop {
             self.hosts.borrow_and_update();
             self.changes.borrow_and_update();
+            self.opened.borrow_and_update();
             // Asked before every entry: a device just removed is sent no
             // more of the list, however much of it was waiting.
-            if self.runtime.upgrade()?.sharing_with(self.to) == Sharing::Shared {
+            let runtime = self.runtime.upgrade()?;
+            if runtime.sharing_with(self.to) == Sharing::Shared {
+                let can_be_let_in = runtime.vaults.is_open_here();
+                if self.can_be_let_in != can_be_let_in {
+                    self.can_be_let_in = can_be_let_in;
+                    return Some(News::CanBeLetIn(can_be_let_in));
+                }
                 if self.next.is_empty() {
                     let mut next = self.shared.read(|list| list.newer_than(&self.held));
                     // Values first. A secret is replaced by writing another
@@ -349,12 +359,14 @@ impl Sending {
                 }
                 if let Some((name, entry)) = self.next.pop_front() {
                     self.held.insert(name.clone(), entry.stamp);
-                    return Some((name, entry));
+                    return Some(News::Value(shared_value(name, entry)));
                 }
             }
+            drop(runtime);
             tokio::select! {
                 more = self.hosts.changed() => more.ok()?,
                 more = self.changes.changed() => more.ok()?,
+                more = self.opened.changed() => more.ok()?,
             }
         }
     }
@@ -366,23 +378,12 @@ fn not_kept(written: Result<bool, SharedError>) {
     }
 }
 
-/// Follows `host`'s list, and whether it can be let in, until aborted.
+/// Follows `host`'s list, and whether it can be let in, until aborted: again
+/// whenever its stream ends.
 async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
-    tokio::join!(
-        again(&runtime, host, follow_once),
-        again(&runtime, host, super::vaults::follow_once),
-    );
-}
-
-/// Follows one of them, again whenever its stream ends.
-async fn again(
-    runtime: &Weak<ProfileRuntime>,
-    host: HostId,
-    once: impl AsyncFn(&Weak<ProfileRuntime>, HostId) -> Result<bool, Status>,
-) {
     let mut wait = AGAIN_MS;
     loop {
-        match once(runtime, host).await {
+        match follow_once(&runtime, host).await {
             Ok(true) => wait = AGAIN_MS,
             Ok(false) => {}
             Err(status) => {
@@ -401,9 +402,10 @@ async fn again(
 /// anything.
 async fn follow_once(runtime: &Weak<ProfileRuntime>, host: HostId) -> Result<bool, Status> {
     let gone = || Status::unavailable("no channel to it");
-    let (shared, edge) = {
+    let (shared, vaults, edge) = {
         let me = runtime.upgrade().ok_or_else(gone)?;
-        (me.shared.clone(), me.edge().ok_or_else(gone)?)
+        let edge = me.edge().ok_or_else(gone)?;
+        (me.shared.clone(), me.vaults.clone(), edge)
     };
     let mut client = edge.peer(host).await.map_err(|_| gone())?;
     drop(edge);
@@ -411,13 +413,21 @@ async fn follow_once(runtime: &Weak<ProfileRuntime>, host: HostId) -> Result<boo
         held: stamps(&shared),
     };
     let mut stream = client.peer.sync_shared(request).await?.into_inner();
+    // What it said is so for as long as it can still say otherwise.
+    let opened = vaults.open_on(host);
     let mut heard = false;
     while let Some(response) = stream.message().await? {
-        if let Some(change) = response.value.and_then(read_entry) {
-            shared
-                .take(vec![change])
-                .map_err(|error| Status::internal(error.to_string()))?;
-            heard = true;
+        heard = true;
+        match response.news {
+            Some(News::Value(value)) => {
+                if let Some(change) = read_entry(value) {
+                    shared
+                        .take(vec![change])
+                        .map_err(|error| Status::internal(error.to_string()))?;
+                }
+            }
+            Some(News::CanBeLetIn(can)) => opened.says(can),
+            None => {}
         }
     }
     Ok(heard)

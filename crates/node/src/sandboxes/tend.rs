@@ -332,6 +332,15 @@ impl std::convert::From<Stands> for Standing {
     }
 }
 
+/// The time zone a person is in, by the one their device is in. A server left
+/// in the one they come with says nothing of its person, whose laptop may have
+/// told the sandbox before.
+fn persons_time_zone(device: Option<&str>) -> String {
+    let is_nobodys = |zone: &&str| ["UTC", "Etc/UTC", "Etc/Unknown"].contains(zone);
+    let zone = device.filter(|zone| !is_nobodys(zone));
+    zone.unwrap_or_default().to_owned()
+}
+
 impl ProfileRuntime {
     /// Whether there is a link to `host`, and this device's copy of its chats
     /// is current.
@@ -491,6 +500,7 @@ impl ProfileRuntime {
             forgets: facts.memory.is_some(),
             idle_seconds: facts.idle.as_secs() as u32,
             sent_at_ms: self.clock_now(),
+            time_zone: persons_time_zone(jiff::tz::TimeZone::system().iana_name()),
             pubkey: sandbox.pubkey.clone(),
             ..task
         })
@@ -641,4 +651,17 @@ async fn waits(runtime: &Runtime, unit: &Unit) -> bool {
     runtime
         .upgrade()
         .is_some_and(|me| me.sandboxes.get(unit.id).is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_in_no_zone_of_its_own_moves_no_sandbox() {
+        assert_eq!(persons_time_zone(Some("Europe/Oslo")), "Europe/Oslo");
+        for nobodys in [Some("UTC"), Some("Etc/UTC"), None] {
+            assert_eq!(persons_time_zone(nobodys), "");
+        }
+    }
 }

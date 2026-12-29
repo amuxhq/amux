@@ -238,6 +238,7 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
         | Input::Plan { .. }
         | Input::Candidates { .. }
         | Input::OwnProfiles { .. }
+        | Input::SaidYours { .. }
         | Input::Dialling(_)
         | Input::Line(_)
         | Input::NetworkChanged

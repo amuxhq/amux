@@ -798,6 +798,14 @@ Then:
    lockfile, with another lockfile on a branch `later`.
    `a_size_a_real_plan_lacks` is for an account whose plan has no machine of
    16 GB.
+
+   `spec_real_agents` is about words: whether a real Claude and a real Codex
+   understand what amux tells them of a worktree, of what their person shares
+   and of a message from an agent they do not know. Its stories need
+   `"real_agents": true`, a `repository` and `"works_secs": 1500`, and all but
+   the longest `"real_devices": true`, which runs this computer's own Claude and
+   Codex under its owner's sign-ins. A Codex in a sandbox is not among them: it
+   needs a person to sign it in.
 4. Run one story at a time:
 
    ```sh

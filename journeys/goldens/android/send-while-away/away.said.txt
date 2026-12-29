@@ -1,8 +1,9 @@
 button Back
 button backups, cabin · away
 button More
-text cabin is away. This chat fills in when it is back.
-field cabin is out of reach · your draft is kept | Check last night's backup.
+text cabin is offline. This chat fills in when it is back.
+text cabin is offline.
+field cabin is offline · your draft is kept | Check last night's backup.
 button Attach
 button claude-fake-1, Medium
 button Dictate

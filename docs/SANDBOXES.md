@@ -595,6 +595,9 @@ that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
 don't. (At Sprites they are put to sleep cold instead.)
 
+The stories that only a real machine can tell are built with the `live` feature
+alone, into `sandbox_stories_live`, which `just live sandbox-stories` runs.
+
 `spec_set_up` tells how a repository is set up, on the pretend provider. Its
 last story is for real machines alone, and does nothing without: a real Claude
 is given `tasks`, each in a sandbox of its own, one after the other, and what it
@@ -616,9 +619,10 @@ It needs what the story of a real Claude does, with `"works_secs": 90000`,
 `next_day_secs`, how long the settled chats are left, and `next_day`, a file it
 also waits for. A machine whose amux is killed runs until its provider's limit,
 up to two hours; `"limit_now": true` has the provider stop it at once. With
-`AMUX_TEST_TEN_STEPS=<folder>` and nothing else set it is
-told on the pretend provider within three minutes, but for the two steps that
-need a real one.
+`AMUX_TEST_TEN_STEPS=<folder>` and nothing else set,
+`scripts/buck2 run //crates/net-harness:sandbox_stories_live -- the_ten_steps`
+tells it on the pretend provider within three minutes, but for the two steps
+that need a real one.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.

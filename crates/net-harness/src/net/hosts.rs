@@ -6,7 +6,7 @@ impl Net {
     pub(super) fn create_host(&mut self, decl: &HostDecl) -> Result<(), NetError> {
         // A daemon in its own process keeps the machine's time, which a
         // driven clock cannot advance.
-        if decl.runs_as_process() && self.driven.is_some() {
+        if decl.runs_as_process() && self.clock().is_some() {
             return Err(NetError::Process {
                 host: decl.name.clone(),
                 why: "a process host keeps wall time: start the net with ClockMode::Wall"
@@ -398,7 +398,7 @@ impl Net {
             data_dir: host.info.data_dir.clone(),
             boot_id: Some(format!("boot-{}", host.boot)),
             launch: self.launch(&host.info, None),
-            clock: self.clock.clone(),
+            clock: self.clock.shared(),
             push: (self.push.clone()).unwrap_or_else(|| Arc::new(node::NoopSender)),
             daemon_log: None,
             supervisor_log: None,

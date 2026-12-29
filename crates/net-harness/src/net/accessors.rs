@@ -55,13 +55,15 @@ impl Net {
 
     /// The policy clock, when the net is driven.
     pub fn clock(&self) -> Option<&DrivenClock> {
-        self.driven.as_ref()
+        match &self.clock {
+            NetClock::Driven(clock) => Some(clock),
+            NetClock::Wall(_) => None,
+        }
     }
 
-    /// Moves policy time on every host.
+    /// Moves policy time on every host in the net's process.
     pub fn advance(&self, by: Duration) -> Result<Ack, NetError> {
-        let driven = self.driven.as_ref().ok_or(NetError::WallClock)?;
-        driven.advance(by);
+        self.clock.advance(by);
         Ok(self.ack(format!("policy time +{}ms", by.as_millis())))
     }
 

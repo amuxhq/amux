@@ -11,14 +11,16 @@ KIND is one of:
     address   the tests that reach unsafe code and C under the address
               sanitizer (`just sanitize address`)
     thread    the same under the thread sanitizer (`just sanitize thread`)
+    devices   the simulated life of the Mac engine's devices, from tens of
+              thousands of seeds where a change runs two hundred
     fuzz      bounded fuzz smoke run across every fuzz target (`just fuzz-smoke`)
     quarantine  re-probe every quarantined flaky test across 10 rounds to
                 spot healed (`10/10`) and hard-broken (`0/10`) tests
 
 These look for faults rarer than a change should wait on, and take longer:
 the models are exhaustive searches that run for hours. The quarantine probe
-builds through Buck2, so it needs a Linux worker in reach, as `just test`
-does. The deep checks workflow
+and the devices build through Buck2, so they need a Linux worker in reach, as
+`just test` does. The deep checks workflow
 (.github/workflows/deep.yml) runs each kind on `nova` at low priority, and
 the models one job per model. Run one here with the same command to reproduce a job.
 
@@ -46,6 +48,12 @@ KINDS: dict[str, list[tuple[str, list[str]]]] = {
     ],
     "thread": [
         ("the thread sanitizer", ["just", "sanitize", "thread"]),
+    ],
+    "devices": [
+        (
+            "the Mac engine's devices",
+            ["env", "SEEDS=50000", "scripts/buck2", "run", "//crates/vm-devices:integration"],
+        ),
     ],
     "fuzz": [
         ("the fuzz targets", ["just", "fuzz-smoke", "--seconds", "15"]),

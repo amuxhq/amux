@@ -37,3 +37,5 @@ just test //crates/vm-devices:                       # what every change runs
 SEEDS=20000 scripts/buck2 run //crates/vm-devices:integration
 SEED=8123 scripts/buck2 run //crates/vm-devices:integration   # one again
 ```
+
+Every night runs 50,000 ([Deep checks](../../docs/CI.md#deep-checks)).

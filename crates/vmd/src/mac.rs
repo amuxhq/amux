@@ -402,7 +402,7 @@ impl Host for Mac {
         &'a self,
         images: &'a Path,
         name: &'a str,
-        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+        downloaded: &'a (dyn Fn(u32) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>> {
         let from = PathBuf::from(name);
         if !from.is_absolute() {

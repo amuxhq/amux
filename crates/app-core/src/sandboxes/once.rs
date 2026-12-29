@@ -11,6 +11,9 @@ pub fn repository_name(address: &str) -> &str {
     words::repository(address)
 }
 
+/// What a computer getting ready does once it has the whole of the image.
+pub const ONCE_DOWNLOADED: &str = "unpacking, adding the agents";
+
 /// Asked before the code of pull request `number` runs, where it was
 /// written by someone who cannot push to its repository, or where that is
 /// not known.
@@ -84,7 +87,7 @@ pub fn go_with_amux(
 /// What the chat in `sandbox` is called, which is what a person knows it by.
 fn chat_name<'a>(sandbox: &'a wire::SandboxStatus, agents: &'a [wire::Agent]) -> &'a str {
     let mut its = (agents.iter()).filter(|agent| agent.host_id == sandbox.sandbox_id);
-    let chat = its.find(|agent| agent.parent.is_none());
+    let chat = its.find(|agent| super::is_a_chat(agent));
     chat.map_or_else(
         || words::repository(&sandbox.repository),
         ui_state::shown_name,
@@ -190,6 +193,11 @@ mod tests {
             let agent = wire::Agent {
                 agent_id: id.clone(),
                 host_id: id.clone(),
+                // An agent elsewhere may have asked for one.
+                parent: (title == "works").then(|| wire::AgentRef {
+                    host_id: b"asked for it".to_vec(),
+                    agent_id: b"asked for it".to_vec(),
+                }),
                 created_at_ms: at - 90 * DAY,
                 lifecycle: wire::Lifecycle::Live as i32,
                 status: Some(Box::new(wire::AgentStatus {
@@ -216,6 +224,8 @@ mod tests {
                 ..Default::default()
             }
         };
+        // On a device of the person's, so in no sandbox.
+        add("asked for it", Awake, Phase::Idle, 0);
         said.sandboxes = vec![
             // As this device was told of it by another, when it was made.
             SandboxStatus {

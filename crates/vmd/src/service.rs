@@ -691,9 +691,9 @@ impl Service {
         (!is_ready).then(|| ready.so_far.clone())
     }
 
-    pub fn downloaded(&self, percent: Option<u32>) {
+    pub fn downloaded(&self, percent: u32) {
         lock(&self.ready).so_far = MachinesPreparing {
-            downloaded_percent: percent,
+            downloaded_percent: Some(percent),
             problem: String::new(),
         };
     }

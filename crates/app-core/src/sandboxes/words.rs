@@ -366,7 +366,10 @@ pub(super) fn computer_unready(computer: &str) -> String {
 /// `downloaded` is a percentage, while there is something to download, and
 /// `closes` that the app has a window to be closed.
 pub(super) fn meanwhile(downloaded: Option<u32>, closes: bool) -> Option<String> {
-    let done = downloaded.map(|done| format!("{done}% downloaded."));
+    let done = downloaded.map(|done| match done {
+        100 => "Unpacking, adding the agents.".to_owned(),
+        done => format!("{done}% downloaded."),
+    });
     let closes = closes.then(|| "You can close this window.".to_owned());
     let said: Vec<_> = done.into_iter().chain(closes).collect();
     (!said.is_empty()).then(|| said.join(" "))
@@ -628,10 +631,14 @@ pub(super) fn for_so_long(at_ms: i64, now: &jiff::Zoned) -> String {
     }
 }
 
-/// The same after what is so: "since yesterday", "3 weeks".
+/// The same after what is so: "5 min", "since yesterday", "3 weeks".
 pub(super) fn since_or_so_long(at_ms: i64, now: &jiff::Zoned) -> String {
     match days_since(at_ms, now) {
-        0 => "since today".to_owned(),
+        0 => match (now.timestamp().as_millisecond() - at_ms) / 60_000 {
+            minutes @ ..60 => format!("{} min", minutes.max(1)),
+            minutes @ 60..120 => format!("{} hour", minutes / 60),
+            minutes => format!("{} hours", minutes / 60),
+        },
         1 => "since yesterday".to_owned(),
         days => so_many_days(days),
     }
@@ -1343,7 +1350,7 @@ mod tests {
         assert_eq!(
             [0, 1, 2, 13, 14, 25].map(since),
             [
-                "since today",
+                "1 min",
                 "since yesterday",
                 "2 days",
                 "13 days",
@@ -1351,6 +1358,8 @@ mod tests {
                 "3 weeks"
             ]
         );
+        let today = |minutes: i64| since_or_so_long(ago(0) - minutes * 60_000, &now);
+        assert_eq!([59, 60, 300].map(today), ["59 min", "1 hour", "5 hours"]);
         assert_eq!(
             [0, 1, 63].map(|days| so_old(ago(days), &now)),
             ["made today", "1 day old", "9 weeks old"]

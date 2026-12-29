@@ -355,6 +355,12 @@ pub(crate) struct Known<'a> {
     pub(crate) fleet: Option<&'a FleetState>,
 }
 
+/// Whether no agent of the same sandbox started it.
+fn is_a_chat(agent: &wire::Agent) -> bool {
+    let parent = agent.parent.as_ref();
+    parent.is_none_or(|parent| parent.host_id != agent.host_id)
+}
+
 impl<'a> Known<'a> {
     /// None where this daemon runs none, or has not said yet.
     pub(crate) fn of(profile: &ProfileId, told: &'a Told) -> Option<Self> {
@@ -540,10 +546,17 @@ impl<'a> Known<'a> {
 
     /// The chat a sandbox is for: the oldest of its own.
     pub(crate) fn chat_of(self, sandbox: &[u8]) -> Option<ui_state::AgentKey> {
-        let roots = self.fleet?.roots();
-        let of = roots.filter(|agent| agent.host_id == sandbox);
-        of.min_by_key(|agent| agent.created_at_ms)
+        let chats = self.chats_in(sandbox);
+        chats
+            .min_by_key(|agent| agent.created_at_ms)
             .map(ui_state::agent_key)
+    }
+
+    /// The chats in a sandbox: an agent another one there started is part of
+    /// that one's, and one started from elsewhere has the sandbox to itself.
+    fn chats_in(self, sandbox: &[u8]) -> impl Iterator<Item = &'a wire::Agent> {
+        let all = self.fleet.into_iter().flat_map(|fleet| fleet.agents());
+        all.filter(move |agent| agent.host_id == sandbox && is_a_chat(agent))
     }
 
     /// Since when nothing has gone on in any chat of a sandbox. None where that

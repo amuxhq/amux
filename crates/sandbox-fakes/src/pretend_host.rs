@@ -546,7 +546,7 @@ impl Host for PretendHost {
         &'a self,
         images: &'a Path,
         name: &'a str,
-        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+        downloaded: &'a (dyn Fn(u32) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>> {
         Box::pin(async move {
             let mut preparing = self.0.preparing.subscribe();
@@ -554,7 +554,7 @@ impl Host for PretendHost {
                 match preparing.borrow_and_update().clone() {
                     None => break,
                     Some(so_far) if !so_far.problem.is_empty() => bail!(so_far.problem),
-                    Some(so_far) => downloaded(so_far.downloaded_percent),
+                    Some(so_far) => so_far.downloaded_percent.into_iter().for_each(downloaded),
                 }
                 preparing.changed().await?;
             }

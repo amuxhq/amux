@@ -3711,7 +3711,16 @@ fn a_task_waits_for_its_computer_to_get_ready() {
     assert_eq!(row.line, "Getting ready · 40% downloaded");
     assert_eq!(row.notice, None, "its line says so");
 
-    // Nothing is being downloaded by now.
+    let unpacks = |held: &mut wire::SandboxesHeld| {
+        held.getting_ready = true;
+        held.downloaded_percent = Some(100);
+    };
+    atlas.says_of_sandboxes(Some(shown::held(unpacks)));
+    desk.w.settle();
+    let step = "Getting ready · unpacking, adding the agents";
+    assert_eq!(desk.runs("atlas").line, step);
+
+    // It doesn't say how far it is.
     atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
     desk.w.settle();
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));

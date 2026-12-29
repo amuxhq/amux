@@ -604,7 +604,7 @@ impl Host for Computer {
         &'a self,
         images: &'a Path,
         name: &'a str,
-        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+        downloaded: &'a (dyn Fn(u32) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>> {
         Box::pin(image::ready(images, name, downloaded))
     }

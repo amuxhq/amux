@@ -1620,6 +1620,15 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
     type_in_terminal(journey, "echo still $((40+2))\n")?;
     journey.wait(|drawn| shows(drawn, "still 42"), "the shell's answer")?;
 
+    // What a command printed, copied and pasted at the prompt.
+    in_terminal(journey, "Copy the output of “echo still $((40+2))”")?;
+    journey.tap("More")?;
+    journey.choose("Paste")?;
+    journey.wait(
+        |drawn| shows(drawn, "work $ still 42"),
+        "what was copied, at the prompt",
+    )?;
+
     // The workspace's terminals, each with its folder, and a new one.
     journey.tap("Terminals")?;
     journey.wait(
@@ -1635,6 +1644,7 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
             "the address a server printed in the terminal opened the preview, titled {}, and back from it the terminal showed the request",
             page["title"]
         ),
+        "a command's output was copied and pasted at the prompt from the terminal's menu".to_owned(),
         "the list of terminals showed the shell as the one in front, and offered a new one".to_owned(),
     ])
 }

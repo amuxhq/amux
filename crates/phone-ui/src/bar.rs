@@ -393,7 +393,7 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
         }
         PhonePage::Tool(id, Tool::Terminal(view)) => {
             let chat = screen.chats.get(id);
-            chat.map_or_else(Bar::default, |chat| terminal(id, chat, *view, on))
+            chat.map_or_else(Bar::default, |chat| terminal(id, chat, *view))
         }
         PhonePage::Tool(id, Tool::Page(page)) => {
             let chat = screen.chats.get(id);
@@ -481,7 +481,7 @@ fn of_agent(menu: &AgentMenu) -> [Choice; 7] {
 }
 
 /// The other terminals of the chat's folder are a press away from each.
-fn terminal(id: &ChatId, chat: &ChatPane, view: u64, on: &On) -> Bar {
+fn terminal(id: &ChatId, chat: &ChatPane, view: u64) -> Bar {
     let Some(terminals) = &chat.terminals else {
         return titled("Terminal");
     };
@@ -518,9 +518,7 @@ fn terminal(id: &ChatId, chat: &ChatPane, view: u64, on: &On) -> Bar {
         ),
     };
     let choices = shown.map(|it| {
-        // A keyboard on an iPhone has the system's own way to paste.
-        let live = matches!(it.state, TerminalState::Live);
-        let paste = match live && on.look.system == System::Android {
+        let paste = match matches!(it.state, TerminalState::Live) {
             true => Offer::Ready(Do::Paste),
             false => Offer::Hidden,
         };

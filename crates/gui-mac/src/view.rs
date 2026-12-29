@@ -1001,6 +1001,8 @@ impl View {
         match ask {
             Ask::Copy(clip) => clipboard::write(board, &clip),
             Ask::Paste => self.tell(Input::Pasted(clipboard::read(board))),
+            // Only what is under a finger asks.
+            Ask::CanPaste => {}
             Ask::Menu { items, at, .. } => {
                 self.ivars().menu.replace(items);
                 let at = Rect {

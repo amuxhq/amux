@@ -441,6 +441,7 @@ impl DrawnBar {
             more: it.more,
             ticked: it.ticked,
             warns: it.warns,
+            pastes: it.does == Offer::Ready(Do::Paste),
             act: offered(it.does),
         };
         let button = |it: Button| {

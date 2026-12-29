@@ -12,7 +12,7 @@ use gui::window::{
 };
 use gui_apple::Gpu;
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send, sel,
 };
@@ -387,6 +387,18 @@ define_class!(
         fn words_place(&self, _: &UIEditMenuInteraction, _: &UIEditMenuConfiguration) -> CGRect {
             self.ivars().menus.words_place(self)
         }
+
+        #[unsafe(method(editMenuInteraction:willDismissMenuForConfiguration:animator:))]
+        fn words_menu_goes(
+            &self,
+            _: &UIEditMenuInteraction,
+            how: &UIEditMenuConfiguration,
+            _: &ProtocolObject<dyn UIEditMenuInteractionAnimating>,
+        ) {
+            if self.ivars().menus.is_up(how) {
+                self.tell(Input::MenuClosed);
+            }
+        }
     }
 );
 
@@ -414,6 +426,10 @@ impl Window for Asks {
                     .map(|it| it.to_string()),
                 ..Clip::default()
             })),
+            Ask::CanPaste => {
+                let can = unsafe { UIPasteboard::generalPasteboard().hasStrings() };
+                view.tell(Input::CanPaste(can));
+            }
             // Only a window is dragged.
             Ask::DragWindow => {}
         }

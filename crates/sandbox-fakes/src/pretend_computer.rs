@@ -83,13 +83,14 @@ impl PretendComputer {
             has_cgroup_2: true,
             runs_machines: true,
             is_a_machine: false,
-            free_memory_mib: 58 << 10,
             all_memory_mib: 62 << 10,
             free_disk: FREE_DISK_GB * GIB,
             has_image: true,
         };
         let has = Has {
-            memory_mib: facts.free_memory_mib,
+            all_memory_mib: facts.all_memory_mib,
+            memory_mib: 58 << 10,
+            pressure: vm_core::Pressure::None,
             free_disk: facts.free_disk,
         };
         let computer = PretendComputer(Arc::new(Shared {
@@ -201,7 +202,6 @@ impl PretendComputer {
         let config = Config {
             memory_mib: u64::from(amounts.memory_gb) << 10,
             disk_bytes,
-            leave_free: self.facts().free_disk.saturating_sub(disk_bytes),
             network: [10, 213],
             image: "pretend".to_owned(),
             owner: self.account().uid,
@@ -419,6 +419,157 @@ mod tests {
         machines.start(&sleeps, GB_8).await.unwrap();
         comes_to(&*machines, &asleep, Power::Running).await;
         assert_eq!(says(&*machines, &sleeps, &look(&still)).await, "runs");
+    }
+
+    fn gb(memory_gb: u32, disk_gb: u32) -> Amounts {
+        Amounts { memory_gb, disk_gb }
+    }
+
+    const GIB_IN_MIB: u64 = 1024;
+
+    /// What one has now decides, and not the size it may grow to.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn as_many_are_awake_as_fit_by_what_they_have() {
+        let computer = computer();
+        computer.turn_on(gb(16, 300));
+        let machines = computer.machines();
+        for number in 1..=5 {
+            makes(&*machines, number).await;
+        }
+        let one_more = |number: u8| {
+            let name = MachineName::new("test-0", &[number; 16], u32::from(number));
+            let machines = machines.clone();
+            async move { machines.create(&name, &From::Base, GB_8, "").await }
+        };
+        let Err(ProviderError::TooManyAwake { said }) = one_more(6).await else {
+            panic!("five that may each need two and one that grows to eight are all that fit");
+        };
+        assert!(said.contains("16 GB"), "{said}");
+        // They have been awake for a while, and use half of that.
+        computer.start();
+        let (sixth, _) = makes(&*machines, 6).await;
+        computer.host().has_memory(&sixth.0, 7 * GIB_IN_MIB, 0);
+        let refused = one_more(7).await;
+        assert!(matches!(refused, Err(ProviderError::TooManyAwake { .. })));
+    }
+
+    /// Has two machines that have been awake for a while, with `gb` for both.
+    async fn two(computer: &PretendComputer, memory_gb: u32) -> [(MachineName, MachineRef); 2] {
+        computer.turn_on(gb(memory_gb, 300));
+        let machines = computer.machines();
+        let two = [makes(&*machines, 1).await, makes(&*machines, 2).await];
+        computer.start();
+        for (name, _) in &two {
+            comes_to(&*machines, name, Power::Running).await;
+        }
+        two
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_that_grows_has_an_idle_one_sleep_early() {
+        let computer = computer();
+        // As the amux in a machine does once nothing goes on there.
+        let amux = computer.0.dir.path().join("m/bin/amux");
+        let sleeps = "#!/bin/sh\necho sleep | socat - VSOCK-CONNECT:2:1025\n";
+        fs::write(&amux, sleeps).unwrap();
+        fs::set_permissions(&amux, fs::Permissions::from_mode(0o755)).unwrap();
+        let [(grows, _), (idles, _)] = two(&computer, 10).await;
+        let machines = computer.machines();
+        computer.host().has_memory(&grows.0, 3 * GIB_IN_MIB, 100);
+        comes_to(&*machines, &idles, Power::Asleep).await;
+        comes_to(&*machines, &grows, Power::Running).await;
+    }
+
+    /// Both are at work, and grow past what there is. The faster one is stopped
+    /// where it is, unless somebody looks at it, and goes on there once the
+    /// other sleeps.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_stopped_for_want_of_memory_goes_on_by_itself() {
+        for is_watched in [false, true] {
+            let computer = computer();
+            let [slow, fast] = two(&computer, 15).await;
+            let machines = computer.machines();
+            let (stops, stays) = match is_watched {
+                false => (&fast, &slow),
+                true => (&slow, &fast),
+            };
+            let watching = is_watched.then(|| {
+                let (machines, name) = (machines.clone(), fast.0.clone());
+                tokio::spawn(async move { machines.watch(&name).await })
+            });
+            let left = "nohup sleep 900 >/dev/null 2>&1 & echo $!";
+            let pid = says(&*machines, &stops.1, left).await;
+            if is_watched {
+                // Until it is heard that somebody looks.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            computer.host().has_memory(&slow.0.0, 7 * GIB_IN_MIB, 50);
+            computer
+                .host()
+                .has_memory(&fast.0.0, 7 * GIB_IN_MIB + 100, 100);
+            comes_to(&*machines, &stops.0, Power::Paused).await;
+            comes_to(&*machines, &stays.0, Power::Running).await;
+
+            machines.stop(&stays.1).await.unwrap();
+            comes_to(&*machines, &stays.0, Power::Asleep).await;
+            let all = machines.list().await.unwrap();
+            let still = all.machine(&stops.0).unwrap().power;
+            assert_eq!(still, Power::Paused, "it would come and go");
+            // A minute later.
+            let paused = computer.root().join("store/machines").join(&stops.0.0);
+            let paused = fs::File::options().write(true).open(paused.join("paused"));
+            let before = std::time::SystemTime::now() - Duration::from_secs(61);
+            paused.unwrap().set_modified(before).unwrap();
+            comes_to(&*machines, &stops.0, Power::Running).await;
+            let look = format!("kill -0 {pid} && echo runs");
+            assert_eq!(says(&*machines, &stops.1, &look).await, "runs");
+            if let Some(watching) = watching {
+                watching.abort();
+            }
+        }
+    }
+
+    /// Only what sandboxes have counts, and never what else is on the disk.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_disk_they_may_use_goes_both_ways() {
+        let computer = computer();
+        computer.turn_on(gb(8, 100));
+        let machines = computer.machines();
+        let (name, _) = makes(&*machines, 1).await;
+        computer.host().has_disk(&name.0, 30 * GIB);
+        computer.has_free(200);
+        let (mut calls, mut root) = crate::own_computer::calls(computer.socket().to_str().unwrap());
+        // It looks at the disk of one that is awake each second.
+        let told = loop {
+            let told = calls.describe_machines(wire::DescribeMachinesRequest {});
+            let told = told.await.unwrap().into_inner();
+            if told.used_disk_bytes >= 30 * GIB {
+                break told;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        assert_eq!(told.used_disk_bytes >> 30, 30);
+        assert_eq!((told.short_disk_bytes, told.wanted_free_bytes), (0, 0));
+        let mut give = async |disk_gb: u64| {
+            let limits = Some(wire::MachineLimits {
+                memory_mib: 8 << 10,
+                disk_bytes: disk_gb * GIB,
+            });
+            let given = root.set_machine_limits(wire::SetMachineLimitsRequest { limits });
+            given
+                .await
+                .map(drop)
+                .map_err(|why| why.message().to_owned())
+        };
+        assert!(give(25).await.unwrap_err().contains("30 GB"));
+        give(60).await.unwrap();
+        // Somebody's own films.
+        computer.has_free(40);
+        let told = calls.describe_machines(wire::DescribeMachinesRequest {});
+        let told = told.await.unwrap().into_inner();
+        assert_eq!(told.used_disk_bytes >> 30, 30);
+        assert!(told.short_disk_bytes > 0 && told.wanted_free_bytes > 10 * GIB);
+        comes_to(&*machines, &name, Power::Asleep).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

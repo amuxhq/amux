@@ -45,6 +45,10 @@ echo trimmed"#;
 const THAW: &str = "exec 9>/run/amux-freeze; flock 9
 if [ -e /run/amux-thaw ]; then kill $(cat /run/amux-thaw); fsfreeze -u /; rm /run/amux-thaw; fi 2>/dev/null";
 
+/// Has the amux in it sleep now if nothing goes on, which it alone can tell.
+/// It says so itself then, as after its usual while.
+const REST: &str = "exec amux internal sandbox rest";
+
 /// What this service runs in a machine for itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {
@@ -159,7 +163,15 @@ pub fn trim(socket: &Path) -> Result<bool> {
 }
 
 pub fn freeze(socket: &Path) -> Result<()> {
-    let output = ask(connect(socket, Some(FREEZES_WITHIN))?, FREEZE, b"")?;
+    own(socket, FREEZE)
+}
+
+pub fn rest(socket: &Path) -> Result<()> {
+    own(socket, REST)
+}
+
+fn own(socket: &Path, script: &str) -> Result<()> {
+    let output = ask(connect(socket, Some(FREEZES_WITHIN))?, script, b"")?;
     if output.code != 0 {
         bail!("{}", String::from_utf8_lossy(&output.stderr));
     }

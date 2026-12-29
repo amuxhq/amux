@@ -99,13 +99,13 @@ pub enum Plan {
     /// belong to, with what it keeps in `dir` ([`crate::sign_in`]).
     SignIn { dir: PathBuf },
     /// The `socat` of a pretend machine, whose folder [`MACHINE_ENV`] names:
-    /// joins its standard streams to what its server listens on for the port
+    /// joins its standard streams to what its computer listens on for the port
     /// its last argument asks for, `VSOCK-CONNECT:2:<port>`.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
     Socat,
 }
 
-/// Names a pretend machine's folder. In it, `server` leads to the sockets of
+/// Names a pretend machine's folder. In it, `computer` leads to the sockets of
 /// what holds the machine.
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 const MACHINE_ENV: &str = "PRETEND_MACHINE";
@@ -571,12 +571,12 @@ fn socat(args: &[String]) -> std::io::Result<()> {
     let port = args
         .last()
         .and_then(|to| to.strip_prefix("VSOCK-CONNECT:2:"));
-    let port = port.ok_or_else(|| Error::other("it only knows its server"))?;
+    let port = port.ok_or_else(|| Error::other("it only knows its computer"))?;
     let machine = std::env::var_os(MACHINE_ENV).ok_or_else(|| Error::other("on no machine"))?;
     // A socket's path has little room, and this one's folder may be deep.
-    std::env::set_current_dir(Path::new(&machine).join("server"))?;
-    let mut server = std::os::unix::net::UnixStream::connect(format!("vsock_{port}"))?;
-    let mut to = server.try_clone()?;
+    std::env::set_current_dir(Path::new(&machine).join("computer"))?;
+    let mut computer = std::os::unix::net::UnixStream::connect(format!("vsock_{port}"))?;
+    let mut to = computer.try_clone()?;
     std::thread::spawn(move || {
         let _ = copy(&mut stdin(), &mut to);
         let _ = to.shutdown(std::net::Shutdown::Write);
@@ -584,7 +584,7 @@ fn socat(args: &[String]) -> std::io::Result<()> {
     // Standard output waits for a whole line, and what comes has none.
     let (mut out, mut part) = (stdout(), [0; 64 << 10]);
     loop {
-        match server.read(&mut part)? {
+        match computer.read(&mut part)? {
             0 => return Ok(()),
             read => out.write_all(&part[..read])?,
         }

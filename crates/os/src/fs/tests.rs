@@ -415,6 +415,27 @@ fn a_hole_gives_its_room_back_and_leaves_the_rest() {
     assert_eq!(left, [vec![7; MB], vec![0; 2 * MB], vec![7; MB]].concat());
 }
 
+/// Where files can share blocks, a clone takes nothing until it is written to,
+/// and what both had is neither's.
+#[cfg(any(target_os = "linux", target_os = "macos"))] // out of scope on Windows: holding sandboxes
+#[test]
+fn a_clone_takes_only_what_was_written_to_it() {
+    const MB: usize = 1 << 20;
+    let dir = tempfile::tempdir().unwrap();
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    fs::write(&one, vec![7; 4 * MB]).unwrap();
+    File::open(&one).unwrap().sync_all().unwrap();
+    assert_eq!(own_size(&one).unwrap(), 4 * MB as u64);
+    if clone_file(&one, &other).is_err() {
+        return;
+    }
+    let mut written = OpenOptions::new().write(true).open(&other).unwrap();
+    written.write_all(&vec![8; MB]).unwrap();
+    written.sync_all().unwrap();
+    assert_eq!(own_size(&other).unwrap(), MB as u64);
+    assert_eq!(own_size(&one).unwrap(), MB as u64);
+}
+
 // Unix only by nature: Windows has no call that swaps two folders.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]

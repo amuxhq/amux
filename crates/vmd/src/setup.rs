@@ -17,7 +17,7 @@ use wire::DescribeMachinesRequest;
 use crate::host::{self, VM_USER, command};
 use crate::image::{client, download, hex};
 use crate::machine::clear;
-use crate::service::{Config, Done, FIRECRACKER, Failed};
+use crate::service::{Config, FIRECRACKER, Failed};
 use crate::update::version_of;
 
 const FIRECRACKER_SHA256: &str = "400ed33374acad0ab938d0462bfcc4b86a972ea0ae36c8caaab2cf9dc9df5d4a";
@@ -506,7 +506,7 @@ async fn install(
     let config = if let Some(mut config) = before {
         mount_pool(root)?;
         config
-            .resize(root, memory_mib, disk_bytes)
+            .give(root, memory_mib, disk_bytes)
             .map_err(|failed| match failed {
                 Failed::Refused(said) => anyhow::anyhow!(said),
                 Failed::Later(error) => error,
@@ -520,18 +520,15 @@ async fn install(
         config
     } else {
         said("Setting room aside");
-        let leave_free = if clones {
+        if clones {
             fs::create_dir_all(root.join("store"))?;
-            os::fs::free_space(root)?.saturating_sub(disk_bytes)
         } else {
             clear(&root.join("pool"))?;
-            make_pool(root, disk_bytes)?;
-            0
-        };
+            make_pool(root, vm_core::first_pool(disk_bytes))?;
+        }
         Config {
             memory_mib,
             disk_bytes,
-            leave_free,
             network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
             image: choices.image.clone(),
             owner: choices.owner,
@@ -812,8 +809,13 @@ pub fn mount_pool(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// How large the pool is; none where machines are on the computer's own disk.
+pub fn pool_size(root: &Path) -> Option<u64> {
+    Some(root.join("pool").metadata().ok()?.len())
+}
+
 /// Makes the pool larger, with everything on it in use.
-pub fn grow_pool(root: &Path, to: u64) -> Done<()> {
+pub fn grow_pool(root: &Path, to: u64) -> Result<()> {
     let (pool, store) = (root.join("pool"), root.join("store"));
     let (pool, store) = (
         pool.to_str().context("a path isn't text")?,
@@ -827,9 +829,9 @@ pub fn grow_pool(root: &Path, to: u64) -> Done<()> {
     Ok(())
 }
 
-/// Makes a pool of `bytes`, all of it taken from the computer now: one that
-/// grew as it was used would fail for every machine at once when something
-/// else filled the disk.
+/// Makes a pool of `bytes`, all of it taken from the computer now, as each part
+/// is that it grows by ([`vm_core::pool`]): a file with holes would fail for
+/// every machine at once when something else filled the disk.
 pub fn make_pool(root: &Path, bytes: u64) -> Result<()> {
     let pool = root.join("pool");
     let path = pool.to_str().context("a path isn't text")?;

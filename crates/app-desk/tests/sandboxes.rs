@@ -1009,7 +1009,7 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
         (
             Of::TooManyAwake,
             "Starts when another sandbox sleeps.",
-            &["Sleep One Now"],
+            &["Sleep “brisk-otter”"],
         ),
         (
             Of::Gone,
@@ -1116,7 +1116,7 @@ fn each_button_of_a_trouble_does_what_it_says() {
     let sleep = desk
         .sandbox_in_trouble(SandboxTrouble::TooManyAwake)
         .buttons;
-    desk.choose(&sleep, "Sleep One Now");
+    desk.choose(&sleep, "Sleep “brisk-otter”");
     let Some(Request::SleepNow(slept)) = desk.asked().pop() else {
         panic!("one is put to sleep");
     };
@@ -1252,6 +1252,7 @@ fn a_setup_an_agent_proposes_is_asked_about_as_a_question_is() {
 fn a_setup_is_answered_in_every_other_way_too() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_set_up);
     desk.sandbox_is(|at| shown::proposes_a_change(at, &agent.agent));
     let card = desk.card().expect("it is asked");
     let AskBody::SetUp {
@@ -1550,6 +1551,7 @@ fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
         (StartsUsed, "Can start from", Some(53_000)),
         (Busy, "Waiting for boat", None),
         (TooManyAwake, "Waiting for another sandbox", None),
+        (Paused, "Paused until boat has memory", None),
         (DeviceOffline, "Starts when boat is back", None),
         (DeviceGettingReady, "Starts when boat is ready", None),
     ];
@@ -2205,19 +2207,21 @@ fn a_computer_is_set_up_with_its_password_and_the_new_agent_runs_there() {
     assert_eq!(
         desk.amounts(),
         [
-            ("40 GB".into(), "Five sandboxes awake at once".into()),
             (
-                "150 GB".into(),
-                "310 GB free. Can grow later, but not shrink".into()
+                "40 GB".into(),
+                "Sandboxes take what they use, up to this between them".into()
             ),
+            ("150 GB".into(), "As they fill. 310 GB free".into()),
         ]
     );
     let sizes = desk.sheet().amounts[0].choices.clone();
     let names: Vec<&str> = sizes.iter().map(|it| &*it.name).collect();
-    let whole = ["8 GB", "16 GB", "24 GB", "32 GB", "40 GB", "48 GB", "56 GB"];
-    assert_eq!(names, whole);
-    desk.press(&sizes[2].pick);
-    assert_eq!(desk.amounts()[0].1, "Three sandboxes awake at once");
+    let all = [
+        "2 GB", "3 GB", "4 GB", "6 GB", "8 GB", "12 GB", "16 GB", "24 GB", "32 GB", "40 GB",
+        "48 GB",
+    ];
+    assert_eq!(names, all);
+    desk.press(&sizes[7].pick);
     // Nothing is sent without a password.
     let set_up = desk.sheet().buttons[0].act.clone();
     assert_eq!(set_up, Offer::Disabled(Why::NothingWritten));
@@ -2320,6 +2324,61 @@ fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
     );
 }
 
+/// What waits for a computer of the person's says what it is short of, and
+/// that nobody has to do anything.
+#[test]
+fn a_computer_says_what_it_is_short_of() {
+    let (mut desk, atlas) = with_computer(shown::held(|_| {}));
+    desk.in_chat();
+    desk.runs_on(atlas);
+    let here = desk.laptop.host_id();
+    desk.says(|it| {
+        it.said
+            .providers
+            .push(shown::runs_on(here.clone(), "laptop"))
+    });
+    let says = |desk: &mut Desk, on: &[u8], trouble: SandboxTrouble| {
+        desk.sandbox_is(|at| {
+            at.sandbox_provider_id = on.to_vec();
+            at.trouble = trouble as i32;
+        });
+        let says = desk.chat_says().expect("it says so");
+        assert!(says.waits);
+        let buttons: Vec<String> = says.buttons.iter().map(|it| it.label.clone()).collect();
+        (says.title, says.detail.unwrap_or_default(), buttons)
+    };
+    let on_atlas = atlas.host_id();
+    let memory = says(&mut desk, &on_atlas, SandboxTrouble::TooManyAwake);
+    assert_eq!(
+        memory.0,
+        "atlas is short of memory. This starts when another sandbox sleeps."
+    );
+    assert_eq!(memory.2, ["Sleep “brisk-otter”", "Raise the Limit"]);
+    let paused = says(&mut desk, &on_atlas, SandboxTrouble::Paused);
+    assert_eq!(paused.0, "Paused until atlas has memory.");
+    assert_eq!(paused.1, "It goes on by itself, where it was.");
+    assert!(paused.2.is_empty());
+
+    atlas.says_of_sandboxes(Some(shown::held(|held| held.short_disk_gb = 5)));
+    let given = says(&mut desk, &on_atlas, SandboxTrouble::TooManyAwake);
+    assert_eq!(given.0, "Sandboxes use all 150 GB of disk they may.");
+    assert_eq!(given.2, ["Raise the Limit"]);
+
+    let nearly_full = shown::held(|held| {
+        (held.short_disk_gb, held.wanted_free_gb, held.used_disk_gb) = (5, 8, 38);
+    });
+    desk.laptop.says_of_sandboxes(Some(nearly_full));
+    let full = says(&mut desk, &here, SandboxTrouble::TooManyAwake);
+    assert_eq!(full.0, "This Mac’s disk is nearly full.");
+    assert_eq!(
+        full.1,
+        "Sandboxes sleep until 8 GB is free. They use 38 GB."
+    );
+    assert_eq!(full.2, ["Show Sandboxes"]);
+    let paused = says(&mut desk, &here, SandboxTrouble::Paused);
+    assert_eq!(paused.0, "Paused until this Mac has memory.");
+}
+
 #[test]
 fn an_account_sudo_turns_away_is_told_who_can() {
     let (mut desk, atlas) = with_computer(asks_a_password());
@@ -2343,17 +2402,15 @@ fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
     assert_eq!(
         desk.amounts(),
         [
-            (
-                "40 GB".into(),
-                "Five sandboxes awake at once. Two are awake now".into()
-            ),
-            ("150 GB".into(), "96 GB used. Another 160 GB is free".into()),
+            ("40 GB".into(), "9 GB in use by 2 that are awake".into()),
+            ("150 GB".into(), "96 GB in use. 160 GB free".into()),
         ]
     );
     let disk: Vec<&str> = (sheet.amounts[1].choices.iter())
         .map(|it| &*it.name)
         .collect();
-    assert_eq!(disk, ["150 GB", "200 GB", "300 GB"], "it never shrinks");
+    let from_what_they_use = ["100 GB", "150 GB", "200 GB"];
+    assert_eq!(disk, from_what_they_use);
     let change = sheet.buttons[0].act.clone();
     assert_eq!(change, Offer::Disabled(Why::NothingWritten));
     desk.does(SandboxesAct::GiveMemory(48));

@@ -14,8 +14,8 @@ use tonic::{Code, Status};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
-    ListMachinesRequest, MachineCopy, MachinePower, MachineSize, RunInMachineRequest,
-    SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
+    HoldMachineRequest, ListMachinesRequest, MachineCopy, MachinePower, MachineSize,
+    RunInMachineRequest, SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
 };
 
 use crate::SandboxProvider;
@@ -31,9 +31,12 @@ const IDLE: Duration = Duration::from_secs(15 * 60);
 /// a link to the computer's daemon from anywhere else.
 pub struct Device<T> {
     calls: MachineServiceClient<T>,
+    base: Option<String>,
     /// How long a sandbox there has nothing to do before it sleeps.
     pub idle: Duration,
-    base: Option<String>,
+    /// The memory one may have there, in GB, smallest first, and what it has
+    /// when nobody chose.
+    pub sizes: (Vec<u32>, u32),
 }
 
 impl<T> Device<T>
@@ -50,6 +53,7 @@ where
             calls: wire::machine_service_client(to),
             idle: IDLE,
             base,
+            sizes: (vec![2, 4, 8], 8),
         }
     }
 }
@@ -80,6 +84,7 @@ fn machine(told: wire::Machine) -> Machine {
         MachinePower::Running => (Power::Running, "running"),
         MachinePower::Stopping => (Power::Stopping, "falling asleep"),
         MachinePower::Asleep => (Power::Asleep, "asleep"),
+        MachinePower::Paused => (Power::Paused, "waiting for memory"),
         MachinePower::Broken | MachinePower::Unspecified => (Power::Broken, "without its disk"),
     };
     Machine {
@@ -109,9 +114,8 @@ where
 {
     fn facts(&self) -> Facts {
         // A computer gives less where it has less.
-        let sizes: Vec<Size> = [2, 4, 8]
-            .map(|memory_gb| Size { cpus: 8, memory_gb })
-            .into();
+        let size = |memory_gb| Size { cpus: 8, memory_gb };
+        let (sizes, usual) = &self.sizes;
         Facts {
             deadline: None,
             sleeps_itself: Some(SLEEP.to_owned()),
@@ -121,8 +125,8 @@ where
             memory: None,
             touch_every: None,
             counts_refused: false,
-            default_size: sizes[2],
-            sizes,
+            default_size: size(*usual),
+            sizes: sizes.iter().copied().map(size).collect(),
             resizes: true,
             base: self.base.clone(),
             updates: None,
@@ -188,6 +192,15 @@ where
         let stopped = calls.stop_machine(StopMachineRequest { name });
         stopped.await.map_err(error)?;
         Ok(())
+    }
+
+    async fn watch(&self, name: &MachineName) {
+        let name = name.0.clone();
+        let mut calls = self.calls.clone();
+        let held = calls.hold_machine(HoldMachineRequest { name });
+        if let Ok(mut held) = held.await {
+            while let Ok(Some(_)) = held.get_mut().message().await {}
+        }
     }
 
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {

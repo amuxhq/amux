@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use prost::Message as _;
 use provider_fakes::script::Step;
-use sandbox_core::provider::Power;
+use sandbox_core::provider::{From, MachineName, Power, Size};
 use sandbox_fakes::pretend_computer::{PretendComputer, Sudo};
 use support::*;
+use vm_core::Amounts;
 use wire::sandboxes_on_host::Standing;
 use wire::{
     ChangeSandboxesRequest, MachinesPreparing, RootAccess, RootAnswer, SandboxTrouble,
@@ -215,5 +216,76 @@ async fn a_computer_whose_sudo_is_free_is_turned_on_with_one_press() {
     world.start(PHONE).await;
     world.until_says(PHONE, OPENED).await;
     assert!(asked.elapsed() < Duration::from_secs(30));
+    world.end().await;
+}
+
+/// Two sandboxes at work outgrow what they may have. The one that grows faster
+/// is stopped in the middle of its turn, which the phone says, and its agent
+/// carries on where it was once the other sleeps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
+    const ADDED: &str = "They add up now.";
+    let computer = PretendComputer::new();
+    let go = Step::WaitFor { path: "go".into() };
+    let steps = vec![text(OPENED), go, text(ADDED), Step::TurnEnd];
+    let world = World::beside(&computer, steps).await;
+    computer.turn_on(Amounts {
+        memory_gb: 15,
+        disk_gb: 150,
+    });
+    is_theirs(&world).await;
+    world.start(PHONE).await;
+    world.until_says(PHONE, OPENED).await;
+    let its = world.machines().await.remove(0);
+
+    let machines = computer.machines();
+    let other = MachineName::new("other", &[9; 16], 1);
+    let size = Size {
+        cpus: 2,
+        memory_gb: 8,
+    };
+    let made = machines
+        .create(&other, &From::Base, size, "")
+        .await
+        .unwrap();
+    let becomes = async |name: &MachineName, wanted: Power| {
+        let became = world.until("it to stand so", || async {
+            let power = machines.list().await.unwrap().machine(name).unwrap().power;
+            (power == wanted)
+                .then_some(())
+                .ok_or(format!("{power:?} and not {wanted:?}"))
+        });
+        became.await.unwrap();
+    };
+    becomes(&other, Power::Running).await;
+    // From here on neither counts as only just started.
+    computer.start();
+    becomes(&other, Power::Running).await;
+    computer.host().has_memory(&other.0, 7 << 10, 50);
+    computer
+        .host()
+        .has_memory(&its.name.0, (7 << 10) + 100, 100);
+    becomes(&its.name, Power::Paused).await;
+    let mut said = world.sandboxes(PHONE).await;
+    until_said(&mut said, "that it is stopped", |said| {
+        let mut all = said.sandboxes.iter();
+        all.any(|one| one.trouble() == SandboxTrouble::Paused)
+            .then_some(())
+    })
+    .await;
+
+    machines.stop(&made.id).await.unwrap();
+    becomes(&other, Power::Asleep).await;
+    // A minute after it was stopped.
+    let paused = computer.root().join("store/machines").join(&its.name.0);
+    let paused = std::fs::File::options()
+        .write(true)
+        .open(paused.join("paused"))
+        .unwrap();
+    let before = std::time::SystemTime::now() - Duration::from_secs(61);
+    paused.set_modified(before).unwrap();
+    becomes(&its.name, Power::Running).await;
+    world.net.open_gate("go").unwrap();
+    world.until_says(PHONE, ADDED).await;
     world.end().await;
 }

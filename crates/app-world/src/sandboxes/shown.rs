@@ -124,6 +124,10 @@ impl Sandboxes {
     }
 
     /// Nobody has said yes to a script for shop.
+    pub fn shop_is_set_up(&mut self) {
+        self.said.repositories[0] = repository(SHOP);
+    }
+
     pub fn shop_is_not_set_up(&mut self) {
         let shop = &mut self.said.repositories[0];
         (shop.at, shop.set_up) = (Vec::new(), None);
@@ -439,6 +443,7 @@ pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxesOnH
     let mut held = wire::SandboxesHeld {
         memory_gb: 40,
         disk_gb: 150,
+        used_memory_gb: 9,
         used_disk_gb: 96,
         awake: 2,
         ..Default::default()

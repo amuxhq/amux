@@ -1027,10 +1027,6 @@ mod tests {
             run: Some(SetUpRun::default()),
             ..SharedSetUp::default()
         };
-        let at = SetUpAt {
-            address: SHOP.into(),
-            sandbox_provider_id: vec![1; 16],
-        };
         let other = no_name("github.com/acme/shop/web", "5e1f");
         for (id, held) in [
             (first, proposed(2, Some(Default::default()))),

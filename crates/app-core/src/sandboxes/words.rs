@@ -163,13 +163,38 @@ pub(super) fn plan_refuses(provider: &str) -> String {
     format!("{provider} won’t start another sandbox.")
 }
 
-pub(super) fn waits_for_another(computer: bool) -> &'static str {
-    match computer {
-        true => {
-            "Your sandboxes are using all the memory they may. This starts when another sleeps."
-        }
-        false => "Starts when another sandbox sleeps.",
-    }
+pub(super) const WAITS_FOR_ANOTHER: &str = "Starts when another sandbox sleeps.";
+
+/// `computer` begins the sentence.
+pub(super) fn short_of_memory(computer: &str) -> String {
+    format!("{computer} is short of memory. This starts when another sandbox sleeps.")
+}
+
+pub(super) fn paused(computer: &str) -> String {
+    format!("Paused until {computer} has memory.")
+}
+
+pub(super) const GOES_ON: &str = "It goes on by itself, where it was.";
+
+/// `computer` begins the sentence.
+pub(super) fn disk_nearly_full(computer: &str) -> String {
+    format!("{computer}’s disk is nearly full.")
+}
+
+pub(super) fn sleep_until_free(wanted_gb: u32, used_gb: u32) -> String {
+    format!("Sandboxes sleep until {wanted_gb} GB is free. They use {used_gb} GB.")
+}
+
+/// They have what their person gave them of the disk.
+pub(super) fn disk_used_up(disk_gb: u32) -> String {
+    format!("Sandboxes use all {disk_gb} GB of disk they may.")
+}
+
+pub(super) const MORE_DISK: &str = "This starts when one is deleted, or they may use more.";
+
+/// Puts the chat called `name` to sleep.
+pub(super) fn sleep(name: &str) -> String {
+    format!("Sleep “{name}”")
 }
 
 pub(super) fn starts_used(provider: &str) -> String {
@@ -235,6 +260,7 @@ pub(super) fn stopped(
         SandboxTrouble::StartsUsed if from => "Can start from".to_owned(),
         SandboxTrouble::StartsUsed | SandboxTrouble::Busy => format!("Waiting for {provider}"),
         SandboxTrouble::TooManyAwake => "Waiting for another sandbox".to_owned(),
+        SandboxTrouble::Paused => paused(provider).trim_end_matches('.').to_owned(),
         SandboxTrouble::DeviceOffline => format!("Starts when {provider} is back"),
         SandboxTrouble::DeviceGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
@@ -422,15 +448,6 @@ pub(super) fn counted_awake(awake: usize, asleep: usize) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// How many, as it begins a sentence.
-pub(super) fn how_many(count: u32) -> String {
-    let words = [
-        "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-    ];
-    let word = words.get(count as usize);
-    word.map_or_else(|| count.to_string(), |word| (*word).to_owned())
-}
-
 fn counted(count: u32, one: &str, many: &str) -> String {
     match count {
         1 => format!("1 {one}"),
@@ -481,6 +498,7 @@ pub(crate) fn known(trouble: SandboxTrouble) -> Option<Trouble> {
         SandboxTrouble::Refused => Some(Trouble::Refused),
         SandboxTrouble::NeverAnswered => Some(Trouble::NeverAnswered),
         SandboxTrouble::TooManyAwake => Some(Trouble::TooManyAwake),
+        SandboxTrouble::Paused => Some(Trouble::Paused),
         SandboxTrouble::StartsUsed => Some(Trouble::StartsUsed),
         SandboxTrouble::Busy => Some(Trouble::Busy),
         SandboxTrouble::DeviceOffline => Some(Trouble::DeviceOffline),

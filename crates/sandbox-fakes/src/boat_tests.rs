@@ -98,7 +98,7 @@ impl StandIn {
             Power::Starting => "provisioned",
             Power::Running => "idle",
             Power::Stopping => "archiving",
-            Power::Asleep => "archived",
+            Power::Asleep | Power::Paused => "archived",
             Power::Broken => "error",
         };
         Some(json!({

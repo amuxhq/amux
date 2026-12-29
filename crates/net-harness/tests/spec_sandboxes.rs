@@ -555,7 +555,10 @@ impl World {
     }
 
     /// How `device` shows every sandbox, from now on.
-    async fn sandboxes(&self, device: &str) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
+    pub(crate) async fn sandboxes(
+        &self,
+        device: &str,
+    ) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
         let asked = wire::SubscribeSandboxesRequest {};
         let mut service = self.service(device).await;
         service
@@ -1321,7 +1324,7 @@ async fn a_device_is_paired_beside_a_sandbox_as_if_it_were_not_there() {
         world
             .until("the laptop to be paired with it too", || async {
                 let now = paired(&mut stranger.clone()).await;
-                (now == ["laptop", COMPUTER])
+                (now == [COMPUTER, "laptop"])
                     .then_some(())
                     .ok_or(now.join(", "))
             })

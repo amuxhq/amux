@@ -225,6 +225,15 @@ const TREES: &str = "trees";
 /// chat there it says nothing: that deletion was cut off, or failed.
 const IS_OVER: &str = "over";
 
+/// In the root, from when the computer this machine is on asks for its memory
+/// until the daemon next looks.
+const SLEEP_EARLY: &str = "sleep-early";
+
+/// Has the sandbox at `root` sleep now if nothing goes on in it.
+pub fn sleep_early(root: &Path) -> std::io::Result<()> {
+    std::fs::write(root.join(SLEEP_EARLY), "")
+}
+
 /// The chats of `own` among `rows`, each an agent and its parent. One started
 /// by another agent here is that chat's, not a chat.
 fn chats<'a>(
@@ -680,8 +689,12 @@ impl Sandboxed {
         };
         let ways = self.ways();
         let free = os::fs::free_space(&self.root).ok();
+        let is_asked_early = std::fs::remove_file(self.root.join(SLEEP_EARLY)).is_ok();
         let mut act = {
             let mut now = self.now.lock().unwrap();
+            if is_asked_early {
+                now.rest.sleep_early();
+            }
             // Counted again under the lock a call enters by.
             let going_on = Work {
                 at_work: going_on.at_work || now.using > 0,

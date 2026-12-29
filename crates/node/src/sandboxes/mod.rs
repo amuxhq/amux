@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
-use prost::Message as _;
 use sandbox_core::device::{Heard, Trouble};
 use sandbox_core::provider::Plan;
 use sandbox_core::slots::Slots;
@@ -107,6 +106,7 @@ impl Standing {
             Some(Trouble::Refused) => SandboxTrouble::Refused,
             Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
             Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
+            Some(Trouble::Paused) => SandboxTrouble::Paused,
             Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
             Some(Trouble::Busy) => SandboxTrouble::Busy,
             Some(Trouble::DeviceOffline) => SandboxTrouble::DeviceOffline,
@@ -300,7 +300,8 @@ impl ProfileRuntime {
                 for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
-                    tasks.spawn(tend::hold(runtime.clone(), unit));
+                    tasks.spawn(tend::hold(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::watch(runtime.clone(), unit));
                 }
                 for at in me.find_set_ups() {
                     tasks.spawn(setup::carry(runtime.clone(), at));

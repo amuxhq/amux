@@ -22,6 +22,7 @@ use tonic::body::Body;
 use tonic::codegen::http;
 use tower::ServiceExt as _;
 use wire::connect_sandbox_provider_response::Event;
+use wire::sandboxes_on_host::Standing as Holds;
 use wire::{
     DeviceStanding as Standing, ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider,
 };
@@ -203,22 +204,25 @@ impl ProfileRuntime {
     /// The machines `host` holds, asked for over the link to it, or here
     /// when it is this host.
     fn machines_on(self: &Arc<Self>, host: HostId) -> Arc<dyn SandboxProvider> {
-        let standing = self
-            .host_entry_of(host)
-            .and_then(|entry| entry.sandboxes?.standing);
-        let base = match standing {
-            Some(wire::sandboxes_on_host::Standing::Held(held)) => {
-                Some(held.base).filter(|base| !base.is_empty())
-            }
+        let said = self.host_entry_of(host).and_then(|entry| entry.sandboxes);
+        let most_mib = said
+            .as_ref()
+            .map_or(0, |said| u64::from(said.most_memory_gb) << 10);
+        let held = match said.and_then(|said| said.standing) {
+            Some(Holds::Held(held)) => Some(held),
             _ => None,
         };
+        let base = held.as_ref().map(|held| held.base.clone());
         let to = ToHost {
             runtime: Arc::downgrade(self),
             host,
         };
-        let mut computer = Device::new(to, base);
+        let mut computer = Device::new(to, base.filter(|base| !base.is_empty()));
         if let Some(idle) = self.launch().accounts.idle_on_computers {
             computer.idle = idle;
+        }
+        if let Some(held) = held {
+            computer.sizes = vm_core::sizes(held.memory_gb, most_mib);
         }
         Arc::new(computer)
     }

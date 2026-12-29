@@ -21,10 +21,25 @@ pub fn at(socket: &str) -> Arc<dyn SandboxProvider> {
     Arc::new(Device::new(Socket(socket.into()), None))
 }
 
+/// All that its service answers.
+#[cfg(test)]
+pub(crate) fn calls(
+    socket: &str,
+) -> (
+    wire::machine_service_client::MachineServiceClient<Socket>,
+    wire::machine_admin_service_client::MachineAdminServiceClient<Socket>,
+) {
+    let socket = Socket(socket.into());
+    (
+        wire::machine_service_client(socket.clone()),
+        wire::machine_admin_service_client(socket),
+    )
+}
+
 /// Connects afresh for each call: a story deletes what it made from another
 /// runtime than it ran on.
 #[derive(Clone)]
-struct Socket(PathBuf);
+pub(crate) struct Socket(PathBuf);
 
 impl Socket {
     async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {

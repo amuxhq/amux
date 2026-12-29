@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
+use futures_util::stream::BoxStream;
 use semver::Version;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
@@ -19,21 +20,24 @@ use wire::machine_service_server::MachineService;
 use wire::{
     CreateMachineRequest, CreateMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteMachineRequest, DeleteMachineResponse,
-    DescribeMachinesRequest, DescribeMachinesResponse, ListMachinesRequest, ListMachinesResponse,
-    Machine, MachineCopy, MachineLimits, MachinePower, MachineSize, RunInMachineRequest,
-    RunInMachineResponse, SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
-    SetMachineLimitsResponse, StartMachineRequest, StartMachineResponse, StopMachineRequest,
-    StopMachineResponse, TurnOffMachinesRequest, TurnOffMachinesResponse,
-    UpdateMachineServiceRequest, UpdateMachineServiceResponse,
+    DescribeMachinesRequest, DescribeMachinesResponse, HoldMachineRequest, HoldMachineResponse,
+    ListMachinesRequest, ListMachinesResponse, Machine, MachineCopy, MachineLimits, MachinePower,
+    MachineSize, RunInMachineRequest, RunInMachineResponse, SaveMachineCopyRequest,
+    SaveMachineCopyResponse, SetMachineLimitsRequest, SetMachineLimitsResponse,
+    StartMachineRequest, StartMachineResponse, StopMachineRequest, StopMachineResponse,
+    TurnOffMachinesRequest, TurnOffMachinesResponse, UpdateMachineServiceRequest,
+    UpdateMachineServiceResponse,
 };
 
 use crate::machine::{Size, clear};
-use crate::service::{Done, FIRECRACKER, Failed, Power, Service, TOOLS_EVERY, Told};
+use crate::service::{Done, FIRECRACKER, Failed, Looked, Power, Service, TOOLS_EVERY, Told};
 use crate::{guest, host, image, setup, tools};
 
 /// Often enough that a machine writing as fast as it can doesn't fill what
 /// is kept free in between.
 const LOOK_AT_ROOM_EVERY: Duration = Duration::from_secs(1);
+/// And that one that takes memory as fast as it can doesn't.
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// How far a machine's clock may be from this computer's.
 const OFF_BY: Duration = Duration::from_secs(1);
 /// How long after a download failed it is tried again.
@@ -70,8 +74,8 @@ pub fn listen_on(socket: &Path, owner: u32) -> Result<UnixListener> {
     Ok(listener)
 }
 
-/// Puts machines to sleep while there is still room to, and keeps their
-/// clocks right, until nothing else has the service.
+/// Keeps room for the machines and their clocks right, until nothing else has
+/// the service.
 fn keep(service: &Weak<Service>) {
     // Neither moves while the computer sleeps, and only one of them is told
     // the time by others.
@@ -80,14 +84,20 @@ fn keep(service: &Weak<Service>) {
         (since.unwrap_or_default(), Instant::now())
     };
     let mut before = ahead();
+    let (mut looked, mut wait) = (Looked::default(), LOOK_AT_ROOM_EVERY);
     loop {
-        std::thread::sleep(LOOK_AT_ROOM_EVERY);
+        std::thread::sleep(wait);
         let Some(service) = service.upgrade() else {
             return;
         };
-        if let Err(error) = service.keep_room() {
-            tracing::warn!("{error:#}");
-        }
+        wait = match service.keep_room(&mut looked) {
+            Ok(true) => LOOK_AGAIN,
+            Ok(false) => LOOK_AT_ROOM_EVERY,
+            Err(error) => {
+                tracing::warn!("{error:#}");
+                LOOK_AT_ROOM_EVERY
+            }
+        };
         service.find_ended();
         let now = ahead();
         let should_be = before.0 + (now.1 - before.1);
@@ -319,6 +329,7 @@ fn on_the_wire(told: Told) -> Machine {
         Power::Running => MachinePower::Running,
         Power::Stopping => MachinePower::Stopping,
         Power::Asleep => MachinePower::Asleep,
+        Power::Paused => MachinePower::Paused,
         Power::Broken => MachinePower::Broken,
     };
     Machine {
@@ -331,6 +342,8 @@ fn on_the_wire(told: Told) -> Machine {
         problem: told.problem,
         made_at_ms: told.made_at_ms,
         repository: told.repository,
+        held_memory_mib: told.held_mib,
+        held_disk_bytes: told.disk_bytes,
         ran_out_of_memory: told.ran_out,
     }
 }
@@ -339,6 +352,21 @@ type Answer<T> = Result<Response<T>, Status>;
 
 #[tonic::async_trait]
 impl MachineService for Calls {
+    type HoldMachineStream = BoxStream<'static, Result<HoldMachineResponse, Status>>;
+
+    async fn hold_machine(
+        &self,
+        request: Request<HoldMachineRequest>,
+    ) -> Answer<Self::HoldMachineStream> {
+        let name = request.into_inner().name;
+        let watched = self.ask(move |service| service.watch(&name)).await?;
+        let held = futures_util::stream::once(async move {
+            let _watched = watched;
+            std::future::pending().await
+        });
+        Ok(Response::new(held.boxed()))
+    }
+
     async fn describe_machines(
         &self,
         _: Request<DescribeMachinesRequest>,
@@ -347,12 +375,13 @@ impl MachineService for Calls {
         let told = self.ask(move |service| {
             let config = service.config();
             let largest = service.largest();
+            let short = service.short()?;
             Ok(DescribeMachinesResponse {
                 limits: Some(MachineLimits {
                     memory_mib: config.memory_mib,
                     disk_bytes: config.disk_bytes,
                 }),
-                awake_memory_mib: service.awake_mib(),
+                awake_memory_mib: service.held_mib(),
                 used_disk_bytes: service.used()?,
                 largest: Some(MachineSize {
                     cpus: largest.cpus,
@@ -360,6 +389,8 @@ impl MachineService for Calls {
                 }),
                 preparing: service.preparing(),
                 version,
+                short_disk_bytes: short.disk_bytes,
+                wanted_free_bytes: short.wanted_free,
             })
         });
         Ok(Response::new(told.await?))

@@ -5,9 +5,7 @@
 use std::collections::BTreeMap;
 
 use ui_state::Stopped;
-use wire::{
-    ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
-};
+use wire::{ByteKey, SandboxPower, SandboxStatus, SandboxStep, SandboxTrouble};
 
 use super::{Known, ProviderKind, SandboxNotice, SandboxWait, Sandboxes, SandboxesAct, words};
 use crate::accounts::AccountsAct;
@@ -254,7 +252,10 @@ impl Known<'_> {
             if words::of_provider(trouble) && !wanted {
                 return None;
             }
-            let provider = self.provider_name(&one.sandbox_provider_id);
+            let provider = match trouble {
+                SandboxTrouble::Paused => self.computer(&one.sandbox_provider_id, false),
+                _ => self.provider_name(&one.sandbox_provider_id),
+            };
             let from = one.starts_from_ms;
             let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
             let stopped = Stopped {
@@ -356,34 +357,47 @@ impl Known<'_> {
         self,
         profile: &ProfileId,
         provider: &[u8],
-        said: Option<String>,
         sandboxes: &Sandboxes,
     ) -> SandboxNotice {
-        let computer = self
-            .provider(provider)
-            .is_some_and(|at| at.kind() == SandboxProviderKind::Device);
         let id = || ByteKey(provider.to_vec());
-        let idle = self.idle_longest(provider).is_some();
-        let sleep =
-            idle.then(|| sandboxes.button(profile, "Sleep One Now", SandboxesAct::SleepOne(id())));
-        // An administrator's limit is theirs to raise.
-        let raise = (self.held(provider).filter(|held| !held.by_administrator)).map(|_| {
-            sandboxes.button(
-                profile,
-                "Raise the Limit",
-                SandboxesAct::ChangeOnDevice(id()),
-            )
-        });
-        SandboxNotice {
-            // A computer's words are ours, and say which of its limits it is.
-            title: said
-                .filter(|_| computer)
-                .unwrap_or_else(|| words::waits_for_another(computer).to_owned()),
-            detail: (!idle).then(|| words::NONE_IDLE.to_owned()),
+        let button = |label: &str, act| sandboxes.button(profile, label, act);
+        let notice = |title: String, detail: Option<String>, buttons| SandboxNotice {
+            title,
+            detail,
             waits: true,
-            buttons: sleep.into_iter().chain(raise).collect(),
+            buttons,
             ..SandboxNotice::default()
+        };
+        let held = self.held_on(provider);
+        // An administrator's limit is theirs to raise.
+        let raise = (self.held(provider).filter(|held| !held.by_administrator))
+            .map(|_| button("Raise the Limit", SandboxesAct::ChangeOnDevice(id())));
+        if let Some(held) = held.filter(|held| held.short_disk_gb > 0) {
+            return match held.wanted_free_gb {
+                0 => notice(
+                    words::disk_used_up(held.disk_gb),
+                    Some(words::MORE_DISK.to_owned()),
+                    raise.into_iter().collect(),
+                ),
+                wanted => notice(
+                    words::disk_nearly_full(&self.computer(provider, true)),
+                    Some(words::sleep_until_free(wanted, held.used_disk_gb)),
+                    vec![button("Show Sandboxes", SandboxesAct::Open)],
+                ),
+            };
         }
+        let idle = self.idle_longest(provider);
+        let sleep = idle.map(|one| {
+            let name = self.chat_name(&one.sandbox_id);
+            let label = name.map_or_else(|| "Sleep One Now".to_owned(), |name| words::sleep(&name));
+            button(&label, SandboxesAct::SleepOne(id()))
+        });
+        let title = match held {
+            Some(_) => words::short_of_memory(&self.computer(provider, true)),
+            None => words::WAITS_FOR_ANOTHER.to_owned(),
+        };
+        let none = idle.is_none().then(|| words::NONE_IDLE.to_owned());
+        notice(title, none, sleep.into_iter().chain(raise).collect())
     }
 
     /// What the chat of `sandbox` says of it, if there is anything.
@@ -413,8 +427,14 @@ impl Known<'_> {
                 self.of_provider(profile, &sandbox.sandbox_provider_id, wrong, sandboxes)?
             }
             SandboxTrouble::TooManyAwake => {
-                self.waits_for_a_place(profile, &sandbox.sandbox_provider_id, said, sandboxes)
+                self.waits_for_a_place(profile, &sandbox.sandbox_provider_id, sandboxes)
             }
+            SandboxTrouble::Paused => SandboxNotice {
+                title: words::paused(&self.computer(&sandbox.sandbox_provider_id, false)),
+                detail: Some(words::GOES_ON.to_owned()),
+                waits: true,
+                ..SandboxNotice::default()
+            },
             SandboxTrouble::Gone => SandboxNotice {
                 title: words::gone(&self.provider_name(&sandbox.sandbox_provider_id)),
                 buttons: vec![button(

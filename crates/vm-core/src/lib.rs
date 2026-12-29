@@ -17,11 +17,14 @@ mod limits;
 mod machine;
 
 pub use computer::{
-    AT_WORK, Amounts, Computer, LEAST_DISK_GB, LEAST_MEMORY_GB, Mac, ROOT, Root, SANDBOX_GB, STATE,
-    Stage, State, administrators_command, may_sudo,
+    AT_WORK, Amounts, Computer, LEAST_DISK_GB, LEAST_MEMORY_GB, Mac, ROOT, Root, STATE, Stage,
+    State, administrators_command, may_sudo, sizes,
 };
 pub use ended::Ended;
-pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out};
+pub use limits::{
+    Admission, Asleep, Awake, DiskRelief, Full, Paused, Pressure, Relief, Room, admit, could_take,
+    disk_relief, first_pool, is_tight, next_to_go_on, pool, relief, short_of_disk,
+};
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
 
 /// The sandbox image this amux starts machines from, named by its digest so

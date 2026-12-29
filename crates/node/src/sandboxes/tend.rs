@@ -625,6 +625,36 @@ pub(super) async fn hold(runtime: Runtime, unit: Arc<Unit>) {
     }
 }
 
+/// Says to whatever holds the sandbox's machine that somebody here looks at
+/// it, for as long as they do, whether or not it is up.
+pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
+    let mut wants = unit.wants.subscribe();
+    loop {
+        if wants.wait_for(|wants| *wants > 0).await.is_err() {
+            return;
+        }
+        let Some(me) = runtime.upgrade() else { return };
+        let machine = me.shared_sandbox(unit.id).and_then(|sandbox| {
+            let (provider, _) = me.account_of(&sandbox.started.sandbox_provider_id)?;
+            Some((provider, MachineName(sandbox.machine.machine?.name)))
+        });
+        drop(me);
+        let watching = async {
+            // One that is not made yet is looked for again.
+            if let Some((provider, machine)) = machine {
+                provider.watch(&machine).await;
+            }
+        };
+        let let_go = tokio::select! {
+            () = watching => false,
+            _ = wants.wait_for(|wants| *wants == 0) => true,
+        };
+        if !let_go && !waits(&runtime, &unit).await {
+            return;
+        }
+    }
+}
+
 /// A channel to the sandbox once there is a link to it; none once it is
 /// looked after no more.
 async fn linked_to(runtime: &Runtime, unit: &Unit) -> Option<tonic::transport::Channel> {

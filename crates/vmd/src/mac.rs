@@ -28,7 +28,7 @@ use semver::Version;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::Notify;
-use vm_core::{Amounts, Process};
+use vm_core::{Amounts, Pressure, Process};
 
 use crate::host::command;
 use crate::image::{self, hex};
@@ -320,16 +320,16 @@ impl Host for Mac {
         set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })
     }
 
-    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64> {
+    fn free_memory(&self) -> Result<(u64, Pressure)> {
         // What macOS itself goes by when it asks programs for memory back.
-        let free = command("sysctl", &["-n", "kern.memorystatus_level"])?;
-        let free: u64 = free.trim().parse()?;
-        let free = os::system::total_memory_bytes()? / 100 * free;
-        let held: u64 = machines
-            .iter()
-            .filter_map(|machine| self.held_mib(machine))
-            .sum();
-        Ok((free >> 20) + held)
+        let level = os::system::memory_level()?;
+        let free = os::system::total_memory_bytes()? / 100 * u64::from(level.free_percent);
+        let pressure = match level {
+            _ if level.is_critical => Pressure::Critical,
+            _ if level.is_warning => Pressure::Warning,
+            _ => Pressure::None,
+        };
+        Ok((free >> 20, pressure))
     }
 
     fn image<'a>(
@@ -453,7 +453,6 @@ pub fn turn_on(root: &Path, amounts: Amounts, image: &str) -> Result<()> {
     Config {
         memory_mib: u64::from(amounts.memory_gb) << 10,
         disk_bytes,
-        leave_free: os::fs::free_space(root)?.saturating_sub(disk_bytes),
         network: NETWORK,
         image: image.to_owned(),
         owner: id("-u")?.trim().parse()?,

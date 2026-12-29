@@ -28,7 +28,8 @@ const LOOK: Ms = 1_000;
 /// How long a machine that was there is missing from the list before it is
 /// lost. A provider may leave one out for the first seconds after it is made.
 const MISSING: Ms = 10_000;
-/// How long between looks at one that runs, and has not linked yet.
+/// How long between looks at one that runs, and has not linked yet, or that
+/// was stopped for want of memory.
 const LOOK_FOR_LINK: Ms = 5_000;
 /// How long a machine that was told what it should be has to link before it
 /// is told again.
@@ -180,6 +181,8 @@ pub enum Trouble {
     DeviceOffline,
     DeviceGettingReady,
     TooManyAwake,
+    /// Its computer stopped it for want of memory. It goes on by itself.
+    Paused,
     StartsUsed,
     Busy,
 }
@@ -196,7 +199,11 @@ impl Trouble {
             | Self::DeviceGettingReady
             | Self::StartsUsed
             | Self::Busy => true,
-            Self::Gone | Self::Refused | Self::NeverAnswered | Self::TooManyAwake => false,
+            Self::Gone
+            | Self::Refused
+            | Self::NeverAnswered
+            | Self::TooManyAwake
+            | Self::Paused => false,
         }
     }
 
@@ -210,6 +217,7 @@ impl Trouble {
             | Self::DeviceOffline
             | Self::DeviceGettingReady
             | Self::TooManyAwake
+            | Self::Paused
             | Self::StartsUsed
             | Self::Busy => false,
         }
@@ -486,6 +494,10 @@ impl Device {
                     "the computer it is on is still getting ready".to_owned(),
                 ),
             },
+            None if self.power() == Some(Power::Paused) => (
+                Trouble::Paused,
+                "it goes on once there is memory for it".to_owned(),
+            ),
             None => return stands,
             Some(error) => {
                 let trouble = match error {
@@ -722,6 +734,13 @@ impl Device {
         } else if self.linked && self.power() == Some(Power::Running) {
             self.cut = Cut::Now;
         }
+        if seen.linked
+            && !self.linked
+            && let View::There(_, power @ Power::Paused) = &mut self.view
+        {
+            // It went on.
+            *power = Power::Running;
+        }
         self.linked = seen.linked;
         if seen.wanted && self.cut == Cut::Before {
             self.cut = Cut::No;
@@ -875,6 +894,9 @@ impl Device {
                 _ => Next::Rest,
             };
         }
+        if let View::There(_, Power::Paused) = self.view {
+            return Next::Do(Do::List);
+        }
         if !wanted {
             // One that cannot stop itself is stopped from here.
             let Some(since) = self.rests.filter(|_| facts.sleeps_itself.is_none()) else {
@@ -906,7 +928,7 @@ impl Device {
             View::There(id, Power::Asleep | Power::Stopping | Power::Broken) => {
                 Next::Do(Do::Start(id.clone(), asked.size))
             }
-            View::There(_, Power::Starting) => Next::Do(Do::List),
+            View::There(_, Power::Starting | Power::Paused) => Next::Do(Do::List),
             View::There(id, Power::Running) => {
                 let Some(told_at) = self.told_at else {
                     return Next::Do(Do::Tell {
@@ -1136,6 +1158,10 @@ impl Device {
                     self.not_before = now + LOOK;
                 }
             }
+            Power::Paused => {
+                self.went_down();
+                self.not_before = now + LOOK_FOR_LINK;
+            }
             Power::Starting => self.not_before = now + LOOK,
             Power::Broken => {
                 self.went_down();
@@ -1185,20 +1211,9 @@ mod tests {
     /// again: that is said for as long as it is up, and not of it asleep.
     #[test]
     fn one_that_ran_out_of_memory_says_so_once_it_is_up_again() {
-        let name = MachineName::new("a1b2c3", &[7; 16], 1);
-        let entry = Entry {
-            asked: Some(Asked {
-                name: name.clone(),
-                from: From::Base,
-                size: SIZE,
-                seen: true,
-            }),
-            told: true,
-            deleted: false,
-        };
         let machine = crate::provider::Machine {
             id: MachineRef("one".into()),
-            name,
+            name: name(),
             power: Power::Running,
             said: String::new(),
             made_at: None,
@@ -1211,7 +1226,7 @@ mod tests {
             copies: Vec::new(),
         };
         let mut device = Device::default();
-        device.listed(&entry, &listing, 0);
+        device.listed(&entry(), &listing, 0);
         let up = Seen {
             linked: true,
             ..Seen::default()
@@ -1222,11 +1237,8 @@ mod tests {
         assert!(!device.stands(&Seen::default(), true, 0).ran_out);
     }
 
-    /// The provider still says of one that went to sleep that it runs. Its
-    /// link may be gone before it was heard to rest.
-    #[test]
-    fn one_still_said_to_run_as_it_goes_to_sleep_is_not_coming_up() {
-        let facts = Facts {
+    fn facts() -> Facts {
+        Facts {
             deadline: None,
             sleeps_itself: Some("sleep".into()),
             stays_awake: None,
@@ -1240,34 +1252,86 @@ mod tests {
             resizes: false,
             base: None,
             updates: None,
-        };
-        let name = MachineName::new("a1b2c3", &[7; 16], 1);
-        let entry = Entry {
+        }
+    }
+
+    fn name() -> MachineName {
+        MachineName::new("a1b2c3", &[7; 16], 1)
+    }
+
+    fn entry() -> Entry {
+        Entry {
             asked: Some(Asked {
-                name: name.clone(),
+                name: name(),
                 from: From::Base,
                 size: SIZE,
                 seen: true,
             }),
             told: true,
             deleted: false,
+        }
+    }
+
+    fn list(power: Power) -> Done {
+        let machine = crate::provider::Machine {
+            id: MachineRef("one".into()),
+            name: name(),
+            power,
+            said: String::new(),
+            made_at: None,
+            asleep_since: None,
+            repository: String::new(),
+            ran_out: false,
         };
-        let list = |power| {
-            let machine = crate::provider::Machine {
-                id: MachineRef("one".into()),
-                name: name.clone(),
-                power,
-                said: String::new(),
-                made_at: None,
-                asleep_since: None,
-                repository: String::new(),
-                ran_out: false,
+        Done::Listed(Listing {
+            machines: vec![machine],
+            copies: Vec::new(),
+        })
+    }
+
+    /// Its computer stopped it in the middle of a turn. Nothing here starts it
+    /// or says that it is gone, and it is up once it links again.
+    #[test]
+    fn one_stopped_for_want_of_memory_is_left_to_go_on() {
+        let (facts, entry) = (facts(), entry());
+        let at_work = Some((1, 7));
+        let up = Seen {
+            linked: true,
+            at_work: None,
+            ..Seen::default()
+        };
+        let mut device = Device {
+            view: View::There(MachineRef("one".into()), Power::Running),
+            ..Device::default()
+        };
+        assert_eq!(device.next(&entry, &up, Some(&facts), 0), Next::Rest);
+        for (wanted, from) in [(false, 100_000), (true, 200_000)] {
+            let cut = Seen {
+                wanted,
+                at_work,
+                ..Seen::default()
             };
-            Done::Listed(Listing {
-                machines: vec![machine],
-                copies: Vec::new(),
-            })
-        };
+            for now in [from, from + LOOK_FOR_LINK, from + 2 * LOOK_FOR_LINK] {
+                let next = device.next(&entry, &cut, Some(&facts), now);
+                assert_eq!(next, Next::Do(Do::List));
+                device.did(&entry, &facts, list(Power::Paused), now);
+                let stands = device.stands(&cut, true, now);
+                assert_eq!(stands.trouble, Some(Trouble::Paused));
+                let next = device.next(&entry, &cut, Some(&facts), now);
+                assert_eq!(next, Next::Wait(now + LOOK_FOR_LINK));
+            }
+            let now = from + 20_000;
+            device.next(&entry, &up, Some(&facts), now);
+            assert_eq!(device.stands(&up, true, now).trouble, None);
+            assert_eq!(device.power(), Some(Power::Running));
+        }
+    }
+
+    /// The provider still says of one that went to sleep that it runs. Its
+    /// link may be gone before it was heard to rest.
+    #[test]
+    fn one_still_said_to_run_as_it_goes_to_sleep_is_not_coming_up() {
+        let (facts, entry) = (facts(), entry());
         let up = Seen {
             linked: true,
             ..Seen::default()

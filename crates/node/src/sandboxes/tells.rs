@@ -46,6 +46,7 @@ impl ProfileRuntime {
             | Trouble::DeviceOffline
             | Trouble::DeviceGettingReady
             | Trouble::TooManyAwake
+            | Trouble::Paused
             | Trouble::StartsUsed
             | Trouble::Busy => return,
         };

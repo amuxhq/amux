@@ -16,6 +16,7 @@ mod browser;
 mod browser_host;
 mod config;
 mod connect;
+mod held_here;
 mod in_sandboxes;
 mod mac_app;
 mod machine;
@@ -470,6 +471,9 @@ enum InSandbox {
     Apply,
     /// Say whose this machine is, for a device that never heard of it.
     Whose,
+    /// Have it sleep now if nothing goes on in it: the computer it is on is
+    /// short of memory.
+    Rest,
     /// Take everything of a person's off this machine, which only set their
     /// repository up, so that its disk can be kept.
     Clean,
@@ -560,16 +564,14 @@ enum Internal {
     },
     /// Host one virtual machine: the folder says what it is made of. With
     /// `--asleep` it waits to be told what to load.
-    #[cfg(target_os = "macos")]
-    // out of scope on Windows: holding sandboxes; servers use Firecracker
+    #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
     Machine {
         dir: PathBuf,
         #[arg(long)]
         asleep: bool,
     },
     /// In a virtual machine on a Mac: have the Mac open its connections.
-    #[cfg(target_os = "linux")]
-    // out of scope on Windows: holding sandboxes; machines run Linux
+    #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
     Network,
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
@@ -623,13 +625,11 @@ fn main() -> ExitCode {
             panics::directory(&dir);
             ExitCode::from(agent::main(dir, agent::Websites::default()).clamp(0, 255) as u8)
         }
-        #[cfg(target_os = "macos")]
-        // out of scope on Windows: holding sandboxes; servers use Firecracker
+        #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Machine { dir, asleep },
         } => report(machine::run(&dir, asleep)),
-        #[cfg(target_os = "linux")]
-        // out of scope on Windows: holding sandboxes; machines run Linux
+        #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Network,
         } => report(block_on(vm_net::serve(machine::say_ready))),
@@ -937,6 +937,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         command: InSandbox::Whose,
                     },
             } => sandbox::whose(&config),
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Rest,
+                    },
+            } => Ok(node::sandboxed::sleep_early(&config.root)?),
             Command::Internal {
                 command:
                     Internal::Sandbox {

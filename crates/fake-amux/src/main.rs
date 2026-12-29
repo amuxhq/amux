@@ -30,6 +30,9 @@ pub const MANIFEST_ENV: &str = "FAKE_AMUX_MANIFEST";
 /// Set for a supervisor that keeps the machine awake.
 pub const KEEP_AWAKE_ENV: &str = "FAKE_AMUX_KEEP_AWAKE";
 
+/// Whether a supervisor signals its daemon after the word on its pipe.
+const SIGNALLED_TOO: bool = cfg!(unix);
+
 fn dir() -> PathBuf {
     PathBuf::from(std::env::var_os(DIR_ENV).expect("FAKE_AMUX_DIR is set"))
 }
@@ -140,8 +143,7 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
         loop {
             tokio::select! {
                 ending = &mut closed, if open => {
-                    if told(ending) && cfg!(unix) {
-                        // The signal follows.
+                    if told(ending) && SIGNALLED_TOO {
                         open = false;
                         continue;
                     }

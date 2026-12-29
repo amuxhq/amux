@@ -332,15 +332,20 @@ impl Sandboxes {
         ];
     }
 
-    /// Boat has machines from another setup.
+    /// Boat has machines none of the person's devices knows.
     pub fn left_over(&mut self) {
         self.all_well();
-        let machine = |name: &str| wire::UnknownMachine {
+        let machine = |name: &str, repository: &str, days: i64| wire::UnknownMachine {
             sandbox_provider_id: BOAT.to_vec(),
             name: name.to_owned(),
-            ..wire::UnknownMachine::default()
+            repository: repository.to_owned(),
+            made_at_ms: (days > 0).then(|| ago(24 * days)),
         };
-        self.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
+        self.said.unknown_machines = vec![
+            machine("amux-1f", SHOP, 23),
+            machine("amux-2c", SITE, 1),
+            machine("amux-9d", "", 0),
+        ];
     }
 
     /// Codex was never signed in, Claude's sign-in asks for a code its page
@@ -376,6 +381,36 @@ impl Sandboxes {
         self.all_well();
         self.said.repositories.clear();
         self.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
+    }
+
+    /// Nothing but an account for them and a sign-in of Claude's, as on a phone
+    /// with no computer; and what is on their GitHub once that is signed in to.
+    pub fn alone(&mut self) {
+        self.first();
+        self.files.clear();
+        self.said.sign_ins.retain(|at| at.program == "claude");
+        self.to_choose();
+    }
+
+    pub fn signed_in_to_github(&mut self) {
+        self.said.sign_ins.push(signed_in("github"));
+    }
+
+    /// What their GitHub account opens.
+    pub fn to_choose(&mut self) {
+        let days = |days: i64| ago(24 * days);
+        self.on_github = [
+            (SHOP, ago(0)),
+            (SITE, days(3)),
+            ("github.com/ada/infra", days(75)),
+            ("github.com/ada/dotfiles", days(200)),
+        ]
+        .map(|(address, pushed)| wire::GitHubRepository {
+            address: address.to_owned(),
+            pushed_at_ms: Some(pushed),
+            is_private: true,
+        })
+        .into();
     }
 
     /// There is a file to tick, and one that says why it is not ticked.
@@ -454,7 +489,7 @@ pub type Says = fn(&mut SandboxStatus, i64);
 /// What a chat says of its sandbox after a message to it, in the order of a
 /// story: its name, how long that is after the one before, and what its daemon
 /// says then of a start asked for at some time.
-pub const STARTS: [(&str, i64, Says); 7] = [
+pub const STARTS: [(&str, i64, Says); 8] = [
     ("sandboxes.chat-starting", 14_000, |_, _| {}),
     ("sandboxes.chat-getting", 24_000, |at, _| {
         at.step = SandboxStep::Cloning as i32;
@@ -476,6 +511,11 @@ pub const STARTS: [(&str, i64, Says); 7] = [
     ("sandboxes.chat-refused", 0, |at, _| {
         at.trouble = SandboxTrouble::Plan as i32;
         at.said = "Your account has run out of credit.".to_owned();
+    }),
+    // Of a repository no device here has.
+    ("sandboxes.chat-no-env", 0, |at, _| {
+        at.step = SandboxStep::SettingUp as i32;
+        at.repository = "github.com/ada/infra".to_owned();
     }),
 ];
 
@@ -642,15 +682,7 @@ pub fn held_here(w: &mut World, here: Machine) {
     let named = named.map(|(title, commits, changed_files)| {
         let (sandbox, _) = with_a_chat(w, here, title, SHOP, title);
         SandboxStatus {
-            unpushed: vec![wire::UnpushedWork {
-                folder: "/work/shop".to_owned(),
-                changed_files,
-                branches: vec![wire::UnpushedBranch {
-                    name: "main".to_owned(),
-                    commits,
-                }],
-                ..Default::default()
-            }],
+            unpushed: not_pushed(commits, changed_files),
             ..one(sandbox.host_id())
         }
     });
@@ -664,30 +696,103 @@ pub fn held_here(w: &mut World, here: Machine) {
         })
         .collect();
     there[1].power = SandboxPower::Asleep as i32;
+    there.push(SandboxStatus {
+        sandbox_provider_id: b"fly".to_vec(),
+        ..one(vec![9; 32])
+    });
+    runs_there(w, here, here, there);
+}
+
+/// The Mac, which may be the one in front, has these, and Fly Sprites.
+fn runs_there(w: &mut World, here: Machine, mac: Machine, sandboxes: Vec<SandboxStatus>) {
+    let id = mac.host_id();
     let fly = wire::SandboxProviderStatus {
         sandbox_provider_id: b"fly".to_vec(),
         kind: wire::SandboxProviderKind::Sprites as i32,
         label: "ada@example.com".to_owned(),
         ..Default::default()
     };
-    there.push(SandboxStatus {
-        sandbox_provider_id: b"fly".to_vec(),
-        ..one(vec![9; 32])
-    });
     here.sandboxes(|at| {
         at.all_well();
-        at.said.providers = vec![runs_on(mac, "laptop"), fly];
-        at.said.sandboxes = there;
+        at.said.providers = vec![runs_on(id, "laptop"), fly];
+        at.said.sandboxes = sandboxes;
     });
     let held = held(|held| {
         (held.memory_gb, held.disk_gb) = (16, 100);
         (held.used_memory_gb, held.used_disk_gb, held.awake) = (9, 38, 6);
     });
-    here.says_of_sandboxes(Some(wire::SandboxesOnHost {
+    mac.says_of_sandboxes(Some(wire::SandboxesOnHost {
         most_memory_gb: 28,
         free_disk_gb: 374,
         ..held
     }));
+    w.settle();
+}
+
+fn not_pushed(commits: u32, changed_files: u32) -> Vec<wire::UnpushedCount> {
+    vec![wire::UnpushedCount {
+        folder: "/work/shop".to_owned(),
+        changed_files,
+        commits,
+        ..Default::default()
+    }]
+}
+
+/// Sandboxes of shop on a Mac, which may be the one in front, and at Fly
+/// Sprites: awake, asleep, and settled, one of which has work that isn't
+/// pushed. The Mac has a copy for the next.
+pub fn sandboxes_of_shop(w: &mut World, here: Machine, on: Machine) {
+    let mac = on.host_id();
+    here.sandboxes(|at| at.on = true);
+    let day = 24;
+    // Its title, how many hours ago it was last at work, and whether it is
+    // settled.
+    let all = [
+        ("Fix the refund rounding", 0, false),
+        ("Try the new checkout", 0, false),
+        ("Resize the product photos", day, false),
+        ("Upgrade to Next 17", 21 * day, false),
+        ("Find the slow query", 23 * day, true),
+        ("Tax rules for Norway", 63 * day, true),
+    ];
+    let mut rested = Vec::new();
+    let mut said: Vec<_> = all
+        .into_iter()
+        .map(|(title, hours, is_settled)| {
+            let (sandbox, agent) = with_a_chat(w, here, title, SHOP, title);
+            if hours > 0 {
+                here.has_as_a_sandbox(sandbox, true);
+                w.cut(here, sandbox);
+                rested.push((agent, ago(hours), is_settled));
+            }
+            SandboxStatus {
+                sandbox_provider_id: mac.clone(),
+                disk_bytes: Some(3 << 30),
+                ..one(sandbox.host_id())
+            }
+        })
+        .collect();
+    here.were_last_at_work(&rested);
+    said[0].held_memory_mib = Some(2150);
+    said[1].sandbox_provider_id = b"fly".to_vec();
+    said[1].disk_bytes = None;
+    for asleep in &mut said[2..] {
+        asleep.power = SandboxPower::Asleep as i32;
+    }
+    said[4].deletes_at_ms = Some(ago(-5 * day));
+    said[5].unpushed = not_pushed(3, 0);
+    let tax = said[5].sandbox_id.clone();
+    runs_there(w, here, on, said);
+    here.sandboxes(|at| {
+        at.holds_work(tax);
+        let shop = &mut at.said.repositories[0];
+        shop.at = vec![wire::RepositoryAtProvider {
+            sandbox_provider_id: mac,
+            copy_made_at_ms: Some(ago(2 * day)),
+            copy_disk_bytes: Some(4300 << 20),
+            ..Default::default()
+        }];
+    });
     w.settle();
 }
 

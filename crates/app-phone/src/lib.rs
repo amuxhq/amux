@@ -19,7 +19,7 @@ use app_core::card::{CardAct, Overview};
 use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
-use app_core::new_agent::{Manner, NewAgentNews};
+use app_core::new_agent::{Manner, NewAgentAct, NewAgentNews, RunsIn};
 use app_core::previews::PreviewsNews;
 use app_core::sandboxes::SandboxesAct;
 use app_core::settings::Switch;
@@ -110,7 +110,7 @@ pub enum PhonePage {
     /// What sandboxes run on and share, over the Agents tab.
     Sandboxes,
     /// What every agent in one is told, and their skills, over that.
-    Personal,
+    OverSandboxes,
     /// The keys and passwords agents may ask for, over the Agents tab.
     Secrets,
     Usage,
@@ -132,7 +132,7 @@ impl PhonePage {
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
-            | PhonePage::Personal
+            | PhonePage::OverSandboxes
             | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount
@@ -202,6 +202,9 @@ pub enum PhoneIntent {
     /// Goes to a tab, or to the foot of the one on show.
     Tab(Tab),
     Open(PhonePage),
+    /// New Agent, for one in a sandbox: with no device paired there is nowhere
+    /// else for it to run.
+    UseTheCloud,
     /// Raises the list of accounts.
     Accounts,
     /// Leaves the page or the sheet with this id, if it is the one on top.
@@ -263,9 +266,14 @@ impl Shape for Phone {
                 body.act(act, cx);
                 place.open(body, PhonePage::UsageAccount);
             }
-            PhoneIntent::Act(act @ Act::Sandboxes(_, SandboxesAct::OpenPersonal)) => {
+            PhoneIntent::Act(
+                act @ Act::Sandboxes(
+                    _,
+                    SandboxesAct::OpenPersonal | SandboxesAct::OpenRepository(_),
+                ),
+            ) => {
                 body.act(act, cx);
-                place.open(body, PhonePage::Personal);
+                place.open(body, PhonePage::OverSandboxes);
             }
             PhoneIntent::Act(act) => body.act(act, cx),
             PhoneIntent::Tab(tab) => {
@@ -289,6 +297,13 @@ impl Shape for Phone {
                 }
             }
             PhoneIntent::Open(page) => place.open(body, page),
+            PhoneIntent::UseTheCloud => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    let sandbox = NewAgentAct::RunIn(RunsIn::NewSandbox);
+                    body.act(Act::NewAgent(profile.into(), sandbox), cx);
+                }
+                place.open(body, PhonePage::NewAgent);
+            }
             PhoneIntent::Accounts => place.raise(SheetKind::Accounts),
             PhoneIntent::Leave(id) => place.leave(id),
         }
@@ -376,7 +391,7 @@ impl Shape for Phone {
         if let Some(chat) = card {
             body.act(Act::Card(chat, CardAct::Close), cx);
         }
-        let closed = [place.account_left(body), place.personal_left(body)];
+        let closed = [place.account_left(body), place.over_sandboxes_left(body)];
         let left = closed.iter().any(Option::is_some);
         for close in closed.into_iter().flatten() {
             body.act(close, cx);

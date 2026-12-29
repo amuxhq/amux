@@ -70,6 +70,7 @@ macro_rules! with_calls {
             Converse Profile SandboxService connect_sandbox_provider ConnectSandboxProvider(wire::ConnectSandboxProviderRequest) -> wire::ConnectSandboxProviderResponse;
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
             Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
+            Ask Profile SandboxService list_git_hub_repositories ListGitHubRepositories(wire::ListGitHubRepositoriesRequest) -> wire::ListGitHubRepositoriesResponse;
             Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
             Ask Profile SandboxService find_personal FindPersonal(wire::FindPersonalRequest) -> wire::FindPersonalResponse;
             Ask Profile SandboxService read_shared_file ReadSharedFile(wire::ReadSharedFileRequest) -> wire::ReadSharedFileResponse;
@@ -78,6 +79,8 @@ macro_rules! with_calls {
             Change Profile SandboxService read_provider_usage ReadProviderUsage(wire::ReadProviderUsageRequest) -> wire::ReadProviderUsageResponse;
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
             Change Profile SandboxService answer_set_up AnswerSetUp(wire::AnswerSetUpRequest) -> wire::AnswerSetUpResponse;
+            Change Profile SandboxService build_clean_copy BuildCleanCopy(wire::BuildCleanCopyRequest) -> wire::BuildCleanCopyResponse;
+            Change Profile SandboxService forget_set_up ForgetSetUp(wire::ForgetSetUpRequest) -> wire::ForgetSetUpResponse;
             Change Profile SandboxService set_repository_size SetRepositorySize(wire::SetRepositorySizeRequest) -> wire::SetRepositorySizeResponse;
             Change Profile SandboxService run_elsewhere RunElsewhere(wire::RunElsewhereRequest) -> wire::RunElsewhereResponse;
             Change Profile SandboxService use_bigger_machine UseBiggerMachine(wire::UseBiggerMachineRequest) -> wire::UseBiggerMachineResponse;

@@ -10,7 +10,7 @@ autotests = false
 [features]
 # Test-only seams: in-process gRPC harness, scripted discovery, and scratch
 # login items for tests and tools.
-testing = ["link-layer/testing", "os/testing"]
+testing = ["link-layer/testing", "os/testing", "sandbox-guest/testing"]
 
 [dependencies]
 vm-core = { workspace = true }

@@ -140,12 +140,12 @@ at once can still slow it down for a moment, until amux has made room.
 
 **Disk:**
 
-1. Sandboxes asleep longest start their programs again the next time they wake.
+1. Settled sandboxes [go sooner](#settled-ones-go-by-themselves), those you settled
+   longest ago first, and again only once everything in them is pushed.
+2. Sandboxes asleep longest start their programs again the next time they wake.
    Their files stay.
-2. If that isn't enough, all of them sleep until there's room, and their chats
+3. If that isn't enough, all of them sleep until there's room, and their chats
    say so.
-
-amux never deletes a sandbox to make room.
 
 ### When the computer sleeps, restarts or updates
 
@@ -217,11 +217,32 @@ The key stays on your devices. No sandbox and no agent gets it.
 
 Choose **Disconnect…** in the menu on its row, or run
 `amux sandbox disconnect boat`. Its sandboxes stay in your account there, and amux
-can't reach them until you connect again. You may go on paying for them, so delete
-the ones you don't need first.
+can't reach them until you connect again. You may go on paying for them, so
+**Delete Them First…** deletes them before you go.
 
-<!-- To write: "With only a phone", once the phone apps can start an agent
-     without a paired device. Until then they ask for one first. -->
+### With only a phone
+
+You don't need a computer to start. On the phone app's first screen, choose **Use
+the Cloud Instead**. New Agent opens with everything your first sandbox needs on
+one card:
+
+1. **Somewhere to run it.** Choose a provider and connect it, as above.
+2. **A sign-in for the agent.** Any agent sandboxes run can be picked before you've
+   signed in to it.
+3. **GitHub,** to list your repositories, clone and push.
+4. **A repository.** Yours are listed once you're signed in to GitHub, those pushed
+   to last first. Type `owner/name` for one that isn't, or the whole address of one
+   that isn't on GitHub.
+
+A phone has no checkout to take [a `.env`](#share-files-git-doesnt-have) from. While
+the repository is being set up, its chat says that amux has none. If the project
+needs one, tap **add it** and type or paste it.
+
+No other device of yours is on to look after things. If the app was closed as the
+repository's setup was being saved, that's done when you open it next. And nobody
+can notify you of a sandbox that couldn't start, so look in the app.
+
+You can pair a computer whenever you like. It then sees the same sandboxes.
 
 ## Sign in
 
@@ -263,6 +284,10 @@ and then `w`.
 
 Next time, a new sandbox runs where the last one of that repository did, or the
 last one of any. You can always pick another place.
+
+Choose the repository beside it. The list has those your devices know and, once
+sandboxes are signed in to GitHub, the others you can open there. Type to search
+it, or type `owner/name` for one that isn't listed.
 
 Then choose what it starts from: the repository's main branch, another branch,
 or a pull request. The newest of each are listed, and you can type the name of
@@ -324,7 +349,9 @@ If you'd rather it went straight to your task, say so in your message.
 Now and then an agent needs something that isn't in the setup, and asks to add
 it. You see only what changes. New sandboxes use it from then on, and the ones
 you have stay as they are. **Sandboxes** says which chat changed the setup, and
-shows the script under **View Script**.
+shows the script under **View Setup Script** in the repository's menu. There
+too, **Build a Clean Copy** runs it again on a new machine for later sandboxes
+to start from, and **Forget This Setup…** has the next agent work it out anew.
 
 Once you accept a setup, one that another chat proposed before it is no longer
 offered: accepting it would undo the newer one.
@@ -395,7 +422,7 @@ On E2B only new ones can be bigger.
 
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
 don't run without them. On **Sandboxes**, find the repository and choose
-**Share Files**, tick the ones its sandboxes should have, and choose
+**Add a File…** in its menu, tick the ones its sandboxes should have, and choose
 **Share**. All its sandboxes get them. You're shown the same list before a
 repository's first sandbox.
 
@@ -420,7 +447,7 @@ with the branch's file and not yours. The **Sandboxes** page says so beside it.
 Do this on a computer that has the repository checked out. amux knows the
 folders your agents worked in and those you started a sandbox from; add
 another in **Settings**, under **Repositories**. A phone has no checkout to take
-the files from. A repository with `//` in its address can't
+the files from, but you can [type a `.env`](#with-only-a-phone) there. A repository with `//` in its address can't
 have files shared for it. All that one repository shares may come to 1 MB.
 
 ### Change or remove a file
@@ -531,11 +558,24 @@ website     Translate the pricing page   this Mac     asleep since yesterday
 What isn't pushed is what the sandbox last said. A sandbox another of your devices
 used may only say that it's asleep.
 
-<!-- To write, once they are built: settled sandboxes are deleted after 28 days
-     when everything in them is pushed, and the oldest of them sooner when the
-     disk of your own computer is short ("amux never deletes a sandbox to make
-     room" above goes then); the list of sandboxes in the apps; forgetting a repository's
-     setup; machines left over at a provider. -->
+### Settled ones go by themselves
+
+A sandbox goes 28 days after you settle its last chat, once everything in it is
+pushed. amux wakes it and asks first. If commits or changed files exist only
+there, or it can't be reached, it stays until you delete it. Writing to it
+starts the 28 days over.
+
+### See what a repository has
+
+On **Sandboxes**, choose a repository to see which of its sandboxes are awake,
+asleep and settled, how much room they take on your computer, and when a settled
+one goes. **Delete…** beside one deletes it. Under **Prepared** is the disk its
+next sandbox starts from, and **Build a Clean One** starts that over.
+
+### Sandboxes none of your devices knows
+
+If **Sandboxes** says that a provider has some, an amux you no longer have made
+them. **Recover** takes one up again with its chat, and **Delete…** deletes it.
 
 ## If you lose a phone
 

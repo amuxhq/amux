@@ -4,8 +4,8 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    AddsFile, Amount, CanRun, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait,
-    SandboxesAct, SignInRow, UnknownRow,
+    AddsFile, Amount, CanRun, Lacks, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow,
+    SandboxRow, SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, Button, FieldId, Notice, Why};
 use app_desk::DeskScreen;
@@ -18,14 +18,14 @@ use gui::geom::rect;
 use gui::text::span;
 use gui::window::Key;
 
-use crate::composer::with_code;
+use crate::composer::{coded, with_code};
 use crate::controls::{
     Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
 };
 use crate::does::Shares;
 use crate::fields::{boxed, line_field, refused};
 use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
-use crate::personal::{personal_page, personal_row, text};
+use crate::personal::{page_over, personal_page, personal_row, text};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::chat::activity;
@@ -51,6 +51,9 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     if let Some(page) = &page.personal_page {
         return personal_page(desk, page);
     }
+    if let Some(page) = &page.repository_page {
+        return of_repository(page);
+    }
     let mut parts = Vec::new();
     if let Some(about) = &page.about {
         parts.push(words(span(about.clone(), ROW, SECONDARY)));
@@ -63,12 +66,40 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     }
     let rows = page.sign_ins.iter().map(signed_in);
     let rows = rows.chain([personal_row(&page.personal)]);
-    parts.push(group("Signed In To", rows, &page.reads_everything));
-    if let Some(title) = &page.unknown_title {
-        parts.push(group(title, page.unknown.iter().map(unknown), ""));
-    }
+    parts.push(group("Every Sandbox Has", rows, &page.reads_everything));
+    let unknown = page.unknown.iter();
+    parts.extend(unknown.map(|it| group(&it.title, it.rows.iter().map(unknown_row), "")));
     let page = wide_page("sandboxes", WIDEST, parts);
     column([page]).grow_down().grow()
+}
+
+/// One repository's sandboxes, by how they stand.
+fn of_repository(it: &RepositoryPage) -> El<Do> {
+    let head = page_over(&it.back, &it.name, &it.line);
+    let groups = it.groups.iter().map(|at| {
+        let foot = at.foot.as_deref().unwrap_or_default();
+        group(&at.title, at.rows.iter().map(sandbox), foot)
+    });
+    let parts: Vec<_> = [head].into_iter().chain(groups).collect();
+    let page = wide_page("a repository's sandboxes", WIDEST, parts);
+    column([page]).grow_down().grow()
+}
+
+fn sandbox(it: &SandboxRow) -> El<Do> {
+    let tile = match &it.program {
+        Some(program) => provider_tile(program, program, TILE),
+        None => device_tile(icons::SANDBOX, TILE),
+    };
+    let line = listed(
+        tile,
+        two_lines(it.name.clone(), it.line.clone()),
+        [quiet(&it.button).name(format!("{} {}", it.button.label, it.name))],
+    );
+    match &it.open {
+        Some(open) => line.lights().name(&*it.name).press(offer(open)),
+        None => line,
+    }
+    .id(&it.id.0)
 }
 
 /// A button of the core's: the label, and what it does.
@@ -186,8 +217,15 @@ fn repository(it: &RepositoryRow) -> El<Do> {
             .name(format!("Size of new sandboxes: {}", size.name))
             .menu(sizes.collect())
     });
-    let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
-    let more_does = more_for(&it.name, does.collect());
+    let mut does = Vec::new();
+    for one in &it.menu {
+        if one.apart {
+            does.push(Item::Line);
+        }
+        let item = Item::new(one.button.label.clone(), offer(&one.button.act));
+        does.push(item.more(one.said.clone()));
+    }
+    let more_does = more_for(&it.name, does);
     let line = listed(
         tile(it.mark.as_ref(), false, TILE),
         column([
@@ -198,6 +236,10 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         // What its new sandboxes get is of no use before it can be set up.
         [maybe(it.why.as_ref(), quiet), size.stiff(), more_does],
     );
+    let line = match &it.open {
+        Some(open) => line.lights().name(&*it.name).press(offer(open)),
+        None => line,
+    };
     let files = it.files.iter().map(|file| {
         let path = words(span(file.path.clone(), SMALL_CODE, SECONDARY)).cut_middle();
         let said = maybe(file.said.as_ref(), |said| {
@@ -250,16 +292,17 @@ fn signed_in(it: &SignInRow) -> El<Do> {
     listed(tile, said.gap(2.0), [use_key, sign_in])
 }
 
-fn unknown(it: &UnknownRow) -> El<Do> {
+fn unknown_row(it: &UnknownRow) -> El<Do> {
     let delete = small_button(&it.delete.label, Tone::Destructive, offer(&it.delete.act));
     listed(
         device_tile(icons::SANDBOX, TILE),
-        two_lines(it.name.clone(), it.provider.clone()),
+        two_lines(it.name.clone(), it.line.clone()),
         [
             quiet(&it.recover).name(format!("Recover {}", it.name)),
             delete.name(format!("Delete {}", it.name)),
         ],
     )
+    .id(&it.machine)
 }
 
 /// What is said, with what can be done about it under it.
@@ -556,4 +599,17 @@ pub fn asks<'a>(
     })
     .pad(20.0);
     (&away.act, sheet(&it.title, shown))
+}
+
+/// What could not be brought to a sandbox that is being set up: all of it
+/// leads to where it is added.
+pub fn lacks(it: &Lacks) -> El<Do> {
+    let mut parts: Vec<_> = coded(&it.said).collect();
+    parts.push(span(" ".to_owned(), SMALL, SECONDARY));
+    parts.push(span(it.add.label.clone(), SMALL, TEXT).under(QUATERNARY));
+    parts.push(span(".".to_owned(), SMALL, SECONDARY));
+    rich(parts)
+        .pads([2.0, 0.0, 2.0, 30.0])
+        .name(it.whole().replace('`', ""))
+        .press(offer(&it.add.act))
 }

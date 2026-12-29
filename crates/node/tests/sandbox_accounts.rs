@@ -48,7 +48,7 @@ impl SandboxProvider for Pretend {
         unreachable!()
     }
     async fn list(&self) -> Result<Listing, ProviderError> {
-        unreachable!()
+        Ok(Listing::default())
     }
     async fn create(
         &self,
@@ -646,6 +646,7 @@ impl SandboxProvider for Empty {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: String::new(),
             ran_out: false,
         };

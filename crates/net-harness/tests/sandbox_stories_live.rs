@@ -6,6 +6,8 @@ mod support;
 
 mod spec_agents_sandboxes;
 mod spec_own_computer;
+#[cfg(feature = "live")]
+mod spec_real_agents;
 mod spec_sandbox_messages;
 mod spec_sandboxes;
 mod spec_secrets;
@@ -13,3 +15,5 @@ mod spec_secrets_sandboxes;
 mod spec_set_up;
 mod spec_shared;
 mod spec_ten_steps;
+#[cfg(feature = "live")]
+mod spec_this_computer;

@@ -12,8 +12,8 @@
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
 //! it, `connect` and `signing` the two that take several steps, `device` the
-//! person's own computers, `files` the
-//! files a repository keeps to itself, `text` one of them or another shared
+//! person's own computers, `repository` the sandboxes of one and deleting
+//! them, `files` the files a repository keeps to itself, `text` one of them or another shared
 //! text being changed, `personal` what the person tells every agent and their
 //! skills, `proposal` the setup an agent
 //! proposes for one, `chat` what is said in one sandbox's
@@ -26,6 +26,7 @@ pub(crate) mod files;
 pub mod once;
 pub(crate) mod personal;
 pub(crate) mod proposal;
+mod repository;
 mod rules;
 mod signing;
 mod text;
@@ -34,6 +35,7 @@ pub(crate) mod words;
 
 use std::collections::{BTreeSet, VecDeque};
 
+pub use chat::Lacks;
 use connect::Connecting;
 pub use device::CanRun;
 use device::Choosing;
@@ -42,6 +44,8 @@ use files::RepositoryFiles;
 use personal::{Importing, Personal};
 pub use personal::{PersonalPage, PersonalRow, SkillRow};
 pub(crate) use proposal::proposed;
+use repository::Deleting;
+pub use repository::{MenuRow, RepositoryPage, SandboxGroup, SandboxRow};
 use sandbox_core::device::Trouble;
 pub use sandbox_core::settings::keys;
 use signing::Signing;
@@ -52,7 +56,7 @@ use ui_state::FleetState;
 pub use view::{
     AddsFile, Amount, FileTick, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet,
     SandboxesAround, SandboxesPage, SetUpChanged, SharedFileRow, SheetText, SignInRow, SizeChoice,
-    UnknownRow,
+    UnknownGroup, UnknownRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
@@ -117,6 +121,18 @@ pub enum SandboxesAct {
     },
     /// Shows what its new sandboxes are set up with.
     ViewScript(String),
+    /// Sets one up from nothing at this provider, for later ones to start
+    /// from.
+    BuildCleanCopy {
+        repository: String,
+        provider: ByteKey,
+    },
+    /// Asks first.
+    ForgetSetUp(String),
+    /// Asks first, once it knows what would be lost.
+    DeleteSandbox(ByteKey),
+    /// The same of every one at a provider, before it is disconnected.
+    DeleteAllAt(ByteKey),
     /// Looks for the files this device's checkout has and Git does not.
     FindFiles(String),
     TurnFile {
@@ -136,7 +152,10 @@ pub enum SandboxesAct {
     RemoveText(SharedText),
     /// Opens the page about what every agent is told, and their skills.
     OpenPersonal,
-    ClosePersonal,
+    /// Opens the page of this repository's sandboxes.
+    OpenRepository(String),
+    /// Back from either to the page about sandboxes.
+    Back,
     /// The instructions, changed where they stand on that page.
     InstructionsTyped(Edit),
     SaveInstructions,
@@ -225,7 +244,7 @@ pub struct Sandboxes {
     /// The page about what every agent is told: while it is open, and for as
     /// long as something written there is not kept.
     personal: Option<Personal>,
-    personal_open: bool,
+    over: Option<Over>,
     doing: Vec<Doing>,
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
@@ -237,6 +256,14 @@ pub struct Sandboxes {
     /// A key that was copied is taken from the clipboard as the person comes
     /// back.
     takes_copied: bool,
+}
+
+/// A page over the one about sandboxes, in its place.
+#[derive(Debug)]
+enum Over {
+    Personal,
+    /// The sandboxes of this repository.
+    Repository(String),
 }
 
 /// What is asked over whatever is on screen, one at a time.
@@ -258,6 +285,8 @@ enum Sheet {
     TurnOff(Vec<u8>),
     /// What this repository's new sandboxes are set up with.
     Script(String),
+    ForgetSetUp(String),
+    Delete(Deleting),
     Text(Box<Writing>),
     RemoveText(SharedText),
     Import(Box<Importing>),
@@ -309,6 +338,9 @@ sent!(
     Yours(wire::SetDeviceYoursResponse),
     TurnOff(wire::TurnOffSandboxesResponse),
     Personal(wire::ImportPersonalResponse),
+    CleanCopy(wire::BuildCleanCopyResponse),
+    ForgetSetUp(wire::ForgetSetUpResponse),
+    Delete(wire::DeleteSandboxResponse),
 );
 
 /// Whether this daemon runs sandboxes at all.

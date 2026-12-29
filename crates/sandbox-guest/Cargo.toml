@@ -6,15 +6,23 @@ license.workspace = true
 description = "What runs only inside a sandbox"
 publish = false
 
+[features]
+# A test's machine is a folder, which `AMUX_TEST_DISK` names.
+testing = []
+
 [dependencies]
 agent-dir = { workspace = true }
+git-facts = { workspace = true }
 os = { workspace = true }
 prost = { workspace = true }
 sandbox-core = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sign-ins = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
 wire = { workspace = true }
+workspace-core = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

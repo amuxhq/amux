@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use ui_state::{FleetState, Stopped};
 use wire::{ByteKey, SandboxPower, SandboxStatus, SandboxStep, SandboxTrouble};
 
-use super::{Known, ProviderKind, SandboxWait, Sandboxes, SandboxesAct, words};
+use super::{Known, ProviderKind, SandboxWait, Sandboxes, SandboxesAct, SharedText, words};
 use crate::accounts::AccountsAct;
 use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, SessionFollow, Told};
 use crate::{Act, ActivityNotice, Button, Notice, Offer};
@@ -577,6 +577,52 @@ struct Wrong<'a> {
 pub(crate) struct Between {
     pub(crate) line: Option<ActivityNotice>,
     pub(crate) notice: Option<Notice>,
+    pub(crate) lacks: Option<Lacks>,
+}
+
+/// What amux could not bring to a sandbox that is being set up, for the person
+/// to add where it is needed.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Lacks {
+    /// Ends before what is pressed, with code between backticks.
+    pub said: String,
+    pub add: Button,
+}
+
+impl Lacks {
+    /// All of it, where what is pressed stands elsewhere.
+    pub fn whole(&self) -> String {
+        format!("{} {}.", self.said, self.add.label)
+    }
+}
+
+impl Known<'_> {
+    /// Only while the first of a repository is set up: nobody can tell from
+    /// here whether it needs one, and later ones do without as this one did.
+    fn lacks(self, profile: &ProfileId, sandbox: &SandboxStatus) -> Option<Lacks> {
+        let address = &sandbox.repository;
+        let held = self.repository(address);
+        let is_first = held.is_none_or(|it| it.sets_up_first && it.files.is_empty());
+        let here = self.fleet.and_then(|fleet| fleet.here());
+        let mut folders = here.iter().flat_map(|here| &here.folders);
+        let remote = |at: &wire::Folder| {
+            let checkout = at.checkout.as_ref()?;
+            Some(checkout.remote.as_ref()? == address)
+        };
+        // A device with a checkout of it was shown what Git does not have.
+        let was_asked = folders.any(|at| remote(at) == Some(true));
+        let add = SandboxesAct::EditText(SharedText::File {
+            repository: address.clone(),
+            path: ".env".to_owned(),
+        });
+        (moves(sandbox) && is_first && !was_asked).then(|| Lacks {
+            said: words::has_no_env(words::repository(address)),
+            add: Button {
+                label: "add it".to_owned(),
+                act: Offer::Ready(Act::Sandboxes(ByteKey(profile.clone()), add)),
+            },
+        })
+    }
 }
 
 impl Sandboxes {
@@ -588,7 +634,10 @@ impl Sandboxes {
         let notice = at.and_then(|(known, it)| known.chat_notice(&chat.profile, it, self));
         // What is wrong stands in place of it being on its way.
         if notice.is_some() {
-            return Between { line: None, notice };
+            return Between {
+                notice,
+                ..Between::default()
+            };
         }
         let long = at.filter(|_| held.long).map(|(known, sandbox)| {
             let id = &sandbox.sandbox_provider_id;
@@ -605,6 +654,7 @@ impl Sandboxes {
         Between {
             line: held.line(at.map(|(_, it)| it)),
             notice: long,
+            lacks: at.and_then(|(known, it)| known.lacks(&chat.profile, it)),
         }
     }
 
@@ -618,7 +668,7 @@ impl Sandboxes {
         told: &Told,
     ) -> Option<SandboxWait> {
         held.since?;
-        let Between { line, notice } = self.between(chat, held, told);
+        let Between { line, notice, .. } = self.between(chat, held, told);
         // Before it is slow, a tool says that it opens, as it always does.
         let starting = line.filter(|line| !matches!(line, ActivityNotice::Working { .. }));
         (starting.is_some() || notice.is_some()).then_some(SandboxWait { starting, notice })

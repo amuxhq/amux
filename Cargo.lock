@@ -237,6 +237,7 @@ dependencies = [
  "qrcode",
  "rcgen",
  "release",
+ "sandbox-guest",
  "secret-core",
  "semver",
  "serde",
@@ -5195,6 +5196,7 @@ name = "sandbox-guest"
 version = "0.1.0"
 dependencies = [
  "agent-dir",
+ "git-facts",
  "os",
  "prost",
  "sandbox-core",
@@ -5202,7 +5204,10 @@ dependencies = [
  "sha2",
  "sign-ins",
  "tempfile",
+ "tokio",
+ "tracing",
  "wire",
+ "workspace-core",
 ]
 
 [[package]]

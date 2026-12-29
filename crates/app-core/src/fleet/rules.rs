@@ -114,15 +114,49 @@ fn sandbox_going(profile: &ProfileId, agent: &AgentKey, cx: &mut Cx<'_>) -> Opti
     if roots.any(|at| at.host_id == agent.host && at.agent_id != agent.agent) {
         return None;
     }
-    let gone = sandbox.power() == wire::SandboxPower::Gone;
+    let power = sandbox.power();
     drop(roots);
-    if gone {
-        return Some(SandboxGoing::Gone);
+    Some(SandboxGoing::begin(profile, power, &agent.host, cx))
+}
+
+impl SandboxGoing {
+    /// Asks the sandbox, which wakes it.
+    pub(crate) fn begin(
+        profile: &ProfileId,
+        power: wire::SandboxPower,
+        sandbox: &[u8],
+        cx: &mut Cx<'_>,
+    ) -> Self {
+        if power == wire::SandboxPower::Gone {
+            return Self::Gone;
+        }
+        let look = wire::PreviewDeleteSandboxRequest {
+            sandbox_id: sandbox.to_vec(),
+        };
+        Self::Looking(cx.profile(profile).ask(look))
     }
-    let look = wire::PreviewDeleteSandboxRequest {
-        sandbox_id: agent.host.clone(),
-    };
-    Some(SandboxGoing::Looking(cx.profile(profile).ask(look)))
+
+    pub(crate) fn is_looking(&self) -> bool {
+        matches!(self, Self::Looking(_))
+    }
+
+    pub(crate) fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(_))
+    }
+
+    pub(crate) fn settle(&mut self, cx: &mut Cx<'_>) {
+        if let Self::Looking(looking) = self
+            && let Some(found) = cx.heard(looking)
+        {
+            *self = match found {
+                Ok(found) => match found.unreachable {
+                    Some(words) => Self::Unknown(words),
+                    None => Self::Holds(found.unpushed),
+                },
+                Err(why) => Self::Unknown(why.to_string()),
+            };
+        }
+    }
 }
 
 impl Fleet {
@@ -491,16 +525,8 @@ impl Fleet {
             sandbox: Some(going),
             ..
         }) = &mut self.asking
-            && let SandboxGoing::Looking(looking) = going
-            && let Some(found) = cx.heard(looking)
         {
-            *going = match found {
-                Ok(found) => match found.unreachable {
-                    Some(words) => SandboxGoing::Unknown(words),
-                    None => SandboxGoing::Holds(found.unpushed),
-                },
-                Err(why) => SandboxGoing::Unknown(why.to_string()),
-            };
+            going.settle(cx);
         }
         if let Some(Asking::Delete {
             warning, looking, ..

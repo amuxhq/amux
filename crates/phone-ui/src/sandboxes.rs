@@ -4,8 +4,8 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    Amount, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait, SandboxesPage,
-    SignInRow, UnknownRow,
+    Amount, Lacks, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow, SandboxRow,
+    SandboxSheet, SandboxWait, SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{Button, ByteKey, FieldId, Notice};
 use gui::code::code;
@@ -63,13 +63,47 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
     let rows = page_of.sign_ins.iter().map(|it| signed_in(look, it));
     let rows = rows.chain([personal_row(look, &page_of.personal)]);
     let reads = margin([quiet(&page_of.reads_everything)]);
-    parts.push(part("Signed In To", rows.collect(), reads));
-    if let Some(title) = &page_of.unknown_title {
-        let rows = page_of.unknown.iter().map(|it| unknown(look, it));
+    parts.push(part("Every Sandbox Has", rows.collect(), reads));
+    parts.extend(page_of.unknown.iter().map(|it| {
+        let rows = it.rows.iter().map(|it| unknown(look, it));
         let rows = group(look, AFTER_LEAD, rows);
-        parts.push(column([margin([quiet(title)]), rows]).gap(8.0));
-    }
+        column([margin([quiet(&it.title)]), rows]).gap(8.0)
+    }));
     page(app, "sandboxes", parts)
+}
+
+/// One repository's sandboxes, by how they stand.
+pub fn of_repository(it: &RepositoryPage, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let quiet = |said: &str| margin([words(span(said.to_owned(), look.detail, MUTED))]);
+    let groups = it.groups.iter().map(|at| {
+        let rows = at.rows.iter().map(|it| sandbox(look, it));
+        column([
+            section(look, &at.title, None),
+            group(look, AFTER_LEAD, rows),
+            maybe(at.foot.as_ref(), |foot| quiet(foot)),
+        ])
+        .gap(8.0)
+    });
+    let parts: Vec<_> = [quiet(&it.line)].into_iter().chain(groups).collect();
+    page(app, "a repository's sandboxes", parts)
+}
+
+fn sandbox(look: &Look, it: &SandboxRow) -> El<Do> {
+    let large = look.grown(LEAD).min(32.0);
+    let program = it.program.as_ref();
+    let lead = program.and_then(|program| provider_mark(program, large, INK));
+    let row = acts(
+        look,
+        lead.unwrap_or_else(|| boxed_mark(look)),
+        two(look, &it.name, &it.line, MUTED),
+        vec![small(look, &it.button, &it.name, INK)],
+    );
+    match &it.open {
+        Some(open) => (row.held(HELD).name(format!("{}, {}", it.name, it.line))).press(offer(open)),
+        None => row,
+    }
+    .id(&it.id.0)
 }
 
 /// How large a repository's tile is.
@@ -222,9 +256,18 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     let more_said = maybe(Some(&more).filter(|more| !more.is_empty()), |more| {
         words(span(more.clone(), look.detail, MUTED))
     });
-    let does = it.why.iter().chain(&it.buttons);
-    let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
-    let mut items: Vec<_> = does.collect();
+    let mut items = Vec::new();
+    if let (Some(open), Some(count)) = (&it.open, &it.count) {
+        items.push(Item::new(format!("Show {count}"), offer(open)));
+    }
+    items.extend((it.why.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act))));
+    for one in &it.menu {
+        if one.apart {
+            items.push(Item::Line);
+        }
+        let does = Item::new(one.button.label.clone(), offer(&one.button.act));
+        items.push(does.more(one.said.clone()));
+    }
     if !it.sizes.is_empty() {
         items.push(Item::Title("New Sandboxes Get".to_owned()));
         let sizes = it.sizes.iter();
@@ -293,23 +336,18 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
     acts(
         look,
         boxed_mark(look),
-        two(look, &it.name, &it.provider, MUTED),
+        two(look, &it.name, &it.line, MUTED),
         vec![
             small(look, &it.recover, &it.name, INK),
             small(look, &it.delete, &it.name, REMOVED),
         ],
     )
+    .id(&it.machine)
 }
 
 /// Words with code between backticks.
 pub fn with_code(look: &Look, said: &str) -> El<Do> {
-    let mut code = true;
-    let parts = said.split('`').map(|part| {
-        code = !code;
-        let set = if code { look.small_mono } else { look.detail };
-        span(part.to_owned(), set, MUTED)
-    });
-    rich(parts.collect::<Vec<_>>())
+    rich(coded(look, said, MUTED))
 }
 
 /// What is said, with what can be done about it under it. The one to press
@@ -353,6 +391,20 @@ pub fn notice_panel(look: &Look, notice: &Notice) -> El<Do> {
         .cross(Align::Start)
         .pad(14.0);
     panel(look, [shown])
+}
+
+/// What could not be brought to a sandbox that is being set up: all of it
+/// leads to where it is added.
+pub fn lacks(look: &Look, it: &Lacks) -> El<Do> {
+    let mut parts = coded(look, &it.said, MUTED);
+    parts.push(span(" ".to_owned(), look.detail, MUTED));
+    parts.push(span(it.add.label.clone(), look.detail, INK).under(FAINT));
+    parts.push(span(".".to_owned(), look.detail, MUTED));
+    rich(parts)
+        .pad_xy(0.0, 4.0)
+        .held(HELD)
+        .name(it.whole().replace('`', ""))
+        .press(offer(&it.add.act))
 }
 
 /// In place of a tool that has nothing to show before its sandbox is up.

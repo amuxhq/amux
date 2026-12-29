@@ -112,7 +112,7 @@ impl Boxed {
         let page = self.window.app.screen().pages.new_agent.as_ref();
         let sandbox = page.and_then(|page| page.sandbox.as_ref());
         let sandbox = sandbox.expect("it runs in a sandbox");
-        let shop = (sandbox.repositories.iter()).find(|one| one.name == "shop");
+        let shop = (sandbox.choose.yours.iter()).find(|one| one.name == "shop");
         let pick = shop.expect("shop is offered").pick.clone();
         self.window.press(&pick);
         let field = FieldId::NewAgent(self.window.profile());
@@ -151,6 +151,7 @@ impl Boxed {
 
 pub const SCENES: &[Scene] = &[
     the_page,
+    of_one_repository,
     nothing_connected,
     left_over,
     connecting,
@@ -192,13 +193,36 @@ fn the_page(screens: &Screens) {
     at.show(screens, "sandboxes.disconnect");
 }
 
+/// Shop's sandboxes, by how they stand; then forgetting how they are set up,
+/// and deleting all of them at a provider before it is disconnected.
+fn of_one_repository(screens: &Screens) {
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let mac = w.machine(MAC);
+    mac.sign_in(ADA);
+    shown::sandboxes_of_shop(&mut w, mac, mac);
+    let mut at = Boxed {
+        window: Window::at(w, mac),
+        mac,
+        sandbox: mac,
+    };
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.does(SandboxesAct::OpenRepository(SHOP.to_owned()));
+    at.show(screens, "sandboxes.repository");
+    at.does(SandboxesAct::ForgetSetUp(SHOP.to_owned()));
+    at.show(screens, "sandboxes.forget-set-up");
+    at.does(SandboxesAct::PutAwaySheet);
+    at.does(SandboxesAct::DeleteAllAt(ByteKey(mac.host_id())));
+    at.show(screens, "sandboxes.delete-all");
+}
+
 fn nothing_connected(screens: &Screens) {
     let mut at = boxed(|at| at.on = true);
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.none");
 }
 
-/// A device nobody has said is theirs, and machines from another setup.
+/// A device nobody has said is theirs, and machines none of them knows.
 fn left_over(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
     let studio = at.window.w.machine("studio");
@@ -272,6 +296,9 @@ fn the_first(screens: &Screens) {
     at.show(screens, "sandboxes.new-first");
     at.says(|at| at.said.sign_ins[1].works = true);
     at.show(screens, "sandboxes.new-ready");
+    at.says(Sandboxes::to_choose);
+    at.new_does(NewAgentAct::ChoosingRepository(true));
+    at.show(screens, "sandboxes.choose-repository");
 }
 
 /// Which files its sandboxes are to get, one of them added by hand.

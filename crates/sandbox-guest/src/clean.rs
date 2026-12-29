@@ -9,11 +9,11 @@
 use std::io::{Error, ErrorKind};
 use std::path::Path;
 
-use sandbox_guest::{files, sign_ins};
-
-use super::setup::IS_SET_UP;
-use super::work::{checkout, work_folder};
-use super::{SANDBOX, blank_machine_id, forget_but, places};
+use crate::checkout::{checkout, work_folder};
+use crate::disk::{blank_machine_id, places};
+use crate::scripts::IS_SET_UP;
+use crate::told::{self, SANDBOX};
+use crate::{files, sign_ins};
 
 /// What the sandbox was told, in the root, while it is taken off the disk.
 const CLEANING: &str = "cleaning";
@@ -44,7 +44,7 @@ pub fn clean(root: &Path) -> std::io::Result<()> {
     // An earlier try may have been cut off just before it removed that, which
     // has all that the sandbox was told.
     if !root.join(CLEANED).exists() {
-        let config = super::read(&std::fs::read(&kept)?)?;
+        let config = told::read(&std::fs::read(&kept)?)?;
         let repository = config.repository.unwrap_or_default();
         let folder = checkout(&work_folder(), &repository).map_err(Error::other)?;
         let places = places(root);
@@ -59,8 +59,23 @@ pub fn clean(root: &Path) -> std::io::Result<()> {
 
 /// The disk at `root` is a new sandbox's, and has to be cleaned again before
 /// it may be kept for others.
-pub(super) fn is_used(root: &Path) -> std::io::Result<()> {
+pub fn is_used(root: &Path) -> std::io::Result<()> {
     remove(&root.join(CLEANED))
+}
+
+/// Clears `root` of everything not in `keep`.
+fn forget_but(root: &Path, keep: &[&str]) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if keep.iter().any(|kept| entry.file_name() == *kept) {
+            continue;
+        }
+        match entry.file_type()?.is_dir() {
+            true => std::fs::remove_dir_all(entry.path())?,
+            false => std::fs::remove_file(entry.path())?,
+        }
+    }
+    Ok(())
 }
 
 fn remove(file: &Path) -> std::io::Result<()> {

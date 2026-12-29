@@ -30,6 +30,8 @@ pub enum NetworkAct {
     LookAgain,
     /// To the system's settings that let amux look.
     OpenSettings,
+    /// Shows the ways to a device that looking has not found.
+    OtherWays,
     /// Sends the person the link that installs amux on a computer.
     SendLink,
 }
@@ -41,6 +43,9 @@ pub struct NetworkView {
     /// It has looked for a while, and the profile in front was offered no
     /// device to pair with: a code shown on the computer still pairs.
     pub found_nothing: bool,
+    /// The ways to a device that looking has not found are shown.
+    pub other_ways: bool,
+    pub show_other_ways: Offer,
     pub send_link: Offer,
 }
 
@@ -73,6 +78,7 @@ pub struct Network {
     /// When it began to look.
     since: Option<Ms>,
     found_nothing: bool,
+    other_ways: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -108,6 +114,7 @@ impl Network {
                 };
                 cx.effect(Effect::OpenSettings(page));
             }
+            NetworkAct::OtherWays => self.other_ways = true,
             NetworkAct::SendLink => cx.effect(Effect::ShareText(INSTALL_LINK.to_owned())),
         }
     }
@@ -179,6 +186,8 @@ impl Network {
         Some(NetworkView {
             sight,
             found_nothing: self.found_nothing,
+            other_ways: self.found_nothing || self.other_ways,
+            show_other_ways: of(NetworkAct::OtherWays),
             send_link: of(NetworkAct::SendLink),
         })
     }

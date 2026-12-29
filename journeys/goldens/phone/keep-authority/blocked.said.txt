@@ -7,6 +7,7 @@ text Ready.
 text Are you there?
 text Worked for <t>
 text Only this account reaches me.
+text This phone is signed out of its account.
 field This phone is signed out · your draft is kept | Still there?
 button Attach
 button claude-fake-1, Medium

@@ -14,8 +14,8 @@ use app_core::new_agent::{
 };
 use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    FileTick, MachineSize, PersonalPage, ProviderKind, ProviderRow, SandboxSheet, SandboxWait,
-    SandboxesAct, SandboxesPage, SheetText,
+    FileTick, MachineSize, PersonalPage, ProviderKind, ProviderRow, SandboxGroup, SandboxSheet,
+    SandboxWait, SandboxesAct, SandboxesPage, SheetText,
 };
 use app_core::terminals::{TerminalState, TerminalsAct};
 use app_core::{
@@ -27,7 +27,10 @@ use app_test::TestApp;
 use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World, shown};
 use ui_state::AgentKey;
 use wire::to_replace::What;
-use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
+use wire::{
+    ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble,
+    SetUpAnswer,
+};
 
 const SHOP: &str = "github.com/acme/shop";
 const ADA: &str = "ada@example.com";
@@ -518,7 +521,7 @@ fn a_folder_of_no_repository_anyone_serves_asks_for_one() {
     assert_eq!(sandbox.repository, None);
     desk.write("tidy up");
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NoRepository));
-    let shop = &sandbox.repositories[0];
+    let shop = &sandbox.choose.yours[0];
     assert_eq!((&*shop.name, shop.chosen), ("shop", false));
     desk.press(&shop.pick);
     assert_eq!(desk.its_sandbox().repository.as_deref(), Some("shop"));
@@ -960,8 +963,8 @@ fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
             row("Files Git doesn’t have", ".env", Done),
         ]
     );
-    let reopen = desk.need("Files Git doesn’t have").reopen;
-    desk.press(&reopen);
+    let opens = desk.need("Files Git doesn’t have").opens;
+    desk.press(&opens);
     let production = ticks(&desk)[1].turn.clone();
     desk.press(&production);
     let env = ticks(&desk)[0].turn.clone();
@@ -1859,8 +1862,18 @@ fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     let changed = shop.changed.expect("it says who changed it");
     assert_eq!(changed.words, "Setup changed today in");
     assert_eq!((&*changed.chat.label, shop.count), ("brisk-otter", None));
-    assert_eq!(labels(&shop.buttons)[..2], ["View Script", "Open Its Chat"]);
-    desk.choose(&shop.buttons, "View Script");
+    let menu: Vec<_> = shop.menu.iter().map(|one| one.button.clone()).collect();
+    assert_eq!(
+        labels(&menu),
+        [
+            "View Setup Script",
+            "Open the Chat That Made It",
+            "Build a Clean Copy",
+            "Forget This Setup…",
+            "Add a File…",
+        ]
+    );
+    desk.choose(&menu, "View Setup Script");
     let sheet = desk.app.screen().pages.sandboxes_around.sheet.clone();
     let files = sheet.expect("it is shown").files;
     assert_eq!(files, [(".agents/setup".into(), "mise install".into())]);
@@ -2409,7 +2422,7 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
             ("GitHub", "Not signed in", "Sign In"),
         ]
     );
-    assert!(page.unknown.is_empty() && page.unknown_title.is_none());
+    assert!(page.unknown.is_empty());
     // What stopped is said wherever they are, once.
     assert_eq!(desk.notices(), ["Sandboxes are signed out of Codex."]);
 }
@@ -2651,28 +2664,190 @@ fn disconnecting_says_what_stays_and_asks_first() {
     assert!(desk.no_sheet());
 }
 
+/// Those of one repository, by how they stand, each with the way to delete it.
+#[test]
+fn a_repositorys_sandboxes_are_on_a_page_of_their_own() {
+    let mut w = World::new(1);
+    let mac = w.machine("laptop");
+    shown::sandboxes_of_shop(&mut w, mac, mac);
+    let app = w.attach::<DeskCore>(mac);
+    let mut desk = Desk {
+        w,
+        laptop: mac,
+        sandbox: mac,
+        app,
+    };
+    desk.go(DeskIntent::OpenPage(Page::Sandboxes));
+    let shop = desk.page().repositories[0].clone();
+    assert_eq!(shop.count.as_deref(), Some("6 sandboxes"));
+    desk.press(&shop.open.expect("there is a page of them"));
+    let page = desk.page().repository_page.clone().expect("it is open");
+    assert_eq!(
+        (&*page.name, &*page.line),
+        ("shop", "6 sandboxes, 15 GB on this Mac")
+    );
+    let lines = |group: &SandboxGroup| -> Vec<(String, String)> {
+        let rows = group.rows.iter();
+        rows.map(|row| (row.name.clone(), row.line.clone()))
+            .collect()
+    };
+    let shown: Vec<_> = page
+        .groups
+        .iter()
+        .map(|it| (&*it.title, lines(it)))
+        .collect();
+    let says = |of: &[(&str, &str)]| -> Vec<(String, String)> {
+        of.iter()
+            .map(|(name, line)| (name.to_string(), line.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        shown,
+        [
+            (
+                "Awake",
+                says(&[
+                    ("Fix the refund rounding", "This Mac · 2.1 GB of memory"),
+                    ("Try the new checkout", "Fly Sprites"),
+                ])
+            ),
+            (
+                "Asleep",
+                says(&[
+                    ("Resize the product photos", "This Mac · since yesterday"),
+                    ("Upgrade to Next 17", "This Mac · 3 weeks"),
+                ])
+            ),
+            (
+                "Settled",
+                says(&[
+                    ("Find the slow query", "This Mac · goes in 5 days"),
+                    (
+                        "Tax rules for Norway",
+                        "This Mac · 9 weeks · 3 commits aren’t pushed, so it stays"
+                    ),
+                ])
+            ),
+            (
+                "Prepared",
+                says(&[("For the next sandbox", "This Mac · 2 days old · 4.2 GB")])
+            ),
+        ]
+    );
+    desk.press(&page.groups[3].rows[0].button.act);
+    let Some(Request::BuildCleanCopy(build)) = desk.asked().pop() else {
+        panic!("another is built");
+    };
+    assert_eq!(
+        (build.repository, build.sandbox_provider_id),
+        (SHOP.to_owned(), mac.host_id())
+    );
+    // What would be lost is asked of the sandbox first.
+    let tax = page.groups[2].rows[1].clone();
+    desk.press(&tax.button.act);
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Delete “Tax rules for Norway”?");
+    assert_eq!(
+        sheet.losses,
+        [(
+            tax.name.clone(),
+            "2 commits on cart-totals, 3 changed files".to_owned()
+        )]
+    );
+    desk.press_in_sheet("Delete");
+    let Some(Request::DeleteSandbox(gone)) = desk.asked().pop() else {
+        panic!("it is deleted");
+    };
+    assert_eq!(gone.sandbox_id, tax.id.0);
+    desk.press(&page.back.act);
+    assert_eq!(desk.page().repository_page, None);
+}
+
+/// Each is asked what would be lost, one after another, and the way goes on to
+/// what they stood in.
+#[test]
+fn a_providers_sandboxes_can_all_go_before_it_is_disconnected() {
+    let mut desk = desk();
+    desk.in_chat();
+    let ids = [vec![1; 32], vec![2; 32], vec![3; 32]];
+    let all = ids.clone().map(shown::one);
+    desk.says(|at| {
+        at.said.sandboxes = all.into();
+        at.holds_work(ids[1].clone());
+        let silent = wire::PreviewDeleteSandboxResponse {
+            unpushed: Vec::new(),
+            unreachable: Some("boat doesn’t answer.".into()),
+        };
+        at.holds.insert(ids[2].clone(), silent);
+    });
+    let boat = desk.runs("boat");
+    desk.choose(&boat.menu, "Disconnect…");
+    let first = desk.sheet().aside.clone().expect("they can go first");
+    assert_eq!(first.label, "Delete Them First…");
+    let at = desk.laptop;
+    let held = desk.w.hold_reply(&desk.app, Kind::PreviewDeleteSandbox, at);
+    desk.press(&first.act);
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Delete 3 Sandboxes on boat?");
+    assert_eq!(sheet.buttons[0].act, Offer::Disabled(Why::Working));
+    desk.w.release(held);
+    desk.w.settle();
+    let sheet = desk.sheet().clone();
+    let loses: Vec<_> = sheet.losses.iter().map(|(_, loses)| &**loses).collect();
+    assert_eq!(
+        loses,
+        [
+            "2 commits on cart-totals, 3 changed files",
+            "amux couldn’t look inside, so there may be work in it that isn’t pushed. boat \
+             doesn’t answer.",
+        ]
+    );
+    desk.press_in_sheet("Delete");
+    let asked = desk.asked();
+    let gone = asked.iter().filter(|it| it.kind() == Kind::DeleteSandbox);
+    assert_eq!(gone.count(), 3);
+    assert_eq!(desk.sheet().title, "Disconnect boat?");
+}
+
+#[test]
+fn how_a_repository_is_set_up_is_forgotten_after_asking() {
+    let mut desk = desk();
+    desk.does(SandboxesAct::ForgetSetUp(SHOP.to_owned()));
+    assert_eq!(desk.sheet().title, "Forget How shop Is Set Up?");
+    assert!(desk.asked().is_empty());
+    desk.press_in_sheet("Forget It");
+    let Some(Request::ForgetSetUp(forget)) = desk.asked().pop() else {
+        panic!("it is forgotten");
+    };
+    assert_eq!(forget.repository, SHOP);
+}
+
 #[test]
 fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
     let mut desk = desk();
-    desk.says(|at| {
-        let machine = |name: &str| wire::UnknownMachine {
-            sandbox_provider_id: b"boat".to_vec(),
-            name: name.into(),
-            ..wire::UnknownMachine::default()
-        };
-        at.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
-    });
-    let page = desk.page().clone();
+    desk.says(|at| at.left_over());
+    let [boat] = &*desk.page().unknown.clone() else {
+        panic!("they are all at boat");
+    };
     assert_eq!(
-        page.unknown_title.as_deref(),
-        Some("2 sandboxes from another setup of amux.")
+        boat.title,
+        "3 sandboxes on boat that none of your devices knows"
     );
-    desk.press(&page.unknown[0].recover.act);
+    let rows: Vec<_> = boat.rows.iter().map(|it| (&*it.name, &*it.line)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("shop", "3 weeks old"),
+            ("website", "1 day old"),
+            ("amux-9d", "")
+        ]
+    );
+    desk.press(&boat.rows[0].recover.act);
     assert_eq!(
         desk.asked().pop().map(|it| it.kind()),
         Some(Kind::RecoverUnknownMachine)
     );
-    desk.press(&page.unknown[1].delete.act);
+    desk.press(&boat.rows[1].delete.act);
     assert!(desk.sheet().loses);
     assert_eq!(desk.asked().len(), 1, "it asks first");
     desk.press_in_sheet("Delete");
@@ -3263,12 +3438,9 @@ fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
     );
     // Each that said it has some is named, by its chat where it is known.
     desk.says(|at| {
-        at.said.sandboxes[1].unpushed = vec![wire::UnpushedWork {
+        at.said.sandboxes[1].unpushed = vec![wire::UnpushedCount {
             changed_files: 2,
-            branches: vec![wire::UnpushedBranch {
-                name: "tax".into(),
-                commits: 3,
-            }],
+            commits: 3,
             ..Default::default()
         }];
     });
@@ -3504,6 +3676,79 @@ fn a_message_to_a_sandbox_that_cannot_wake_does_not_wait() {
     desk.w.until_held(&held);
 }
 
+/// A repository on GitHub is found beside those the person's devices know,
+/// and GitHub is asked again only where it has more than it named.
+#[test]
+fn a_repository_is_chosen_from_github_or_typed() {
+    let mut desk = desk_with(true, |at| {
+        all_well(at);
+        let one = |number: i64| wire::GitHubRepository {
+            address: format!("github.com/acme/part-{number}"),
+            pushed_at_ms: Some(0),
+            is_private: false,
+        };
+        at.on_github = (0..150).map(one).collect();
+        at.on_github[0].address = SHOP.into();
+    });
+    desk.new_sandbox();
+    desk.new_does(NewAgentAct::ChoosingRepository(true));
+    let choose = desk.its_sandbox().choose.clone();
+    let yours: Vec<_> = choose.yours.iter().map(|one| &*one.address).collect();
+    assert!(yours.contains(&SHOP));
+    assert_eq!(choose.on_github.len(), 99, "the shop is among theirs");
+    let search = FieldId::FindRepository(desk.profile());
+    desk.app.type_into(&search, "part-149");
+    desk.w.settle();
+    let choose = desk.its_sandbox().choose.clone();
+    let found: Vec<_> = choose.on_github.iter().map(|one| &*one.name).collect();
+    assert_eq!(found, ["acme/part-149"], "it was not among the first");
+    desk.press(&choose.enter);
+    let chosen = desk.its_sandbox();
+    assert_eq!(chosen.repository.as_deref(), Some("part-149"));
+    assert!(!chosen.choose.open);
+
+    desk.says(|at| at.github_trouble = wire::GitHubTrouble::TooOften);
+    desk.new_does(NewAgentAct::ChoosingRepository(true));
+    let said = desk.its_sandbox().choose.said.clone().unwrap();
+    assert!(said.starts_with("GitHub was asked too often"), "{said}");
+    desk.says(|at| at.said.sign_ins.retain(|at| at.program != "github"));
+    let choose = &desk.its_sandbox().choose;
+    assert_eq!(choose.sign_in.as_ref().unwrap().label, "Sign In");
+}
+
+/// What amux could not bring is said while the first sandbox of a repository
+/// is set up, and leads to where it is added.
+#[test]
+fn a_chat_says_that_there_is_no_env_as_its_repository_is_set_up() {
+    let mut desk = desk_with(true, all_well);
+    let agent = desk.in_chat();
+    let lacks = |desk: &Desk| {
+        let chat = &desk.app.screen().chats[&desk.laptop.chat(&agent)];
+        chat.sandbox_lacks.clone()
+    };
+    let other = "github.com/lin/notes";
+    let is = |desk: &mut Desk, repository: &str, step: SandboxStep| {
+        desk.sandbox_is(|at| {
+            at.repository = repository.to_owned();
+            at.step = step as i32;
+        });
+    };
+    is(&mut desk, other, SandboxStep::SettingUp);
+    let said = lacks(&desk).expect("it is said");
+    assert_eq!(
+        said.whole(),
+        "amux has no `.env` for notes. If it needs one, add it."
+    );
+    is(&mut desk, other, SandboxStep::Unspecified);
+    assert_eq!(lacks(&desk), None, "it is at work");
+    desk.press(&said.add.act);
+    let sheet = desk.app.screen().pages.sandboxes_around.sheet.clone();
+    assert!(sheet.is_some_and(|sheet| sheet.text.is_some()));
+    // One that was set up before did without.
+    is(&mut desk, SHOP, SandboxStep::SettingUp);
+    assert_eq!(lacks(&desk), None);
+}
+
 /// Nothing is sent to a computer that is offline, as to any other agent's: the
 /// words stay in the box, and no chat can start there.
 #[test]
@@ -3544,6 +3789,44 @@ fn nothing_is_sent_to_a_sandbox_whose_computer_is_offline() {
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
     desk.sends(&agent, " now");
     assert_eq!(desk.boxed_and_sent(&agent), sent("go on now"));
+}
+
+/// What its agent asks isn't answered there either, until it is back.
+#[test]
+fn an_agent_whose_computer_is_offline_is_not_answered() {
+    let to_act: fn(&mut Desk, &AgentKey) = |desk, agent| {
+        desk.sandbox.say(agent, "go on");
+        let asks = crate::support::asks_first();
+        desk.sandbox.agent_does(agent, &[asks]);
+    };
+    let for_a_key: fn(&mut Desk, &AgentKey) = |desk, agent| {
+        let waiting = vec![app_world::asked::servers(1)];
+        desk.sandbox
+            .approvals(agent, |asked| asked.waiting = waiting);
+    };
+    for asks in [to_act, for_a_key] {
+        let asleep = desk_with(true, all_well);
+        let (mut desk, atlas) = beside_a_computer(asleep, shown::held(|_| {}));
+        desk.runs_on(atlas);
+        let agent = desk.in_chat();
+        asks(&mut desk, &agent);
+        desk.w.settle();
+        let mut refuses = |trouble: SandboxTrouble| {
+            desk.says(|it| it.said.providers.last_mut().unwrap().trouble = trouble as i32);
+            desk.sandbox_is(|at| {
+                at.sandbox_provider_id = atlas.host_id();
+                at.power = SandboxPower::Asleep as i32;
+            });
+            let card = desk.card().expect("it asks");
+            card.refusals[0].press.clone()
+        };
+        let shut = Offer::Disabled(Why::NotCurrent(ui_state::Waiting::Detached));
+        assert_eq!(refuses(SandboxTrouble::DeviceOffline), shut);
+        assert!(matches!(
+            refuses(SandboxTrouble::Unspecified),
+            Offer::Ready(_)
+        ));
+    }
 }
 
 // --- a tool opened in a sandbox that is not up --------------------------------------

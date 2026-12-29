@@ -29,7 +29,7 @@ use wire::{
     SharedSetUpScript,
 };
 
-use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
+use crate::spec_sandboxes::{OPENED, PHONE, SHOP, World, quick, until_said};
 use crate::support;
 
 /// Each run leaves a line.
@@ -79,6 +79,7 @@ fn says_and_ends(said: &str) -> Vec<Step> {
 }
 
 struct Story {
+    device: &'static str,
     world: World,
     /// The tasks' sandboxes and agents.
     tasks: Vec<(Uuid, Uuid)>,
@@ -90,8 +91,10 @@ impl Story {
         Self::on(&["desk"], files).await
     }
 
-    async fn on(devices: &[&str], files: &[(&str, &str)]) -> Self {
+    /// The first of `devices` starts the tasks and is told of them.
+    async fn on(devices: &[&'static str], files: &[(&str, &str)]) -> Self {
         Self {
+            device: devices[0],
             world: World::with(devices, quick(), opens(), files).await,
             tasks: Vec::new(),
         }
@@ -118,7 +121,7 @@ impl Story {
             outside_author: outside_author.map(str::to_owned),
             ..self.world.task(&name, Some(first))
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.start_task(asked).await.unwrap();
     }
 
@@ -129,7 +132,7 @@ impl Story {
 
     async fn until_task_opens(&mut self, task: usize) {
         self.is_of(task);
-        self.world.until_says("desk", OPENED).await;
+        self.world.until_says(self.device, OPENED).await;
     }
 
     /// What the device says of a task's sandbox, and of the shop, once `is`
@@ -140,7 +143,7 @@ impl Story {
         what: &str,
         is: impl Fn(&SandboxStatus, &SandboxRepositoryStatus) -> Option<T>,
     ) -> T {
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         let asked = wire::SubscribeSandboxesRequest {};
         let said = service.subscribe_sandboxes(asked).await.unwrap();
         until_said(&mut said.into_inner(), what, |now| {
@@ -166,12 +169,12 @@ impl Story {
             number,
             answer: answer as i32,
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.answer_set_up(asked).await.unwrap();
     }
 
     fn known(&self) -> SharedSetUp {
-        self.known_on("desk")
+        self.known_on(self.device)
     }
 
     fn known_on(&self, device: &str) -> SharedSetUp {
@@ -189,14 +192,14 @@ impl Story {
         let copy = MachineRef(known.copy.clone().unwrap().id);
         let shop = self.folders().folder(&copy).join("work/shop");
         let _ = std::fs::remove_file(shop.join(".git/amux-fetched"));
-        let desk = self.world.net.runtime("desk").unwrap();
+        let desk = self.world.net.runtime(self.device).unwrap();
         let name = self.world.set_up_at(SHOP).name();
         desk.shared().set(&name, known.encode_to_vec()).unwrap();
     }
 
     /// The script a person said yes to.
     fn saved(&self) -> Option<String> {
-        let runtime = self.world.net.runtime("desk").unwrap();
+        let runtime = self.world.net.runtime(self.device).unwrap();
         let saved = runtime
             .shared()
             .read(|list| node::shared::sandboxes::script(list, SHOP));
@@ -213,7 +216,7 @@ impl Story {
             saved_at_ms: 1,
             ..SharedSetUpScript::default()
         };
-        let desk = self.world.net.runtime("desk").unwrap();
+        let desk = self.world.net.runtime(self.device).unwrap();
         let name = format!("set-up-script/{SHOP}");
         desk.shared().set(&name, saved.encode_to_vec()).unwrap();
     }
@@ -246,7 +249,7 @@ impl Story {
     }
 
     fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
-        let runtime = self.world.net.runtime("desk").unwrap();
+        let runtime = self.world.net.runtime(self.device).unwrap();
         runtime
             .shared()
             .read(|list| node::shared::sandboxes::sandboxes(list).collect())
@@ -298,7 +301,7 @@ impl Story {
             contents: text.into(),
             executable,
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.save_shared_file(save).await.unwrap();
     }
 
@@ -328,8 +331,8 @@ impl Story {
     }
 
     async fn shut_and_open(&mut self) {
-        self.world.net.stop_daemon("desk").await.unwrap();
-        self.world.net.restart_daemon("desk").await.unwrap();
+        self.world.net.stop_daemon(self.device).await.unwrap();
+        self.world.net.restart_daemon(self.device).await.unwrap();
     }
 }
 
@@ -1126,19 +1129,48 @@ async fn after_an_update_that_failed_the_next_copy_is_a_clean_one() {
     story.world.end().await;
 }
 
+/// A script that says at `begun` that it runs, and waits for `goes_on`.
+fn waits_to_work(begun: &Path, goes_on: &Path) -> String {
+    let (begun, goes_on) = (begun.display(), goes_on.display());
+    format!("touch {begun}; until [ -e {goes_on} ]; do sleep 0.1; done; {WORKS}")
+}
+
+/// With no computer at all, a phone has a repository worked on and set up. Its
+/// app is put away while the copy is made, and keeps it as it is opened next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_alone_has_a_repository_set_up() {
+    let mut story = Story::on(&[PHONE], &[]).await;
+    let gate = tempfile::tempdir().unwrap();
+    let (begun, goes_on) = (gate.path().join("begun"), gate.path().join("goes-on"));
+    let script = waits_to_work(&begun, &goes_on);
+    let steps = [proposes(&script), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.until_task_opens(0).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let runs = story.world.until("the script to run", || async {
+        begun.exists().then_some(()).ok_or("it does not yet")
+    });
+    runs.await.unwrap();
+    story.world.net.stop_daemon(PHONE).await.unwrap();
+    std::fs::write(&goes_on, "").unwrap();
+    story.world.net.restart_daemon(PHONE).await.unwrap();
+    story.until_copied("").await;
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
+    story.world.end().await;
+}
+
 /// Its person says yes and shuts the computer. The machine finishes, and their
 /// other computer keeps its disk.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_is_finished_by_whichever_device_is_on() {
     let mut story = Story::on(&["desk", "laptop"], &[]).await;
     let gate = tempfile::tempdir().unwrap();
-    let begun = gate.path().join("begun");
-    let goes_on = gate.path().join("goes-on");
-    let script = format!(
-        "touch {}; until [ -e {} ]; do sleep 0.1; done; {WORKS}",
-        begun.display(),
-        goes_on.display()
-    );
+    let (begun, goes_on) = (gate.path().join("begun"), gate.path().join("goes-on"));
+    let script = waits_to_work(&begun, &goes_on);
     story
         .start([proposes(&script), says_and_ends(OPENED)].concat())
         .await;
@@ -1221,7 +1253,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
-fn share_file(world: &World, address: &str, path: &str, contents: &str) {
+pub(crate) fn share_file(world: &World, address: &str, path: &str, contents: &str) {
     let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
         ..wire::SharedFile::default()

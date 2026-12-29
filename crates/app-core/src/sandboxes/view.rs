@@ -1,12 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use wire::{ByteKey, SandboxTrouble, SetUpStanding};
 
 use super::connect::Stage;
 use super::personal::{PersonalPage, PersonalRow};
+use super::repository::{MenuRow, RepositoryPage};
 use super::rules::lacks_pro;
 use super::text::SharedText;
-use super::{Known, MachineSize, ProviderKind, Sandboxes, SandboxesAct, Sheet, ready, words};
+use super::{Known, MachineSize, Over, ProviderKind, Sandboxes, SandboxesAct, Sheet, ready, words};
 use crate::accounts::{AccountsAct, Standing};
 use crate::kit::{Given, ProfileId, Told};
 use crate::{Act, Button, Notice, Offer, Why};
@@ -14,7 +15,7 @@ use crate::{Act, Button, Notice, Offer, Why};
 /// The trial of Pro an account that isn't made yet will have.
 const NEW_TRIAL_DAYS: u32 = 7;
 
-/// The page about sandboxes. It lists no sandbox: each has its chat.
+/// The page about sandboxes. Those of one repository are on a page over it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SandboxesPage {
     pub profile: ByteKey,
@@ -29,14 +30,15 @@ pub struct SandboxesPage {
     /// the rest while it is open.
     pub personal: PersonalRow,
     pub personal_page: Option<PersonalPage>,
+    /// The same of one repository's sandboxes.
+    pub repository_page: Option<RepositoryPage>,
     /// Said under the sign-ins.
     pub reads_everything: String,
     /// Paired devices nobody has said are this person's.
     pub yours: Vec<Notice>,
-    /// Machines in the person's accounts that no device of theirs knows,
-    /// and what is said over them.
-    pub unknown: Vec<UnknownRow>,
-    pub unknown_title: Option<String>,
+    /// Machines in the person's accounts that no device of theirs knows, a
+    /// group for each account.
+    pub unknown: Vec<UnknownGroup>,
 }
 
 /// What sandboxes run on, and could, the same wherever it is listed: the
@@ -102,12 +104,14 @@ pub struct RepositoryRow {
     /// "9 sandboxes"; none with no sandboxes, or where something else is said
     /// in its place.
     pub count: Option<String>,
+    /// To the page of its sandboxes, where there is anything on it.
+    pub open: Option<Offer>,
     pub changed: Option<SetUpChanged>,
     /// It could not be set up, said before its line, which is why.
     pub trouble: Option<String>,
     /// To the chat that says more of why.
     pub why: Option<Button>,
-    pub buttons: Vec<Button>,
+    pub menu: Vec<MenuRow>,
     /// "New ones get 8 GB"; none before it can be set up.
     pub new_ones_get: Option<String>,
     /// The sizes its new sandboxes can have.
@@ -159,9 +163,19 @@ pub struct SignInRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct UnknownGroup {
+    pub title: String,
+    pub rows: Vec<UnknownRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnknownRow {
+    /// What its provider calls it.
+    pub machine: String,
+    /// The repository it is of, where that is known.
     pub name: String,
-    pub provider: String,
+    /// "3 weeks old"; empty where nobody says.
+    pub line: String,
     pub recover: Button,
     /// Asks first.
     pub delete: Button,
@@ -364,10 +378,10 @@ impl Sandboxes {
                 edit: self.button(profile, "Edit", SandboxesAct::OpenPersonal),
             },
             personal_page: None,
+            repository_page: None,
             reads_everything: words::READS_EVERYTHING.to_owned(),
             yours: Vec::new(),
             unknown: Vec::new(),
-            unknown_title: None,
         };
         let Some(known) = Known::of(profile, told) else {
             return page;
@@ -392,29 +406,48 @@ impl Sandboxes {
         page.personal = self.personal_row(profile, known);
         page.personal_page = self.personal_page(profile, known);
         page.yours = self.yours(profile, known);
-        page.unknown = (said.unknown_machines.iter())
-            .map(|machine| {
-                let provider = || ByteKey(machine.sandbox_provider_id.clone());
-                let name = || machine.name.clone();
-                let recover = SandboxesAct::Recover {
-                    provider: provider(),
-                    name: name(),
-                };
-                let delete = SandboxesAct::DeleteUnknownMachine {
-                    provider: provider(),
-                    name: name(),
-                };
-                UnknownRow {
-                    name: name(),
-                    provider: known.provider_name(&machine.sandbox_provider_id),
-                    recover: self.button(profile, "Recover", recover),
-                    delete: self.button(profile, "Delete", delete),
-                }
-            })
-            .collect();
-        page.unknown_title =
-            (!page.unknown.is_empty()).then(|| words::from_another_setup(page.unknown.len()));
+        if let Some(Over::Repository(address)) = &self.over {
+            let now = jiff::Zoned::now();
+            page.repository_page = self.repository_page(profile, known, address, &now);
+        }
+        page.unknown = self.unknown(profile, known);
         page
+    }
+
+    fn unknown(&self, profile: &ProfileId, known: Known<'_>) -> Vec<UnknownGroup> {
+        let now = jiff::Zoned::now();
+        let mut found: BTreeMap<&[u8], Vec<UnknownRow>> = BTreeMap::new();
+        for machine in &known.said.unknown_machines {
+            let provider = || ByteKey(machine.sandbox_provider_id.clone());
+            let name = || machine.name.clone();
+            let recover = SandboxesAct::Recover {
+                provider: provider(),
+                name: name(),
+            };
+            let delete = SandboxesAct::DeleteUnknownMachine {
+                provider: provider(),
+                name: name(),
+            };
+            let age = machine.made_at_ms.map(|at| words::so_old(at, &now));
+            let rows = found.entry(&machine.sandbox_provider_id).or_default();
+            rows.push(UnknownRow {
+                machine: name(),
+                name: match machine.repository.is_empty() {
+                    true => name(),
+                    false => words::repository(&machine.repository).to_owned(),
+                },
+                line: age.unwrap_or_default(),
+                recover: self.button(profile, "Recover", recover),
+                delete: self.button(profile, "Delete…", delete),
+            });
+        }
+        let groups = found.into_iter();
+        groups
+            .map(|(provider, rows)| UnknownGroup {
+                title: words::nobody_knows(rows.len(), &known.provider_name(provider)),
+                rows,
+            })
+            .collect()
     }
 
     fn repository(
@@ -454,19 +487,8 @@ impl Sandboxes {
                 chat: open(title, chat)?,
             })
         });
-        let view = script.map(|_| {
-            let view = SandboxesAct::ViewScript(address());
-            self.button(profile, "View Script", view)
-        });
-        let its = by.and_then(|chat| open("Open Its Chat", chat));
         let why = at.not_set_up_chat.as_ref();
         let why = why.and_then(|chat| open("Open Chat", chat));
-        let find = SandboxesAct::FindFiles(address());
-        let share = self.button(profile, "Share Files", find);
-        // They are read from the checkout of the device in hand, and a phone
-        // has none.
-        let here = known.fleet.and_then(|fleet| fleet.here());
-        let checks_out = !here.is_some_and(|host| host.platform().is_phone());
         // A size is one of the provider its next sandbox runs on.
         let mut providers = known.said.providers.iter();
         let usual =
@@ -479,7 +501,10 @@ impl Sandboxes {
         let chosen = at.size.as_ref().or_else(default);
         let all = known.said.sandboxes.iter();
         let count = all.filter(|one| one.repository == at.address).count();
+        let kept = at.at.iter().any(|at| at.copy_made_at_ms.is_some());
+        let shows = SandboxesAct::OpenRepository(address());
         RepositoryRow {
+            open: (count > 0 || kept).then(|| ready(profile, shows)),
             count: words::how_many_sandboxes(count)
                 .filter(|_| changed.is_none() && at.not_set_up.is_empty()),
             new_ones_get: chosen
@@ -491,9 +516,7 @@ impl Sandboxes {
             name: words::repository(&at.address).to_owned(),
             mark: crate::Repository::of(Some(&at.address), ""),
             line,
-            buttons: (view.into_iter().chain(its))
-                .chain(checks_out.then_some(share))
-                .collect(),
+            menu: self.repository_menu(profile, known, at),
             sizes: (sizes.into_iter())
                 .map(|size| {
                     let set = SandboxesAct::SetSize {
@@ -546,8 +569,14 @@ impl Sandboxes {
             line: match (at, renewed_by) {
                 (None, _) => "Not signed in".to_owned(),
                 (Some(_), _) if !works => "Signed out".to_owned(),
-                (Some(_), Some(device)) => format!("Signed in, renewed by {device}"),
-                (Some(_), None) => "Signed in".to_owned(),
+                (Some(at), renewed_by) => match (&at.account, renewed_by) {
+                    (Some(account), _) if program == words::GITHUB => {
+                        format!("Signed in as {account}")
+                    }
+                    (Some(account), _) => format!("Signed in · {account}"),
+                    (None, Some(device)) => format!("Signed in, renewed by {device}"),
+                    (None, None) => "Signed in".to_owned(),
+                },
             },
             works,
             stopped: at.is_some() && !works,
@@ -809,12 +838,32 @@ impl Sandboxes {
                 let name = provider(id);
                 sheet.title = format!("Disconnect {name}?");
                 let known = known?;
+                let count = known.count_on(id);
                 sheet.words.push(known.stay_when_disconnected(id));
-                let disconnect = button("Disconnect", SandboxesAct::Confirm);
+                sheet.loses = true;
+                let mut disconnect = button("Disconnect", SandboxesAct::Confirm);
+                if self.is_deleting() {
+                    disconnect.act = Offer::Disabled(Why::Working);
+                } else if count > 0 {
+                    let first = match count {
+                        1 => "Delete It First…",
+                        _ => "Delete Them First…",
+                    };
+                    let all = SandboxesAct::DeleteAllAt(ByteKey(id.clone()));
+                    sheet.aside = Some(button(first, all));
+                }
                 sheet.buttons.push(disconnect);
             }
-            Sheet::DeleteUnknownMachine { provider: id, name } => {
-                sheet.title = format!("Delete {name}?");
+            Sheet::Delete(it) => self.deleting_sheet(profile, known?, it, &mut sheet),
+            Sheet::ForgetSetUp(address) => {
+                sheet.title = format!("Forget How {} Is Set Up?", words::repository(address));
+                sheet.words.push(words::FORGETS.to_owned());
+                sheet
+                    .buttons
+                    .push(button("Forget It", SandboxesAct::Confirm));
+            }
+            Sheet::DeleteUnknownMachine { provider: id, .. } => {
+                sheet.title = "Delete This Sandbox?".to_owned();
                 sheet.words.push(format!(
                     "Everything in it goes from {}. No device of yours knows what that is.",
                     provider(id)

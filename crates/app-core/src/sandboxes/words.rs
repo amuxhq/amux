@@ -559,11 +559,142 @@ pub(crate) fn not_signed_in(program_id: &str) -> String {
     format!("Sandboxes aren’t signed in to {} yet.", program(program_id))
 }
 
-pub(super) fn from_another_setup(count: usize) -> String {
+/// Over machines in the person's account at `provider` that are no sandbox any
+/// of their devices has.
+pub(super) fn nobody_knows(count: usize, provider: &str) -> String {
+    let sandboxes = match count {
+        1 => "1 sandbox".to_owned(),
+        count => format!("{count} sandboxes"),
+    };
+    format!("{sandboxes} on {provider} that none of your devices knows")
+}
+
+/// What becomes of `count` sandboxes in an account that is disconnected.
+pub(super) fn you_go_on_paying(count: usize, company: &str) -> String {
+    let (stay, them) = match count {
+        0 => return format!("None of your sandboxes are in your {company} account."),
+        1 => ("1 sandbox stays".to_owned(), "it"),
+        count => (format!("{count} sandboxes stay"), "them"),
+    };
+    format!(
+        "{stay} in your {company} account. You may go on paying {company} for {them}, and amux \
+         can’t reach {them} until you connect again."
+    )
+}
+
+pub(super) const FORGETS: &str = "The agent in the next sandbox works it out again, and asks you. \
+                                  Sandboxes you have stay as they are.";
+pub(super) const THESE_GO: &str =
+    "These go 28 days after you settle them, once everything is pushed.";
+
+/// The question before all of a provider's go.
+pub(super) fn delete_all(count: usize, provider: &str) -> String {
     match count {
-        1 => "1 sandbox from another setup of amux.".to_owned(),
-        count => format!("{count} sandboxes from another setup of amux."),
+        1 => format!("Delete the Sandbox on {provider}?"),
+        count => format!("Delete {count} Sandboxes on {provider}?"),
     }
+}
+
+pub(super) fn deletes(count: usize) -> String {
+    match count {
+        1 => "This deletes the sandbox and its chats.".to_owned(),
+        count => format!("This deletes {count} sandboxes and their chats."),
+    }
+}
+
+/// How many days after `at_ms` today is, by the calendar.
+fn days_since(at_ms: i64, now: &jiff::Zoned) -> i64 {
+    let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+    let at = at.to_zoned(now.time_zone().clone()).date();
+    let days = at.until(now.date()).map_or(0, |span| span.get_days());
+    i64::from(days).max(0)
+}
+
+/// "1 day", "5 days", "3 weeks".
+fn so_many_days(days: i64) -> String {
+    match days {
+        1 => "1 day".to_owned(),
+        days if days < 14 => format!("{days} days"),
+        days => format!("{} weeks", days / 7),
+    }
+}
+
+/// How long something has been so: "today", "5 days", "9 weeks".
+pub(super) fn for_so_long(at_ms: i64, now: &jiff::Zoned) -> String {
+    match days_since(at_ms, now) {
+        0 => "today".to_owned(),
+        days => so_many_days(days),
+    }
+}
+
+/// The same after what is so: "since yesterday", "3 weeks".
+pub(super) fn since_or_so_long(at_ms: i64, now: &jiff::Zoned) -> String {
+    match days_since(at_ms, now) {
+        0 => "since today".to_owned(),
+        1 => "since yesterday".to_owned(),
+        days => so_many_days(days),
+    }
+}
+
+pub(super) fn so_old(at_ms: i64, now: &jiff::Zoned) -> String {
+    match days_since(at_ms, now) {
+        0 => "made today".to_owned(),
+        days => format!("{} old", so_many_days(days)),
+    }
+}
+
+/// When a start is to be had: today's by its time alone.
+pub(super) fn from_when(at_ms: i64, now: &jiff::Zoned) -> String {
+    let Ok(at) = jiff::Timestamp::from_millisecond(at_ms) else {
+        return String::new();
+    };
+    let at = at.to_zoned(now.time_zone().clone());
+    let day = match at.date() == now.date() {
+        true => "",
+        false => " on %A",
+    };
+    at.strftime(&format!("%H:%M{day}")).to_string()
+}
+
+/// When a settled sandbox goes by itself.
+pub(super) fn goes_in(at_ms: i64, now: &jiff::Zoned) -> String {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let left = at_ms - now.timestamp().as_millisecond();
+    // By then at the latest.
+    match (left + DAY - 1).div_euclid(DAY) {
+        ..1 => "goes today".to_owned(),
+        days => format!(
+            "goes in {}",
+            if days == 1 {
+                "1 day".to_owned()
+            } else {
+                format!("{days} days")
+            }
+        ),
+    }
+}
+
+/// Why a settled sandbox doesn't go by itself; none where it does.
+pub(super) fn stays(work: &[wire::UnpushedCount]) -> Option<String> {
+    let work = unpushed_in_short(work)?;
+    let is_one = work.starts_with("1 ") && !work.contains(", ") || work.starts_with("something");
+    let is = if is_one { "isn’t" } else { "aren’t" };
+    Some(format!("{work} {is} pushed, so it stays"))
+}
+
+/// "2.1 GB", "21 GB".
+pub(super) fn gigabytes(bytes: u64) -> String {
+    let tenths = (bytes as f64 / f64::from(1 << 30) * 10.0).round() as u64;
+    match (tenths / 10, tenths % 10) {
+        (0, 0) => "less than 0.1 GB".to_owned(),
+        (whole, _) if whole >= 10 => format!("{} GB", (tenths + 5) / 10),
+        (whole, 0) => format!("{whole} GB"),
+        (whole, tenth) => format!("{whole}.{tenth} GB"),
+    }
+}
+
+pub(super) fn of_memory(mib: u64) -> String {
+    format!("{} of memory", gigabytes(mib << 20))
 }
 
 /// Over what a sandbox needs before it can start: the first the person has at
@@ -589,6 +720,40 @@ pub(crate) const NONE_PICKED: &str = "None picked";
 
 pub(crate) fn to_clone(repository: &str) -> String {
     format!("To clone {repository} and push to it")
+}
+
+pub(super) fn has_no_env(repository: &str) -> String {
+    format!("amux has no `.env` for {repository}. If it needs one,")
+}
+
+pub(crate) const TO_LIST_CLONE_AND_PUSH: &str = "To list your repositories, clone and push";
+pub(crate) const AFTER_GITHUB: &str = "After you sign in to GitHub";
+pub(crate) const AGENT_WORKS_ON_IT: &str = "What the agent works on";
+pub(crate) const LOOKING_ON_GITHUB: &str = "Looking on GitHub…";
+pub(crate) const TO_LIST_THEM: &str = "Sign in to GitHub to list your repositories, or type one.";
+pub(crate) const GITHUB_ASKED_TOO_OFTEN: &str =
+    "GitHub was asked too often, and answers again within the hour. Type a repository meanwhile.";
+pub(crate) const GITHUB_IS_SILENT: &str = "GitHub doesn’t answer. Type a repository.";
+
+/// When a repository was last pushed to: "Pushed today", "Pushed on Friday",
+/// "Pushed in October".
+pub(crate) fn pushed(at_ms: i64, now: &jiff::Zoned) -> String {
+    let when = match days_since(at_ms, now) {
+        ..=0 => "today".to_owned(),
+        1 => "yesterday".to_owned(),
+        days => {
+            let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+            let at = at.to_zoned(now.time_zone().clone());
+            let how = match days {
+                2..7 => "on %A",
+                // This October or the last one.
+                7..300 => "in %B",
+                _ => "in %B %Y",
+            };
+            at.strftime(how).to_string()
+        }
+    };
+    format!("Pushed {when}")
 }
 
 pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
@@ -669,11 +834,10 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
 }
 
 /// The same in a line, for a list of several sandboxes.
-pub(super) fn unpushed_in_short(work: &[wire::UnpushedWork]) -> Option<String> {
-    let sum = |of: fn(&wire::UnpushedWork) -> u32| work.iter().map(of).sum::<u32>();
-    let commits = sum(|at| at.branches.iter().map(|branch| branch.commits).sum());
+pub(super) fn unpushed_in_short(work: &[wire::UnpushedCount]) -> Option<String> {
+    let sum = |of: fn(&wire::UnpushedCount) -> u32| work.iter().map(of).sum::<u32>();
     let parts = [
-        (commits, "commit", "commits"),
+        (sum(|at| at.commits), "commit", "commits"),
         (sum(|at| at.changed_files), "changed file", "changed files"),
         (sum(|at| at.stashes), "stash", "stashes"),
     ];
@@ -681,39 +845,10 @@ pub(super) fn unpushed_in_short(work: &[wire::UnpushedWork]) -> Option<String> {
     let mut parts: Vec<_> = parts
         .map(|(count, one, many)| counted(count, one, many))
         .collect();
-    if work.iter().any(|at| !at.unknown.is_empty()) {
+    if work.iter().any(|at| at.is_unknown) {
         parts.push("something Git couldn’t read".to_owned());
     }
     (!parts.is_empty()).then(|| parts.join(", "))
-}
-
-/// How long a sandbox has slept, said after "asleep" or a computer's name:
-/// "since yesterday", "3 weeks". None for one that was up today.
-pub(super) fn slept(since_ms: i64, now: &jiff::Zoned) -> Option<String> {
-    let since = jiff::Timestamp::from_millisecond(since_ms).ok()?;
-    let since = since.to_zoned(now.time_zone().clone()).date();
-    match (now.date() - since).get_days() {
-        ..1 => None,
-        1 => Some("since yesterday".to_owned()),
-        days @ 2..14 => Some(format!("{days} days")),
-        days => Some(format!("{} weeks", days / 7)),
-    }
-}
-
-/// What becomes of a person's `count` sandboxes with `company` once amux has
-/// no key to it.
-pub(super) fn disconnected_stay(count: usize, company: &str) -> String {
-    match count {
-        0 => "None of your sandboxes are there.".to_owned(),
-        1 => format!(
-            "1 sandbox stays in your {company} account. You may go on paying {company} for it, \
-             and amux can’t reach it until you connect again."
-        ),
-        count => format!(
-            "{count} sandboxes stay in your {company} account. You may go on paying {company} for \
-             them, and amux can’t reach them until you connect again."
-        ),
-    }
 }
 
 /// What goes with `count` sandboxes on this computer as amux does. Work in
@@ -752,6 +887,7 @@ pub(super) fn go_with_amux(
     lines
 }
 
+pub(crate) const CHECKING: &str = "Checking for work that isn’t pushed…";
 pub(crate) const NOTHING_UNPUSHED: &str = "Everything in it is pushed.";
 pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:";
 pub(crate) const CANNOT_LOOK: &str =
@@ -1017,24 +1153,6 @@ mod tests {
     }
 
     #[test]
-    fn how_long_one_slept_is_said_in_days_then_weeks() {
-        let now: jiff::Zoned = "2026-12-29T09:00[Europe/Berlin]".parse().unwrap();
-        let slept = |at: &str| {
-            let at: jiff::Zoned = format!("{at}[Europe/Berlin]").parse().unwrap();
-            slept(at.timestamp().as_millisecond(), &now)
-        };
-        assert_eq!(slept("2026-12-29T00:10"), None);
-        assert_eq!(slept("2026-12-30T00:10"), None, "a clock that is ahead");
-        assert_eq!(
-            slept("2026-12-28T23:50").as_deref(),
-            Some("since yesterday")
-        );
-        assert_eq!(slept("2026-12-16T12:00").as_deref(), Some("13 days"));
-        assert_eq!(slept("2026-12-15T12:00").as_deref(), Some("2 weeks"));
-        assert_eq!(slept("2026-10-26T12:00").as_deref(), Some("9 weeks"));
-    }
-
-    #[test]
     fn what_is_not_pushed_is_said_a_line_each() {
         let shop = wire::UnpushedWork {
             folder: "/work/shop".into(),
@@ -1085,14 +1203,9 @@ mod tests {
             of(1, 0, 0),
             "This deletes its sandbox and its chats. Work in it that isn’t pushed goes too."
         );
-        let work = wire::UnpushedWork {
+        let work = wire::UnpushedCount {
             changed_files: 2,
-            branches: ["a", "b"]
-                .map(|name| wire::UnpushedBranch {
-                    name: name.into(),
-                    commits: 2,
-                })
-                .into(),
+            commits: 4,
             ..Default::default()
         };
         assert_eq!(
@@ -1100,5 +1213,69 @@ mod tests {
             Some("4 commits, 2 changed files")
         );
         assert_eq!(unpushed_in_short(&[]), None);
+    }
+
+    #[test]
+    fn since_when_a_sandbox_has_been_left_alone_and_until_when_it_stays() {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        let now: jiff::Zoned = "2026-12-29T12:00[UTC]".parse().unwrap();
+        let ago = |days: i64| now.timestamp().as_millisecond() - days * DAY;
+        let since = |days| since_or_so_long(ago(days), &now);
+        assert_eq!(
+            [0, 1, 2, 13, 14, 25].map(since),
+            [
+                "since today",
+                "since yesterday",
+                "2 days",
+                "13 days",
+                "2 weeks",
+                "3 weeks"
+            ]
+        );
+        assert_eq!(
+            [0, 1, 63].map(|days| so_old(ago(days), &now)),
+            ["made today", "1 day old", "9 weeks old"]
+        );
+        let goes = |days: i64, ms| goes_in(ago(-days) + ms, &now);
+        assert_eq!(
+            [goes(5, 0), goes(4, 1), goes(1, 0), goes(0, 0), goes(-3, 0)],
+            [
+                "goes in 5 days",
+                "goes in 5 days",
+                "goes in 1 day",
+                "goes today",
+                "goes today"
+            ]
+        );
+        let work = |commits, changed_files, is_unknown| {
+            stays(&[wire::UnpushedCount {
+                commits,
+                changed_files,
+                is_unknown,
+                ..Default::default()
+            }])
+            .unwrap_or_default()
+        };
+        assert_eq!(work(3, 0, false), "3 commits aren’t pushed, so it stays");
+        assert_eq!(work(1, 0, false), "1 commit isn’t pushed, so it stays");
+        assert_eq!(
+            work(1, 1, false),
+            "1 commit, 1 changed file aren’t pushed, so it stays"
+        );
+        assert_eq!(
+            work(0, 0, true),
+            "something Git couldn’t read isn’t pushed, so it stays"
+        );
+        assert_eq!(work(0, 0, false), "");
+    }
+
+    #[test]
+    fn how_much_is_said_to_the_tenth_while_that_says_something() {
+        const MIB: u64 = 1 << 20;
+        let said = [2150 * MIB, 4096 * MIB, 21_300 * MIB, 10_200 * MIB, 3 * MIB].map(gigabytes);
+        assert_eq!(
+            said,
+            ["2.1 GB", "4 GB", "21 GB", "10 GB", "less than 0.1 GB"]
+        );
     }
 }

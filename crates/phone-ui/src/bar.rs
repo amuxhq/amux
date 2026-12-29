@@ -407,10 +407,11 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
         PhonePage::Settled => titled("Settled"),
         PhonePage::Sandboxes => titled("Sandboxes"),
         // As with an account in Usage, the page over it is of it.
-        PhonePage::Personal => {
+        PhonePage::OverSandboxes => {
             let page = screen.pages.sandboxes.as_ref();
-            let page = page.and_then(|page| page.personal_page.as_ref());
-            titled(page.map_or("Sandboxes", |page| &page.title))
+            let personal = page.and_then(|page| Some(&page.personal_page.as_ref()?.title));
+            let repository = page.and_then(|page| Some(&page.repository_page.as_ref()?.name));
+            titled(personal.or(repository).map_or("Sandboxes", |title| title))
         }
         PhonePage::Secrets => titled("Secrets"),
         PhonePage::Usage => titled("Usage"),
@@ -722,6 +723,15 @@ fn new_agent(screen: &PhoneScreen, shuts: Offer<Do>) -> Bar {
                 .into_iter()
                 .collect(),
             ..titled("Start From")
+        };
+    }
+    let sandbox = view.and_then(|view| view.sandbox.as_ref());
+    if let Some(sandbox) = sandbox.filter(|sandbox| sandbox.choose.open) {
+        return Bar {
+            start: button("chevron-left", "Back", offer(&sandbox.choose.turn))
+                .into_iter()
+                .collect(),
+            ..titled("Repository")
         };
     }
     let Some((view, folders)) = view.and_then(|view| Some((view, view.folders.as_ref()?))) else {

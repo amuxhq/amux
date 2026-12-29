@@ -450,7 +450,7 @@ impl Place {
         // Settings and usage have every key but Ctrl+C: they are screens of
         // their own, with no chat under them.
         if let At::Page(..) = self.at {
-            if key.is(Code::Esc) && Self::leaves_personal(body, cx) {
+            if key.is(Code::Esc) && Self::leaves_over_sandboxes(body, cx) {
                 return;
             }
             if key.is(Code::Esc) {
@@ -546,16 +546,15 @@ impl Place {
         Some(sheet.put_away.act)
     }
 
-    /// Goes back from what every agent is told to the page about sandboxes it
-    /// is over, where it is open.
-    fn leaves_personal(body: &mut Body, cx: &mut Cx<'_>) -> bool {
+    /// Goes back from a page over the one about sandboxes, where one is open.
+    fn leaves_over_sandboxes(body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let Some(profile) = body.accounts.current().cloned() else {
             return false;
         };
         let at = body.profiles.get(&profile);
-        let is_open = at.is_some_and(|at| at.sandboxes.personal_open());
+        let is_open = at.is_some_and(|at| at.sandboxes.is_over());
         if is_open {
-            let close = SandboxesAct::ClosePersonal;
+            let close = SandboxesAct::Back;
             body.act(Act::Sandboxes(ByteKey(profile), close), cx);
         }
         is_open
@@ -1362,7 +1361,10 @@ impl Place {
             self.panel = false;
             // Typing, or a click, goes back to the message.
             self.needs = None;
-            if let Act::NewAgent(_, NewAgentAct::StartFromTyped(_)) = &act
+            if let Act::NewAgent(
+                _,
+                NewAgentAct::StartFromTyped(_) | NewAgentAct::RepositoryTyped(_),
+            ) = &act
                 && let Some((_, open)) = &mut self.flyover
             {
                 open.typed();
@@ -1491,6 +1493,15 @@ impl Place {
         }
         if self.flyover.is_some() && self.flyover_here(body, cx.told()).is_none() {
             self.flyover = None;
+            moved = true;
+        }
+        // A list that something on the page opened, rather than its letter.
+        if self.flyover.is_none()
+            && let Some(on @ On::NewAgent(profile)) = &self.on(body)
+            && let Some(of) = flyover::opened(body, profile, &self.manner, cx.told())
+        {
+            let open = flyover::open_setting(on, &self.manner, body, of, cx);
+            self.flyover = open.map(|open| (on.clone(), open));
             moved = true;
         }
         if self.needs.is_some() && self.needs(body, cx.told()).on.is_none() {

@@ -218,7 +218,9 @@ pub fn admit(
     if mib > memory || is_behind {
         return Admission::Wait(full);
     }
-    if room.pressure > Pressure::None {
+    // A mere warning comes long before there is none left: one that waited for
+    // its end could wait all day beside what the person themselves has open.
+    if room.pressure == Pressure::Critical {
         return Admission::Wait(Full::ComputersMemory);
     }
     let Some((short, full)) = short_of_disk(room, awake, one) else {

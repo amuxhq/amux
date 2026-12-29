@@ -12,8 +12,9 @@
 //! ```
 
 use std::fs::{self, File};
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
+use std::os::unix::fs::FileExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -220,13 +221,11 @@ impl Engine {
     fn boot(&mut self) -> Result<()> {
         let ram = Ram::new(self.memory(), None)?;
         let redistributor = Self::make(&ram)?;
-        let kernel = fs::read(self.folder.join(&self.config.kernel)).context("the kernel")?;
-        put_kernel(&ram, &kernel)?;
+        put_kernel(&ram, &self.folder.join(&self.config.kernel)).context("the kernel")?;
         let mut first_files = 0;
         if let Some(path) = &self.config.first_files {
-            let files = fs::read(self.folder.join(path)).context("the first files")?;
-            first_files = files.len() as u64;
-            put(&ram, FIRST_FILES, &files)?;
+            let files = File::open(self.folder.join(path)).context("the first files")?;
+            first_files = put_file(&ram, FIRST_FILES, files)?;
         }
         let board = self.board(ram)?;
         let mut random = [0; 64];
@@ -359,8 +358,27 @@ fn put(ram: &Ram, at: u64, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Puts all of `file` there, and answers how long it is. A piece at a time:
+/// this process would keep the room that all of it took for as long as the
+/// machine runs.
+fn put_file(ram: &Ram, at: u64, mut file: File) -> Result<u64> {
+    let mut piece = vec![0; 256 << 10];
+    let mut done = 0;
+    loop {
+        let read = file.read(&mut piece)?;
+        if read == 0 {
+            return Ok(done);
+        }
+        put(ram, at + done, &piece[..read])?;
+        done += read as u64;
+    }
+}
+
 /// Puts an arm64 Linux kernel, as it is once unpacked, where it starts.
-fn put_kernel(ram: &Ram, kernel: &[u8]) -> Result<()> {
+fn put_kernel(ram: &Ram, kernel: &Path) -> Result<()> {
+    let file = File::open(kernel)?;
+    let mut kernel = [0; 64];
+    file.read_exact_at(&mut kernel, 0)?;
     if kernel.get(56..60) != Some(b"ARM\x64") {
         bail!("that is no arm64 Linux kernel");
     }
@@ -370,5 +388,6 @@ fn put_kernel(ram: &Ram, kernel: &[u8]) -> Result<()> {
     if offset != 0 || KERNEL + size > FIRST_FILES {
         bail!("that kernel wants to be somewhere else in memory");
     }
-    put(ram, KERNEL, kernel)
+    put_file(ram, KERNEL, file)?;
+    Ok(())
 }

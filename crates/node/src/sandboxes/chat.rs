@@ -11,8 +11,8 @@ use daemon_core::payload::ClientRequest;
 use store::AgentRow;
 use wire::inventory_event::Of;
 use wire::{
-    Phase, SharedChat, SharedSandboxFiled, SharedSandboxSaid, UnpushedBranch, UnpushedCount,
-    UnpushedCounts, UnpushedWork,
+    Phase, SharedChat, SharedSandboxFiled, SharedSandboxSaid, UnpushedCount, UnpushedCounts,
+    UnpushedWork,
 };
 
 use super::{Look, Runtime, Unit, awake};
@@ -75,24 +75,6 @@ fn counts(unpushed: Vec<UnpushedWork>) -> Vec<UnpushedCount> {
         is_unknown: !work.unknown.is_empty(),
     };
     unpushed.into_iter().map(count).collect()
-}
-
-/// What `counts` made of it, as a client is told.
-pub(super) fn uncounted(count: UnpushedCount) -> UnpushedWork {
-    let branch = UnpushedBranch {
-        name: String::new(),
-        commits: count.commits,
-    };
-    UnpushedWork {
-        folder: count.folder,
-        changed_files: count.changed_files,
-        stashes: count.stashes,
-        branches: (count.commits > 0).then_some(branch).into_iter().collect(),
-        unknown: match count.is_unknown {
-            true => "Git couldn’t read it".to_owned(),
-            false => String::new(),
-        },
-    }
 }
 
 impl ProfileRuntime {

@@ -13,10 +13,10 @@ const WITHIN: Duration = Duration::from_secs(5);
 
 /// Closes what this machine's programs have open to anywhere outside it. Not
 /// amux's own links, which it closes itself so that the other end hears of it.
-pub(super) async fn close() {
+pub async fn close() {
     // A pretend machine's connections are those of the computer it is on.
     #[cfg(any(test, feature = "testing"))]
-    if super::disk() != std::path::Path::new("/") {
+    if crate::disk::disk() != std::path::Path::new("/") {
         return;
     }
     let Some(listed) = ss(&["-Htnp", "state", "established"]).await else {

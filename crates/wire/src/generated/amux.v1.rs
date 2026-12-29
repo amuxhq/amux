@@ -23654,10 +23654,9 @@ pub struct SandboxStatus {
     /// When it goes by itself; absent while it is kept.
     #[prost(int64, optional, tag = "17")]
     pub deletes_at_ms: ::core::option::Option<i64>,
-    /// What would be lost with it, as it said last, which may be long ago. Of
-    /// each folder's commits it says only how many, on a branch with no name.
+    /// What would be lost with it, as it said last, which may be long ago.
     #[prost(message, repeated, tag = "18")]
-    pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
+    pub unpushed: ::prost::alloc::vec::Vec<UnpushedCount>,
     /// Since when it is awake with nothing to do; absent while it works or
     /// sleeps.
     #[prost(int64, optional, tag = "19")]

@@ -28,6 +28,14 @@ pub const SCENES: &[Scene] = &[
     not_started,
 ];
 
+/// A phone paired with nothing, which can run agents in the cloud.
+fn first_run_in_the_cloud() -> Pocket {
+    let mut w = World::new(1);
+    let phone = w.phone(PHONE);
+    phone.sandboxes(|at| at.on = true);
+    Pocket::at(w, phone, PhoneConfig::android())
+}
+
 fn first_run(screens: &Screens) {
     // 1. fleet.first-run: unpaired, signed in, one nearby machine found.
     let mut w = World::new(1);
@@ -35,6 +43,7 @@ fn first_run(screens: &Screens) {
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.nearby(phone, mac);
+    phone.sandboxes(|at| at.on = true);
     let mut p = Pocket::at(w, phone, PhoneConfig::android());
     let list = p
         .app
@@ -47,7 +56,7 @@ fn first_run(screens: &Screens) {
     p.write(screens, "fleet.first-run");
 
     // 2. fleet.first-run-looking: unpaired, signed in, nothing nearby after patience.
-    let mut p = Pocket::alone(PhoneConfig::android());
+    let mut p = first_run_in_the_cloud();
     p.phone.sign_in(ADA);
     p.w.advance(4_500);
     let net = p

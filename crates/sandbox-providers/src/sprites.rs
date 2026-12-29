@@ -263,6 +263,7 @@ impl Sprite {
             power: self.power(),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: None,
+            takes: None,
             repository: self
                 .labels
                 .iter()

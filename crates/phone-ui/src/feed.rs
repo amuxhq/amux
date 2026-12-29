@@ -86,7 +86,7 @@ fn entry(look: &Look, id: &ChatId, takes_words: bool, what: &What<Do>) -> El<Do>
             let caption = around::underway(landing.prompt.underway, &landing.device);
             bubble(look, &message, caption, 0)
         }
-        What::Activity(at_work) => maybe(at_work.as_ref(), |it| working_line(look, it)),
+        What::Activity(at_work) => maybe(at_work.as_deref(), |it| working_line(look, it)),
         What::Older(older, device) => maybe(around::older(*older, device), |it| {
             let again = matches!(older, Older::Failed | Older::Unreachable).then(|| {
                 let again = Act::Feed(id.clone(), FeedAct::Older);
@@ -275,8 +275,13 @@ fn working_line(look: &Look, at_work: &AtWork) -> El<Do> {
         let set = look.caption.even_digits();
         spans.push(span(format!("  {more}"), set, FAINT));
     }
-    row([cell(look, working()), rich(spans).aside().grow()])
+    let at_work_now = row([cell(look, working()), rich(spans).aside().grow()])
         .gap(WORDS - 20.0)
-        .cross(Align::Start)
+        .cross(Align::Start);
+    let lacks = maybe(at_work.lacks.as_ref(), |it| {
+        crate::sandboxes::lacks(look, it)
+    });
+    column([at_work_now, lacks])
+        .gap(4.0)
         .pads([0.0, 0.0, 14.0, 0.0])
 }

@@ -8,6 +8,7 @@ use app_core::feed::{self, FeedAct, FeedRows};
 use app_core::files::FilesOf;
 use app_core::kit::{ChatId, Memo, Older, Shared};
 use app_core::message::MessageAct;
+use app_core::sandboxes::Lacks;
 use app_core::{
     Act, ActivityNotice, AskBody, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row,
     RowKind, RunClause, SentPrompt,
@@ -130,6 +131,8 @@ pub struct AtWork {
     pub notice: ActivityNotice,
     /// What it left running besides.
     pub jobs: u32,
+    /// What could not be brought to its sandbox, which is said under it.
+    pub lacks: Option<Lacks>,
     pub now_ms: i64,
 }
 
@@ -139,7 +142,7 @@ pub enum What<A> {
     Row(Box<Shown<A>>),
     Run(Box<Run<A>>),
     Landing(Box<Landing>),
-    Activity(Option<AtWork>),
+    Activity(Option<Box<AtWork>>),
     /// About the rows before the first, which the agent's device has.
     Older(Older, String),
     Loading(String),
@@ -375,6 +378,7 @@ fn value<A: Does, X: Clone + 'static>(
     let device = device.unwrap_or("its device").to_owned();
     let jobs = card.map_or(0, |card| card.background_jobs);
     let activity = view.activity.clone();
+    let lacks = chat.sandbox_lacks.clone();
     move |items, at| {
         let of = |files: Vec<&BlobRef>| Of {
             chat: id.clone(),
@@ -429,10 +433,13 @@ fn value<A: Does, X: Clone + 'static>(
                 device: device.clone(),
                 prompt: prompt.clone(),
             })),
-            Item::Activity => What::Activity(activity.clone().map(|notice| AtWork {
-                notice,
-                jobs,
-                now_ms,
+            Item::Activity => What::Activity(activity.clone().map(|notice| {
+                Box::new(AtWork {
+                    notice,
+                    jobs,
+                    lacks: lacks.clone(),
+                    now_ms,
+                })
             })),
             Item::Older(older) => What::Older(*older, device.clone()),
             Item::Loading => What::Loading(device.clone()),

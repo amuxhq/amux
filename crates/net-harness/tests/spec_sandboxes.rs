@@ -10,7 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
-use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
+use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step, TurnTokens};
@@ -63,7 +63,7 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
 }
 
 /// What an agent in a sandbox plays, using something in each turn.
-fn plays(steps: Vec<Step>) -> Script {
+pub(crate) fn plays(steps: Vec<Step>) -> Script {
     let mut script = Script {
         steps,
         acp: AcpAgent {
@@ -215,9 +215,12 @@ const REAL_IDLE: Duration = Duration::from_secs(20);
 /// Signs `device` in to an account service on the internet, and waits for
 /// its relay.
 async fn sign_in(net: &Net, device: &str, real: &Real) {
+    let Some(cloud_url) = &real.cloud_url else {
+        return;
+    };
     let asked = wire::BindProfileRequest {
         profile_id: Some(profile(net, device)),
-        cloud_url: real.cloud_url.clone(),
+        cloud_url: cloud_url.clone(),
         session_token: real.session_token.clone(),
         adopt_non_pristine: true,
     };
@@ -370,8 +373,10 @@ impl World {
                     // As long as an installation's agents wait for it.
                     device.agent_grace_secs = Some(300);
                 }
-                let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
-                assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
+                if real.cloud_url.is_some() {
+                    let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
+                    assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
+                }
             }
             topology = topology.host_decl(device);
         }
@@ -381,11 +386,16 @@ impl World {
             _ => Some(github().await),
         };
         let pushes = Arc::new(Pushes::default());
+        let by_hand = real.as_ref().is_some_and(|real| real.by_hand);
         let options = NetOptions {
             clock: ClockMode::Wall,
             push: Some(pushes.clone()),
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                if !by_hand {
+                    let accounts = launch.accounts.clone();
+                    launch.accounts = accounts.idle_on_computers(REAL_IDLE);
+                }
                 if let Some((_, paths, _)) = holds.as_ref().filter(|(holder, ..)| holder == name) {
                     launch.held_here = Some(paths.clone());
                 }
@@ -462,6 +472,14 @@ impl World {
             sandbox: Uuid::new_v4(),
             agent: Uuid::new_v4(),
         }
+    }
+
+    /// `desk` alone, on no account, which holds the real machines on this
+    /// computer.
+    #[cfg(feature = "live")]
+    pub(crate) async fn on_this_computer(steps: Vec<Step>) -> Self {
+        let on = On::OwnComputer(None);
+        Self::on(on, &["desk"], quick(), steps, &[]).await
     }
 
     /// The same with a computer of the person's, the first of `devices`, which
@@ -780,7 +798,7 @@ impl World {
         runtime.shared().read(|list| sandbox(list, self.sandbox))
     }
 
-    async fn preview_delete(&self, device: &str) -> wire::PreviewDeleteSandboxResponse {
+    pub(crate) async fn preview_delete(&self, device: &str) -> wire::PreviewDeleteSandboxResponse {
         let asked = wire::PreviewDeleteSandboxRequest {
             sandbox_id: self.sandbox.as_bytes().to_vec(),
         };
@@ -1789,6 +1807,54 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         says.await.unwrap();
     }
     world.delete("laptop").await;
+    world.end().await;
+}
+
+/// Four weeks after its chat is settled a sandbox goes by itself, once it has
+/// said that everything in it is pushed; with work that isn't, it stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_settled_long_ago_goes_once_everything_in_it_is_pushed() {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    if world.ground.is_real() {
+        return world.end().await;
+    }
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    world.preview_delete("desk").await;
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .await;
+    let desk = world.net.person("desk").await.unwrap();
+    let chat = desk.agent(&world.chat());
+    chat.set_filing(wire::Filing::Closed).await.unwrap();
+    world
+        .until("it to be settled", || async {
+            let at = world.shared("desk").and_then(|it| it.filed.settled_at_ms);
+            at.ok_or("not yet")
+        })
+        .await
+        .unwrap();
+    world.until_power(Power::Asleep).await;
+
+    world.passes(28 * DAY).await;
+    // It is asked, and has something nobody else has.
+    world.until_power(Power::Running).await;
+    world.until_power(Power::Asleep).await;
+    let runtime = world.net.runtime("desk").unwrap();
+    assert!(
+        !runtime
+            .shared()
+            .read(|list| is_deleted(list, world.sandbox))
+    );
+    drop(runtime);
+
+    world.preview_delete("desk").await;
+    world.on_machine(&format!("{IN_SHOP} && rm till.txt")).await;
+    world.until_power(Power::Asleep).await;
+    world.passes(8 * DAY).await;
+    world.until_nowhere().await;
+    drop(desk);
     world.end().await;
 }
 

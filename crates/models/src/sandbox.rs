@@ -1047,6 +1047,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: String::new(),
             ran_out: false,
         });
@@ -1057,6 +1058,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: String::new(),
             ran_out: false,
         });

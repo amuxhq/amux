@@ -320,9 +320,8 @@ message SandboxStatus {
   optional uint64 disk_bytes = 16;
   // When it goes by itself; absent while it is kept.
   optional int64 deletes_at_ms = 17;
-  // What would be lost with it, as it said last, which may be long ago. Of
-  // each folder's commits it says only how many, on a branch with no name.
-  repeated UnpushedWork unpushed = 18;
+  // What would be lost with it, as it said last, which may be long ago.
+  repeated UnpushedCount unpushed = 18;
   // Since when it is awake with nothing to do; absent while it works or
   // sleeps.
   optional int64 idle_since_ms = 19;

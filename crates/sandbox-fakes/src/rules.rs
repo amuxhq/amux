@@ -415,6 +415,7 @@ impl Rules {
             said: said.into(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: held.repository.clone(),
             ran_out: false,
         }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
-    ProviderError, RunOutput, SavedCopy, Size,
+    ProviderError, RunOutput, SavedCopy, Size, Takes,
 };
 use tonic::body::Body;
 use tonic::client::GrpcService;
@@ -98,6 +98,10 @@ fn machine(told: wire::Machine) -> Machine {
         },
         made_at: u64::try_from(told.made_at_ms).ok(),
         asleep_since: None,
+        takes: Some(Takes {
+            memory_mib: told.held_memory_mib,
+            disk_bytes: told.held_disk_bytes,
+        }),
         repository: told.repository,
         ran_out: told.ran_out_of_memory,
     }

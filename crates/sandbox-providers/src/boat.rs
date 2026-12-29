@@ -313,6 +313,7 @@ impl Sandbox {
             id: MachineRef(self.id),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: ms(self.stopped_at.as_deref()),
+            takes: None,
             ran_out: false,
             said: self.error.unwrap_or(self.state),
         })
@@ -525,6 +526,7 @@ impl SandboxProvider for Boat {
             id: MachineRef(made.sandbox.id),
             made_at: ms(made.sandbox.created_at.as_deref()),
             asleep_since: None,
+            takes: None,
             repository: repository.to_owned(),
             ran_out: false,
             said: made.sandbox.state,

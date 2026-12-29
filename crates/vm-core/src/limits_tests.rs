@@ -57,12 +57,10 @@ fn what_the_computer_uses_itself_counts() {
     let next = Awake::starting(8 * GB, None);
     let said = |room: &Room| admit(room, &two, &next, &[], false);
     assert_eq!(said(&room), Admission::Wait(Full::ComputersMemory));
-    let warned = Room {
-        pressure: Pressure::Warning,
-        ..ROOM
-    };
-    assert_eq!(said(&ROOM), Admission::Go);
-    assert_eq!(said(&warned), Admission::Wait(Full::ComputersMemory));
+    let under = |pressure| said(&Room { pressure, ..ROOM });
+    assert_eq!(under(Pressure::Warning), Admission::Go);
+    let full = Admission::Wait(Full::ComputersMemory);
+    assert_eq!(under(Pressure::Critical), full);
 }
 
 /// What it does in its first minute isn't known yet.

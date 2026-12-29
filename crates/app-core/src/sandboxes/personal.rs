@@ -301,11 +301,6 @@ impl Sandboxes {
         self.goes(SandboxesAct::ImportPersonal, not_done, sent);
     }
 
-    /// Whether the page is open, over the one about sandboxes.
-    pub fn personal_open(&self) -> bool {
-        self.personal_open
-    }
-
     pub(super) fn personal_row(&self, profile: &ProfileId, known: Known<'_>) -> PersonalRow {
         let said = known.said.personal.as_ref();
         PersonalRow {
@@ -323,14 +318,14 @@ impl Sandboxes {
         profile: &ProfileId,
         known: Known<'_>,
     ) -> Option<PersonalPage> {
-        let page = self.personal.as_ref().filter(|_| self.personal_open)?;
+        let page = self.personal.as_ref().filter(|_| self.is_on_personal())?;
         let text = &page.instructions;
         let button = |label: &str, act| self.button(profile, label, act);
         let here = known.fleet.and_then(|fleet| fleet.here());
         let this = here.and_then(|host| host.platform().this());
         let skills = known.said.personal.iter().flat_map(|said| &said.skills);
         Some(PersonalPage {
-            back: button("Sandboxes", SandboxesAct::ClosePersonal),
+            back: button("Sandboxes", SandboxesAct::Back),
             title: words::PERSONAL.to_owned(),
             about: words::EVERY_NEW_ONE.to_owned(),
             instructions_title: "Instructions".to_owned(),

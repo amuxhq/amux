@@ -5,8 +5,8 @@
 use app_core::devices::ReplaceView;
 use app_core::new_agent::{Need, NeedState, NeedsCard};
 use app_core::sandboxes::{
-    CanRun, FileTick, ProviderGroup, RepositoryRow, SandboxSheet, SandboxesAct, SandboxesPage,
-    SizeChoice,
+    CanRun, FileTick, ProviderGroup, RepositoryPage, RepositoryRow, SandboxSheet, SandboxesAct,
+    SandboxesPage, SizeChoice,
 };
 use app_core::{Act, Button, ByteKey, FieldId, Notice, Offer};
 use app_term::{Needs, TermIntent};
@@ -22,7 +22,8 @@ pub(super) const UNDER: usize = MARGIN + 2;
 
 /// A button's words as a row's action, which the footer says in lower case.
 pub(super) fn verb(button: &Button) -> String {
-    button.label.to_lowercase()
+    let words = button.label.to_lowercase();
+    words.trim_end_matches('…').to_owned()
 }
 
 /// The buttons of one thing, on as many lines as they need.
@@ -205,6 +206,9 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
     if let Some(page) = &page.personal_page {
         return personal::page(doc, page);
     }
+    if let Some(page) = &page.repository_page {
+        return of_repository(doc, page);
+    }
     let theme = doc.theme;
     doc.blank().line().put("Sandboxes", theme.emphasis());
     if page.loading {
@@ -224,7 +228,12 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
         .map(|one| &one.name)
         .chain(page.repositories.iter().map(|one| &one.name))
         .chain(page.sign_ins.iter().map(|one| &one.name))
-        .chain(page.unknown.iter().map(|one| &one.name));
+        .chain(
+            page.unknown
+                .iter()
+                .flat_map(|at| &at.rows)
+                .map(|one| &one.name),
+        );
     let widest = names.map(|name| str_width(name)).max();
     let widest = widest.unwrap_or(0);
     let column = MARGIN + widest.min(doc.width / 3) + 3;
@@ -254,15 +263,43 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
     }
     personal::row(doc, &page.personal, column);
     doc.para(&page.reads_everything, MARGIN, theme.faint());
-    if let Some(title) = &page.unknown_title {
-        doc.blank().para(title, MARGIN, theme.muted());
-        for one in &page.unknown {
+    for at in &page.unknown {
+        doc.blank().para(&at.title, MARGIN, theme.muted());
+        for one in &at.rows {
             doc.line()
                 .put(&one.name, theme.text())
                 .pad_to(column)
-                .put(&one.provider, theme.muted())
+                .put(&one.line, theme.muted())
                 .offer(&verb(&one.recover), &one.recover.act)
                 .careful(&verb(&one.delete), &one.delete.act);
+        }
+    }
+}
+
+/// One repository's sandboxes, by how they stand.
+fn of_repository(doc: &mut Doc, page: &RepositoryPage) {
+    let theme = doc.theme;
+    doc.blank().line().put(&page.name, theme.emphasis());
+    doc.para(&page.line, MARGIN, theme.muted());
+    let rows = page.groups.iter().flat_map(|group| &group.rows);
+    let widest = rows.map(|one| str_width(&one.name)).max().unwrap_or(0);
+    let column = MARGIN + widest.min(doc.width / 2) + 3;
+    for group in &page.groups {
+        doc.heading(&group.title);
+        for one in &group.rows {
+            let name = (one.name.as_str(), theme.text());
+            named(doc, name, column, (&one.line, theme.muted()), |doc| {
+                if let Some(open) = &one.open {
+                    doc.offer("open", open);
+                }
+                match one.program {
+                    Some(_) => doc.careful(&verb(&one.button), &one.button.act),
+                    None => doc.offer(&verb(&one.button), &one.button.act),
+                };
+            });
+        }
+        if let Some(foot) = &group.foot {
+            doc.para(foot, MARGIN, theme.faint());
         }
     }
 }
@@ -286,8 +323,7 @@ fn providers(doc: &mut Doc, group: &ProviderGroup, column: usize) {
                 doc.offer(&verb(button), &button.act);
             }
             for does in &one.menu {
-                let words = verb(does);
-                let words = words.trim_end_matches('…');
+                let words = &verb(does);
                 match does.act.ready() {
                     Some(Act::Sandboxes(
                         _,
@@ -325,7 +361,11 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
     };
     let name = (it.name.as_str(), theme.text());
     named(doc, name, column, (&said, ink), |doc| {
-        for one in it.why.iter().chain(&it.buttons) {
+        if let Some(open) = &it.open {
+            doc.offer("open", open);
+        }
+        let menu = it.menu.iter().map(|one| &one.button);
+        for one in it.why.iter().chain(menu) {
             doc.offer(&verb(one), &one.act);
         }
     });
@@ -490,8 +530,11 @@ pub(super) fn sheet(
     );
     if doc.asking.is_none() {
         doc.asking = match it.loses {
-            // The way out comes last there.
-            true => doc.stops().len().checked_sub(1),
+            // The way out comes after what the sheet is for.
+            true => {
+                let after = it.aside.iter().filter(|one| one.act.ready().is_some());
+                doc.stops().len().checked_sub(1 + after.count())
+            }
             false => Some(first),
         };
     }

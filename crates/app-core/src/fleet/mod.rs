@@ -194,7 +194,7 @@ enum Asking {
 
 /// What is known of what a sandbox holds, before it is deleted.
 #[derive(Debug)]
-enum SandboxGoing {
+pub(crate) enum SandboxGoing {
     Looking(Asked<wire::PreviewDeleteSandboxResponse>),
     Holds(Vec<wire::UnpushedWork>),
     /// It could not be looked in, in somebody's words.

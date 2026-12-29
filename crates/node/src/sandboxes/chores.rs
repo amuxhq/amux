@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message as _;
-use sandbox_core::chores::{Copies, Known, Loose, copies, loose, stale};
+use sandbox_core::chores::{Copies, Known, Loose, Settled, copies, loose, may_go, stale, too_much};
 use sandbox_core::device::{Ms, WHOSE};
 use sandbox_core::provider::{
     Listing, Machine, MachineName, MachineRef, ProviderError, RunOutput, SavedCopy,
@@ -15,15 +15,16 @@ use sandbox_core::provider::{
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use wire::{
-    ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox, SharedSandboxMachine,
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxMachine, SandboxPurpose, SandboxSize,
+    SharedSandbox, SharedSandboxMachine,
 };
 
-use super::{Runtime, awake};
+use super::{Runtime, awake, preview_delete};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{MACHINE, SANDBOX, deleted, entries, sandboxes};
+use crate::shared::sandboxes::{MACHINE, SANDBOX, Sandbox, deleted, entries, sandboxes};
 
 /// How long after it starts a device looks, once it has heard from the
 /// others, and how long until it looks again.
@@ -65,11 +66,59 @@ pub(super) async fn keep_up(runtime: Runtime) {
         let Some(me) = runtime.upgrade() else { return };
         let stale = me.tidy_sandboxes().await;
         drop(me);
+        settled_go(&runtime).await;
         // One at a time, or they would keep the person's own from starting.
         // Each is told what is new, finds nothing to do and sleeps again.
         for id in stale {
             if let Ok(Err(error)) = tokio::time::timeout(WAKES_WITHIN, awake(&runtime, id)).await {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox long asleep was not woken");
+            }
+        }
+    }
+}
+
+/// Deletes the sandboxes whose person is long done with them, once each has
+/// said that nothing in it would be lost. One that cannot be asked stays.
+async fn settled_go(runtime: &Runtime) {
+    let Some(me) = runtime.upgrade() else { return };
+    let (settled, mut too_much) = me.long_settled();
+    let may = may_go(&settled, me.clock_now().max(0) as Ms);
+    drop(me);
+    for one in may {
+        let Some(me) = runtime.upgrade() else { return };
+        let now = me.clock_now();
+        let id = HostId::from_bytes(one.sandbox);
+        let on = me.shared_sandbox(id);
+        let on = on.map_or_else(Vec::new, |it| it.started.sandbox_provider_id);
+        // Those before it made the room that was needed.
+        let has_room = too_much.get(&on).is_none_or(|bytes| *bytes == 0);
+        if has_room && !one.is_due(now.max(0) as Ms) {
+            continue;
+        }
+        drop(me);
+        let found = preview_delete(runtime, id).await;
+        let is_lost = |found: &PreviewDeleteSandboxResponse| {
+            found.unreachable.is_some() || !found.unpushed.is_empty()
+        };
+        let Some(me) = runtime.upgrade() else { return };
+        let went = match found {
+            Ok(found) if !is_lost(&found) => me.goes_settled(id, one.since),
+            _ => Ok(false),
+        };
+        match went {
+            Ok(true) => {
+                tracing::info!(sandbox = %id, "a sandbox settled long ago is deleted");
+                if let Some(bytes) = too_much.get_mut(&on) {
+                    *bytes = bytes.saturating_sub(one.in_the_way.unwrap_or(0));
+                }
+            }
+            Ok(false) => {
+                me.sandboxes.stayed.lock().unwrap().insert(id, now);
+                // It was woken only to be asked.
+                let _ = me.sleep_now(id).await;
+            }
+            Err(error) => {
+                tracing::warn!(error = %error.message, sandbox = %id, "a sandbox settled long ago stays");
             }
         }
     }
@@ -104,6 +153,39 @@ fn cannot(said: &str) -> wire::Error {
 }
 
 impl ProfileRuntime {
+    /// The sandboxes whose chats are all settled, and how much has to go from
+    /// each of the person's computers that is short of disk, in bytes.
+    fn long_settled(&self) -> (Vec<Settled>, BTreeMap<Vec<u8>, u64>) {
+        let accounts: Vec<_> = self.shared().read(|list| connected(list).collect());
+        let short = accounts.into_iter().filter_map(|(id, account)| {
+            const GB: u64 = 1 << 30;
+            let held = self.computer_holds(id, &account)?;
+            let [used, given, short] =
+                [held.used_disk_gb, held.disk_gb, held.short_disk_gb].map(|gb| u64::from(gb) * GB);
+            let bytes = too_much(used, given, short);
+            (bytes > 0).then(|| (id.as_bytes().to_vec(), bytes))
+        });
+        let short: BTreeMap<_, _> = short.collect();
+        let stayed = self.sandboxes.stayed.lock().unwrap();
+        let all: BTreeMap<HostId, Sandbox> = self.shared().read(|list| sandboxes(list).collect());
+        let settled = all.into_iter().filter_map(|(id, sandbox)| {
+            let since = sandbox.filed.settled_at_ms?.max(0) as Ms;
+            let is_short = short.contains_key(&sandbox.started.sandbox_provider_id);
+            // How many have to go isn't known where it isn't known what one
+            // takes.
+            let takes = self.takes_of(&sandbox).filter(|_| is_short);
+            Some(Settled {
+                sandbox: *id.as_bytes(),
+                since,
+                stayed: stayed.get(&id).map(|at| (*at).max(0) as Ms),
+                in_the_way: takes
+                    .map(|takes| takes.disk_bytes)
+                    .filter(|bytes| *bytes > 0),
+            })
+        });
+        (settled.collect(), short)
+    }
+
     /// Looks over every connected account: deletes the machines of deleted
     /// sandboxes, notes those nobody knows, and answers the sandboxes whose
     /// disks are to be kept from being cleared.
@@ -141,13 +223,7 @@ impl ProfileRuntime {
             let known = self.known_sandboxes();
             let now = self.clock_now().max(0) as Ms;
             let Loose { deleted, unknown } = loose(&listing, &mark, &known, now);
-            for machine in deleted {
-                tracing::info!(machine = %machine.name, "deleting a deleted sandbox's machine");
-                let done = tokio::time::timeout(ANSWERS_WITHIN, provider.delete(&machine.id));
-                if let Err(error) = in_time(done.await) {
-                    tracing::warn!(%error, machine = %machine.name, "it was not deleted");
-                }
-            }
+            delete_all(&*provider, deleted).await;
             if !unknown.is_empty() {
                 let found = unknown.into_iter().map(|machine| Stranger {
                     name: machine.name,
@@ -183,6 +259,20 @@ impl ProfileRuntime {
             changed
         });
         due.into_iter().map(HostId::from_bytes).collect()
+    }
+
+    /// Deletes what is left at an account of sandboxes that are deleted, which
+    /// nobody could once its key is gone.
+    pub(crate) async fn clear_account(self: &Arc<Self>, account: &[u8]) {
+        let Some((provider, mark)) = self.account_of(account) else {
+            return;
+        };
+        let listing = tokio::time::timeout(ANSWERS_WITHIN, provider.list()).await;
+        if let Ok(listing) = in_time(listing) {
+            let known = self.known_sandboxes();
+            let now = self.clock_now().max(0) as Ms;
+            delete_all(&*provider, loose(&listing, &mark, &known, now).deleted).await;
+        }
     }
 
     /// The machines none of the person's devices knows, by the account each
@@ -318,6 +408,16 @@ impl ProfileRuntime {
             let _ = tokio::time::timeout(WAKES_WITHIN, taken_up).await;
         });
         Ok(())
+    }
+}
+
+async fn delete_all(provider: &dyn SandboxProvider, machines: Vec<Machine>) {
+    for machine in machines {
+        tracing::info!(machine = %machine.name, "deleting a deleted sandbox's machine");
+        let done = tokio::time::timeout(ANSWERS_WITHIN, provider.delete(&machine.id)).await;
+        if let Err(error) = in_time(done) {
+            tracing::warn!(%error, machine = %machine.name, "it was not deleted");
+        }
     }
 }
 

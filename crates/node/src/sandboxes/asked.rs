@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use prost::Message as _;
+use shared_values::List;
 use wire::{
     ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SharedDeleted, SleepRequest,
     UnpushedWork, WatchSandboxRequest,
@@ -13,7 +14,7 @@ use super::{Runtime, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::{ANSWERED, DELETED, PROPOSAL, READY};
+use crate::shared::sandboxes::{ANSWERED, DELETED, PROPOSAL, READY, is_deleted, sandbox};
 
 /// How long a sandbox has to wake and say what it holds, before the person
 /// is told that it could not be asked.
@@ -63,6 +64,24 @@ impl ProfileRuntime {
     }
 
     pub(crate) fn mark_deleted(&self, id: HostId) -> Result<(), wire::Error> {
+        self.mark_deleted_if(id, |_| true).map(drop)
+    }
+
+    /// Deletes the sandbox `id` for its person, who settled it at `since` and
+    /// has not gone back to it; whether it did.
+    pub(super) fn goes_settled(&self, id: HostId, since: u64) -> Result<bool, wire::Error> {
+        self.mark_deleted_if(id, |list| {
+            let held = sandbox(list, id).filter(|_| !is_deleted(list, id));
+            let settled = held.and_then(|held| held.filed.settled_at_ms);
+            settled.is_some_and(|at| at.max(0) as u64 == since)
+        })
+    }
+
+    fn mark_deleted_if(
+        &self,
+        id: HostId,
+        may: impl FnOnce(&List) -> bool,
+    ) -> Result<bool, wire::Error> {
         let deleted = SharedDeleted {
             at_ms: self.clock_now(),
         };
@@ -70,14 +89,17 @@ impl ProfileRuntime {
         let of = [PROPOSAL, ANSWERED, READY].map(|of| (format!("{of}{id}"), None));
         let mut changes = vec![(format!("{DELETED}{id}"), Some(deleted.encode_to_vec()))];
         changes.extend(of);
-        self.shared()
-            .change_all(|_| changes)
+        let is_marked = self
+            .shared()
+            .change_all(|list| if may(list) { changes } else { Vec::new() })
             .map_err(|error| error.to_wire())?;
-        self.has_its_task(id);
-        if let Some(unit) = self.sandboxes.get(id) {
-            unit.ring.notify_one();
+        if is_marked {
+            self.has_its_task(id);
+            if let Some(unit) = self.sandboxes.get(id) {
+                unit.ring.notify_one();
+            }
         }
-        Ok(())
+        Ok(is_marked)
     }
 }
 

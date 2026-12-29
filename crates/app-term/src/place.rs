@@ -450,7 +450,7 @@ impl Place {
         // Settings and usage have every key but Ctrl+C: they are screens of
         // their own, with no chat under them.
         if let At::Page(..) = self.at {
-            if key.is(Code::Esc) && Self::leaves_personal(body, cx) {
+            if key.is(Code::Esc) && Self::leaves_over_sandboxes(body, cx) {
                 return;
             }
             if key.is(Code::Esc) {
@@ -546,16 +546,15 @@ impl Place {
         Some(sheet.put_away.act)
     }
 
-    /// Goes back from what every agent is told to the page about sandboxes it
-    /// is over, where it is open.
-    fn leaves_personal(body: &mut Body, cx: &mut Cx<'_>) -> bool {
+    /// Goes back from a page over the one about sandboxes, where one is open.
+    fn leaves_over_sandboxes(body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let Some(profile) = body.accounts.current().cloned() else {
             return false;
         };
         let at = body.profiles.get(&profile);
-        let is_open = at.is_some_and(|at| at.sandboxes.personal_open());
+        let is_open = at.is_some_and(|at| at.sandboxes.is_over());
         if is_open {
-            let close = SandboxesAct::ClosePersonal;
+            let close = SandboxesAct::Back;
             body.act(Act::Sandboxes(ByteKey(profile), close), cx);
         }
         is_open

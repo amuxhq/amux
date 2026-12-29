@@ -125,9 +125,10 @@ impl SandboxService for Sandboxes {
         &self,
         request: Request<DisconnectSandboxProviderRequest>,
     ) -> Result<Response<DisconnectSandboxProviderResponse>, Status> {
-        self.of_a_person(&request)?
-            .disconnect_account(&request.get_ref().sandbox_provider_id)
-            .map_err(status)?;
+        let profile = self.of_a_person(&request)?;
+        let account = &request.get_ref().sandbox_provider_id;
+        profile.clear_account(account).await;
+        profile.disconnect_account(account).map_err(status)?;
         Ok(Response::new(DisconnectSandboxProviderResponse {}))
     }
 

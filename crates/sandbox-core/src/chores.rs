@@ -83,6 +83,55 @@ pub fn stale(
     stale.into_iter().map(|(_, sandbox)| sandbox).collect()
 }
 
+/// A sandbox all of whose chats are settled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    pub sandbox: [u8; 16],
+    pub since: Ms,
+    /// When this device last asked it whether it may go, and it stayed.
+    pub stayed: Option<Ms>,
+    /// What it takes on a computer's disk that is nearly full.
+    pub in_the_way: Option<u64>,
+}
+
+/// How long a sandbox is kept once all its chats are settled.
+pub const KEPT: Duration = Duration::from_secs(28 * 24 * 60 * 60);
+
+/// How long one that stayed is left before it is asked again: somebody has to
+/// have been in it for the answer to be another.
+const ASKED_AGAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// The sandboxes that may go by themselves, those settled longest first. Each
+/// is to be asked first, and goes only where it says that nothing is lost.
+pub fn may_go(settled: &[Settled], now: Ms) -> Vec<Settled> {
+    let mut may: Vec<Settled> = settled
+        .iter()
+        .filter(|one| one.is_due(now) || one.in_the_way.is_some())
+        .filter(|one| one.stayed.is_none_or(|at| is_past(at, ASKED_AGAIN, now)))
+        .copied()
+        .collect();
+    may.sort_unstable_by_key(|one| one.since);
+    may
+}
+
+impl Settled {
+    /// Whether it may go at `now` whatever room there is.
+    pub fn is_due(&self, now: Ms) -> bool {
+        is_past(self.since, KEPT, now)
+    }
+}
+
+fn is_past(since: Ms, long: Duration, now: Ms) -> bool {
+    since.saturating_add(long.as_millis() as Ms) <= now
+}
+
+/// How much has to go from what sandboxes have of a computer's disk, in bytes,
+/// so that the next still starts: `used` of the `given`, and `short` of room
+/// for one more. It begins while there is still room to wake one and ask it.
+pub fn too_much(used: u64, given: u64, short: u64) -> u64 {
+    short.max(used.saturating_sub(given / 5 * 4))
+}
+
 /// What a listing's copies ask for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Copies {
@@ -181,6 +230,7 @@ mod tests {
                     said: String::new(),
                     made_at: None,
                     asleep_since: None,
+                    takes: None,
                     repository: String::new(),
                     ran_out: false,
                 })
@@ -216,9 +266,59 @@ mod tests {
             said: String::new(),
             made_at: Some(made_at),
             asleep_since,
+            takes: None,
             repository: String::new(),
             ran_out: false,
         }
+    }
+
+    /// Settled so many days ago, what it takes where that is in the way, and
+    /// when it was asked last and stayed.
+    #[test]
+    fn a_settled_one_goes_after_28_days_or_sooner_where_the_disk_is_short() {
+        const DAY: Ms = 24 * 60 * 60 * 1000;
+        const NOW: Ms = 100 * DAY;
+        let table = [
+            ("just settled", 0, None, None, false),
+            ("nearly there", 27, None, None, false),
+            ("28 days", 28, None, None, true),
+            ("a day, and room is needed", 1, Some(5), None, true),
+            ("it stayed yesterday", 40, None, Some(1), false),
+            (
+                "it stayed yesterday, in the way",
+                40,
+                Some(5),
+                Some(1),
+                false,
+            ),
+            ("it stayed a week ago", 40, None, Some(7), true),
+        ];
+        for (what, days, in_the_way, stayed, goes) in table {
+            let one = Settled {
+                sandbox: [1; 16],
+                since: NOW - days * DAY,
+                stayed: stayed.map(|days: Ms| NOW - days * DAY),
+                in_the_way,
+            };
+            assert_eq!(!may_go(&[one], NOW).is_empty(), goes, "{what}");
+        }
+        let one = |sandbox: u8, days| Settled {
+            sandbox: [sandbox; 16],
+            since: NOW - days * DAY,
+            stayed: None,
+            in_the_way: Some(1),
+        };
+        let all = may_go(&[one(1, 3), one(2, 30), one(3, 12)], NOW);
+        let order: Vec<u8> = all.iter().map(|one| one.sandbox[0]).collect();
+        assert_eq!(order, [2, 3, 1], "the oldest go first");
+    }
+
+    #[test]
+    fn room_is_made_before_the_disk_is_full() {
+        assert_eq!(too_much(79, 100, 0), 0);
+        assert_eq!(too_much(85, 100, 0), 5);
+        assert_eq!(too_much(85, 100, 9), 9, "one more needs that much");
+        assert_eq!(too_much(20, 100, 9), 9, "the computer itself is short");
     }
 
     #[test]

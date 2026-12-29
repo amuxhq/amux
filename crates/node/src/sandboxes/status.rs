@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
+use sandbox_core::chores::KEPT;
 use sandbox_core::device::Held;
 use sandbox_core::provider::Size;
 use sandbox_guest::files::names;
@@ -12,8 +13,8 @@ use wire::sandboxes_on_host::Standing as ComputerStanding;
 use wire::{
     AddedNames, RepositoryAtProvider, SandboxPower, SandboxProviderKind, SandboxProviderStatus,
     SandboxRepositoryStatus, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble,
-    SetUpProposal, SetUpReady, SharedSandbox, SharedSandboxProvider, SubscribeSandboxesResponse,
-    UnknownMachine,
+    SandboxesHeld, SetUpProposal, SetUpReady, SharedSandbox, SharedSandboxProvider,
+    SubscribeSandboxesResponse, UnknownMachine,
 };
 
 use super::chores::Strangers;
@@ -99,9 +100,22 @@ impl ProfileRuntime {
             return Some(Held::Offline);
         }
         // By its own word.
-        let says = self.host_entry_of(computer)?.sandboxes?.standing;
-        matches!(says, Some(ComputerStanding::Held(held)) if held.getting_ready)
-            .then_some(Held::GettingReady)
+        let is_getting_ready = self.computer_holds(id, account)?.getting_ready;
+        is_getting_ready.then_some(Held::GettingReady)
+    }
+
+    /// What the account `id` says of the sandboxes it holds, where it is a
+    /// computer of the person's.
+    pub(super) fn computer_holds(
+        &self,
+        id: uuid::Uuid,
+        account: &SharedSandboxProvider,
+    ) -> Option<SandboxesHeld> {
+        let entry = self.host_entry_of(computer(id, account)?)?;
+        match entry.sandboxes?.standing? {
+            ComputerStanding::Held(held) => Some(held),
+            _ => None,
+        }
     }
 
     /// The same for what a sandbox is on.
@@ -114,6 +128,12 @@ impl ProfileRuntime {
 
     fn status_of(&self, id: HostId, whole: Sandbox) -> SandboxStatus {
         let is_unmade = is_unmade(&whole);
+        let takes = self.takes_of(&whole);
+        let unpushed = whole
+            .said
+            .unpushed
+            .map_or_else(Vec::new, |said| said.folders);
+        let settled_at = whole.filed.settled_at_ms.filter(|_| unpushed.is_empty());
         let sandbox = whole.started;
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
@@ -166,7 +186,6 @@ impl ProfileRuntime {
             });
         let proposal_adds = proposal_adds.collect();
         let size = whole.machine.machine.and_then(|machine| machine.size);
-        let unpushed = whole.said.unpushed.unwrap_or_default().folders;
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
             sandbox_provider_id: sandbox.sandbox_provider_id,
@@ -191,9 +210,12 @@ impl ProfileRuntime {
                 holds: plan.holds,
             }),
             starting_since_ms: standing.starting_since,
-            unpushed: unpushed.into_iter().map(super::chat::uncounted).collect(),
             is_unmade,
             nearly_full: said.nearly_full,
+            held_memory_mib: takes.map(|takes| takes.memory_mib),
+            disk_bytes: takes.map(|takes| takes.disk_bytes),
+            deletes_at_ms: settled_at.map(|at| at + KEPT.as_millis() as i64),
+            unpushed,
             ..SandboxStatus::default()
         }
     }
@@ -359,6 +381,7 @@ impl Following {
             self.moved.mark_unchanged();
             self.strangers.mark_unchanged();
             runtime.find_sizes();
+            runtime.find_takes();
             let now = runtime.sandboxes_now();
             // A sign-in stops working by itself.
             let ends = now.sign_ins.iter().filter(|it| it.works);

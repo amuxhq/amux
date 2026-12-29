@@ -12,12 +12,13 @@
 //!   console, log                   what the system inside and the engine said
 //! ```
 
+use std::collections::HashMap;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -42,6 +43,12 @@ mod inside;
 
 pub use inside::Inside;
 
+/// How long what is counted twice of a machine's memory is taken to be the
+/// same, and how long once it has so much more: a machine that reads many files
+/// has all of them counted twice.
+const COUNTS_AGAIN_EVERY: Duration = Duration::from_secs(20);
+const COUNTS_SOON: Duration = Duration::from_secs(1);
+const IS_MUCH_MORE: u64 = 128 << 20;
 /// The network every machine on a Mac believes it is on. No two meet, so
 /// each has the same address in it.
 const NETWORK: [u8; 2] = [10, 213];
@@ -73,9 +80,42 @@ struct Mac {
     /// Where the amux for machines is kept.
     kept: PathBuf,
     is_over: Arc<Notify>,
+    /// What macOS counts twice of each machine's process, by which that is.
+    twice: Mutex<HashMap<u32, Twice>>,
+}
+
+/// What was found of a process at some time.
+struct Twice {
+    at: Instant,
+    /// All that macOS said it has.
+    bytes: u64,
+    twice: u64,
 }
 
 impl Mac {
+    /// How much of the `bytes` that macOS says `pid` has are there once and
+    /// counted twice: what the machine uses and its devices touched too, some
+    /// hundreds of MB once it is up. To find out takes a tenth of a second,
+    /// and it changes slowly.
+    fn counted_twice(&self, pid: u32, bytes: u64) -> u64 {
+        let lock = || self.twice.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = lock().get(&pid) {
+            let lasts = match bytes > found.bytes + IS_MUCH_MORE {
+                true => COUNTS_SOON,
+                false => COUNTS_AGAIN_EVERY,
+            };
+            if found.at.elapsed() < lasts {
+                return found.twice;
+            }
+        }
+        let twice = os::system::written_memory(pid).map_or(0, |once| bytes.saturating_sub(once));
+        let mut all = lock();
+        all.retain(|_, found| found.at.elapsed() < 2 * COUNTS_AGAIN_EVERY);
+        let at = Instant::now();
+        all.insert(pid, Twice { at, bytes, twice });
+        twice
+    }
+
     /// Starts the engine on `folder`, which holds `lock` for as long as it
     /// lives: whoever finds the lock free finds the process gone.
     fn engine(&self, folder: &Path, asleep: bool) -> Result<Command> {
@@ -293,8 +333,9 @@ impl Host for Mac {
             return None;
         }
         let pid = fs::read_to_string(machine.file("pid")).ok()?;
-        let sample = os::system::process_memory(pid.trim().parse().ok()?).ok()?;
-        Some(sample.bytes >> 20)
+        let pid = pid.trim().parse().ok()?;
+        let bytes = os::system::process_memory(pid).ok()?.bytes;
+        Some(bytes.saturating_sub(self.counted_twice(pid, bytes)) >> 20)
     }
 
     /// The engine knows what was given back, and empties it itself.
@@ -491,6 +532,7 @@ async fn held(root: &Path, parts: &Parts) -> Result<()> {
         parts: parts.clone(),
         kept: root.join("store/amux"),
         is_over: Arc::new(Notify::new()),
+        twice: Mutex::default(),
     });
     let is_over = mac.is_over.clone();
     let service = {

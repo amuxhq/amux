@@ -308,13 +308,13 @@ impl<'a> Known<'a> {
             .collect()
     }
 
-    /// How many sandboxes a provider has.
     /// What a person is told before the company `provider` is disconnected.
     pub(super) fn stay_when_disconnected(self, provider: &[u8]) -> String {
         let company = self.kind(provider).map_or("", ProviderKind::company);
-        words::disconnected_stay(self.count_on(provider), company)
+        words::you_go_on_paying(self.count_on(provider), company)
     }
 
+    /// How many sandboxes a provider has.
     pub(crate) fn count_on(self, provider: &[u8]) -> usize {
         let all = self.said.sandboxes.iter();
         all.filter(|one| one.sandbox_provider_id == provider && one.power() != SandboxPower::Gone)

@@ -145,8 +145,8 @@ fn files_are_shared_by_enter_though_the_sheet_opened_before_they_were_found() {
     let mut seen = boxed(Sandboxes::to_share);
     seen.press('w');
     let held = (seen.w).hold_request(&seen.app, Kind::FindFiles, seen.here);
-    walk_to(&mut seen, "s share files");
-    seen.press('s');
+    walk_to(&mut seen, "v view setup script");
+    seen.press('a');
     assert!(seen.shows("Looking for them"), "{}", seen.text());
     seen.w.release(held);
     seen.w.settle();

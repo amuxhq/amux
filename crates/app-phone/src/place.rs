@@ -209,7 +209,7 @@ impl Place {
             | PhonePage::Tool(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
-            | PhonePage::Personal
+            | PhonePage::OverSandboxes
             | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount => self.push(Tab::Agents, page),
@@ -399,20 +399,20 @@ impl Place {
         Some(Act::Usage(profile, UsageAct::CloseAccount))
     }
 
-    fn personal_open(body: &Body) -> bool {
+    fn over_sandboxes(body: &Body) -> bool {
         let profile = body.accounts.current();
         let profile = profile.and_then(|id| body.profiles.get(id));
-        profile.is_some_and(|at| at.sandboxes.personal_open())
+        profile.is_some_and(|at| at.sandboxes.is_over())
     }
 
-    /// The same of what every agent is told, over the page about sandboxes.
-    pub(crate) fn personal_left(&self, body: &Body) -> Option<Act> {
-        let there = self.pages().any(|at| at.page == PhonePage::Personal);
-        if there || !Self::personal_open(body) {
+    /// The same of a page over the one about sandboxes.
+    pub(crate) fn over_sandboxes_left(&self, body: &Body) -> Option<Act> {
+        let there = self.pages().any(|at| at.page == PhonePage::OverSandboxes);
+        if there || !Self::over_sandboxes(body) {
             return None;
         }
         let profile = ByteKey(body.accounts.current()?.clone());
-        Some(Act::Sandboxes(profile, SandboxesAct::ClosePersonal))
+        Some(Act::Sandboxes(profile, SandboxesAct::Back))
     }
 
     /// A page whose view went, wherever it is.
@@ -547,9 +547,9 @@ impl Place {
             self.drop_page(&account);
             moved = true;
         }
-        let personal = PhonePage::Personal;
-        if !Self::personal_open(body) && self.pages().any(|at| at.page == personal) {
-            self.drop_page(&personal);
+        let over = PhonePage::OverSandboxes;
+        if !Self::over_sandboxes(body) && self.pages().any(|at| at.page == over) {
+            self.drop_page(&over);
             moved = true;
         }
         // Nothing can be done on a page of an agent deleted elsewhere: its
@@ -867,7 +867,7 @@ impl Place {
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
         PhonePage::Settled => Some(Page::Fleet),
-        PhonePage::Sandboxes | PhonePage::Personal => Some(Page::Sandboxes),
+        PhonePage::Sandboxes | PhonePage::OverSandboxes => Some(Page::Sandboxes),
         PhonePage::Secrets => Some(Page::Secrets),
         PhonePage::Usage | PhonePage::UsageAccount => Some(Page::Usage),
         PhonePage::Pro => Some(Page::Pro),

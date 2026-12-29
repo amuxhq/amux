@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 
+use link_layer::routing::Route;
 use shared_values::{Entry, Stamp};
 use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
@@ -33,8 +34,8 @@ use crate::runtime::ProfileRuntime;
 use crate::serve::ServeError;
 use crate::{HostId, pairing};
 
-/// How long before a device that stopped answering is followed again,
-/// doubling to the most while it does not.
+/// How long before a device that is linked and refused, or broke off, is
+/// followed again, doubling to the most while it does.
 const AGAIN_MS: i64 = 1_000;
 const AGAIN_AT_MOST_MS: i64 = 60_000;
 
@@ -374,10 +375,12 @@ fn not_kept(written: Result<bool, SharedError>) {
 }
 
 /// Follows `host`'s list, and whether it can be let in, until aborted: again
-/// whenever its stream ends.
+/// whenever its stream ends, and at once when that was its link ending and
+/// another is up.
 async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
     let mut wait = AGAIN_MS;
     loop {
+        let route = route_to(&runtime, host).await;
         match follow_once(&runtime, host).await {
             Ok(true) => wait = AGAIN_MS,
             Ok(false) => {}
@@ -387,9 +390,41 @@ async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
         }
         let Some(me) = runtime.upgrade() else { return };
         let clock = me.clock().clone();
+        let hosts = me.subscribe_hosts();
         drop(me);
-        clock.sleep_until(clock.now_ms() + wait).await;
-        wait = (wait * 2).min(AGAIN_AT_MOST_MS);
+        tokio::select! {
+            () = clock.sleep_until(clock.now_ms() + wait) => {
+                wait = (wait * 2).min(AGAIN_AT_MOST_MS);
+            }
+            () = another_route(&runtime, host, route, hosts) => wait = AGAIN_MS,
+        }
+    }
+}
+
+/// The route a call to `host` takes now.
+async fn route_to(runtime: &Weak<ProfileRuntime>, host: HostId) -> Option<Route> {
+    let edge = runtime.upgrade()?.edge()?;
+    edge.connections().routes_to(host).await.first().copied()
+}
+
+/// Until a call to `host` takes a route other than `last`, or there is
+/// nobody left to call from. A link that replaces another leaves the host
+/// reading online throughout, but the host set is published anew for it.
+async fn another_route(
+    runtime: &Weak<ProfileRuntime>,
+    host: HostId,
+    last: Option<Route>,
+    mut hosts: watch::Receiver<Vec<HostEntry>>,
+) {
+    loop {
+        hosts.borrow_and_update();
+        let now = route_to(runtime, host).await;
+        if now.is_some() && now != last {
+            return;
+        }
+        if hosts.changed().await.is_err() {
+            return;
+        }
     }
 }
 

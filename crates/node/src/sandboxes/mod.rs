@@ -51,6 +51,7 @@ mod setup;
 mod sign_in;
 mod size;
 mod status;
+mod takes;
 mod task;
 mod tells;
 mod tend;
@@ -234,6 +235,10 @@ pub(crate) struct Sandboxes {
     /// What each account charged and has, by account.
     charges: Mutex<BTreeMap<Vec<u8>, charges::Charges>>,
     strangers: watch::Sender<chores::Strangers>,
+    /// When each that may go was last asked here, and stayed.
+    stayed: Mutex<BTreeMap<HostId, i64>>,
+    /// What those on each of the person's own computers take there.
+    takes: Mutex<BTreeMap<Vec<u8>, takes::OnComputer>>,
     /// The copies whose making is followed from step to step here.
     carried: Mutex<BTreeSet<SetUpAt>>,
     /// Held by an agent's start, or a message of one's that wakes a sandbox,
@@ -253,6 +258,8 @@ impl Sandboxes {
             tells: Mutex::default(),
             charges: Mutex::default(),
             strangers: watch::Sender::default(),
+            stayed: Mutex::default(),
+            takes: Mutex::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
             known: watch::Sender::default(),

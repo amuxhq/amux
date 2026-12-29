@@ -602,22 +602,23 @@ async fn a_request_that_cannot_be_made_is_refused_at_once() {
     story.ends().await;
 }
 
-/// A saved secret is asked for by exactly its name, and what is said of it is
+/// A saved secret is asked for by its name in any capitals, and what is said of it is
 /// what the list says and not what the agent does. One the person gave instead
 /// is known by its own name from then on, on the list here or not, whatever
 /// is asked for with it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_saved_secret_is_asked_for_by_exactly_its_name() {
+async fn a_saved_secret_is_asked_for_by_its_name() {
     let mut story = Story::with(|_| ok("", "fine"), held_turn().to_vec()).await;
-    for unknown in ["hetzner", "Hetzner key", "Example, shop"] {
+    for unknown in ["Hetzner key", "Example, shop"] {
         let refused = story.asks_saved(unknown, "/").await.unwrap_err();
         let names_it = format!("No secret is saved as \"{unknown}\"");
         assert!(refused.contains(&names_it), "{refused}");
     }
     assert_eq!(story.row(), AgentApprovals::default());
 
-    story.asks_saved("Hetzner", "/").await.unwrap();
+    story.asks_saved("hetzner", "/").await.unwrap();
     let asked = story.row().waiting.remove(0);
+    assert_eq!(asked.secrets[0].name, "Hetzner");
     assert_eq!(asked.secrets[0].description, "What Hetzner can do");
     story.allows().await;
     story.is_told(1).await;

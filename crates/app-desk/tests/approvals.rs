@@ -153,6 +153,17 @@ impl Desk {
         self.press(&press);
     }
 
+    /// Says yes to reading. Answers what that button said.
+    fn allows(&mut self) -> String {
+        let main = self.card().main.clone().expect("yes is offered");
+        let ChoiceOutcome::AllowKey { label } = &main.outcome else {
+            panic!("it reads: {main:?}");
+        };
+        let label = label.clone();
+        self.press(&main.press);
+        label
+    }
+
     /// What is said beside the line of this label.
     fn beside(&self, label: &str) -> String {
         let mut lines = self.key().lines.iter();
@@ -306,7 +317,7 @@ fn a_pasted_key_is_only_used_where_the_person_does_not_keep_it() {
     desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.turns();
-    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.allows(), "Allow", "the Mac asks for nothing");
     assert!(desk.saved().is_empty());
     assert_eq!(key(&desk.answered()[0]), &typed(false));
 }
@@ -318,13 +329,13 @@ fn nothing_is_answered_with_a_key_that_could_not_be_saved() {
     desk.pastes(0, KEY);
     desk.mac
         .secrets(|at| at.refuses = Some("The disk is full.".into()));
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.answered().is_empty());
     let CardState::Rejected(why) = &desk.card().card.state else {
         panic!("{:?}", desk.card().card.state);
     };
     assert_eq!(why.detail.as_deref(), Some("The disk is full."));
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY], "what was pasted is still there");
     assert_eq!(to(&desk.answered()[0]), [(1, true)]);
 }
@@ -338,7 +349,7 @@ fn the_saved_one_that_is_asked_for_is_chosen_and_named() {
     let slot = desk.slot(0);
     assert!(slot.picks.is_empty() && slot.lines.is_empty());
     assert_eq!(desk.key().tick, None);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    assert_eq!(desk.allows(), "Allow with Touch ID");
     let answered = desk.answered();
     assert!(matches!(key(&answered[0]), GivenKey::Saved(_)));
     assert_eq!(answered[0].why, "use Hetzner at api.hetzner.cloud");
@@ -363,7 +374,7 @@ fn of_two_of_one_name_the_person_says_which() {
     assert_eq!(desk.main(), Offer::Disabled(Why::NoKeyChosen));
     desk.picks_one(0, 1);
     assert_eq!(desk.picks(0), [("Hetzner", false), ("Hetzner", true)]);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
 
@@ -380,7 +391,7 @@ fn another_saved_one_is_given_for_the_one_that_is_asked_for() {
     assert_eq!(desk.card().main, None);
     desk.picks_one(0, 0);
     assert_eq!(desk.title(), "Use your Hetzner key?");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.answered()[0].why, "use Hetzner at api.hetzner.cloud");
 }
 
@@ -420,7 +431,7 @@ fn a_new_one_is_pasted_whatever_is_saved_until_the_person_turns_to_that() {
 
     desk.turns_to(0, "Choose a Saved One…");
     desk.picks_one(0, 0);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.saved().is_empty());
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
@@ -432,7 +443,7 @@ fn what_the_agent_says_of_a_new_one_is_corrected_before_it_is_saved() {
     desk.pastes(0, KEY);
     desk.types(0, SecretLine::Name, ", shop");
     desk.types(0, SecretLine::Description, ", and its disks");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     let (name, description) = ("Hetzner, shop", format!("{DESCRIPTION}, and its disks"));
     let corrected = GivenKey::Typed {
         name: name.to_owned(),
@@ -471,7 +482,7 @@ fn a_saved_one_that_is_deleted_while_the_card_waits_is_asked_for_as_new() {
         ]
     );
     desk.pastes(0, KEY);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY]);
     assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
@@ -503,10 +514,10 @@ fn an_answer_that_was_not_taken_is_given_again_with_what_was_saved() {
     desk.waits(&[new_key(1)]);
     desk.pastes(0, KEY);
     desk.mac.loses_an_answer();
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(matches!(desk.card().card.state, CardState::Rejected(_)));
     assert_eq!(desk.picks(0), [("Hetzner", true)]);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert_eq!(desk.saved(), [KEY], "once");
     assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
@@ -581,6 +592,17 @@ fn what_is_sent_beside_a_key_in_a_header_is_shown() {
             "Content-Type: application/json; v=2"
         ]
     );
+}
+
+#[test]
+fn a_saved_one_is_found_whatever_its_capitals() {
+    let mut desk = desk(Secrets::in_use);
+    let mut asks = asked::servers(1);
+    asks.secrets[0].name = "hetzner".to_owned();
+    desk.waits(&[asks]);
+    assert_eq!(desk.title(), "Use your Hetzner key?");
+    desk.allows();
+    assert!(matches!(key(&desk.answered()[0]), GivenKey::Saved(_)));
 }
 
 #[test]
@@ -673,7 +695,7 @@ fn a_device_that_opens_none_says_which_does_and_takes_one_for_once() {
     assert_eq!(desk.key().warning.as_deref(), Some(warning));
     assert_eq!(desk.key().tick, None, "it is saved already");
     desk.pastes(0, KEY);
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     assert!(desk.saved().is_empty());
     assert_eq!(key(&desk.answered()[0]), &typed(true));
 }
@@ -709,7 +731,7 @@ fn two_keys_are_pasted_on_one_card() {
     desk.pastes(0, KEY);
     assert_eq!(desk.main(), Offer::Disabled(Why::NotFilledIn));
     desk.pastes(1, "another");
-    desk.answers(&ChoiceOutcome::AllowKey);
+    desk.allows();
     let mut saved = desk.saved();
     saved.sort();
     assert_eq!(saved, ["another", KEY], "each by itself");

@@ -21,8 +21,8 @@ use wire::secret_service_client::SecretServiceClient;
 use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
 use wire::{
-    DumpRequest, SavedSecret, SharedSecret, SubscribeSecretsResponse, TakeVaultsRequest,
-    UnpairRequest,
+    DumpRequest, PersonShows, SavedSecret, SharedSecret, SubscribeSecretsResponse,
+    TakeVaultsRequest, UnpairRequest,
 };
 
 use crate::spec_shared::files_under;
@@ -74,6 +74,10 @@ impl Guard for Pretend {
         }
         let held = self.held.lock().unwrap();
         Ok(held.iter().map(|(name, _)| *name).collect())
+    }
+
+    fn person_shows(&self) -> PersonShows {
+        PersonShows::FaceId
     }
 
     async fn open(&self, vaults: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {

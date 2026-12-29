@@ -397,6 +397,7 @@ impl Outside {
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
             | Effect::GuardSecrets { .. }
+            | Effect::SayWhatOpens { .. }
             | Effect::LetIn { .. }
             | Effect::Browse(_)
             | Effect::OpenSettings(_)

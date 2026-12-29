@@ -360,8 +360,8 @@ async fn changed_since(run: &RunCommand) -> bool {
     now.is_none_or(|now| matches!(now.standing(), Changed | NotInGit))
 }
 
-/// Puts what is said of each saved secret beside its name, for a person who
-/// answers once it is deleted. Answers the first that isn't saved, where this
+/// Puts what is said of each saved secret beside its name, written as the
+/// person did, for one who answers once it is deleted. Answers the first that isn't saved, where this
 /// computer knows which are.
 async fn fills_in(dir: &Path, wanted: &mut [WantedSecret]) -> Result<Option<String>, String> {
     if wanted.iter().all(|one| one.new.is_some()) {
@@ -370,8 +370,12 @@ async fn fills_in(dir: &Path, wanted: &mut [WantedSecret]) -> Result<Option<Stri
     let listed = tools::listed_secrets(dir).await?;
     let mut unknown = None;
     for one in wanted.iter_mut().filter(|one| one.new.is_none()) {
-        match listed.secrets.iter().find(|listed| listed.name == one.name) {
-            Some(listed) => one.description.clone_from(&listed.description),
+        let mut all = listed.secrets.iter();
+        match all.find(|listed| listed.name.eq_ignore_ascii_case(&one.name)) {
+            Some(listed) => {
+                one.name.clone_from(&listed.name);
+                one.description.clone_from(&listed.description);
+            }
             None => {
                 one.description.clear();
                 if listed.not_shared {

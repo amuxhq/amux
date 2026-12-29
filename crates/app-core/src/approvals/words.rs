@@ -17,6 +17,7 @@ pub(super) const QUERIES_UNTIL_DONE: &str = "Run queries at this address, until 
 pub(super) const READS_AFTER: &str = "It can read there, until it’s done";
 pub(super) const SAVE: &str = "Save in Secrets";
 pub(super) const SAVE_SITE: &str = "Save this site too";
+pub(super) const ALLOW: &str = "Allow";
 pub(super) const PASTE: &str = "Paste the key here";
 pub(super) const NOT_SAVED: &str = "It isn’t saved, so you’re asked for it again next time.";
 pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";

@@ -11489,6 +11489,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "LABiometryType",
         "LAContext",
         "LAError",
         "alloc",

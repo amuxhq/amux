@@ -24,8 +24,8 @@ use wire::secret_service_client::SecretServiceClient;
 use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
 use wire::{
-    GuardVaultsRequest, SavedSecret, SealedVault, SharedSecret, SubscribeSecretsResponse,
-    TakeVaultsRequest,
+    GuardVaultsRequest, PersonShows, SavedSecret, SealedVault, SharedSecret,
+    SubscribeSecretsResponse, TakeVaultsRequest,
 };
 
 use crate::{Client, Conn, RpcError, stub};
@@ -46,6 +46,8 @@ pub trait Guard: Send + Sync + 'static {
     /// for now, which is never taken for none: the person's only copy may be
     /// here.
     fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed>;
+    /// What the person shows it to open one, as this device is set up now.
+    fn person_shows(&self) -> PersonShows;
     /// Opens its copies of `vaults`, having asked the person, once for all of
     /// them where the device can. `why` is what they are asked to allow, as
     /// in "let iPhone use your secrets".
@@ -347,6 +349,7 @@ fn guards(guard: &impl Guard) -> Result<Step, GuardFailed> {
     let vaults = vaults.iter().map(|vault| vault.as_bytes().to_vec());
     Ok(Step::Guards(step::Guards {
         vaults: vaults.collect(),
+        person_shows: guard.person_shows().into(),
     }))
 }
 

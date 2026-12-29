@@ -758,6 +758,7 @@ CRATES = {
         "when": {
             "cfg(target_vendor = \"apple\")": [
                 "//crates/app-driver:app-driver",
+                "//crates/wire:wire",
                 "//third-party/rust:futures-util",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-core-foundation",

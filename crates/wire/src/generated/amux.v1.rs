@@ -1213,8 +1213,7 @@ pub struct WantedSecret {
     /// program reads, or any name for a key it is typed.
     #[prost(string, tag = "1")]
     pub placeholder: ::prost::alloc::string::String,
-    /// Of a saved secret, its name: exactly as the list had it that the agent was
-    /// given, or as the person typed it. Of a new one, what the agent would call it: "Hetzner".
+    /// Of a saved secret, its name, in whatever capitals. Of a new one, what the agent would call it: "Hetzner".
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     /// What the key is and can do. Of a saved secret, as the list had it when it
@@ -10576,6 +10575,8 @@ impl ::prost::Name for SharedDevice {
 pub struct GuardedVaults {
     #[prost(bytes = "vec", repeated, tag = "1")]
     pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    #[prost(enumeration = "PersonShows", tag = "2")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for GuardedVaults {
     const NAME: &'static str = "GuardedVaults";
@@ -11166,6 +11167,52 @@ impl ::prost::Name for SandboxMachine {
         "type.googleapis.com/amux.v1.SandboxMachine".into()
     }
 }
+/// What a device's person shows it before it opens a vault, as the device is
+/// set up now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PersonShows {
+    Unspecified = 0,
+    TouchId = 1,
+    FaceId = 2,
+    Fingerprint = 3,
+    Face = 4,
+    /// Either: the device doesn't say which is set up.
+    FingerprintOrFace = 5,
+    /// Nothing else is set up than the password, passcode or screen lock that
+    /// unlocks it, which does in place of each of the others too.
+    Unlocking = 6,
+}
+impl PersonShows {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PERSON_SHOWS_UNSPECIFIED",
+            Self::TouchId => "PERSON_SHOWS_TOUCH_ID",
+            Self::FaceId => "PERSON_SHOWS_FACE_ID",
+            Self::Fingerprint => "PERSON_SHOWS_FINGERPRINT",
+            Self::Face => "PERSON_SHOWS_FACE",
+            Self::FingerprintOrFace => "PERSON_SHOWS_FINGERPRINT_OR_FACE",
+            Self::Unlocking => "PERSON_SHOWS_UNLOCKING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PERSON_SHOWS_UNSPECIFIED" => Some(Self::Unspecified),
+            "PERSON_SHOWS_TOUCH_ID" => Some(Self::TouchId),
+            "PERSON_SHOWS_FACE_ID" => Some(Self::FaceId),
+            "PERSON_SHOWS_FINGERPRINT" => Some(Self::Fingerprint),
+            "PERSON_SHOWS_FACE" => Some(Self::Face),
+            "PERSON_SHOWS_FINGERPRINT_OR_FACE" => Some(Self::FingerprintOrFace),
+            "PERSON_SHOWS_UNLOCKING" => Some(Self::Unlocking),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum DeviceStanding {
@@ -11349,6 +11396,8 @@ pub struct SecretDevice {
     /// amux is open there now, and can guard a vault.
     #[prost(bool, tag = "5")]
     pub can_be_let_in: bool,
+    #[prost(enumeration = "PersonShows", tag = "6")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for SecretDevice {
     const NAME: &'static str = "SecretDevice";
@@ -11457,6 +11506,8 @@ pub mod guard_vaults_request {
     pub struct Guards {
         #[prost(bytes = "vec", repeated, tag = "1")]
         pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+        #[prost(enumeration = "super::PersonShows", tag = "2")]
+        pub person_shows: i32,
     }
     impl ::prost::Name for Guards {
         const NAME: &'static str = "Guards";

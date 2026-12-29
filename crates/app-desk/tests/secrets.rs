@@ -343,7 +343,7 @@ fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
     assert_eq!(desk.names(), ["Stripe"]);
     let asks = desk.asks().expect("it is asked about");
     assert_eq!(asks.title, "Let iPhone use your secrets?");
-    desk.answers("Allow");
+    desk.answers("Allow with Touch ID");
     let (to, why) = desk.lets_in().expect("the driver is to let it in");
     assert_eq!(why, "let iPhone use your secrets");
     let asks = desk.asks().expect("until it is in");
@@ -352,7 +352,7 @@ fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
 
     // Saying no to the device's own question leaves this one as it was.
     desk.went(to.clone(), LetInWent::SaidNo);
-    desk.answers("Allow");
+    desk.answers("Allow with Touch ID");
     assert!(desk.lets_in().is_some());
     desk.mac.secrets(|at| {
         for device in &mut at.said.devices {

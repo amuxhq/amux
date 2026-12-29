@@ -260,7 +260,7 @@ impl Requests {
             && !self.uses.knows(&made.unknown)
         {
             return Some(tell(Err(format!(
-                "No secret is saved as \"{}\". Use its exact name from list_secrets, or `new` for \
+                "No secret is saved as \"{}\". Use its name from list_secrets, or `new` for \
                  one that isn't there.",
                 made.unknown
             ))));

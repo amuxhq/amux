@@ -330,6 +330,15 @@ impl Answering {
         }
     }
 
+    /// The person is asked who they are only where a saved key is opened.
+    fn allow(&self, asked: &Asked<'_>, chat: &ChatId, told: &Told) -> String {
+        let mut slots = (0..).zip(&asked.slots);
+        match slots.any(|(at, slot)| matches!(self.comes(at, slot), Comes::Saved(_))) {
+            true => crate::secrets::allow(&chat.profile, told),
+            false => words::ALLOW.to_owned(),
+        }
+    }
+
     pub(crate) fn card(&self, chat: &ChatId, told: &Told) -> Option<AskCard> {
         let asked = Asked::first(chat, self.guards, told)?;
         let key = asked.key();
@@ -351,7 +360,9 @@ impl Answering {
                 ..choice(match to {
                     To::Command(_) => ChoiceOutcome::RunWithKey,
                     To::Site(_) if changes || self.new_site(&asked) => ChoiceOutcome::SendWithKey,
-                    To::Site(_) => ChoiceOutcome::AllowKey,
+                    To::Site(_) => ChoiceOutcome::AllowKey {
+                        label: self.allow(&asked, chat, told),
+                    },
                 })
             });
             if changes && some_read {

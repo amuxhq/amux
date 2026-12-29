@@ -24,7 +24,7 @@ mod view;
 mod words;
 
 use letting::Letting;
-pub(crate) use letting::opens_here;
+pub(crate) use letting::{allow, opens_here};
 use once::{About, about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
 use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};

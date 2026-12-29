@@ -25,6 +25,10 @@ impl Guard for Pretend {
         Ok(self.0.lock().unwrap().iter().map(Vault::name).collect())
     }
 
+    fn person_shows(&self) -> wire::PersonShows {
+        wire::PersonShows::TouchId
+    }
+
     async fn open(&self, _: &[VaultName], _: &str) -> Result<Vec<Vault>, GuardFailed> {
         Err(GuardFailed::Failed("no command opens a vault".to_owned()))
     }

@@ -1743,7 +1743,7 @@ fn definitions() -> Value {
     // they go.
     let secrets = |words: &str, more: Value| {
         let mut one = json!({
-            "saved": { "type": "string", "description": "For one in list_secrets: its name there, exactly." },
+            "saved": { "type": "string", "description": "For one in list_secrets: its name there." },
             "new": {
                 "type": "object",
                 "description": "For one that isn't in list_secrets. The person adds it as they answer.",

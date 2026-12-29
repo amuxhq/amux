@@ -26,8 +26,9 @@ vault of their own.
 [`app-driver`](../crates/app-driver/src/vaults.rs) keeps the private halves in a
 file for each profile, locked by what only this device's own key opens
 (`Chip`). They are in the clear while they are used and wiped after. The app
-tells its daemon which vaults still open, as it starts and each time it uses
-them, and the daemon writes that in the shared list. One whose key is gone, as on a phone
+tells its daemon which vaults still open and what the person shows for them, a
+finger or only the passcode, as it starts, as the person comes back to it and
+each time it uses them, and the daemon writes that in the shared list. One whose key is gone, as on a phone
 restored from another's backup, isn't among them, and the person is asked to let
 the device in again. What can't be looked at for now, as while a phone is
 locked, isn't taken for gone. Nor is a file that can't be read yet taken for
@@ -61,7 +62,7 @@ asked. The two keep different folders, as neither opens what the other locked.
 An agent's request waits on its row, so every device that follows the list has
 it. Agents see the list of secrets: the name of each, its description and its
 websites. For each secret a request takes, the agent says whether it is a saved
-one, by exactly its name, or a new one
+one, by its name in whatever capitals, or a new one
 ([`asked`](../crates/app-core/src/approvals/asked.rs)).
 
 - A saved one is chosen on the card, and the person may choose another. Of two
@@ -104,8 +105,6 @@ checks them. The computer may be one nobody said is the person's, or a sandbox,
 and neither has the list. The device that allows it finds the secret, whatever
 its capitals, or takes a key that is pasted. In the terminal it says which
 devices can allow it where the list is there to tell.
-
-An agent's names are matched letter for letter, as it was told each.
 
 The Mac and Windows apps follow the devices of every profile, not only of the
 one in front, and tell of such a command by a notification where its card isn't

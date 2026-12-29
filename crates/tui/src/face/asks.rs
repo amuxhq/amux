@@ -1303,7 +1303,7 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         }
         ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t use".to_owned(),
         ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t update".to_owned(),
-        ChoiceOutcome::AllowKey => "Allow".to_owned(),
+        ChoiceOutcome::AllowKey { label } => label.clone(),
         ChoiceOutcome::AllowKeyToRead => "Allow only reading".to_owned(),
         ChoiceOutcome::SendWithKey => "Send".to_owned(),
         ChoiceOutcome::RunWithKey => "Run".to_owned(),
@@ -1352,7 +1352,7 @@ fn box_label(choice: &Choice) -> String {
         ChoiceOutcome::UseSetUp { .. }
         | ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
         | ChoiceOutcome::DontUseSetUp { .. }
-        | ChoiceOutcome::AllowKey
+        | ChoiceOutcome::AllowKey { .. }
         | ChoiceOutcome::AllowKeyToRead
         | ChoiceOutcome::SendWithKey
         | ChoiceOutcome::RunWithKey

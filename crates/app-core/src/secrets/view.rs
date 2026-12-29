@@ -189,9 +189,7 @@ impl Secrets {
         let mut opens: Vec<_> = opens.collect();
         opens.sort_by_key(|it| !is_here(it));
         let opens = opens.into_iter();
-        page.opens = opens
-            .map(|it| row(it, words::opens_with(it.platform())))
-            .collect();
+        page.opens = opens.map(|it| row(it, &words::opens_with(it))).collect();
         if self.guards {
             page.opens
                 .retain(|it| !self.lacks(profile, &it.device, told));
@@ -202,7 +200,7 @@ impl Secrets {
                 let going = self.letting.going(&it.host_id);
                 let away = at == Standing::Away;
                 // Nothing there could guard them.
-                if away && words::opens_with(it.platform()).is_empty() {
+                if away && !words::can_lock(it.platform()) {
                     return None;
                 }
                 let line = match going {
@@ -235,7 +233,7 @@ impl Secrets {
             page.removed.push(words::if_lost(page.removed.len()));
         }
         page.trouble = self.troubled(profile);
-        page.sheet = self.sheet(profile, said);
+        page.sheet = self.sheet(profile, told);
         page
     }
 
@@ -265,8 +263,9 @@ impl Secrets {
     pub(crate) fn question(&self, profile: &ProfileId, told: &Told) -> Option<Notice> {
         let device = self.letting.asks(profile, told)?;
         let host = || ByteKey(device.host_id.clone());
+        let allow = letting::allow(profile, told);
         let mut buttons = vec![
-            button(profile, "Allow", SecretsAct::LetIn(host())),
+            button(profile, &allow, SecretsAct::LetIn(host())),
             button(profile, "Not Now", SecretsAct::NotNow(host())),
         ];
         if self.letting.going(&device.host_id) {
@@ -283,19 +282,21 @@ impl Secrets {
         })
     }
 
-    fn sheet(&self, profile: &ProfileId, said: &super::Said) -> Option<SecretSheet> {
+    fn sheet(&self, profile: &ProfileId, told: &Told) -> Option<SecretSheet> {
+        let said = said(profile, told)?;
         let put_away = button(profile, "Cancel", SecretsAct::PutAwaySheet);
         match self.sheet.as_ref()? {
             Sheet::Write(it) => Some(it.sheet(profile, put_away)),
             Sheet::LetIn(host) => {
                 let device = said.devices.iter().find(|it| it.host_id == *host)?;
                 let host = || ByteKey(host.clone());
+                let allow = letting::allow(profile, told);
                 Some(SecretSheet {
                     title: words::may_it(&device.name),
                     words: Some(words::all_of_them(device)),
                     lines: Vec::new(),
                     problem: None,
-                    does: button(profile, "Allow", SecretsAct::LetIn(host())),
+                    does: button(profile, &allow, SecretsAct::LetIn(host())),
                     loses: false,
                     put_away: button(profile, "Not Now", SecretsAct::NotNow(host())),
                 })

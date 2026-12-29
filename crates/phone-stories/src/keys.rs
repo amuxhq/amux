@@ -90,7 +90,7 @@ impl Asking {
     fn allows(&mut self) {
         let card = self.card();
         let mut all = card.main.iter().chain(&card.others);
-        let allow = all.find(|it| it.outcome == ChoiceOutcome::AllowKey);
+        let allow = all.find(|it| matches!(it.outcome, ChoiceOutcome::AllowKey { .. }));
         let allow = allow.expect("it can be allowed").press.clone();
         self.p.press(&allow);
     }

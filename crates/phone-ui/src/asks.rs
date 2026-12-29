@@ -399,7 +399,7 @@ impl Ask<'_> {
             let (said, detail) = scoped(&it.outcome);
             let icon = match it.outcome {
                 ChoiceOutcome::UseSetUpAndOpenPullRequest { .. } => icons::GIT_BRANCH,
-                ChoiceOutcome::AllowKey
+                ChoiceOutcome::AllowKey { .. }
                 | ChoiceOutcome::AllowKeyToRead
                 | ChoiceOutcome::SendWithKey
                 | ChoiceOutcome::RunWithKey => icons::KEY,

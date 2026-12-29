@@ -21,7 +21,7 @@ use shared_values::List;
 use tokio::sync::{mpsc, oneshot, watch};
 use tonic::Status;
 use uuid::Uuid;
-use wire::guard_vaults_request::Step;
+use wire::guard_vaults_request::{Guards, Step};
 use wire::guard_vaults_response::{Asked, Event, HandedOver};
 use wire::take_vaults_response::{Event as Taking, Taken};
 use wire::{
@@ -142,9 +142,9 @@ impl ProfileRuntime {
                     secret: Some(SharedSecret::decode(value).ok()?),
                 })
             });
-            let theirs = devices(list)
-                .into_iter()
-                .map(|(host, device)| SecretDevice {
+            let theirs = devices(list).into_iter().map(|(host, device)| {
+                let guards = device.guards.unwrap_or_default();
+                SecretDevice {
                     host_id: host.as_bytes().to_vec(),
                     name: device.name,
                     platform: device.platform,
@@ -152,8 +152,10 @@ impl ProfileRuntime {
                         true => is_open_here,
                         false => open_on.contains(&host),
                     },
-                    opens_vaults: device.guards.unwrap_or_default().vaults,
-                });
+                    opens_vaults: guards.vaults,
+                    person_shows: guards.person_shows,
+                }
+            });
             let lost = list.under(DEVICE).filter_map(|(id, _, value)| {
                 let host: HostId = id.parse().ok()?;
                 if standing(list, host) != Some(Standing::Removed) {
@@ -264,7 +266,7 @@ impl ProfileRuntime {
         let Some(Step::Guards(guards)) = steps.message().await?.and_then(|first| first.step) else {
             return Err(status(invalid("the first step says what it guards")));
         };
-        self.app_guards(&guards.vaults).map_err(status)?;
+        self.app_guards(guards).map_err(status)?;
         let id = Uuid::new_v4();
         let (says, heard) = mpsc::unbounded_channel();
         *self.vaults.app.lock().unwrap() = Some(App { id, says });
@@ -292,11 +294,13 @@ impl ProfileRuntime {
         Ok(heard.boxed())
     }
 
-    fn app_guards(&self, vaults: &[Vec<u8>]) -> Result<Vec<Vault>, wire::Error> {
-        let vaults = read_names(vaults)?;
-        let guards = vaults.iter().map(|vault| vault.to_vec()).collect();
+    fn app_guards(&self, guards: Guards) -> Result<Vec<Vault>, wire::Error> {
+        let vaults = read_names(&guards.vaults)?;
         let written = self.describe(|device| {
-            device.guards = Some(GuardedVaults { vaults: guards });
+            device.guards = Some(GuardedVaults {
+                vaults: guards.vaults,
+                person_shows: guards.person_shows,
+            });
         });
         written.map_err(|error| error.to_wire())?;
         Ok(vaults)
@@ -306,7 +310,7 @@ impl ProfileRuntime {
         let ask_of = |id: &[u8]| Uuid::from_slice(id).map_err(|_| invalid("no such ask"));
         match step {
             Step::Guards(guards) => {
-                let guards = self.app_guards(&guards.vaults)?;
+                let guards = self.app_guards(guards)?;
                 for ask in self.vaults.asks.lock().unwrap().values_mut() {
                     let has_all = |(handed, _): &mut (Vec<Vault>, _)| {
                         ask.app == app && handed.iter().all(|vault| guards.contains(vault))

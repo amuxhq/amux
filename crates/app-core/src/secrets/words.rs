@@ -1,6 +1,6 @@
 //! Every sentence about secrets.
 
-use wire::{Platform, SecretDevice};
+use wire::{PersonShows, Platform, SecretDevice};
 
 pub(super) const ABOUT: &str = "Save a key or a password here, and an agent can ask to use it. You allow it each time, and \
      the agent never sees it.";
@@ -71,16 +71,8 @@ pub(super) fn may_it(device: &str) -> String {
 }
 
 pub(super) fn all_of_them(device: &SecretDevice) -> String {
-    let asks = match device.platform() {
-        Platform::Ios => "Face ID, Touch ID or your passcode",
-        Platform::Macos => "Touch ID or your password",
-        Platform::Android => "your fingerprint, face or screen lock",
-        _ => "who you are",
-    };
-    format!(
-        "All of them, and any you save later. {} asks for {asks} each time.",
-        device.name
-    )
+    let (name, asks) = (&device.name, asks_for(device));
+    format!("All of them, and any you save later. {name} asks for {asks} each time.")
 }
 
 /// What the person allows as this device asks who they are. Its system says
@@ -107,14 +99,59 @@ pub(super) fn not_deleted(name: &str) -> String {
     }
 }
 
-/// How a device asks its person who they are.
-pub(super) fn opens_with(platform: Platform) -> &'static str {
+/// Whether there are devices of the kind that can lock a secret.
+pub(super) fn can_lock(platform: Platform) -> bool {
+    unlocking(platform).is_some()
+}
+
+/// What the person unlocks such a device with where nothing else is set up.
+fn unlocking(platform: Platform) -> Option<&'static str> {
     match platform {
-        Platform::Ios => "Face ID or your passcode",
-        Platform::Macos => "Touch ID or your password",
-        Platform::Android => "Your fingerprint, face or screen lock",
-        _ => "",
+        Platform::Ios => Some("your passcode"),
+        Platform::Macos => Some("your password"),
+        Platform::Android => Some("your screen lock"),
+        _ => None,
     }
+}
+
+/// What a device asks its person for before it opens a secret.
+fn asks_for(device: &SecretDevice) -> String {
+    let unlocking = unlocking(device.platform()).unwrap_or("who you are");
+    let asks = match device.person_shows() {
+        PersonShows::TouchId => return format!("Touch ID or {unlocking}"),
+        PersonShows::FaceId => return format!("Face ID or {unlocking}"),
+        PersonShows::Fingerprint => "your fingerprint",
+        PersonShows::Face => "your face",
+        PersonShows::FingerprintOrFace => "your fingerprint or face",
+        PersonShows::Unspecified | PersonShows::Unlocking => unlocking,
+    };
+    asks.to_owned()
+}
+
+/// The same by itself.
+pub(super) fn opens_with(device: &SecretDevice) -> String {
+    let mut asks = asks_for(device);
+    asks[..1].make_ascii_uppercase();
+    asks
+}
+
+/// The button to allow what this device, `own`, asks its person for.
+pub(super) fn allow(own: Option<&SecretDevice>) -> String {
+    let platform = own.map(SecretDevice::platform);
+    let shows = match own.map(SecretDevice::person_shows).unwrap_or_default() {
+        PersonShows::TouchId => "Touch ID",
+        PersonShows::FaceId => "Face ID",
+        PersonShows::Fingerprint => "Fingerprint",
+        PersonShows::Face => "Face",
+        PersonShows::FingerprintOrFace => "Fingerprint or Face",
+        PersonShows::Unlocking => match platform {
+            Some(Platform::Ios) => "Your Passcode",
+            Some(Platform::Macos) => "Your Password",
+            _ => "Your Screen Lock",
+        },
+        PersonShows::Unspecified => return "Allow".to_owned(),
+    };
+    format!("Allow with {shows}")
 }
 
 /// The device the person is at.
@@ -125,5 +162,55 @@ pub(super) fn this(platform: Platform) -> &'static str {
         Platform::Android => "This phone",
         Platform::Windows => "This PC",
         _ => "This device",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_is_said_to_ask_for_what_is_set_up_there() {
+        use PersonShows as Shows;
+        for (platform, shows, asks, button) in [
+            (
+                Platform::Macos,
+                Shows::TouchId,
+                "Touch ID or your password",
+                "Allow with Touch ID",
+            ),
+            (
+                Platform::Macos,
+                Shows::Unlocking,
+                "your password",
+                "Allow with Your Password",
+            ),
+            (
+                Platform::Ios,
+                Shows::FaceId,
+                "Face ID or your passcode",
+                "Allow with Face ID",
+            ),
+            (
+                Platform::Android,
+                Shows::Fingerprint,
+                "your fingerprint",
+                "Allow with Fingerprint",
+            ),
+            (
+                Platform::Android,
+                Shows::Unlocking,
+                "your screen lock",
+                "Allow with Your Screen Lock",
+            ),
+        ] {
+            let device = SecretDevice {
+                platform: platform.into(),
+                person_shows: shows.into(),
+                ..SecretDevice::default()
+            };
+            assert_eq!(asks_for(&device), asks);
+            assert_eq!(allow(Some(&device)), button);
+        }
     }
 }

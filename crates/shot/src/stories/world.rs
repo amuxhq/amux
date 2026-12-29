@@ -34,6 +34,7 @@ pub fn first_run(theme: Theme) -> Seen {
     let mut w = World::new(1);
     let here = w.machine("studio");
     here.first_run();
+    here.sandboxes(|at| at.on = true);
     term(w, here, theme)
 }
 

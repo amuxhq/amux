@@ -44,8 +44,17 @@ struct Boxed {
     sandbox: Machine,
 }
 
+/// Its person pays for Pro.
 fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Boxed {
+    boxed_for(true, change)
+}
+
+fn boxed_for(pays: bool, change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| {
+        account.pays = pays;
+        account.trial_days = Some(7);
+    });
     let phone = w.phone(PHONE);
     let mac = w.machine(MAC);
     let sandbox = w.machine("boat");
@@ -141,11 +150,11 @@ fn the_page(screens: &Screens) {
     at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
     at.show(screens, "sandboxes.page");
     let page = at.p.app.screen().pages.sandboxes.as_ref();
-    let disconnect = page.expect("the page is open").providers[0]
-        .button
-        .clone()
-        .expect("an account can be");
-    at.p.press(&disconnect.act);
+    let runs = page.expect("the page is open").providers.iter();
+    let mut runs = runs.flat_map(|group| &group.rows);
+    let boat = runs.find(|row| row.name == "boat");
+    let disconnect = boat.expect("it is connected").menu[0].act.clone();
+    at.p.press(&disconnect);
     at.show(screens, "sandboxes.disconnect");
 }
 
@@ -166,18 +175,26 @@ fn left_over(screens: &Screens) {
     at.show(screens, "sandboxes.left-over");
 }
 
-/// Boat is connected from the New Agent page, with a key it does not take.
+/// Fly is connected from the New Agent page, by somebody without Pro, with a
+/// token it does not take.
 fn connecting(screens: &Screens) {
-    let mut at = boxed(|at| {
-        at.all_well();
+    let mut at = boxed_for(false, |at| {
+        at.first();
+        at.files.clear();
         at.said.providers.clear();
+        at.said.sign_ins.clear();
     });
     at.new_sandbox();
     at.show(screens, "sandboxes.new-connect");
-    at.does(SandboxesAct::Connect(ProviderKind::Boat));
+    at.does(SandboxesAct::AddProvider);
+    at.show(screens, "sandboxes.new-where");
+    at.does(SandboxesAct::Connect(ProviderKind::Sprites));
+    at.show(screens, "sandboxes.connect-pro");
+    at.p.w.at_account(ADA, |account| account.pays = true);
+    at.p.w.settle();
     at.show(screens, "sandboxes.connect");
     let key = FieldId::SandboxKey(at.p.profile());
-    at.p.app.type_into(&key, "boat_not_a_key");
+    at.p.app.type_into(&key, "not_a_token");
     at.show(screens, "sandboxes.connect-typed");
     at.does(SandboxesAct::SendKey);
     at.show(screens, "sandboxes.connect-refused");
@@ -212,15 +229,18 @@ fn starting_one(screens: &Screens) {
     at.show(screens, "sandboxes.new-from-outside");
 }
 
-/// The first sandbox of a repository. A phone has no checkout of it, and so
-/// none of the files git leaves out.
+/// The first sandbox of all, with a sign-in missing, and once everything is
+/// there. A phone has no checkout, and so none of the files git leaves out.
 fn the_first(screens: &Screens) {
     let mut at = boxed(|at| {
         at.first();
         at.files.clear();
+        at.said.sign_ins[0].works = false;
     });
     at.new_sandbox();
     at.show(screens, "sandboxes.new-first");
+    at.says(|at| at.said.sign_ins[0].works = true);
+    at.show(screens, "sandboxes.new-ready");
 }
 
 /// The shop's `.env` open to be changed.
@@ -278,13 +298,14 @@ fn in_its_chat(screens: &Screens) {
     at.in_chat();
     at.in_trouble(SandboxTrouble::OutOfMemory);
     at.show(screens, "sandboxes.chat-memory");
-    at.in_trouble(SandboxTrouble::TooManyAwake);
-    at.show(screens, "sandboxes.chat-waits");
     at.in_trouble(SandboxTrouble::NeverAnswered);
     at.show(screens, "sandboxes.chat-never-answered");
     at.in_trouble(SandboxTrouble::NeedsPro);
     at.show(screens, "sandboxes.chat-pro");
     let (of, sandbox) = (at.p.phone, at.sandbox.host_id());
+    let said = shown::waits_for_memory(&mut at.p.w, of, sandbox.clone());
+    at.says(|at| at.said.sandboxes = said);
+    at.show(screens, "sandboxes.chat-waits");
     let said = shown::waits_for_a_computer(&mut at.p.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");

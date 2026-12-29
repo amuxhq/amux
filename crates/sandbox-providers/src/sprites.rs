@@ -10,7 +10,7 @@ use reqwest::{Client, Method, RequestBuilder};
 use sandbox_core::device::Ms;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    NAME_PREFIX, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
+    NAME_PREFIX, Plan, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,6 +19,8 @@ use crate::SandboxProvider;
 use crate::base::{self, WITH_INPUT};
 use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
+/// Running or not, and the copies amux keeps are among them.
+const FREE_PLAN_HOLDS: u32 = 3;
 const API: &str = "https://api.sprites.dev/v1";
 /// Without it the API is an older one, with other machines.
 const VERSION: (&str, &str) = ("Sprites-Api-Version", "2026-12-01");
@@ -310,6 +312,14 @@ fn error(refused: Refused) -> ProviderError {
         (_, "org_limit_exceeded" | "concurrent_sprite_limit_exceeded") => {
             ProviderError::TooManyAwake { said }
         }
+        // Not for want of an account that works: those it has wake as ever.
+        (_, "free_plan_limit") => ProviderError::Refused {
+            said,
+            plan: Some(Plan {
+                dollars: None,
+                holds: Some(FREE_PLAN_HOLDS),
+            }),
+        },
         (402, _) | (_, "sprite_spend_limit_reached") => ProviderError::Plan { said },
         // The second is a token that may only look.
         (401 | 403, _) => ProviderError::SignIn { said },

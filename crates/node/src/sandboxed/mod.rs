@@ -693,7 +693,8 @@ impl Sandboxed {
             return;
         };
         let ways = self.ways();
-        let free = os::fs::free_space(&self.root).ok();
+        let disk = os::fs::disk_space(&self.root).ok();
+        let free = disk.map(|disk| disk.free);
         let is_asked_early = std::fs::remove_file(self.root.join(SLEEP_EARLY)).is_ok();
         let mut act = {
             let mut now = self.now.lock().unwrap();
@@ -712,7 +713,11 @@ impl Sandboxed {
                 let was = state.clone();
                 (state.busy, state.resting) = (busy, resting && act != Some(Act::Settle));
                 state.out_of_memory = memory::ran_out();
-                state.disk_nearly_full = free.is_some_and(|free| free < ROOM);
+                let full = disk.filter(|disk| disk.free < ROOM);
+                state.nearly_full = full.map(|disk| wire::DiskUse {
+                    used_gb: ((disk.total - disk.free) >> 30) as u32,
+                    total_gb: (disk.total >> 30) as u32,
+                });
                 was != *state
             });
             act

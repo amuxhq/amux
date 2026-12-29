@@ -50,6 +50,8 @@ pub enum MessageAct {
     /// One of the commands offered, as [`crate::CommandMatch`] fills it
     /// in.
     Fill(String),
+    /// Words of the app's own, after whatever is written.
+    After(String),
 }
 
 /// A file as it was picked: its name, and what the platform finds it by.
@@ -242,6 +244,12 @@ impl Message {
                 let space = if ends_in_space(&before) { "" } else { " " };
                 let words = Words::plain(format!("{space}{reference} "));
                 self.field.insert(&words, at);
+            }
+            MessageAct::After(text) => {
+                let before = self.words().before(None);
+                let apart = if before.trim().is_empty() { "" } else { "\n\n" };
+                self.field
+                    .insert(&Words::plain(format!("{apart}{text}")), None);
             }
             MessageAct::Fill(text) => {
                 let files = self.words().files.clone();

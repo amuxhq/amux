@@ -59,6 +59,7 @@ pub fn info(state: ProfileState) -> wire::Profile {
         account_name: account.name.unwrap_or_default(),
         picture_url: account.picture.unwrap_or_default(),
         account_subject: account.subject,
+        trial_days: account.trial_days.unwrap_or_default(),
         cloud: Some(wire::CloudStanding {
             standing: Some(standing),
         }),

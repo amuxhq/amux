@@ -44,7 +44,6 @@ fn title(flyover: &Flyover) -> &'static str {
         Setting::Folder => "Folder",
         Setting::Device => "Device",
         Setting::Repository => "Repository",
-        Setting::RunsOn => "Runs on",
         Setting::StartFrom => "Starts from",
     }
 }
@@ -102,7 +101,7 @@ fn words(choice: &Choice) -> (String, String, bool) {
         What::Named { name, detail } | What::PullRequest { name, detail } => {
             (name.clone(), detail.clone(), false)
         }
-        What::Connect { name, detail } => (name.clone(), detail.clone(), false),
+        What::Sandbox { name, detail, .. } => (name.clone(), detail.clone(), false),
     }
 }
 
@@ -171,6 +170,16 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             let mut line = Line::from(Span::raw("  "));
             let ink = theme.muted().add_modifier(Modifier::BOLD);
             push(&mut line, "Carry on with a pull request", ink, wide);
+            rows.push(line);
+            clicks.push(None);
+        }
+        if let What::Sandbox {
+            over: Some(over), ..
+        } = &choice.what
+        {
+            let mut line = Line::from(Span::raw("  "));
+            let ink = theme.muted().add_modifier(Modifier::BOLD);
+            push(&mut line, over, ink, wide);
             rows.push(line);
             clicks.push(None);
         }

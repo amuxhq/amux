@@ -13,12 +13,14 @@
 //!   behind them.
 //! - What is started is what the page showed when it was pressed.
 //!
-//! `rules` is the page, `place` where it runs and what it starts from, `starts` the agents on their way, `folders` the
+//! `rules` is the page, `place` where it runs and what it starts from, `needs` what a sandbox has to have
+//! first, `starts` the agents on their way, `folders` the
 //! chooser of a folder, `offers` what each agent can be started with, `keep`
 //! what outlives the app, and `view` what is shown.
 
 mod folders;
 mod keep;
+mod needs;
 mod offers;
 mod place;
 mod rules;
@@ -32,11 +34,13 @@ pub use folders::{
     FolderGroup, FolderGroupOf, FolderPlace, FoldersAct, FoldersView, PlaceRow, TakeFolder,
 };
 use keep::Keeping;
+use needs::Looked;
+pub use needs::{Need, NeedOf, NeedState, NeedsCard, NeedsFiles};
 pub use offers::Offered;
 use offers::Offers;
 use place::Points;
 pub use place::{
-    FirstSandbox, NewSandboxView, PlaceChoice, ProviderChoice, RepositoryChoice, RunsIn,
+    NewSandboxView, PlaceChoice, PlaceMark, RepositoryChoice, RunsIn, SandboxPlace, SandboxPlaces,
     StartFromView, StartPoint, StartRow, clones, runs_in_sandboxes,
 };
 use starts::Start;
@@ -49,6 +53,7 @@ use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
 use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::personal::Importing;
 pub use crate::{FolderChoice, NewAgentPick};
 
 /// What differs between apps in how an agent is started.
@@ -106,6 +111,8 @@ pub enum NewAgentAct {
     },
     /// In the folder, a new worktree of it, or a sandbox.
     RunIn(RunsIn),
+    /// In a sandbox on something that isn't connected yet: shows what there is.
+    RunElsewhere,
     StartFrom(StartPoint),
     /// Opens the menu of branches and pull requests, or closes it.
     ChoosingFrom(bool),
@@ -115,13 +122,18 @@ pub enum NewAgentAct {
     AllowOutside(u32),
     /// The repository a sandbox is of, by its address.
     Repository(String),
-    /// What a sandbox runs on, by the provider's id.
+    /// In a sandbox on this, by the provider's id.
     RunOn(ByteKey),
+    /// Copies the person's instructions and skills with the first sandbox, or
+    /// leaves them out.
+    TakePersonal(bool),
     /// Whether the repository's sandboxes get this file.
     TurnFile {
         path: String,
         on: bool,
     },
+    /// Shows the files Git does not have again.
+    LookAtFiles,
     /// Files of its checkout picked by hand, wherever each is on this device.
     AddFiles(Vec<String>),
     /// Opens the list of agents and their settings to pick from, or closes
@@ -214,6 +226,11 @@ pub struct NewAgent {
     points: Points,
     /// The files Git does not have of a repository that has had no sandbox.
     files: Option<RepositoryFiles>,
+    /// What this computer has of the person's instructions and skills, before
+    /// their first sandbox.
+    personal: Option<Importing>,
+    leaves_personal: bool,
+    looked: Looked,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.
     searching: Field,
@@ -245,7 +262,6 @@ struct Place {
     agent: Option<Agent>,
     place: RunsIn,
     repository: Option<String>,
-    provider: Option<Vec<u8>>,
 }
 
 /// What is asked for.

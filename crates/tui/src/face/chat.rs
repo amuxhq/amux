@@ -264,7 +264,7 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
             app_core::AwayReason::RelayNeedsPro => {
                 format!("{host} away · {}", app_core::FREE_PLAN_AWAY)
             }
-            app_core::AwayReason::Offline => format!("{host} away · not current"),
+            app_core::AwayReason::Offline => format!("{host} is offline"),
         }
     };
     match problem {
@@ -589,7 +589,7 @@ pub(super) fn draw(
         let glyphs = crate::chat::draw::box_glyphs(&summary);
         let (mut lines, _, _) = framed(rows, edge, glyphs, &summary, width, theme);
         let not_done = pane.card.as_ref().and_then(|card| card.not_done.as_ref());
-        let title = edge_title(composer, &mode, &host, card, not_done, now_ms, theme);
+        let title = edge_title(composer, &mode, not_done, now_ms, theme);
         if let Some((words, ink)) = title
             && let Some(first) = lines.first_mut()
         {
@@ -1416,8 +1416,6 @@ fn commands(bottom: &mut Lines, composer: &ComposerView, width: usize, theme: Th
 fn edge_title(
     composer: &ComposerView,
     mode: &Composer,
-    host: &str,
-    card: Option<&app_core::FleetCard>,
     not_done: Option<&app_core::card::NotDoneView>,
     now_ms: i64,
     theme: Theme,
@@ -1450,10 +1448,8 @@ fn edge_title(
         };
         return Some((format!("Sends once {what} attached"), theme.muted()));
     }
-    if let Some(card) = card
-        && let Some(words) = words::waiting_words(mode, host, card.host_reach)
-    {
-        return Some((words, theme.faint()));
+    if let Some(wait) = &composer.wait {
+        return Some((words::waiting_words(wait), theme.faint()));
     }
     if *mode == Composer::Resume {
         return Some(("Enter resumes".to_owned(), theme.muted()));

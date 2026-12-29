@@ -18,6 +18,8 @@ use wire::{InventoryEvent, SandboxesOnHost};
 pub mod leaving;
 mod this_mac;
 
+const START_ONE: &str = "Start one: amux new --sandbox \"Round the cart totals\"";
+
 #[derive(Debug, clap::Args)]
 pub struct Options {
     /// The memory all awake sandboxes may have between them, in GB.
@@ -95,8 +97,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         channel: options.channel.clone(),
     };
     let changed = vmd::turn_on(&choices, |said| println!("{said}…")).await?;
-    let Amounts { memory_gb, disk_gb } = amounts;
-    println!("✓ Sandboxes are on, with {memory_gb} GB of memory and {disk_gb} GB of disk.");
+    println!("✓ This computer can run sandboxes. {START_ONE}");
     if changed {
         println!("  The first one can start in a few minutes.");
     }

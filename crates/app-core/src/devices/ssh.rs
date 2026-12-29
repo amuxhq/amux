@@ -417,7 +417,7 @@ impl Ssh {
                 send: ready(DevicesAct::Reply),
             }),
             sandboxes: added
-                .and_then(|peer| crate::sandboxes::set_up_on(profile, &peer.host_id, told)),
+                .and_then(|peer| crate::sandboxes::can_run(profile, &peer.host_id, told)),
             end: adding.end.as_ref().map(|end| match end {
                 End::Added(added) => AddEnd::Added {
                     run_there: added.run_there.clone(),

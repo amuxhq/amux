@@ -89,7 +89,7 @@ letter to change one:
 | `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
 | `d` | The folder. Your repositories come first, then folders your agents used lately. Type to narrow them, type a path (`~/…` or `/…`), or pick **Browse** to look through the device's folders. `ctrl+x` takes a folder off the list until an agent next starts there. |
 | `h` | The device, to start the agent on another of your devices |
-| `w` | Where it runs: in this folder, in a new worktree of its repository so your checkout stays as it is, or in a sandbox. In a sandbox, `d` is its repository and `h` is what it runs on. |
+| `w` | Where it runs: in this folder, in a new worktree of its repository so your checkout stays as it is, or in a new sandbox on one of your computers or a provider. In a sandbox, `d` is its repository. |
 | `f` | What a new worktree or a sandbox starts from: a branch or a pull request |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
 

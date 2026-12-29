@@ -77,7 +77,7 @@ turn and the ask card's way out of the turn read **Interrupt**.
 A message is never sent while the chat is not current: Send is off and the
 draft stays, and the empty field says why, short enough for one line:
 "Catching up · your draft is kept", "Reconnecting · your draft is kept",
-"desk is out of reach · your draft is kept". One refused because its device
+"desk is offline · your draft is kept". One refused because its device
 could not be reached comes back with "Not sent: its device is away". A settle
 whose device cannot be reached is **held** and says when it goes: "Settle held ·
 sends when desk is back". Unpairing a device asks first: "Unpair desk?" with

@@ -17,6 +17,10 @@ use wire::{ByteKey, RootAccess, SandboxStatus, SandboxTrouble};
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
 
+const ADA: &str = "ada@example.com";
+/// What a new agent is asked to do.
+const TASK: &str = "Round the cart totals once, at the end.";
+
 /// A Mac whose sandboxes run on boat, and one of them.
 struct Boxed {
     window: Window,
@@ -24,9 +28,16 @@ struct Boxed {
     sandbox: Machine,
 }
 
+/// Its person pays for Pro.
 fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
     let mac = w.machine(MAC);
+    mac.sign_in(ADA);
+    boxed_on(w, mac, change)
+}
+
+fn boxed_on(mut w: World, mac: Machine, change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     let sandbox = w.machine("boat");
     w.pair(mac, sandbox);
     repositories(mac, &["src/shop", "src/website"]);
@@ -156,6 +167,8 @@ pub const SCENES: &[Scene] = &[
     setting_up,
     deleting,
     a_lost_device,
+    this_mac,
+    this_mac_runs_them,
     their_computers,
     setting_a_computer_up,
     a_computer_for_an_administrator,
@@ -171,11 +184,11 @@ fn the_page(screens: &Screens) {
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.page");
     let page = at.window.app.screen().pages.sandboxes.as_ref();
-    let disconnect = page.expect("the page is open").providers[0]
-        .button
-        .clone()
-        .expect("an account can be");
-    at.window.press(&disconnect.act);
+    let runs = page.expect("the page is open").providers.iter();
+    let mut runs = runs.flat_map(|group| &group.rows);
+    let boat = runs.find(|row| row.name == "boat");
+    let disconnect = boat.expect("it is connected").menu[0].act.clone();
+    at.window.press(&disconnect);
     at.show(screens, "sandboxes.disconnect");
 }
 
@@ -196,18 +209,29 @@ fn left_over(screens: &Screens) {
     at.show(screens, "sandboxes.left-over");
 }
 
-/// Boat is connected from the New Agent page, with a key it does not take.
+/// Fly is connected from the New Agent page, by somebody with no account yet,
+/// with a token it does not take.
 fn connecting(screens: &Screens) {
-    let mut at = boxed(|at| {
-        at.all_well();
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let mac = w.machine(MAC);
+    let mut at = boxed_on(w, mac, |at| {
+        at.first();
         at.said.providers.clear();
+        at.said.sign_ins.clear();
     });
-    at.new_sandbox("Round the cart totals once, at the end.");
+    shown::offered_here(&mut at.window.w, mac);
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-connect");
-    at.does(SandboxesAct::Connect(ProviderKind::Boat));
+    at.does(SandboxesAct::AddProvider);
+    at.show(screens, "sandboxes.new-where");
+    at.does(SandboxesAct::Connect(ProviderKind::Sprites));
+    at.show(screens, "sandboxes.connect-pro");
+    mac.sign_in(ADA);
+    at.window.w.settle();
     at.show(screens, "sandboxes.connect");
     let key = FieldId::SandboxKey(at.window.profile());
-    at.window.app.type_into(&key, "boat_not_a_key");
+    at.window.app.type_into(&key, "not_a_token");
     at.show(screens, "sandboxes.connect-typed");
     at.choose_in_sheet("Connect");
     at.show(screens, "sandboxes.connect-refused");
@@ -215,7 +239,7 @@ fn connecting(screens: &Screens) {
 
 fn signing_in(screens: &Screens) {
     let mut at = boxed(Sandboxes::signs_in);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-signed-out");
     at.does(SandboxesAct::SignIn("claude".to_owned()));
     at.show(screens, "sandboxes.sign-in");
@@ -226,7 +250,7 @@ fn signing_in(screens: &Screens) {
 
 fn starting_one(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new");
     let page = at.window.app.screen().pages.new_agent.as_ref();
     let from = page.and_then(|page| page.start_from.as_ref());
@@ -237,11 +261,17 @@ fn starting_one(screens: &Screens) {
     at.show(screens, "sandboxes.new-from-outside");
 }
 
-/// The first sandbox of a repository, which has files git leaves out.
+/// The first sandbox of all, whose repository has files git leaves out: with
+/// a sign-in missing, and once everything is there.
 fn the_first(screens: &Screens) {
-    let mut at = boxed(Sandboxes::first);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    let mut at = boxed(|at| {
+        at.first();
+        at.said.sign_ins[1].works = false;
+    });
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-first");
+    at.says(|at| at.said.sign_ins[1].works = true);
+    at.show(screens, "sandboxes.new-ready");
 }
 
 /// Which files its sandboxes are to get, one of them added by hand.
@@ -316,13 +346,14 @@ fn in_its_chat(screens: &Screens) {
     at.in_chat();
     at.in_trouble(SandboxTrouble::OutOfMemory);
     at.show(screens, "sandboxes.chat-memory");
-    at.in_trouble(SandboxTrouble::TooManyAwake);
-    at.show(screens, "sandboxes.chat-waits");
     at.in_trouble(SandboxTrouble::NeverAnswered);
     at.show(screens, "sandboxes.chat-never-answered");
     at.in_trouble(SandboxTrouble::NeedsPro);
     at.show(screens, "sandboxes.chat-pro");
     let (of, sandbox) = (at.mac, at.sandbox.host_id());
+    let said = shown::waits_for_memory(&mut at.window.w, of, sandbox.clone());
+    at.says(|at| at.said.sandboxes = said);
+    at.show(screens, "sandboxes.chat-waits");
     let said = shown::waits_for_a_computer(&mut at.window.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
@@ -437,6 +468,27 @@ fn type_password(at: &mut Boxed, text: &str) {
     at.window.app.type_into(&field, text);
 }
 
+/// The Mac in front: before it runs any, and once it does.
+fn this_mac(screens: &Screens) {
+    let mut at = boxed(|at| at.on = true);
+    shown::offered_here(&mut at.window.w, at.mac);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.show(screens, "sandboxes.this-computer");
+    at.does(SandboxesAct::SetUpOnDevice(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-set-up");
+}
+
+fn this_mac_runs_them(screens: &Screens) {
+    let mut at = boxed(|at| at.on = true);
+    shown::held_here(&mut at.window.w, at.mac);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.show(screens, "sandboxes.this-computer-on");
+    at.does(SandboxesAct::ChangeOnDevice(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-change");
+    at.does(SandboxesAct::TurnOffOnDevice(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-turn-off");
+}
+
 /// The person's own computers beside boat, each as it stands.
 fn their_computers(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
@@ -483,6 +535,6 @@ fn changing_a_computer(screens: &Screens) {
 fn a_computer_to_start_on(screens: &Screens) {
     let (mut at, _) = a_computer(shown::offered("ada", RootAccess::Password, ""));
     at.says(|it| it.said.providers.clear());
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-computer");
 }

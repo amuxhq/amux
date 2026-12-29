@@ -251,7 +251,15 @@ async fn a_tui_of_the_previous_build_works_on_after_an_update() {
         "{}",
         term.contents()
     );
-    term.type_keys(b"second task\r").await;
+    // The finished turn may be read from what the fleet kept before the new
+    // daemon answers it, and Enter does nothing until then.
+    term.type_keys(b"second task").await;
+    term.until("the chat to take a message", |term| {
+        let shown = term.contents();
+        shown.contains("second task") && !shown.contains("can’t send")
+    })
+    .await;
+    term.type_keys(b"\r").await;
     term.shows("answered after the update").await;
     say(format!(
         "-- the {previous} chat after the update:\n{}",

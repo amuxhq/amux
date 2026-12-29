@@ -6,7 +6,7 @@ use std::time::Duration;
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
 use app_core::{
-    Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait, RowKind,
+    Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait, Notice, RowKind,
 };
 use app_phone::PhoneScreen;
 use gui::el::{
@@ -78,6 +78,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         maybe(chat.sandbox.as_ref(), |it| {
             notice_panel(look, &dated(it, app.now))
         }),
+        maybe(waits_for_its_device(chat), |it| notice_panel(look, &it)),
         maybe(chat.keys_in_use.as_ref(), |it| keys_in_use(look, it)),
         maybe(writes.then_some(()), |()| over_message(look, chat)),
     ]);
@@ -222,7 +223,7 @@ fn blank(chat: &ChatPane) -> Option<String> {
              in once it can be reached."
         ),
         AwayReason::Offline => {
-            format!("{host} is away. This chat fills in when it is back.")
+            format!("{host} is offline. This chat fills in when it is back.")
         }
     })
 }
@@ -273,6 +274,19 @@ fn held(look: &Look, chat: &ChatPane) -> El<Do> {
         .gap(10.0)
         .pad_xy(14.0, 8.0);
         panel(look, [said])
+    })
+}
+
+/// That its device is away, over a message that can't be sent to it. An empty
+/// field says so itself.
+fn waits_for_its_device(chat: &ChatPane) -> Option<Notice> {
+    let is_away = matches!(chat.composer.wait, Some(ComposerWait::HostAway { .. }));
+    let problem = chat.feed.problem.as_ref();
+    let said = problem.filter(|_| is_away && !chat.composer.blank)?;
+    Some(Notice {
+        title: around::problem(said, false, HERE)?,
+        waits: true,
+        ..Notice::default()
     })
 }
 

@@ -304,6 +304,8 @@ impl Shape for Phone {
             News::Composer(chat, ComposerNews::TakeKeys) => place.take_keys(chat),
             // The body has the card pick; it is drawn over the chat.
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
+            // The box they are written in says so itself.
+            News::WriteTo { .. } => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) => place.started(chat),
             News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),

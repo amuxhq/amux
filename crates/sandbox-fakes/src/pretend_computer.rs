@@ -2,6 +2,7 @@
 //! `sudo` and what is found on it are made up, and what holds its machines is
 //! the service every such computer runs, on a [`PretendHost`].
 
+use std::convert::Infallible;
 use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -13,10 +14,17 @@ use semver::Version;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::runtime::Handle;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tonic::Status;
+use tonic::body::Body;
+use tonic::codegen::http;
+use tonic::service::Routes;
+use tonic::transport::Server;
 use vm_core::{Amounts, Computer};
 use vmd::{Config, Service};
 
+use crate::own_computer::Socket;
 use crate::pretend_host::{Has, PretendHost};
 use crate::programs::lock;
 
@@ -248,6 +256,36 @@ impl PretendComputer {
                 eprintln!("the pretend computer's service ended: {error:#}");
             }
         }));
+    }
+
+    /// Whether somebody looks at a machine there, from here on. The service
+    /// tells nobody, so what is asked of it passes by here.
+    pub fn is_looked_at(&self) -> watch::Receiver<bool> {
+        let (socket, service) = (self.socket(), self.0.dir.path().join("service"));
+        fs::rename(&socket, &service).unwrap();
+        let (tell, is_looked_at) = watch::channel(false);
+        let tell = Arc::new(tell);
+        let passes = tower::service_fn(move |request: http::Request<Body>| {
+            let (service, tell) = (Socket(service.clone()), tell.clone());
+            async move {
+                let looks = request.uri().path().ends_with("/HoldMachine");
+                let answer = service.send(request).await;
+                if looks && answer.is_ok() {
+                    tell.send_replace(true);
+                }
+                Ok::<_, Infallible>(answer.unwrap_or_else(Status::into_http))
+            }
+        });
+        let _on = self.0.runtime.enter();
+        let listener = vmd::listen_on(&socket, self.account().uid).unwrap();
+        let incoming = futures_util::stream::unfold(listener, |listener| async move {
+            Some((listener.accept().await.map(|(stream, _)| stream), listener))
+        });
+        let door = Server::builder()
+            .layer(tower::layer::layer_fn(move |_| passes.clone()))
+            .add_routes(Routes::default());
+        self.0.runtime.spawn(door.serve_with_incoming(incoming));
+        is_looked_at
     }
 
     /// Has somebody be at work on its sandboxes until what this answers goes.

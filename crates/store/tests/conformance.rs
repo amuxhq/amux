@@ -295,6 +295,7 @@ fn snapshots_copy_their_envelope_onto_the_row() {
             removed: 3,
         }),
         on_branch: None,
+        pushed: true,
     };
     let settings = wire::AgentSettings {
         model: Some("haiku".into()),

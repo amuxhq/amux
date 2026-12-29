@@ -700,7 +700,7 @@ fn the_question_names_the_branch_and_the_changes_that_would_go() {
 
 /// The chat begins with the file its worktree could not get, and deleting
 /// names the one it got and changed.
-#[cfg(unix)]
+#[cfg(unix)] // Unix only by nature: making a link on Windows takes an administrator
 #[test]
 fn a_worktree_says_which_file_it_lacks_and_which_goes_changed() {
     let mut w = World::new(1);

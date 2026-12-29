@@ -67,6 +67,9 @@ message TellSetUpRequest {
   string failed = 2;
   // When it was tried: of two that failed alike each is told.
   int64 began_at_ms = 3;
+  // The agent did not propose what failed: it is what new sandboxes are set up
+  // with, and the agent's own started there.
+  bool is_in_use = 4;
 }
 
 message TellSetUpResponse {}

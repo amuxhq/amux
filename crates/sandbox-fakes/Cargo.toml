@@ -18,23 +18,32 @@ harness = false
 required-features = ["live"]
 
 [dependencies]
+anyhow = { workspace = true }
 async-trait = { workspace = true }
+futures-util = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 sandbox-core = { workspace = true }
 sandbox-providers = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 tls = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true }
 tower = { workspace = true }
+vm-core = { workspace = true }
+wire = { workspace = true, features = ["grpc"] }
+
+[target.'cfg(unix)'.dependencies]
+vmd = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
 jiff = { workspace = true }
-tempfile = { workspace = true }
+provider-fakes = { workspace = true }
 
 [lints]
 workspace = true

@@ -2736,6 +2736,7 @@
     ],
     "gave": {
       "Ok": {
+        "disk_bytes": null,
         "id": "private-31/amux-test-1798273461-copy:default",
         "name": "amux-test-1798273461-copy",
         "idle_since": null
@@ -2771,6 +2772,7 @@
       "Ok": {
         "copies": [
           {
+            "disk_bytes": null,
             "id": "private-31/amux-test-1798273461-copy:default",
             "name": "amux-test-1798273461-copy",
             "idle_since": null
@@ -2881,6 +2883,7 @@
       "Ok": {
         "copies": [
           {
+            "disk_bytes": null,
             "id": "private-31/amux-test-1798273461-copy:default",
             "name": "amux-test-1798273461-copy",
             "idle_since": null

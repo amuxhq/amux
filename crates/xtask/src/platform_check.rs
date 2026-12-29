@@ -51,6 +51,8 @@ const HOMES: &[&str] = &[
     "crates/agent-dir/src/local_socket.rs",
     "crates/link-layer/src/platform/",
     "crates/link-layer/src/platform.rs",
+    "crates/amux/src/own_server/",
+    "crates/node/src/own_server/facts/",
     "crates/node/src/supervisor/login/",
     "crates/node/src/supervisor/login.rs",
     "crates/node/src/supervisor/keep_awake/",

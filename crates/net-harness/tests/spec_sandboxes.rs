@@ -8,7 +8,8 @@ use net_harness::pairing::{YES, YES_OTHERS_TOO};
 use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
-use node::own_server::pretend::PretendServer;
+use node::own_server::{Account, Places};
+use node::shared::sandboxes::SetUpAt;
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step, TurnTokens};
@@ -16,12 +17,14 @@ use provider_fakes::sign_in::{
     CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
 };
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
+use sandbox_fakes::pretend_server::PretendServer;
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
+use vm_core::Amounts;
 use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::host_service_client::HostServiceClient;
@@ -79,6 +82,32 @@ enum On {
     /// The first device, which the others are on one network with, on an
     /// account of this kind or on none.
     OwnServer(Option<net_harness::TierDecl>),
+}
+
+/// What a story's server gives to sandboxes.
+pub(crate) const AMOUNTS: Amounts = Amounts {
+    memory_gb: 40,
+    disk_gb: 150,
+};
+
+/// `server` as a daemon finds the one it runs on.
+fn places(server: &PretendServer) -> Places {
+    let account = server.account();
+    let facts = server.clone();
+    Places {
+        root: server.root(),
+        socket: server.socket(),
+        sudo: server.sudo_program().to_str().unwrap().to_owned(),
+        channel: "stable".to_owned(),
+        look_every: Duration::from_millis(100),
+        account: Account {
+            uid: account.uid,
+            name: account.name.clone(),
+            groups: account.groups.clone(),
+        },
+        facts: Arc::new(move || facts.facts()),
+        turn_on: None,
+    }
 }
 
 /// boat's ways, hurried, with its memory there after any sleep.
@@ -234,8 +263,15 @@ impl World {
             }),
             ..wire::SharedSetUp::default()
         };
-        let name = format!("set-up/{address}");
+        let name = self.set_up_at(address).name();
         runtime.shared().set(&name, known.encode_to_vec()).unwrap();
+    }
+
+    pub(crate) fn set_up_at(&self, address: &str) -> SetUpAt {
+        SetUpAt {
+            address: address.into(),
+            provider_id: self.account.as_bytes().to_vec(),
+        }
     }
 
     /// The same with nobody having set the shop up, which has `files` in it.
@@ -251,11 +287,24 @@ impl World {
     async fn on(
         on: On,
         devices: &[&str],
-        mut traits: Traits,
+        traits: Traits,
         steps: Vec<Step>,
         files: &[(&str, &str)],
     ) -> Self {
         let real = Real::asked_for();
+        if let (On::OwnServer(tier), None) = (on, &real) {
+            let server = PretendServer::new();
+            let world = Self::on_server(server.clone(), devices, tier, steps, files).await;
+            server.turn_on(AMOUNTS);
+            for other in devices[1..].iter().filter(|name| **name != STRANGER) {
+                for (one, other) in [(devices[0], *other), (*other, devices[0])] {
+                    let runtime = world.net.runtime(one).unwrap();
+                    runtime.say_yours(host_id(&world.net, other), true).unwrap();
+                    world.has_a_server(one).await;
+                }
+            }
+            return world;
+        }
         let slot = Slot::default();
         let open = slot.clone();
         let asked = real.clone();
@@ -265,15 +314,13 @@ impl World {
             _ => open.lock().unwrap().clone(),
         });
         let mut topology = Topology::new();
-        let signed_in = !matches!(on, On::OwnServer(None));
-        if real.is_none() && signed_in {
+        if real.is_none() {
             topology = topology.relay(&["ada"]);
         }
         for name in devices {
             let mut device = device(name, steps.clone());
             if let On::OwnServer(_) = on {
-                (device.lan, device.discovery, device.router) = (true, true, None);
-                device.account = device.account.filter(|_| signed_in);
+                (device.lan, device.discovery) = (true, true);
             }
             if let Some(real) = &real {
                 (device.account, device.router) = (None, None);
@@ -318,16 +365,6 @@ impl World {
                 let runtime = net.runtime(one).unwrap();
                 runtime.say_yours(host_id(&net, other), true).unwrap();
             }
-        }
-        if let On::OwnServer(tier) = on {
-            if let Some(tier) = tier {
-                net.set_tier("ada", tier).await.unwrap();
-            }
-            traits.facts.links_with = Some(format!(
-                "exec '{}/ssh-path/amux' internal ssh-link --profile {}",
-                net.ssh_target(devices[0]).unwrap(),
-                host_id(&net, devices[0])
-            ));
         }
         let server_host_id = match on {
             On::Provider => Vec::new(),
@@ -375,61 +412,80 @@ impl World {
         }
     }
 
-    /// A server of the person's and their phone on one network, on no account.
-    /// Nobody has turned sandboxes on there, or said that the server is
+    /// The same with a server of the person's, the first of `devices`, which
+    /// the others are on one network with, on an account of this `tier` or on
+    /// none. Nobody has turned sandboxes on there, or said that the server is
     /// theirs; `server` is what root is on it.
-    pub(crate) async fn beside(
+    async fn on_server(
         server: PretendServer,
+        devices: &[&str],
+        tier: Option<net_harness::TierDecl>,
         steps: Vec<Step>,
-    ) -> (Self, PretendServer, tokio::task::JoinHandle<()>) {
+        files: &[(&str, &str)],
+    ) -> Self {
         let mut topology = Topology::new();
-        for name in [SERVER, PHONE] {
+        if tier.is_some() {
+            topology = topology.relay(&["ada"]);
+        }
+        for name in devices {
+            let device = device(name, steps.clone());
             topology = topology.host_decl(HostDecl {
-                account: None,
+                account: device.account.filter(|_| tier.is_some()),
                 router: None,
                 lan: true,
                 discovery: true,
-                ..device(name, steps.clone())
+                ..device
             });
         }
-        let places = server.places();
+        let (places, holder) = (places(&server), devices[0].to_owned());
         let options = NetOptions {
             clock: ClockMode::Wall,
             launch: Some(Arc::new(move |name, launch| {
-                launch.own_server = (name == SERVER).then(|| places.clone());
+                launch.own_server = (name == holder).then(|| places.clone());
                 launch.runs_programs = name != PHONE;
+                let accounts = launch.accounts.clone();
+                launch.accounts = accounts.idle_on_servers(Duration::from_secs(2));
             })),
             ..NetOptions::default()
         };
         let mut net = Net::start_with(topology, options).await.unwrap();
-        for (one, other) in [(SERVER, PHONE), (PHONE, SERVER)] {
-            net.trust(one, other).await.unwrap();
+        for other in devices[1..].iter().filter(|name| **name != STRANGER) {
+            for (one, other) in [(devices[0], *other), (*other, devices[0])] {
+                net.trust(one, other).await.unwrap();
+            }
         }
-        net.repository("acme/shop", &[(".gitignore", "node_modules\n")])
-            .unwrap();
-        let machines = Arc::new(net.pretend_provider(SERVER, quick()).unwrap());
-        // What a machine there reaches its server by, which has no vsock.
-        let socat = net.host(SERVER).unwrap().dir.join("bin/socat");
-        let line = format!(
-            "#!/bin/sh\nexec '{}/ssh-path/amux' internal ssh-link --profile {}\n",
-            net.ssh_target(SERVER).unwrap(),
-            host_id(&net, SERVER)
-        );
-        std::fs::write(&socat, line).unwrap();
-        os::fs::make_executable(&socat).unwrap();
-        let server = server.with_machines(machines.clone());
-        let serving = server.serve();
-        let ground = Ground::Pretend(machines);
-        let world = Self {
+        if let Some(tier) = tier {
+            net.set_tier("ada", tier).await.unwrap();
+        }
+        let files = [&[(".gitignore", "node_modules\n")], files].concat();
+        net.repository("acme/shop", &files).unwrap();
+        net.machines_of(&server, devices[0]).unwrap();
+        let ground = Ground::Server(server);
+        Self {
             ends: Ends(ground.clone()),
             ground,
             pushes: Arc::default(),
-            account: host_id(&net, SERVER),
+            account: host_id(&net, devices[0]),
             net,
             sandbox: Uuid::new_v4(),
             agent: Uuid::new_v4(),
-        };
-        (world, server, serving)
+        }
+    }
+
+    /// Waits until sandboxes can run on the server as `device` has it.
+    async fn has_a_server(&self, device: &str) {
+        let name = format!("sandbox-provider/{}", self.account);
+        let runtime = self.net.runtime(device).unwrap();
+        let known = self.until("the server to be a place for sandboxes", || async {
+            let known = runtime.shared().read(|list| list.get(&name).is_some());
+            known.then_some(()).ok_or("not yet")
+        });
+        known.await.unwrap();
+    }
+
+    /// Such a server and their phone, on no account.
+    pub(crate) async fn beside(server: &PretendServer, steps: Vec<Step>) -> Self {
+        Self::on_server(server.clone(), &[SERVER, PHONE], None, steps, &[]).await
     }
 
     /// Waits for as long as the machines may take.
@@ -462,7 +518,10 @@ impl World {
     }
 
     /// How `device` shows every sandbox, from now on.
-    async fn sandboxes(&self, device: &str) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
+    pub(crate) async fn sandboxes(
+        &self,
+        device: &str,
+    ) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
         let asked = wire::SubscribeSandboxesRequest {};
         let mut service = self.service(device).await;
         service
@@ -589,6 +648,14 @@ impl World {
         self.ground.provider().list().await.unwrap().machines
     }
 
+    /// Those, which a server where they were turned off has none of.
+    async fn left(&self) -> Result<Vec<Machine>, ProviderError> {
+        match &self.ground {
+            Ground::Server(server) if !server.holds_any() => Ok(Vec::new()),
+            ground => Ok(ground.provider().list().await?.machines),
+        }
+    }
+
     pub(crate) async fn until_power(&self, wanted: Power) {
         self.until(&format!("the machine to be {wanted:?}"), || async {
             match self.machines().await.first() {
@@ -647,7 +714,7 @@ impl World {
 
     pub(crate) async fn until_nowhere(&self) {
         self.until("the sandbox to be nowhere", || async {
-            let machines = self.machines().await;
+            let machines = self.left().await.map_err(|error| error.to_string())?;
             let mut has_it = Vec::new();
             for device in self.net.host_names() {
                 let agent = self.agent;
@@ -880,13 +947,6 @@ async fn a_chat_whose_sandbox_cannot_start_is_settled_without_it() {
 /// A message from the phone to a sandbox on the person's own server, asleep
 /// and awake, by way of the server.
 async fn is_reached_through_its_server(world: &World) {
-    let account = format!("sandbox-provider/{}", world.account);
-    let known = world.until("the phone to know of the server's machines", || async {
-        let runtime = world.net.runtime(PHONE).unwrap();
-        let known = runtime.shared().read(|list| list.get(&account).is_some());
-        known.then_some(()).ok_or("not yet")
-    });
-    known.await.unwrap();
     world.start(PHONE).await;
     world.until_says(PHONE, "Reply 1.").await;
     let sandbox = world.sandbox;
@@ -964,6 +1024,8 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     world.net.stop_daemon("server").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
+    // It alone can have the machine wake.
+    world.net.restart_daemon("server").await.unwrap();
     world.send(PHONE, "Again.").await.unwrap();
     world.until_turns(PHONE, 5).await;
     world.end().await;

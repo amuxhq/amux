@@ -1,6 +1,7 @@
 //! A pretend provider whose machines are real daemons, as awkward as the
 //! real providers are. [`rules`] says what it does; a keeper of machines
-//! carries that out.
+//! carries that out. A computer of a person's own is pretended too
+//! ([`pretend_server`]), and what holds its machines is the real service.
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +15,11 @@ mod e2b_tests;
 pub mod folders;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 pub mod own_server;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+pub mod pretend_host;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+pub mod pretend_server;
+mod programs;
 pub mod rules;
 pub mod serve;
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
@@ -57,6 +63,8 @@ pub fn like_boat() -> rules::Traits {
                 },
             ],
             resizes: true,
+            base: None,
+            updates: None,
         },
         stopping: Duration::from_secs(20),
         starting: Duration::from_secs(10),
@@ -81,6 +89,8 @@ pub fn like_e2b() -> rules::Traits {
             touch_every: None,
             counts_refused: false,
             resizes: false,
+            base: None,
+            updates: None,
             ..boat.facts
         },
         stopping: Duration::from_millis(400),

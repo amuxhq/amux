@@ -13,16 +13,17 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    AnswerSetUpRequest, AnswerSetUpResponse, ConnectSandboxProviderRequest,
-    ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
-    DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
-    DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
-    FindFilesRequest, FindFilesResponse, ForgetSetUpRequest, ForgetSetUpResponse,
-    ForgetSharedFileRequest, ForgetSharedFileResponse, ListGitHubRepositoriesRequest,
-    ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
-    ProposeSetUpRequest, ProposeSetUpResponse, ReadProviderUsageRequest, ReadProviderUsageResponse,
-    ReadSharedFileRequest, ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
+    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse,
+    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
+    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
+    DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
+    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest,
+    ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
+    ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
+    PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
+    ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
+    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
+    SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
     SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
     SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
     SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
@@ -163,7 +164,7 @@ impl SandboxService for Sandboxes {
             let now = standing.borrow_and_update().clone();
             let response = WantAwakeResponse {
                 power: now.power as i32,
-                trouble: now.trouble as i32,
+                trouble: now.wire_trouble() as i32,
                 said: now.said,
             };
             Some((Ok(response), (standing, want)))
@@ -205,6 +206,18 @@ impl SandboxService for Sandboxes {
             .answer_set_up(sandbox, asked.number, asked.answer())
             .map_err(status)?;
         Ok(Response::new(AnswerSetUpResponse {}))
+    }
+
+    async fn build_clean_copy(
+        &self,
+        request: Request<BuildCleanCopyRequest>,
+    ) -> Result<Response<BuildCleanCopyResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let asked = request.into_inner();
+        runtime
+            .build_clean_copy(&asked.repository, &asked.provider_id)
+            .map_err(status)?;
+        Ok(Response::new(BuildCleanCopyResponse {}))
     }
 
     async fn set_repository_size(

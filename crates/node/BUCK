@@ -19,6 +19,7 @@ TEST_DEPS = [
 INTEGRATION_TEST_DEPS = [
     "//crates/interpret:interpret",
     "//crates/replay-support:replay-support",
+    "//crates/sandbox-fakes:sandbox-fakes",
     "//crates/app-core:app-core",
     "//crates/ui-format:ui-format",
     "//third-party/rust:prost-types",

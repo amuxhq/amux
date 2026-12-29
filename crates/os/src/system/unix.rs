@@ -373,20 +373,48 @@ pub(super) fn total_memory_bytes() -> std::io::Result<u64> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn max_files_per_proc() -> Option<u64> {
+fn told_number(name: &std::ffi::CStr) -> std::io::Result<libc::c_int> {
     let mut val: libc::c_int = 0;
     let mut len = size_of::<libc::c_int>();
     // SAFETY: `val` and `len` describe a writable `c_int` that outlives the call.
     let rc = unsafe {
         libc::sysctlbyname(
-            c"kern.maxfilesperproc".as_ptr(),
+            name.as_ptr(),
             (&raw mut val).cast(),
             &mut len,
             std::ptr::null_mut(),
             0,
         )
     };
-    (rc == 0 && val > 0).then_some(val as u64)
+    match rc {
+        0 => Ok(val),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn memory_level() -> std::io::Result<super::MemoryLevel> {
+    let free = told_number(c"kern.memorystatus_level")?;
+    let pressure = told_number(c"kern.memorystatus_vm_pressure_level")?;
+    Ok(super::MemoryLevel {
+        free_percent: free.clamp(0, 100) as u32,
+        is_warning: pressure >= 2,
+        is_critical: pressure >= 4,
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn memory_level() -> std::io::Result<super::MemoryLevel> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "only macOS says how short of memory it is",
+    ))
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn max_files_per_proc() -> Option<u64> {
+    let val = told_number(c"kern.maxfilesperproc").ok()?;
+    (val > 0).then_some(val as u64)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]

@@ -31,7 +31,10 @@ fn signed_in(program: &str) -> wire::ProgramSignInStatus {
 fn repository(address: &str) -> wire::SandboxRepositoryStatus {
     wire::SandboxRepositoryStatus {
         address: address.to_owned(),
-        copies: vec![wire::PreparedCopy::default()],
+        at: vec![wire::RepositoryAtProvider {
+            copy_made_at_ms: Some(0),
+            ..wire::RepositoryAtProvider::default()
+        }],
         set_up: Some(wire::SharedSetUpScript {
             script: Some(set_up("")),
             ..Default::default()
@@ -137,7 +140,7 @@ impl Sandboxes {
         };
         self.said.repositories[0].files = vec![file(".env", false), file(&settings, true)];
         let site = &mut self.said.repositories[1];
-        (site.copies, site.set_up) = (Vec::new(), None);
+        (site.at, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();
         let each = [(SHOP, true), (SHOP, false), (SHOP, false), (SITE, false)];
         let each = each.into_iter().zip(0u8..);
@@ -484,6 +487,7 @@ pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServe
     let mut held = wire::SandboxesHeld {
         memory_gb: 40,
         disk_gb: 150,
+        used_memory_gb: 9,
         used_disk_gb: 96,
         awake: 2,
         ..Default::default()

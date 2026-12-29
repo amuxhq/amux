@@ -320,6 +320,7 @@ impl Sandbox {
             id: CopyRef(self.id.clone()),
             name: CopyName(self.label(COPY)?.clone()),
             idle_since: ms(self.stopped_at.as_deref()),
+            disk_bytes: None,
         })
     }
 }
@@ -409,6 +410,8 @@ impl SandboxProvider for Boat {
             default_size: SIZES[1].1,
             sizes: SIZES.map(|(_, size)| size).into(),
             resizes: true,
+            base: None,
+            updates: None,
         }
     }
 
@@ -614,6 +617,7 @@ impl SandboxProvider for Boat {
             id: CopyRef(id.0.clone()),
             name: name.clone(),
             idle_since: None,
+            disk_bytes: None,
         })
     }
 

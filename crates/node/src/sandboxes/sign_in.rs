@@ -15,7 +15,8 @@ use tokio::sync::mpsc;
 use tonic::Status;
 use wire::sign_in_program_request::{Begin, Step};
 use wire::{
-    ErrorCode, SandboxConfig, SharedSandbox, SignInFor, SignInProgramRequest, SignInProgramResponse,
+    ErrorCode, SandboxConfig, SandboxPurpose, SharedSandbox, SignInFor, SignInProgramRequest,
+    SignInProgramResponse,
 };
 
 use super::family::by_its_person;
@@ -88,7 +89,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     let id = HostId::new_v4();
     let sandbox = SharedSandbox {
         provider_id: provider_id.as_bytes().to_vec(),
-        for_sign_in: true,
+        purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };
     me.make_sandbox(id, sandbox, SandboxConfig::default(), None)

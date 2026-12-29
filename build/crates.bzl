@@ -259,6 +259,7 @@ CRATES = {
         "deps": [
             "//crates/attachments:attachments",
             "//crates/highlight:highlight",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
@@ -1269,6 +1270,7 @@ CRATES = {
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
             "//crates/replay-support:replay-support",
+            "//crates/sandbox-fakes:sandbox-fakes",
             "//crates/source-tree:source-tree",
             "//crates/ui-format:ui-format",
             "//third-party/rust:prost-types",
@@ -1553,22 +1555,32 @@ CRATES = {
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
             "//crates/tls:tls",
+            "//crates/vm-core:vm-core",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
             "//third-party/rust:async-trait",
+            "//third-party/rust:futures-util",
             "//third-party/rust:http-body-util",
             "//third-party/rust:hyper",
             "//third-party/rust:hyper-util",
+            "//third-party/rust:semver",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
             "//third-party/rust:tonic",
             "//third-party/rust:tower"
         ],
-        "when": {},
+        "when": {
+            "cfg(unix)": [
+                "//crates/vmd:vmd"
+            ]
+        },
         "optional": {},
         "dev": [
+            "//crates/provider-fakes:provider-fakes",
             "//third-party/rust:base64",
-            "//third-party/rust:jiff",
-            "//third-party/rust:tempfile"
+            "//third-party/rust:jiff"
         ]
     },
     "sandbox-guest": {

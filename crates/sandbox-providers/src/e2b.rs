@@ -432,6 +432,7 @@ impl Snapshot {
             id: CopyRef(self.id),
             // A snapshot stays until it is deleted.
             idle_since: None,
+            disk_bytes: None,
         })
     }
 }
@@ -507,6 +508,8 @@ impl SandboxProvider for E2b {
             default_size: SIZES[1],
             sizes: SIZES.into(),
             resizes: false,
+            base: Some(base::image().to_owned()),
+            updates: None,
         }
     }
 

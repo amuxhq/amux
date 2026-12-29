@@ -392,6 +392,7 @@ dependencies = [
  "jiff",
  "proptest",
  "prost",
+ "sandbox-core",
  "serde",
  "serde_json",
  "sha2",
@@ -3320,6 +3321,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "sandbox-core",
+ "sandbox-fakes",
  "sandbox-guest",
  "sandbox-providers",
  "secret-core",
@@ -5160,14 +5162,18 @@ dependencies = [
 name = "sandbox-fakes"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
  "jiff",
+ "provider-fakes",
  "sandbox-core",
  "sandbox-providers",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -5175,6 +5181,9 @@ dependencies = [
  "tokio",
  "tonic",
  "tower",
+ "vm-core",
+ "vmd",
+ "wire",
 ]
 
 [[package]]

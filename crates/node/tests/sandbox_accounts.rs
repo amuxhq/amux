@@ -578,6 +578,8 @@ impl SandboxProvider for Empty {
             default_size: size,
             sizes: vec![size],
             resizes: false,
+            base: None,
+            updates: None,
         }
     }
     async fn usage(&self, _: Since) -> Result<Usage, ProviderError> {

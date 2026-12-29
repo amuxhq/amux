@@ -434,12 +434,13 @@ key: an agent can read all its sandbox holds.
 (`set-up-proposal/<sandbox>`) and what came of that
 (`set-up-answered/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
-(`set-up-no/<address>//<hash>`), and the copies made with it at each provider,
-with how far the next one is (`set-up/<address>`). Each is a value of its own,
+(`set-up-no/<address>//<hash>`), and the copy made with it at each provider,
+with how far the next one there is (`set-up/<address>//<provider>`). Each is a value of its own,
 so an answer on one device and progress on another never write over each other.
 An agent proposes with `ProposeSetUp`, which its sandbox says of itself
 (`SandboxState.proposal`), and `AnswerSetUp` is the person's answer, by the
-proposal's number. A clean machine says what came of the script
+proposal's number. `BuildCleanCopy` has a copy made that begins as a new
+machine does. A clean machine says what came of the script
 (`SandboxState.outcome`), and the device that made it has the agent told of a
 failure with `SandboxControlService.TellSetUp`. See
 [sandboxes](SANDBOXES.md#how-a-repository-is-set-up).

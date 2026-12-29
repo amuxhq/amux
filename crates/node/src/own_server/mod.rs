@@ -215,8 +215,6 @@ pub fn facts() -> Server {
         has_cgroup_2: false,
         runs_machines: number("kern.hv_support") == 1,
         is_a_machine: false,
-        // What macOS itself goes by when it asks programs for memory back.
-        free_memory_mib: all_memory_mib * number("kern.memorystatus_level") / 100,
         all_memory_mib,
         free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
         has_image: false,
@@ -236,7 +234,6 @@ pub fn facts() -> Server {
         has_cgroup_2: is("/sys/fs/cgroup/cgroup.controllers"),
         runs_machines: false,
         is_a_machine: false,
-        free_memory_mib: 0,
         all_memory_mib: 0,
         free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
         has_image: vm_core::image().is_some(),
@@ -286,7 +283,10 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
 /// What the root service says of itself, once it answers.
 #[derive(Clone, Debug, Default)]
 struct Doing {
+    used_memory_gb: u32,
     used_disk_gb: u32,
+    short_disk_gb: u32,
+    wanted_free_gb: u32,
     awake: u32,
     preparing: Option<wire::MachinesPreparing>,
     version: String,
@@ -300,11 +300,19 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
     let awake = all.machines.iter().filter(|machine| {
         !matches!(
             machine.power(),
-            MachinePower::Asleep | MachinePower::Broken | MachinePower::Unspecified
+            MachinePower::Asleep
+                | MachinePower::Paused
+                | MachinePower::Broken
+                | MachinePower::Unspecified
         )
     });
+    let nearly = |bytes: u64| ((bytes + GIB / 2) / GIB) as u32;
+    let at_least = |bytes: u64| bytes.div_ceil(GIB) as u32;
     Ok(Doing {
-        used_disk_gb: told.used_disk_bytes.div_ceil(GIB) as u32,
+        used_memory_gb: nearly(told.awake_memory_mib << 20),
+        used_disk_gb: nearly(told.used_disk_bytes),
+        short_disk_gb: at_least(told.short_disk_bytes),
+        wanted_free_gb: at_least(told.wanted_free_bytes),
         awake: awake.count() as u32,
         preparing: told.preparing,
         version: told.version,
@@ -367,7 +375,10 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     getting_ready: !is_ready,
                     downloaded_percent: preparing.downloaded_percent,
                     problem: preparing.problem,
+                    used_memory_gb: doing.used_memory_gb,
                     used_disk_gb: doing.used_disk_gb,
+                    short_disk_gb: doing.short_disk_gb,
+                    wanted_free_gb: doing.wanted_free_gb,
                     awake: doing.awake,
                 })
             };
@@ -516,7 +527,6 @@ mod tests {
             has_cgroup_2: true,
             runs_machines: true,
             is_a_machine: false,
-            free_memory_mib: 58 << 10,
             all_memory_mib: 62 << 10,
             free_disk: 314 * GIB,
             has_image: true,
@@ -548,7 +558,7 @@ mod tests {
         let offered = |failed: &str| {
             Standing::Offered(SandboxesOffered {
                 root: RootAccess::Password as i32,
-                memory_gb: 40,
+                memory_gb: 32,
                 disk_gb: 150,
                 failed: failed.to_owned(),
             })
@@ -593,8 +603,7 @@ mod tests {
         let ready = Doing {
             used_disk_gb: 23,
             awake: 2,
-            preparing: None,
-            version: String::new(),
+            ..Doing::default()
         };
         let told = held(Stage::On, Some(ready));
         assert_eq!(

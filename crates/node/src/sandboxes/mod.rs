@@ -278,7 +278,8 @@ impl ProfileRuntime {
                 for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
-                    tasks.spawn(tend::hold(runtime.clone(), unit));
+                    tasks.spawn(tend::hold(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::watch(runtime.clone(), unit));
                 }
                 for address in me.find_set_ups() {
                     tasks.spawn(setup::carry(runtime.clone(), address));

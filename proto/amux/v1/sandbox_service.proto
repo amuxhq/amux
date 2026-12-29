@@ -109,6 +109,9 @@ enum SandboxTrouble {
   // The provider will not have this one as it is asked for, at its size say,
   // whatever else it takes.
   SANDBOX_TROUBLE_REFUSED = 14;
+  // The person's own computer is short of memory and stopped it where it was.
+  // It goes on by itself.
+  SANDBOX_TROUBLE_PAUSED = 15;
 }
 
 message SandboxProviderStatus {

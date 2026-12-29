@@ -499,7 +499,10 @@ impl World {
     }
 
     /// How `device` shows every sandbox, from now on.
-    async fn sandboxes(&self, device: &str) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
+    pub(crate) async fn sandboxes(
+        &self,
+        device: &str,
+    ) -> tonic::Streaming<wire::SubscribeSandboxesResponse> {
         let asked = wire::SubscribeSandboxesRequest {};
         let mut service = self.service(device).await;
         service

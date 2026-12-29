@@ -346,7 +346,7 @@ special cases and names no provider.
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
-| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4, 8 GB and so on, up to all the memory they were given |
 | Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
 

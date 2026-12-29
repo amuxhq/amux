@@ -7,8 +7,12 @@ sandboxes, decides. Pure functions, given what was found and the time:
   from its files and its process. There is no record of steps under way: a
   service that was killed halfway looks again and carries on from what is
   there.
-- `admit` says whether another machine may start within the memory and disk
-  the person allowed, and which old memory files to drop to make room.
+- `limits` says whether another machine may start (`admit`), what to do when
+  memory or the disk gets tight (`relief`, `disk_relief`), who goes on first of
+  those that were stopped for that (`next_to_go_on`), and how large the file
+  machines are in has to be (`pool`). All of it goes by what machines really
+  hold: what they hold together, and the most any single one could still grow,
+  must fit.
 - `Server` says whether a server can hold sandboxes at all, or the first
   thing in the way, and what to offer them of it, from what any account there
   may read. `State` is what root's part leaves for those accounts to read.
@@ -29,3 +33,8 @@ rules that keep both whole:
   and every step can be carried on from.
 
 The tests walk every order of steps, crashes, power cuts and failed loads.
+Those of the limits run a computer for a while from a seed: machines that idle,
+build and link at 3 GB/s, a slow disk, and its person's own programs growing. No
+limit is reached while one grows, there is always room to save all, the last one
+awake and one that is looked at are never stopped, whoever was stopped goes on,
+and nothing changes twice in a minute.

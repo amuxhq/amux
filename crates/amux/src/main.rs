@@ -471,6 +471,9 @@ enum InSandbox {
     Apply,
     /// Say whose this machine is, for a device that never heard of it.
     Whose,
+    /// Have it sleep now if nothing goes on in it: the computer it is on is
+    /// short of memory.
+    Rest,
     /// Take everything of a person's off this machine, which only set their
     /// repository up, so that its disk can be kept.
     Clean,
@@ -941,6 +944,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         command: InSandbox::Whose,
                     },
             } => sandbox::whose(&config),
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Rest,
+                    },
+            } => Ok(node::sandboxed::sleep_early(&config.root)?),
             Command::Internal {
                 command:
                     Internal::Sandbox {

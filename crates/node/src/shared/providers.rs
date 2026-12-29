@@ -22,6 +22,7 @@ use tonic::body::Body;
 use tonic::codegen::http;
 use tower::ServiceExt as _;
 use wire::connect_sandbox_provider_response::Event;
+use wire::sandbox_server::Standing as Holds;
 use wire::{
     DeviceStanding as Standing, ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider,
 };
@@ -211,6 +212,14 @@ impl ProfileRuntime {
         });
         if let Some(idle) = self.launch().accounts.idle_on_servers {
             server.idle = idle;
+        }
+        if let Some(said) = self
+            .host_entry_of(host)
+            .and_then(|entry| entry.sandbox_server)
+            && let Some(Holds::Held(held)) = said.standing
+        {
+            let all_mib = u64::from(said.most_memory_gb) << 10;
+            server.sizes = vm_core::sizes(held.memory_gb, all_mib);
         }
         Arc::new(server)
     }

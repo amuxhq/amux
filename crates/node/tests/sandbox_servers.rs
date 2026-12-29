@@ -78,7 +78,7 @@ async fn a_server_says_how_it_stands_to_every_device() {
     };
     assert_eq!(
         (offered.root(), offered.memory_gb, offered.disk_gb),
-        (RootAccess::Password, 40, 150)
+        (RootAccess::Password, 32, 150)
     );
     assert_eq!((told.account.as_str(), told.free_disk_gb), ("ada", 310));
     let laptop = pair.laptop_runtime.host_entry();
@@ -101,13 +101,25 @@ async fn a_server_says_how_it_stands_to_every_device() {
     assert!(told.getting_ready);
     assert_eq!((told.memory_gb, told.downloaded_percent), (40, Some(40)));
 
-    server.has_free(310 - 23);
     server.host().prepares(None);
-    let told = seen(&pair, "it ready", |said| {
-        held(said).is_some_and(|held| !held.getting_ready)
+    let ready = |said: &SandboxServer| held(said).is_some_and(|held| !held.getting_ready);
+    seen(&pair, "it ready", ready).await;
+    let (name, size) = (
+        MachineName::new("test-0", &[7; 16], 1),
+        Size {
+            cpus: 2,
+            memory_gb: 8,
+        },
+    );
+    let machines = server.machines();
+    machines.create(&name, &From::Base, size).await.unwrap();
+    server.host().has_memory(&name.0, 3 << 10, 0);
+    server.host().has_disk(&name.0, 23 << 30);
+    seen(&pair, "what its sandbox really uses", |said| {
+        held(said)
+            .is_some_and(|held| (held.awake, held.used_memory_gb, held.used_disk_gb) == (1, 3, 23))
     })
     .await;
-    assert_eq!(held(&told).unwrap().used_disk_gb, 23);
 
     server.turn_off();
     seen(&pair, "it off again", |said| {
@@ -193,6 +205,14 @@ async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
     assert_eq!(providers_are(laptop, "it here", &[id]).await, there);
     let open = laptop.open_account(&there[0].1).expect("a server");
     assert_eq!(open.list().await.unwrap().machines, []);
+    seen(&pair, "it on", |said| {
+        matches!(said.standing, Some(Standing::Held(_)))
+    })
+    .await;
+    let facts = laptop.open_account(&there[0].1).unwrap().facts();
+    let sizes: Vec<u32> = facts.sizes.iter().map(|size| size.memory_gb).collect();
+    assert_eq!(sizes, [2, 4, 8, 16, 32, 40], "one may have all there is");
+    assert_eq!(facts.default_size.memory_gb, 8);
 
     // Not theirs after all: it still has what is on it, under the same mark.
     laptop.say_yours(id, false).unwrap();
@@ -350,12 +370,7 @@ async fn a_server_is_changed_and_turned_off_from_another_device() {
             .map(drop)
             .map_err(|status| status.message().to_owned())
     };
-    assert!(
-        change(40, 100)
-            .await
-            .unwrap_err()
-            .contains("only be made larger")
-    );
+    change(32, 100).await.unwrap();
     assert!(
         change(80, 150)
             .await

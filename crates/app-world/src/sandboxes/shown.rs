@@ -422,6 +422,7 @@ pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServe
     let mut held = wire::SandboxesHeld {
         memory_gb: 40,
         disk_gb: 150,
+        used_memory_gb: 9,
         used_disk_gb: 96,
         awake: 2,
         ..Default::default()

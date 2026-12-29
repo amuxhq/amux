@@ -560,6 +560,13 @@ pub fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     imp::clone_file(from, to)
 }
 
+/// What `path` alone takes on its disk: not what it shares with files it was
+/// cloned from or to, which deleting it would not give back.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn own_size(path: &Path) -> io::Result<u64> {
+    imp::own_size(path)
+}
+
 /// Gives back the room `bytes` of `file` take. They read as zeros from then
 /// on, and the file stays as long as it is. Whole blocks only.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

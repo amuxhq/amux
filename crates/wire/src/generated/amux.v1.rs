@@ -5507,10 +5507,21 @@ pub struct SandboxesHeld {
     /// tried again.
     #[prost(string, tag = "6")]
     pub problem: ::prost::alloc::string::String,
+    /// What they really hold.
     #[prost(uint32, tag = "7")]
     pub used_disk_gb: u32,
     #[prost(uint32, tag = "8")]
     pub awake: u32,
+    #[prost(uint32, tag = "9")]
+    pub used_memory_gb: u32,
+    /// How much has to go from the disk before one more can start. Zero while
+    /// there is room for one.
+    #[prost(uint32, tag = "10")]
+    pub short_disk_gb: u32,
+    /// How much is to be free on the disk by then, where the computer itself is
+    /// short. Zero where sandboxes have what they were allowed.
+    #[prost(uint32, tag = "11")]
+    pub wanted_free_gb: u32,
 }
 impl ::prost::Name for SandboxesHeld {
     const NAME: &'static str = "SandboxesHeld";
@@ -18844,6 +18855,11 @@ pub struct VirtualMachine {
     pub problem: ::prost::alloc::string::String,
     #[prost(int64, tag = "6")]
     pub made_at_ms: i64,
+    /// What it has now of the server's memory, and of the disk for itself alone.
+    #[prost(uint64, tag = "7")]
+    pub held_memory_mib: u64,
+    #[prost(uint64, tag = "8")]
+    pub held_disk_bytes: u64,
 }
 impl ::prost::Name for VirtualMachine {
     const NAME: &'static str = "VirtualMachine";
@@ -18873,14 +18889,13 @@ pub struct DescribeMachinesResponse {
     pub server_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub limits: ::core::option::Option<MachineLimits>,
-    /// What awake machines have between them, and what machines, copies and
-    /// the image take on disk.
+    /// What awake machines really hold between them, and what machines, copies
+    /// and the image take on disk.
     #[prost(uint64, tag = "3")]
     pub awake_memory_mib: u64,
     #[prost(uint64, tag = "4")]
     pub used_disk_bytes: u64,
-    /// The largest machine that fits here, which is what one gets when nobody
-    /// chose.
+    /// The largest a machine may be here.
     #[prost(message, optional, tag = "5")]
     pub largest: ::core::option::Option<MachineSize>,
     /// Set until a machine can start.
@@ -18889,6 +18904,14 @@ pub struct DescribeMachinesResponse {
     /// The amux the service is.
     #[prost(string, tag = "7")]
     pub version: ::prost::alloc::string::String,
+    /// How much has to go from the disk before one more fits. Zero while one
+    /// does.
+    #[prost(uint64, tag = "8")]
+    pub short_disk_bytes: u64,
+    /// How much is to be free on the disk by then, where the computer itself is
+    /// short. Zero where they have what the person allows.
+    #[prost(uint64, tag = "9")]
+    pub wanted_free_bytes: u64,
 }
 impl ::prost::Name for DescribeMachinesResponse {
     const NAME: &'static str = "DescribeMachinesResponse";
@@ -19150,6 +19173,33 @@ impl ::prost::Name for StopVirtualMachineResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HoldVirtualMachineRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HoldVirtualMachineRequest {
+    const NAME: &'static str = "HoldVirtualMachineRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.HoldVirtualMachineRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.HoldVirtualMachineRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HoldVirtualMachineResponse {}
+impl ::prost::Name for HoldVirtualMachineResponse {
+    const NAME: &'static str = "HoldVirtualMachineResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.HoldVirtualMachineResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.HoldVirtualMachineResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteVirtualMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -19282,6 +19332,9 @@ pub enum MachinePower {
     Asleep = 4,
     /// Its disk is gone.
     Broken = 5,
+    /// It was stopped in the middle of its work to make room, and goes on where
+    /// it was by itself.
+    Paused = 6,
 }
 impl MachinePower {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -19296,6 +19349,7 @@ impl MachinePower {
             Self::Stopping => "MACHINE_POWER_STOPPING",
             Self::Asleep => "MACHINE_POWER_ASLEEP",
             Self::Broken => "MACHINE_POWER_BROKEN",
+            Self::Paused => "MACHINE_POWER_PAUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -19307,6 +19361,7 @@ impl MachinePower {
             "MACHINE_POWER_STOPPING" => Some(Self::Stopping),
             "MACHINE_POWER_ASLEEP" => Some(Self::Asleep),
             "MACHINE_POWER_BROKEN" => Some(Self::Broken),
+            "MACHINE_POWER_PAUSED" => Some(Self::Paused),
             _ => None,
         }
     }
@@ -19613,6 +19668,33 @@ pub mod machine_service_client {
                 .insert(GrpcMethod::new("amux.v1.MachineService", "StopVirtualMachine"));
             self.inner.unary(req, path, codec).await
         }
+        /// Says that somebody looks at a machine for as long as the call is open: it
+        /// is not stopped to make room for others then, and of those that were it
+        /// goes on first. Nothing is answered.
+        pub async fn hold_virtual_machine(
+            &mut self,
+            request: impl tonic::IntoRequest<super::HoldVirtualMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::HoldVirtualMachineResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineService/HoldVirtualMachine",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineService", "HoldVirtualMachine"));
+            self.inner.server_streaming(req, path, codec).await
+        }
         pub async fn delete_virtual_machine(
             &mut self,
             request: impl tonic::IntoRequest<super::DeleteVirtualMachineRequest>,
@@ -19793,6 +19875,25 @@ pub mod machine_service_server {
             request: tonic::Request<super::StopVirtualMachineRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StopVirtualMachineResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the HoldVirtualMachine method.
+        type HoldVirtualMachineStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<
+                    super::HoldVirtualMachineResponse,
+                    tonic::Status,
+                >,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Says that somebody looks at a machine for as long as the call is open: it
+        /// is not stopped to make room for others then, and of those that were it
+        /// goes on first. Nothing is answered.
+        async fn hold_virtual_machine(
+            &self,
+            request: tonic::Request<super::HoldVirtualMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::HoldVirtualMachineStream>,
             tonic::Status,
         >;
         async fn delete_virtual_machine(
@@ -20288,6 +20389,54 @@ pub mod machine_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineService/HoldVirtualMachine" => {
+                    #[allow(non_camel_case_types)]
+                    struct HoldVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    impl<
+                        T: MachineService,
+                    > tonic::server::ServerStreamingService<
+                        super::HoldVirtualMachineRequest,
+                    > for HoldVirtualMachineSvc<T> {
+                        type Response = super::HoldVirtualMachineResponse;
+                        type ResponseStream = T::HoldVirtualMachineStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::HoldVirtualMachineRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineService>::hold_virtual_machine(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = HoldVirtualMachineSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -22672,6 +22821,9 @@ pub enum SandboxTrouble {
     /// The provider will not have this one as it is asked for, at its size say,
     /// whatever else it takes.
     Refused = 14,
+    /// The person's own computer is short of memory and stopped it where it was.
+    /// It goes on by itself.
+    Paused = 15,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22695,6 +22847,7 @@ impl SandboxTrouble {
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
+            Self::Paused => "SANDBOX_TROUBLE_PAUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22715,6 +22868,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
+            "SANDBOX_TROUBLE_PAUSED" => Some(Self::Paused),
             _ => None,
         }
     }

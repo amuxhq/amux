@@ -38,7 +38,7 @@ They all do the job. These are the differences you may notice:
 
 | | boat | Fly Sprites | E2B | Your server |
 |---|---|---|---|---|
-| Size to begin with | 8 GB, 4 CPUs | 16 GB, 8 CPUs | 8 GB, 4 CPUs | Up to 8 GB, 8 CPUs |
+| Size to begin with | 8 GB, 4 CPUs | 16 GB, 8 CPUs | 8 GB, 4 CPUs | 8 GB, 8 CPUs, or 4 GB on a computer with 16 |
 | Programs still running after a long sleep | Not after about 10 minutes | Usually | Usually | Usually |
 | A sandbox can be given another size | Yes | Yes | No, only new ones | Yes |
 
@@ -81,8 +81,7 @@ virtualization.
 2. Open **Sandboxes** on any of them and choose **Set Up** beside the server's
    name. If you add the server over SSH, amux offers this at the end too.
 3. Choose how much memory and disk your sandboxes may have between them. amux
-   suggests both. The disk can grow later, but not shrink, and it may be set
-   aside at once, so your host may warn that the server is nearly full.
+   suggests both. They're ceilings: sandboxes take what they use, up to that.
 4. Give your account's password on the server if it's asked for: setting this up
    needs root. amux uses it once and doesn't keep it.
 
@@ -120,10 +119,24 @@ reach any of your computers.
   the server and their chats, after asking. Unpairing the server doesn't: your
   sandboxes stay on it.
 
-An awake sandbox takes its full memory from what you allowed, so 24 GB is room
-for three of 8 GB. One that doesn't fit starts when another goes to sleep, or
-when the server's other programs use less. On a server that allows less than
-8 GB, or has fewer than 8 processors, a sandbox gets what there is.
+A sandbox that has nothing to do takes about 1 GB, and one at work what it
+uses, up to its size. So far more are awake at once than would fit at their full
+size. One sandbox may be as large as all you gave them.
+
+When memory gets short, those with nothing to do sleep sooner than usual. If all
+of them are at work and together outgrow what you gave them, the one growing
+fastest is paused and saved, and goes on by itself, where it was, once there's
+room. It's never the last one running, or one you're using.
+
+When the disk gets short, sandboxes asleep longest start their programs again
+the next time they wake. Their files stay. If that isn't enough, all of them
+sleep until there's room. Only what sandboxes have on the disk counts towards
+what you gave them.
+
+You can give them more or less at any time, but not less disk than they have. On
+a server whose disk can't copy files by reference (ext4, mostly), a part of the
+disk is set aside for them, 40 GB at first. It grows as they fill it, and stays
+that large.
 
 ## Sign in
 
@@ -359,9 +372,11 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
-| Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
-| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
-| This server's memory is in use by its other programs | Your own server is busy with something else. The sandbox starts when there's room. |
+| Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. |
+| Your server is short of memory | It has no room for another sandbox now. Wait, choose **Sleep**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
+| Paused until your server has memory | Nothing. The sandbox goes on by itself, where it was. |
+| Your server's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
+| Sandboxes use all the disk they may | Delete one you no longer need, or choose **Raise the Limit**. |
 | Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |

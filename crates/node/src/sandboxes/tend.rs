@@ -317,6 +317,7 @@ impl std::convert::From<Stands> for Standing {
                 Some(Trouble::NeedsPro) => SandboxTrouble::NeedsPro,
                 Some(Trouble::Refused) => SandboxTrouble::Refused,
                 Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
+                Some(Trouble::Paused) => SandboxTrouble::Paused,
                 Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
                 Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
                 Some(Trouble::Busy) => SandboxTrouble::Busy,
@@ -607,6 +608,36 @@ pub(super) async fn hold(runtime: Runtime, unit: Arc<Unit>) {
         };
         let let_go = tokio::select! {
             () = holding => false,
+            _ = wants.wait_for(|wants| *wants == 0) => true,
+        };
+        if !let_go && !waits(&runtime, &unit).await {
+            return;
+        }
+    }
+}
+
+/// Says to whatever holds the sandbox's machine that somebody here looks at
+/// it, for as long as they do, whether or not it is up.
+pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
+    let mut wants = unit.wants.subscribe();
+    loop {
+        if wants.wait_for(|wants| *wants > 0).await.is_err() {
+            return;
+        }
+        let Some(me) = runtime.upgrade() else { return };
+        let machine = me.shared_sandbox(unit.id).and_then(|sandbox| {
+            let (provider, _) = me.account_of(&sandbox.provider_id)?;
+            Some((provider, MachineName(sandbox.machine?.name)))
+        });
+        drop(me);
+        let watching = async {
+            // One that is not made yet is looked for again.
+            if let Some((provider, machine)) = machine {
+                provider.watch(&machine).await;
+            }
+        };
+        let let_go = tokio::select! {
+            () = watching => false,
             _ = wants.wait_for(|wants| *wants == 0) => true,
         };
         if !let_go && !waits(&runtime, &unit).await {

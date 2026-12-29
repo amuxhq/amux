@@ -330,7 +330,9 @@ amux new claude --sandbox --on e2b --branch checkout --prompt "Finish the gift c
 amux new codex --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
-`--on` takes `sprites`, `e2b`, `boat` or a computer's name.
+`--on` takes `sprites`, `e2b`, `boat` or a computer's name. Until the repository
+is set up, amux says so when it has [no `.env`](#share-files-git-doesnt-have) for
+it.
 
 Your agents can start them too: ask one to
 [try something in a sandbox](agents-working-together.md#in-a-sandbox).

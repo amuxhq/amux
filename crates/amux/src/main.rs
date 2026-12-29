@@ -1266,6 +1266,19 @@ mod tests {
         );
     }
 
+    /// What a person is told to type once sandboxes are on can be typed.
+    #[test]
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    fn the_first_sandbox_is_started_as_setting_them_up_says() {
+        let (_, command) = sandboxes::START_ONE.split_once(": ").unwrap();
+        let (words, prompt) = command.split_once('"').unwrap();
+        let args = words.split_whitespace().chain(prompt.strip_suffix('"'));
+        assert!(matches!(
+            Cli::try_parse_from(args).unwrap().command,
+            Some(Command::New { sandbox: true, .. })
+        ));
+    }
+
     /// A sandbox is told what to do as it is asked for, and work starts from
     /// a branch or a pull request only where it has a copy of its own.
     #[test]

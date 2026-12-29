@@ -81,6 +81,35 @@ pub fn go_with_amux(
     )
 }
 
+/// What turning sandboxes off on a computer deletes, and each of them with work
+/// that isn't pushed; none where it has none. `profiles` are those of its amux,
+/// each with the id the computer has there.
+pub fn turning_off(profiles: &[(Said, FleetState, Vec<u8>)]) -> Option<(String, Vec<String>)> {
+    let (mut count, mut used_gb, mut losses) = (0, 0, Vec::new());
+    for (said, fleet, host) in profiles {
+        let known = Known {
+            said,
+            fleet: Some(fleet),
+        };
+        count += known.count_on(host);
+        used_gb = known.held(host).map_or(used_gb, |held| held.used_disk_gb);
+        losses.extend(known.lost_with(host));
+    }
+    let deletes = words::turning_off_deletes(count, used_gb, losses.len());
+    let losses = losses.into_iter();
+    let losses = losses.map(|(chat, loses)| format!("{chat}: {loses}"));
+    (count > 0).then(|| (deletes, losses.collect()))
+}
+
+/// Said as a sandbox of `repository` starts from a shell, for what the chat says
+/// of its `.env` elsewhere.
+pub fn has_no_env(said: &Said, repository: &str) -> Option<String> {
+    let known = Known { said, fleet: None };
+    let has_none = words::has_no_env(words::repository(repository)).replace('`', "");
+    let it_may_lack = known.may_lack_env(repository);
+    it_may_lack.then(|| format!("{has_none} add it in Sandboxes, in any amux app."))
+}
+
 /// What the chat in `sandbox` is called, which is what a person knows it by.
 fn chat_name<'a>(sandbox: &'a wire::SandboxStatus, agents: &'a [wire::Agent]) -> &'a str {
     let mut its = (agents.iter()).filter(|agent| agent.host_id == sandbox.sandbox_id);
@@ -233,6 +262,12 @@ mod tests {
             add("asks", Awake, Phase::NeedsYou, 60_000),
             add("works", Awake, Phase::Working, 1_000),
         ];
+        let no_env = "amux has no .env for shop. If it needs one, add it in Sandboxes, in any amux \
+                      app.";
+        assert_eq!(
+            has_no_env(&said, "github.com/acme/shop").as_deref(),
+            Some(no_env)
+        );
         let rows = listed(&said, &fleet, &now);
         let rows: Vec<_> = rows.iter().map(|row| (&*row.chat, &*row.state)).collect();
         assert_eq!(
@@ -248,5 +283,15 @@ mod tests {
                 ("never heard from", "asleep"),
             ]
         );
+
+        let host = b"fly".to_vec();
+        let (deletes, losses) = turning_off(&[(said, fleet, host)]).unwrap();
+        assert_eq!(
+            deletes,
+            "This deletes its 5 sandboxes and their chats. Work in 4 of them isn’t pushed:"
+        );
+        assert_eq!(losses[0], "three weeks: 1 commit, 2 changed files");
+        let none = (Said::default(), FleetState::new(), Vec::new());
+        assert_eq!(turning_off(&[none]), None);
     }
 }

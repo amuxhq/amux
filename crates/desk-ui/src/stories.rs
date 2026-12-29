@@ -147,6 +147,14 @@ fn every_story_can_be_shown_and_pressed() {
             let faults = faults.iter().map(|fault| format!("{story} at {fault}"));
             to.lock().unwrap().extend(faults);
         }
+        if story == "chat.subagent" {
+            let around = |around: &Around| draw(desk, around, false);
+            let words = laid_out(USUAL, [80.0, 0.0], true, around, |ui| vec![ui.in_words()]);
+            if !words.concat().contains("Claude runs this subagent") {
+                let fault = format!("{story} does not say why it has no field");
+                to.lock().unwrap().push(fault);
+            }
+        }
         if desk.frame.tools.as_ref().is_none_or(|tools| !tools.open) {
             return;
         }

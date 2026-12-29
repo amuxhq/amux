@@ -133,6 +133,8 @@ pub enum Why {
     StillLooking,
     /// The provider cannot start one just now, as said beside it.
     ProviderInTrouble,
+    /// The computer sandboxes run on is still being set up for them.
+    GettingReady,
     /// There is no place before, or after, this one.
     NowhereToGo,
     /// The agent works in no workspace whose device shows its pages.

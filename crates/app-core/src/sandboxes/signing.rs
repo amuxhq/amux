@@ -105,6 +105,11 @@ impl Signing {
         self.answer.edit(edit);
     }
 
+    /// Whether a sandbox it is made on may still have to start.
+    pub(super) fn waits_to_start(&self) -> bool {
+        self.to == For::Sandboxes && self.page.is_none() && self.failed.is_none()
+    }
+
     /// Whether there may be a code to bring back: not while the program
     /// itself hears from the page it opened.
     fn takes_answer(&self) -> bool {

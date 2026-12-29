@@ -26,6 +26,8 @@ pub struct Menus {
     held: Cell<Option<Round>>,
     words: RefCell<Option<Retained<UIEditMenuInteraction>>>,
     over: RefCell<Option<MenuOf>>,
+    /// What that was last put up with.
+    up: RefCell<Option<Retained<UIEditMenuConfiguration>>>,
     /// The magnifier, while it is up: a `UITextLoupeSession`.
     loupe: RefCell<Option<Retained<AnyObject>>>,
 }
@@ -139,6 +141,8 @@ impl Menus {
         let Some(words) = self.words.borrow().clone() else {
             return;
         };
+        // What goes from here on goes because the page has it so.
+        self.up.take();
         let Some(MenuOf { of, .. }) = over else {
             return words.dismissMenu();
         };
@@ -147,7 +151,14 @@ impl Menus {
         let how = unsafe {
             UIEditMenuConfiguration::configurationWithIdentifier_sourcePoint(None, at, view.mtm())
         };
+        self.up.replace(Some(how.clone()));
         words.presentEditMenuWithConfiguration(&how);
+    }
+
+    /// Whether the menu put up with this is the one that is to be there.
+    pub fn is_up(&self, how: &UIEditMenuConfiguration) -> bool {
+        let up = self.up.borrow();
+        up.as_deref().is_some_and(|up| std::ptr::eq(up, how))
     }
 
     pub fn words_menu(&self, view: &View) -> Option<Retained<UIMenu>> {

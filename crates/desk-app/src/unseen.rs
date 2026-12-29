@@ -764,6 +764,8 @@ impl gui::window::Window for Quiet {
                 steps::say_menu(&items, 1);
                 self.held.menu.replace(items);
             }
+            // Only what is under a finger asks.
+            Ask::CanPaste => {}
             Ask::DragWindow => says(format_args!("drag the window")),
         }
     }

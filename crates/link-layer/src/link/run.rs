@@ -137,6 +137,8 @@ pub struct LinkConnectorToken {
     pub tier: crate::Tier,
 }
 
+type TokenFetch = Pin<Box<dyn Future<Output = Result<LinkConnectorToken, tonic::Status>> + Send>>;
+
 pub struct LinkConnectorRefreshRequest {
     pub response: oneshot::Sender<Result<crate::Tier, tonic::Status>>,
 }
@@ -185,16 +187,20 @@ impl LinkConnectorAuth {
         }
     }
 
-    async fn refresh(&mut self) -> Result<(wire::LinkMessage, crate::Tier), tonic::Status> {
-        let token = self.refresher.refresh_routing_token().await?;
+    fn fetch(&self) -> TokenFetch {
+        let refresher = self.refresher.clone();
+        Box::pin(async move { refresher.refresh_routing_token().await })
+    }
+
+    /// Takes `token` as the link's, and gives the message that presents it.
+    fn renew(&mut self, token: LinkConnectorToken) -> wire::LinkMessage {
         let message = wire::LinkMessage {
             body: Some(wire::link_message::Body::Reauth(wire::Reauth {
                 auth_token: token.token.clone(),
             })),
         };
-        let tier = token.tier;
         self.token = token;
-        Ok((message, tier))
+        message
     }
 
     /// The fresh credential is on its way to the relay: only now is the
@@ -474,6 +480,12 @@ pub async fn run_link(mut ctx: LinkCtx, carrier: Arc<QuicCarrier>) -> Result<(),
             Ok((frame, peer)) => {
                 peer_frame = frame;
                 (peer, snapshot)
+            }
+            // A relay's refusal of the credential can outrun its LinkClose too.
+            Err(_) if carrier.close_reason() == Some(wire::LinkCloseReason::AuthExpired) => {
+                return Err(
+                    tonic::Status::unauthenticated("the relay refused the credential").into(),
+                );
             }
             // A host that no longer trusts this one can say so by its
             // connection's end rather than a LinkClose: refusing this
@@ -844,6 +856,9 @@ async fn run_established(
 
     let mut acceptor_auth = ctx.acceptor_session.clone();
     let mut connector_auth = ctx.connector_auth.clone();
+    // The refresh under way, and who asked for it. The account service can
+    // take many seconds to answer, and the link goes on meanwhile.
+    let mut refreshing: Option<(TokenFetch, oneshot::Sender<_>)> = None;
     let mut shutdown_rx = ctx.shutdown_rx.clone();
     let mut close_reason = wire::LinkCloseReason::Unspecified;
     let mut close_status = None;
@@ -950,29 +965,33 @@ async fn run_established(
                 close_reason = wire::LinkCloseReason::AuthExpired;
                 break;
             }
-            request = receive_refresh_request(ctx.refresh_rx.as_ref()), if connector_auth.is_some() => {
+            request = receive_refresh_request(ctx.refresh_rx.as_ref()), if connector_auth.is_some() && refreshing.is_none() => {
                 let Some(request) = request else { continue };
+                let Some(auth) = connector_auth.as_ref() else { continue };
+                refreshing = Some((auth.fetch(), request.response));
+            }
+            fetched = fetched_token(refreshing.as_mut().map(|(fetch, _)| fetch)) => {
+                let Some((_, response)) = refreshing.take() else { continue };
                 let Some(auth) = connector_auth.as_mut() else { continue };
-                match auth.refresh().await {
-                    Ok((message, tier)) => {
-                        let failed = match write_message(&mut sink, &message).await {
-                            Ok(()) => {
-                                auth.presented(link, &ctx);
-                                let _ = request.response.send(Ok(tier));
-                                false
-                            }
-                            Err(error) => {
-                                let _ = request.response.send(Err(tonic::Status::unavailable(error.to_string())));
-                                true
-                            }
-                        };
-                        if failed { break; }
+                match fetched {
+                    Ok(token) => {
+                        let tier = token.tier;
+                        let message = auth.renew(token);
+                        if let Err(error) = write_message(&mut sink, &message).await {
+                            let _ = response.send(Err(tonic::Status::unavailable(error.to_string())));
+                            break;
+                        }
+                        auth.presented(link, &ctx);
+                        let _ = response.send(Ok(tier));
                     }
                     Err(status) => {
                         if refresh_refusal_is_worth_a_line(&status) {
                             tracing::warn!(%status, "the link's credential refresh was refused");
                         }
-                        let _ = request.response.send(Err(clone_status(&status)));
+                        let _ = response.send(Err(clone_status(&status)));
+                        // Nobody answered. The credential presented last
+                        // still stands, and the core asks again.
+                        if status.code() == tonic::Code::Unavailable { continue; }
                         close_status = Some(status);
                         break;
                     }
@@ -1471,6 +1490,15 @@ async fn receive_refresh_request(
     }
 }
 
+async fn fetched_token(
+    fetch: Option<&mut TokenFetch>,
+) -> Result<LinkConnectorToken, tonic::Status> {
+    match fetch {
+        Some(fetch) => fetch.await,
+        None => future::pending().await,
+    }
+}
+
 async fn wait_for_connector_shutdown(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
     let Some(shutdown_rx) = shutdown_rx else {
         future::pending::<()>().await;
@@ -1669,6 +1697,66 @@ mod tests {
             expected
         );
         close
+    }
+
+    /// An account service that takes its time over a refresh does not hold
+    /// the link up: told to stop meanwhile, it says goodbye at once.
+    #[tokio::test]
+    async fn a_link_waiting_for_a_fresh_credential_still_stops() {
+        struct Silent(mpsc::Sender<()>);
+
+        #[tonic::async_trait]
+        impl LinkConnectorTokenRefresher for Silent {
+            async fn refresh_routing_token(&self) -> Result<LinkConnectorToken, tonic::Status> {
+                self.0.send(()).await.unwrap();
+                future::pending().await
+            }
+        }
+
+        let (dialled, accepted) = carrier_pair().await;
+        assert!(accepted.accepted());
+        let now = SystemTime::now();
+        let expires_at = now + Duration::from_secs(3600);
+        let user = authenticated_user(Uuid::new_v4(), expires_at, crate::Tier::Pro);
+        let ctx = |id| {
+            LinkCtx::new_live(
+                LiveLocalHost::new(host(id)),
+                Arc::new(LinkRegistry::new(HostId::from_u128(id))),
+            )
+        };
+        let relay = ctx(1).with_token_authenticator(Arc::new(FixedAuthenticator(user)));
+        let relay = tokio::spawn(run_link(relay, accepted));
+
+        let (asked_tx, mut asked) = mpsc::channel(1);
+        let (refresh, refresh_rx) = mpsc::channel(1);
+        let (stop, stop_rx) = watch::channel(false);
+        let token = LinkConnectorToken {
+            token: "token".to_string(),
+            expires_at,
+            fetched_at: now,
+            tier: crate::Tier::Pro,
+        };
+        let connector = ctx(2)
+            .with_connector_auth(
+                LinkConnectorAuth::new(token, Arc::new(Silent(asked_tx))),
+                Some(Arc::new(tokio::sync::Mutex::new(refresh_rx))),
+            )
+            .with_shutdown(stop_rx);
+        let connector = tokio::spawn(run_link(connector, dialled));
+
+        let (response, _response) = oneshot::channel();
+        refresh
+            .send(LinkConnectorRefreshRequest { response })
+            .await
+            .unwrap();
+        asked.recv().await.unwrap();
+        stop.send(true).unwrap();
+        for end in [connector, relay] {
+            let _ = tokio::time::timeout(Duration::from_secs(5), end)
+                .await
+                .expect("the link stops while its refresh waits")
+                .unwrap();
+        }
     }
 
     /// A direct link over UDP writes its link log line when it comes up

@@ -540,8 +540,9 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     private fun overWords(there: Boolean) {
         val menu = if (there) Native.overWords(page) else null
         if (menu == null) {
-            overWords?.finish()
+            val was = overWords
             overWords = null
+            was?.finish()
             return
         }
         words.menu = menu
@@ -576,7 +577,10 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         }
 
         override fun onDestroyActionMode(mode: ActionMode) {
-            if (overWords === mode) overWords = null
+            // Otherwise the page put it away itself.
+            if (overWords !== mode) return
+            overWords = null
+            menuClosed()
         }
 
         override fun onGetContentRect(mode: ActionMode, view: View, into: Rect) {
@@ -595,6 +599,12 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     fun pasted(): String? {
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
         return clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    }
+
+    /** Whether there are words on the clipboard, found without reading them: Android tells the person of that. */
+    fun canPaste(): Boolean {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        return clipboard.primaryClipDescription?.hasMimeType("text/*") == true
     }
 
     fun opens(menu: PageMenu) = openMenu(menu)

@@ -203,7 +203,10 @@ pub enum Input {
     Pasted(Clip),
     /// An item was chosen, by its number.
     Chosen(u32),
-    /// The menu asked for with [`Ask::Menu`] went away, with a choice or not.
+    /// The answer to [`Ask::CanPaste`].
+    CanPaste(bool),
+    /// The menu asked for with [`Ask::Menu`] went away, with a choice or not,
+    /// or the system put away the one in [`Wants::over_words`] by itself.
     MenuClosed,
     /// A page took the keyboard, by a press in it.
     PageHasKeys(u64),
@@ -370,6 +373,10 @@ pub enum Ask {
     Copy(Clip),
     /// Answered with [`Input::Pasted`].
     Paste,
+    /// Whether there are words on the clipboard, which the system tells with
+    /// no question to the person. Answered with [`Input::CanPaste`]. Only what
+    /// is under a finger asks.
+    CanPaste,
     /// Opens a menu with its corner here. It is of this, where something was
     /// pressed for it, or of the place alone.
     Menu {
@@ -499,8 +506,9 @@ pub struct Wants {
     /// together with those of a menu that is open. The toolkit takes their
     /// shortcuts from [`Input::Key`] itself where the system has none.
     pub menus: Rc<Vec<MenuItem>>,
-    /// The menu beside words a finger has selected, for as long as it is to
-    /// be there: not while they are being selected, or scrolled.
+    /// The menu beside words a finger has selected, or where it tapped to
+    /// paste, for as long as it is to be there: not while they are being
+    /// selected, or scrolled.
     pub over_words: Option<MenuOf>,
     /// Where a finger that moves an end of what is selected has it, and the
     /// caret there: the finger covers the words it goes by.

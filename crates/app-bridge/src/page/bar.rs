@@ -68,6 +68,9 @@ pub struct BarChoice {
     pub ticked: bool,
     /// It deletes something.
     pub warns: bool,
+    /// It reads the clipboard. iOS lets a menu's own Paste do that without
+    /// asking the person first.
+    pub pastes: bool,
     /// Off without.
     pub act: Option<Arc<BarAct>>,
 }

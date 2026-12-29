@@ -61,7 +61,7 @@ sends a client secret or asks for scopes.
 | `/api/auth/logout` | POST | app, profile runtime | Revokes the session the bearer names, at once and for every endpoint. A profile's sign-out calls it first, waiting at most ten seconds; a failure is logged and the sign-out goes ahead. The app calls it for a session no profile kept. |
 | `/api/me` | GET | app, profile runtime | Who the session belongs to: `sub`, `email`, `name`, `picture`. `sub` is the account identifier everything else is keyed by. The runtime reads it when a profile is bound, where a `401` refuses the sign-in, and again after every relay credential it fetches, so a renamed account or a new picture reaches clients within the hour. The app reads it before deleting an account. |
 | `/api/graphql` | POST | app | The access read, below: what the account has bought, for the screens that show it. A daemon does not make it. |
-| `/api/connect` | GET | profile runtime | A relay credential, below. A sandbox's own token is taken here too. |
+| `/api/connect` | GET, POST | profile runtime | A relay credential, below. A sandbox's own token is taken by the GET too. The POST settles which relay the account's devices meet at. |
 | `/api/sandboxes` | POST | profile runtime | A token for one sandbox: `{"host_id": "<uuid>"}` answers `{"token": "amuxsbx_..."}`. `403` without Pro. Asking again gives another, and the earlier ones stay good. See [A sandbox's token](#a-sandboxs-token). |
 | `/api/sandboxes/{host_id}` | DELETE | profile runtime | Ends every token that sandbox has. `204`, with or without Pro, and when it had none. |
 | `/api/purchases` | POST | app | A purchase the App Store signed, below. |
@@ -210,8 +210,20 @@ and offer to manage no subscription.
 ## Relay credentials
 
 A signed-in profile asks `GET /api/connect` for a relay credential. The answer
-is `host`, `port`, `token`, `expires_at` and `tier` (`free` or `pro`). The
-profile dials that relay over QUIC, with TLS over TCP started 300 ms later
+is `host`, `port`, `token`, `expires_at` and `tier` (`free` or `pro`).
+
+Every device of an account meets at one relay, its home, so that no two relays
+ever have to pass traffic between them. The account's first device chooses it.
+While an account has no home the answer also carries `relays`, each an `id`,
+`host` and `port`, and its credential is for the first of them. The profile
+times a TCP connection to each, leaving out any that takes over two seconds,
+and sends `POST /api/connect` with `{"relays": [{"id": "...", "ms": 12.5}]}`.
+The account service makes the fastest the home, unless another device settled
+it first, and answers with a credential for the home and no `relays`. When the
+POST fails the profile uses the credential it was first given, and the next
+one it fetches tries again.
+
+The profile dials that relay over QUIC, with TLS over TCP started 300 ms later
 as the fallback (or TLS alone for an hour after QUIC failed where TCP did
 not), and presents the token. A link lost or a dial failed is tried again
 after a second doubling to five minutes, jittered.
@@ -255,6 +267,11 @@ the launch fetches a fresh one. If the relay refuses a kept credential, the
 profile forgets it and fetches a fresh one at once; only a refusal of that
 fresh one asks for a sign-in. Signing in or out forgets the kept credential.
 
+A kept credential can name a relay that is gone or that the account has moved
+from. After three dials in a row that reach no relay, the profile asks the
+account service for a fresh one before the fourth; if that does not answer
+either, it dials the kept one again.
+
 The plan a credential carries is only as fresh as its fetch, so a profile
 renews it once it is an hour old (at once, after the link comes up, for a kept
 one older than that) and hourly while connected, sending each renewal to the
@@ -268,8 +285,12 @@ and those profiles refresh at once, so a purchase made on the phone reaches
 the desktops it connects to within a round trip. A free link that connects
 beside a paid one on its account is asked the same way, since a credential
 kept from an earlier launch can name a plan the account has since left. The
-three-minute renewal covers a purchase no link has presented yet. Every
-renewal is kept for the next launch.
+hourly renewal covers a purchase no link has presented yet. Every
+renewal is kept for the next launch. One the account service does not answer
+leaves the link up on the credential it presented last, and is tried again
+five minutes later; the relay ends the link only when that credential expires.
+One that names another relay closes the link, and the profile dials the new
+relay.
 
 ## A purchase reaching amux.sh
 
@@ -418,9 +439,9 @@ it does not know is logged and ignored, so the same file serves the relay
 versions either side of a deploy or a rollback:
 
 ```toml
-host_name = "s1.amux.sh"    # the name credentials are minted for
-tcp_port = 9001             # the TLS listener; credentials name this port
-udp_port = 9001             # the QUIC listener; the TCP port when absent
+host_name = "eu-central-1.amux.sh"   # the name credentials are minted for
+tcp_port = 443              # the TLS listener; credentials name this port
+udp_port = 443              # the QUIC listener; the TCP port when absent
 cloud_url = "https://amux.sh"
 tls_cert = "/etc/amux-relay/tls/fullchain.pem"
 tls_key = "/etc/amux-relay/tls/privkey.pem"
@@ -521,6 +542,21 @@ operator's credential command when it is needed
 authorization code and every token are used and dropped; the account
 identifier is not printed at all. When the address, the password or the
 login form is missing, a recipe names which and exits non-zero.
+
+## Checking a relay
+
+A relay can run, listen and still refuse everyone: its `host_name` or port may
+differ from the ones credentials name, or it may not reach the account service's
+keys. `relay-check` links to it as a host does, over QUIC and then over TCP, and
+fails unless the relay admits the credential on both:
+
+```sh
+printf %s "$TOKEN" | scripts/buck2 run //crates/qualification:relay-check -- eu-central-1.amux.sh 443
+```
+
+The credential must name that relay. The account service prints one for an
+account that does not exist, good for five minutes (`relay-token <relay>`), so a
+check needs nobody's account and reaches nobody's devices.
 
 ## Which cloud a pairing invitation names
 

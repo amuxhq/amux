@@ -37,6 +37,9 @@ const RENEWALS: &str = "renewals";
 const CODES: &str = "codes";
 const TOKEN: &str = "token";
 const LOCKED: &str = "locked";
+const HELD_BACK: &str = "held-back";
+/// What an update says that leaves its program as it was.
+pub const NO_NEWER: &str = "Already the newest on this channel.";
 
 /// The token `claude setup-token` makes.
 pub fn claude_token() -> String {
@@ -83,6 +86,14 @@ impl Vendor {
     /// The keychain of this Mac takes nothing until somebody unlocks it.
     pub fn keychain_is_locked(&self) {
         self.write(LOCKED, "");
+    }
+
+    /// Updates end well and change nothing, or no longer do.
+    pub fn holds_updates_back(&self, does: bool) {
+        match does {
+            true => self.write(HELD_BACK, ""),
+            false => std::fs::remove_file(self.0.join(HELD_BACK)).expect("it did"),
+        }
     }
 
     /// What `program` keeps of its own sign-in on this computer.
@@ -165,6 +176,10 @@ pub fn main(dir: &Path, args: &[String]) -> i32 {
         }
         ["update", "--check", "--json"] => {
             println!("{}", json!({ "latestVersion": NEXT_VERSION }));
+            0
+        }
+        ["update" | "upgrade", ..] if vendor.0.join(HELD_BACK).exists() => {
+            println!("{NO_NEWER}");
             0
         }
         ["update" | "upgrade", ..] => {

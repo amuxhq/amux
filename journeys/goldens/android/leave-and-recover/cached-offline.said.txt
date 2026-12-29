@@ -1,5 +1,5 @@
 button Back
-button keeper, desk · away
+button keeper, desk · offline
 button More
 text Remember this recovery turn.
 text Worked for <t>

@@ -1,5 +1,5 @@
 button Back
-button bystander, desk · away
+button bystander, desk · offline
 button More
 text Get ready.
 text Worked for <t>

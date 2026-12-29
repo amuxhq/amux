@@ -571,6 +571,23 @@ mod tests {
         relay_limited(QUIC_HANDSHAKE_RATE_LIMIT, 1).await
     }
 
+    /// Waits until the host of `first` can dial `relay` again: it has a token
+    /// to come back with, and the relay, which sends that a moment before it
+    /// counts the handshake over, has its one slot free.
+    async fn ready_to_return(relay: &Running, first: &quinn::Connection) {
+        patience::until("a token, and the relay's slot to be free", || {
+            let received = first.stats().frame_rx.new_token;
+            let running = relay.server.inner.admission.running();
+            async move {
+                (received >= 1 && running == 0)
+                    .then_some(())
+                    .ok_or_else(|| format!("{received} tokens, {running} handshakes running"))
+            }
+        })
+        .await
+        .unwrap();
+    }
+
     /// A relay taking `rate` handshakes a window from each source, and
     /// `concurrency` at once.
     async fn relay_limited(rate: usize, concurrency: usize) -> Running {
@@ -825,16 +842,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(relay.server.retries_sent(), 1, "a first dial is retried");
-        patience::until("the relay's tokens to arrive", || {
-            let received = first.stats().frame_rx.new_token;
-            async move {
-                (received >= 1)
-                    .then_some(())
-                    .ok_or_else(|| format!("{received} tokens"))
-            }
-        })
-        .await
-        .unwrap();
+        ready_to_return(&relay, &first).await;
         first.close(0_u32.into(), b"done");
         let second = endpoint
             .connect_with(relay.client.clone(), udp_addr, NAME)
@@ -873,16 +881,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(relay.server.retries_sent(), 1, "a first dial is retried");
-        patience::until("the relay's tokens to arrive", || {
-            let received = first.stats().frame_rx.new_token;
-            async move {
-                (received >= 1)
-                    .then_some(())
-                    .ok_or_else(|| format!("{received} tokens"))
-            }
-        })
-        .await
-        .unwrap();
+        ready_to_return(&relay, &first).await;
         first.close(0_u32.into(), b"done");
 
         let relaunched = process();
@@ -917,16 +916,7 @@ mod tests {
             .unwrap()
             .await
             .unwrap();
-        patience::until("the relay's tokens to arrive", || {
-            let received = first.stats().frame_rx.new_token;
-            async move {
-                (received >= 1)
-                    .then_some(())
-                    .ok_or_else(|| format!("{received} tokens"))
-            }
-        })
-        .await
-        .unwrap();
+        ready_to_return(&relay, &first).await;
         first.close(0_u32.into(), b"done");
         let old_port = endpoint.socket.local_addr().unwrap();
         endpoint
@@ -983,16 +973,7 @@ mod tests {
             .unwrap()
             .await
             .unwrap();
-        patience::until("the relay's tokens to arrive", || {
-            let received = first.stats().frame_rx.new_token;
-            async move {
-                (received >= 1)
-                    .then_some(())
-                    .ok_or_else(|| format!("{received} tokens"))
-            }
-        })
-        .await
-        .unwrap();
+        ready_to_return(&relay, &first).await;
         first.close(0_u32.into(), b"done");
         let refused = tokio::time::timeout(
             Duration::from_secs(1),

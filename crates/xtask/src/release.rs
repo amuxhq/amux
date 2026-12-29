@@ -1,7 +1,7 @@
 //! Building, tagging and deploying an amux release: the `amux` binaries for
 //! every platform and the Mac app, one version, one tag, one manifest.
 //!
-//! CI cuts a release from main twice a day, a nightly, in three jobs:
+//! CI cuts a release from main every four hours, a nightly, in three jobs:
 //! `build-nova` (Linux and Windows on the build host), `build-macos` (the
 //! Mac's binary and the app, signed with a Developer ID certificate the job
 //! imports, and notarized) and `publish-nightly`, which tags

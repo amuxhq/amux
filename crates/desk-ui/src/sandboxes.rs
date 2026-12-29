@@ -4,7 +4,7 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    AddsFile, Amount, CanRun, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow,
+    AddsFile, Amount, CanRun, Lacks, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow,
     SandboxRow, SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, Button, FieldId, Notice, Why};
@@ -18,7 +18,7 @@ use gui::geom::rect;
 use gui::text::span;
 use gui::window::Key;
 
-use crate::composer::with_code;
+use crate::composer::{coded, with_code};
 use crate::controls::{
     Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
 };
@@ -66,7 +66,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     }
     let rows = page.sign_ins.iter().map(signed_in);
     let rows = rows.chain([personal_row(&page.personal)]);
-    parts.push(group("Signed In To", rows, &page.reads_everything));
+    parts.push(group("Every Sandbox Has", rows, &page.reads_everything));
     let unknown = page.unknown.iter();
     parts.extend(unknown.map(|it| group(&it.title, it.rows.iter().map(unknown_row), "")));
     let page = wide_page("sandboxes", WIDEST, parts);
@@ -599,4 +599,17 @@ pub fn asks<'a>(
     })
     .pad(20.0);
     (&away.act, sheet(&it.title, shown))
+}
+
+/// What could not be brought to a sandbox that is being set up: all of it
+/// leads to where it is added.
+pub fn lacks(it: &Lacks) -> El<Do> {
+    let mut parts: Vec<_> = coded(&it.said).collect();
+    parts.push(span(" ".to_owned(), SMALL, SECONDARY));
+    parts.push(span(it.add.label.clone(), SMALL, TEXT).under(QUATERNARY));
+    parts.push(span(".".to_owned(), SMALL, SECONDARY));
+    rich(parts)
+        .pads([2.0, 0.0, 2.0, 30.0])
+        .name(it.whole().replace('`', ""))
+        .press(offer(&it.add.act))
 }

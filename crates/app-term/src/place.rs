@@ -1361,7 +1361,10 @@ impl Place {
             self.panel = false;
             // Typing, or a click, goes back to the message.
             self.needs = None;
-            if let Act::NewAgent(_, NewAgentAct::StartFromTyped(_)) = &act
+            if let Act::NewAgent(
+                _,
+                NewAgentAct::StartFromTyped(_) | NewAgentAct::RepositoryTyped(_),
+            ) = &act
                 && let Some((_, open)) = &mut self.flyover
             {
                 open.typed();
@@ -1490,6 +1493,15 @@ impl Place {
         }
         if self.flyover.is_some() && self.flyover_here(body, cx.told()).is_none() {
             self.flyover = None;
+            moved = true;
+        }
+        // A list that something on the page opened, rather than its letter.
+        if self.flyover.is_none()
+            && let Some(on @ On::NewAgent(profile)) = &self.on(body)
+            && let Some(of) = flyover::opened(body, profile, &self.manner, cx.told())
+        {
+            let open = flyover::open_setting(on, &self.manner, body, of, cx);
+            self.flyover = open.map(|open| (on.clone(), open));
             moved = true;
         }
         if self.needs.is_some() && self.needs(body, cx.told()).on.is_none() {

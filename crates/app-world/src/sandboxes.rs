@@ -44,6 +44,10 @@ pub struct Sandboxes {
     /// The branches and pull requests of a repository or folder; one that
     /// is not here is answered as a device that knows no such call does.
     pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
+    /// What their GitHub account opens, those pushed to last first.
+    pub on_github: Vec<wire::GitHubRepository>,
+    /// Why GitHub names none.
+    pub github_trouble: wire::GitHubTrouble,
     /// Only what the checkout knows is ever said of them.
     pub github_is_silent: bool,
     /// What each sandbox would lose.
@@ -157,6 +161,7 @@ pub(crate) fn answer(
             | Request::RecoverUnknownMachine(_)
             | Request::DeleteUnknownMachine(_)
             | Request::ListStartPoints(_)
+            | Request::ListGitHubRepositories(_)
             | Request::SetUpSandboxes(_)
             | Request::ChangeSandboxes(_)
             | Request::TurnOffSandboxes(_)
@@ -356,6 +361,17 @@ pub(crate) fn answer(
                 true => Box::pin(first.chain(futures_util::stream::pending())),
                 false => Box::pin(first.chain(futures_util::stream::iter([said(found)]))),
             }
+        }
+        Request::ListGitHubRepositories(list) => {
+            let kept = kept.borrow();
+            let query = list.query.to_lowercase();
+            let named = kept.on_github.iter();
+            let named = named.filter(|one| one.address.contains(&query)).take(100);
+            let found = wire::ListGitHubRepositoriesResponse {
+                repositories: named.cloned().collect(),
+                trouble: kept.github_trouble as i32,
+            };
+            one(async move { Ok(Response::ListGitHubRepositories(Box::new(found))) })
         }
         Request::DisconnectSandboxProvider(_) => {
             done!(DisconnectSandboxProvider)

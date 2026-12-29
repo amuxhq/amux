@@ -13,8 +13,8 @@
 //!   behind them.
 //! - What is started is what the page showed when it was pressed.
 //!
-//! `rules` is the page, `place` where it runs and what it starts from, `needs` what a sandbox has to have
-//! first, `starts` the agents on their way, `folders` the
+//! `rules` is the page, `place` where it runs and what it starts from,
+//! `repositories` what a sandbox is of, `needs` what it has to have first, `starts` the agents on their way, `folders` the
 //! chooser of a folder, `offers` what each agent can be started with, `keep`
 //! what outlives the app, and `view` what is shown.
 
@@ -23,6 +23,7 @@ mod keep;
 mod needs;
 mod offers;
 mod place;
+mod repositories;
 mod rules;
 mod starts;
 mod view;
@@ -40,9 +41,11 @@ pub use offers::Offered;
 use offers::Offers;
 use place::Points;
 pub use place::{
-    NewSandboxView, PlaceChoice, PlaceMark, RepositoryChoice, RunsIn, SandboxPlace, SandboxPlaces,
-    StartFromView, StartPoint, StartRow, clones, runs_in_sandboxes,
+    NewSandboxView, PlaceChoice, PlaceMark, RunsIn, SandboxPlace, SandboxPlaces, StartFromView,
+    StartPoint, StartRow, clones, runs_in_sandboxes,
 };
+use repositories::ChoosingRepository;
+pub use repositories::{RepositoriesView, RepositoryChoice};
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;
@@ -122,6 +125,9 @@ pub enum NewAgentAct {
     AllowOutside(u32),
     /// The repository a sandbox is of, by its address.
     Repository(String),
+    /// Opens the list of repositories, or closes it.
+    ChoosingRepository(bool),
+    RepositoryTyped(Edit),
     /// In a sandbox on this, by the provider's id.
     RunOn(ByteKey),
     /// Copies the person's instructions and skills with the first sandbox, or
@@ -234,6 +240,7 @@ pub struct NewAgent {
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.
     searching: Field,
+    choosing_repository: Option<ChoosingRepository>,
     choosing: Option<Choosing>,
     /// Folders being kept or taken off a device's list.
     changes: Vec<FolderChange>,

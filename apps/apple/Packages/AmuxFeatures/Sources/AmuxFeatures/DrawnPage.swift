@@ -455,7 +455,8 @@ extension DrawnPageField {
 
     private var isSearch: Bool {
         switch field {
-        case .agentSearch, .findFiles, .fileSearch, .newAgentFolder, .startFrom, .reviewSearch: true
+        case .agentSearch, .findFiles, .fileSearch, .newAgentFolder, .startFrom, .findRepository,
+             .reviewSearch: true
         default: false
         }
     }

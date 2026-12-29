@@ -15,7 +15,9 @@ The app runs on Android phones with Android 14 or newer (portrait orientation).
 You don't need an account to use it on your local network.
 
 To pair it with a device, see
-[Connect your phone](../get-started/connect-your-phone.md).
+[Connect your phone](../get-started/connect-your-phone.md). With no computer to
+pair, choose **Use the Cloud Instead** on the first screen and
+[start with only a phone](sandboxes.md#with-only-a-phone).
 
 ## Pairing and reaching your devices
 
@@ -203,7 +205,8 @@ An agent in a [sandbox](sandboxes.md) has a Linux machine of its own, on one of 
 computers or in the cloud. In the cloud it goes on with your computers off.
 
 - **Start one:** in New Agent, tap **Runs In** and choose where under **New
-  Sandbox**. Pick the repository and what to start from, and tap **Start in a New
+  Sandbox**. Pick the repository, one of yours on GitHub or any other you type, and
+  what to start from, and tap **Start in a New
   Sandbox**. Its chat opens for your first message. If something is missing, such
   as a sign-in, the page has the button for it.
 - **Set up:** open **Sandboxes** from your picture. You can turn them on for a

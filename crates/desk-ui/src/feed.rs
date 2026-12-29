@@ -66,7 +66,7 @@ fn entry(what: &What<Do>) -> El<Do> {
             let caption = says::underway(landing.prompt.underway, &landing.device);
             bubble(&message, caption, 0)
         }
-        What::Activity(at_work) => maybe(at_work.as_ref(), working_line),
+        What::Activity(at_work) => maybe(at_work.as_deref(), working_line),
         What::Older(older, device) => maybe(says::older(*older, device), |said| {
             let said = words(span(said, SMALL, TERTIARY)).aside();
             column([said.side(Align::Middle)]).height(28.0)
@@ -229,6 +229,7 @@ fn working_line(at_work: &AtWork) -> El<Do> {
     let AtWork {
         notice,
         jobs,
+        lacks,
         now_ms,
     } = at_work;
     let (said, clock) = says::activity(notice, *now_ms);
@@ -239,10 +240,11 @@ fn working_line(at_work: &AtWork) -> El<Do> {
         spans.push(span(format!("  {more}"), even, TERTIARY));
     }
     let dot = row([working()]).pad_xy(6.0, 0.0);
-    row([dot, rich(spans).lines(1).aside()])
+    let at_work = row([dot, rich(spans).lines(1).aside()])
         .gap(12.0)
-        .height(28.0)
-        .pads([2.0, 0.0, 8.0, 0.0])
+        .height(28.0);
+    let lacks = maybe(lacks.as_ref(), crate::sandboxes::lacks);
+    column([at_work, lacks]).pads([2.0, 0.0, 8.0, 0.0])
 }
 
 #[cfg(test)]

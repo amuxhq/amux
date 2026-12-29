@@ -1,7 +1,7 @@
 load("//build:rust.bzl", "amux_files", "amux_rust_library", "cargo_deps", "cargo_dev_deps")
 
 amux_rust_library(
-    srcs = glob(["src/**", "icon/**"]),
+    srcs = glob(["src/**"]),
     deps = cargo_deps(),
     test_deps = cargo_dev_deps(),
     test_include = {"//:tests/stories.json": "tests/stories.json"},

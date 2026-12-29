@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Cursor;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
@@ -27,6 +27,15 @@ use crate::does::Does;
 use crate::icons;
 use crate::look::{Look, MEDIUM};
 use crate::said::{chip_words, facts};
+
+/// The app's icon, as a PNG file.
+pub const ICON_FILE: &[u8] = include_bytes!("../icon/128@2x.png");
+
+pub fn app_icon() -> Arc<Pixels> {
+    static ICON: LazyLock<Arc<Pixels>> =
+        LazyLock::new(|| read(ICON_FILE, 256).expect("the app's own icon is a picture"));
+    ICON.clone()
+}
 
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.

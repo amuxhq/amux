@@ -221,11 +221,13 @@ const RUN_WITH_SECRET: &str = "Runs a command that needs a key you don't have, s
 The person sees the exact command and allows it, amux gives the program their key, and you get its \
 output with the key hidden. Use request_with_secret instead when a web request would do.";
 
-const PROPOSE_SETUP: &str = "Propose the `.agents/setup` and `.agents/resume` in your checkout to \
-your person, as what new sandboxes of this repository are set up with. They see both files whole, \
-or what changed, and answer when they like. It answers at once: carry on without waiting. With no \
-`.agents/setup` there it says that the repository can't be set up, and the summary why. A later \
-proposal takes the place of one nobody has answered.";
+const PROPOSE_SETUP: &str = "Propose to your person what new sandboxes of this repository start \
+with: the `.agents/setup` and `.agents/resume` in your checkout, and the lines you added to a \
+`.env` file or another file they share with sandboxes. They see both scripts whole, or what \
+changed, and of each added line only its name, and answer when they like. It answers at once: \
+carry on without waiting. Either can change without the other. With no `.agents/setup` there and \
+no line added it says that the repository can't be set up, and the summary why. A later proposal \
+takes the place of one nobody has answered.";
 
 /// What the server tells the model at initialize. Claude defers some MCP
 /// tools behind its tool search, naming them only, but always shows a

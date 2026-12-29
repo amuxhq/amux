@@ -435,6 +435,43 @@ async fn a_person_keeps_instructions_and_skills_for_every_sandbox() {
     };
     let gone = service.read_shared_file(gone).await.unwrap_err();
     assert_eq!(gone.code(), tonic::Code::NotFound);
+
+    let ship = install.path("home/.agents/skills/ship");
+    std::fs::create_dir_all(&ship).unwrap();
+    std::fs::write(ship.join("SKILL.md"), told).unwrap();
+    std::fs::create_dir_all(install.path("home/.codex")).unwrap();
+    std::fs::write(install.path("home/.codex/AGENTS.md"), "Be kind.").unwrap();
+    let find = service.find_personal(wire::FindPersonalRequest {});
+    let found = find.await.unwrap().into_inner();
+    let text = &found.texts[0];
+    assert!(!format!("{text:?}").contains("kind"));
+    let import = wire::ImportPersonalRequest {
+        text: text.path.clone(),
+        skills: vec![found.skills[0].name.clone()],
+    };
+    service.import_personal(import).await.unwrap();
+    assert_eq!(personal().skills[0].description, "Ship it");
+    let read = wire::ReadSharedFileRequest {
+        name: named(Name::Instructions(wire::Instructions {})),
+    };
+    let read = service.read_shared_file(read).await.unwrap().into_inner();
+    assert_eq!(read.contents, b"Be kind.");
+
+    let large = "x".repeat(60 * 1024);
+    let save = |n: u32| wire::SaveSharedFileRequest {
+        name: named(Name::File(wire::RepositoryFile {
+            repository: "github.com/acme/shop".into(),
+            path: format!("{n}/.env"),
+        })),
+        contents: large.clone().into(),
+        executable: false,
+    };
+    for n in 0..17 {
+        service.save_shared_file(save(n)).await.unwrap();
+    }
+    let over = service.save_shared_file(save(17)).await.unwrap_err();
+    assert_eq!(over.code(), tonic::Code::InvalidArgument);
+    service.save_shared_file(save(0)).await.unwrap();
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }

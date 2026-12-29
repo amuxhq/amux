@@ -259,6 +259,7 @@ CRATES = {
         "deps": [
             "//crates/attachments:attachments",
             "//crates/highlight:highlight",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
@@ -1579,6 +1580,7 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/os:os",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
             "//third-party/rust:prost",

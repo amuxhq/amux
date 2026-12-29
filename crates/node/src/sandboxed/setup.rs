@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 use daemon_core::payload::{Push, Pushed};
 use daemon_core::workspaces::StartFrom;
 use prost::Message as _;
-use sandbox_guest::files;
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sandbox_guest::secrets::{self, Secret};
+use sandbox_guest::{files, personal};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
 use wire::{
@@ -28,6 +28,7 @@ use super::instructions::{self, Stands};
 use super::work::{self, checkout, work_folder};
 use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
+use crate::shared::files::find;
 use crate::shared::sandboxes::{has_no, said_no, script};
 
 /// The file, in the installation's root.
@@ -181,7 +182,7 @@ impl Sandboxed {
             let own = scripts::own(folder, "HEAD").map_err(io)?;
             let script = own.or(known).ok_or("nothing says how it is set up")?;
             let changed = scripts::put(folder, &script).map_err(io)?;
-            self.runs(folder).script(SET_UP)?;
+            self.runs_script(&self.runs(folder), SET_UP)?;
             scripts::put_back(folder, &changed).map_err(io)?;
             let packages = scripts::packages(folder, &script).map_err(io)?;
             os::fs::write_durably(&self.root.join(IS_SET_UP), packages.as_bytes()).map_err(io)?;
@@ -224,22 +225,36 @@ impl Sandboxed {
                 },
                 String::new(),
             );
-            runs.script(SET_UP)?;
+            self.runs_script(&runs, SET_UP)?;
             os::fs::write_durably(&done, packages.as_bytes()).map_err(io)?;
             if *from == StartFrom::DefaultBranch {
                 self.keep_part(|part| part.copy_is_old = true)?;
             }
         }
         if folder.join(RESUME).is_file() {
-            runs.script(RESUME)?;
+            self.runs_script(&runs, RESUME)?;
             self.has_resumed()?;
         }
         scripts::put_back(folder, &changed).map_err(io)
     }
 
+    /// Runs one of the repository's own scripts. What it does to a file of its
+    /// person's is no agent's change to it.
+    fn runs_script(&self, runs: &Runs, script: &str) -> Result<(), String> {
+        let places = super::places(&self.root);
+        files::around_a_script(&places, &runs.folder, || runs.script(script))
+            .map_err(|error| format!("looking at the files it was given: {error}"))?
+    }
+
     fn has_resumed(&self) -> Result<(), String> {
         let boot = crate::generation::boot_id().unwrap_or_default();
         self.keep_part(|part| part.resumed_on = boot)
+    }
+
+    /// Has what the project needs running started once more, the next time it is
+    /// looked at.
+    pub(super) fn resumes_again(&self) -> Result<(), String> {
+        self.keep_part(|part| part.resumed_on.clear())
     }
 
     /// Starts what the project needs running again, on a machine that has
@@ -253,7 +268,9 @@ impl Sandboxed {
         let boot = crate::generation::boot_id().unwrap_or_default();
         let (has_run, proposed) = {
             let part = self.part.lock().unwrap();
-            (part.resumed_on == boot, part.proposal.is_some())
+            let proposed = part.proposal.as_ref();
+            let proposed = proposed.is_some_and(files::is_of_a_setup);
+            (part.resumed_on == boot, proposed)
         };
         let is_set_up = self.root.join(IS_SET_UP).exists() || proposed;
         let folder = checkout(&work_folder(), repository).ok();
@@ -264,7 +281,7 @@ impl Sandboxed {
         let Ok(held) = self.enter() else { return };
         let sandboxed = self.clone();
         std::thread::spawn(move || {
-            let ran = sandboxed.runs(&folder).script(RESUME);
+            let ran = sandboxed.runs_script(&sandboxed.runs(&folder), RESUME);
             if let Err(said) = ran.and_then(|()| sandboxed.has_resumed()) {
                 let said = sandboxed.told(&folder, &said);
                 tracing::warn!(said, "what the project needs running did not start");
@@ -275,12 +292,15 @@ impl Sandboxed {
     }
 
     /// Has the agents that start here from now on read how the repository
-    /// stands, once it is checked out.
+    /// stands, once it is checked out, after what their person tells every
+    /// agent.
     pub(super) fn instructs(&self) -> Result<(), String> {
         let config = self.config.lock().unwrap().clone();
         let stands = config.repository.as_ref().map(|repository| {
             let list = super::list(&config);
-            let proposed = self.part.lock().unwrap().proposal.is_some();
+            let part = self.part.lock().unwrap();
+            let proposed = part.proposal.as_ref().is_some_and(files::is_of_a_setup);
+            drop(part);
             let folder = checkout(&work_folder(), repository).unwrap_or_default();
             match () {
                 () if own_in_git(&folder) => Stands::SaysItself,
@@ -291,7 +311,10 @@ impl Sandboxed {
                 () => Stands::NotSetUp,
             }
         });
-        instructions::write(&super::places(&self.root).home, stands)
+        let machine = (instructions::HEADING, &*instructions::text(stands));
+        let begun = config.work.is_none();
+        personal::apply(&super::places(&self.root), &config.values, machine, begun)
+            .map_err(|error| format!("putting what its agents are told in place: {error}"))
     }
 
     /// Proposes what the agent `agent` wrote to its person, and answers what
@@ -308,9 +331,9 @@ impl Sandboxed {
         }
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.clone();
-        let address = repository
-            .ok_or_else(|| cannot("it has no repository"))?
-            .address;
+        let repository = repository.ok_or_else(|| cannot("it has no repository"))?;
+        let address = repository.address.clone();
+        let address_of = address.clone();
         let id = agent.clone();
         let row = runtime.read_store(move |store| store.agent_by_id(&id));
         let row = row.await.map_err(super::failed("reading the agent"))?;
@@ -320,7 +343,14 @@ impl Sandboxed {
         let sandboxed = self.clone();
         let wrote = super::blocking(move || {
             let folder = crate::workspaces::toplevel(&started_in).unwrap_or(started_in);
-            let read = |path: &str| match std::fs::read_to_string(folder.join(path)) {
+            // Git leaves both files out, so a worktree has none unless its agent
+            // wrote them there.
+            let main = checkout(&work_folder(), &repository).map_err(std::io::Error::other)?;
+            let scripts_at = match folder.join(SET_UP).is_file() {
+                true => &folder,
+                false => &main,
+            };
+            let read = |path: &str| match std::fs::read_to_string(scripts_at.join(path)) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
                 read => read,
             };
@@ -328,13 +358,21 @@ impl Sandboxed {
                 setup: read(SET_UP)?,
                 resume: read(RESUME)?,
             };
-            let secrets = sandboxed.secrets(&config, &folder);
-            Ok((own_in_git(&folder), secrets, script))
+            let scripts = [&*script.setup, &*script.resume];
+            let is_public = |value: &str| scripts::has(&folder, "HEAD", value);
+            let others: Vec<String> = find(&folder).into_iter().map(|it| it.path).collect();
+            let values = &config.values;
+            let adds = files::added(values, &address_of, &folder, &others, &scripts, is_public)?;
+            let mut secrets = sandboxed.secrets(&config, &folder);
+            for file in &adds {
+                secrets.extend(secrets::in_file(&file.path, &file.lines, is_public));
+            }
+            Ok((own_in_git(&folder), secrets, script, adds))
         });
-        let (has_own, secrets, wrote) = wrote
+        let (has_own, secrets, wrote, adds) = wrote
             .await
             .map_err(|error| cannot(format!("reading {SET_UP}: {error}")))?;
-        if has_own {
+        if has_own && adds.is_empty() {
             return Err(cannot(format!(
                 "this repository has its own `{SET_UP}` in Git: change it there, with your work"
             )));
@@ -352,21 +390,31 @@ impl Sandboxed {
         }
         let saved = self.saved();
         let list = super::list(&self.config.lock().unwrap());
-        let script = (!wrote.setup.trim().is_empty()).then_some(wrote);
-        match &script {
-            Some(script) if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
-                return Ok(
-                    "Nothing changed: new sandboxes already start from exactly this.".into(),
-                );
+        let mut script = (!has_own && !wrote.setup.trim().is_empty()).then_some(wrote);
+        let known = script.as_ref().and_then(|script| match () {
+            () if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
+                Some("Nothing changed: new sandboxes already start from exactly this.")
             }
-            Some(script) if said_no(&list, &address, script) => {
-                return Ok(
-                    "Your person already said no to exactly this. Carry on without it.".into(),
-                );
+            () if said_no(&list, &address, script) => {
+                Some("Your person already said no to exactly this. Carry on without it.")
             }
-            _ => {}
+            () => None,
+        });
+        if let Some(known) = known {
+            if adds.is_empty() {
+                return Ok(known.into());
+            }
+            script = None;
+        }
+        if script.is_none() && !adds.is_empty() {
+            let part = self.part.lock().unwrap();
+            let last = part.proposal.as_ref();
+            if last.is_some_and(|last| last.script.is_none() && last.adds == adds) {
+                return Ok("Your person was asked about exactly this already. Carry on.".into());
+            }
         }
         let is_script = script.is_some();
+        let is_file = !adds.is_empty();
         self.keep_part(|part| {
             let number = part.proposal.as_ref().map_or(0, |last| last.number) + 1;
             part.proposal = Some(SetUpProposal {
@@ -374,14 +422,14 @@ impl Sandboxed {
                 agent_id: agent.clone(),
                 script,
                 summary,
-                ..SetUpProposal::default()
+                adds,
             });
         })
         .map_err(cannot)?;
         if let Err(why) = self.instructs() {
             tracing::warn!(why, "later agents here are told what no longer holds");
         }
-        if !is_script {
+        if !is_script && !is_file {
             return Ok(format!(
                 "There is no `{SET_UP}`, so your person sees that the repository could not be set \
                  up, and why. Carry on with the task."
@@ -395,7 +443,7 @@ impl Sandboxed {
             name: row.name,
             what: Pushed::Said(Said::SetUpProposed {
                 repository: name,
-                changes: saved.is_some(),
+                changes: saved.is_some() || !is_script,
             }),
             recipients: crate::terminals::phones(runtime).await,
         };

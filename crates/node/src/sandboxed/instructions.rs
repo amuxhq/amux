@@ -1,12 +1,8 @@
-//! What every agent in a sandbox is told of the machine it is on, where its
-//! program reads its person's standing instructions.
+//! What every agent in a sandbox is told of the machine it is on, after its
+//! person's own standing instructions ([`sandbox_guest::personal`]).
 
-use std::path::Path;
-
-/// The files, in the home the agents run in.
-const FILES: [&str; 2] = [".claude/CLAUDE.md", ".codex/AGENTS.md"];
-/// Where amux's own part of them begins, which is the last.
-const HEADING: &str = "# This machine";
+/// What it begins with.
+pub(super) const HEADING: &str = "# This machine";
 
 /// How the sandbox's repository stands, for an agent that starts now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,40 +17,25 @@ pub(super) enum Stands {
     NotSetUp,
 }
 
-/// Writes them, in the place of what they said before. `repository` is none
-/// for a sandbox that has none.
-pub(super) fn write(home: &Path, repository: Option<Stands>) -> Result<(), String> {
-    let text = text(repository);
-    for file in FILES {
-        let at = home.join(file);
-        let held = std::fs::read_to_string(&at).unwrap_or_default();
-        let own = held.split(HEADING).next().unwrap_or_default();
-        let written = match own.trim() {
-            "" => text.clone(),
-            own => format!("{own}\n\n{text}"),
-        };
-        if written == held {
-            continue;
-        }
-        let folder = at.parent().unwrap_or(home);
-        std::fs::create_dir_all(folder)
-            .and_then(|()| std::fs::write(&at, written))
-            .map_err(|error| format!("writing {}: {error}", at.display()))?;
-    }
-    Ok(())
-}
+/// How a key gets to later sandboxes. A script may end up in Git.
+const ADD_A_KEY: &str = "
+If you add a key to a `.env` file that later sandboxes need too, leave it where you work, write it \
+in no script, and call `propose_setup`: the person is asked about it by its name. A plain setting \
+can go in `.agents/resume`.
+";
 
-fn text(repository: Option<Stands>) -> String {
+/// `repository` is none for a sandbox that has none.
+pub(super) fn text(repository: Option<Stands>) -> String {
     let set_up = match repository {
-        None | Some(Stands::SaysItself) => "",
-        Some(Stands::Saved) => {
+        None => String::new(),
+        Some(Stands::SaysItself) => ADD_A_KEY.to_owned(),
+        Some(Stands::Saved) => format!(
             "
 New sandboxes here start from `.agents/setup`. If it's wrong, or you added something every future \
 agent would benefit from, update it and call `propose_setup` once, just before you end your turn.
-"
-        }
-        Some(Stands::First) => {
-            "
+{ADD_A_KEY}"
+        ),
+        Some(Stands::First) => "
 The rest is for the agent the person talks to. If another agent started you, you are a subagent: \
 skip it, and install what your work needs.
 
@@ -64,8 +45,10 @@ This repository isn't set up yet. Do that first, then the task.
 - Get the project running here, and write what it took in `.agents/setup`, so it works on a fresh \
 machine without you, and again on one it already set up, where it skips large data that is already \
 loaded, such as a database dump. `.agents/resume` runs each time a machine \
-starts: put there what has to start again, and any line you add to a `.env` file, because every new \
-sandbox gets a fresh one. It must be safe to run twice. Keep secrets out of both.
+starts: put there what has to start again, and any plain setting you add to a `.env` file, because \
+every new sandbox gets a fresh one. It must be safe to run twice. Keep secrets out of both.
+- A key later sandboxes need goes in the `.env` file where you work, and nowhere else. \
+`propose_setup` offers it to the person by its name.
 - Stop once you're fairly confident another agent could start work: it builds, the app starts, and \
 a quick test or two passes. Don't run whole test suites or fix failing tests. This should take \
 minutes. If one part is slow or stubborn, leave it out and say so.
@@ -74,13 +57,13 @@ later agent can propose a fix.
 
 If the person asks you to skip this, skip it.
 "
-        }
-        Some(Stands::NotSetUp) => {
+        .to_owned(),
+        Some(Stands::NotSetUp) => format!(
             "
 This repository isn't set up. Install what your work needs, and call `propose_setup` only if the \
-person asks for a setup.
-"
-        }
+person asks for a setup, or you added a key.
+{ADD_A_KEY}"
+        ),
     };
     format!(
         "{HEADING}
@@ -91,28 +74,4 @@ own computer is not reachable from it. The machine sleeps when nothing goes on a
 afresh when it wakes, with its files as they were and nothing running.
 {set_up}"
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// It is written again whenever the repository stands otherwise.
-    #[test]
-    fn what_is_told_replaces_what_was_and_leaves_the_rest() {
-        let home = tempfile::tempdir().unwrap();
-        let at = home.path().join(FILES[0]);
-        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(&at, "Use tabs.\n").unwrap();
-        let read = || std::fs::read_to_string(&at).unwrap();
-        write(home.path(), Some(Stands::First)).unwrap();
-        assert!(read().starts_with("Use tabs.\n\n# This machine"));
-        assert!(read().contains("isn't set up yet"));
-        write(home.path(), Some(Stands::Saved)).unwrap();
-        assert!(!read().contains("isn't set up yet"));
-        assert!(read().starts_with("Use tabs.\n\n# This machine"));
-        assert!(read().contains("New sandboxes here start from"));
-        let other = std::fs::read_to_string(home.path().join(FILES[1])).unwrap();
-        assert!(other.starts_with(HEADING));
-    }
 }

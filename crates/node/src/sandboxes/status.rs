@@ -5,13 +5,14 @@ use std::sync::atomic::Ordering;
 
 use sandbox_core::device::Held;
 use sandbox_core::provider::Size;
+use sandbox_guest::files::names;
 use shared_values::List;
 use tokio::sync::watch;
 use wire::sandbox_server::Standing as ServerStanding;
 use wire::{
-    SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
-    SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady, SharedSandbox,
-    SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
+    AddedNames, SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus,
+    SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady,
+    SharedSandbox, SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
 };
 
 use super::chores::Strangers;
@@ -160,14 +161,23 @@ impl ProfileRuntime {
         });
         // Its agent may propose again before the sandbox has heard an answer.
         let is_new = |it: &SetUpProposal| {
-            it.script.as_ref().is_some_and(|script| {
+            it.script.as_ref().map_or(!it.adds.is_empty(), |script| {
                 saved.as_ref().and_then(|saved| saved.script.as_ref()) != Some(script)
                     && !self
                         .shared()
                         .read(|list| said_no(list, &sandbox.repository, script))
             })
         };
-        let open = proposed.filter(|it| !is_older && it.number > answered.number && is_new(it));
+        let mut open = proposed.filter(|it| !is_older && it.number > answered.number && is_new(it));
+        let adds = open.as_mut().map(|it| std::mem::take(&mut it.adds));
+        let proposal_adds = adds
+            .unwrap_or_default()
+            .into_iter()
+            .map(|added| AddedNames {
+                names: names(&added).unwrap_or_default(),
+                path: added.path,
+            });
+        let proposal_adds = proposal_adds.collect();
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -187,6 +197,7 @@ impl ProfileRuntime {
                 .as_ref()
                 .and_then(|_| saved.and_then(|saved| saved.script)),
             proposal: open,
+            proposal_adds,
             outside_author: sandbox.outside_author,
             set_up_ready: ready,
             starts_from_ms: standing.starts_from,

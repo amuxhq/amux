@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
 use prost::Message as _;
-use sandbox_core::device::Heard;
+use sandbox_core::device::{Heard, Trouble};
 use sandbox_core::places::Places;
 use sandbox_core::provider::Plan;
 use sandbox_core::tell::Tells;
@@ -36,7 +36,7 @@ use wire::{
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
+use crate::shared::sandboxes::{SANDBOX, SetUpAt, entries, is_deleted, sandboxes};
 use crate::{HostId, pairing};
 
 mod asked;
@@ -61,7 +61,7 @@ pub(crate) use unmade::answer;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Standing {
     pub power: SandboxPower,
-    pub trouble: SandboxTrouble,
+    pub trouble: Option<Trouble>,
     /// What there is to say of the trouble.
     pub said: String,
     /// Those are the provider's or the sandbox's own words, and not amux's.
@@ -83,30 +83,32 @@ impl Standing {
     fn deleted() -> Self {
         Self {
             power: SandboxPower::Gone,
-            trouble: SandboxTrouble::Gone,
+            trouble: Some(Trouble::Gone),
             said: "it was deleted".into(),
             ..Self::default()
         }
     }
 
-    /// Waiting gets nowhere: the person has to do something first.
-    fn hopeless(&self) -> bool {
-        matches!(
-            self.trouble,
-            SandboxTrouble::Gone
-                | SandboxTrouble::SignIn
-                | SandboxTrouble::Plan
-                | SandboxTrouble::Refused
-                | SandboxTrouble::NeedsPro
-        )
+    fn is_hopeless(&self) -> bool {
+        self.trouble.is_some_and(Trouble::is_hopeless)
     }
-}
 
-impl Standing {
-    /// It never took what it was told, and is left until it is asked for
-    /// again.
-    fn never_answered(&self) -> bool {
-        self.trouble == SandboxTrouble::NeverAnswered
+    /// What is in its way, as clients are told it.
+    pub(crate) fn wire_trouble(&self) -> SandboxTrouble {
+        match self.trouble {
+            None => SandboxTrouble::Unspecified,
+            Some(Trouble::Gone) => SandboxTrouble::Gone,
+            Some(Trouble::SignIn) => SandboxTrouble::SignIn,
+            Some(Trouble::Plan) => SandboxTrouble::Plan,
+            Some(Trouble::NeedsPro) => SandboxTrouble::NeedsPro,
+            Some(Trouble::Refused) => SandboxTrouble::Refused,
+            Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
+            Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
+            Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
+            Some(Trouble::Busy) => SandboxTrouble::Busy,
+            Some(Trouble::ServerOffline) => SandboxTrouble::ServerOffline,
+            Some(Trouble::ServerGettingReady) => SandboxTrouble::ServerGettingReady,
+        }
     }
 }
 
@@ -202,8 +204,8 @@ pub(crate) struct Sandboxes {
     /// What the person's phones are told of them, by account.
     tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
     strangers: watch::Sender<chores::Strangers>,
-    /// The repositories whose copy is being made from step to step here.
-    carried: Mutex<BTreeSet<String>>,
+    /// The copies whose making is followed from step to step here.
+    carried: Mutex<BTreeSet<SetUpAt>>,
     /// Held by an agent's start, or a message of one's that wakes a sandbox,
     /// from counting how many are awake until its own counts too.
     one_at_a_time: tokio::sync::Mutex<()>,
@@ -286,8 +288,8 @@ impl ProfileRuntime {
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit));
                 }
-                for address in me.find_set_ups() {
-                    tasks.spawn(setup::carry(runtime.clone(), address));
+                for at in me.find_set_ups() {
+                    tasks.spawn(setup::carry(runtime.clone(), at));
                 }
                 for unit in me.sandboxes.all() {
                     unit.ring.notify_one();
@@ -491,7 +493,7 @@ async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::E
     let mut standing = unit.standing();
     want.heard().await;
     let stands = standing
-        .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
+        .wait_for(|standing| standing.up || standing.is_hopeless())
         .await
         .map(|standing| standing.clone())
         .unwrap_or_default();

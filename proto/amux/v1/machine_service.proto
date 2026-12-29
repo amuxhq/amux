@@ -126,7 +126,12 @@ message ListMachinesRequest {}
 
 message ListMachinesResponse {
   repeated VirtualMachine machines = 1;
-  repeated string copies = 2;
+  repeated MachineCopy copies = 2;
+}
+
+message MachineCopy {
+  string name = 1;
+  uint64 disk_bytes = 2;
 }
 
 message CreateVirtualMachineRequest {
@@ -179,7 +184,9 @@ message SaveMachineCopyRequest {
   string copy = 2;
 }
 
-message SaveMachineCopyResponse {}
+message SaveMachineCopyResponse {
+  uint64 disk_bytes = 1;
+}
 
 message DeleteMachineCopyRequest {
   string copy = 1;

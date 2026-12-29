@@ -20,8 +20,8 @@ use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
     DescribeMachinesRequest, DescribeMachinesResponse, ListMachinesRequest, ListMachinesResponse,
-    MachineLimits, MachinePower, MachineSize, RunInMachineRequest, RunInMachineResponse,
-    SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
+    MachineCopy, MachineLimits, MachinePower, MachineSize, RunInMachineRequest,
+    RunInMachineResponse, SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
     StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
     TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
@@ -411,7 +411,11 @@ impl MachineService for Calls {
         let told = self.ask(|service| {
             Ok(ListMachinesResponse {
                 machines: service.list().into_iter().map(on_the_wire).collect(),
-                copies: service.copies()?,
+                copies: service
+                    .copies()?
+                    .into_iter()
+                    .map(|(name, disk_bytes)| MachineCopy { name, disk_bytes })
+                    .collect(),
             })
         });
         Ok(Response::new(told.await?))
@@ -493,9 +497,9 @@ impl MachineService for Calls {
         request: Request<SaveMachineCopyRequest>,
     ) -> Answer<SaveMachineCopyResponse> {
         let asked = request.into_inner();
-        self.ask(move |service| service.save_copy(&asked.name, &asked.copy))
-            .await?;
-        Ok(Response::new(SaveMachineCopyResponse {}))
+        let saved = self.ask(move |service| service.save_copy(&asked.name, &asked.copy));
+        let disk_bytes = saved.await?;
+        Ok(Response::new(SaveMachineCopyResponse { disk_bytes }))
     }
 
     async fn delete_machine_copy(

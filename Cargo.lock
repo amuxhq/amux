@@ -392,6 +392,7 @@ dependencies = [
  "jiff",
  "proptest",
  "prost",
+ "sandbox-core",
  "serde",
  "serde_json",
  "sha2",

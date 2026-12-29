@@ -389,7 +389,7 @@ impl Sandboxes {
     fn try_again(&mut self, cx: &mut Cx<'_>) {
         self.trying.retain_mut(|one| {
             while let Some(now) = cx.next(&mut one.wanted) {
-                if now.power() == SandboxPower::Awake || words::needs_them(now.trouble()) {
+                if now.power() == SandboxPower::Awake || words::is_hopeless(now.trouble()) {
                     return false;
                 }
                 one.answered = now.trouble() != SandboxTrouble::Unspecified;

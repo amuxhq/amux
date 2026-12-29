@@ -259,6 +259,7 @@ CRATES = {
         "deps": [
             "//crates/attachments:attachments",
             "//crates/highlight:highlight",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",

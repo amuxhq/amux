@@ -67,7 +67,10 @@ fn all_well(at: &mut Sandboxes) {
         .into();
     at.said.repositories = vec![wire::SandboxRepositoryStatus {
         address: SHOP.into(),
-        copies: vec![wire::PreparedCopy::default()],
+        at: vec![wire::RepositoryAtProvider {
+            copy_made_at_ms: Some(0),
+            ..wire::RepositoryAtProvider::default()
+        }],
         ..Default::default()
     }];
 }
@@ -1380,7 +1383,7 @@ fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     );
 
     desk.repository_is(|at| {
-        (at.set_up, at.copies) = (None, Vec::new());
+        (at.set_up, at.at) = (None, Vec::new());
         at.not_set_up = "The database needs a file only your team has.".into();
         at.not_set_up_chat = Some(chat.clone());
     });

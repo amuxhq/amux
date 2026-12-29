@@ -14,8 +14,9 @@ use tonic::{Code, Status};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
-    DescribeMachinesRequest, ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest,
-    SaveMachineCopyRequest, StartVirtualMachineRequest, StopVirtualMachineRequest, VirtualMachine,
+    DescribeMachinesRequest, ListMachinesRequest, MachineCopy, MachinePower, MachineSize,
+    RunInMachineRequest, SaveMachineCopyRequest, StartVirtualMachineRequest,
+    StopVirtualMachineRequest, VirtualMachine,
 };
 
 use crate::SandboxProvider;
@@ -31,6 +32,7 @@ const IDLE: Duration = Duration::from_secs(15 * 60);
 /// a link to the server's daemon from anywhere else.
 pub struct Server<T> {
     calls: MachineServiceClient<T>,
+    base: Option<String>,
 }
 
 impl<T> Server<T>
@@ -41,9 +43,11 @@ where
     T::ResponseBody: HttpBody<Data = Bytes> + Send + 'static,
     <T::ResponseBody as HttpBody>::Error: Into<StdError> + Send,
 {
-    pub fn new(to: T) -> Self {
+    /// `base` is what new machines there begin as, where that is known.
+    pub fn new(to: T, base: Option<String>) -> Self {
         Server {
             calls: wire::machine_service_client(to),
+            base,
         }
     }
 }
@@ -117,6 +121,8 @@ where
             default_size: sizes[2],
             sizes,
             resizes: true,
+            base: self.base.clone(),
+            updates: None,
         }
     }
 
@@ -134,7 +140,7 @@ where
         let all = all.map_err(error)?.into_inner();
         Ok(Listing {
             machines: all.machines.into_iter().map(machine).collect(),
-            copies: all.copies.into_iter().map(copy).collect(),
+            copies: all.copies.into_iter().map(listed).collect(),
         })
     }
 
@@ -221,8 +227,11 @@ where
             copy: name.0.clone(),
         };
         let mut calls = self.calls.clone();
-        calls.save_machine_copy(request).await.map_err(error)?;
-        Ok(copy(name.0.clone()))
+        let saved = calls.save_machine_copy(request).await.map_err(error)?;
+        Ok(listed(MachineCopy {
+            name: name.0.clone(),
+            disk_bytes: saved.into_inner().disk_bytes,
+        }))
     }
 
     async fn delete_copy(&self, gone: &CopyRef) -> Result<(), ProviderError> {
@@ -234,10 +243,11 @@ where
     }
 }
 
-fn copy(name: String) -> SavedCopy {
+fn listed(copy: MachineCopy) -> SavedCopy {
     SavedCopy {
-        id: CopyRef(name.clone()),
-        name: CopyName(name),
+        id: CopyRef(copy.name.clone()),
+        name: CopyName(copy.name),
         idle_since: None,
+        disk_bytes: Some(copy.disk_bytes).filter(|bytes| *bytes > 0),
     }
 }

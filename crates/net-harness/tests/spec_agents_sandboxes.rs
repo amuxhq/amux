@@ -12,7 +12,9 @@ use sandbox_core::provider::Power;
 use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
 use store::AgentRow;
-use support::ground::{Ground, Real};
+use support::ground::Ground;
+#[cfg(feature = "live")]
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};

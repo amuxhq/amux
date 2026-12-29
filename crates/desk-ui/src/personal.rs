@@ -3,7 +3,7 @@
 
 use app_core::kit::{Edit, KeysTarget};
 use app_core::sandboxes::{PersonalPage, PersonalRow, SandboxesAct, SheetText, SkillRow, keys};
-use app_core::{Act, ByteKey, FieldId};
+use app_core::{Act, Button, ByteKey, FieldId};
 use app_desk::DeskScreen;
 use gui::el::{El, Item, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
@@ -34,23 +34,28 @@ pub fn personal_row(it: &PersonalRow) -> El<Do> {
     )
 }
 
-pub fn personal_page(desk: &DeskScreen, it: &PersonalPage) -> El<Do> {
+/// The head of a page over the one about sandboxes, with the way back.
+pub fn page_over(back: &Button, title: &str, about: &str) -> El<Do> {
     let back = row([
         mark(icons::CHEVRON_LEFT, 12.0, SECONDARY).stiff(),
-        words(span(it.back.label.clone(), BODY, SECONDARY)).lines(1),
+        words(span(back.label.clone(), BODY, SECONDARY)).lines(1),
     ])
     .gap(4.0)
     .pad_xy(6.0, 3.0)
     .round(CONTROL)
     .lights()
-    .name(format!("Back to {}", it.back.label))
-    .press(offer(&it.back.act));
-    let head = column([
+    .name(format!("Back to {}", back.label))
+    .press(offer(&back.act));
+    column([
         row([back]).pads([0.0, 0.0, 6.0, -6.0]),
-        heading(it.title.clone()),
-        words(span(it.about.clone(), BODY, SECONDARY)),
+        heading(title.to_owned()),
+        words(span(about.to_owned(), BODY, SECONDARY)),
     ])
-    .gap(4.0);
+    .gap(4.0)
+}
+
+pub fn personal_page(desk: &DeskScreen, it: &PersonalPage) -> El<Do> {
+    let head = page_over(&it.back, &it.title, &it.about);
     let import = maybe(it.import.as_ref(), |import| {
         small_button(&import.label, Tone::Quiet, offer(&import.act))
     });

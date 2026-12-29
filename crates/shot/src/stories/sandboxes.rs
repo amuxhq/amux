@@ -124,7 +124,7 @@ pub fn none(theme: Theme) -> Shown {
     on_the_page(theme, |at| at.on = true).into()
 }
 
-/// A device nobody has said is theirs, and machines from another setup.
+/// A device nobody has said is theirs, and machines none of them knows.
 pub fn left_over(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);
     let laptop = seen.w.machine("laptop");
@@ -133,6 +133,39 @@ pub fn left_over(theme: Theme) -> Shown {
     seen.here.sandboxes(Sandboxes::left_over);
     seen.w.settle();
     seen.press('w');
+    seen.into()
+}
+
+/// Shop's sandboxes, by how they stand.
+fn on_a_repository(theme: Theme) -> Seen {
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let here = w.machine("studio");
+    here.sign_in(ADA);
+    shown::sandboxes_of_shop(&mut w, here, here);
+    let mut seen = term(w, here, theme);
+    seen.press('w');
+    does(&mut seen, SandboxesAct::OpenRepository(SHOP.to_owned()));
+    seen
+}
+
+pub fn repository(theme: Theme) -> Shown {
+    on_a_repository(theme).into()
+}
+
+pub fn forget_set_up(theme: Theme) -> Shown {
+    let mut seen = on_a_repository(theme);
+    does(&mut seen, SandboxesAct::ForgetSetUp(SHOP.to_owned()));
+    seen.into()
+}
+
+pub fn delete_all(theme: Theme) -> Shown {
+    let mut seen = on_a_repository(theme);
+    let here = seen.here;
+    does(
+        &mut seen,
+        SandboxesAct::DeleteAllAt(ByteKey(here.host_id())),
+    );
     seen.into()
 }
 

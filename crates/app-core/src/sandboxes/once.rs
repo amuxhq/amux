@@ -1,7 +1,7 @@
 //! What is said about sandboxes by a client that reads the daemon's answer
 //! once and shows no page: `amux` run as a command.
 
-use ui_state::{Attention, FleetState};
+use ui_state::FleetState;
 use wire::{SandboxPower, SandboxTrouble};
 
 use super::{Known, ProviderKind, Said, words};
@@ -130,29 +130,8 @@ pub fn listed(said: &Said, fleet: &FleetState, now: &jiff::Zoned) -> Vec<Listed>
     let there = there.filter(|one| one.power() != SandboxPower::Gone);
     let mut rows: Vec<_> = there
         .map(|one| {
+            let state = known.stands(one, stopped.get(&one.sandbox_id), now);
             let since = known.at_rest_since(&one.sandbox_id);
-            let mut state = match stopped.get(&one.sandbox_id) {
-                Some(stopped) => match stopped.starts_from_ms {
-                    Some(from) => format!("{} {}", stopped.words, from_when(from, now)),
-                    None => stopped.words.clone(),
-                },
-                None if one.power() == SandboxPower::Awake => "awake".to_owned(),
-                None if one.power() == SandboxPower::Starting => "starting".to_owned(),
-                None => match since.and_then(|since| words::slept(since, now)) {
-                    Some(slept) => format!("asleep {slept}"),
-                    None => "asleep".to_owned(),
-                },
-            };
-            let mut chats = fleet.agents().filter(|at| at.host_id == one.sandbox_id);
-            if chats.any(|at| ui_state::attention(at) == Attention::NeedsYou) {
-                state.push_str(", needs you");
-            }
-            // What one that is up has not pushed yet is its work.
-            if let Some(work) = words::unpushed_in_short(&one.unpushed)
-                && one.power() != SandboxPower::Awake
-            {
-                state.push_str(&format!(", {work} not pushed"));
-            }
             let row = Listed {
                 repository: one.repository.clone(),
                 chat: known.chat_name(&one.sandbox_id).unwrap_or_default(),
@@ -175,19 +154,6 @@ pub fn listed(said: &Said, fleet: &FleetState, now: &jiff::Zoned) -> Vec<Listed>
     rows.into_iter().map(|(.., row)| row).collect()
 }
 
-/// When a start is to be had: today's by its time alone.
-fn from_when(at_ms: i64, now: &jiff::Zoned) -> String {
-    let Ok(at) = jiff::Timestamp::from_millisecond(at_ms) else {
-        return String::new();
-    };
-    let at = at.to_zoned(now.time_zone().clone());
-    let day = match at.date() == now.date() {
-        true => "",
-        false => " on %A",
-    };
-    at.strftime(&format!("%H:%M{day}")).to_string()
-}
-
 impl ProviderKind {
     /// The company a person names in a command; a computer goes by its own
     /// name.
@@ -199,7 +165,7 @@ impl ProviderKind {
 #[cfg(test)]
 mod tests {
     use wire::inventory_event::Of;
-    use wire::{Phase, SandboxProviderKind, SandboxStatus, UnpushedBranch, UnpushedWork};
+    use wire::{Phase, SandboxProviderKind, SandboxStatus, UnpushedCount};
 
     use super::*;
 
@@ -242,12 +208,9 @@ mod tests {
                 sandbox_provider_id: b"fly".to_vec(),
                 repository: "github.com/acme/shop".to_owned(),
                 power: power as i32,
-                unpushed: vec![UnpushedWork {
+                unpushed: vec![UnpushedCount {
                     changed_files: 2,
-                    branches: vec![UnpushedBranch {
-                        name: String::new(),
-                        commits: 1,
-                    }],
+                    commits: 1,
                     ..Default::default()
                 }],
                 ..Default::default()

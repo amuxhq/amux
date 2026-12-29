@@ -256,6 +256,20 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
+And one goes by itself 28 days after its last chat was settled
+(`sandbox_core::chores::may_go`), or before that on a person's own computer
+whose disk is short, those settled longest first and no more than make the
+room. Any of the person's devices does it in its hourly round. It first wakes
+the sandbox and asks what is nowhere else, as it does for a person who deletes
+one: what the list says of that is as old as the last link to it, and only
+shown. A sandbox that has any, or can't be reached, is put back to sleep, stays,
+and is asked again a week later. Writing to a chat opens it, and the 28 days
+start over the next time all are settled; a sandbox that somebody went back to
+while it was asked is not deleted.
+
+An account's key is what deletes machines there, so disconnecting one first
+deletes those of sandboxes already deleted.
+
 **Programs.** Agents run as root there, where Claude refuses to skip its
 permissions unless it is told that it is in a sandbox (`IS_SANDBOX`, which
 `sandbox-guest` sets). A machine may come without the agent its person wants, so
@@ -491,6 +505,7 @@ refused as it is saved, and an import names it.
 Half a minute after a device starts and every hour, it lists each connected
 account and:
 
+- deletes the sandboxes that go by themselves;
 - deletes machines of sandboxes the person deleted. A create that arrives
   after the delete leaves one, and nobody would see it running;
 - notes machines no sandbox accounts for, once they are a day old, or at once

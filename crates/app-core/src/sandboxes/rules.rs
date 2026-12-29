@@ -4,9 +4,12 @@ use super::connect::Connecting;
 use super::device::{Choosing, Done};
 use super::files::RepositoryFiles;
 use super::personal::{Importing, Personal};
+use super::repository::Deleting;
 use super::signing::{For, Signing};
 use super::text::Writing;
-use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
+use super::{
+    Doing, Known, Over, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words,
+};
 use crate::accounts::Standing;
 use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId, Told};
@@ -74,6 +77,34 @@ impl Sandboxes {
             SandboxesAct::ViewScript(repository) => {
                 self.sheet = Some(Sheet::Script(repository));
             }
+            SandboxesAct::BuildCleanCopy {
+                repository,
+                provider,
+            } => {
+                let build = wire::BuildCleanCopyRequest {
+                    repository: repository.clone(),
+                    sandbox_provider_id: provider.0.clone(),
+                };
+                let sent = Sent::CleanCopy(cx.profile(profile).change(build));
+                let name = words::repository(&repository);
+                let not_done = format!("No clean copy of {name} was built.");
+                let act = SandboxesAct::BuildCleanCopy {
+                    repository,
+                    provider,
+                };
+                self.goes(act, not_done, sent);
+            }
+            SandboxesAct::ForgetSetUp(repository) => {
+                self.sheet = Some(Sheet::ForgetSetUp(repository));
+            }
+            SandboxesAct::DeleteSandbox(id) => {
+                self.sheet = Some(Sheet::Delete(Deleting::begin(vec![id.0], None)));
+            }
+            SandboxesAct::DeleteAllAt(provider) => {
+                let known = Known::of(profile, cx.told())?;
+                let all = Self::all_at(known, &provider.0);
+                self.sheet = Some(Sheet::Delete(Deleting::begin(all, Some(provider.0))));
+            }
             SandboxesAct::FindFiles(repository) => {
                 self.sheet = Some(Sheet::Files(RepositoryFiles::find(profile, repository, cx)));
             }
@@ -125,9 +156,10 @@ impl Sandboxes {
             SandboxesAct::RemoveText(of) => self.sheet = Some(Sheet::RemoveText(of)),
             SandboxesAct::OpenPersonal => {
                 self.personal.get_or_insert_default();
-                self.personal_open = true;
+                self.over = Some(Over::Personal);
             }
-            SandboxesAct::ClosePersonal => self.personal_open = false,
+            SandboxesAct::OpenRepository(address) => self.over = Some(Over::Repository(address)),
+            SandboxesAct::Back => self.over = None,
             SandboxesAct::InstructionsTyped(edit) => {
                 if let Some(personal) = &mut self.personal {
                     personal.instructions.typed(edit);
@@ -396,6 +428,16 @@ impl Sandboxes {
                 let act = SandboxesAct::Disconnect(wire::ByteKey(id));
                 self.goes(act, not_done, Sent::Disconnect(sent));
             }
+            Some(Sheet::Delete(it)) => self.delete(profile, it, cx),
+            Some(Sheet::ForgetSetUp(repository)) => {
+                let forget = wire::ForgetSetUpRequest {
+                    repository: repository.clone(),
+                };
+                let sent = Sent::ForgetSetUp(cx.profile(profile).change(forget));
+                let name = words::repository(&repository);
+                let not_done = format!("How {name} is set up wasn’t forgotten.");
+                self.goes(SandboxesAct::ForgetSetUp(repository), not_done, sent);
+            }
             Some(Sheet::DeleteUnknownMachine { provider, name }) => {
                 let delete = wire::DeleteUnknownMachineRequest {
                     sandbox_provider_id: provider.clone(),
@@ -448,9 +490,16 @@ impl Sandboxes {
         } else {
             self.sheet = None;
         }
-        self.personal_open &= shown;
+        let known = Known::of(profile, cx.told());
+        let is_gone =
+            |address: &str| known.is_some_and(|known| known.repository(address).is_none());
+        self.over.take_if(|over| match over {
+            _ if !shown => true,
+            Over::Personal => false,
+            Over::Repository(address) => is_gone(address),
+        });
         let changed = |personal: &Personal| personal.instructions.is_changed();
-        if !self.personal_open && !self.personal.as_ref().is_some_and(changed) {
+        if !self.is_on_personal() && !self.personal.as_ref().is_some_and(changed) {
             self.personal = None;
         }
         if let Some(personal) = &mut self.personal {
@@ -488,6 +537,7 @@ impl Sandboxes {
                 }
             }
             Some(Sheet::Files(files)) => files.settle(cx),
+            Some(Sheet::Delete(it)) => it.settle(profile, cx),
             Some(Sheet::Text(it)) => {
                 if it.settle(cx) {
                     self.sheet = None;
@@ -528,6 +578,15 @@ impl Sandboxes {
             self.level(known.said);
         }
         news
+    }
+
+    /// Whether a page is over the one about sandboxes.
+    pub fn is_over(&self) -> bool {
+        self.over.is_some()
+    }
+
+    pub(super) fn is_on_personal(&self) -> bool {
+        matches!(self.over, Some(Over::Personal))
     }
 
     /// What was put aside is so for as long as it is wrong, and no longer.

@@ -144,6 +144,8 @@ pub(crate) fn answer(
             | Request::ReadProviderUsage(_)
             | Request::StartTask(_)
             | Request::AnswerSetUp(_)
+            | Request::BuildCleanCopy(_)
+            | Request::ForgetSetUp(_)
             | Request::SetRepositorySize(_)
             | Request::UseBiggerMachine(_)
             | Request::RunElsewhere(_)
@@ -363,6 +365,8 @@ pub(crate) fn answer(
         }
         Request::StartTask(_) => done!(StartTask),
         Request::AnswerSetUp(_) => done!(AnswerSetUp),
+        Request::BuildCleanCopy(_) => done!(BuildCleanCopy),
+        Request::ForgetSetUp(_) => done!(ForgetSetUp),
         Request::SetRepositorySize(_) => {
             done!(SetRepositorySize)
         }

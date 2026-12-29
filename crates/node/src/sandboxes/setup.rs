@@ -963,7 +963,7 @@ impl ProfileRuntime {
         // What it adds is kept no longer than it takes to answer.
         if !proposal.adds.is_empty() {
             proposal.adds.clear();
-            let held = proposal.script.is_some().then(|| SharedSetUpProposal {
+            let held = proposal.script.is_some().then_some(SharedSetUpProposal {
                 repository: address,
                 proposal: Some(proposal),
             });

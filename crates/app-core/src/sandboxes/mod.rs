@@ -502,6 +502,16 @@ impl<'a> Known<'a> {
             .map(ui_state::agent_key)
     }
 
+    /// Since when nothing has gone on in any chat of a sandbox. None where that
+    /// isn't known, as of one this device never heard from: its chats are said
+    /// to be as they were made.
+    fn at_rest_since(self, sandbox: &[u8]) -> Option<i64> {
+        let chats = self.fleet?.agents().filter(|at| at.host_id == sandbox);
+        let since = chats.map(|at| (at.status().phase_since_ms, at.created_at_ms));
+        let (since, made) = since.max()?;
+        (since > made).then_some(since)
+    }
+
     /// The branch the sandbox's agent pushed, as it last said.
     pub(crate) fn pushed_branch(self, sandbox: &[u8]) -> Option<&'a str> {
         let agent = self.fleet?.agent(&self.chat_of(sandbox)?)?;

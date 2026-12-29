@@ -831,10 +831,9 @@ impl Sandboxes {
             Sheet::Disconnect(id) => {
                 let name = provider(id);
                 sheet.title = format!("Disconnect {name}?");
-                let count = known.map_or(0, |known| known.count_on(id));
-                let company = known.and_then(|known| Some(known.kind(id)?.company()));
-                let company = company.unwrap_or(&name);
-                sheet.words.push(words::you_go_on_paying(count, company));
+                let known = known?;
+                let count = known.count_on(id);
+                sheet.words.push(known.stay_when_disconnected(id));
                 sheet.loses = true;
                 let mut disconnect = button("Disconnect", SandboxesAct::Confirm);
                 if self.is_deleting() {

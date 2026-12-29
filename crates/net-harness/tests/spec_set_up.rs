@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use net_harness::submission;
+#[cfg(feature = "live")]
 use node::HostId;
 use node::shared::sandboxes::{Sandbox, set_up};
 use prost::Message as _;
@@ -17,7 +18,9 @@ use sandbox_core::provider::{CopyRef, MachineRef, Power};
 use sandbox_core::setup;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
-use support::ground::{Ground, Real};
+use support::ground::Ground;
+#[cfg(feature = "live")]
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::shared_file_name::Name;
@@ -230,16 +233,16 @@ impl Story {
         made
     }
 
-    /// Why no copy was made, though nothing is wrong with the script.
-    async fn until_lost(&self) -> String {
-        let ended = self.world.until("the run to end", || async {
+    /// What is said of the run once it has ended so.
+    async fn until_run(&self, ended: wire::SetUpStanding) -> String {
+        let said = self.world.until("the run to end", || async {
             let run = self.known().run.ok_or("it has not begun")?;
-            match run.standing() {
-                wire::SetUpStanding::Lost => Ok(run.said),
-                _ => Err(format!("{run:?}")),
+            match run.standing() == ended {
+                true => Ok(run.said),
+                false => Err(format!("{run:?}")),
             }
         });
-        ended.await.unwrap()
+        said.await.unwrap()
     }
 
     fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
@@ -725,6 +728,7 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.start(steps.concat().concat()).await;
     story.until_asked(0, 1).await;
     story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_run(wire::SetUpStanding::Failed).await;
     story.world.until_says("desk", "no such tool").await;
     story.until_asked(0, 2).await;
     let known = story.known();
@@ -734,6 +738,22 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.start(opens()).await;
     story.until_task_opens(1).await;
     assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
+    story.world.end().await;
+}
+
+/// The provider has yet to answer the device when the agent has proposed and
+/// its sandbox sleeps again. Its person is asked all the same, and nothing is
+/// woken for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_is_heard_whatever_its_device_waits_for() {
+    let mut story = Story::new(&[]).await;
+    story.folders().rules().answers_after(Duration::MAX);
+    let steps = [proposes(WORKS), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.world.until_power(Power::Asleep).await;
+    story.folders().rules().answers_after(Duration::ZERO);
+    story.until_asked(0, 1).await;
+    assert_eq!(story.power_of(0).await, Power::Asleep);
     story.world.end().await;
 }
 
@@ -756,6 +776,7 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     let asked = story.until_asked(0, 1).await;
     assert_eq!(asked.outside_author.as_deref(), Some("pat-dev"));
     story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_run(wire::SetUpStanding::Failed).await;
     story.world.until_says("desk", "A pity.").await;
     assert_eq!(story.saved().as_deref(), Some(WORKS));
     assert_eq!(story.known().copy.unwrap().id, copy);
@@ -894,7 +915,7 @@ async fn an_outage_does_not_undo_a_yes() {
         .repository_answers("acme/shop", false)
         .unwrap();
     story.answer(0, 1, SetUpAnswer::Use).await;
-    let ended = story.until_lost().await;
+    let ended = story.until_run(wire::SetUpStanding::Lost).await;
     assert!(ended.contains("couldn’t be cloned"), "{ended}");
     story.until_no_clean_machine().await;
     assert_eq!(story.folders().rules().created.len(), 1 + 3);
@@ -925,7 +946,10 @@ async fn a_disk_its_provider_refuses_to_keep_is_not_tried_again() {
         .await;
     story.until_asked(0, 1).await;
     story.answer(0, 1, SetUpAnswer::Use).await;
-    assert_eq!(story.until_lost().await, "its label is too long");
+    assert_eq!(
+        story.until_run(wire::SetUpStanding::Lost).await,
+        "its label is too long"
+    );
     story.until_no_clean_machine().await;
     assert_eq!(story.folders().rules().created.len(), 2);
     story.world.end().await;
@@ -974,23 +998,30 @@ async fn a_copy_is_made_wherever_its_device_was_stopped() {
     for number in 1..=2 {
         story.until_asked(0, number).await;
         story.answer(0, number, SetUpAnswer::Use).await;
-        let until = tokio::time::Instant::now() + Duration::from_secs(75);
         loop {
+            let desk = story.world.net.runtime("desk").unwrap();
+            let mut changes = desk.shared().changes();
+            drop(desk);
             let run = story.known().run.unwrap();
-            assert!(tokio::time::Instant::now() < until, "it stopped at {run:?}");
             if seen.insert(format!("{run:?}")) {
                 story.shut_and_open().await;
+                continue;
             }
             if run.standing() != wire::SetUpStanding::Working && run.tells.is_none()
                 || run.standing() == wire::SetUpStanding::Ready
             {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            let moves = tokio::time::timeout(story.world.ground.patience(), changes.changed());
+            let moved = moves
+                .await
+                .unwrap_or_else(|_| panic!("it stopped at {run:?}"));
+            moved.unwrap();
         }
     }
-    // A step may be over before it is looked at.
-    assert!(seen.len() >= 4, "it was stopped at most steps: {seen:#?}");
+    // A step between may be over before it is read, but not how each of the
+    // two begins and ends.
+    assert!(seen.len() >= 4, "{seen:#?}");
     story.until_copied("").await;
     let agent = story.tasks[0].1;
     let desk = story.world.net.runtime("desk").unwrap();
@@ -1078,7 +1109,7 @@ async fn after_an_update_that_failed_the_next_copy_is_a_clean_one() {
     story.folders().rules().go_wrong(refuses.0, refuses.1);
     story.start(opens()).await;
     story.until_task_opens(1).await;
-    story.until_lost().await;
+    story.until_run(wire::SetUpStanding::Lost).await;
     story.until_no_clean_machine().await;
     assert_eq!(story.known().copy.unwrap().id, old);
 
@@ -1149,12 +1180,14 @@ async fn a_copy_that_is_gone_is_made_again() {
 /// Everywhere on the disk of a real machine that has what is on standard
 /// input in it, but for amux's own folder of what a sandbox was given, and
 /// what a clean machine's script left running.
+#[cfg(feature = "live")]
 const LOOKS: &str = r#"what=$(cat)
 grep -rlIaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$what" / 2>/dev/null | head
 ps -eo args | grep -c '[s]leep 5432' || true"#;
 
 /// Makes a machine from the shop's copy, past amux, and answers what is on it
 /// of `secret`.
+#[cfg(feature = "live")]
 async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) -> String {
     use sandbox_core::provider::{CopyRef, From, MachineName, Power};
     let provider = world.ground.provider();
@@ -1200,6 +1233,7 @@ fn share_file(world: &World, address: &str, path: &str, contents: &str) {
 
 /// How long all the story's machines have been up, looked at every few
 /// seconds: what a provider asks money for.
+#[cfg(feature = "live")]
 fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
     const LOOK: Duration = Duration::from_secs(5);
     let provider = world.ground.provider();
@@ -1222,6 +1256,7 @@ fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
 
 /// What Claude's own record on the machine of `sandbox` has it do, say last
 /// and use.
+#[cfg(feature = "live")]
 async fn did(world: &World, sandbox: Uuid) -> String {
     const ADDS_UP: &str = r#"python3 - <<'PY'
 import glob, json, os
@@ -1271,11 +1306,11 @@ for made in /work/*/.git; do git --git-dir "$made" log -1 --format='last commit 
 /// By hand alone, as it spends its owner's plan: a real Claude is given each
 /// of the tasks in a sandbox of its own, one after the other. Whatever setup
 /// one proposes is said yes to, and the next starts once that was tried.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_sets_a_repository_up() {
-    let Some(real) = Real::with_real_agents().filter(|real| !real.tasks.is_empty()) else {
-        return;
-    };
+    let real = Real::with_real_agents().expect("a provider, for real agents");
+    assert!(!real.tasks.is_empty(), "it is given no task");
     let mut story = Story::new(&[]).await;
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
@@ -1386,5 +1421,97 @@ async fn a_real_claude_sets_a_repository_up() {
         );
     }
     drop(desk);
+    story.world.end().await;
+}
+
+/// By hand alone: how long a copy takes on a new machine, and how long from the
+/// last one once a lockfile changed. The pack's shop has a script of its own
+/// that installs from the lockfile, and another lockfile on a branch `later`.
+#[cfg(feature = "live")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_copy_is_brought_up_to_date() {
+    const MOVES_ON: &str = "git -C /opt/amux-test/origins/acme/shop.git \
+        update-ref refs/heads/main refs/heads/later; rm -f /work/shop/.git/amux-fetched";
+    const HAS: &str = "cd /work/shop && git log -1 --format=%s && du -sm node_modules | cut -f1 && \
+        ls node_modules | wc -l && test -e node_modules/recharts && echo has it || echo has it not";
+    Real::with_real_agents().expect("a provider, at its usual size");
+    let mut story = Story::new(&[]).await;
+    let Ground::Real(real) = story.world.ground.clone() else {
+        unreachable!("it was asked for")
+    };
+    real.pretends(Script {
+        steps: opens(),
+        ..Script::default()
+    });
+    let mut old = String::new();
+    for what in ["on a new machine", "from the last one", ""] {
+        let from = std::time::Instant::now();
+        let took = |what: &str| println!("{:>6.1} s {what}", from.elapsed().as_secs_f32());
+        println!("\n=== a copy {what}");
+        story.world.sandbox = Uuid::new_v4();
+        story.world.agent = Uuid::new_v4();
+        story.tasks.push((story.world.sandbox, story.world.agent));
+        let first = submission(b"open-the-shop-01", "Open the shop.");
+        let task = story.world.task("opens", Some(first));
+        let mut service = story.world.service("desk").await;
+        service.start_task(task).await.unwrap();
+        let task = story.tasks.len() - 1;
+        let mut opened = false;
+        let mut last = String::new();
+        let mut began = None;
+        loop {
+            let known = story.known();
+            let run = known.run.clone().unwrap_or_default();
+            let copy = known.copy.clone().unwrap_or_default();
+            let now = format!(
+                "{:?}, from a copy: {}, ran: {}, updates: {}, {}",
+                run.standing(),
+                !run.from_copy.is_empty(),
+                run.ran,
+                copy.updates,
+                run.said
+            );
+            if now != last {
+                took(&now);
+                last = now;
+            }
+            if run.standing() == wire::SetUpStanding::Working {
+                began.get_or_insert_with(std::time::Instant::now);
+            }
+            if !opened {
+                let desk = story.world.net.runtime("desk").unwrap();
+                let agent = story.world.agent;
+                let row =
+                    desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+                let row = row.await.unwrap();
+                opened = row.is_some_and(|row| row.status.phase() == wire::Phase::Idle);
+                if opened {
+                    took("its agent answered");
+                    let machine = story.machine_of(task).await;
+                    let provider = story.world.ground.provider();
+                    let ran = provider.run(&machine, HAS, b"").await.unwrap();
+                    println!("{}", String::from_utf8_lossy(&ran.stdout));
+                }
+            }
+            if opened && (what.is_empty() || copy.id != old) {
+                if let Some(began) = began {
+                    println!("the copy took {:.1} s", began.elapsed().as_secs_f32());
+                }
+                old = copy.id;
+                break;
+            }
+            assert!(from.elapsed() < Duration::from_secs(900), "{last}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        story.until_no_clean_machine().await;
+        if what == "on a new machine" {
+            real.then_runs(MOVES_ON);
+            let mut known = story.known();
+            known.run.as_mut().unwrap().began_at_ms -= 2 * 24 * 60 * 60_000;
+            let desk = story.world.net.runtime("desk").unwrap();
+            let name = story.world.set_up_at(SHOP).name();
+            desk.shared().set(&name, known.encode_to_vec()).unwrap();
+        }
+    }
     story.world.end().await;
 }

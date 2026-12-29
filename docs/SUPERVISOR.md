@@ -5,7 +5,7 @@
 `amux supervise` is a small parent process for the daemon. It starts `amux
 daemon` as its child, restarts it whenever it exits or asks to be, and, when the install
 allows it, installs new releases and rolls back a release that never comes up.
-It also keeps the machine awake while it is on power. Agents do not depend on it: every
+It also [keeps the machine awake](#keep-awake) while it is on power. Agents do not depend on it: every
 agent is its own process and outlives any daemon (see [the agent
 process](AGENT_PROCESS.md)), so the supervisor's job is to make sure a daemon
 comes back to adopt them.

@@ -1,14 +1,14 @@
 ---
 title: Agents working together
-description: Let your agents message each other and start subagents of their own, with the model, permission and worktree each task needs, on any of your devices.
+description: Let your agents message each other and start subagents of their own, in worktrees and sandboxes and on any of your devices, and choose between a worktree and a sandbox.
 sidebar:
   order: 5
 ---
 
-Every agent amux runs, Claude or Codex, can see the rest of your fleet and work
-with it. An agent can message another agent, start subagents of its own on any of
-your paired devices, and hear back when they're done. You don't set anything
-up. Ask for it in plain words.
+Every agent on your devices can see the rest of your fleet and work with it. An
+agent can message another agent, start subagents of its own on any of your paired
+devices, and hear back when they're done. You don't set anything up. Ask for it
+in plain words.
 
 > Start a Codex agent on studio to review this branch, and tell me what it
 > finds.
@@ -107,8 +107,8 @@ the fleet.
 
 ### In a sandbox
 
-Once you've [connected a sandbox provider](sandboxes.md#connect-a-provider), an
-agent can give a subagent a machine of its own:
+Once you've [set a computer up or connected a provider](sandboxes.md), an agent
+can give a subagent a machine of its own:
 
 > Try the upgrade in a sandbox, and tell me what breaks.
 
@@ -120,13 +120,21 @@ unless the agent says otherwise it never stops to ask.
 
 An agent and its subagents can have five sandboxes awake at a time. If your
 device is off when a subagent finishes, its report waits in the sandbox, and the
-agent gets it when your device is back. An agent in a sandbox can start
-subagents there, but no more sandboxes.
+agent gets it when your device is back.
 
-An agent in a sandbox can write to the agents in its sandbox and to the one that
-started it, and to no others. Your other agents can still send it a message. It
-just can't answer, so the message says "can't answer from its sandbox" in the
-sender's chat, and both agents are told. Open its chat to see how it went.
+Your devices trust each other fully. A sandbox can reach only the agent that
+started it:
+
+| | An agent on your devices | An agent in a sandbox |
+|---|---|---|
+| Sees and can write to | Every agent, those in sandboxes too. One that's asleep wakes | The agents in its own sandbox, and the one that started it |
+| Can start | Subagents on any of your devices, and in new sandboxes | Subagents beside it in its sandbox, in the same folder or a new worktree |
+| Hears back from | The agents it started | The agents it started |
+
+So your other agents can send an agent in a sandbox a message, but it can't
+answer them. The message says "can't answer from its sandbox" in the sender's
+chat, and both agents are told. If you started the sandbox yourself, nobody
+outside it can get an answer. Open its chat to see how it went.
 
 ## An agent of your own
 
@@ -181,8 +189,25 @@ latest first, but waits no more than three seconds for it: on a slow network
 the agent starts from what you fetched last. A branch or pull request you
 picked is always waited for.
 
-In a [sandbox](sandboxes.md), a subagent's worktree gets its files from the
-sandbox's own checkout.
+A subagent's worktree starts from the branch the agent that started it is on,
+unless that agent names another. In a [sandbox](sandboxes.md) it gets its files
+from the sandbox's own checkout.
+
+### Worktree or sandbox
+
+| | New worktree | New sandbox |
+|---|---|---|
+| Starts from | Your main branch, another branch or a pull request | The same, but only what's been pushed |
+| Files Git doesn't have | Copied from your checkout | Those you [share for it](sandboxes.md#share-files-git-doesnt-have) |
+| Packages and builds | The agent installs them | There already, once the repository is set up |
+| Ports and databases | Shared with you and your other worktrees | Its own |
+| Can reach your files | Yes | No |
+| Works while | Your device is on | Your computer is on, or always in the cloud |
+| Goes | With its last chat | With its chat |
+
+A worktree is quicker to start and works with what's only on your disk. Take a
+sandbox when the agent should work unattended, or when two agents would want the
+same port or database.
 
 ## Settling and deleting
 

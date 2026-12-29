@@ -103,6 +103,8 @@ Go ahead? [Y/n]
   yet, [sign it in from here](#sign-in-its-coding-tools).
 - If a step doesn't work, the list stops with the reason. Try again: the steps
   already done are safe to repeat.
+- If the machine can run [sandboxes](../use/sandboxes.md#use-your-own-computer),
+  amux says so at the end, and how to set that up.
 
 The machine must run macOS or Linux. amux can't be reached over SSH on a
 Windows machine: install amux there, then press **Pair**.
@@ -141,6 +143,9 @@ holding, and the other device waits:
 amux runs the tool's own sign-in, and what comes of it stays on that device. You
 have half an hour, and your phone may lose its connection meanwhile: press
 **Sign In** again and it goes on where it was.
+
+[Sandboxes](../use/sandboxes.md#sign-in) have sign-ins of their own, one for all of
+them. You give those on the **Sandboxes** page.
 
 OpenCode signs in only in a terminal. **Copy** gives you the command to run on
 that device.

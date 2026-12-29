@@ -876,12 +876,13 @@ fn quoted(name: &str) -> String {
     }
 }
 
-pub(crate) fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
+pub(crate) fn fleet_of(hosts: Vec<HostEntry>, agents: Vec<wire::Agent>) -> ui_state::FleetState {
+    use wire::inventory_event::Of;
     let mut fleet = ui_state::FleetState::new();
-    for host in hosts {
-        fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
-            of: Some(wire::inventory_event::Of::Host(host)),
-        })));
+    let hosts = hosts.into_iter().map(Of::Host);
+    for of in hosts.chain(agents.into_iter().map(Of::Agent)) {
+        let event = wire::InventoryEvent { of: Some(of) };
+        fleet.update(ui_state::FleetMsg::Event(Box::new(event)));
     }
     fleet
 }
@@ -892,7 +893,7 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
         .filter(|host| host.candidate().is_some())
         .map(|host| host.name().to_owned())
         .collect();
-    let fleet = fleet_of(hosts);
+    let fleet = fleet_of(hosts, Vec::new());
     let mut rows = vec![[
         "DEVICE".to_owned(),
         "STATUS".into(),
@@ -976,7 +977,7 @@ pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: boo
     };
     let own = admin.get_device_identity().await.map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
-    let fleet = fleet_of(hosts);
+    let fleet = fleet_of(hosts, Vec::new());
     let devices = app_core::devices(&fleet, &own.host_id, &std::collections::HashSet::new());
     let others = fleet
         .host(&entry.host_id)

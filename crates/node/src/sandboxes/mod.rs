@@ -322,8 +322,9 @@ impl ProfileRuntime {
         let runtime = self.me();
         let mut hosts = self.subscribe_hosts();
         let mut changes = self.shared().changes();
-        // Where the account begins to pay.
-        let mut relay = self.edge().map(|edge| edge.subscribe_relay());
+        // Where the account begins to pay. The edge starts after this, and is
+        // told of as a change to the hosts.
+        let mut relay = None;
         // At once, so no call is served before: one to a sandbox not taken on
         // yet is refused, where it is to wait until that is awake.
         let mut new = self.find_sandboxes();
@@ -337,6 +338,9 @@ impl ProfileRuntime {
                 let Some(me) = runtime.upgrade() else { return };
                 hosts.borrow_and_update();
                 changes.borrow_and_update();
+                if relay.is_none() {
+                    relay = me.edge().map(|edge| edge.subscribe_relay());
+                }
                 me.trust_sandboxes().await;
                 me.list_chats().await;
                 new.extend(me.find_sandboxes());

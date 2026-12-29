@@ -99,7 +99,7 @@ lists the agent at once, however long a fetch and a checkout take:
 default branch, another branch, or a pull request, each fetched from
 `origin` as the workspace is made. How long that is waited for is one rule
 for worktrees and sandboxes
-([`start.rs`](../crates/node/src/workspaces/start.rs)):
+([`start.rs`](../crates/git-facts/src/start.rs)):
 
 - **The default branch, for three seconds.** Then the work starts from what is
   there while the fetch finishes behind. None is made while the last one is

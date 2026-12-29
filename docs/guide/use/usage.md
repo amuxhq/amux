@@ -36,8 +36,9 @@ otherwise.
 
 ## Sandboxes
 
-If a provider runs [sandboxes](sandboxes.md) for you, Usage shows what each one
-charged **Today** and in the last **7 days**. The terminal shows the last
+[Sandboxes](sandboxes.md) on your own computers cost nothing: a line says which
+computers run them. If a provider runs some for you in the cloud, Usage shows
+what each one charged **Today** and in the last **7 days**. The terminal shows the last
 30 days too, where the window is wide enough.
 
 - **boat** sells hours by the month: a bar shows how many are left of the ones
@@ -52,8 +53,6 @@ charged **Today** and in the last **7 days**. The terminal shows the last
 Only amux's sandboxes are counted in what was charged. boat's hours are your
 whole plan's. A provider that doesn't answer shows no figure. Click or tap one
 to open its billing page, where your real bill is.
-
-Sandboxes on your own server or your Mac cost nothing, so they aren't listed.
 
 The figures are read when you open Usage, and every few minutes while it's
 open.

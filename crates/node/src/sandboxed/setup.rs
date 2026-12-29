@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use daemon_core::payload::{Push, Pushed};
 use daemon_core::workspaces::StartFrom;
+use git_facts::configured::git;
 use prost::Message as _;
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sandbox_guest::secrets::{self, Secret};
@@ -30,7 +31,6 @@ use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::find;
 use crate::shared::sandboxes::{has_no, is_too_long, no_to_name, said_no, script};
-use crate::workspaces::git;
 
 /// The file, in the installation's root.
 pub(super) const KEPT: &str = "set-up-part";
@@ -418,7 +418,7 @@ impl Sandboxed {
         let started_in = PathBuf::from(row.folder);
         let sandboxed = self.clone();
         let wrote = super::blocking(move || {
-            let folder = crate::workspaces::toplevel(&started_in).unwrap_or(started_in);
+            let folder = git_facts::configured::toplevel(&started_in).unwrap_or(started_in);
             // Git leaves both files out, so a worktree has none unless its agent
             // wrote them there.
             let main = checkout(&work_folder(), &repository).map_err(std::io::Error::other)?;

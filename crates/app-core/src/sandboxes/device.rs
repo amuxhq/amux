@@ -7,7 +7,9 @@ use wire::sandboxes_on_host::Standing;
 use wire::{ByteKey, HostEntry, Platform, RootAccess, RootAnswer, SandboxPower, SandboxesOnHost};
 
 use super::view::{Amount, SheetField};
-use super::{Known, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words};
+use super::{
+    Known, ProviderKind, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words,
+};
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
 use crate::{Button, Offer, Why};
 
@@ -304,6 +306,12 @@ impl<'a> Known<'a> {
         (computers.into_iter().map(|(.., id)| id))
             .chain(clouds.map(|at| at.sandbox_provider_id.clone()))
             .collect()
+    }
+
+    /// What a person is told before the company `provider` is disconnected.
+    pub(super) fn stay_when_disconnected(self, provider: &[u8]) -> String {
+        let company = self.kind(provider).map_or("", ProviderKind::company);
+        words::you_go_on_paying(self.count_on(provider), company)
     }
 
     /// How many sandboxes a provider has.

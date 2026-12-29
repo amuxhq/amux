@@ -1,5 +1,5 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                    desk away · not current │ [Home]
+  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                            desk is offline │ [Home]
 
 
 
@@ -27,7 +27,7 @@
 
     The recovery state is safely stored.
 
-  ╭─ desk is out of reach ─────────────────────────────────────────────────────────────────────────────────╮
+  ╭─ desk is offline ──────────────────────────────────────────────────────────────────────────────────────╮
   │ › Keep this draft through the outage.                                                                  │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 

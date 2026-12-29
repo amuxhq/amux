@@ -42,7 +42,7 @@ impl Here {
             BTreeMap::new()
         });
         Self {
-            default_branch: crate::workspaces::default_branch(root).unwrap_or_default(),
+            default_branch: git_facts::configured::default_branch(root).unwrap_or_default(),
             branches,
         }
     }

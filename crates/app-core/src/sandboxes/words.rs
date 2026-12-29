@@ -643,6 +643,19 @@ pub(super) fn so_old(at_ms: i64, now: &jiff::Zoned) -> String {
     }
 }
 
+/// When a start is to be had: today's by its time alone.
+pub(super) fn from_when(at_ms: i64, now: &jiff::Zoned) -> String {
+    let Ok(at) = jiff::Timestamp::from_millisecond(at_ms) else {
+        return String::new();
+    };
+    let at = at.to_zoned(now.time_zone().clone());
+    let day = match at.date() == now.date() {
+        true => "",
+        false => " on %A",
+    };
+    at.strftime(&format!("%H:%M{day}")).to_string()
+}
+
 /// When a settled sandbox goes by itself.
 pub(super) fn goes_in(at_ms: i64, now: &jiff::Zoned) -> String {
     const DAY: i64 = 24 * 60 * 60 * 1000;

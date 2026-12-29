@@ -10,6 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
+use node::link_log::{LinkTransition, PathKind};
 use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
@@ -1080,22 +1081,19 @@ async fn a_sandbox_on_ones_own_computer_needs_no_account() {
 /// from then on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
-    let long = [
+    let mut steps = vec![
+        text("On my way."),
+        Step::TurnEnd,
         text("The paint has to dry."),
-        Step::Pause { ms: 8_000 },
+        Step::WaitFor { path: "go".into() },
         text(OPENED),
         Step::TurnEnd,
     ];
-    let mut steps = vec![Step::Repeat {
-        times: 3,
-        steps: vec![text("Reply {pass}."), Step::TurnEnd],
-        played: 0,
-    }];
-    steps.extend(long);
     steps.extend(many_turns());
     let on = On::OwnComputer(Some(net_harness::TierDecl::Free));
     let mut world = World::on(on, &["computer", PHONE], quick(), steps, &[]).await;
-    is_reached_through_its_computer(&world).await;
+    world.start(PHONE).await;
+    world.until_says(PHONE, "On my way.").await;
     assert_eq!(world.shared(PHONE).unwrap().machine.cloud, None);
 
     world.send(PHONE, "Paint it.").await.unwrap();
@@ -1107,14 +1105,31 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
         cloud.is_some().then_some(()).ok_or("none yet")
     });
     told.await.unwrap();
+    let linked = world.until("the sandbox to be on the relay", || async {
+        let links = world.net.relay().unwrap().links("ada").await;
+        let is = links.iter().any(|(host, _)| *host == world.sandbox);
+        is.then_some(()).ok_or(format!("{links:?}"))
+    });
+    linked.await.unwrap();
     // With the computer's amux gone, nothing else reaches it.
     world.net.kill_daemon("computer").await.unwrap();
+    // It sleeps soon after its turn, and nothing could wake it then for a
+    // phone that had not come back to it.
+    let back = world.until("the phone to reach it without the computer", || async {
+        let log = world.net.link_log(PHONE).unwrap();
+        let mut its = log.iter().filter(|line| line.peer == world.sandbox);
+        let last = its.next_back().ok_or("never linked".to_owned())?;
+        let is = last.event != LinkTransition::Down && last.path != PathKind::ViaDaemon;
+        is.then_some(()).ok_or(format!("{last:?}"))
+    });
+    back.await.unwrap();
+    world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
     world.net.restart_daemon("computer").await.unwrap();
     world.send(PHONE, "Again.").await.unwrap();
-    world.until_turns(PHONE, 5).await;
+    world.until_turns(PHONE, 3).await;
     world.end().await;
 }
 
@@ -1761,6 +1776,17 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         .on_machine(&format!("{IN_SHOP} && ls && git status"))
         .await;
     assert_eq!(changed, [1], "{there}");
+    // Both say so in a list from then on, without asking it.
+    for device in ["desk", "laptop"] {
+        let person = world.net.person(device).await.unwrap();
+        let says = world.until("what isn't pushed is in the list", || async {
+            let said = person.sandboxes().now().await.unwrap().unwrap();
+            let folders = &said.sandboxes[0].unpushed;
+            let changed: Vec<u32> = folders.iter().map(|work| work.changed_files).collect();
+            (changed == [1]).then_some(()).ok_or(format!("{changed:?}"))
+        });
+        says.await.unwrap();
+    }
     world.delete("laptop").await;
     world.end().await;
 }
@@ -3046,6 +3072,71 @@ async fn a_real_claude_answers_on_a_new_machine() {
         println!("{}", world.on_machine(which).await);
     }
     drop((desk, service));
+    world.end().await;
+}
+
+/// By hand alone, on an account whose plan has no machine of 16 GB: a task that
+/// asks for one is refused in its provider's words, and another starts beside
+/// it. The first starts too once its person chose less.
+#[cfg(feature = "live")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_size_a_real_plan_lacks_is_the_trouble_of_that_task_alone() {
+    Real::asked_for().expect("a provider");
+    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let sizes = world.ground.provider().facts().sizes;
+    let mut service = world.service("desk").await;
+    let mut choose = async |memory_gb: u32| {
+        let size = sizes.iter().find(|size| size.memory_gb == memory_gb);
+        let size = size.expect("a size the provider has");
+        let asked = wire::SetRepositorySizeRequest {
+            repository: SHOP.into(),
+            size: Some(wire::SandboxSize {
+                cpus: size.cpus,
+                memory_gb,
+            }),
+        };
+        service.set_repository_size(asked).await.unwrap();
+    };
+    choose(16).await;
+    world.start("desk").await;
+    let (large, its_agent) = (world.sandbox, world.agent);
+    let mut said = world.sandboxes("desk").await;
+    let is_refused = |now: &wire::SubscribeSandboxesResponse| {
+        let mut all = now.sandboxes.iter();
+        let one = all.find(|one| one.sandbox_id == large.as_bytes())?;
+        (one.trouble() == wire::SandboxTrouble::Refused).then(|| one.clone())
+    };
+    let one = until_said(&mut said, "16 GB to be refused", is_refused).await;
+    println!(
+        "the sandbox of 16 GB says: {:?} {:?}",
+        one.trouble(),
+        one.said
+    );
+
+    (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = net_harness::submission(b"open-the-shop-02", "Open it.");
+    let mut task = world.task("beside-it", Some(first));
+    task.repository.clear();
+    let mut starts = world.service("desk").await;
+    starts.start_task(task).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    let mut said = world.sandboxes("desk").await;
+    let (one, account) = until_said(&mut said, "both, one refused", |now| {
+        Some((is_refused(now)?, now.providers.first()?.clone()))
+    })
+    .await;
+    println!("beside it another answered; the first says {:?}", one.said);
+    println!(
+        "the account says: {:?} {:?}",
+        account.trouble(),
+        account.said
+    );
+    assert_eq!(account.trouble(), wire::SandboxTrouble::Unspecified);
+
+    choose(4).await;
+    (world.sandbox, world.agent) = (large, its_agent);
+    world.until_says("desk", OPENED).await;
+    println!("the first answered with 4 GB");
     world.end().await;
 }
 

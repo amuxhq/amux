@@ -363,7 +363,18 @@ enum SandboxCommand {
         /// boat, sprites or e2b.
         to: String,
     },
-    /// How many sandboxes each repository has, and what they run on.
+    /// Disconnect an account sandboxes run on.
+    ///
+    /// Its sandboxes stay there, and are the same ones once it is connected
+    /// again. Your own computer stops with `amux setup sandboxes --off`.
+    Disconnect {
+        /// boat, sprites or e2b.
+        from: String,
+        /// Don't ask.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Your sandboxes: the chat each is for, what it runs on and how it is.
     #[command(visible_alias = "ls")]
     List,
 }
@@ -1023,6 +1034,9 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     }
                     Command::Sandbox { command } => match command {
                         SandboxCommand::Connect { to } => in_sandboxes::connect(&client, &to).await,
+                        SandboxCommand::Disconnect { from, yes } => {
+                            in_sandboxes::disconnect(&client, &from, yes).await
+                        }
                         SandboxCommand::List => in_sandboxes::list(&client).await,
                     },
                     Command::Secret { command } => match command {

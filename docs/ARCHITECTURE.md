@@ -64,6 +64,7 @@ agent is a chat.
 | **order** | An item's transcript position, assigned when its key is first committed and never changed. Answers "where does this sit?"; history is paged by it. | revision |
 | **own / replica** | Rows for agents this profile hosts (truth) against rows copied from a paired host (a cache). | — |
 | **source** | What feeds an agent's rows into a store: its journal for an own agent, one subscription to the origin for a replica. | — |
+| **sandbox** | A machine made for one piece of work, at a provider's or on a person's own computer. It runs an ordinary daemon and is an ordinary host to the devices that look after it. | Codex's own sandbox around a command |
 | **blob** | Content-addressed bytes (hash, MIME type, size) in an agent's directory. An attachment references one and carries its role and name. | — |
 | **view** | A pure function of the client model returning content values: rows, cards, the fleet. Clients compose views; the view library never draws. | a screen |
 
@@ -150,6 +151,11 @@ On a desktop, four kinds of process run, each with one job:
 One small helper runs on the provider's behalf, from the installed `amux`
 binary: `amux internal mcp <dir>`, the tool server the provider launches for amux's
 [agent tools](AGENT_TOOLS.md).
+
+A computer that holds [sandboxes](SANDBOXES.md) has more, from the same binary. On
+Linux a root service, `amux vmd`, holds their machines, each a Firecracker process.
+On a Mac the daemon does, and each machine is an `amux internal machine <folder>`
+of its own, which outlives it as an agent process does.
 
 The cloud relay is the same binary run as `amux relay`. It is
 not an installation: no profiles, no agents, no supervisor.
@@ -394,6 +400,8 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
   supervisor.log, .1          the supervisor's log, when amux runs under one, capped the same
   reports/                    dumps, core reports and crashes, the newest 20 kept; .dump-* is one being written
   crashes/                    panics of amux's own, at most 10, until the next daemon start makes reports of them
+  sandboxes/                  a Mac's own sandboxes: their settings, image, copies and machines. A Linux
+                              computer's are root's, in /var/lib/amuxvm
   worktrees/<repository>/<agent name>/
                               the git worktrees amux makes for new agents; removed with
                               their last agent
@@ -803,7 +811,7 @@ every message a provider sends or is sent.
 | [`journal`](../crates/journal/src/lib.rs) | Append-only journal segments: writer, reader and reclaiming. |
 | [`interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters (`claude`, `codex`, `acp`), their shared core, the agent's record, the structure walker a report's core record is written with, and the golden harness. See [interpreters](INTERPRETERS.md). |
 | [`agent`](../crates/agent/src/lib.rs) | The agent process (`amux internal agent <dir>`) and the tool server (`amux internal mcp <dir>`), with Claude's host in a module of its own, [`claude`](../crates/agent/src/claude.rs) (launch settings and session files). Claude, Codex's app server and ACP agents all speak over the child's stdio. |
-| [`git-facts`](../crates/git-facts/src/lib.rs) | An agent folder's branch, base branch, change totals and changed files, and the commits a branch holds alone, read by running git under one pinned configuration; shared by the agent process and the daemon. Also a repository's file names, what Git ignores and a search of its text ([files](FILES.md)), and a review's snapshots of a working tree, kept in a store outside the repository, with the comparisons between them ([reviews](REVIEWS.md)). |
+| [`git-facts`](../crates/git-facts/src/lib.rs) | An agent folder's branch, base branch, change totals and changed files, and the commits a branch holds alone, read by running git under one pinned configuration; shared by the agent process and the daemon. Also git as the person set it up, for what is done to a repository, and the commit a new branch starts from, fetched ([workspaces](WORKSPACES.md)); a repository's file names, what Git ignores and a search of its text ([files](FILES.md)), and a review's snapshots of a working tree, kept in a store outside the repository, with the comparisons between them ([reviews](REVIEWS.md)). |
 | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | Claude Code's stream-JSON events as types, with a tolerant decoder. See [provider crates](PROVIDER_CRATES.md). |
 | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | Codex's app-server messages as types, with a tolerant decoder. |
 | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | The Agent Client Protocol's messages as types, with a tolerant decoder, checked against ACP's own schema. |
@@ -950,7 +958,7 @@ The allowed sets encode the layering above:
 | `wire`, `os`, `release`, `highlight`, `acp-protocol`, `claude-protocol`, `codex-protocol`, `exe-resource` | nothing in the workspace | leaves everything else builds on; the protocol crates are types and take in no process, socket or async code; `highlight` is one engine for every client's code; `exe-resource` writes the manifest and version information each Windows program is linked with, run by the build scripts and Buck2's resource step alike |
 | `analytics` | `os`, `tls` | the system's version every request carries |
 | `log-file` | `os` | moves standard error onto the log, and opens it owner-only |
-| `git-facts` | `os` | git run to its end inside a runtime or out of one, its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
+| `git-facts` | `agent-dir`, `os`, `workspace-core` | the clock a fetch is waited for on, where a new branch starts and how long that waits, git run to its end inside a runtime or out of one, its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
 | `journal`, `store`, `attachments`, `redaction` | `wire` | |
 | `settings` | `os`, `wire` | names each experiment's version by the wire's entry for it; the home folder from `os`, and the root in its one canonical path form |
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
@@ -1106,6 +1114,9 @@ resume within a process, and a relaunch does a full handshake.
   [the link protocol](PROTOCOL.md).
 - Images and files in chats: [attachments](ATTACHMENTS.md); what the model
   can call: [agent tools](AGENT_TOOLS.md).
+- Machines of their own for agents: [sandboxes](SANDBOXES.md), and how a person's
+  [Linux computer](SANDBOX_COMPUTERS.md) or [Mac](MAC_SANDBOXES.md) holds them.
+- Keys an agent uses and never sees: [secrets](SECRETS.md).
 - Restarts and releases: [the supervisor](SUPERVISOR.md).
 - Session state, views and drivers: [the client](CLIENT.md).
 - How it is tested: [testing](TESTING.md).

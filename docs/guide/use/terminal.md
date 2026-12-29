@@ -388,7 +388,8 @@ Press `,` on home for settings:
 
 - this device's name, as your phone and other devices see it
 - whether amux starts when you log in
-- whether amux keeps this device awake while it's plugged in
+- whether amux keeps this device awake, while it's plugged in and while an
+  agent works on battery
 - your repositories, the folders offered first when you start an agent
 - whether selecting text copies it; turned off, press **C** to copy
 - usage counts and automatic reports ([What amux sends](../understand/what-amux-sends.md))
@@ -466,7 +467,8 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux rename <agent> <name>` | Rename an agent |
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
 | `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on: `boat`, `sprites` or `e2b` |
-| `amux sandbox list` | How many sandboxes each repository has, and what they run on |
+| `amux sandbox disconnect <where>` | Disconnect it. Its sandboxes stay in your account there |
+| `amux sandbox list` | Your sandboxes: the chat each is for, what it runs on and how it is |
 | `amux secret add <name>` | Save a key or a password your agents can ask to use. amux asks for it without showing it, or reads it from a file, which a very long one needs: `amux secret add <name> < key.pem`. `--website` says where it may be sent, and `--description` what it's for. With a name you have, it replaces the key and keeps the rest |
 | `amux secret run --env <VARIABLE>=<name> -- <command>` | Run a command with a secret, once you [allow it](./secrets.md#from-a-terminal) on one of your devices |
 | `amux secret list` | Your saved secrets, and which of your devices can open each |

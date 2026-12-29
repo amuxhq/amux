@@ -1,6 +1,7 @@
 //! One repository's sandboxes: the page that lists them, what there is to do
 //! about how they are set up, and what is asked before any is deleted.
 
+use ui_state::Stopped;
 use wire::{ByteKey, Filing, SandboxPower, SandboxStatus, SetUpStanding};
 
 use super::view::SandboxSheet;
@@ -128,14 +129,17 @@ impl<'a> Known<'a> {
         all.filter(move |one| one.repository == repository)
     }
 
-    fn stands(self, sandbox: &SandboxStatus) -> Stands {
-        let mut chats = self.chats_in(&sandbox.sandbox_id).peekable();
-        let has_chats = chats.peek().is_some();
+    fn group(self, sandbox: &SandboxStatus) -> Stands {
         match () {
-            () if has_chats && chats.all(|chat| chat.filing() == Filing::Closed) => Stands::Settled,
+            () if self.is_settled(sandbox) => Stands::Settled,
             () if super::once::is_awake(sandbox) => Stands::Awake,
             () => Stands::Asleep,
         }
+    }
+
+    fn is_settled(self, sandbox: &SandboxStatus) -> bool {
+        let mut chats = self.chats_in(&sandbox.sandbox_id).peekable();
+        chats.peek().is_some() && chats.all(|chat| chat.filing() == Filing::Closed)
     }
 
     fn chats_in(self, sandbox: &'a [u8]) -> impl Iterator<Item = &'a wire::Agent> {
@@ -143,22 +147,29 @@ impl<'a> Known<'a> {
         roots.filter(move |chat| chat.host_id == sandbox)
     }
 
-    /// Since when nothing was at work there, or its person is done with it.
+    /// Since when nothing goes on there, or its person is done with it, where
+    /// that is known.
     fn since(self, sandbox: &SandboxStatus) -> Option<i64> {
-        let is_settled = self.stands(sandbox) == Stands::Settled;
-        let chats = self.chats_in(&sandbox.sandbox_id);
-        let since = chats.map(|chat| match is_settled {
-            true => chat.filed_at_ms,
-            false => chat.status().phase_since_ms,
-        });
-        since.max().filter(|at| *at > 0)
+        if self.is_settled(sandbox) {
+            let chats = self.chats_in(&sandbox.sandbox_id);
+            return chats
+                .map(|chat| chat.filed_at_ms)
+                .max()
+                .filter(|at| *at > 0);
+        }
+        self.at_rest_since(&sandbox.sandbox_id)
     }
 
     /// How a sandbox stands, under a title that says whether it is awake,
     /// asleep or settled; nothing where there is no more to say.
-    fn stands_there(self, sandbox: &SandboxStatus, now: &jiff::Zoned) -> Vec<String> {
+    fn stands_there(
+        self,
+        sandbox: &SandboxStatus,
+        stopped: Option<&Stopped>,
+        now: &jiff::Zoned,
+    ) -> Vec<String> {
         let since = || self.since(sandbox);
-        match (self.stands(sandbox), sandbox.power()) {
+        match (self.group(sandbox), sandbox.power()) {
             (_, SandboxPower::Gone) => vec!["gone".to_owned()],
             (Stands::Settled, _) => {
                 match (words::stays(&sandbox.unpushed), sandbox.deletes_at_ms) {
@@ -172,42 +183,56 @@ impl<'a> Known<'a> {
             }
             (Stands::Awake, _) => {
                 let memory = sandbox.held_memory_mib.filter(|mib| *mib > 0);
-                memory
-                    .map(|mib| words::of_memory(mib))
-                    .into_iter()
-                    .collect()
+                memory.map(words::of_memory).into_iter().collect()
             }
             (Stands::Asleep, SandboxPower::Asleep) => {
                 let since = since().map(|at| words::since_or_so_long(at, now));
                 since.into_iter().collect()
             }
-            (Stands::Asleep, _) => vec!["waits to start".to_owned()],
+            (Stands::Asleep, _) => vec![waits(stopped, now)],
         }
     }
 
     /// The same where nothing else says whether it is awake: "awake, needs
     /// you", "asleep since yesterday", "asleep 3 weeks, 1 commit not pushed".
-    pub(super) fn stands_in_words(self, sandbox: &SandboxStatus, now: &jiff::Zoned) -> String {
-        let needs_you = || {
-            let mut chats = self.chats_in(&sandbox.sandbox_id);
-            chats.any(|chat| ui_state::attention(chat) == ui_state::Attention::NeedsYou)
-        };
+    pub(super) fn stands(
+        self,
+        sandbox: &SandboxStatus,
+        stopped: Option<&Stopped>,
+        now: &jiff::Zoned,
+    ) -> String {
         let mut said = match sandbox.power() {
-            SandboxPower::Gone => "gone".to_owned(),
-            _ if super::once::is_awake(sandbox) => "awake".to_owned(),
-            SandboxPower::Asleep => match self.since(sandbox) {
+            _ if stopped.is_some() => waits(stopped, now),
+            SandboxPower::Awake => "awake".to_owned(),
+            SandboxPower::Asleep => match self.at_rest_since(&sandbox.sandbox_id) {
                 Some(at) => format!("asleep {}", words::since_or_so_long(at, now)),
                 None => "asleep".to_owned(),
             },
-            _ => "waits to start".to_owned(),
+            _ => waits(stopped, now),
         };
-        if needs_you() {
+        let agents = self.fleet.into_iter().flat_map(|fleet| fleet.agents());
+        let mut there = agents.filter(|agent| agent.host_id == sandbox.sandbox_id);
+        if there.any(|agent| ui_state::attention(agent) == ui_state::Attention::NeedsYou) {
             said.push_str(", needs you");
         }
-        if let Some(work) = words::unpushed_in_short(&sandbox.unpushed) {
+        // What one that is up has not pushed yet is its work.
+        if let Some(work) = words::unpushed_in_short(&sandbox.unpushed)
+            && sandbox.power() != SandboxPower::Awake
+        {
             said.push_str(&format!(", {work} not pushed"));
         }
         said
+    }
+}
+
+/// What one that is to start waits for.
+fn waits(stopped: Option<&Stopped>, now: &jiff::Zoned) -> String {
+    match stopped {
+        Some(stopped) => match stopped.starts_from_ms {
+            Some(from) => format!("{} {}", stopped.words, words::from_when(from, now)),
+            None => stopped.words.clone(),
+        },
+        None => "starting".to_owned(),
     }
 }
 
@@ -221,12 +246,13 @@ impl Sandboxes {
     ) -> Option<RepositoryPage> {
         let at = known.repository(address)?;
         let all: Vec<_> = known.sandboxes_of(address).collect();
+        let stopped = known.stopped();
         let row = |sandbox: &SandboxStatus| {
             let id = || ByteKey(sandbox.sandbox_id.clone());
             let chat = known.chat_of(&sandbox.sandbox_id);
             let agent = chat.as_ref().and_then(|chat| known.fleet?.agent(chat));
             let place = known.computer(&sandbox.sandbox_provider_id, true);
-            let stands = known.stands_there(sandbox, now);
+            let stands = known.stands_there(sandbox, stopped.get(&sandbox.sandbox_id), now);
             SandboxRow {
                 id: id(),
                 program: agent.map(|agent| agent.provider.clone()),
@@ -246,7 +272,7 @@ impl Sandboxes {
         let group = |title: &str, stands: Stands, foot: Option<&str>| {
             let mut those: Vec<_> = all
                 .iter()
-                .filter(|one| known.stands(one) == stands)
+                .filter(|one| known.group(one) == stands)
                 .collect();
             // Each says since when, and the newest is what they look for.
             those.sort_by_key(|one| std::cmp::Reverse(known.since(one)));

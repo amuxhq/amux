@@ -29,7 +29,9 @@ let go.
 Beside the folder, choose where in it the agent works. **This Folder** is your
 checkout itself. **New Worktree** gives the agent its own copy of the repository on
 a new branch, so your checkout stays as it is; choose the branch or pull request
-it starts from beside it.
+it starts from beside it. **New Sandbox** gives it
+[a machine of its own](sandboxes.md), on this Mac, another computer of yours or in
+the cloud. The first time, a card says what it still needs.
 
 You can leave the page at any time. Your message waits in the list, marked
 **Draft**, and is still there if you quit the app. Click it to carry on. If the
@@ -124,6 +126,17 @@ page.
 
 [Looking through files](files.md) and [Reviewing changes](reviews.md) cover the
 first two.
+
+## Sandboxes and secrets
+
+Click the box on the bar at the left to open [Sandboxes](sandboxes.md). A Mac with
+Apple silicon can run them itself: click **Set Up** beside **This Mac**. The same
+page has your other computers, the providers in the cloud, each repository's setup
+and shared files, and what sandboxes are signed in to.
+
+Click the keyhole, or press ⌘5, to open [Secrets](secrets.md): keys your agents may
+use once you allow it, without seeing them. When an agent asks for one, its card
+in the chat asks for Touch ID or your password.
 
 ## Devices
 

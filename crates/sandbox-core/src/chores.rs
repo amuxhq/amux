@@ -88,8 +88,13 @@ pub fn stale(
 pub struct Settled {
     pub sandbox: [u8; 16],
     pub since: Ms,
-    /// When this device last asked it whether it may go, and it stayed.
-    pub stayed: Option<Ms>,
+    pub has_repository: bool,
+    /// It has said that it has work which is nowhere else.
+    pub has_work: bool,
+    /// What it is on can be asked for it now.
+    pub in_reach: bool,
+    /// When this device last could not have it say what it holds.
+    pub was_silent: Option<Ms>,
     /// What it takes on a computer's disk that is nearly full.
     pub in_the_way: Option<u64>,
 }
@@ -97,20 +102,32 @@ pub struct Settled {
 /// How long a sandbox is kept once all its chats are settled.
 pub const KEPT: Duration = Duration::from_secs(28 * 24 * 60 * 60);
 
-/// How long one that stayed is left before it is asked again: somebody has to
-/// have been in it for the answer to be another.
+/// How long one that said nothing is left before it is asked again, where its
+/// room is not needed.
 const ASKED_AGAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// The sandboxes that may go by themselves, those settled longest first. Each
-/// is to be asked first, and goes only where it says that nothing is lost.
+/// Whether a settled sandbox ever goes by itself. One for no repository works
+/// where Git sees nothing, so nobody could say that nothing in it is lost. One
+/// that has said it has work is not woken to say so again: somebody has to be
+/// in it for the answer to be another, and it then says that by itself.
+pub fn goes_by_itself(has_repository: bool, has_work: bool) -> bool {
+    has_repository && !has_work
+}
+
+/// The sandboxes that may go by themselves, those settled longest first, and
+/// last those that said nothing when they were asked before. Each is to be
+/// asked first, and goes only where it says that nothing is lost.
 pub fn may_go(settled: &[Settled], now: Ms) -> Vec<Settled> {
     let mut may: Vec<Settled> = settled
         .iter()
-        .filter(|one| one.is_due(now) || one.in_the_way.is_some())
-        .filter(|one| one.stayed.is_none_or(|at| is_past(at, ASKED_AGAIN, now)))
+        .filter(|one| goes_by_itself(one.has_repository, one.has_work) && one.in_reach)
+        .filter(|one| {
+            let waits = |at| !is_past(at, ASKED_AGAIN, now);
+            one.in_the_way.is_some() || one.is_due(now) && !one.was_silent.is_some_and(waits)
+        })
         .copied()
         .collect();
-    may.sort_unstable_by_key(|one| one.since);
+    may.sort_unstable_by_key(|one| (one.was_silent, one.since));
     may
 }
 
@@ -272,45 +289,81 @@ mod tests {
         }
     }
 
+    const DAY: Ms = 24 * 60 * 60 * 1000;
+    const NOW: Ms = 100 * DAY;
+
+    fn settled(sandbox: u8, days: Ms, in_the_way: Option<u64>) -> Settled {
+        Settled {
+            sandbox: [sandbox; 16],
+            since: NOW - days * DAY,
+            has_repository: true,
+            has_work: false,
+            in_reach: true,
+            was_silent: None,
+            in_the_way,
+        }
+    }
+
+    fn goes(settled: &[Settled]) -> Vec<u8> {
+        let may = may_go(settled, NOW);
+        may.iter().map(|one| one.sandbox[0]).collect()
+    }
+
     /// Settled so many days ago, what it takes where that is in the way, and
-    /// when it was asked last and stayed.
+    /// how many days ago it was asked and said nothing.
     #[test]
     fn a_settled_one_goes_after_28_days_or_sooner_where_the_disk_is_short() {
-        const DAY: Ms = 24 * 60 * 60 * 1000;
-        const NOW: Ms = 100 * DAY;
         let table = [
             ("just settled", 0, None, None, false),
             ("nearly there", 27, None, None, false),
             ("28 days", 28, None, None, true),
             ("a day, and room is needed", 1, Some(5), None, true),
-            ("it stayed yesterday", 40, None, Some(1), false),
-            (
-                "it stayed yesterday, in the way",
-                40,
-                Some(5),
-                Some(1),
-                false,
-            ),
-            ("it stayed a week ago", 40, None, Some(7), true),
+            ("silent yesterday", 40, None, Some(1), false),
+            ("silent yesterday, in the way", 40, Some(5), Some(1), true),
+            ("silent a week ago", 40, None, Some(7), true),
         ];
-        for (what, days, in_the_way, stayed, goes) in table {
+        for (what, days, in_the_way, silent, may) in table {
             let one = Settled {
-                sandbox: [1; 16],
-                since: NOW - days * DAY,
-                stayed: stayed.map(|days: Ms| NOW - days * DAY),
-                in_the_way,
+                was_silent: silent.map(|days: Ms| NOW - days * DAY),
+                ..settled(1, days, in_the_way)
             };
-            assert_eq!(!may_go(&[one], NOW).is_empty(), goes, "{what}");
+            assert_eq!(!goes(&[one]).is_empty(), may, "{what}");
         }
-        let one = |sandbox: u8, days| Settled {
-            sandbox: [sandbox; 16],
-            since: NOW - days * DAY,
-            stayed: None,
-            in_the_way: Some(1),
+    }
+
+    /// However long ago it was settled, and however short the disk is.
+    #[test]
+    fn one_that_may_hold_work_is_neither_deleted_nor_woken_for_it() {
+        for in_the_way in [None, Some(5)] {
+            let one = settled(1, 90, in_the_way);
+            let stays = [
+                Settled {
+                    has_repository: false,
+                    ..one
+                },
+                Settled {
+                    has_work: true,
+                    ..one
+                },
+                Settled {
+                    in_reach: false,
+                    ..one
+                },
+            ];
+            assert_eq!(goes(&stays), []);
+            assert_eq!(goes(&[one]), [1]);
+        }
+    }
+
+    /// One that never answers does not keep the others from making room.
+    #[test]
+    fn the_longest_settled_go_first_and_the_silent_last() {
+        let mute = Settled {
+            was_silent: Some(NOW - DAY / 24),
+            ..settled(4, 60, Some(1))
         };
-        let all = may_go(&[one(1, 3), one(2, 30), one(3, 12)], NOW);
-        let order: Vec<u8> = all.iter().map(|one| one.sandbox[0]).collect();
-        assert_eq!(order, [2, 3, 1], "the oldest go first");
+        let of = |sandbox, days| settled(sandbox, days, Some(1));
+        assert_eq!(goes(&[mute, of(1, 3), of(2, 30), of(3, 12)]), [2, 3, 1, 4]);
     }
 
     #[test]

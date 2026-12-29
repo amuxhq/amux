@@ -3,6 +3,7 @@
 
 use app_core::devices::{DeviceRow, DeviceTool, DevicesView, UnpairQuestion};
 use app_core::network::{NetworkView, Sight};
+use app_core::sandboxes::CanRun;
 use app_core::{ByteKey, DeviceLine, DevicePlace};
 use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
@@ -313,6 +314,7 @@ fn about(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
         wide("Subscribe", subscribe),
         group(look, AFTER_LEAD, doing),
         tools(look, &row_of.tools),
+        maybe(row_of.sandboxes.as_ref(), |it| can_run(look, it)),
         group(look, PLAIN, known(look, row_of, app.now)),
         group(look, PLAIN, [last]),
     ];
@@ -328,6 +330,19 @@ fn tools(look: &Look, tools: &[DeviceTool]) -> El<Do> {
     let title = words(span("Coding tools", look.detail, MUTED));
     let rows = group(look, AFTER_LEAD, tools.iter().map(|it| tool(look, it)));
     column([margin([title]), rows]).gap(8.0)
+}
+
+/// That it can run sandboxes, and doesn't.
+fn can_run(look: &Look, it: &CanRun) -> El<Do> {
+    let title = words(span("Sandboxes", look.detail, MUTED));
+    let icon = mark(icons::SANDBOX, look.grown(20.0), MUTED);
+    let said = [
+        words(span(it.title.clone(), look.body, INK)),
+        with_code(look, &it.detail).selects(),
+    ];
+    let does = vec![small(look, &it.set_up, &it.title, INK)];
+    let row = acts(look, icon, said, does).name(&*it.title);
+    column([margin([title]), group(look, AFTER_LEAD, [row])]).gap(8.0)
 }
 
 fn tool(look: &Look, it: &DeviceTool) -> El<Do> {

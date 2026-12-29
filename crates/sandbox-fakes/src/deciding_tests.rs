@@ -971,7 +971,7 @@ fn a_task_starts_soon_after_a_computers_own_programs_let_go_of_memory() {
     does_tasks(1, &mut rules, |now, rules| {
         rules.allows(usize::from(now >= FREE_AT));
     });
-    let started = rules.starts.last().unwrap().as_millis() as Ms;
+    let started = rules.starts.last().unwrap().1.as_millis() as Ms;
     assert!((FREE_AT..FREE_AT + 5_000).contains(&started), "{started}");
 }
 
@@ -1002,7 +1002,8 @@ fn starts_used_up_are_told_with_when_the_next_is_to_be_had() {
         ..crate::like_boat()
     });
     // Another sandbox had the one there is, ten minutes ago.
-    world.rules.starts.push(world.at());
+    let used = (MachineName("another".into()), world.at());
+    world.rules.starts.push(used);
     let next = world.now + HOUR;
     world.now += 10 * 60_000;
     let mut device = Device::default();
@@ -1047,7 +1048,8 @@ fn a_provider_that_is_busy_for_less_than_a_minute_is_not_told_of() {
         starts_within: Some((1, Duration::from_secs(50))),
         ..crate::like_boat()
     });
-    world.rules.starts.push(world.at());
+    let used = (MachineName("another".into()), world.at());
+    world.rules.starts.push(used);
     let mut device = Device::default();
     let heard = hears(&mut world, &mut device, 58_000);
     assert_eq!(heard, [(0, None)]);

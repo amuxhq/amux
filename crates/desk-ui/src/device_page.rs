@@ -10,7 +10,7 @@ use gui::text::span;
 use crate::composer::with_code;
 use crate::controls::{Tone, button, buttons, small_button};
 use crate::forms::{copies, group, heading, line, page};
-use crate::sandboxes::{listed, more_for};
+use crate::sandboxes::{can_run, listed, more_for};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile};
 use crate::words::{Now, device, devices as said, here, offer};
@@ -67,6 +67,9 @@ pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
         false => vec![
             head,
             tools(&row_of.tools),
+            maybe(row_of.sandboxes.as_ref(), |it| {
+                group("Sandboxes", [can_run(it)], "")
+            }),
             facts(row_of, now),
             addresses,
             buttons([

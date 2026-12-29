@@ -69,7 +69,7 @@ virtualization.
 1. [Pair the computer](../get-started/add-another-computer.md) with one of your
    devices. If you add it over SSH, amux offers the next step at the end.
 2. Open **Sandboxes** on any of them, and choose **Set Up** beside the
-   computer's name.
+   computer's name. The computer's own page, under **Devices**, offers it too.
 3. Choose [how much memory and disk](#how-much-memory-and-disk) your sandboxes
    may have.
 4. Give your account's password on the computer if it's asked for: setting this
@@ -577,8 +577,13 @@ used may only say that it's asleep.
 
 A sandbox goes 28 days after you settle its last chat, once everything in it is
 pushed. amux wakes it and asks first. If commits, changed files or files outside
-Git exist only there, or it can't be reached, it stays until you delete it. Writing to it
-starts the 28 days over.
+Git exist only there, or it can't be reached, it stays until you delete it. One
+you started without a repository always stays. Writing to it starts the 28 days
+over.
+
+On your own computer, settled ones can go sooner. When the disk you gave
+sandboxes is nearly full, those settled longest ago make room for the next, by
+the same rule: only once everything in them is pushed.
 
 ### See what a repository has
 

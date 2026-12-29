@@ -1917,6 +1917,23 @@ fn a_phones_reader_finds_a_small_control_as_large_as_a_finger_does() {
 }
 
 #[test]
+fn a_phones_reader_hears_a_row_of_a_list_of_choices_as_a_button() {
+    let screen = |_: &Around, _: &Made| {
+        let row = button("main", 50.0).role(Role::ListBoxOption);
+        column([row.on(true)])
+    };
+    let hand = hand(screen);
+    for fingers in [Fingers::Apple, Fingers::Android] {
+        let mut told = hand.turns.access();
+        for_fingers(&mut told, fingers, 1.0);
+        let mut buttons = told.nodes.iter().map(|(_, node)| node);
+        let row = buttons.find(|node| node.role() == Role::Button);
+        let row = row.expect("it is told");
+        assert_eq!((row.is_selected(), row.toggled()), (Some(true), None));
+    }
+}
+
+#[test]
 fn a_tap_shows_the_card_of_what_does_nothing_else_and_another_puts_it_away() {
     fn bars(_: &Around, _: &Made) -> El<&'static str> {
         let bar = |name: &'static str, says: &'static str| {

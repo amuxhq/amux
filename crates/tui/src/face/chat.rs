@@ -1145,8 +1145,9 @@ fn header(top: &mut Lines, pane: &ChatPane, name: &str, width: usize, theme: The
     let room = right_at.saturating_sub(MARGIN);
     push(&mut line, name, theme.bright(), room);
     if let Some(card) = card {
-        // Where it works: its branch and its path as the person would
-        // write it, and its device when that is not this one.
+        // Where it works: in a word or by its device, which comes first as a
+        // long path is cut, then its branch and its path as the person would
+        // write it.
         let local = pane.card.as_ref().is_some_and(|card| card.works_in.here);
         let mut place = if local {
             text::tilde(&card.folder)
@@ -1156,8 +1157,8 @@ fn header(top: &mut Lines, pane: &ChatPane, name: &str, width: usize, theme: The
         if let Some(branch) = &card.branch {
             place = format!("{branch} {place}");
         }
-        if !local && !card.host.is_empty() {
-            place = format!("{place} · {}", card.host);
+        if !card.whereabouts.is_empty() {
+            place = format!("{} · {place}", card.whereabouts);
         }
         if !place.trim().is_empty() && text::line_width(&line) + 6 < room {
             line.spans.push(bar());

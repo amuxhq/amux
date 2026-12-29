@@ -27,7 +27,7 @@ use crate::devices::{Nearby, let_nearby_in};
 use crate::does::{Do, Folders};
 use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
-use crate::forms::{check_square, link, tick};
+use crate::forms::{card, check_square, link, tick};
 use crate::marks::provider_mark;
 use crate::pairing::{asked_others, number, under_way, waits_for};
 use crate::qr::qr;
@@ -859,7 +859,7 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
         column([list, target]).gap(10.0).pads([18.0, 0.0, 0.0, 0.0]),
         column([bring_in]).pads([16.0, 0.0, 0.0, 0.0]),
         maybe(it.sandboxes.as_ref(), |can| {
-            column([can_run(can).most_width(440.0)]).pads([16.0, 0.0, 0.0, 0.0])
+            column([card([can_run(can)]).most_width(440.0)]).pads([16.0, 0.0, 0.0, 0.0])
         }),
     ])
 }

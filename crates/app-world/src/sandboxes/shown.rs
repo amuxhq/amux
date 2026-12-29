@@ -885,6 +885,22 @@ pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
     }
 }
 
+/// What is said of the sandbox while the computer it runs on is offline.
+pub fn on_an_offline_computer(of: Machine, sandbox: Vec<u8>) -> SandboxStatus {
+    let laptop = b"laptop".to_vec();
+    of.sandboxes(|at| {
+        at.said.providers.push(wire::SandboxProviderStatus {
+            trouble: SandboxTrouble::DeviceOffline as i32,
+            ..runs_on(laptop.clone(), "Ada’s MacBook Pro")
+        });
+    });
+    SandboxStatus {
+        sandbox_provider_id: laptop,
+        power: SandboxPower::Asleep as i32,
+        ..one(sandbox)
+    }
+}
+
 /// A computer paired with `of` that is still getting ready, and what is said of
 /// the sandbox a task there waits for.
 pub fn waits_for_a_computer(w: &mut World, of: Machine, sandbox: Vec<u8>) -> SandboxStatus {

@@ -805,7 +805,10 @@ impl Place {
             // An open device's page goes before the tab does.
             Tab::Devices => {
                 let front = body.accounts.current();
-                let list = front.and_then(|id| Some(body.profiles.get(id)?.devices.view(id, told)));
+                let list = front.and_then(|id| {
+                    let at = body.profiles.get(id)?;
+                    Some(at.devices.view(id, &at.sandboxes, told))
+                });
                 let close = list.and_then(|list| list.add_device.ready().cloned());
                 Offer::Ready(close.map_or(PhoneIntent::Tab(Tab::Agents), PhoneIntent::Act))
             }

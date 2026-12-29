@@ -77,6 +77,12 @@ impl Sandbox {
         self.filed.filed_at_ms > self.said.heard_filed_at_ms
     }
 
+    /// It last said that it has work which is nowhere else.
+    pub fn has_work(&self) -> bool {
+        let said = self.said.unpushed.as_ref();
+        said.is_some_and(|said| !said.folders.is_empty())
+    }
+
     /// Its chat, filed as its person last did.
     pub fn chat(&self) -> Option<SharedChat> {
         let mut chat = self.said.chat.clone()?;

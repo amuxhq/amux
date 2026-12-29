@@ -2,7 +2,7 @@
 //! the person's devices is on: machines left behind by a deleted sandbox go,
 //! those nobody knows are found, and disks are kept from being cleared.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,8 +15,7 @@ use sandbox_core::provider::{
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use wire::{
-    ErrorCode, PreviewDeleteSandboxResponse, SandboxMachine, SandboxPurpose, SandboxSize,
-    SharedSandbox, SharedSandboxMachine,
+    ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox, SharedSandboxMachine,
 };
 
 use super::{Runtime, awake, preview_delete};
@@ -78,12 +77,15 @@ pub(super) async fn keep_up(runtime: Runtime) {
 }
 
 /// Deletes the sandboxes whose person is long done with them, once each has
-/// said that nothing in it would be lost. One that cannot be asked stays.
+/// said that nothing in it would be lost. One that cannot be asked stays, and
+/// so do the others on what it is on until the next round: each would be waited
+/// for as long.
 async fn settled_go(runtime: &Runtime) {
     let Some(me) = runtime.upgrade() else { return };
     let (settled, mut too_much) = me.long_settled();
     let may = may_go(&settled, me.clock_now().max(0) as Ms);
     drop(me);
+    let mut silent = BTreeSet::new();
     for one in may {
         let Some(me) = runtime.upgrade() else { return };
         let now = me.clock_now();
@@ -92,18 +94,23 @@ async fn settled_go(runtime: &Runtime) {
         let on = on.map_or_else(Vec::new, |it| it.started.sandbox_provider_id);
         // Those before it made the room that was needed.
         let has_room = too_much.get(&on).is_none_or(|bytes| *bytes == 0);
-        if has_room && !one.is_due(now.max(0) as Ms) {
+        if silent.contains(&on) || has_room && !one.is_due(now.max(0) as Ms) {
             continue;
         }
         drop(me);
-        let found = preview_delete(runtime, id).await;
-        let is_lost = |found: &PreviewDeleteSandboxResponse| {
-            found.unreachable.is_some() || !found.unpushed.is_empty()
+        let Ok(found) = preview_delete(runtime, id).await else {
+            // Its person deleted it meanwhile.
+            continue;
         };
         let Some(me) = runtime.upgrade() else { return };
-        let went = match found {
-            Ok(found) if !is_lost(&found) => me.goes_settled(id, one.since),
-            _ => Ok(false),
+        if found.unreachable.is_some() {
+            me.sandboxes.was_silent.lock().unwrap().insert(id, now);
+            silent.insert(on);
+            continue;
+        }
+        let went = match found.unpushed.is_empty() {
+            true => me.goes_settled(id, one.since),
+            false => Ok(false),
         };
         match went {
             Ok(true) => {
@@ -113,7 +120,6 @@ async fn settled_go(runtime: &Runtime) {
                 }
             }
             Ok(false) => {
-                me.sandboxes.stayed.lock().unwrap().insert(id, now);
                 // It was woken only to be asked.
                 let _ = me.sleep_now(id).await;
             }
@@ -157,6 +163,10 @@ impl ProfileRuntime {
     /// each of the person's computers that is short of disk, in bytes.
     fn long_settled(&self) -> (Vec<Settled>, BTreeMap<Vec<u8>, u64>) {
         let accounts: Vec<_> = self.shared().read(|list| connected(list).collect());
+        let in_reach = accounts
+            .iter()
+            .filter(|(id, account)| self.held(*id, account).is_none());
+        let in_reach: BTreeSet<Vec<u8>> = in_reach.map(|(id, _)| id.as_bytes().to_vec()).collect();
         let short = accounts.into_iter().filter_map(|(id, account)| {
             const GB: u64 = 1 << 30;
             let held = self.computer_holds(id, &account)?;
@@ -166,7 +176,7 @@ impl ProfileRuntime {
             (bytes > 0).then(|| (id.as_bytes().to_vec(), bytes))
         });
         let short: BTreeMap<_, _> = short.collect();
-        let stayed = self.sandboxes.stayed.lock().unwrap();
+        let was_silent = self.sandboxes.was_silent.lock().unwrap();
         let all: BTreeMap<HostId, Sandbox> = self.shared().read(|list| sandboxes(list).collect());
         let settled = all.into_iter().filter_map(|(id, sandbox)| {
             let since = sandbox.filed.settled_at_ms?.max(0) as Ms;
@@ -177,7 +187,10 @@ impl ProfileRuntime {
             Some(Settled {
                 sandbox: *id.as_bytes(),
                 since,
-                stayed: stayed.get(&id).map(|at| (*at).max(0) as Ms),
+                has_repository: !sandbox.started.repository.is_empty(),
+                has_work: sandbox.has_work(),
+                in_reach: in_reach.contains(&sandbox.started.sandbox_provider_id),
+                was_silent: was_silent.get(&id).map(|at| (*at).max(0) as Ms),
                 in_the_way: takes
                     .map(|takes| takes.disk_bytes)
                     .filter(|bytes| *bytes > 0),

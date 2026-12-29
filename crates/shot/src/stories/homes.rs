@@ -181,6 +181,8 @@ fn tools(theme: Theme) -> (Seen, Machine) {
     let atlas = w.machine("atlas");
     w.pair(here, atlas);
     shown::tools(atlas, ADA);
+    here.sandboxes(|at| at.on = true);
+    atlas.says_of_sandboxes(Some(shown::offered("ada", wire::RootAccess::Free, "")));
     let mut seen = term(w, here, theme);
     seen.press('h');
     devices(&mut seen, DevicesAct::Open(ByteKey(atlas.host_id())));

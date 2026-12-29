@@ -28,6 +28,7 @@ pub const SCENES: &[Scene] = &[
     a_shared_file,
     instructions_and_skills,
     in_its_chat,
+    in_a_worktree,
     starting_slowly,
     its_tools,
     cannot_start,
@@ -44,6 +45,7 @@ pub const SCENES: &[Scene] = &[
 struct Boxed {
     p: Pocket,
     sandbox: Machine,
+    mac: Machine,
 }
 
 /// Its person pays for Pro.
@@ -86,7 +88,7 @@ fn boxed_for(pays: bool, change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     phone.sandboxes(change);
     phone.has_as_a_sandbox(sandbox, false);
     let p = Pocket::at(w, phone, PhoneConfig::android());
-    Boxed { p, sandbox }
+    Boxed { p, sandbox, mac }
 }
 
 impl Boxed {
@@ -173,6 +175,7 @@ fn of_one_repository(screens: &Screens) {
     let mut at = Boxed {
         p: Pocket::at(w, phone, PhoneConfig::android()),
         sandbox: phone,
+        mac,
     };
     at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
     at.does(SandboxesAct::OpenRepository(SHOP.to_owned()));
@@ -356,6 +359,29 @@ fn in_its_chat(screens: &Screens) {
     let said = shown::waits_for_a_computer(&mut at.p.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
+    let sandbox = at.sandbox.host_id();
+    let said = shown::on_an_offline_computer(of, sandbox);
+    at.sandbox_is(|at| *at = said);
+    let chat = at.p.app.screen().chats.keys().next().cloned();
+    let field = FieldId::Message(chat.expect("a chat is open"));
+    at.p.app
+        .type_into(&field, "Add a test for carts with a gift card.");
+    at.show(screens, "sandboxes.chat-offline");
+}
+
+/// An agent on the Mac in a worktree.
+fn in_a_worktree(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let mac = at.mac;
+    let folder = mac.worktree("src/shop", "cart-totals");
+    let agent = titled(mac, "claude", &folder, "Round the cart totals once");
+    let done =
+        "Each line was rounded before the sum. Now only the sum is, and the cart tests pass.";
+    finishes(mac, &agent, "Round the cart totals once, at the end.", done);
+    at.p.w.settle();
+    let chat = at.p.phone.chat(&agent);
+    at.p.go(PhoneIntent::Open(PhonePage::Chat(chat)));
+    at.show(screens, "chat.worktree");
 }
 
 /// A message waits for a start that is slow, or refused.

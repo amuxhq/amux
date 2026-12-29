@@ -1,5 +1,5 @@
 
-  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                        cabin is offline │ [Home]
+  backups │ cabin · /tmp/journey/aj-xxxxxxxx/net/cabin/work                        cabin is offline │ [Home]
 
 
 

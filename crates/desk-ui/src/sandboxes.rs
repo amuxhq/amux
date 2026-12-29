@@ -107,14 +107,10 @@ fn quiet(it: &Button) -> El<Do> {
     small_button(&it.label, Tone::Quiet, offer(&it.act))
 }
 
-/// In one line, where a computer was just set up or added.
 pub(crate) fn can_run(it: &CanRun) -> El<Do> {
     let said = two_lines(it.title.clone(), it.detail.clone());
-    card([listed(
-        device_tile(icons::SANDBOX, TILE),
-        said,
-        [quiet(&it.set_up)],
-    )])
+    let tile = device_tile(icons::SANDBOX, TILE);
+    listed(tile, said, [quiet(&it.set_up)])
 }
 
 pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {

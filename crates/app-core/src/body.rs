@@ -1006,7 +1006,7 @@ impl Body {
                 .map(|(id, at)| (at.new_agent).view(id, &self.manner, &at.sandboxes, told)),
             devices: current
                 .filter(|_| pages.contains(&Page::Devices) || pages.contains(&Page::DevicesPeek))
-                .map(|(id, at)| at.devices.view(id, told)),
+                .map(|(id, at)| at.devices.view(id, &at.sandboxes, told)),
             setup: of(Page::Setup).map(|(id, at)| {
                 let beside = Beside {
                     ask: at.devices.ask_here(id, told),

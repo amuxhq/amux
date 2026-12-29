@@ -1,5 +1,5 @@
 
-  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                            [Home]
+  reviewer │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                            [Home]
 
   Review  Since main  0 of 1 read                                                            f beside  esc ✕
                                                                                │  / find in the change

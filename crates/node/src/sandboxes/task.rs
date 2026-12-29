@@ -225,16 +225,10 @@ impl ProfileRuntime {
         };
         let (identity, pubkey) = DeviceIdentity::new_key().map_err(|error| failed(&error))?;
         let sandbox = SharedSandbox {
-            pubkey: pubkey.clone(),
+            pubkey,
             started_by_host_id: self.host().as_bytes().to_vec(),
             ..sandbox
         };
-        // The run of the agent that waits for it.
-        let waits = task
-            .starter
-            .as_ref()
-            .and_then(|starter| starter.agent.as_ref());
-        let waits = waits.map(|agent| agent.incarnation);
         // A phone has no Git to ask.
         let (git_name, git_email) = match self.launch().runs_programs {
             true => git_person().await,
@@ -251,6 +245,35 @@ impl ProfileRuntime {
             repository,
             ..task
         };
+        // With the sandbox's key in it, so it does not outlive a start that
+        // failed.
+        let kept = self.keep_and_list(id, sandbox, chat, &task, first);
+        let kept = kept.await;
+        if kept.is_err() {
+            self.has_its_task(id);
+        }
+        kept
+    }
+
+    /// Keeps `task` until the sandbox has it, and has the sandbox looked after.
+    async fn keep_and_list(
+        &self,
+        id: HostId,
+        sandbox: SharedSandbox,
+        chat: Option<SharedChat>,
+        task: &SandboxConfig,
+        first: Option<wire::Item>,
+    ) -> Result<Option<wire::Agent>, wire::Error> {
+        let failed = |error: &dyn std::fmt::Display| {
+            wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
+        };
+        // The run of the agent that waits for it.
+        let waits = task
+            .starter
+            .as_ref()
+            .and_then(|starter| starter.agent.as_ref());
+        let waits = waits.map(|agent| agent.incarnation);
+        let pubkey = sandbox.pubkey.clone();
         let path = self.task_path(id);
         let bytes = task.encode_to_vec();
         os::task::aside(move || {
@@ -410,6 +433,20 @@ impl ProfileRuntime {
     pub fn starts_a_sandbox(&self) -> bool {
         let tasks = std::fs::read_dir(self.dir().join(TASKS));
         tasks.is_ok_and(|mut tasks| tasks.next().is_some())
+    }
+
+    /// Drops what is still to be handed to no sandbox in the list, as amux that
+    /// ended in the middle of a start leaves. Before any other start.
+    pub(super) fn drop_left_tasks(&self) {
+        let Ok(tasks) = std::fs::read_dir(self.dir().join(TASKS)) else {
+            return;
+        };
+        for task in tasks.flatten() {
+            let id = task.file_name().to_str().and_then(|id| id.parse().ok());
+            if id.is_none_or(|id| self.shared_sandbox(id).is_none()) {
+                let _ = std::fs::remove_file(task.path());
+            }
+        }
     }
 
     /// What the sandbox `id`, started here, is still to be handed.

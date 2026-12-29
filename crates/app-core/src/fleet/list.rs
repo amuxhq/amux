@@ -3,6 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use ui_state::{AgentKey, FleetState};
 use wire::{Agent, ByteKey, Kind};
 
+use super::projection::place_there;
 use super::{Change, Fleet, FleetAct};
 use crate::kit::{Keyed, ProfileId, RowsMoved, Shared, Told};
 use crate::{Act, FleetFilter, FleetOnly, FleetRow, Offer, SectionKind, Why};
@@ -127,7 +128,7 @@ impl Fleet {
                 row.card.draft = drafted && !self.open.contains(at);
                 // The person picked the device these are all on.
                 if matches!(self.only, Some(FleetOnly::Host { .. })) {
-                    row.card.place_and_device.clone_from(&row.card.place);
+                    row.card.place_and_device = place_there(agent, &row.card.place);
                 }
                 rows.push(Shared::new(AgentRow {
                     section: section.kind,

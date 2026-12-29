@@ -145,26 +145,9 @@ impl ProfileRuntime {
             None => chats.iter().min_by_key(|row| row.created_at_ms),
         };
         let chat = chat.map(told_of);
-        let unpushed = unit.said.lock().unwrap().clone();
-        let unpushed = unpushed.map(|said| counts(said.unpushed));
-        let mut told = sandbox.said.clone();
-        told.chat = chat.or(told.chat);
-        // When it said the same before is no news.
-        if let Some(folders) = unpushed
-            && told.unpushed.as_ref().map(|held| &held.folders) != Some(&folders)
-        {
-            told.unpushed = Some(UnpushedCounts {
-                folders,
-                said_at_ms: now,
-            });
-        }
-        let is_news = told != sandbox.said;
+        let is_news = chat.is_some() && chat != sandbox.said.chat;
         if is_news {
-            self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| {
-                let heard = said.heard_filed_at_ms;
-                *said = told;
-                said.heard_filed_at_ms = heard;
-            })?;
+            self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| said.chat = chat)?;
         }
         let all = chats.iter().all(AgentRow::is_closed);
         let is_noted = chats.is_empty() || all == sandbox.filed.settled_at_ms.is_some();
@@ -174,6 +157,25 @@ impl ProfileRuntime {
             })?;
         }
         Ok(is_news || !is_noted)
+    }
+
+    /// Tells the others what the sandbox `id` holds that is nowhere else.
+    pub(super) fn passes_on_unpushed(
+        &self,
+        id: HostId,
+        unpushed: Vec<UnpushedWork>,
+    ) -> Result<(), wire::Error> {
+        let folders = counts(unpushed);
+        let said_at_ms = self.clock_now();
+        self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| {
+            // When it said the same before is no news.
+            if said.unpushed.as_ref().map(|held| &held.folders) != Some(&folders) {
+                said.unpushed = Some(UnpushedCounts {
+                    folders,
+                    said_at_ms,
+                });
+            }
+        })
     }
 
     /// Has the sandbox that the chat `agent` is in looked at. The sandbox too

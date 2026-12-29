@@ -168,6 +168,8 @@ fn coding_tools(screens: &Screens) {
     w.pair(mac, studio);
     w.at_provider("claude", ADA, |account| account.plan = "Max".to_owned());
     shown::tools(atlas, ADA);
+    mac.sandboxes(|at| at.on = true);
+    atlas.says_of_sandboxes(Some(shown::offered("ada", wire::RootAccess::Free, "")));
     shown::tools(studio, ADA);
     let locked = wire::program_sign_in_card::State::Locked(true);
     studio.sandboxes(|at| {

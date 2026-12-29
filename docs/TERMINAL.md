@@ -311,8 +311,9 @@ waiting. An ask that ends, or that another client answers, goes by itself.
 
 Enter on a row opens its chat. From top to bottom:
 
-- **The header**: the agent's name, a faint `│`, then faintly the folder it works in (`~/source/amux`) and, when it
-  runs on another machine, `· <host>`. At the right, split by the same faint `│`: how much of its context is used
+- **The header**: the agent's name, a faint `│`, then faintly where it works: `This folder` or `Worktree`, or the
+  machine's name when it is another, then its branch and its folder (`This folder · main ~/source/amux`). A long path
+  is cut, so what it is comes first. At the right, split by the same faint `│`: how much of its context is used
   (`41K / 200K`, in the warning ink near the limit), `[Diff +42 −7]`, which opens the review page, and `[Home]`.
   The change totals come from the agent's row, as of its last turn end, and count what the review shows:
   everything since the branch left its base, committed or not. The

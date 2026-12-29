@@ -1,5 +1,5 @@
 
-  Survey the redraw paths │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                             [Home]
+  Survey the redraw paths │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                             [Home]
 
 
 

@@ -24,6 +24,8 @@ use crate::install::Install;
 pub(crate) type Shells = Rc<RefCell<BTreeMap<HostId, Rc<Shell>>>>;
 
 pub(crate) struct Shell {
+    /// What its person said of whose the devices it is paired with are.
+    pub(crate) said_yours: RefCell<BTreeMap<HostId, bool>>,
     /// What a test calls it: its device, and which profile when it is not
     /// the first.
     pub(crate) name: String,
@@ -85,8 +87,11 @@ impl Shell {
             fs::write(providers.join(own.id), offer).expect("what the provider offers is kept");
         }
         let worktrees = dir.join(node::WORKTREES);
-        // No wt here, whatever the machine the test runs on has.
-        let workspaces = Workspaces::new(Uuid::from_bytes(id.0), worktrees, Some(dir.join("wt")));
+        let workspaces = Workspaces::new(
+            Uuid::from_bytes(id.0),
+            worktrees,
+            Arc::new(node::harness::SystemClock),
+        );
         Self {
             name: name.to_owned(),
             id,
@@ -112,6 +117,7 @@ impl Shell {
             sandboxes: Default::default(),
             secrets: Default::default(),
             approvals: RefCell::default(),
+            said_yours: RefCell::default(),
         }
     }
 

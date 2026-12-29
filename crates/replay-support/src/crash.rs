@@ -129,7 +129,13 @@ pub fn symbols(crash: &Crash) -> Result<Symbols, String> {
         "amux" if os.starts_with("macos") => {
             Ok(named(&["amux-macos-arm64.dSYM.zip"], "amux", MACH_O))
         }
-        "amux" if os.starts_with("linux") => Ok(named(&["amux-linux-x86_64.debug"], "amux", 0)),
+        "amux" if os.starts_with("linux") => {
+            let file = match crash.arch.as_deref() {
+                Some("aarch64") => "amux-linux-arm64.debug",
+                _ => "amux-linux-x86_64.debug",
+            };
+            Ok(named(&[file], "amux", 0))
+        }
         "amux" if os.starts_with("windows") => Ok(named(
             &["amux-windows-x86_64.exe", "amux-windows-x86_64.pdb"],
             "amux",

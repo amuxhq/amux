@@ -5,6 +5,7 @@
 //! ```text
 //! <root>/config.json, state.json   as on a server
 //! <root>/service.sock              what answers for the machines
+//! <root>/store/amux/<version>      what goes into machines as their amux
 //! <root>/store/machines/<name>/    as on a server, and:
 //!   machine.json                   what the engine is told to start
 //!   process, pid                   locked for as long as it lives, and which
@@ -30,13 +31,16 @@ use tokio::sync::Notify;
 use vm_core::{Amounts, Pressure, Process};
 
 use crate::host::command;
-use crate::image::hex;
+use crate::image::{self, hex};
 use crate::machine::{First, Host, Machine, clear};
 use crate::serve::{answer_on, listen_on};
 use crate::service::{Config, Done, Failed, Service};
 use crate::setup::set_mode;
-use crate::tools;
-use crate::update::Parts;
+use crate::{tools, update};
+
+mod inside;
+
+pub use inside::Inside;
 
 /// The network every machine on a Mac believes it is on. No two meet, so
 /// each has the same address in it.
@@ -52,10 +56,23 @@ const MAKES_TOOLS_WITHIN: Duration = Duration::from_secs(120);
 /// How often it is looked whether somebody turned sandboxes on by hand.
 const LOOKS_EVERY: Duration = Duration::from_secs(15);
 
+/// What sandboxes on a Mac are made of.
+#[derive(Clone, Debug)]
+pub struct Parts {
+    /// The amux that is each machine's process, and which one it is.
+    pub amux: PathBuf,
+    pub version: Version,
+    /// The amux inside.
+    pub inside: Inside,
+    /// What machines start from: the name of a published image, or a folder.
+    pub image: Option<String>,
+}
+
 /// The Mac this is on.
 struct Mac {
-    /// The amux that is each machine's process.
-    amux: PathBuf,
+    parts: Parts,
+    /// Where the amux for machines is kept.
+    kept: PathBuf,
     is_over: Arc<Notify>,
 }
 
@@ -64,7 +81,7 @@ impl Mac {
     /// lives: whoever finds the lock free finds the process gone.
     fn engine(&self, folder: &Path, asleep: bool) -> Result<Command> {
         let log = File::create(folder.join("log"))?;
-        let mut engine = Command::new(&self.amux);
+        let mut engine = Command::new(&self.parts.amux);
         engine.args(["internal", "machine"]).arg(folder);
         engine.args(asleep.then_some("--asleep"));
         engine.current_dir("/").stdout(Stdio::null()).stderr(log);
@@ -124,18 +141,30 @@ impl Mac {
         });
         fs::write(folder.join("machine.json"), config.to_string())?;
         let mut engine = self.engine(&folder, false)?;
-        let mut engine = engine.stdin(Stdio::null()).spawn()?;
+        let mut engine = engine
+            .stdin(Stdio::null())
+            .spawn()
+            .context("the machine that makes the tools' disk")?;
         let started = Instant::now();
-        while engine.try_wait()?.is_none() {
+        let ended = loop {
+            if let Some(ended) = engine.try_wait()? {
+                break ended.to_string();
+            }
             if started.elapsed() > MAKES_TOOLS_WITHIN {
                 engine.kill()?;
                 engine.wait()?;
+                break format!("not within {} s", MAKES_TOOLS_WITHIN.as_secs());
             }
             std::thread::sleep(Duration::from_millis(20));
-        }
+        };
         if label(&folder.join("tools"))? != tools::LABEL {
-            let said = fs::read_to_string(folder.join("console")).unwrap_or_default();
-            bail!("the tools' disk was not made: {}", said.trim());
+            // What the system inside said, and the engine.
+            let said = ["console", "log"]
+                .map(|name| fs::read_to_string(folder.join(name)).unwrap_or_default());
+            bail!(
+                "the tools' disk was not made ({ended}): {}",
+                said.join("\n").trim()
+            );
         }
         fs::rename(folder.join("tools"), disk)?;
         Ok(clear(&folder)?)
@@ -308,26 +337,38 @@ impl Host for Mac {
         Ok((free >> 20, pressure))
     }
 
-    /// `name` is a folder with `disk`, `kernel` and `amux`, as
-    /// `sandbox/mac/build-image.py` makes one.
     fn image<'a>(
         &'a self,
         images: &'a Path,
         name: &'a str,
-        _: &'a (dyn Fn(Option<u32>) + Send + Sync),
+        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>> {
-        let (images, from) = (images.to_owned(), PathBuf::from(name));
+        let from = PathBuf::from(name);
+        if !from.is_absolute() {
+            return Box::pin(image::ready_made(images, name, downloaded));
+        }
+        let images = images.to_owned();
         Box::pin(async move { tokio::task::spawn_blocking(move || take_in(&images, &from)).await? })
     }
 
     fn tools<'a>(&'a self, tools: &'a Path, image: &'a Path) -> BoxFuture<'a, Result<PathBuf>> {
         Box::pin(async move {
             let make = |from: &Path, disk: &Path, mib| self.make_tools(image, from, disk, mib);
-            tools::ready(tools, &image.join("amux"), &tools::ARM, make).await
+            let amux = self
+                .parts
+                .inside
+                .ready(&self.kept, &self.parts.version)
+                .await?;
+            tools::ready(tools, &amux, &tools::ARM, make).await
         })
     }
 
-    fn take_up<'a>(&'a self, _: &'a Version, _: &'a Config, _: Parts) -> BoxFuture<'a, Done<()>> {
+    fn take_up<'a>(
+        &'a self,
+        _: &'a Version,
+        _: &'a Config,
+        _: update::Parts,
+    ) -> BoxFuture<'a, Done<()>> {
         let is_its_amux = Failed::Refused("This service is its amux.".into());
         Box::pin(std::future::ready(Err(is_its_amux)))
     }
@@ -351,10 +392,10 @@ fn label(disk: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(name).into_owned())
 }
 
-/// Takes the image in the folder `from` in, unless it is here. One that was
-/// made anew there is another.
+/// Takes the image in the folder `from` in, its `disk` and `kernel`, unless it
+/// is here. One that was made anew there is another.
 fn take_in(images: &Path, from: &Path) -> Result<PathBuf> {
-    const FILES: [&str; 3] = ["disk", "kernel", "amux"];
+    const FILES: [&str; 2] = ["disk", "kernel"];
     let mut hash = Sha256::new();
     for name in FILES {
         let path = from.join(name);
@@ -371,7 +412,7 @@ fn take_in(images: &Path, from: &Path) -> Result<PathBuf> {
     fs::create_dir_all(&new)?;
     for name in FILES {
         // Copied where it can't be cloned, as from another disk.
-        os::fs::stage_file(&from.join(name), None, &new.join(name), name == "amux")?;
+        os::fs::stage_file(&from.join(name), None, &new.join(name), false)?;
     }
     sync_dir(&new)?;
     fs::rename(&new, &image)?;
@@ -396,7 +437,7 @@ pub fn socket(root: &Path) -> io::Result<PathBuf> {
 }
 
 /// Turns sandboxes on for this Mac, in `root`: the amux that runs here takes
-/// it from there. `image` is the folder machines start from.
+/// it from there. `image` is what machines start from.
 pub fn turn_on(root: &Path, amounts: Amounts, image: &str) -> Result<()> {
     if let Ok(config) = Config::read(root) {
         let has = config.amounts();
@@ -429,9 +470,9 @@ pub fn turn_on(root: &Path, amounts: Amounts, image: &str) -> Result<()> {
 
 /// Holds this Mac's sandboxes in `root` whenever they are on, until it is
 /// dropped. `changed` says that they may be on now.
-pub async fn hold(root: PathBuf, amux: PathBuf, version: Version, changed: Arc<Notify>) {
+pub async fn hold(root: PathBuf, parts: Parts, changed: Arc<Notify>) {
     loop {
-        match held(&root, &amux, &version).await {
+        match held(&root, &parts).await {
             Ok(()) => {}
             Err(error) => tracing::warn!("sandboxes aren't held: {error:#}"),
         }
@@ -440,12 +481,23 @@ pub async fn hold(root: PathBuf, amux: PathBuf, version: Version, changed: Arc<N
 }
 
 /// Returns once they are off.
-async fn held(root: &Path, amux: &Path, version: &Version) -> Result<()> {
+async fn held(root: &Path, parts: &Parts) -> Result<()> {
     if !root.join("config.json").exists() {
         return Ok(());
     }
+    let is_on = || root.join(vm_core::STATE).exists();
+    let mut config = Config::read(root)?;
+    // A newer amux may come with a newer image.
+    if let Some(image) = &parts.image
+        && *image != config.image
+        && is_on()
+    {
+        config.image.clone_from(image);
+        config.write(root)?;
+    }
     let mac = Arc::new(Mac {
-        amux: amux.to_owned(),
+        parts: parts.clone(),
+        kept: root.join("store/amux"),
         is_over: Arc::new(Notify::new()),
     });
     let is_over = mac.is_over.clone();
@@ -455,10 +507,10 @@ async fn held(root: &Path, amux: &Path, version: &Version) -> Result<()> {
             .await??
     };
     // Turned off, and cut off before they were gone.
-    if root.join(vm_core::STATE).exists() {
+    if is_on() {
         let socket = listen_on(&socket(root)?, service.config().owner)?;
         tokio::select! {
-            answered = answer_on(socket, service.clone(), version.clone()) => answered?,
+            answered = answer_on(socket, service.clone(), parts.version.clone()) => answered?,
             () = is_over.notified() => {}
         }
     }

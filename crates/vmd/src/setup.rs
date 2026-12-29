@@ -15,7 +15,7 @@ use vm_core::{Amounts, Stage, State};
 use wire::DescribeMachinesRequest;
 
 use crate::host::{self, VM_USER, command};
-use crate::image::{download, hex};
+use crate::image::{client, download, hex};
 use crate::machine::clear;
 use crate::service::{Config, FIRECRACKER, Failed};
 use crate::update::version_of;
@@ -716,25 +716,23 @@ async fn fetch_firecracker() -> Result<()> {
         "https://github.com/firecracker-microvm/firecracker/releases/download/\
          v{FIRECRACKER}/firecracker-v{FIRECRACKER}-x86_64.tgz"
     );
-    let client = tls::https()
-        .connect_timeout(Duration::from_secs(30))
-        .build()?;
-    let answer = client.get(&url).send().await.map_err(|error| {
-        let error = anyhow::Error::new(error);
-        anyhow::anyhow!("github.com couldn’t be reached: {}", error.root_cause())
-    })?;
-    let answer = answer.error_for_status()?;
     let new = Path::new(PROGRAMS).join("new");
     clear(&new)?;
     fs::create_dir(&new)?;
     let file = new.join("release");
     download::<Sha256>(
-        answer,
+        client()?.get(&url),
         &file,
         |bytes| hex(bytes) == FIRECRACKER_SHA256,
         |_| {},
     )
-    .await?;
+    .await
+    .map_err(|error| match error.downcast_ref::<reqwest::Error>() {
+        Some(sent) if !sent.is_status() => {
+            anyhow::anyhow!("github.com couldn’t be reached: {}", error.root_cause())
+        }
+        _ => error,
+    })?;
     let (file, into) = (file.to_str(), new.to_str());
     let (file, into) = (file.context("a path")?, into.context("a path")?);
     command(

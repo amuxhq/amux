@@ -1,1 +1,1 @@
-ghcr.io/amuxhq/sandbox@sha256:4a83dce4d7e0e600dc5bb54bc273d445a45cff284779240a4a1c761be5dae53a
+ghcr.io/amuxhq/sandbox@sha256:b67d9eebd649976a3f2a6a718af32e9759d1c138953f22d6ed456bab32f8abb7

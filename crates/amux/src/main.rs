@@ -101,8 +101,7 @@ enum Command {
         cwd: Option<PathBuf>,
         /// Start it in a new worktree of the directory's repository, on a
         /// new branch named after it, so it works without touching your
-        /// checkout. A repository that uses wt gets a wt tree, and the
-        /// worktree goes when its last agent is deleted.
+        /// checkout. The worktree goes when its last agent is deleted.
         #[arg(long, group = "apart")]
         worktree: bool,
         /// Start it in a sandbox: a machine of its own in the cloud or on
@@ -573,9 +572,6 @@ enum Internal {
     /// In a virtual machine on a Mac: have the Mac open its connections.
     #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
     Network,
-    /// Make the system in a folder one that starts as a machine on a Mac.
-    #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
-    FitOut { root: PathBuf },
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
     /// The far end of adding this machine over SSH, over stdin and stdout.
@@ -636,10 +632,6 @@ fn main() -> ExitCode {
         Command::Internal {
             command: Internal::Network,
         } => report(block_on(vm_net::serve(machine::say_ready))),
-        #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
-        Command::Internal {
-            command: Internal::FitOut { root },
-        } => report(vmd::fit_out(&root, vmd::Network::Mac)),
         Command::Internal {
             command: Internal::Terminal { dir },
         } => {
@@ -1170,6 +1162,9 @@ mod tests {
                 "o",
             ],
             &["amux", "internal", "mcp", "dir"],
+            &["amux", "internal", "sandbox", "apply"],
+            &["amux", "internal", "sandbox", "whose"],
+            &["amux", "internal", "sandbox", "clean"],
             &["amux", "internal", "terminal", "dir"],
             &["amux", "internal", "ssh-add"],
             &["amux", "internal", "ssh-add", "--installed"],
@@ -1189,8 +1184,30 @@ mod tests {
         }
     }
 
-    /// The help a person sees lists the commands they run and nothing amux
-    /// runs on itself; the hidden entries still parse.
+    /// A server's amux and root's part of it are updated apart, and each runs
+    /// the other; the service's unit is as an earlier version installed it.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    #[test]
+    fn a_server_keeps_the_commands_its_two_parts_run_of_each_other() {
+        assert_eq!(node::own_server::GRANTED, "granted");
+        for args in [
+            &["amux", "vmd"][..],
+            &["amux", "setup", "sandboxes", "--update", "--yes"],
+            &["amux", "setup", "sandboxes", "--off", "--yes"],
+            &[
+                "amux",
+                "setup",
+                "sandboxes",
+                "--begin",
+                "--memory=8",
+                "--disk=40",
+                "--channel=stable",
+            ],
+        ] {
+            Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+        }
+    }
+
     #[test]
     fn rm_keeps_a_worktrees_changes_unless_told_to_discard_them() {
         let parsed = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
@@ -1295,6 +1312,8 @@ mod tests {
         assert_eq!(parsed(&["amux", "new", "claude"]), (None, None));
     }
 
+    /// The help a person sees lists the commands they run and nothing amux
+    /// runs on itself; the hidden entries still parse.
     #[test]
     fn help_lists_only_what_people_run() {
         let help = Cli::command().render_help().to_string();

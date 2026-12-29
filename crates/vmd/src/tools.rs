@@ -13,7 +13,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::host::command;
-use crate::image::{download, hex};
+use crate::image::{client, download, hex};
 use crate::machine::clear;
 use crate::setup::set_mode;
 
@@ -76,7 +76,7 @@ pub async fn ready(
     Architecture { npm, rust }: &Architecture,
     make: impl Fn(&Path, &Path, u64) -> Result<()>,
 ) -> Result<PathBuf> {
-    let client = tls::https().build()?;
+    let client = client()?;
     let ask = |url: String| {
         let client = client.clone();
         async move {
@@ -119,9 +119,8 @@ pub async fn ready(
             .and_then(|hash| hash.strip_prefix("sha512-"))
             .and_then(|hash| STANDARD.decode(hash).ok())
             .context("no hash")?;
-        let file = new.join("package");
-        let answer = client.get(url).send().await?.error_for_status()?;
-        download::<Sha512>(answer, &file, |bytes| bytes == right, |_| {}).await?;
+        let file = new.join(format!("{name}.tgz"));
+        download::<Sha512>(client.get(url), &file, |bytes| bytes == right, |_| {}).await?;
         let into = new.join("root").join(name);
         fs::create_dir(&into)?;
         command(

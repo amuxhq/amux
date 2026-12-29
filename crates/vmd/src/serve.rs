@@ -97,6 +97,7 @@ fn keep(service: &Weak<Service>) {
                 LOOK_AT_ROOM_EVERY
             }
         };
+        service.find_ended();
         let now = ahead();
         let should_be = before.0 + (now.1 - before.1);
         if should_be.abs_diff(now.0) > OFF_BY {
@@ -340,6 +341,7 @@ fn on_the_wire(told: Told) -> VirtualMachine {
         made_at_ms: told.made_at_ms,
         held_memory_mib: told.held_mib,
         held_disk_bytes: told.disk_bytes,
+        ran_out_of_memory: told.ran_out,
     }
 }
 

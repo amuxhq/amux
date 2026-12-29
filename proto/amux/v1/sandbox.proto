@@ -60,6 +60,10 @@ message SandboxConfig {
   // The paired device whose virtual machine this is, for a sandbox on a
   // person's own server.
   optional SandboxLine server = 22;
+  // The person's time zone, by its IANA name (`Europe/Oslo`), as the device
+  // that sends this is in it. Empty where that device has none of its own: the
+  // sandbox then stays in the one it is in.
+  string time_zone = 23;
 }
 
 // The sandbox links to it over a line inside that computer, which no network
@@ -168,26 +172,4 @@ message SandboxState {
   // The files it was given that its branch has in Git, and which are left as
   // the branch has them.
   repeated string files_in_git = 12;
-}
-
-// One step of signing a program in, as a card a person answers.
-message ProgramSignInCard {
-  oneof state {
-    // Open this page.
-    ProgramSignInPage page = 1;
-    // Signed in; the person's devices have it, or soon will.
-    bool done = 2;
-    // It ended without a sign-in, in the program's words.
-    string failed = 3;
-  }
-}
-
-message ProgramSignInPage {
-  string url = 1;
-  // A code the page asks for; empty when it asks for none.
-  string code = 2;
-  // The page may end with something to paste back.
-  bool wants_answer = 3;
-  // What was wrong with the last thing pasted, in the program's words.
-  string said = 4;
 }

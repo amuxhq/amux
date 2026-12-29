@@ -126,7 +126,7 @@ asks of the agent process itself, a spawn, `request_with_secret` or
 | `list_hosts` | none | `{"hosts": [...]}`, the trusted hosts and what each offers | the same inventory, then `HostService.GetCatalogue` addressed to each host that can answer |
 | `start_subagent` | `agent`, `task`, `name?`, `host?`, `cwd?`, `model?`, `effort?`, `permission?`, `workspace?`, `branch?`, `pull_request?`, `fork?` | the child's name, id and settings, and a `next` line | `ResolveHost` for a named host, then `CreateAgent` addressed to it, made by the agent process |
 | `start_agent` | as `start_subagent`, but no `fork` | the agent's name, id and settings | `ResolveHost` for a named host, then `CreateAgent` with `top_level` addressed to it |
-| `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
+| `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message, with `"can_answer": false` and a `note` where no answer can come | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `list_secrets` | none | the name, description and websites of every secret the person saved | `ApprovalService.ListSecrets` on its own host |
 | `request_with_secret` | `secrets`, `method`, `url`, `headers?`, `basic?`, `body?`, `why` | the website's answer, or that the person has to allow it | its own agent process |
@@ -422,6 +422,16 @@ It can write by name to the agent that started its own chat and to nobody else
 outside: that agent's host takes messages and reports from a sandbox only for
 the agent it was started for, by its own record of who that is.
 
+**A message from any other agent is one-way,** and both sides say so, or the one
+would wait for an answer and the other write one that is refused. Each knows it
+by itself. The sender's tool server reads who started the sandbox off its own
+host's rows, and answers `can_answer: false` with what to do instead. The
+sender's interpreter keeps that on the message's row, where the person reads
+"can’t answer from its sandbox". The sandbox compares the caller with the agent
+it was started for as it makes the envelope (`Envelope.cannot_answer`), and the
+label the recipient's model reads says that it can't answer. A sandbox its person
+started has no such agent, so every message from outside it is one-way.
+
 A name an agent gives must be free among the person's sandboxes: they share
 their provider's name as hosts, so `name@host` would not tell two apart.
 
@@ -464,8 +474,8 @@ The answer is the envelope id, once the recipient's provider has the
 message; [delivery](#delivery) describes what that means. The tool's
 description says that a message to one of the caller's own subagents
 continues it, working or finished, and that a stopped subagent is started
-again only by its parent; and that when a message reaches an agent from
-another agent, it replies with this tool to that agent's name.
+again only by its parent; and that an answer to an agent that wrote goes to that
+agent's name, unless none can come ([in a sandbox](#in-a-sandbox)).
 
 ### stop_subagent
 
@@ -643,7 +653,9 @@ The interpreters recognise two of amux's own tools by server and tool name
 - `message_agent` is drawn as an agent-message item on the sender's
   side, on the tool call's own key: the text sent, the recipient as the model
   named it, the context, and a send state that moves from sending to sent
-  (with the envelope id) or rejected (with the reason the tool returned).
+  (with the envelope id) or rejected (with the reason the tool returned), and
+  whether its recipient can answer. An ACP agent's call becomes one once it has
+  sent the message, and is a call like any other until then and where it failed.
 
 Every interpreter also writes the agent's settings on its snapshot's envelope
 (`Snapshot.status.settings`: model, effort, permission and mode, by the
@@ -720,7 +732,8 @@ A send goes from the model to the recipient's provider like this:
 The carrier is the provider's own injection channel wherever one exists, so
 the provider queues the message and amux's queue for people never sees it.
 Every carrier hands over the same text, labelled with its sender
-(`[message from agent <name>]` before the message's words), worded by the
+(`[message from agent <name>]` before the message's words, or `[message from
+agent <name>, which you can't answer from this sandbox]`), worded by the
 interpreters' shared code. A message that resumes an exited child becomes
 that child's first prompt instead, and is labelled the same way; its row
 keeps the words alone:

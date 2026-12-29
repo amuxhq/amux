@@ -287,10 +287,11 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         let mut status = agent.status.as_deref().cloned().unwrap_or_default();
         let title = status.title.take();
         // No experiment says how its entries redact, and a workspace's
-        // names its folder, so a dump carries none of them.
+        // names its folder, so a dump carries none of them; nor does it need
+        // the names of the files a worktree got.
         tx.execute(
             "UPDATE agents SET name = ?2, folder = ?3, exit_detail = ?4, status = ?5, title = ?6, \
-             snapshot = ?7, experimental = NULL WHERE rowid = ?1",
+             snapshot = ?7, experimental = NULL, worktree = NULL WHERE rowid = ?1",
             params![
                 rowid,
                 agent.name,

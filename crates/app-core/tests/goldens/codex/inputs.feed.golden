@@ -8,7 +8,7 @@
      6 turn-line:3 ── Stopped
      7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
      7 turn-line:4 ── Worked ›
-    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
+    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "", cannot_answer: false }
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Start.")], steered: false }
      3 steer:7331 Prompt { text: [Text("Use the staging config.")], steered: false }
@@ -21,4 +21,4 @@
      7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
      7 turn-line:4 ── Worked ⌄
      8 cc-1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
-    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
+    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "", cannot_answer: false }

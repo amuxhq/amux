@@ -567,6 +567,54 @@ pub fn own_size(path: &Path) -> io::Result<u64> {
     imp::own_size(path)
 }
 
+/// Copies the file or folder at `from` to `to`, and says whether anything
+/// was: what is at `to` already stays, and so does each part of a folder
+/// there. A link is copied as one, never followed, and what is no file,
+/// folder or link is left out. A folder is copied as far as it can be, and
+/// fails with the first thing that stopped it.
+///
+/// Blocks are shared where the file system can: on APFS a whole folder in one
+/// step, and elsewhere file by file as [`std::fs::copy`] does.
+pub fn copy_new(from: &Path, to: &Path) -> io::Result<bool> {
+    let meta = std::fs::symlink_metadata(from)?;
+    let there = match std::fs::symlink_metadata(to) {
+        Ok(there) => Some(there),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if !meta.is_dir() {
+        return match there {
+            Some(_) => Ok(false),
+            None if meta.is_symlink() => {
+                create_symlink(&std::fs::read_link(from)?, to).map(|()| true)
+            }
+            None if meta.is_file() => std::fs::copy(from, to).map(|_| true),
+            None => Ok(false),
+        };
+    }
+    let mut copied = there.is_none();
+    match there {
+        Some(there) if !there.is_dir() => return Ok(false),
+        Some(_) => {}
+        None => {
+            #[cfg(target_os = "macos")]
+            if imp::clone_file(from, to).is_ok() {
+                return Ok(true);
+            }
+            std::fs::create_dir_all(to)?;
+        }
+    }
+    let mut stopped = None;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        match copy_new(&entry.path(), &to.join(entry.file_name())) {
+            Ok(one) => copied |= one,
+            Err(error) => drop(stopped.get_or_insert(error)),
+        }
+    }
+    stopped.map_or(Ok(copied), Err)
+}
+
 /// Gives back the room `bytes` of `file` take. They read as zeros from then
 /// on, and the file stays as long as it is. Whole blocks only.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

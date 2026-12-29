@@ -469,6 +469,17 @@ impl Known<'_> {
                     ..SandboxNotice::default()
                 }
             }
+            SandboxTrouble::EndedForMemory => {
+                let bigger = self
+                    .next_size(sandbox)
+                    .map(|_| button("Use a Bigger Machine", SandboxesAct::UseBigger(id())));
+                SandboxNotice {
+                    title: words::ENDED_FOR_MEMORY.to_owned(),
+                    detail: Some(words::LOST_WHAT_RAN.to_owned()),
+                    buttons: bigger.into_iter().collect(),
+                    ..SandboxNotice::default()
+                }
+            }
             // Mostly for its size, which the provider's own words say.
             SandboxTrouble::Refused => {
                 let smaller = self.smaller_size(sandbox).map(|size| {
@@ -478,10 +489,24 @@ impl Known<'_> {
                     };
                     button(&words::smaller(size), set)
                 });
+                let name = self.provider_name(&sandbox.provider_id);
+                let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
+                let kind = plan.and_then(|_| self.kind(&sandbox.provider_id));
+                let billing = kind.and_then(ProviderKind::pages).map(|pages| {
+                    let page = SandboxesAct::GoTo(pages.billing.to_owned());
+                    button("Open Billing", page)
+                });
+                let (title, detail) = match plan {
+                    Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
+                    None => (
+                        words::refused(&name),
+                        self.provider_says(&sandbox.provider_id, &sandbox.said),
+                    ),
+                };
                 SandboxNotice {
-                    title: words::refused(&self.provider_name(&sandbox.provider_id)),
-                    detail: self.provider_says(&sandbox.provider_id, &sandbox.said),
-                    buttons: smaller.into_iter().collect(),
+                    title,
+                    detail,
+                    buttons: smaller.into_iter().chain(billing).collect(),
                     ..SandboxNotice::default()
                 }
             }

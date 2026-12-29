@@ -71,6 +71,7 @@ const NIGHTLY_KEYS: &str = "NIGHTLY_KEY_FINGERPRINTS";
 /// The file a release publishes for each target triple.
 const ASSETS: &[(&str, &str)] = &[
     ("x86_64-unknown-linux-gnu", "amux-linux-x86_64"),
+    ("aarch64-unknown-linux-gnu", "amux-linux-arm64"),
     ("aarch64-apple-darwin", "amux-macos-arm64"),
     ("x86_64-pc-windows-msvc", "amux-windows-x86_64.exe"),
 ];
@@ -87,6 +88,7 @@ const MAC_TARGET: &str = "aarch64-apple-darwin";
 /// Every program a release ships, by the name its file is published under.
 const BINARIES: &[&str] = &[
     "amux-linux-x86_64",
+    "amux-linux-arm64",
     "amux-macos-arm64",
     "amux-windows-x86_64.exe",
     "amux-launch-windows-x86_64.exe",
@@ -95,6 +97,7 @@ const BINARIES: &[&str] = &[
 /// that carries the version ([`mac::symbols_name`]).
 const SYMBOLS: &[&str] = &[
     "amux-linux-x86_64.debug",
+    "amux-linux-arm64.debug",
     "amux-macos-arm64.dSYM.zip",
     "amux-windows-x86_64.pdb",
     "amux-launch-windows-x86_64.pdb",
@@ -416,7 +419,7 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&out)?;
 
     let mut unstamped = Vec::new();
-    println!("building Linux release (x86_64-unknown-linux-gnu) via build host...");
+    println!("building Linux releases (x86-64 and ARM) via build host...");
     unstamped.extend(build_linux(&root, &out, &version)?);
     println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
     unstamped.extend(build_windows(&root, &out, &version)?);
@@ -1093,30 +1096,36 @@ fn build_linux(
     out: &Path,
     version: &str,
 ) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
-    let outputs = buck2_json(
-        root,
-        "root//build/platforms:linux-shipping-release",
-        &[
-            "//crates/amux:linux-release[binary]",
-            "//crates/amux:linux-release[debug]",
-        ],
-    )?;
-    let bin_src = find_output(&outputs, ":linux-release[binary]")?;
-    let dbg_src = find_output(&outputs, ":linux-release[debug]")?;
+    let mut unstamped = Vec::new();
+    for (platform, name) in [
+        ("linux", "amux-linux-x86_64"),
+        ("linux-arm64", "amux-linux-arm64"),
+    ] {
+        let outputs = buck2_json(
+            root,
+            &format!("root//build/platforms:{platform}-shipping-release"),
+            &[
+                "//crates/amux:linux-release[binary]",
+                "//crates/amux:linux-release[debug]",
+            ],
+        )?;
+        let bin_src = find_output(&outputs, ":linux-release[binary]")?;
+        let dbg_src = find_output(&outputs, ":linux-release[debug]")?;
 
-    let bin_dst = out.join("amux-linux-x86_64");
-    let dbg_dst = out.join("amux-linux-x86_64.debug");
-    copy_writable(bin_src, &bin_dst)?;
-    copy_writable(dbg_src, &dbg_dst)?;
-    let unstamped = vec![("amux-linux-x86_64", digest_of(&bin_dst)?)];
+        let bin_dst = out.join(name);
+        let dbg_dst = out.join(format!("{name}.debug"));
+        copy_writable(bin_src, &bin_dst)?;
+        copy_writable(dbg_src, &dbg_dst)?;
+        unstamped.push((name, digest_of(&bin_dst)?));
 
-    restamp_file(&bin_dst, version, false)?;
-    os::fs::make_executable(&bin_dst)?;
+        restamp_file(&bin_dst, version, false)?;
+        os::fs::make_executable(&bin_dst)?;
 
-    // Check both the stripped binary (DT_NEEDED has no libsqlite3) and the
-    // split debug file (.symtab defines sqlite3_open_v2).
-    verify_sqlite_linkage(root, &bin_dst, None)?;
-    verify_sqlite_linkage(root, &dbg_dst, None)?;
+        // Check both the stripped binary (DT_NEEDED has no libsqlite3) and the
+        // split debug file (.symtab defines sqlite3_open_v2).
+        verify_sqlite_linkage(root, &bin_dst, None)?;
+        verify_sqlite_linkage(root, &dbg_dst, None)?;
+    }
     Ok(unstamped)
 }
 
@@ -2025,6 +2034,7 @@ mod tests {
                 "aarch64-apple-darwin/amux-mac",
                 "aarch64-apple-darwin/amux-mac-dmg",
                 "aarch64-pc-windows-msvc/amux-desk",
+                "aarch64-unknown-linux-gnu",
                 "install.ps1",
                 "install.sh",
                 "x86_64-pc-windows-msvc",

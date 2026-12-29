@@ -98,42 +98,9 @@ impl Experiment {
     }
 }
 
-/// Sandboxes on a Mac itself, each a Linux virtual machine that amux's own
-/// engine runs. Its image is made by hand until one is published.
-pub const MAC_SANDBOXES: Experiment = Experiment {
-    name: "macsandboxes",
-    version: "macsandboxes/1",
-    description: "Run sandboxes on this Mac, each in a small Linux virtual machine of its own.",
-    keys: &[ExperimentKey {
-        name: "image",
-        value: |table| toml::Value::String(mac_sandbox_image(table).unwrap_or_default().to_owned()),
-        parse: |typed| match typed.trim() {
-            path if path.is_empty() || std::path::Path::new(path).is_absolute() => {
-                Ok(toml::Value::String(path.to_owned()))
-            }
-            _ => Err("it is a folder, by its whole path".to_owned()),
-        },
-    }],
-    in_effect: |table| {
-        vec![(
-            "image",
-            mac_sandbox_image(table).unwrap_or_default().to_owned(),
-        )]
-    },
-};
-
-/// The folder machines start from, as `sandbox/mac/build-image.py` makes it.
-pub fn mac_sandbox_image(table: Option<&toml::Table>) -> Option<&str> {
-    let path = table?.get("image")?.as_str()?;
-    (!path.is_empty()).then_some(path)
-}
-
 /// Every experiment this build implements, in the order settings screens
 /// list them.
-pub const EXPERIMENTS: &[&Experiment] = &[
-    #[cfg(target_os = "macos")] // out of scope elsewhere: it is about Macs
-    &MAC_SANDBOXES,
-];
+pub const EXPERIMENTS: &[&Experiment] = &[];
 
 /// The experiment this build implements under `name`.
 pub fn named(name: &str) -> Option<&'static Experiment> {

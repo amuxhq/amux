@@ -1,13 +1,14 @@
-//! The backends against real repositories in temporary folders: git's
-//! worktrees, and (on Unix) wt's trees under a wt home of their own.
+//! Worktrees made and removed against real repositories in temporary folders.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
+use agent_dir::{ManualClock, SystemClock};
 use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
-use super::Workspaces;
+use super::{Workspaces, needs, start};
 
 const HOST: Uuid = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
 const OTHER: Uuid = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
@@ -64,12 +65,8 @@ impl Place {
         self.root.join("worktrees")
     }
 
-    fn wt_home(&self) -> PathBuf {
-        self.root.join("wt-home")
-    }
-
     fn backends(&self, host: Uuid) -> Workspaces {
-        Workspaces::new(host, self.worktrees(), Some(self.wt_home()))
+        Workspaces::new(host, self.worktrees(), Arc::new(SystemClock))
     }
 }
 
@@ -192,6 +189,9 @@ fn only_the_workspaces_amux_made_count_as_its_own() {
     assert!(backends.made_by_amux(&canonical(&unmarked)));
     assert!(!backends.made_by_amux(&place.repo()));
     assert!(!backends.made_by_amux(&canonical(&own)));
+    let resolved = backends.resolve(&own.to_string_lossy());
+    assert_eq!(resolved.workspace, key(Kind::Folder, &canonical(&own)));
+    assert!(!resolved.made_here);
 }
 
 /// Where a branch starts is `origin`'s word as the worktree is made, not
@@ -628,293 +628,246 @@ fn a_change_saved_while_the_removal_waits_is_kept() {
     );
 }
 
-/// The wt backend, against a wt home and trees folder of the test's own.
-#[cfg(not(any(windows, target_os = "ios", target_os = "android")))] // out of scope on Windows: wt
-mod wt {
-    use super::*;
+/// Makes the worktree `name` of the place's repository, and says where it is
+/// and what it got.
+fn made(place: &Place, name: &str) -> (PathBuf, wire::MadeWorktree) {
+    let backends = place.backends(HOST);
+    let from = StartFrom::Checkout;
+    let planned = backends.plan(&place.repo(), name, &from).unwrap();
+    let made = backends.make(&planned.workspace, &planned.plan).unwrap();
+    (PathBuf::from(planned.workspace.id), made)
+}
 
-    /// The repository's `.wt.toml`, committed so its trees have it: an
-    /// environment, and hooks that record each run in the tree.
-    const CONFIG: &str = r#"
-[env]
-SHOP_MODE = "tree-{{name}}"
+fn put(tree: &Path, path: &str, text: &str) {
+    let at = tree.join(path);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, text).unwrap();
+}
 
-[lifecycle]
-create = "echo created >> .wt/ran"
-start = "echo started >> .wt/ran"
-stop = "echo stopped >> .wt/ran"
-"#;
+fn read(tree: &Path, path: &str) -> Option<String> {
+    std::fs::read_to_string(tree.join(path)).ok()
+}
 
-    /// `place`'s repository configured for wt, with a bare `origin` whose
-    /// default branch is `main`.
-    fn configured(place: &Place) {
-        let repo = place.repo();
-        std::fs::write(repo.join(".wt.toml"), CONFIG).unwrap();
-        run_git(&repo, &["add", ".wt.toml"]);
-        run_git(&repo, &["commit", "-q", "-m", "wt"]);
-        let origin = place.root.join("origin.git");
-        run_git(
-            &place.root,
-            &["init", "-q", "--bare", "-b", "main", "origin.git"],
-        );
-        run_git(
-            &repo,
-            &["remote", "add", "origin", &origin.to_string_lossy()],
-        );
-        run_git(&repo, &["push", "-q", "-u", "origin", "main"]);
-        run_git(&repo, &["remote", "set-head", "origin", "main"]);
+#[test]
+fn a_worktree_gets_the_env_files_of_its_checkout_and_keeps_its_own() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env*\nnode_modules/\n");
+    put(&repo, ".env.example", "PORT=\n");
+    run_git(&repo, &["add", "-f", ".gitignore", ".env.example"]);
+    run_git(&repo, &["commit", "-q", "-m", "app"]);
+    put(&repo, ".env.example", "PORT=changed\n");
+    put(&repo, ".env", "PORT=1\n");
+    put(&repo, "apps/web/.env.local", "KEY=1\n");
+    put(&repo, "node_modules/dep/.env", "theirs\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.from_branch, "main");
+    assert_eq!(got.copied, [".env", "apps/web/.env.local"]);
+    assert!(got.not_copied.is_empty(), "{got:?}");
+    assert_eq!(read(&tree, ".env").unwrap(), "PORT=1\n");
+    assert_eq!(read(&tree, "apps/web/.env.local").unwrap(), "KEY=1\n");
+    assert_eq!(read(&tree, ".env.example").unwrap(), "PORT=\n", "Git's");
+    assert_eq!(read(&tree, "node_modules/dep/.env"), None);
+
+    // What an agent does to its own stays there, and is known.
+    assert!(needs::changed(&tree).is_empty());
+    put(&tree, ".env", "PORT=2\n");
+    assert_eq!(needs::changed(&tree), [".env"]);
+    assert_eq!(read(&repo, ".env").unwrap(), "PORT=1\n");
+    // A worktree made from inside that one gets the checkout's.
+    let from = StartFrom::Checkout;
+    let backends = place.backends(HOST);
+    let next = backends.plan(&tree, "next", &from).unwrap();
+    backends.make(&next.workspace, &next.plan).unwrap();
+    assert_eq!(
+        read(Path::new(&next.workspace.id), ".env").unwrap(),
+        "PORT=1\n"
+    );
+}
+
+#[test]
+fn a_list_names_what_a_worktree_gets_folders_too() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env\n/certs/\n/data/\n");
+    let list = "certs/\ndata/seed.sql\nplain.txt\nREADME\n";
+    put(&repo, ".worktreeinclude", list);
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    put(&repo, ".env", "PORT=1\n");
+    put(&repo, "certs/dev/key.pem", "key\n");
+    put(&repo, "data/seed.sql", "seed\n");
+    put(&repo, "data/big.sql", "big\n");
+    // Listed, but Git does not ignore it.
+    put(&repo, "plain.txt", "mine\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.copied, ["certs/", "data/seed.sql"]);
+    assert!(got.not_copied.is_empty(), "{got:?}");
+    assert_eq!(read(&tree, "certs/dev/key.pem").unwrap(), "key\n");
+    assert_eq!(read(&tree, "data/seed.sql").unwrap(), "seed\n");
+    for path in [".env", "data/big.sql", "plain.txt"] {
+        assert_eq!(read(&tree, path), None, "{path}");
     }
+}
 
-    fn ran(tree: &Key) -> String {
-        std::fs::read_to_string(Path::new(&tree.id).join(".wt/ran")).unwrap_or_default()
+/// A file its branch has already stays, and what would be published by a
+/// commit there is taken back.
+#[test]
+fn a_worktree_says_which_files_it_could_not_get() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, "config/dev", "in Git\n");
+    run_git(&repo, &["add", "config"]);
+    run_git(&repo, &["commit", "-q", "-m", "config"]);
+    run_git(&repo, &["branch", "-m", "old"]);
+    run_git(&repo, &["switch", "-q", "-c", "main"]);
+    run_git(&repo, &["rm", "-q", "--cached", "config/dev"]);
+    put(&repo, ".gitignore", ".env*\nconfig/\n");
+    put(&repo, ".worktreeinclude", ".env*\nconfig/dev\n");
+    run_git(&repo, &["add", ".gitignore", ".worktreeinclude"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore them"]);
+    put(&repo, "config/dev", "the checkout's\n");
+    put(&repo, ".env", "PORT=1\n");
+
+    let from = StartFrom::Branch("old".to_owned());
+    let backends = place.backends(HOST);
+    let old = backends.plan(&repo, "from-old", &from).unwrap();
+    let got = backends.make(&old.workspace, &old.plan).unwrap();
+    let tree = PathBuf::from(old.workspace.id);
+    assert!(got.copied.is_empty(), "{got:?}");
+    let [refused] = &got.not_copied[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!(refused.path, ".env");
+    assert!(refused.why.starts_with("Git doesn’t ignore it"));
+    assert_eq!(read(&tree, ".env"), None);
+    assert_eq!(read(&tree, "config/dev").unwrap(), "in Git\n");
+    assert!(needs::changed(&tree).is_empty(), "Git has that one");
+    assert_eq!(run_git(&tree, &["status", "--porcelain"]), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_not_followed_into_a_worktree() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env*\n");
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    put(&place.root, "shared.env", "PORT=1\n");
+    std::os::unix::fs::symlink(place.root.join("shared.env"), repo.join(".env")).unwrap();
+    put(&repo, ".env.local", "KEY=1\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.copied, [".env.local"]);
+    let [link] = &got.not_copied[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!((&link.path[..], &link.why[..]), (".env", "it’s a link"));
+    assert!(std::fs::symlink_metadata(tree.join(".env")).is_err());
+    assert_eq!(read(&place.root, "shared.env").unwrap(), "PORT=1\n");
+}
+
+/// A clone of the place's repository, beside it, as `origin` moves on.
+fn cloned(place: &Place) -> PathBuf {
+    let clone = place.root.join("clone");
+    let from = place.repo().display().to_string();
+    let to = clone.display().to_string();
+    run_git(&place.root, &["clone", "-q", &from, &to]);
+    clone
+}
+
+/// Another commit on `origin`'s `main`.
+fn moves_on(place: &Place) -> String {
+    let more = ["commit", "-q", "--allow-empty", "-m", "more"];
+    run_git(&place.repo(), &more);
+    run_git(&place.repo(), &["rev-parse", "HEAD"])
+}
+
+fn starts(clone: &Path, clock: &ManualClock) -> String {
+    let clock: Arc<dyn crate::Clock> = Arc::new(clock.clone());
+    start::start_commit(clone, &StartFrom::DefaultBranch, &clock).unwrap()
+}
+
+/// Nobody moves the clock while a fetch is waited for here, so each is
+/// started from as soon as it ends.
+#[test]
+fn a_start_has_the_latest_unless_a_fetch_just_ended_or_fails() {
+    let place = Place::new();
+    let clone = cloned(&place);
+    let clock = ManualClock::new(1_000_000);
+    let first = moves_on(&place);
+    assert_eq!(starts(&clone, &clock), first);
+
+    let second = moves_on(&place);
+    clock.advance(10 * 60 * 1_000 - 1);
+    assert_eq!(starts(&clone, &clock), first, "fetched just now");
+    clock.advance(1);
+    assert_eq!(starts(&clone, &clock), second);
+
+    clock.advance(10 * 60 * 1_000);
+    let nowhere = place.root.join("nowhere").display().to_string();
+    run_git(&clone, &["remote", "set-url", "origin", &nowhere]);
+    assert_eq!(starts(&clone, &clock), second);
+}
+
+/// A slow fetch is waited for three seconds. It ends behind the agent that
+/// has started by then, whose files stay as they are.
+#[cfg(unix)]
+#[test]
+fn a_slow_fetch_holds_nobody_up_and_changes_nothing_under_an_agent() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new();
+    let clone = cloned(&place);
+    let before = run_git(&clone, &["rev-parse", "HEAD"]);
+    let latest = moves_on(&place);
+    // Opening one of these waits for whoever opens the other end.
+    let gates = ["answers", "ended"].map(|name| place.root.join(name));
+    for gate in &gates {
+        assert!(Command::new("mkfifo").arg(gate).status().unwrap().success());
     }
+    let [answers, ended] = gates;
+    let script = |at: &Path, does: String| {
+        std::fs::write(at, format!("#!/bin/sh\n{does}\n")).unwrap();
+        std::fs::set_permissions(at, PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    let slow = place.root.join("slow-upload-pack");
+    let does = format!(
+        "read -r _ < '{}'; exec git-upload-pack \"$@\"",
+        answers.display()
+    );
+    script(&slow, does);
+    let slow = slow.display().to_string();
+    run_git(&clone, &["config", "remote.origin.uploadpack", &slow]);
 
-    /// Waits for what `ran` says to include `what`: the create hook runs on
-    /// after the tree is made.
-    fn wait_for(tree: &Key, what: &str) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !ran(tree).contains(what) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{what} never ran: {}",
-                ran(tree)
-            );
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    }
+    let clock = ManualClock::new(1_000_000);
+    let person = clock.clone();
+    let waits = std::thread::spawn(move || {
+        let armed = tokio::runtime::Builder::new_current_thread().build();
+        armed.unwrap().block_on(person.armed(1_003_000));
+        person.advance(3_000);
+    });
+    let backends = Workspaces::new(HOST, place.worktrees(), Arc::new(clock));
+    let from = StartFrom::DefaultBranch;
+    let planned = backends.plan(&clone, "cart", &from).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    waits.join().unwrap();
+    let tree = PathBuf::from(&planned.workspace.id);
+    assert_eq!(run_git(&tree, &["rev-parse", "HEAD"]), before);
+    put(&tree, "README", "the agent's\n");
 
-    #[test]
-    fn a_repository_without_wt_gets_a_worktree() {
-        let place = Place::new();
-        let planned = place
-            .backends(HOST)
-            .plan(&place.repo(), "plain", &StartFrom::Checkout)
-            .unwrap();
-        assert_eq!(planned.workspace.kind, Kind::Git);
-    }
-
-    #[test]
-    fn a_tree_is_made_owned_and_run_in_its_environment() {
-        let place = Place::new();
-        configured(&place);
-        let backends = place.backends(HOST);
-
-        // On the default branch: the new branch starts from origin's,
-        // fetched.
-        let planned = backends
-            .plan(&place.repo(), "fix-scroll", &StartFrom::Checkout)
-            .unwrap();
-        let path = place
-            .wt_home()
-            .join("trees")
-            .join("shop")
-            .join("fix-scroll");
-        assert_eq!(planned.workspace, key(Kind::Wt, &path));
-        assert_eq!(planned.plan.branch, "fix-scroll");
-        assert_eq!(planned.base_branch.as_deref(), Some("main"));
-        assert!(!path.exists(), "planning makes nothing");
-
-        backends.make(&planned.workspace, &planned.plan).unwrap();
-        let tree = planned.workspace.clone();
-        assert_eq!(
-            std::fs::read_to_string(path.join(".wt/owner")).unwrap(),
-            format!("amux:{HOST}")
-        );
-        wait_for(&tree, "created");
-        std::fs::create_dir_all(path.join("src")).unwrap();
-        let resolved = backends.resolve(&path.join("src").to_string_lossy());
-        assert_eq!(resolved.workspace, tree);
-        assert!(resolved.made_here);
-        assert_eq!(backends.owned(), vec![tree.clone()]);
-        // To another host it is hand-made.
-        let other = place.backends(OTHER);
-        assert!(!other.resolve(&tree.id).made_here);
-        assert!(other.owned().is_empty());
-
-        let env = backends.environment(&tree).unwrap().unwrap();
-        assert_eq!(env.vars["SHOP_MODE"], "tree-fix-scroll");
-        assert_eq!(env.vars["WT_TREE"], "shop/fix-scroll");
-        assert_eq!(env.path_prefix, vec![path.join(".wt/bin")]);
-        let mut provider = std::collections::BTreeMap::from([
-            ("PATH".to_owned(), "/usr/bin".to_owned()),
-            ("KEPT".to_owned(), "yes".to_owned()),
-        ]);
-        env.apply(&mut provider);
-        assert_eq!(
-            provider["PATH"],
-            format!("{}:/usr/bin", path.join(".wt/bin").display())
-        );
-        assert_eq!(provider["KEPT"], "yes");
-
-        // A name the tree has is taken.
-        assert!(matches!(
-            backends.plan(&place.repo(), "fix-scroll", &StartFrom::Checkout),
-            Err(PlanRefusal::Taken(_))
-        ));
-
-        // A folder on another branch starts its new branch from its own
-        // commit.
-        run_git(&place.repo(), &["switch", "-q", "-c", "feature"]);
-        let child = backends
-            .plan(&place.repo(), "child", &StartFrom::Checkout)
-            .unwrap();
-        assert_eq!(child.base_branch.as_deref(), Some("feature"));
-        std::fs::write(place.repo().join("feature"), "").unwrap();
-        run_git(&place.repo(), &["add", "feature"]);
-        run_git(&place.repo(), &["commit", "-q", "-m", "feature"]);
-        backends.make(&child.workspace, &child.plan).unwrap();
-        assert!(Path::new(&child.workspace.id).join("feature").exists());
-        wait_for(&child.workspace, "created");
-    }
-
-    #[test]
-    fn a_held_tree_stops_only_once_amux_lets_go_and_starts_again_when_asked() {
-        let place = Place::new();
-        configured(&place);
-        let backends = std::sync::Arc::new(place.backends(HOST));
-        let planned = backends
-            .plan(&place.repo(), "busy", &StartFrom::Checkout)
-            .unwrap();
-        backends.make(&planned.workspace, &planned.plan).unwrap();
-        let tree = planned.workspace.clone();
-        wait_for(&tree, "created");
-
-        assert!(backends.try_claim(&tree).unwrap());
-        backends.start(&tree).unwrap();
-        assert!(ran(&tree).contains("started"));
-
-        let stopper = {
-            let (backends, tree) = (backends.clone(), tree.clone());
-            std::thread::spawn(move || backends.stop_when_unheld(&tree))
-        };
-        // A held tree blocks the stopper's flock; wait briefly and confirm
-        // neither the stopper finishes nor the stop hook runs while claimed.
-        let held_until = std::time::Instant::now() + std::time::Duration::from_millis(150);
-        while std::time::Instant::now() < held_until {
-            assert!(!stopper.is_finished(), "a claim keeps the stopper waiting");
-            assert!(!ran(&tree).contains("stopped"), "a claim keeps it running");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        backends.release(&tree);
-        stopper.join().unwrap().unwrap();
-        assert!(ran(&tree).contains("stopped"));
-
-        // Removal never waits: held, it is kept and disowned.
-        assert!(backends.try_claim(&tree).unwrap());
-        assert_eq!(backends.delete(&tree, false), Removal::Kept);
-        assert!(!backends.resolve(&tree.id).made_here);
-        backends.release(&tree);
-    }
-
-    #[test]
-    fn a_tree_somebody_holds_is_not_cleared() {
-        let place = Place::new();
-        configured(&place);
-        std::fs::write(place.repo().join(".git/info/exclude"), "target/\n").unwrap();
-        let backends = place.backends(HOST);
-        let planned = backends
-            .plan(&place.repo(), "busy", &StartFrom::Checkout)
-            .unwrap();
-        backends.make(&planned.workspace, &planned.plan).unwrap();
-        let tree = planned.workspace;
-        wait_for(&tree, "created");
-        write(Path::new(&tree.id), "target/output");
-
-        // As a person's `wt shell` does.
-        let person = place.backends(OTHER);
-        assert!(person.try_claim(&tree).unwrap());
-        assert!(backends.clear(&tree).is_err());
-        assert!(Path::new(&tree.id).join("target/output").exists());
-        person.release(&tree);
-        backends.clear(&tree).unwrap();
-        assert!(!Path::new(&tree.id).join("target").exists());
-        assert!(ran(&tree).contains("created"), "wt's own folder stays");
-    }
-
-    #[test]
-    fn a_tree_another_host_made_is_neither_removed_nor_disowned() {
-        // Two profiles that planned the same tree: the one whose make lost
-        // deletes what it would have made, and finds the winner's there.
-        let place = Place::new();
-        configured(&place);
-        let winner = place.backends(HOST);
-        let planned = winner
-            .plan(&place.repo(), "shared", &StartFrom::Checkout)
-            .unwrap();
-        winner.make(&planned.workspace, &planned.plan).unwrap();
-        let tree = planned.workspace;
-        wait_for(&tree, "created");
-
-        let loser = place.backends(OTHER);
-        assert_eq!(loser.delete(&tree, false), Removal::Kept);
-        assert_eq!(loser.delete(&tree, true), Removal::Kept);
-        assert!(Path::new(&tree.id).is_dir(), "the winner's tree stays");
-        assert!(winner.resolve(&tree.id).made_here, "and stays the winner's");
-        assert_eq!(winner.owned(), vec![tree.clone()]);
-        // Its own host still removes it.
-        assert_eq!(winner.delete(&tree, false), Removal::Removed);
-    }
-
-    #[test]
-    fn a_clean_tree_is_removed_and_a_dirty_one_kept_nobodys() {
-        let place = Place::new();
-        configured(&place);
-        let backends = place.backends(HOST);
-        let make = |name: &str| {
-            let planned = backends
-                .plan(&place.repo(), name, &StartFrom::Checkout)
-                .unwrap();
-            backends.make(&planned.workspace, &planned.plan).unwrap();
-            wait_for(&planned.workspace, "created");
-            planned.workspace
-        };
-
-        let branches = || run_git(&place.repo(), &["branch", "--format=%(refname:short)"]);
-        let own_commits = |name: &str| git_facts::branch_own_commits(&place.repo(), name).unwrap();
-
-        let clean = make("clean");
-        assert_eq!(own_commits("clean"), Some(0));
-        assert_eq!(backends.delete(&clean, false), Removal::Removed);
-        assert!(!Path::new(&clean.id).exists());
-        assert!(
-            !branches().contains("clean"),
-            "its empty branch goes: {}",
-            branches()
-        );
-
-        // Commits of its own keep the branch, by the same count.
-        let worked = make("worked");
-        std::fs::write(Path::new(&worked.id).join("work.txt"), "work\n").unwrap();
-        run_git(Path::new(&worked.id), &["add", "work.txt"]);
-        run_git(Path::new(&worked.id), &["commit", "-q", "-m", "work"]);
-        assert_eq!(own_commits("worked"), Some(1));
-        assert_eq!(backends.delete(&worked, false), Removal::Removed);
-        assert!(!Path::new(&worked.id).exists());
-        assert!(branches().contains("worked"), "{}", branches());
-
-        let dirty = make("dirty");
-        std::fs::write(Path::new(&dirty.id).join("draft.txt"), "draft\n").unwrap();
-        assert_eq!(backends.delete(&dirty, false), Removal::Kept);
-        assert!(Path::new(&dirty.id).join("draft.txt").exists());
-        assert!(!Path::new(&dirty.id).join(".wt/owner").exists());
-        assert!(backends.owned().is_empty());
-    }
-
-    #[test]
-    fn a_tree_whose_configuration_does_not_load_gives_no_environment() {
-        let place = Place::new();
-        configured(&place);
-        let backends = place.backends(HOST);
-        let planned = backends
-            .plan(&place.repo(), "broken", &StartFrom::Checkout)
-            .unwrap();
-        backends.make(&planned.workspace, &planned.plan).unwrap();
-        wait_for(&planned.workspace, "created");
-        std::fs::write(
-            Path::new(&planned.workspace.id).join(".wt.toml"),
-            "[env\nnot toml",
-        )
-        .unwrap();
-        assert!(backends.environment(&planned.workspace).is_err());
-    }
+    let moved = format!(
+        "[ \"$1\" = committed ] && grep -q ' refs/remotes/origin/main$' && echo > '{}'\nexit 0",
+        ended.display()
+    );
+    script(&clone.join(".git/hooks/reference-transaction"), moved);
+    std::fs::write(&answers, "now\n").unwrap();
+    std::fs::read_to_string(&ended).unwrap();
+    let origins = ["rev-parse", "refs/remotes/origin/main"];
+    assert_eq!(run_git(&tree, &origins), latest);
+    assert_eq!(run_git(&tree, &["rev-parse", "HEAD"]), before);
+    assert_eq!(run_git(&tree, &["status", "--porcelain"]), "M README");
+    assert_eq!(read(&tree, "README").unwrap(), "the agent's\n");
 }

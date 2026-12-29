@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::places::Turn;
 use crate::provider::{
-    Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, RunOutput, Size,
+    Facts, From, Listing, MachineName, MachineRef, Plan, Power, ProviderError, Size,
 };
 
 /// Milliseconds on the clock of whoever asks.
@@ -75,18 +75,6 @@ exec amux internal sandbox apply";
 /// What is run on a machine no device knows, to hear whose it is: it prints
 /// what the shared list would hold of the sandbox.
 pub const WHOSE: &str = "amux internal sandbox whose";
-
-/// Whether [`APPLY`] worked, or why the machine is to be told again.
-pub fn told(ran: &RunOutput) -> Result<(), ProviderError> {
-    if ran.exit_code == 0 {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&ran.stderr);
-    let last = said.trim().lines().last();
-    Err(ProviderError::busy(
-        last.unwrap_or("it could not be set up"),
-    ))
-}
 
 /// What was asked of the provider for this sandbox.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -198,8 +186,13 @@ pub struct Stands {
     pub quoted: bool,
     /// When a start is to be had again, where they are used up.
     pub starts_from: Option<Ms>,
+    /// The plan that has no machine of its size, where that is the trouble.
+    pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<Ms>,
+    /// It is up again, or on its way, after its server ended it for want of
+    /// memory.
+    pub ran_out: bool,
 }
 
 /// What is to become of its place among those that wait for one.
@@ -355,6 +348,8 @@ pub struct Device {
     starting_since: Told,
     /// Since when it runs and has not said how its work ended.
     unheard_since: Option<Ms>,
+    /// Its server ended it for want of memory since it last slept.
+    ran_out: bool,
 }
 
 /// A time that is only told, and decides nothing: two devices that differ in
@@ -422,7 +417,9 @@ impl Device {
             said: String::new(),
             quoted: false,
             starts_from: None,
+            plan: None,
             starting_since: self.starting_since.0,
+            ran_out: self.ran_out && matches!(at, At::Awake | At::Starting),
         };
         // What only has to be waited out is nobody's trouble while nobody
         // waits for it.
@@ -466,6 +463,9 @@ impl Device {
                 stands.quoted = error.quote().is_some();
                 if trouble == Trouble::StartsUsed {
                     stands.starts_from = self.starts_from;
+                }
+                if let ProviderError::Refused { plan, .. } = error {
+                    stands.plan = *plan;
                 }
                 (trouble, error.to_string())
             }
@@ -1084,6 +1084,7 @@ impl Device {
         };
         self.missing_since = None;
         self.view = View::There(machine.id.clone(), machine.power);
+        self.ran_out = machine.ran_out;
         match machine.power {
             Power::Running => {
                 self.unsure = false;
@@ -1152,6 +1153,35 @@ mod tests {
         memory_gb: 4,
     };
 
+    /// Somebody's own server ended it for want of memory, and it was started
+    /// again: that is said for as long as it is up, and not of it asleep.
+    #[test]
+    fn one_that_ran_out_of_memory_says_so_once_it_is_up_again() {
+        let machine = crate::provider::Machine {
+            id: MachineRef("one".into()),
+            name: name(),
+            power: Power::Running,
+            said: String::new(),
+            made_at: None,
+            asleep_since: None,
+            ran_out: true,
+        };
+        let listing = Listing {
+            machines: vec![machine],
+            copies: Vec::new(),
+        };
+        let mut device = Device::default();
+        device.listed(&entry(), &listing, 0);
+        let up = Seen {
+            linked: true,
+            ..Seen::default()
+        };
+        assert!(device.stands(&up, true, 0).ran_out);
+        device.went_down();
+        device.view = View::Absent;
+        assert!(!device.stands(&Seen::default(), true, 0).ran_out);
+    }
+
     fn facts() -> Facts {
         Facts {
             deadline: None,
@@ -1193,6 +1223,7 @@ mod tests {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         };
         Done::Listed(Listing {
             machines: vec![machine],

@@ -135,6 +135,11 @@ pub trait Host: Send + Sync {
     fn hold_to(&self, _mib: u64) -> Result<()> {
         Ok(())
     }
+    /// How many machines the kernel ended for want of memory, ever. Zero on a
+    /// computer whose kernel doesn't say.
+    fn ended_for_memory(&self) -> u64 {
+        0
+    }
 
     /// The folder with the disk and kernel machines start from, which `name`
     /// names, made ready in `images`. `downloaded` hears how far it is.

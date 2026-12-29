@@ -294,6 +294,7 @@ fn what_agents_say_to_each_other_names_the_other_and_how_it_went() {
         to: to.to_owned(),
         sent,
         rejection: rejection.to_owned(),
+        cannot_answer: to == "refunds",
     };
     let none = SendState::Unspecified;
     let came = message("", EnvelopeKind::Finished, none, "", "Done.\n\nAll of it.");
@@ -309,6 +310,11 @@ fn what_agents_say_to_each_other_names_the_other_and_how_it_went() {
     let kind = EnvelopeKind::Message;
     let sent = message("docs", kind, SendState::Rejected, "it ended", "Hi");
     assert_eq!(says(shown(sent)), "To docs not delivered · it ended › | Hi");
+    let sent = message("refunds", kind, SendState::Sent, "", "Rebase first.");
+    assert_eq!(
+        says(shown(sent)),
+        "To refunds can’t answer from its sandbox › | Rebase first."
+    );
 }
 
 #[test]

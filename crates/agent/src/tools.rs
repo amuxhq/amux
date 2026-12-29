@@ -49,7 +49,7 @@ use wire::{
     Agent, AgentRef, Attachment, CreateAgentRequest, ExitCause, Filing, HostEntry, Lifecycle,
     PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest, SendMessageRequest,
     SetFilingRequest, SpawnAsk, StartTaskRequest, SubscribeInventoryRequest, attachment,
-    inventory_event, spawn_ask,
+    inventory_event,
 };
 
 use crate::dir;
@@ -157,8 +157,10 @@ start_subagent and start_agent pick from this.";
 const SEND: &str = "Send a message to another amux agent by name. It answers once the \
 recipient's provider has the message, or says why it could not. A message to one of your own \
 subagents continues it, whether it is working or has finished: that is how you give it more \
-work. A subagent that was stopped is started again only by its parent. When a message reaches \
-you from an amux agent, reply with this tool to that agent's name.";
+work. A subagent that was stopped is started again only by its parent. To answer an agent that \
+wrote to you, send to its name. An agent in a sandbox reaches only the agents there and the one \
+that started it: when the result says can_answer is false, or a message to you says that you can't \
+answer it, no answer comes, so ask for none and wait for none.";
 const SPAWN: &str = "Start a subagent: a child agent that does a task and reports back to you \
 (for an agent of the person's own, which they asked for, use start_agent). \
 Unlike your provider's own subagents, it shows in the person's fleet, can be claude, codex or \
@@ -232,7 +234,7 @@ proposal takes the place of one nobody has answered.";
 const INSTRUCTIONS: &str = "amux runs a fleet of coding agents, and you are one. Use these \
 tools to work with other agents: start a subagent of any provider a host offers, with the \
 model, effort, permission and workspace the task needs (start_subagent); start an agent of \
-the person's own when they ask for one (start_agent); message another agent, or reply to one that messaged you (message_agent); stop a subagent (stop_subagent); \
+the person's own when they ask for one (start_agent); message another agent, or answer one that messaged you (message_agent); stop a subagent (stop_subagent); \
 list the agents in the fleet (list_agents) and the hosts they run on with what each offers \
 (list_hosts); set what you are working on (set_working_on); and attach a file to your reply \
 (attach_file).\n\nWhen a site answers 401 or 403, a program says it isn't signed in, or \
@@ -550,8 +552,8 @@ impl Server {
         wire::Catalogue::decode(answer.bytes.as_slice()).ok()
     }
 
-    /// `{"id": "<hex>"}` once the recipient's provider has the message: the
-    /// shape the interpreters read the send's envelope id from. The message
+    /// `{"id": "<hex>"}` once the recipient's provider has the message, and
+    /// whether no answer can come: the shape the interpreters read. The message
     /// goes to the recipient's host, and names no sender: the caller is.
     async fn send(&self, arguments: &Value) -> Answer {
         let to = required(arguments, "to")?;
@@ -568,6 +570,8 @@ impl Server {
         for attachment in &positioned.attachments {
             self.within_limit(attachment)?;
         }
+        let (hosts, agents) = self.inventory().await?;
+        let can_answer = can_answer(&recipient, &self.me, &hosts, &agents);
         let request = SendMessageRequest {
             id: Uuid::new_v4().as_bytes().to_vec(),
             agent_id: recipient.agent_id,
@@ -588,7 +592,15 @@ impl Server {
         .await
         .map_err(|refusal| refusal.or_else(|status| refused(&status, &to)))?;
         let wire::SendMessageResponse {} = sent;
-        Ok(json!({ "id": interpret::to_hex(&request.id) }).to_string())
+        let mut answer = json!({ "id": interpret::to_hex(&request.id) });
+        if !can_answer {
+            answer["can_answer"] = json!(false);
+            answer["note"] = json!(format!(
+                "{to} works in a sandbox you didn't start, so it can't answer you. Don't wait for \
+                 it: its chat says how it went."
+            ));
+        }
+        Ok(answer.to_string())
     }
 
     /// Every tool this agent has.
@@ -690,8 +702,7 @@ impl Server {
         let mut start = self.start_of(arguments).await?;
         start.agent().top_level = true;
         let ask = start.clone().ask();
-        let of = ask.of.expect("a start asks for something");
-        let (made, _) = create(&self.dir, &ask.host_id, of).await;
+        let (made, _) = create(&self.dir, ask).await;
         Ok(made_words(made, &start)?.to_string())
     }
 
@@ -956,13 +967,16 @@ impl Start {
     }
 
     fn ask(self) -> SpawnAsk {
-        let (host_id, of) = match self {
-            Self::On { host, request } => (host, spawn_ask::Of::Request(*request)),
-            Self::InSandbox(task) => (Vec::new(), spawn_ask::Of::Task(*task)),
-        };
-        SpawnAsk {
-            of: Some(of),
-            host_id,
+        match self {
+            Self::On { host, request } => SpawnAsk {
+                request: Some(*request),
+                host_id: host,
+                task: None,
+            },
+            Self::InSandbox(task) => SpawnAsk {
+                task: Some(*task),
+                ..Default::default()
+            },
         }
     }
 
@@ -1137,26 +1151,27 @@ fn status(arguments: &Value) -> Answer {
 /// the caller, this agent, from the call. The answer is the tool server's, in
 /// the words the model reads; beside it, what the agent's core is to hear of
 /// a child.
-pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Spawned, Spawn) {
-    let to = if host_id.is_empty() {
+pub(crate) async fn create(dir: &Path, asked: SpawnAsk) -> (Spawned, Spawn) {
+    let to = if asked.host_id.is_empty() {
         To::Here
     } else {
-        match host_of(host_id) {
+        match host_of(&asked.host_id) {
             Ok(host) => To::Host(host),
             Err(Refusal(why)) => return (Spawned::Refused(why), Spawn::Refused),
         }
     };
     let made = once(dir, to, "the new agent".to_owned(), |mut stubs| {
-        let of = of.clone();
+        let SpawnAsk { request, task, .. } = asked.clone();
         async move {
-            match of {
-                spawn_ask::Of::Request(request) => {
-                    let made = stubs.agents.create_agent(request).await?;
-                    Ok(made.map(|made| (made.agent.clone(), Spawned::Created(Box::new(made)))))
-                }
-                spawn_ask::Of::Task(task) => {
+            match task {
+                Some(task) => {
                     let made = stubs.sandboxes.start_task(task).await?;
                     Ok(made.map(|made| (made.agent.clone(), Spawned::Started(Box::new(made)))))
+                }
+                None => {
+                    let request = request.unwrap_or_default();
+                    let made = stubs.agents.create_agent(request).await?;
+                    Ok(made.map(|made| (made.agent.clone(), Spawned::Created(Box::new(made)))))
                 }
             }
         }
@@ -1833,8 +1848,79 @@ fn propose_setup_definition() -> Value {
     })
 }
 
+/// Whether what `to` writes to the agent `me` gets there. One in a sandbox
+/// reaches the agents there and the one the sandbox was started by, which its
+/// chat names as its parent or as who started it.
+fn can_answer(to: &Agent, me: &[u8], hosts: &[HostEntry], agents: &[Agent]) -> bool {
+    let is_sandbox = hosts
+        .iter()
+        .filter(|host| host.host_id() == to.host_id)
+        .any(|host| host.trusted().is_some_and(|trusted| trusted.sandbox));
+    let mut there = agents.iter().filter(|agent| agent.host_id == to.host_id);
+    let is_me = |of: &AgentRef| of.agent_id == me;
+    !is_sandbox
+        || there.any(|agent| {
+            agent.agent_id == me
+                || agent.parent.as_ref().is_some_and(is_me)
+                || agent.started_by.as_ref().is_some_and(is_me)
+        })
+}
+
 #[cfg(test)]
 mod tests {
+    use wire::{Agent, AgentRef, HostEntry, Trusted, host_entry};
+
+    use super::can_answer;
+
+    /// Who is in which sandbox, and who started it, decide it together.
+    #[test]
+    fn an_agent_in_a_sandbox_answers_only_who_is_there_or_started_it() {
+        let host = |id: &str, sandbox| HostEntry {
+            host: Some(wire::Host {
+                host_id: id.into(),
+                ..wire::Host::default()
+            }),
+            standing: Some(host_entry::Standing::Trusted(Trusted {
+                sandbox,
+                ..Trusted::default()
+            })),
+            ..HostEntry::default()
+        };
+        let hosts = [host("laptop", false), host("box", true)];
+        let agent = |host: &str, name: &str, by: Option<(&str, &str)>| Agent {
+            host_id: host.into(),
+            agent_id: name.into(),
+            parent: by.map(|(host, agent)| AgentRef {
+                host_id: host.into(),
+                agent_id: agent.into(),
+            }),
+            ..Agent::default()
+        };
+        let started = |by| {
+            [
+                agent("box", "chat", by),
+                agent("box", "helper", Some(("box", "chat"))),
+            ]
+        };
+        let lead = Some(("laptop", "lead"));
+        let answers = |to: &str, me: &str, by| {
+            let mut agents = started(by).to_vec();
+            agents.extend(["lead", "other"].map(|name| agent("laptop", name, None)));
+            let to = agents
+                .iter()
+                .find(|agent| agent.agent_id == to.as_bytes())
+                .unwrap();
+            can_answer(to, me.as_bytes(), &hosts, &agents)
+        };
+        for to in ["chat", "helper"] {
+            assert!(answers(to, "lead", lead));
+            assert!(answers(to, "chat", lead), "it is there too");
+            assert!(!answers(to, "other", lead));
+            assert!(!answers(to, "lead", None), "its person started it");
+        }
+        assert!(answers("other", "lead", lead), "it is in no sandbox");
+    }
+
     /// The table names exactly the tools the server lists, in its order,
     /// so a new tool cannot be offered without deciding whether it asks
     /// first and whether Claude loads it unsearched.

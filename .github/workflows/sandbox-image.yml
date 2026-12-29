@@ -1,10 +1,11 @@
 name: Sandbox image
 
 # Builds the image sandboxes start from and checks it, by hand, when
-# something in sandbox/ or what it installs should move. Publishing is its
-# own choice in the dialog. A published version never changes: amux names the
-# one it uses by digest, in sandbox/image.txt, and the last step prints the
-# line to put there.
+# something in sandbox/ or what it installs should move: for x86-64 as a
+# container image, and for ARM as the disk and kernel a Mac starts machines
+# from. Publishing is its own choice in the dialog. A published version never
+# changes: amux names those it uses by digest, in sandbox/image.txt and
+# sandbox/mac-image.txt, and each job's last step prints the line to put there.
 on:
   workflow_dispatch:
     inputs:
@@ -21,13 +22,14 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/sandbox:${{ github.run_id }}
+
 jobs:
   image:
     name: Build and check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/sandbox:${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The runner's own builder can't compress with zstd. One builder for
@@ -45,3 +47,45 @@ jobs:
           sandbox/build.sh "$IMAGE" --push
           digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')
           echo "sandbox/image.txt: \`${IMAGE%:*}@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  mac:
+    name: Build and check for Macs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The image, unpacked and as a disk, is on the runner several times over.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - run: docker buildx create --use --driver docker-container
+      - name: Build and check
+        run: |
+          sandbox/build.sh "$IMAGE"
+          docker image rm "$IMAGE"
+      - name: Make the disk and the kernel
+        run: sandbox/disk.sh "$RUNNER_TEMP/mac"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-mac
+          path: ${{ runner.temp }}/mac
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+      - name: Publish
+        if: ${{ inputs.publish }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/oras"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/oras.tgz" \
+            https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_arm64.tar.gz
+          echo "26a0cc897d9237b828c997b767d096798cdb46184183e20765d623edaf3eba95  $RUNNER_TEMP/oras.tgz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/oras.tgz" -C "$RUNNER_TEMP/oras"
+          oras="$RUNNER_TEMP/oras/oras"
+          "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          cd "$RUNNER_TEMP/mac"
+          digest=$("$oras" push "$IMAGE-mac" --artifact-type application/vnd.amux.machine \
+            --format go-template='{{.digest}}' kernel.zst:application/zstd disk.zst:application/zstd)
+          echo "sandbox/mac-image.txt: \`${IMAGE%:*}@$digest\`" >> "$GITHUB_STEP_SUMMARY"

@@ -11,7 +11,8 @@ use std::time::Duration;
 use codex_protocol::client::{AccountLoginStartParams, AccountReadParams, GetAuthStatusParams};
 use codex_protocol::server::{AccountLoginStartResponse, AccountReadResponse, AuthStatusResponse};
 use codex_protocol::{ClientRequest, ServerMessage, ServerNotification};
-use sign_ins::pass::Pass;
+use sign_ins::pass::{self, Pass};
+use wire::shared_sign_in::SignIn;
 use wire::{ProgramSignInPage, SharedSignIn};
 
 use super::{From, Person, lasting, now_ms};
@@ -52,7 +53,7 @@ pub(super) async fn sign_in(
 async fn held(codex: &mut CodexProbe) -> Result<Option<SharedSignIn>, String> {
     codex.initialize().await?;
     let mut status = status(codex).await?;
-    if let Some(pass) = status.auth_token.as_deref().and_then(Pass::read)
+    if let Some(pass) = status.auth_token.as_deref().and_then(Pass::of)
         && now_ms() >= pass.renew_at_ms()
     {
         let read = ClientRequest::AccountRead(AccountReadParams {
@@ -118,11 +119,13 @@ fn of(status: AuthStatusResponse) -> Result<Option<SharedSignIn>, String> {
     let (Some(method), Some(secret)) = (status.auth_method, status.auth_token) else {
         return Ok(None);
     };
-    match (method.as_str(), Pass::read(&secret)) {
-        ("apikey", _) => Ok(Some(lasting(secret))),
-        (_, Some(pass)) => Ok(Some(SharedSignIn {
+    if method == "apikey" {
+        return Ok(Some(lasting(SignIn::ApiKey(secret))));
+    }
+    match (Pass::of(&secret), pass::file(&secret)) {
+        (Some(pass), Some(file)) => Ok(Some(SharedSignIn {
             ends_at_ms: Some(pass.ends_ms),
-            ..lasting(secret)
+            ..lasting(SignIn::Pass(file))
         })),
         _ => Err(format!(
             "Codex is signed in with {method}, which amux cannot share."

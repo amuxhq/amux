@@ -180,6 +180,7 @@ mod tests {
                     said: String::new(),
                     made_at: None,
                     asleep_since: None,
+                    ran_out: false,
                 })
                 .collect(),
             copies: Vec::new(),
@@ -213,6 +214,7 @@ mod tests {
             said: String::new(),
             made_at: Some(made_at),
             asleep_since,
+            ran_out: false,
         }
     }
 

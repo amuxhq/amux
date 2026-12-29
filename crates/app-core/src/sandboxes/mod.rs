@@ -269,7 +269,7 @@ sent!(
     Disconnect(wire::DisconnectSandboxProviderResponse),
     Size(wire::SetRepositorySizeResponse),
     ShareFiles(wire::ShareFilesResponse),
-    SetFile(wire::SetFileResponse),
+    ForgetFile(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
     Recover(wire::RecoverMachineResponse),

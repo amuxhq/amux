@@ -539,13 +539,14 @@ impl Walk<'_> {
         let mut other = facts.sizes.get(usual + 1).copied();
         let mut started = match other {
             Some(bigger) => self.patient(|| provider.start(id, bigger)).await,
-            None => Err(ProviderError::Plan {
+            None => Err(ProviderError::Refused {
                 said: "there is none bigger".into(),
+                plan: None,
             }),
         };
         // The provider or the plan may have no bigger one; then it has a
         // smaller.
-        if let (Err(ProviderError::Plan { .. }), true) = (&started, usual > 0) {
+        if let (Err(ProviderError::Refused { .. }), true) = (&started, usual > 0) {
             let smaller = facts.sizes[usual - 1];
             other = Some(smaller);
             started = self.patient(|| provider.start(id, smaller)).await;

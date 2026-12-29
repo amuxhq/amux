@@ -1402,20 +1402,18 @@ impl ::prost::Name for OpenWebsite {
         "type.googleapis.com/amux.v1.OpenWebsite".into()
     }
 }
-/// What came of a request, as its host tells the agent that made it. Only the
-/// host writes one.
+/// What came of a request, as the agent's own process tells the agent. It is on
+/// the message's item in the chat (`AgentMessage.outcome`), whose text says it in
+/// words, and never sent.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApprovalOutcome {
-    /// In words, for the agent: with the website's answer where it was allowed.
-    #[prost(string, tag = "1")]
-    pub text: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
+    #[prost(message, optional, tag = "1")]
     pub request: ::core::option::Option<ApprovalRequest>,
-    #[prost(enumeration = "ApprovalEnd", tag = "3")]
+    #[prost(enumeration = "ApprovalEnd", tag = "2")]
     pub end: i32,
     /// What allowing it opened for reading. It stays open until the turn this
     /// reaches the agent in has ended, or its person stops it before that.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub opened: ::core::option::Option<OpenWebsite>,
 }
 impl ::prost::Name for ApprovalOutcome {
@@ -1715,8 +1713,7 @@ impl ::prost::Name for AgentRef {
     }
 }
 /// What travels to an agent from another agent, a person or a child: a
-/// message, a child's report to its parent, or what came of something it asked
-/// its person to allow. `from` is set by the daemon
+/// message, or a child's report to its parent. `from` is set by the daemon
 /// from the caller's identity; the recipient's daemon dedupes by id against
 /// the recipient's items.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1727,7 +1724,12 @@ pub struct Envelope {
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
-    #[prost(oneof = "envelope::Body", tags = "4, 5, 6")]
+    /// The recipient works in a sandbox, which reaches only the agents in it and
+    /// the one it was started for, and the sender is neither: no answer to this
+    /// can come. The recipient's host says so.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
+    #[prost(oneof = "envelope::Body", tags = "4, 5")]
     pub body: ::core::option::Option<envelope::Body>,
 }
 /// Nested message and enum types in `Envelope`.
@@ -1738,8 +1740,6 @@ pub mod envelope {
         Message(super::MessageBody),
         #[prost(message, tag = "5")]
         Report(super::ChildReport),
-        #[prost(message, tag = "6")]
-        Outcome(::prost::alloc::boxed::Box<super::ApprovalOutcome>),
     }
 }
 impl ::prost::Name for Envelope {
@@ -3882,6 +3882,10 @@ pub struct AgentMessage {
     /// For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
     #[prost(message, optional, boxed, tag = "6")]
     pub outcome: ::core::option::Option<::prost::alloc::boxed::Box<ApprovalOutcome>>,
+    /// The recipient works in a sandbox that does not reach the sender, so no
+    /// answer comes. Of a received message, and of a sent one once it was sent.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
 }
 impl ::prost::Name for AgentMessage {
     const NAME: &'static str = "AgentMessage";
@@ -5608,6 +5612,12 @@ pub struct Trusted {
     /// It controls this machine, which is a sandbox, and starts nothing for it.
     #[prost(bool, tag = "11")]
     pub controls: bool,
+    /// It is this person's own device, and so may hold what their devices share:
+    /// sign-ins, provider keys, files and locked secrets. Unset where nobody has
+    /// said and it is to be asked, which a phone or a computer on the same
+    /// account never is, and for a sandbox.
+    #[prost(bool, optional, tag = "12")]
+    pub yours: ::core::option::Option<bool>,
     /// How the host reads from the daemon that lists it, from the outcome of
     /// opening a channel to it. A host whose route comes up keeps the reach it
     /// had until the first channel attempt on that route concludes.
@@ -5798,6 +5808,10 @@ pub struct ProviderOnHost {
     /// a reset is granted), else at most once a minute.
     #[prost(message, repeated, tag = "8")]
     pub accounts: ::prost::alloc::vec::Vec<AccountOnHost>,
+    /// A newer version of the program than the host has; empty where none is
+    /// known of.
+    #[prost(string, tag = "9")]
+    pub newest_version: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ProviderOnHost {
     const NAME: &'static str = "ProviderOnHost";
@@ -5850,6 +5864,56 @@ impl ::prost::Name for HostRemoved {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.HostRemoved".into()
+    }
+}
+/// A worktree an agent's host made for it, on a branch of its own. Git gives a
+/// worktree only what is in Git, so the host copies the ignored files the
+/// project needs from the repository's main checkout: what its
+/// .worktreeinclude lists, or else its .env files.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MadeWorktree {
+    /// The branch its own one started from; empty when that was a pull request.
+    #[prost(string, tag = "1")]
+    pub from_branch: ::prost::alloc::string::String,
+    /// The files copied, by their path in the checkout, with a `/` at the end of
+    /// a folder copied whole: the first few, and how many more there were.
+    #[prost(string, repeated, tag = "2")]
+    pub copied: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "3")]
+    pub more_copied: u32,
+    /// Those the project needs that could not be, in the same way.
+    #[prost(message, repeated, tag = "4")]
+    pub not_copied: ::prost::alloc::vec::Vec<NotCopied>,
+    #[prost(uint32, tag = "5")]
+    pub more_not_copied: u32,
+}
+impl ::prost::Name for MadeWorktree {
+    const NAME: &'static str = "MadeWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MadeWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MadeWorktree".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotCopied {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Why, for a person to read after the path and a colon.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NotCopied {
+    const NAME: &'static str = "NotCopied";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NotCopied".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NotCopied".into()
     }
 }
 /// The inventory row: lifecycle, filing and family from the daemon, and the
@@ -5956,6 +6020,10 @@ pub struct Agent {
     /// that ends first.
     #[prost(message, optional, tag = "23")]
     pub approvals: ::core::option::Option<AgentApprovals>,
+    /// Set by the agent's host once it has made the worktree the agent was
+    /// created in. Absent on an agent created in a folder that was there.
+    #[prost(message, optional, tag = "24")]
+    pub worktree: ::core::option::Option<MadeWorktree>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -9021,9 +9089,8 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. The host chooses where it
-    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
     /// agent, when folder is not in a repository. A name whose branch or folder
     /// is taken gets the next free suffix; the call answers as soon as the
     /// agent's row is written and makes the worktree in the background.
@@ -9281,6 +9348,11 @@ pub struct PreviewDeleteResponse {
     /// The working tree against HEAD, untracked files included.
     #[prost(message, optional, tag = "4")]
     pub uncommitted: ::core::option::Option<ChangeTotals>,
+    /// The ignored files the host copied into the worktree as it made it that
+    /// are no longer what the repository's main checkout has. Git shows no
+    /// change to one, and it goes with the worktree.
+    #[prost(string, repeated, tag = "5")]
+    pub changed_copies: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for PreviewDeleteResponse {
     const NAME: &'static str = "PreviewDeleteResponse";
@@ -10593,20 +10665,56 @@ impl ::prost::Name for SharedSandboxProvider {
 }
 /// What a sandbox may have of one program's sign-in: `claude`, `codex`,
 /// `github`, or an ACP agent's id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedSignIn {
-    /// Claude: the token `claude setup-token` made, or an API key. Codex: its
-    /// pass, never what gets the next one, or an API key. GitHub: the token.
-    /// An ACP agent: its API keys, a JSON object of the variables they go in.
-    #[prost(string, tag = "1")]
-    pub secret: ::prost::alloc::string::String,
     /// When it stops working, for one that does.
-    #[prost(int64, optional, tag = "2")]
+    #[prost(int64, optional, tag = "5")]
     pub ends_at_ms: ::core::option::Option<i64>,
     /// The host that gets the next one before then; empty when none does.
-    #[prost(bytes = "vec", tag = "3")]
+    #[prost(bytes = "vec", tag = "6")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(oneof = "shared_sign_in::SignIn", tags = "1, 2, 3, 4")]
+    pub sign_in: ::core::option::Option<shared_sign_in::SignIn>,
+}
+/// Nested message and enum types in `SharedSignIn`.
+pub mod shared_sign_in {
+    /// API keys, by the variable each is read from.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct Variables {
+        #[prost(btree_map = "string, string", tag = "1")]
+        pub values: ::prost::alloc::collections::BTreeMap<
+            ::prost::alloc::string::String,
+            ::prost::alloc::string::String,
+        >,
+    }
+    impl ::prost::Name for Variables {
+        const NAME: &'static str = "Variables";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SharedSignIn.Variables".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SharedSignIn.Variables".into()
+        }
+    }
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    #[prost(skip_debug)]
+    pub enum SignIn {
+        /// Claude's from `claude setup-token`, or GitHub's.
+        #[prost(string, tag = "1")]
+        Token(::prost::alloc::string::String),
+        #[prost(string, tag = "2")]
+        ApiKey(::prost::alloc::string::String),
+        /// The program's own sign-in file, as a sandbox is to have it. Codex's is
+        /// without what gets the next pass.
+        #[prost(bytes, tag = "3")]
+        Pass(::prost::alloc::vec::Vec<u8>),
+        /// What an ACP agent reads its keys from.
+        #[prost(message, tag = "4")]
+        Variables(Variables),
+    }
 }
 impl ::prost::Name for SharedSignIn {
     const NAME: &'static str = "SharedSignIn";
@@ -10618,11 +10726,39 @@ impl ::prost::Name for SharedSignIn {
         "type.googleapis.com/amux.v1.SharedSignIn".into()
     }
 }
+/// A file every sandbox of a repository is given.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RepositoryFile {
+    /// `github.com/acme/shop`.
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    /// Inside it: `apps/web/.env`.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RepositoryFile {
+    const NAME: &'static str = "RepositoryFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RepositoryFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RepositoryFile".into()
+    }
+}
+/// A file of a repository that Git does not have, what the person tells every
+/// agent, or one file of a skill.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedFile {
     #[prost(bytes = "vec", tag = "1")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
+    /// It may be run.
+    #[prost(bool, tag = "2")]
+    pub executable: bool,
+    /// An agent's setup added to it, and nobody has written it since.
+    #[prost(bool, tag = "3")]
+    pub from_agent: bool,
 }
 impl ::prost::Name for SharedFile {
     const NAME: &'static str = "SharedFile";
@@ -10632,6 +10768,24 @@ impl ::prost::Name for SharedFile {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedFile".into()
+    }
+}
+/// A sandbox was deleted. It is only ever set: a device that has not heard
+/// writes on in the sandbox's own entry, and what is newest there would bring
+/// it back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedDeleted {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedDeleted {
+    const NAME: &'static str = "SharedDeleted";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedDeleted".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedDeleted".into()
     }
 }
 /// A key or a password of the person's that agents may ask to use. No sandbox
@@ -10796,7 +10950,7 @@ impl ::prost::Name for SharedSetUpNo {
 }
 /// The newest proposal of a sandbox's agents, as a device heard it, so that it
 /// can be answered while the sandbox sleeps.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SharedSetUpProposal {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
@@ -10835,7 +10989,7 @@ impl ::prost::Name for SharedSetUpAnswered {
     }
 }
 /// A setup an agent proposes to its person.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetUpProposal {
     /// Counted from one, over all of the sandbox's.
     #[prost(uint32, tag = "1")]
@@ -10847,6 +11001,9 @@ pub struct SetUpProposal {
     pub script: ::core::option::Option<SetUpScript>,
     #[prost(string, tag = "4")]
     pub summary: ::prost::alloc::string::String,
+    /// What it adds to shared files, for its script to work.
+    #[prost(message, repeated, tag = "5")]
+    pub adds: ::prost::alloc::vec::Vec<AddedToFile>,
 }
 impl ::prost::Name for SetUpProposal {
     const NAME: &'static str = "SetUpProposal";
@@ -10856,6 +11013,29 @@ impl ::prost::Name for SetUpProposal {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SetUpProposal".into()
+    }
+}
+/// Lines a setup adds to a shared file. A person is shown the path and the
+/// names, and never the lines.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct AddedToFile {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// What the lines name: `PORT`, `DATABASE_URL`.
+    #[prost(string, repeated, tag = "2")]
+    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bytes = "vec", tag = "3")]
+    pub lines: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for AddedToFile {
+    const NAME: &'static str = "AddedToFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddedToFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddedToFile".into()
     }
 }
 /// A saved disk with a repository ready to run, at one provider.
@@ -11029,6 +11209,11 @@ pub struct SharedSandbox {
     pub parent: ::core::option::Option<AgentRef>,
     #[prost(message, optional, tag = "14")]
     pub started_by: ::core::option::Option<AgentRef>,
+    /// Its person filed the chat while the sandbox could not be started to do it:
+    /// `chat.filing` is what they said, and the device that next links to the
+    /// sandbox tells it.
+    #[prost(bool, tag = "15")]
+    pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -12556,6 +12741,129 @@ impl ::prost::Name for TurnOffSandboxServerResponse {
         "type.googleapis.com/amux.v1.TurnOffSandboxServerResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SignInProgramRequest {
+    #[prost(oneof = "sign_in_program_request::Step", tags = "1, 2")]
+    pub step: ::core::option::Option<sign_in_program_request::Step>,
+}
+/// Nested message and enum types in `SignInProgramRequest`.
+pub mod sign_in_program_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct Begin {
+        /// `claude`, `codex`, `github`, or an ACP agent's id.
+        #[prost(string, tag = "1")]
+        pub program: ::prost::alloc::string::String,
+        #[prost(enumeration = "super::SignInFor", tag = "2")]
+        pub what_for: i32,
+    }
+    impl ::prost::Name for Begin {
+        const NAME: &'static str = "Begin";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SignInProgramRequest.Begin".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SignInProgramRequest.Begin".into()
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[prost(skip_debug)]
+    pub enum Step {
+        /// The first message.
+        #[prost(message, tag = "1")]
+        Begin(Begin),
+        /// What the person pasted or typed.
+        #[prost(string, tag = "2")]
+        Typed(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for SignInProgramRequest {
+    const NAME: &'static str = "SignInProgramRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SignInProgramRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SignInProgramRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SignInProgramResponse {
+    #[prost(message, optional, tag = "1")]
+    pub card: ::core::option::Option<ProgramSignInCard>,
+    /// With the card that says it is done, from a sandbox to a device that
+    /// controls it: what every sandbox may have of the sign-in. The one that
+    /// answers keeps nothing of it.
+    #[prost(message, optional, tag = "2")]
+    pub sign_in: ::core::option::Option<SharedSignIn>,
+}
+impl ::prost::Name for SignInProgramResponse {
+    const NAME: &'static str = "SignInProgramResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SignInProgramResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SignInProgramResponse".into()
+    }
+}
+/// One step of signing a program in, as a card a person answers.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProgramSignInCard {
+    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3")]
+    pub state: ::core::option::Option<program_sign_in_card::State>,
+}
+/// Nested message and enum types in `ProgramSignInCard`.
+pub mod program_sign_in_card {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum State {
+        /// Open this page.
+        #[prost(message, tag = "1")]
+        Page(super::ProgramSignInPage),
+        /// Signed in; the person's devices have it, or soon will.
+        #[prost(bool, tag = "2")]
+        Done(bool),
+        /// It ended without a sign-in, in the program's words.
+        #[prost(string, tag = "3")]
+        Failed(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for ProgramSignInCard {
+    const NAME: &'static str = "ProgramSignInCard";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProgramSignInCard".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProgramSignInCard".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProgramSignInPage {
+    #[prost(string, tag = "1")]
+    pub url: ::prost::alloc::string::String,
+    /// A code the page asks for; empty when it asks for none.
+    #[prost(string, tag = "2")]
+    pub code: ::prost::alloc::string::String,
+    /// The page may end with something to paste back.
+    #[prost(bool, tag = "3")]
+    pub wants_answer: bool,
+    /// What was wrong with the last thing pasted, in the program's words.
+    #[prost(string, tag = "4")]
+    pub said: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ProgramSignInPage {
+    const NAME: &'static str = "ProgramSignInPage";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProgramSignInPage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProgramSignInPage".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -12623,6 +12931,41 @@ impl SetUpServerOutcome {
             "SET_UP_SERVER_OUTCOME_STARTED" => Some(Self::Started),
             "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD" => Some(Self::WrongPassword),
             "SET_UP_SERVER_OUTCOME_NOT_ALLOWED" => Some(Self::NotAllowed),
+            _ => None,
+        }
+    }
+}
+/// What a program is signed in for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SignInFor {
+    Unspecified = 0,
+    /// The host that is asked, whose own program keeps the sign-in. Nothing of
+    /// it is shared.
+    ThisHost = 1,
+    /// Every sandbox of the person's. Asked of the host the client is attached
+    /// to, which keeps what comes of it on the list the person's devices share.
+    /// A device that runs no programs asks the same of a sandbox made for it.
+    Sandboxes = 2,
+}
+impl SignInFor {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SIGN_IN_FOR_UNSPECIFIED",
+            Self::ThisHost => "SIGN_IN_FOR_THIS_HOST",
+            Self::Sandboxes => "SIGN_IN_FOR_SANDBOXES",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SIGN_IN_FOR_UNSPECIFIED" => Some(Self::Unspecified),
+            "SIGN_IN_FOR_THIS_HOST" => Some(Self::ThisHost),
+            "SIGN_IN_FOR_SANDBOXES" => Some(Self::Sandboxes),
             _ => None,
         }
     }
@@ -13010,6 +13353,36 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "TakeVaults"));
             self.inner.streaming(req, path, codec).await
         }
+        /// Signs a program in with the person's answers, by the program's own
+        /// command. A person's act, refused to an agent. The sign-in outlives the
+        /// call where a sandbox runs it: asked again for the same program, it answers
+        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        pub async fn sign_in_program(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::SignInProgramRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SignInProgramResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/SignInProgram",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "SignInProgram"));
+            self.inner.streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -13150,6 +13523,23 @@ pub mod host_service_server {
             &self,
             request: tonic::Request<tonic::Streaming<super::TakeVaultsRequest>>,
         ) -> std::result::Result<tonic::Response<Self::TakeVaultsStream>, tonic::Status>;
+        /// Server streaming response type for the SignInProgram method.
+        type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Signs a program in with the person's answers, by the program's own
+        /// command. A person's act, refused to an agent. The sign-in outlives the
+        /// call where a sandbox runs it: asked again for the same program, it answers
+        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        async fn sign_in_program(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<Self::SignInProgramStream>,
+            tonic::Status,
+        >;
     }
     #[derive(Debug)]
     pub struct HostServiceServer<T> {
@@ -13715,6 +14105,54 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = TakeVaultsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/SignInProgram" => {
+                    #[allow(non_camel_case_types)]
+                    struct SignInProgramSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::StreamingService<super::SignInProgramRequest>
+                    for SignInProgramSvc<T> {
+                        type Response = super::SignInProgramResponse;
+                        type ResponseStream = T::SignInProgramStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::SignInProgramRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::sign_in_program(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SignInProgramSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -18855,10 +19293,14 @@ pub struct VirtualMachine {
     pub problem: ::prost::alloc::string::String,
     #[prost(int64, tag = "6")]
     pub made_at_ms: i64,
+    /// The server ended it for want of memory since it last slept, so what ran in
+    /// it is gone.
+    #[prost(bool, tag = "7")]
+    pub ran_out_of_memory: bool,
     /// What it has now of the server's memory, and of the disk for itself alone.
-    #[prost(uint64, tag = "7")]
-    pub held_memory_mib: u64,
     #[prost(uint64, tag = "8")]
+    pub held_memory_mib: u64,
+    #[prost(uint64, tag = "9")]
     pub held_disk_bytes: u64,
 }
 impl ::prost::Name for VirtualMachine {
@@ -20729,6 +21171,11 @@ pub struct SandboxConfig {
     /// person's own server.
     #[prost(message, optional, tag = "22")]
     pub server: ::core::option::Option<SandboxLine>,
+    /// The person's time zone, by its IANA name (`Europe/Oslo`), as the device
+    /// that sends this is in it. Empty where that device has none of its own: the
+    /// sandbox then stays in the one it is in.
+    #[prost(string, tag = "23")]
+    pub time_zone: ::prost::alloc::string::String,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,
@@ -20860,7 +21307,7 @@ impl ::prost::Name for SetUpOutcome {
     }
 }
 /// What a sandbox keeps on its disk about its repository's setup.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetUpKept {
     #[prost(message, optional, tag = "1")]
     pub proposal: ::core::option::Option<SetUpProposal>,
@@ -20976,61 +21423,6 @@ impl ::prost::Name for SandboxState {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxState".into()
-    }
-}
-/// One step of signing a program in, as a card a person answers.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ProgramSignInCard {
-    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3")]
-    pub state: ::core::option::Option<program_sign_in_card::State>,
-}
-/// Nested message and enum types in `ProgramSignInCard`.
-pub mod program_sign_in_card {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum State {
-        /// Open this page.
-        #[prost(message, tag = "1")]
-        Page(super::ProgramSignInPage),
-        /// Signed in; the person's devices have it, or soon will.
-        #[prost(bool, tag = "2")]
-        Done(bool),
-        /// It ended without a sign-in, in the program's words.
-        #[prost(string, tag = "3")]
-        Failed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for ProgramSignInCard {
-    const NAME: &'static str = "ProgramSignInCard";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ProgramSignInCard".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ProgramSignInCard".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ProgramSignInPage {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-    /// A code the page asks for; empty when it asks for none.
-    #[prost(string, tag = "2")]
-    pub code: ::prost::alloc::string::String,
-    /// The page may end with something to paste back.
-    #[prost(bool, tag = "3")]
-    pub wants_answer: bool,
-    /// What was wrong with the last thing pasted, in the program's words.
-    #[prost(string, tag = "4")]
-    pub said: ::prost::alloc::string::String,
-}
-impl ::prost::Name for ProgramSignInPage {
-    const NAME: &'static str = "ProgramSignInPage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ProgramSignInPage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ProgramSignInPage".into()
     }
 }
 /// Where a sandbox is on its way to an agent at work.
@@ -21182,55 +21574,6 @@ impl ::prost::Name for TellSetUpResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.TellSetUpResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SignInProgramRequest {
-    #[prost(oneof = "sign_in_program_request::Step", tags = "1, 2")]
-    pub step: ::core::option::Option<sign_in_program_request::Step>,
-}
-/// Nested message and enum types in `SignInProgramRequest`.
-pub mod sign_in_program_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    #[prost(skip_debug)]
-    pub enum Step {
-        /// Begin, for `claude`, `codex` or `github`. The first message.
-        #[prost(string, tag = "1")]
-        Program(::prost::alloc::string::String),
-        /// What the person pasted or typed.
-        #[prost(string, tag = "2")]
-        Typed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for SignInProgramRequest {
-    const NAME: &'static str = "SignInProgramRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInProgramRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInProgramRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SignInProgramResponse {
-    #[prost(message, optional, tag = "1")]
-    pub card: ::core::option::Option<ProgramSignInCard>,
-    /// With the card that says it is done: what a sandbox may have of the
-    /// sign-in, for the device that asked to share. The sandbox keeps nothing
-    /// of it.
-    #[prost(message, optional, tag = "2")]
-    pub sign_in: ::core::option::Option<SharedSignIn>,
-}
-impl ::prost::Name for SignInProgramResponse {
-    const NAME: &'static str = "SignInProgramResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInProgramResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInProgramResponse".into()
     }
 }
 /// Generated client implementations.
@@ -21424,38 +21767,6 @@ pub mod sandbox_control_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxControlService", "TellSetUp"));
             self.inner.unary(req, path, codec).await
         }
-        /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on. The sign-in outlives
-        /// the call: asked again for the same program, it answers with the card the
-        /// sign-in is at. Opening a page closes a phone's links.
-        pub async fn sign_in_program(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::SignInProgramRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::SignInProgramResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxControlService/SignInProgram",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.SandboxControlService", "SignInProgram"),
-                );
-            self.inner.streaming(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -21512,23 +21823,6 @@ pub mod sandbox_control_service_server {
             request: tonic::Request<super::TellSetUpRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TellSetUpResponse>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the SignInProgram method.
-        type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on. The sign-in outlives
-        /// the call: asked again for the same program, it answers with the card the
-        /// sign-in is at. Opening a page closes a phone's links.
-        async fn sign_in_program(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::SignInProgramStream>,
             tonic::Status,
         >;
     }
@@ -21800,58 +22094,6 @@ pub mod sandbox_control_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxControlService/SignInProgram" => {
-                    #[allow(non_camel_case_types)]
-                    struct SignInProgramSvc<T: SandboxControlService>(pub Arc<T>);
-                    impl<
-                        T: SandboxControlService,
-                    > tonic::server::StreamingService<super::SignInProgramRequest>
-                    for SignInProgramSvc<T> {
-                        type Response = super::SignInProgramResponse;
-                        type ResponseStream = T::SignInProgramStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::SignInProgramRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxControlService>::sign_in_program(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SignInProgramSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
                 _ => {
                     Box::pin(async move {
                         let mut response = http::Response::new(
@@ -21916,10 +22158,8 @@ pub struct SubscribeSandboxesResponse {
     pub sandboxes: ::prost::alloc::vec::Vec<SandboxStatus>,
     #[prost(message, repeated, tag = "5")]
     pub unknown_machines: ::prost::alloc::vec::Vec<UnknownMachine>,
-    /// Paired devices nobody has said are this person's or not: any off the
-    /// account, and any server.
-    #[prost(bytes = "vec", repeated, tag = "6")]
-    pub ask_about_host_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    #[prost(message, optional, tag = "6")]
+    pub personal: ::core::option::Option<PersonalStatus>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -21958,6 +22198,10 @@ pub struct SandboxProviderStatus {
     /// When the next start is to be had, where they are used up.
     #[prost(int64, optional, tag = "10")]
     pub starts_from_ms: ::core::option::Option<i64>,
+    /// What it costs and has left, as this device last read it there; absent for
+    /// a person's own server and until it has been read.
+    #[prost(message, optional, tag = "11")]
+    pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
 impl ::prost::Name for SandboxProviderStatus {
     const NAME: &'static str = "SandboxProviderStatus";
@@ -21967,6 +22211,63 @@ impl ::prost::Name for SandboxProviderStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxProviderStatus".into()
+    }
+}
+/// What an account at a provider costs and has left. Each is absent where the
+/// provider does not say.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SandboxProviderUsage {
+    /// As the provider calls it.
+    #[prost(string, tag = "1")]
+    pub plan: ::prost::alloc::string::String,
+    /// In millionths of a dollar.
+    #[prost(int64, optional, tag = "2")]
+    pub spent_today_micros: ::core::option::Option<i64>,
+    #[prost(int64, optional, tag = "3")]
+    pub spent_week_micros: ::core::option::Option<i64>,
+    #[prost(int64, optional, tag = "4")]
+    pub spent_month_micros: ::core::option::Option<i64>,
+    /// The provider only says what was used: the sums are that times its prices.
+    #[prost(bool, tag = "5")]
+    pub is_reckoned: bool,
+    #[prost(message, optional, tag = "6")]
+    pub allowance: ::core::option::Option<SandboxAllowance>,
+    #[prost(int64, tag = "7")]
+    pub read_at_ms: i64,
+    /// The page with the provider's own figures, of the organisation the key is
+    /// for.
+    #[prost(string, tag = "8")]
+    pub billing_url: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SandboxProviderUsage {
+    const NAME: &'static str = "SandboxProviderUsage";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxProviderUsage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxProviderUsage".into()
+    }
+}
+/// The hours a plan includes.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SandboxAllowance {
+    #[prost(double, tag = "1")]
+    pub hours_left: f64,
+    #[prost(double, tag = "2")]
+    pub hours: f64,
+    /// When they are all to be had again.
+    #[prost(int64, tag = "3")]
+    pub renews_at_ms: i64,
+}
+impl ::prost::Name for SandboxAllowance {
+    const NAME: &'static str = "SandboxAllowance";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxAllowance".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxAllowance".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -21980,12 +22281,8 @@ pub struct SandboxRepositoryStatus {
     /// What new sandboxes are set up with, where a person said yes to it.
     #[prost(message, optional, tag = "4")]
     pub set_up: ::core::option::Option<SharedSetUpScript>,
-    #[prost(string, repeated, tag = "5")]
-    pub file_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Those of them that the branch of a sandbox has in Git, which is what that
-    /// sandbox works with.
-    #[prost(string, repeated, tag = "10")]
-    pub files_in_git: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "5")]
+    pub files: ::prost::alloc::vec::Vec<SharedFileStatus>,
     /// How the making of its newest copy stands.
     #[prost(enumeration = "SetUpStanding", tag = "6")]
     pub copy_standing: i32,
@@ -21998,6 +22295,10 @@ pub struct SandboxRepositoryStatus {
     /// The first sandbox of it sets it up.
     #[prost(bool, tag = "9")]
     pub sets_up_first: bool,
+    /// A person said no to a script, so none is offered until the setup is
+    /// forgotten.
+    #[prost(bool, tag = "10")]
+    pub refused_script: bool,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -22007,6 +22308,76 @@ impl ::prost::Name for SandboxRepositoryStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxRepositoryStatus".into()
+    }
+}
+/// A file the repository's sandboxes are given.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedFileStatus {
+    /// Inside the repository.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(int64, tag = "2")]
+    pub changed_at_ms: i64,
+    /// As on `SharedFile`.
+    #[prost(bool, tag = "3")]
+    pub from_agent: bool,
+    /// The branch of a sandbox has it in Git, which is what that sandbox works
+    /// with.
+    #[prost(bool, tag = "4")]
+    pub in_git: bool,
+}
+impl ::prost::Name for SharedFileStatus {
+    const NAME: &'static str = "SharedFileStatus";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedFileStatus".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedFileStatus".into()
+    }
+}
+/// What the person gives every agent in a sandbox, whatever it works on.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PersonalStatus {
+    #[prost(bool, tag = "1")]
+    pub has_instructions: bool,
+    /// When those were last changed.
+    #[prost(int64, tag = "2")]
+    pub changed_at_ms: i64,
+    #[prost(message, repeated, tag = "3")]
+    pub skills: ::prost::alloc::vec::Vec<SharedSkill>,
+}
+impl ::prost::Name for PersonalStatus {
+    const NAME: &'static str = "PersonalStatus";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PersonalStatus".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PersonalStatus".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSkill {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// In its own words, from its `SKILL.md`.
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub files: u32,
+    /// How many of them may be run.
+    #[prost(uint32, tag = "4")]
+    pub scripts: u32,
+}
+impl ::prost::Name for SharedSkill {
+    const NAME: &'static str = "SharedSkill";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSkill".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSkill".into()
     }
 }
 /// New sandboxes start ready, because of what this agent proposed.
@@ -22049,7 +22420,7 @@ impl ::prost::Name for ProgramSignInStatus {
         "type.googleapis.com/amux.v1.ProgramSignInStatus".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxStatus {
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
@@ -22089,6 +22460,25 @@ pub struct SandboxStatus {
     /// Since when it has been starting with nothing known to be in its way.
     #[prost(int64, optional, tag = "15")]
     pub starting_since_ms: ::core::option::Option<i64>,
+    /// The memory its machine really holds, and the room its disk really takes,
+    /// where the device that runs it says.
+    #[prost(uint64, optional, tag = "16")]
+    pub held_memory_mib: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "17")]
+    pub disk_bytes: ::core::option::Option<u64>,
+    /// When it goes by itself; absent while it is kept.
+    #[prost(int64, optional, tag = "18")]
+    pub deletes_at_ms: ::core::option::Option<i64>,
+    /// What would be lost with it, as it said last, which may be long ago.
+    #[prost(message, repeated, tag = "19")]
+    pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
+    /// Since when it is awake with nothing to do; absent while it works or
+    /// sleeps.
+    #[prost(int64, optional, tag = "20")]
+    pub idle_since_ms: ::core::option::Option<i64>,
+    /// The plan that has no machine of its size, where it was refused for that.
+    #[prost(message, optional, tag = "21")]
+    pub plan: ::core::option::Option<SandboxPlan>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -22100,12 +22490,35 @@ impl ::prost::Name for SandboxStatus {
         "type.googleapis.com/amux.v1.SandboxStatus".into()
     }
 }
+/// What a person pays a provider for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxPlan {
+    /// Its price a month in dollars, where the provider says one.
+    #[prost(uint32, optional, tag = "1")]
+    pub dollars: ::core::option::Option<u32>,
+}
+impl ::prost::Name for SandboxPlan {
+    const NAME: &'static str = "SandboxPlan";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxPlan".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxPlan".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnknownMachine {
     #[prost(bytes = "vec", tag = "1")]
     pub provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
+    /// Whose work is on it; empty where the machine has not said.
+    #[prost(string, tag = "3")]
+    pub repository: ::prost::alloc::string::String,
+    /// Absent where the provider does not say.
+    #[prost(int64, optional, tag = "4")]
+    pub made_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for UnknownMachine {
     const NAME: &'static str = "UnknownMachine";
@@ -22357,6 +22770,90 @@ impl ::prost::Name for AnswerSetUpResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSetUpRequest {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ForgetSetUpRequest {
+    const NAME: &'static str = "ForgetSetUpRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSetUpRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSetUpRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSetUpResponse {}
+impl ::prost::Name for ForgetSetUpResponse {
+    const NAME: &'static str = "ForgetSetUpResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSetUpResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSetUpResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListGitHubRepositoriesRequest {
+    /// Part of an owner's or a repository's name; empty for those worked on
+    /// last.
+    #[prost(string, tag = "1")]
+    pub query: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ListGitHubRepositoriesRequest {
+    const NAME: &'static str = "ListGitHubRepositoriesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListGitHubRepositoriesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListGitHubRepositoriesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListGitHubRepositoriesResponse {
+    /// Those pushed to last come first, and no more than a hundred.
+    #[prost(message, repeated, tag = "1")]
+    pub repositories: ::prost::alloc::vec::Vec<GitHubRepository>,
+    /// Why there are none; unset where GitHub answered.
+    #[prost(enumeration = "GitHubTrouble", tag = "2")]
+    pub trouble: i32,
+}
+impl ::prost::Name for ListGitHubRepositoriesResponse {
+    const NAME: &'static str = "ListGitHubRepositoriesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListGitHubRepositoriesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListGitHubRepositoriesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GitHubRepository {
+    /// `github.com/acme/shop`.
+    #[prost(string, tag = "1")]
+    pub address: ::prost::alloc::string::String,
+    /// Absent for one that was never pushed to.
+    #[prost(int64, optional, tag = "2")]
+    pub pushed_at_ms: ::core::option::Option<i64>,
+    #[prost(bool, tag = "3")]
+    pub is_private: bool,
+}
+impl ::prost::Name for GitHubRepository {
+    const NAME: &'static str = "GitHubRepository";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GitHubRepository".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GitHubRepository".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetRepositorySizeRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
@@ -22501,78 +22998,6 @@ impl ::prost::Name for DeleteSandboxResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SignInForSandboxesRequest {
-    #[prost(oneof = "sign_in_for_sandboxes_request::Step", tags = "1, 2")]
-    pub step: ::core::option::Option<sign_in_for_sandboxes_request::Step>,
-}
-/// Nested message and enum types in `SignInForSandboxesRequest`.
-pub mod sign_in_for_sandboxes_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    #[prost(skip_debug)]
-    pub enum Step {
-        /// `claude`, `codex` or `github`. The first message.
-        #[prost(string, tag = "1")]
-        Program(::prost::alloc::string::String),
-        #[prost(string, tag = "2")]
-        Typed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for SignInForSandboxesRequest {
-    const NAME: &'static str = "SignInForSandboxesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInForSandboxesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInForSandboxesRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SignInForSandboxesResponse {
-    #[prost(message, optional, tag = "1")]
-    pub card: ::core::option::Option<ProgramSignInCard>,
-}
-impl ::prost::Name for SignInForSandboxesResponse {
-    const NAME: &'static str = "SignInForSandboxesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInForSandboxesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInForSandboxesResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetDeviceYoursRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bool, tag = "2")]
-    pub yours: bool,
-}
-impl ::prost::Name for SetDeviceYoursRequest {
-    const NAME: &'static str = "SetDeviceYoursRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetDeviceYoursRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetDeviceYoursRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetDeviceYoursResponse {}
-impl ::prost::Name for SetDeviceYoursResponse {
-    const NAME: &'static str = "SetDeviceYoursResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetDeviceYoursResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetDeviceYoursResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FindFilesRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
@@ -22695,37 +23120,157 @@ impl ::prost::Name for ShareFilesResponse {
         "type.googleapis.com/amux.v1.ShareFilesResponse".into()
     }
 }
+/// Which of the files a person's sandboxes are given.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SetFileRequest {
-    #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub path: ::prost::alloc::string::String,
-    /// Absent: the file is taken away.
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub contents: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+pub struct SharedFileName {
+    #[prost(oneof = "shared_file_name::Name", tags = "1, 2, 3")]
+    pub name: ::core::option::Option<shared_file_name::Name>,
 }
-impl ::prost::Name for SetFileRequest {
-    const NAME: &'static str = "SetFileRequest";
+/// Nested message and enum types in `SharedFileName`.
+pub mod shared_file_name {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Name {
+        #[prost(message, tag = "1")]
+        File(super::RepositoryFile),
+        #[prost(message, tag = "2")]
+        Instructions(super::Instructions),
+        #[prost(message, tag = "3")]
+        Skill(super::SkillFile),
+    }
+}
+impl ::prost::Name for SharedFileName {
+    const NAME: &'static str = "SharedFileName";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetFileRequest".into()
+        "amux.v1.SharedFileName".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetFileRequest".into()
+        "type.googleapis.com/amux.v1.SharedFileName".into()
+    }
+}
+/// What the person tells every agent: one text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Instructions {}
+impl ::prost::Name for Instructions {
+    const NAME: &'static str = "Instructions";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Instructions".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Instructions".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SkillFile {
+    /// The skill's own name, as agents call it.
+    #[prost(string, tag = "1")]
+    pub skill: ::prost::alloc::string::String,
+    /// Inside it: `SKILL.md`, `scripts/check.sh`.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SkillFile {
+    const NAME: &'static str = "SkillFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SkillFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SkillFile".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadSharedFileRequest {
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+}
+impl ::prost::Name for ReadSharedFileRequest {
+    const NAME: &'static str = "ReadSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadSharedFileRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct ReadSharedFileResponse {
+    #[prost(bytes = "vec", tag = "1")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "2")]
+    pub executable: bool,
+}
+impl ::prost::Name for ReadSharedFileResponse {
+    const NAME: &'static str = "ReadSharedFileResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadSharedFileResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadSharedFileResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SaveSharedFileRequest {
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "3")]
+    pub executable: bool,
+}
+impl ::prost::Name for SaveSharedFileRequest {
+    const NAME: &'static str = "SaveSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaveSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaveSharedFileRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetFileResponse {}
-impl ::prost::Name for SetFileResponse {
-    const NAME: &'static str = "SetFileResponse";
+pub struct SaveSharedFileResponse {}
+impl ::prost::Name for SaveSharedFileResponse {
+    const NAME: &'static str = "SaveSharedFileResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetFileResponse".into()
+        "amux.v1.SaveSharedFileResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetFileResponse".into()
+        "type.googleapis.com/amux.v1.SaveSharedFileResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSharedFileRequest {
+    /// A skill's with no path: all of that skill.
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+}
+impl ::prost::Name for ForgetSharedFileRequest {
+    const NAME: &'static str = "ForgetSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSharedFileRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSharedFileResponse {}
+impl ::prost::Name for ForgetSharedFileResponse {
+    const NAME: &'static str = "ForgetSharedFileResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSharedFileResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSharedFileResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -22821,9 +23366,12 @@ pub enum SandboxTrouble {
     /// The provider will not have this one as it is asked for, at its size say,
     /// whatever else it takes.
     Refused = 14,
+    /// Its server ended it for want of memory, and it started again: its files
+    /// are there, and what ran is not.
+    EndedForMemory = 15,
     /// The person's own computer is short of memory and stopped it where it was.
     /// It goes on by itself.
-    Paused = 15,
+    Paused = 16,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22847,6 +23395,7 @@ impl SandboxTrouble {
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
+            Self::EndedForMemory => "SANDBOX_TROUBLE_ENDED_FOR_MEMORY",
             Self::Paused => "SANDBOX_TROUBLE_PAUSED",
         }
     }
@@ -22868,6 +23417,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
+            "SANDBOX_TROUBLE_ENDED_FOR_MEMORY" => Some(Self::EndedForMemory),
             "SANDBOX_TROUBLE_PAUSED" => Some(Self::Paused),
             _ => None,
         }
@@ -22940,6 +23490,40 @@ impl SetUpAnswer {
             "SET_UP_ANSWER_USE" => Some(Self::Use),
             "SET_UP_ANSWER_DONT_USE" => Some(Self::DontUse),
             "SET_UP_ANSWER_REPLIED" => Some(Self::Replied),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GitHubTrouble {
+    Unspecified = 0,
+    /// There is no sign-in, or it no longer works.
+    SignIn = 1,
+    /// It has been asked too often, and answers again within the hour.
+    TooOften = 2,
+    NoAnswer = 3,
+}
+impl GitHubTrouble {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GIT_HUB_TROUBLE_UNSPECIFIED",
+            Self::SignIn => "GIT_HUB_TROUBLE_SIGN_IN",
+            Self::TooOften => "GIT_HUB_TROUBLE_TOO_OFTEN",
+            Self::NoAnswer => "GIT_HUB_TROUBLE_NO_ANSWER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GIT_HUB_TROUBLE_UNSPECIFIED" => Some(Self::Unspecified),
+            "GIT_HUB_TROUBLE_SIGN_IN" => Some(Self::SignIn),
+            "GIT_HUB_TROUBLE_TOO_OFTEN" => Some(Self::TooOften),
+            "GIT_HUB_TROUBLE_NO_ANSWER" => Some(Self::NoAnswer),
             _ => None,
         }
     }
@@ -23221,6 +23805,61 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "AnswerSetUp"));
             self.inner.unary(req, path, codec).await
         }
+        /// Forgets how a repository is set up, and which scripts were said no to: the
+        /// agent in its next sandbox works it out again. Sandboxes that are there
+        /// stay as they are, and what their agents proposed is no longer asked about.
+        pub async fn forget_set_up(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ForgetSetUpRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSetUpResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ForgetSetUp",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ForgetSetUp"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The repositories on GitHub the person can open, by the sign-in their
+        /// sandboxes have.
+        pub async fn list_git_hub_repositories(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListGitHubRepositoriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListGitHubRepositoriesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ListGitHubRepositories",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxService", "ListGitHubRepositories"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Sets the size a repository's new sandboxes get.
         pub async fn set_repository_size(
             &mut self,
@@ -23347,33 +23986,6 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "DeleteSandbox"));
             self.inner.unary(req, path, codec).await
         }
-        /// Signs a program in for every sandbox, on a sandbox of its own.
-        pub async fn sign_in_for_sandboxes(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::SignInForSandboxesRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::SignInForSandboxesResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SignInForSandboxes",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SignInForSandboxes"));
-            self.inner.streaming(req, path, codec).await
-        }
         /// The files this device's checkout of a repository has, Git does not, and
         /// its sandboxes are likely to need.
         pub async fn find_files(
@@ -23451,12 +24063,12 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "ShareFiles"));
             self.inner.unary(req, path, codec).await
         }
-        /// Keeps, or forgets, one file as the person wrote it.
-        pub async fn set_file(
+        /// One shared file, whole; `NOT_FOUND` where there is none by that name.
+        pub async fn read_shared_file(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetFileRequest>,
+            request: impl tonic::IntoRequest<super::ReadSharedFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetFileResponse>,
+            tonic::Response<super::ReadSharedFileResponse>,
             tonic::Status,
         > {
             self.inner
@@ -23469,20 +24081,19 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetFile",
+                "/amux.v1.SandboxService/ReadSharedFile",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetFile"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ReadSharedFile"));
             self.inner.unary(req, path, codec).await
         }
-        /// Says whether a paired device is this person's, and so may hold every
-        /// sign-in, provider key and shared file.
-        pub async fn set_device_yours(
+        /// Keeps one as the person wrote it.
+        pub async fn save_shared_file(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetDeviceYoursRequest>,
+            request: impl tonic::IntoRequest<super::SaveSharedFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Response<super::SaveSharedFileResponse>,
             tonic::Status,
         > {
             self.inner
@@ -23495,11 +24106,36 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetDeviceYours",
+                "/amux.v1.SandboxService/SaveSharedFile",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetDeviceYours"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "SaveSharedFile"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Takes one away, or a whole skill.
+        pub async fn forget_shared_file(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ForgetSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSharedFileResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ForgetSharedFile",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ForgetSharedFile"));
             self.inner.unary(req, path, codec).await
         }
         /// Takes up a machine none of this person's devices knows.
@@ -23649,6 +24285,25 @@ pub mod sandbox_service_server {
             tonic::Response<super::AnswerSetUpResponse>,
             tonic::Status,
         >;
+        /// Forgets how a repository is set up, and which scripts were said no to: the
+        /// agent in its next sandbox works it out again. Sandboxes that are there
+        /// stay as they are, and what their agents proposed is no longer asked about.
+        async fn forget_set_up(
+            &self,
+            request: tonic::Request<super::ForgetSetUpRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSetUpResponse>,
+            tonic::Status,
+        >;
+        /// The repositories on GitHub the person can open, by the sign-in their
+        /// sandboxes have.
+        async fn list_git_hub_repositories(
+            &self,
+            request: tonic::Request<super::ListGitHubRepositoriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListGitHubRepositoriesResponse>,
+            tonic::Status,
+        >;
         /// Sets the size a repository's new sandboxes get.
         async fn set_repository_size(
             &self,
@@ -23688,23 +24343,6 @@ pub mod sandbox_service_server {
             tonic::Response<super::DeleteSandboxResponse>,
             tonic::Status,
         >;
-        /// Server streaming response type for the SignInForSandboxes method.
-        type SignInForSandboxesStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::SignInForSandboxesResponse,
-                    tonic::Status,
-                >,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Signs a program in for every sandbox, on a sandbox of its own.
-        async fn sign_in_for_sandboxes(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::SignInForSandboxesRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::SignInForSandboxesStream>,
-            tonic::Status,
-        >;
         /// The files this device's checkout of a repository has, Git does not, and
         /// its sandboxes are likely to need.
         async fn find_files(
@@ -23731,18 +24369,28 @@ pub mod sandbox_service_server {
             tonic::Response<super::ShareFilesResponse>,
             tonic::Status,
         >;
-        /// Keeps, or forgets, one file as the person wrote it.
-        async fn set_file(
+        /// One shared file, whole; `NOT_FOUND` where there is none by that name.
+        async fn read_shared_file(
             &self,
-            request: tonic::Request<super::SetFileRequest>,
-        ) -> std::result::Result<tonic::Response<super::SetFileResponse>, tonic::Status>;
-        /// Says whether a paired device is this person's, and so may hold every
-        /// sign-in, provider key and shared file.
-        async fn set_device_yours(
-            &self,
-            request: tonic::Request<super::SetDeviceYoursRequest>,
+            request: tonic::Request<super::ReadSharedFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Response<super::ReadSharedFileResponse>,
+            tonic::Status,
+        >;
+        /// Keeps one as the person wrote it.
+        async fn save_shared_file(
+            &self,
+            request: tonic::Request<super::SaveSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SaveSharedFileResponse>,
+            tonic::Status,
+        >;
+        /// Takes one away, or a whole skill.
+        async fn forget_shared_file(
+            &self,
+            request: tonic::Request<super::ForgetSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSharedFileResponse>,
             tonic::Status,
         >;
         /// Takes up a machine none of this person's devices knows.
@@ -24180,6 +24828,100 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.SandboxService/ForgetSetUp" => {
+                    #[allow(non_camel_case_types)]
+                    struct ForgetSetUpSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ForgetSetUpRequest>
+                    for ForgetSetUpSvc<T> {
+                        type Response = super::ForgetSetUpResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ForgetSetUpRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::forget_set_up(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ForgetSetUpSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ListGitHubRepositories" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListGitHubRepositoriesSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ListGitHubRepositoriesRequest>
+                    for ListGitHubRepositoriesSvc<T> {
+                        type Response = super::ListGitHubRepositoriesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListGitHubRepositoriesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::list_git_hub_repositories(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListGitHubRepositoriesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.SandboxService/SetRepositorySize" => {
                     #[allow(non_camel_case_types)]
                     struct SetRepositorySizeSvc<T: SandboxService>(pub Arc<T>);
@@ -24411,58 +25153,6 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SignInForSandboxes" => {
-                    #[allow(non_camel_case_types)]
-                    struct SignInForSandboxesSvc<T: SandboxService>(pub Arc<T>);
-                    impl<
-                        T: SandboxService,
-                    > tonic::server::StreamingService<super::SignInForSandboxesRequest>
-                    for SignInForSandboxesSvc<T> {
-                        type Response = super::SignInForSandboxesResponse;
-                        type ResponseStream = T::SignInForSandboxesStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::SignInForSandboxesRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxService>::sign_in_for_sandboxes(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SignInForSandboxesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
                 "/amux.v1.SandboxService/FindFiles" => {
                     #[allow(non_camel_case_types)]
                     struct FindFilesSvc<T: SandboxService>(pub Arc<T>);
@@ -24598,25 +25288,26 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SetFile" => {
+                "/amux.v1.SandboxService/ReadSharedFile" => {
                     #[allow(non_camel_case_types)]
-                    struct SetFileSvc<T: SandboxService>(pub Arc<T>);
+                    struct ReadSharedFileSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::SetFileRequest>
-                    for SetFileSvc<T> {
-                        type Response = super::SetFileResponse;
+                    > tonic::server::UnaryService<super::ReadSharedFileRequest>
+                    for ReadSharedFileSvc<T> {
+                        type Response = super::ReadSharedFileResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetFileRequest>,
+                            request: tonic::Request<super::ReadSharedFileRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::set_file(&inner, request).await
+                                <T as SandboxService>::read_shared_file(&inner, request)
+                                    .await
                             };
                             Box::pin(fut)
                         }
@@ -24627,7 +25318,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetFileSvc(inner);
+                        let method = ReadSharedFileSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -24643,25 +25334,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SetDeviceYours" => {
+                "/amux.v1.SandboxService/SaveSharedFile" => {
                     #[allow(non_camel_case_types)]
-                    struct SetDeviceYoursSvc<T: SandboxService>(pub Arc<T>);
+                    struct SaveSharedFileSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::SetDeviceYoursRequest>
-                    for SetDeviceYoursSvc<T> {
-                        type Response = super::SetDeviceYoursResponse;
+                    > tonic::server::UnaryService<super::SaveSharedFileRequest>
+                    for SaveSharedFileSvc<T> {
+                        type Response = super::SaveSharedFileResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetDeviceYoursRequest>,
+                            request: tonic::Request<super::SaveSharedFileRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::set_device_yours(&inner, request)
+                                <T as SandboxService>::save_shared_file(&inner, request)
                                     .await
                             };
                             Box::pin(fut)
@@ -24673,7 +25364,53 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetDeviceYoursSvc(inner);
+                        let method = SaveSharedFileSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ForgetSharedFile" => {
+                    #[allow(non_camel_case_types)]
+                    struct ForgetSharedFileSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ForgetSharedFileRequest>
+                    for ForgetSharedFileSvc<T> {
+                        type Response = super::ForgetSharedFileResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ForgetSharedFileRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::forget_shared_file(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ForgetSharedFileSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -26687,8 +27424,20 @@ impl ::prost::Name for SyncSharedRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SyncSharedResponse {
-    #[prost(message, optional, tag = "1")]
-    pub value: ::core::option::Option<SharedValue>,
+    #[prost(oneof = "sync_shared_response::News", tags = "1, 2")]
+    pub news: ::core::option::Option<sync_shared_response::News>,
+}
+/// Nested message and enum types in `SyncSharedResponse`.
+pub mod sync_shared_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum News {
+        #[prost(message, tag = "1")]
+        Value(super::SharedValue),
+        /// amux is open there, so it can be let in to a vault. Said whenever that
+        /// changes; where it was never said, or the call ended, it is not.
+        #[prost(bool, tag = "2")]
+        CanBeLetIn(bool),
+    }
 }
 impl ::prost::Name for SyncSharedResponse {
     const NAME: &'static str = "SyncSharedResponse";
@@ -26698,34 +27447,6 @@ impl ::prost::Name for SyncSharedResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SyncSharedResponse".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowCanBeLetInRequest {}
-impl ::prost::Name for FollowCanBeLetInRequest {
-    const NAME: &'static str = "FollowCanBeLetInRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowCanBeLetInRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowCanBeLetInRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowCanBeLetInResponse {
-    /// amux is open there, and can guard a vault.
-    #[prost(bool, tag = "1")]
-    pub can_be_let_in: bool,
-}
-impl ::prost::Name for FollowCanBeLetInResponse {
-    const NAME: &'static str = "FollowCanBeLetInResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowCanBeLetInResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowCanBeLetInResponse".into()
     }
 }
 /// Generated client implementations.
@@ -27076,33 +27797,6 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "SyncShared"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Whether this host can be let in to a vault, now and on every change:
-        /// the list can't say what is open at the moment. Answered to the same
-        /// devices as the list.
-        pub async fn follow_can_be_let_in(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FollowCanBeLetInRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::FollowCanBeLetInResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FollowCanBeLetIn",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowCanBeLetIn"));
-            self.inner.server_streaming(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -27231,25 +27925,6 @@ pub mod peer_service_server {
             &self,
             request: tonic::Request<super::SyncSharedRequest>,
         ) -> std::result::Result<tonic::Response<Self::SyncSharedStream>, tonic::Status>;
-        /// Server streaming response type for the FollowCanBeLetIn method.
-        type FollowCanBeLetInStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::FollowCanBeLetInResponse,
-                    tonic::Status,
-                >,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Whether this host can be let in to a vault, now and on every change:
-        /// the list can't say what is open at the moment. Answered to the same
-        /// devices as the list.
-        async fn follow_can_be_let_in(
-            &self,
-            request: tonic::Request<super::FollowCanBeLetInRequest>,
-        ) -> std::result::Result<
-            tonic::Response<Self::FollowCanBeLetInStream>,
-            tonic::Status,
-        >;
     }
     #[derive(Debug)]
     pub struct PeerServiceServer<T> {
@@ -27765,54 +28440,6 @@ pub mod peer_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SyncSharedSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.server_streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FollowCanBeLetIn" => {
-                    #[allow(non_camel_case_types)]
-                    struct FollowCanBeLetInSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::ServerStreamingService<
-                        super::FollowCanBeLetInRequest,
-                    > for FollowCanBeLetInSvc<T> {
-                        type Response = super::FollowCanBeLetInResponse;
-                        type ResponseStream = T::FollowCanBeLetInStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FollowCanBeLetInRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::follow_can_be_let_in(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FollowCanBeLetInSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -31485,16 +32112,14 @@ impl ::prost::Name for UnpairRequest {
         "type.googleapis.com/amux.v1.UnpairRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UnpairResponse {
     #[prost(message, optional, tag = "1")]
     pub peer: ::core::option::Option<Peer>,
     /// Removed from the devices that share the person's secrets: every one it
-    /// had, by its name on the shared list (`sign-in/claude`,
-    /// `sandbox-provider/<id>`, `file/<repository>//<path>`), which only
-    /// replacing it where it came from takes back.
-    #[prost(string, repeated, tag = "2")]
-    pub to_replace: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// had, which only replacing it where it came from takes back.
+    #[prost(message, repeated, tag = "2")]
+    pub to_replace: ::prost::alloc::vec::Vec<ToReplace>,
 }
 impl ::prost::Name for UnpairResponse {
     const NAME: &'static str = "UnpairResponse";
@@ -31504,6 +32129,67 @@ impl ::prost::Name for UnpairResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.UnpairResponse".into()
+    }
+}
+/// Something a lost device had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToReplace {
+    #[prost(oneof = "to_replace::What", tags = "1, 2, 3, 4")]
+    pub what: ::core::option::Option<to_replace::What>,
+}
+/// Nested message and enum types in `ToReplace`.
+pub mod to_replace {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum What {
+        /// A program's sign-in, by the program's name.
+        #[prost(string, tag = "1")]
+        SignIn(::prost::alloc::string::String),
+        /// The key of an account sandboxes run on.
+        #[prost(bytes, tag = "2")]
+        SandboxProviderId(::prost::alloc::vec::Vec<u8>),
+        #[prost(message, tag = "3")]
+        File(super::RepositoryFile),
+        #[prost(bytes, tag = "4")]
+        SecretId(::prost::alloc::vec::Vec<u8>),
+    }
+}
+impl ::prost::Name for ToReplace {
+    const NAME: &'static str = "ToReplace";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ToReplace".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ToReplace".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetDeviceYoursRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "2")]
+    pub yours: bool,
+}
+impl ::prost::Name for SetDeviceYoursRequest {
+    const NAME: &'static str = "SetDeviceYoursRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetDeviceYoursRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetDeviceYoursRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetDeviceYoursResponse {}
+impl ::prost::Name for SetDeviceYoursResponse {
+    const NAME: &'static str = "SetDeviceYoursResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetDeviceYoursResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetDeviceYoursResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -32047,6 +32733,33 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Unpair"));
             self.inner.unary(req, path, codec).await
         }
+        /// Says whether a paired device is this person's own (`Trusted.yours`).
+        pub async fn set_device_yours(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetDeviceYoursRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/SetDeviceYours",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.ProfileAdminService", "SetDeviceYours"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Ignores a host this machine is not paired with, or stops ignoring it.
         pub async fn set_ignored(
             &mut self,
@@ -32390,6 +33103,14 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::UnpairRequest>,
         ) -> std::result::Result<tonic::Response<super::UnpairResponse>, tonic::Status>;
+        /// Says whether a paired device is this person's own (`Trusted.yours`).
+        async fn set_device_yours(
+            &self,
+            request: tonic::Request<super::SetDeviceYoursRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Status,
+        >;
         /// Ignores a host this machine is not paired with, or stops ignoring it.
         async fn set_ignored(
             &self,
@@ -33007,6 +33728,55 @@ pub mod profile_admin_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = UnpairSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/SetDeviceYours" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetDeviceYoursSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::SetDeviceYoursRequest>
+                    for SetDeviceYoursSvc<T> {
+                        type Response = super::SetDeviceYoursResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetDeviceYoursRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::set_device_yours(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetDeviceYoursSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -34849,24 +35619,17 @@ impl ::prost::Name for AgentAsk {
         "type.googleapis.com/amux.v1.AgentAsk".into()
     }
 }
+/// One of `request` and `task` is there.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SpawnAsk {
-    /// The host a `request` is made on, by id; empty, the agent's own host.
+    #[prost(message, optional, tag = "1")]
+    pub request: ::core::option::Option<CreateAgentRequest>,
+    /// The host `request` is made on, by id; empty, the agent's own host.
     #[prost(bytes = "vec", tag = "2")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "spawn_ask::Of", tags = "1, 3")]
-    pub of: ::core::option::Option<spawn_ask::Of>,
-}
-/// Nested message and enum types in `SpawnAsk`.
-pub mod spawn_ask {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "1")]
-        Request(super::CreateAgentRequest),
-        /// In a sandbox of its own, which the agent's own host starts.
-        #[prost(message, tag = "3")]
-        Task(super::StartTaskRequest),
-    }
+    /// In a sandbox of its own, which the agent's own host starts.
+    #[prost(message, optional, tag = "3")]
+    pub task: ::core::option::Option<StartTaskRequest>,
 }
 impl ::prost::Name for SpawnAsk {
     const NAME: &'static str = "SpawnAsk";

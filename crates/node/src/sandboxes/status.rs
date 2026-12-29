@@ -20,10 +20,10 @@ use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
-use crate::shared::files::file_paths;
+use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -59,6 +59,7 @@ fn trouble(
             let said = standing.quoted.then(|| standing.said.clone());
             (standing.trouble, said.unwrap_or_default())
         }
+        () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
         () if said.disk_nearly_full => own(SandboxTrouble::DiskNearlyFull),
@@ -79,11 +80,11 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             copies: set_up.copies,
             copy_standing: run.standing,
             set_up: script(list, address),
-            file_paths: file_paths(list, address),
-            files_in_git: Vec::new(),
+            files: files_of(list, address),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
+            refused_script: has_no(list, address),
         }
     };
     repositories(list).map(status).collect()
@@ -138,7 +139,9 @@ impl ProfileRuntime {
         let resizing = unit.is_some_and(|unit| unit.resizing.load(Ordering::Relaxed));
         let (trouble, words) = match trouble(&standing, step, &said) {
             // Being seen to.
-            (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
+            (SandboxTrouble::OutOfMemory | SandboxTrouble::EndedForMemory, _) if resizing => {
+                Default::default()
+            }
             other => other,
         };
         let (is_older, proposed, answered, saved) = self.shared().read(|list| {
@@ -187,7 +190,11 @@ impl ProfileRuntime {
             outside_author: sandbox.outside_author,
             set_up_ready: ready,
             starts_from_ms: standing.starts_from,
+            plan: standing.plan.map(|plan| wire::SandboxPlan {
+                dollars: plan.dollars,
+            }),
             starting_since_ms: standing.starting_since,
+            ..SandboxStatus::default()
         }
     }
 
@@ -228,18 +235,20 @@ impl ProfileRuntime {
                 .unwrap_or_default(),
             server_host_id: account.server_host_id,
             starts_from_ms,
+            ..SandboxProviderStatus::default()
         }
     }
 
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, mut repositories, sign_ins, held) = self.shared().read(|list| {
+        let (accounts, mut repositories, sign_ins, held, personal) = self.shared().read(|list| {
             (
                 connected(list).collect::<Vec<_>>(),
                 repositories_now(list),
                 sign_in_statuses(list, now),
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
+                personal(list),
             )
         });
         // Of one for a sign-in, the sign-in says how it stands.
@@ -254,8 +263,9 @@ impl ProfileRuntime {
                 Some(said.as_ref()?.files_in_git.clone())
             });
             let in_git: BTreeSet<String> = said.flatten().collect();
-            let shared = repository.file_paths.iter();
-            repository.files_in_git = shared.filter(|it| in_git.contains(*it)).cloned().collect();
+            for file in &mut repository.files {
+                file.in_git = in_git.contains(&file.path);
+            }
         }
         let all: Vec<SandboxStatus> = held
             .into_iter()
@@ -270,6 +280,7 @@ impl ProfileRuntime {
             .collect();
         sandboxes.retain(|one| !passing.iter().any(|id| id.as_bytes()[..] == one.sandbox_id));
         SubscribeSandboxesResponse {
+            personal: Some(personal),
             providers,
             repositories,
             sign_ins,
@@ -279,13 +290,9 @@ impl ProfileRuntime {
                     names.into_iter().map(move |name| UnknownMachine {
                         provider_id: account.clone(),
                         name: name.0,
+                        ..UnknownMachine::default()
                     })
                 })
-                .collect(),
-            ask_about_host_ids: self
-                .devices_to_ask_about()
-                .into_iter()
-                .map(|host| host.as_bytes().to_vec())
                 .collect(),
         }
     }

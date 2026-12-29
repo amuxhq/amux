@@ -1277,10 +1277,7 @@ impl<'a> Transition<'a> {
                                 ..wire::AgentSpec::default()
                             })))
                         }
-                        Job::Workspace(job) => match crate::net::workspace_done(job) {
-                            Some(done) => done,
-                            None => continue,
-                        },
+                        Job::Workspace(job) => crate::net::workspace_done(job),
                         _ => JobResult::Done,
                     };
                     self.feed(host, Input::JobDone { job: id, result });
@@ -1766,6 +1763,7 @@ impl<'a> Transition<'a> {
                         text: "and the flaky test".into(),
                         attachments: Vec::new(),
                     })),
+                    cannot_answer: false,
                 };
                 self.feed(
                     CHILDS,

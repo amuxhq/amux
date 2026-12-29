@@ -121,7 +121,6 @@ CRATES = {
             "//crates/log-file:log-file",
             "//crates/node:node",
             "//crates/os:os",
-            "//crates/sandbox-core:sandbox-core",
             "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
@@ -1248,9 +1247,6 @@ CRATES = {
             "//third-party/rust:zstd"
         ],
         "when": {
-            "cfg(all(unix, not(any(target_os = \"ios\", target_os = \"android\"))))": [
-                "//third-party/rust:wt"
-            ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
@@ -1593,7 +1589,6 @@ CRATES = {
             "//crates/os:os",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
-            "//third-party/rust:base64",
             "//third-party/rust:prost",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2"
@@ -1719,6 +1714,7 @@ CRATES = {
     "sign-ins": {
         "version": "0.1.0",
         "deps": [
+            "//crates/wire:wire",
             "//third-party/rust:base64",
             "//third-party/rust:jiff",
             "//third-party/rust:serde",
@@ -2039,6 +2035,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
+            "//crates/installer:installer",
             "//crates/os:os",
             "//crates/release:release",
             "//crates/tls:tls",
@@ -2095,6 +2092,7 @@ CRATES = {
     "workspace-core": {
         "version": "0.1.0",
         "deps": [
+            "//third-party/rust:glob",
             "//third-party/rust:serde"
         ],
         "when": {},

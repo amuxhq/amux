@@ -2284,6 +2284,55 @@ fn an_element_in_an_acp_reply_becomes_its_attachment() {
     assert_eq!(names, ["image-1.png", "trace.json"]);
 }
 
+/// A call that sent a message is drawn as the message, by each agent's way of
+/// naming the tool, and says whether an answer can come. One that sent nothing
+/// stays the call it was.
+#[test]
+fn a_message_an_agent_sent_is_drawn_as_one() {
+    use prost::Message as _;
+
+    let said = serde_json::json!({"to": "refunds", "text": "Rebase first."});
+    let one_way = r#"{"id": "0a", "can_answer": false, "note": "Don't wait."}"#;
+    for (provider, title, input) in [
+        ("opencode", "amux_message_agent", said.clone()),
+        ("antigravity", "Run mcp_amux_message_agent", said.clone()),
+        (
+            "grok",
+            "use_tool",
+            serde_json::json!({"tool_name": "amux__message_agent", "tool_input": said}),
+        ),
+    ] {
+        for (status, answer, is_sent, cannot_answer) in [
+            ("completed", r#"{"id": "0a"}"#, true, false),
+            ("completed", one_way, true, true),
+            ("failed", "refunds has exited", false, false),
+        ] {
+            let mut state = opened(provider, serde_json::json!({}));
+            Acp::step(&mut state, prompt("a", "tell it"));
+            let call = serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c1",
+                "title": title, "kind": "other", "status": "in_progress", "rawInput": input});
+            Acp::step(&mut state, update(call));
+            let ended = Acp::step(
+                &mut state,
+                update(
+                    serde_json::json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1",
+                    "status": status, "content": [{"type": "content",
+                        "content": {"type": "text", "text": answer}}]}),
+                ),
+            );
+            let item = ended.step.items.last().unwrap();
+            match wire::AcpItem::decode(&*item.body).unwrap().kind {
+                Some(wire::acp_item::Kind::AgentMessage(message)) => {
+                    assert!(is_sent, "{provider}: {answer}");
+                    assert_eq!((&*message.to, &*item.text), ("refunds", "Rebase first."));
+                    assert_eq!(message.cannot_answer, cannot_answer, "{provider}");
+                }
+                other => assert!(!is_sent, "{provider}: {other:?}"),
+            }
+        }
+    }
+}
+
 /// amux's attach tool's step carries the attachment from the element it
 /// answered, by each agent's way of naming the tool; any other call's
 /// output (an image a tool read, or a file it returned) is what the tool

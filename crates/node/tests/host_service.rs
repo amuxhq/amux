@@ -211,6 +211,7 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
         install_url: wire::agents::provider(provider)
             .map(|known| known.install_url.to_owned())
             .unwrap_or_default(),
+        ..ProviderOnHost::default()
     }
 }
 

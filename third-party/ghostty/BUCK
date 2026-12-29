@@ -39,7 +39,10 @@ genrule(
     }),
     cmd = select({
         "prelude//os:macos": ghostty_build_cmd("aarch64-macos.11.0"),
-        "prelude//os:linux": ghostty_build_cmd("x86_64-linux-gnu.2.31"),
+        "prelude//os:linux": select({
+            "DEFAULT": ghostty_build_cmd("x86_64-linux-gnu.2.31"),
+            "prelude//cpu:arm64": ghostty_build_cmd("aarch64-linux-gnu.2.31"),
+        }),
         "prelude//os:windows": select({
             "DEFAULT": ghostty_build_cmd("x86_64-windows-msvc"),
             "prelude//cpu:arm64": ghostty_build_cmd("aarch64-windows-msvc"),

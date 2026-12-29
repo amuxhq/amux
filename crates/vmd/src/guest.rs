@@ -19,18 +19,6 @@ const LISTENS_WITHIN: Duration = Duration::from_secs(5);
 /// Writing out everything a build left may take a while.
 const FREEZES_WITHIN: Duration = Duration::from_secs(60);
 
-/// What a machine's system has for `run`. A disk keeps the one it was made
-/// with for as long as it lives, so what is said between the two may not
-/// change.
-pub const RUNNER: &str = include_str!("guest/amux-run");
-pub const RUNNER_SOCKET: &str = include_str!("guest/amux-run.socket");
-pub const RUNNER_SERVICE: &str = include_str!("guest/amux-run@.service");
-
-/// What a machine on a Mac has for its network, and whom it asks for names:
-/// the address the Mac answers for them at.
-pub const NET_SERVICE: &str = include_str!("guest/amux-net.service");
-pub const NET_NAMES: &str = "[Resolve]\nDNS=10.213.0.1\n";
-
 /// Writes everything out and holds the disk still. The machine undoes it
 /// itself if it is still running five seconds later, so that a server that
 /// fails here doesn't leave it stuck. A server that fails leaves this
@@ -116,7 +104,9 @@ fn connect(socket: &Path, within: Option<Duration>) -> Result<BufReader<UnixStre
     Ok(stream)
 }
 
-/// Runs `script` as root with `input` on its standard input.
+/// Runs `script` as root with `input` on its standard input. What does so
+/// inside is `sandbox/machine/amux-run`: a disk keeps the one it was made with
+/// for as long as it lives, so what is said between the two may not change.
 pub fn run(socket: &Path, script: &str, input: &[u8]) -> Result<Output> {
     let started = Instant::now();
     loop {

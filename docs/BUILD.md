@@ -13,7 +13,7 @@
 | `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios` | The iPhone app's Rust bridge and `just mobile-check` |
 | `aarch64-linux-android`, `x86_64-linux-android` | The Android app's Rust bridge and `just android check` |
 | `x86_64-pc-windows-msvc` | The Windows release build and the Windows builds on a Linux worker ([Windows builds](#windows-builds)) |
-| `x86_64-unknown-linux-gnu` | The Linux release build |
+| `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` | The Linux release builds, both made on x86-64 |
 
 Formatting uses `nightly-2026-08-30` explicitly (`just fmt`, `just
 fmt-check`), so a stable-toolchain update cannot rewrite the tree

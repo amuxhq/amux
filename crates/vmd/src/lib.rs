@@ -10,12 +10,14 @@ mod image;
 pub mod mac;
 mod machine;
 mod serve;
+#[cfg(test)]
+mod served;
 mod service;
 mod setup;
 mod tools;
 mod update;
 
-pub use image::{Network, fit_out, make_disk};
+pub use image::make_disk;
 pub use machine::{First, Host, Machine, Made, Size};
 pub use serve::{answer_on, listen_on, serve};
 pub use service::{Config, Done, Failed, Service, Watched};

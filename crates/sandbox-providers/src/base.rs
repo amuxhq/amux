@@ -1,14 +1,10 @@
 //! What a machine is before anything of its person's is on it, on the
 //! providers that have no such machine of their own.
 
-/// The image it starts as, by digest. Empty until that is published; until
-/// then a provider's plain Ubuntu is made the same by [`INSTALL`].
-pub fn image() -> Option<&'static str> {
-    let image = include_str!("../../../sandbox/image.txt").trim();
-    (!image.is_empty()).then_some(image)
+/// The image it starts as, by digest.
+pub fn image() -> &'static str {
+    include_str!("../../../sandbox/image.txt").trim()
 }
-
-pub const INSTALL: &str = include_str!("../../../sandbox/install.sh");
 
 /// Runs the script `$1` with the file `$2` as its input. The file is gone
 /// before the script starts: what it holds is secret.

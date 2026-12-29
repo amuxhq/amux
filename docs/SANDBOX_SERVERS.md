@@ -58,6 +58,23 @@ A server its person took off their devices is left out where the list is read
 and stays on it: its machines are named by the mark kept there, and would be
 strangers under a new one.
 
+## What parts of different versions say to each other
+
+A server's amux, root's part of it, the machines and the person's other devices
+are each updated in their own time, so what they say to each other outside
+protobuf may only be added to:
+
+| | Between |
+| --- | --- |
+| `amux setup sandboxes` with `--begin`, `--update` and `--off`, and `granted` as the first line of `--begin` | The server's amux and root's, either of which may be the newer |
+| `amux vmd` | The unit that was installed and the program put in its place |
+| `state.json` | Root's part, which writes it, and the server's amux |
+| `amux-link-socket-bin`, beside a `MachineService` call: the path of the socket that a machine's line leads to | The server's amux and root's part |
+| Port 1025 of the machine's own socket to its server, which takes the word `sleep` and a line's end, and port 1026, which is a line into the link socket | A machine, by commands a device of any version gave it, and root's part |
+| `amux internal sandbox apply`, `whose` and `clean` | A device of any version and the amux in the machine |
+
+The commands are pinned in the tests of `crates/amux/src/main.rs`.
+
 ## Turning it on
 
 | Asked from | How |
@@ -177,8 +194,8 @@ it is.
 
 `sandbox/` makes an ordinary container image, the same one for every provider
 that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
-digest, unpacks it into a disk, and takes Ubuntu's kernel out to start
-machines with. amux, Claude Code and Codex come on a second, read-only disk
+digest, unpacks it, adds what a machine of its own needs (`sandbox/machine/`),
+makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux, Claude Code and Codex come on a second, read-only disk
 the server makes, so a newer amux needs no new image; a machine takes the
 newest one when it starts from disk. While a newer image downloads, new machines
 start from the one before.
@@ -257,6 +274,12 @@ least harm first:
 | Under 1 GB is left | The one growing fastest is stopped where it is, in milliseconds, and saved. This is looked at ten times a second while it is near |
 | The limit itself | The kernel slows them all (`MemoryHigh` of the slice) |
 | 1 GB more | The kernel ends one of them (`MemoryMax`), and nothing else on the server |
+
+A machine the kernel ends starts again from its disk, at once where its agent
+was at work and otherwise when next woken, and its chat says that it ran out of
+memory. The kernel only counts what it ended, so `vmd` takes a machine that
+ended by itself as that count grew for one of them, and says so of the machine
+until it next sleeps. A Mac keeps no such count.
 
 One that was stopped is `paused` in its folder, and goes on by itself where it
 was. It waits a minute at least, so that nothing comes and goes, and goes before

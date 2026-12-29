@@ -26,7 +26,7 @@ use agent_dir::agent_sock::{self, Spawned};
 use tokio::sync::{mpsc, oneshot};
 use wire::{
     AgentAnswer, AgentRefused, AgentSpec, AskApprovalRequest, AskApprovalResponse, RequestMade,
-    agent_answer, agent_ask, spawn_ask,
+    SpawnAsk, agent_answer, agent_ask,
 };
 
 use crate::local_socket::{LocalListener, LocalStream};
@@ -92,7 +92,7 @@ async fn carry(
     };
     let answer: AgentAnswer = match ask.of {
         Some(agent_ask::Of::Spawn(asked)) => {
-            let Some(of) = asked.of else {
+            if asked.request.is_none() && asked.task.is_none() {
                 let answer = AgentAnswer {
                     of: Some(agent_answer::Of::Refused(AgentRefused {
                         message: "a spawn ask must carry a create request".to_owned(),
@@ -100,8 +100,8 @@ async fn carry(
                 };
                 let _ = agent_sock::write_answer(&mut stream, &answer).await;
                 return;
-            };
-            match spawn(&dir, &heard, &asked.host_id, of).await {
+            }
+            match spawn(&dir, &heard, asked).await {
                 Some(spawned) => spawned.into(),
                 None => return,
             }
@@ -141,17 +141,14 @@ async fn request(
 async fn spawn(
     dir: &Path,
     heard: &mpsc::UnboundedSender<Heard>,
-    host_id: &[u8],
-    of: spawn_ask::Of,
+    asked: SpawnAsk,
 ) -> Option<Spawned> {
-    let child = match &of {
-        spawn_ask::Of::Request(request) => request.agent_id.clone(),
-        spawn_ask::Of::Task(task) => task.agent.clone().unwrap_or_default().agent_id,
-    };
+    let task = asked.task.as_ref().and_then(|task| task.agent.as_ref());
+    let child = task.or(asked.request.as_ref())?.agent_id.clone();
     if !tell(heard, &child, Spawn::Requested).await {
         return None;
     }
-    let (answer, outcome) = tools::create(dir, host_id, of).await;
+    let (answer, outcome) = tools::create(dir, asked).await;
     tell(heard, &child, outcome).await;
     Some(answer)
 }

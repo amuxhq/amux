@@ -13,6 +13,7 @@ use node::HostId;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::{CopyRef, MachineRef, Power};
+use sandbox_core::setup;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
 use support::ground::{Ground, Real};
@@ -207,6 +208,18 @@ impl Story {
         made
     }
 
+    /// Why no copy was made, though nothing is wrong with the script.
+    async fn until_lost(&self) -> String {
+        let ended = self.world.until("the run to end", || async {
+            let run = self.known().run.ok_or("it has not begun")?;
+            match run.standing() {
+                wire::SetUpStanding::Lost => Ok(run.said),
+                _ => Err(format!("{run:?}")),
+            }
+        });
+        ended.await.unwrap()
+    }
+
     fn sandboxes(&self) -> Vec<(Uuid, SharedSandbox)> {
         let runtime = self.world.net.runtime("desk").unwrap();
         runtime
@@ -234,13 +247,17 @@ impl Story {
         }
     }
 
+    async fn machine_of(&self, task: usize) -> MachineRef {
+        let id = self.tasks[task].0.simple().to_string();
+        let mut machines = self.world.machines().await.into_iter();
+        let machine = machines.find(|machine| machine.name.0.contains(&id));
+        machine.unwrap().id
+    }
+
     /// What `script` prints in the shop on the disk of a task's machine,
     /// which may be asleep.
     async fn in_task(&self, task: usize, script: &str) -> String {
-        let id = self.tasks[task].0.simple().to_string();
-        let machines = self.world.machines().await;
-        let machine = machines.iter().find(|machine| machine.name.0.contains(&id));
-        let disk = self.folders().folder(&machine.unwrap().id);
+        let disk = self.folders().folder(&self.machine_of(task).await);
         let ran = std::process::Command::new("sh")
             .args(["-c", script])
             .current_dir(disk.join("work/shop"))
@@ -524,6 +541,28 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     story.world.end().await;
 }
 
+/// The shop's own script fails where the task runs it. Its agent starts all the
+/// same, and hears of it in the middle of its work.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_hears_that_the_setup_of_its_own_sandbox_failed() {
+    let files = [(".agents/setup", "echo no such tool; exit 3\n")];
+    let mut story = Story::new(&files).await;
+    let hears = Step::WaitFor {
+        path: ".git/heard".into(),
+    };
+    story
+        .start([vec![hears], says_and_ends(OPENED)].concat())
+        .await;
+    story
+        .world
+        .until_says("desk", "This sandbox's setup failed")
+        .await;
+    story.world.until_says("desk", "no such tool").await;
+    story.in_task(0, "touch .git/heard").await;
+    story.until_task_opens(0).await;
+    story.world.end().await;
+}
+
 /// An agent finds that the shop cannot be set up, and writes no script. That
 /// is said of the shop for as long as its chat is there, and asks nothing.
 #[tokio::test(flavor = "multi_thread")]
@@ -558,46 +597,93 @@ async fn what_cannot_be_set_up_says_why() {
     story.world.end().await;
 }
 
-/// One with a secret of the person's in it is not proposed at all. One that
-/// works, and writes the secret where every later sandbox would have it, is
-/// not kept: its agent hears where, and the next disk has none of it.
+/// A script with a secret of the person's in it is not proposed at all. What
+/// they share reaches every sandbox and is on no disk that is kept: not on the
+/// clean machine's, and not on that of a machine that was made from a copy
+/// itself.
 #[tokio::test(flavor = "multi_thread")]
-async fn no_disk_is_kept_with_a_secret_on_it() {
-    let mut story = Story::new(&[(".gitignore", "node_modules*\n.env\n")]).await;
+async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+    const SIGN_IN: &str = "gho_PretendPretend0123456789";
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-    share_file(&story.world, SHOP, ".env", &env);
+    let files = [(".env", &*env), ("config/master.key", KEY)];
+    let ignored = "node_modules*\n.env\nconfig/master.key\n";
+    let mut story = Story::new(&[(".gitignore", ignored)]).await;
+    for (path, contents) in files {
+        share_file(&story.world, SHOP, path, contents);
+    }
     let sign_in = wire::SharedSignIn {
-        secret: "gho_PretendPretend0123456789".into(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(SIGN_IN.into())),
         ..wire::SharedSignIn::default()
     };
     let desk = story.world.net.runtime("desk").unwrap();
     let sign_in = sign_in.encode_to_vec();
     desk.shared().set("sign-in/github", sign_in).unwrap();
     drop(desk);
-    let leaks = format!("{WORKS}; cp .env node_modules.log");
     let steps = [
-        [proposes(&format!("export KEY={SECRET}")), proposes(&leaks)].concat(),
-        says_and_ends(OPENED),
+        proposes(&format!("export KEY={SECRET}")),
         proposes(WORKS),
-        says_and_ends("Mended."),
+        says_and_ends(OPENED),
     ];
     story.start(steps.concat()).await;
     let asked = story.until_asked(0, 1).await;
-    assert_eq!(asked.proposal.unwrap().script.unwrap().setup.trim(), leaks);
+    assert_eq!(asked.proposal.unwrap().script.unwrap().setup.trim(), WORKS);
     story.answer(0, 1, SetUpAnswer::Use).await;
-    let says = "`STRIPE_KEY` of `.env` is in";
-    story.world.until_says("desk", says).await;
-    story.until_asked(0, 2).await;
-    story.answer(0, 2, SetUpAnswer::Use).await;
-
     let copy = MachineRef(story.until_copied("").await);
-    let disk = story.folders().folder(&copy);
-    assert!(disk.join("work/shop/node_modules").exists());
-    for secret in [SECRET, "gho_Pretend"] {
-        assert_eq!(having(&disk, secret), Vec::<PathBuf>::new());
+    let has_none = |disk: &Path| {
+        assert!(disk.join("work/shop/node_modules").exists());
+        for secret in [SECRET, KEY, SIGN_IN] {
+            assert_eq!(having(disk, secret), Vec::<PathBuf>::new());
+        }
+    };
+    has_none(&story.folders().folder(&copy));
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    for task in 0..2 {
+        for (path, contents) in files {
+            let found = story.in_task(task, &format!("cat {path}")).await;
+            assert_eq!(found, contents, "{path}");
+        }
     }
-    // The task's own has what the person gave it.
-    assert!(story.in_task(0, "cat .env").await.contains(SECRET));
+    let machine = story.machine_of(1).await;
+    let provider = story.world.ground.provider();
+    let ran = provider.run(&machine, setup::CLEAN, b"").await.unwrap();
+    ran.worked("it was not cleaned").unwrap();
+    has_none(&story.folders().folder(&machine));
+    story.world.end().await;
+}
+
+/// GitHub is down as its person says yes. That says nothing of the script: it
+/// is tried on three machines, stays what new sandboxes are set up by, and its
+/// agent is not told that it does not work.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outage_does_not_undo_a_yes() {
+    let mut story = Story::new(&[]).await;
+    story
+        .start([proposes(WORKS), says_and_ends(OPENED)].concat())
+        .await;
+    story.until_asked(0, 1).await;
+    story
+        .world
+        .net
+        .repository_answers("acme/shop", false)
+        .unwrap();
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let ended = story.until_lost().await;
+    assert!(ended.contains("couldn’t be cloned"), "{ended}");
+    story.until_no_clean_machine().await;
+    assert_eq!(story.folders().rules().created.len(), 1 + 3);
+    assert_eq!(story.saved().as_deref(), Some(WORKS));
+
+    story
+        .world
+        .net
+        .repository_answers("acme/shop", true)
+        .unwrap();
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
     story.world.end().await;
 }
 
@@ -615,92 +701,9 @@ async fn a_disk_its_provider_refuses_to_keep_is_not_tried_again() {
         .await;
     story.until_asked(0, 1).await;
     story.answer(0, 1, SetUpAnswer::Use).await;
-    let ended = story.world.until("the run to end", || async {
-        let run = story.known().run.ok_or("it has not begun")?;
-        match run.standing() {
-            wire::SetUpStanding::Lost => Ok(run.said),
-            _ => Err(format!("{run:?}")),
-        }
-    });
-    assert_eq!(ended.await.unwrap(), "its label is too long");
+    assert_eq!(story.until_lost().await, "its label is too long");
     story.until_no_clean_machine().await;
     assert_eq!(story.folders().rules().created.len(), 2);
-    story.world.end().await;
-}
-
-/// A setup that has Git take what a person shared, staged or committed, does
-/// not hide it so: its disk is refused as one that copied it anywhere is.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_setup_that_adds_a_shared_file_to_git_has_its_disk_refused() {
-    const KEY: &str = "0123456789abcdef0123456789abcdef";
-    let ignored = "node_modules*\nmaster.key\n";
-    let mut story = Story::new(&[(".gitignore", ignored)]).await;
-    share_file(&story.world, SHOP, "master.key", KEY);
-    let stages = format!("{WORKS}; cp master.key node_modules.key; git add --force master.key");
-    let commits = format!(
-        "{stages}; git -c user.name=Ada -c user.email=ada@example.com commit --quiet -m Key"
-    );
-    let steps = [
-        [proposes(&stages), says_and_ends(OPENED)],
-        [proposes(&commits), says_and_ends("Once more.")],
-        [proposes(WORKS), says_and_ends("Mended.")],
-    ];
-    story.start(steps.concat().concat()).await;
-    // It proposes another only once it was told that the last didn't work.
-    for number in 1..=3 {
-        story.until_asked(0, number).await;
-        story.answer(0, number, SetUpAnswer::Use).await;
-    }
-    let copy = MachineRef(story.until_copied("").await);
-    let disk = story.folders().folder(&copy);
-    assert!(disk.join("work/shop/node_modules").exists());
-    assert_eq!(having(&disk, KEY), Vec::<PathBuf>::new());
-    story.world.end().await;
-}
-
-/// Files that are not settings reach every sandbox. A setup that leaves a copy
-/// of a key from one has its disk refused; what an ordinary one says, which is
-/// on any disk, refuses none.
-#[tokio::test(flavor = "multi_thread")]
-async fn other_files_reach_a_sandbox_and_a_key_from_one_is_on_no_kept_disk() {
-    const KEY: &str = "0123456789abcdef0123456789abcdef";
-    const PLAIN: &str = "development:\n  adapter: postgresql\n  encoding: unicode\n";
-    const FILES: [(&str, &str); 3] = [
-        ("config/master.key", KEY),
-        (".dev.vars", "API=http://localhost:8787\n"),
-        ("config/database.yml", PLAIN),
-    ];
-    let ignored = "node_modules*\nconfig/master.key\n.dev.vars\nconfig/database.yml\n";
-    let mut story = Story::new(&[(".gitignore", ignored)]).await;
-    for (path, contents) in FILES {
-        share_file(&story.world, SHOP, path, contents);
-    }
-    let leaks = format!("{WORKS}; cp config/master.key node_modules.key");
-    let plain = format!("{WORKS}; echo \"  adapter: postgresql\" > node_modules.yml");
-    let steps = [
-        [proposes(&leaks), says_and_ends(OPENED)],
-        [proposes(&plain), says_and_ends("Mended.")],
-    ];
-    story.start(steps.concat().concat()).await;
-    story.until_asked(0, 1).await;
-    story.answer(0, 1, SetUpAnswer::Use).await;
-    let says = "`config/master.key` is in";
-    story.world.until_says("desk", says).await;
-    story.until_asked(0, 2).await;
-    story.answer(0, 2, SetUpAnswer::Use).await;
-    let copy = MachineRef(story.until_copied("").await);
-    let disk = story.folders().folder(&copy);
-    assert!(disk.join("work/shop/node_modules.yml").exists());
-    assert_eq!(having(&disk, KEY), Vec::<PathBuf>::new());
-
-    story.start(opens()).await;
-    story.until_task_opens(1).await;
-    for task in 0..2 {
-        for (path, contents) in FILES {
-            let found = story.in_task(task, &format!("cat {path}")).await;
-            assert_eq!(found, contents, "{path}");
-        }
-    }
     story.world.end().await;
 }
 
@@ -718,7 +721,9 @@ async fn a_file_the_branch_has_in_git_is_left_alone_and_said() {
     story.start(opens()).await;
     story.until_task_opens(0).await;
     let said = story.until_is_said(0, "which are in Git", |_, shop| {
-        (!shop.files_in_git.is_empty()).then(|| shop.files_in_git.clone())
+        let files = shop.files.iter().filter(|file| file.in_git);
+        let in_git: Vec<String> = files.map(|file| file.path.clone()).collect();
+        (!in_git.is_empty()).then_some(in_git)
     });
     assert_eq!(said.await, [path]);
     assert_eq!(story.in_task(0, &format!("cat {path}")).await, theirs);
@@ -876,6 +881,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
 fn share_file(world: &World, address: &str, path: &str, contents: &str) {
     let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
+        ..wire::SharedFile::default()
     };
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("file/{address}//{path}");
@@ -964,7 +970,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
     let sign_in = wire::SharedSignIn {
-        secret: token.clone(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(token.clone())),
         ..wire::SharedSignIn::default()
     };
     let sign_in = sign_in.encode_to_vec();

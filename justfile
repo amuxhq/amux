@@ -574,6 +574,30 @@ merge-main:
 live *ARGS:
     set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude codex acp sandboxes; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude|codex|acp) ;; sandboxes) exec {{bounded}} 3600 {{buck2}} run //crates/sandbox-fakes:sandboxes_live -- "$@" ;; sandbox-stories) exec {{bounded}} 7200 scripts/py -B scripts/sandbox_stories.py "$@" ;; *) echo "live: unknown kind $kind; known: claude, codex, acp, sandboxes, sandbox-stories" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "--checkout=$(pwd)" "$@"; fi
 
+# Four sandboxes on this Mac, from the published image, each doing at random
+# what a person's do for MINUTES: write, fill memory, sleep and wake, be
+# copied and deleted. After each wake its files, its database and a running
+# counter are checked. It prints its seed, which as SEED has every machine do
+# the same again, and leaves nothing behind (docs/MAC_SANDBOXES.md). The
+# amux inside is built on the build host, unless `$AMUX_SANDBOX_AMUX` is one.
+# Soak the engine that runs sandboxes on a Mac.
+[macos]
+soak-mac MINUTES="60" SEED="": build
+    #!/bin/sh
+    set -eu
+    mkdir -p .wt/soak
+    # The tree may be built again meanwhile, and a machine has to wake in the engine it slept in.
+    cp -f .wt/build/amux .wt/soak/amux
+    {{bounded}} 900 {{buck2}} build //crates/vmd:vmd-proof --target-platforms root//build/platforms:macos-testing-dev --out .wt/soak/vmd-proof
+    inside="${AMUX_SANDBOX_AMUX:-$PWD/.wt/soak/amux-linux-arm64}"
+    if [ -z "${AMUX_SANDBOX_AMUX:-}" ]; then
+        {{bounded}} 1800 {{buck2}} build '//crates/amux:linux-release[binary]' --target-platforms root//build/platforms:linux-arm64-shipping-release --out "$inside"
+    fi
+    image="${AMUX_SANDBOX_IMAGE:-$(cat sandbox/mac-image.txt)}"
+    machines="$PWD/.wt/soak/machines"
+    # An hour more than it soaks for, to download the image in.
+    VMD_SOCKET="$machines/service.sock" {{bounded}} $(($1 * 60 + 3600)) caffeinate -i .wt/soak/vmd-proof mac-soak "$machines" "$image" "$PWD/.wt/soak/amux" "$inside" "$1" ${2:+"$2"}
+
 # Waves of Sonnet testers, each on a test network of its own with real
 # Claude and Codex agents, keeping evidence of what they find (docs/QA.md).
 # By hand only, never in CI: `just qa --testers 2 --phone 1 --waves 1`.

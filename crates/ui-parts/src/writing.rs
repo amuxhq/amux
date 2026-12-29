@@ -15,6 +15,20 @@ use wire::SignInState;
 use crate::around;
 use crate::said::{capital, chip_words};
 
+/// Under who runs a subagent, where its message field would be.
+pub const TAKES_NO_MESSAGES: &str = "It takes no messages.";
+
+/// Who runs a subagent that its parent's program runs. `agent` is what that
+/// program is called, or "".
+pub fn run_by(agent: &str) -> String {
+    let agent = if agent.is_empty() {
+        "Its parent"
+    } else {
+        agent
+    };
+    format!("{agent} runs this subagent")
+}
+
 /// What the message field says while nothing is written in it. `here` is what
 /// the device it is on is called: "this Mac".
 pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, here: &str) -> String {

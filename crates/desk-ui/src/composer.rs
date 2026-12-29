@@ -16,9 +16,10 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use gui::window::{Clip, Key};
 use ui_format::draft_inks;
+use ui_parts::card::STOPPING;
 use ui_state::Composer as Mode;
 
-use crate::controls::{Controls, cross_button, dismiss, icon_button, typed_in};
+use crate::controls::{Controls, Tone, button, cross_button, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
@@ -108,10 +109,35 @@ pub fn composer(
             let said = format!("Ended · {agent} can’t reopen this conversation");
             words(span(said, SMALL, SECONDARY)).pad_xy(0.0, 8.0)
         }
+        None if matches!(view.mode, Mode::Native { .. }) => subagent(agent, &view.stop),
         None => nothing(),
     };
     let sign_in = maybe(view.sign_in.as_ref(), |view| sign_in(view, device));
     column([notice, sign_in, waiting(chat, device), writes]).gap(8.0)
+}
+
+/// In place of the field, in the chat of a subagent that `agent` runs.
+fn subagent(agent: &str, stop: &Offered<Act, Why>) -> El<Do> {
+    let stop = match stop {
+        Offered::Hidden => nothing(),
+        Offered::Disabled(_) => words(span(STOPPING, SMALL, TERTIARY)).lines(1).stiff(),
+        Offered::Ready(_) => button("Stop", Tone::Quiet, offer(stop)),
+    };
+    row([
+        mark(icons::GIT_BRANCH, 15.0, SECONDARY).stiff(),
+        column([
+            words(span(says::run_by(agent), BODY.weight(MEDIUM), TEXT)),
+            words(span(says::TAKES_NO_MESSAGES, SMALL, SECONDARY)),
+        ])
+        .gap(1.0)
+        .grow(),
+        stop,
+    ])
+    .gap(10.0)
+    .pad_xy(14.0, 11.0)
+    .fill(RAISED)
+    .border(1.0, LINE)
+    .round(PANEL)
 }
 
 /// Why something was not done, over what it was asked with, and a way to put

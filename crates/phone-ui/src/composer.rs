@@ -204,7 +204,6 @@ fn commands(look: &Look, offered: &[CommandOffer]) -> El<Do> {
 /// A subagent its parent's program runs, which takes no messages.
 fn subagent(look: &Look, chat: &ChatPane) -> El<Do> {
     let agent = chat.agent.card.as_ref().map(|card| &*card.provider_name);
-    let agent = agent.filter(|it| !it.is_empty()).unwrap_or("Its parent");
     let stop = match &chat.composer.stop {
         Offered::Hidden => nothing(),
         Offered::Disabled(_) => words(span("Stopping…", look.detail, MUTED))
@@ -219,11 +218,11 @@ fn subagent(look: &Look, chat: &ChatPane) -> El<Do> {
         mark(icons::GIT_BRANCH, look.grown(18.0), MUTED).stiff(),
         column([
             words(span(
-                format!("{agent} runs this subagent"),
+                writing::run_by(agent.unwrap_or_default()),
                 look.body.weight(SEMIBOLD),
                 INK,
             )),
-            words(span("It takes no messages.", look.detail, MUTED)),
+            words(span(writing::TAKES_NO_MESSAGES, look.detail, MUTED)),
         ])
         .gap(2.0)
         .grow(),

@@ -440,8 +440,6 @@ impl Service {
         let (service, held) = (self.clone(), held.clone());
         std::thread::spawn(move || {
             let done = first(&held).and_then(|()| service.drive(&held));
-            let is_up = done.is_ok() && lock(&held.work).want == Want::Awake;
-            let done = done.and_then(|()| if is_up { held.went_on() } else { Ok(()) });
             let mut work = lock(&held.work);
             work.under_way -= 1;
             work.counted = false;
@@ -480,7 +478,13 @@ impl Service {
                     Err(Failed::Gone) => Err(anyhow!("it is gone")),
                 }
             },
-        )
+        )?;
+        // Before anything else has its turn: stopped again to make room, it is
+        // to go on again.
+        if lock(&held.work).want == Want::Awake {
+            held.went_on()?;
+        }
+        Ok(())
     }
 
     pub fn create(self: &Arc<Self>, name: &str, copy: Option<&str>, asked: Size) -> Done<Told> {
@@ -541,8 +545,10 @@ impl Service {
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);
         held.is_let_in();
-        lock(&self.machines).insert(name.to_owned(), held.clone());
+        // On its way before anybody finds it: it would look asleep, and what
+        // is to run on it once it is up be refused.
         self.carry(&held, Want::Awake);
+        lock(&self.machines).insert(name.to_owned(), held.clone());
         Ok(held.told())
     }
 

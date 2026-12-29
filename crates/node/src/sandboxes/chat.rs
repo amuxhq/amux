@@ -73,6 +73,7 @@ fn counts(unpushed: Vec<UnpushedWork>) -> Vec<UnpushedCount> {
         stashes: work.stashes,
         commits: work.branches.iter().map(|branch| branch.commits).sum(),
         is_unknown: !work.unknown.is_empty(),
+        has_files_outside_git: work.outside_git > 0,
     };
     unpushed.into_iter().map(count).collect()
 }

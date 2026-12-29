@@ -92,6 +92,8 @@ impl Programs {
     /// An empty disk.
     pub fn make(&self, folder: &Path) -> io::Result<()> {
         std::fs::create_dir_all(folder.join("home"))?;
+        // An image's own, which is nobody's work.
+        std::fs::write(folder.join("home/welcome.txt"), "Welcome.\n")?;
         std::fs::create_dir_all(folder.join("etc"))
     }
 

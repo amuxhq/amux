@@ -148,11 +148,16 @@ message UnpushedWork {
   // Paths changed or untracked.
   uint32 changed_files = 2;
   uint32 stashes = 3;
-  // Commits on local branches that no remote has, by branch.
+  // Commits that no remote has, by the local branch they are on. Each is
+  // counted once: a branch merged into another is not among them.
   repeated UnpushedBranch branches = 4;
   // Git could not say what is there, and why: there may be more than the
   // rest of this says.
   string unknown = 5;
+  // Files and folders below this one that Git keeps nothing of, and that were
+  // not there before the agent was: how many, and the first few by name.
+  uint32 outside_git = 6;
+  repeated string first_outside_git = 7;
 }
 
 message UnpushedBranch {

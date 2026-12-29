@@ -1,0 +1,13 @@
+[Unit]
+Description=A command from the server this machine is on
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/amux-run
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+WorkingDirectory=/root
+Environment=HOME=/root LANG=en_US.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# What a command leaves running in the background stays.
+KillMode=process

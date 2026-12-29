@@ -1,0 +1,51 @@
+#!/usr/bin/python3 -I
+"""Runs one command for the server this machine is on.
+
+In: "<script bytes> <input bytes>\n", the script, its input.
+Out: "<exit code> <stdout bytes> <stderr bytes>\n", stdout, stderr.
+"""
+import subprocess
+import sys
+import threading
+
+KEEP = 4 << 20
+
+took = sys.stdin.buffer
+script, given = (took.read(int(n)) for n in took.readline().split())
+command = subprocess.Popen(
+    ["/bin/bash", "-c", script],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+)
+kept = [bytearray(), bytearray()]
+
+
+def follow(pipe, into):
+    while piece := pipe.read1(65536):
+        into += piece
+        del into[:-KEEP]
+
+
+def feed():
+    try:
+        command.stdin.write(given)
+        command.stdin.close()
+    except BrokenPipeError:
+        pass
+
+
+followers = [
+    threading.Thread(target=follow, args=pair, daemon=True)
+    for pair in zip((command.stdout, command.stderr), kept)
+]
+for thread in followers + [threading.Thread(target=feed, daemon=True)]:
+    thread.start()
+code = command.wait()
+# What the command left running may hold its output open for good.
+for thread in followers:
+    thread.join(1)
+out, err = (bytes(each) for each in kept)
+sys.stdout.buffer.write(b"%d %d %d\n" % (code if code >= 0 else 128 - code, len(out), len(err)))
+sys.stdout.buffer.write(out + err)
+sys.stdout.buffer.flush()

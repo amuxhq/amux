@@ -34,6 +34,7 @@ use crate::{guest, host, image, setup, tools};
 /// Often enough that a machine writing as fast as it can doesn't fill what
 /// is kept free in between.
 const LOOK_AT_ROOM_EVERY: Duration = Duration::from_secs(1);
+const LOOK_AT_NETWORK_EVERY: Duration = Duration::from_secs(60);
 /// How far a machine's clock may be from this computer's.
 const OFF_BY: Duration = Duration::from_secs(1);
 /// How long after a download failed it is tried again.
@@ -80,6 +81,7 @@ fn keep(service: &Weak<Service>) {
         (since.unwrap_or_default(), Instant::now())
     };
     let mut before = ahead();
+    let mut looked = Instant::now();
     loop {
         std::thread::sleep(LOOK_AT_ROOM_EVERY);
         let Some(service) = service.upgrade() else {
@@ -94,6 +96,12 @@ fn keep(service: &Weak<Service>) {
         if should_be.abs_diff(now.0) > OFF_BY {
             service.set_clocks();
             before = now;
+        }
+        if looked.elapsed() > LOOK_AT_NETWORK_EVERY {
+            looked = Instant::now();
+            if let Err(error) = service.host().keep_network() {
+                tracing::warn!("the machines' network: {error:#}");
+            }
         }
     }
 }

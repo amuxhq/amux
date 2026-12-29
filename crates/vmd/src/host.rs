@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
@@ -311,15 +312,34 @@ pub fn fingerprint(firecracker: &str) -> Result<String> {
     Ok(found)
 }
 
-/// Lets machines out to the internet and nowhere else: not to this server,
-/// not to the network it is on, and not to each other. The server may reach
-/// them.
-pub fn set_rules(network: [u8; 2]) -> Result<()> {
-    fs::write("/proc/sys/net/ipv4/ip_forward", "1")?;
+const FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
+
+/// The name server machines ask, by what the server itself uses now.
+fn resolver_now() -> String {
     let resolvers = ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"]
         .iter()
-        .find_map(|path| fs::read_to_string(path).ok())
-        .unwrap_or_default();
+        .find_map(|path| fs::read_to_string(path).ok());
+    resolver(&resolvers.unwrap_or_default())
+}
+
+/// What the server lets machines do now: every rule that names them, whichever
+/// firewall has it, and whether it passes anything on at all. Whatever starts a
+/// firewall anew takes other programs' rules away with its own.
+fn rules_now() -> String {
+    let nft = command("nft", &["--stateless", "list", "ruleset"]);
+    let iptables = command("iptables", &["-w", "-S", "FORWARD"]);
+    let forwards = fs::read_to_string(FORWARD);
+    let all = [nft.unwrap_or_default(), iptables.unwrap_or_default()].concat();
+    let theirs = all.lines().filter(|line| line.contains(TAP));
+    let theirs: Vec<&str> = theirs.map(str::trim).collect();
+    format!("{}{}", forwards.unwrap_or_default(), theirs.join("\n"))
+}
+
+/// Lets machines out to the internet and nowhere else: not to this server,
+/// not to the network it is on, and not to each other. The server may reach
+/// them. Names they ask `resolver` for.
+fn set_rules(network: [u8; 2], resolver: &str) -> Result<()> {
+    fs::write(FORWARD, "1")?;
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -328,7 +348,7 @@ pub fn set_rules(network: [u8; 2]) -> Result<()> {
         .context("nft could not be run")?;
     std::io::Write::write_all(
         &mut nft.stdin.take().context("no pipe")?,
-        rules(network, &resolver(&resolvers)).as_bytes(),
+        rules(network, resolver).as_bytes(),
     )?;
     let output = nft.wait_with_output()?;
     if !output.status.success() {
@@ -426,6 +446,34 @@ pub struct Server {
     pub machines: PathBuf,
     /// Firecracker's user and group.
     pub user: (u32, u32),
+    pub net: Mutex<Net>,
+}
+
+/// What machines were last given of the server's network.
+#[derive(Default)]
+pub struct Net {
+    resolver: String,
+    /// The rules there were once theirs were set.
+    rules: String,
+}
+
+impl Net {
+    /// Sets what machines need of the server's network, unless it is as this
+    /// last left it: a laptop is taken to another network, and other programs
+    /// set the firewall up anew.
+    fn keep(&mut self, network: [u8; 2]) -> Result<()> {
+        let resolver = resolver_now();
+        if self.resolver == resolver && self.rules == rules_now() {
+            return Ok(());
+        }
+        set_rules(network, &resolver)?;
+        tracing::info!(resolver, "set the machines' network");
+        *self = Net {
+            resolver,
+            rules: rules_now(),
+        };
+        Ok(())
+    }
 }
 
 impl Server {
@@ -440,13 +488,15 @@ impl Server {
             "systemctl",
             &["set-property", "--runtime", SLICE, "CPUWeight=20"],
         )?;
-        set_rules(network)?;
+        let mut net = Net::default();
+        net.keep(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
         Ok(Server {
             network,
             firecracker: firecracker(),
             machines,
             user: (id("-u")?.trim().parse()?, id("-g")?.trim().parse()?),
+            net: Mutex::new(net),
         })
     }
 
@@ -528,6 +578,11 @@ impl Host for Server {
     fn hand_over(&self, path: &Path) -> io::Result<()> {
         set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })?;
         std::os::unix::fs::chown(path, Some(self.user.0), Some(self.user.1))
+    }
+
+    fn keep_network(&self) -> Result<()> {
+        let mut net = self.net.lock().unwrap_or_else(PoisonError::into_inner);
+        net.keep(self.network)
     }
 
     fn free_memory_mib(&self, _: &[&Machine]) -> Result<u64> {

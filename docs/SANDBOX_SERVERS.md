@@ -256,6 +256,11 @@ reaches the internet and nothing else: not the network the server is on, not
 another machine, and of the server only what the next section says. Names are resolved by the server's own
 resolver, through an address on the machine's link.
 
+A laptop is taken to another network, and a firewall that starts again takes the
+rules of other programs away with its own. So each minute `vmd` looks at which
+resolver the server uses and at every rule that names its machines, and sets them
+again where either isn't as it left it.
+
 ## The line to the server's amux
 
 A sandbox here links to the amux on its server, and the person's devices reach

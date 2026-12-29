@@ -124,8 +124,9 @@ fn listed_as(name: Option<SharedFileName>) -> Result<String, wire::Error> {
     let name = name.ok_or_else(|| wire_error(ErrorCode::InvalidArgument, "which file"))?;
     Ok(match name {
         Name::File(file) => {
-            can_keep_for(&file.repository)?;
-            file_name(&file.repository, inside(&file.path)?)
+            let repository = git_facts::remote_identity(&file.repository);
+            can_keep_for(&repository)?;
+            file_name(&repository, inside(&file.path)?)
         }
         Name::Instructions(_) => INSTRUCTIONS.to_owned(),
         Name::Skill(SkillFile { skill, path }) => {

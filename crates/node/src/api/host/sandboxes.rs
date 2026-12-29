@@ -9,6 +9,7 @@
 use std::sync::{Arc, Weak};
 
 use futures_util::{Stream, StreamExt as _};
+use git_facts::remote_identity;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
@@ -204,7 +205,10 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let asked = request.into_inner();
         runtime
-            .build_clean_copy(&asked.repository, &asked.sandbox_provider_id)
+            .build_clean_copy(
+                &remote_identity(&asked.repository),
+                &asked.sandbox_provider_id,
+            )
             .map_err(status)?;
         Ok(Response::new(BuildCleanCopyResponse {}))
     }
@@ -216,7 +220,7 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let SetRepositorySizeRequest { repository, size } = request.into_inner();
         runtime
-            .set_repository_size(&repository, size)
+            .set_repository_size(&remote_identity(&repository), size)
             .map_err(status)?;
         Ok(Response::new(SetRepositorySizeResponse {}))
     }
@@ -273,7 +277,8 @@ impl SandboxService for Sandboxes {
         request: Request<FindFilesRequest>,
     ) -> Result<Response<FindFilesResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let found = runtime.find_files(&request.get_ref().repository).await;
+        let repository = remote_identity(&request.get_ref().repository);
+        let found = runtime.find_files(&repository).await;
         let found = found.map_err(status)?;
         Ok(Response::new(found))
     }
@@ -284,7 +289,7 @@ impl SandboxService for Sandboxes {
     ) -> Result<Response<FindFileResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let FindFileRequest { repository, path } = request.into_inner();
-        let found = runtime.find_file(&repository, path).await;
+        let found = runtime.find_file(&remote_identity(&repository), path).await;
         let file = Some(found.map_err(status)?);
         Ok(Response::new(FindFileResponse { file }))
     }
@@ -296,7 +301,7 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let ShareFilesRequest { repository, paths } = request.into_inner();
         runtime
-            .share_files(&repository, paths)
+            .share_files(&remote_identity(&repository), paths)
             .await
             .map_err(status)?;
         Ok(Response::new(ShareFilesResponse {}))
@@ -307,7 +312,7 @@ impl SandboxService for Sandboxes {
         request: Request<ForgetSetUpRequest>,
     ) -> Result<Response<ForgetSetUpResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let gone = runtime.forget_set_up(&request.into_inner().repository);
+        let gone = runtime.forget_set_up(&remote_identity(&request.into_inner().repository));
         gone.map_err(status)?;
         Ok(Response::new(ForgetSetUpResponse {}))
     }

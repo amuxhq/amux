@@ -114,6 +114,7 @@ impl ProfileRuntime {
         if self.is_deleted(id) {
             return Ok(StartTaskResponse::default());
         }
+        asked.repository = git_facts::remote_identity(&asked.repository);
         // Kept here and nowhere else: a sandbox could claim any agent as the
         // one it was started for.
         let starter = match caller {

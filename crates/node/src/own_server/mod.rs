@@ -28,9 +28,11 @@ use wire::{
 use crate::runtime::ProfileRuntime;
 
 mod change;
+mod facts;
 mod hand_over;
 mod set_up;
 
+pub use facts::facts;
 pub use set_up::GRANTED;
 
 const GIB: u64 = 1 << 30;
@@ -80,12 +82,8 @@ impl std::fmt::Debug for Places {
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 impl Places {
-    /// This machine's, where it is a kind that can hold sandboxes at all, as
-    /// root's.
+    /// A server's, as root's.
     pub fn here(channel: &str) -> Option<Self> {
-        if !cfg!(target_os = "linux") {
-            return None;
-        }
         let account = Account::this()
             .inspect_err(|error| tracing::warn!(%error, "the account amux runs as is not known"));
         Some(Places {
@@ -186,59 +184,6 @@ impl Account {
             _ => Root::Password,
         }
     }
-}
-
-/// What this Mac has.
-#[cfg(target_os = "macos")]
-pub fn facts() -> Server {
-    let number = |name: &str| -> u64 {
-        let told = std::process::Command::new("sysctl")
-            .args(["-n", name])
-            .output();
-        let told = told.map(|told| String::from_utf8_lossy(&told.stdout).trim().parse());
-        told.ok().and_then(Result::ok).unwrap_or(0)
-    };
-    let all_memory_mib = os::system::total_memory_bytes().unwrap_or(0) >> 20;
-    let version = os::system::version().unwrap_or_default();
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|major| major.parse().ok());
-    Server {
-        mac: Some(vm_core::Mac {
-            is_apple_silicon: cfg!(target_arch = "aarch64"),
-            is_new_enough: major.unwrap_or(0) >= 15,
-        }),
-        is_x86_64: false,
-        is_container: false,
-        has_systemd: false,
-        has_cgroup_2: false,
-        runs_machines: number("kern.hv_support") == 1,
-        is_a_machine: false,
-        all_memory_mib,
-        free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
-        has_image: false,
-    }
-}
-
-/// What this machine has, by what anybody on it may read.
-#[cfg(not(target_os = "macos"))]
-pub fn facts() -> Server {
-    let read = |path| fs::read_to_string(path).unwrap_or_default();
-    let is = |path| Path::new(path).exists();
-    Server {
-        mac: None,
-        is_x86_64: cfg!(target_arch = "x86_64"),
-        is_container: is("/run/systemd/container") || is("/.dockerenv"),
-        has_systemd: is("/run/systemd/system"),
-        has_cgroup_2: is("/sys/fs/cgroup/cgroup.controllers"),
-        runs_machines: false,
-        is_a_machine: false,
-        all_memory_mib: 0,
-        free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
-        has_image: vm_core::image().is_some(),
-    }
-    .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
 }
 
 /// Whether somebody is setting sandboxes up in `root` now.

@@ -417,11 +417,9 @@ fn a_hole_gives_its_room_back_and_leaves_the_rest() {
 
 /// Where files can share blocks, a clone takes nothing until it is written to,
 /// and what both had is neither's.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))] // out of scope on Windows: holding sandboxes
 #[test]
 fn a_clone_takes_only_what_was_written_to_it() {
-    use std::os::unix::fs::FileExt as _;
-
     const MB: usize = 1 << 20;
     let dir = tempfile::tempdir().unwrap();
     let (one, other) = (dir.path().join("one"), dir.path().join("other"));
@@ -431,8 +429,8 @@ fn a_clone_takes_only_what_was_written_to_it() {
     if clone_file(&one, &other).is_err() {
         return;
     }
-    let written = OpenOptions::new().write(true).open(&other).unwrap();
-    written.write_all_at(&vec![8; MB], 0).unwrap();
+    let mut written = OpenOptions::new().write(true).open(&other).unwrap();
+    written.write_all(&vec![8; MB]).unwrap();
     written.sync_all().unwrap();
     assert_eq!(own_size(&other).unwrap(), MB as u64);
     assert_eq!(own_size(&one).unwrap(), MB as u64);

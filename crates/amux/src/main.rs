@@ -19,6 +19,7 @@ mod connect;
 mod in_sandboxes;
 mod mac_app;
 mod machine;
+mod own_server;
 mod pairing;
 mod panics;
 mod profiles;
@@ -563,14 +564,14 @@ enum Internal {
     },
     /// Host one virtual machine: the folder says what it is made of. With
     /// `--asleep` it waits to be told what to load.
-    #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes; servers use Firecracker
+    #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
     Machine {
         dir: PathBuf,
         #[arg(long)]
         asleep: bool,
     },
     /// In a virtual machine on a Mac: have the Mac open its connections.
-    #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes; machines run Linux
+    #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
     Network,
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
@@ -624,11 +625,11 @@ fn main() -> ExitCode {
             panics::directory(&dir);
             ExitCode::from(agent::main(dir, agent::Websites::default()).clamp(0, 255) as u8)
         }
-        #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes; servers use Firecracker
+        #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Machine { dir, asleep },
         } => report(machine::run(&dir, asleep)),
-        #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes; machines run Linux
+        #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Network,
         } => report(block_on(vm_net::serve(machine::say_ready))),

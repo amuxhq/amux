@@ -97,61 +97,6 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
     })
 }
 
-/// Where this machine's sandboxes are, where it is one that can have any.
-#[cfg(not(target_os = "macos"))]
-fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
-    node::own_server::Places::here(config.channel_name())
-}
-
-/// For whoever works on sandboxes on a Mac (docs/MAC_SANDBOXES.md): a folder
-/// with the `disk` and `kernel` machines start from, in place of the published
-/// ones, and the file that is amux inside them, in place of a release's.
-#[cfg(target_os = "macos")]
-const SANDBOX_IMAGE_ENV: &str = "AMUX_SANDBOX_IMAGE";
-#[cfg(target_os = "macos")]
-const SANDBOX_AMUX_ENV: &str = "AMUX_SANDBOX_AMUX";
-
-/// The same for a Mac. This daemon holds its sandboxes itself, from here on.
-#[cfg(target_os = "macos")]
-fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
-    use vmd::mac::{Inside, Parts};
-
-    let root = config.root.join("sandboxes");
-    let image = std::env::var(SANDBOX_IMAGE_ENV).ok();
-    let image = image.or_else(|| vm_core::mac_image().map(str::to_owned));
-    let changed = Arc::new(tokio::sync::Notify::new());
-    let amux = std::env::current_exe().ok()?;
-    let inside = match std::env::var_os(SANDBOX_AMUX_ENV) {
-        Some(file) => Inside::File(file.into()),
-        None => Inside::Releases {
-            channel: config.channel_name().to_owned(),
-            manifest_url: config.manifest_url(),
-            kept: node::release::manifest(&amux),
-        },
-    };
-    let parts = Parts {
-        amux,
-        version: node::version().parse().ok()?,
-        inside,
-        image: image.clone(),
-    };
-    tokio::spawn(vmd::mac::hold(root.clone(), parts, changed.clone()));
-    let has_image = image.is_some();
-    let turn_on = {
-        let root = root.clone();
-        Arc::new(move |amounts| {
-            let image = image.as_deref().unwrap_or_default();
-            vmd::mac::turn_on(&root, amounts, image).map_err(std::io::Error::other)?;
-            changed.notify_one();
-            Ok(())
-        })
-    };
-    let socket = vmd::mac::socket(&root).ok()?;
-    node::own_server::Places::own(root, socket, has_image, turn_on)
-        .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
-        .ok()
-}
-
 /// How long a supervised daemon that asked its supervisor to restart it
 /// waits to be stopped before it exits by itself.
 const RESTART_PATIENCE: Duration = Duration::from_secs(10);
@@ -231,7 +176,7 @@ pub fn run_daemon(
             data_dir: config.root.clone(),
             boot_id: None,
             launch: Launch {
-                own_server: own_server(config),
+                own_server: crate::own_server::places(config),
                 ..launch(config)?
             },
             clock: Arc::new(agent_dir::SystemClock),

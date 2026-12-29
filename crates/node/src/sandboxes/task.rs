@@ -53,12 +53,10 @@ fn first_message(
     let body = match provider.kind {
         Kind::Claude => wire::ClaudeItem {
             kind: Some(wire::claude_item::Kind::Prompt(wire::Prompt::default())),
-            ..wire::ClaudeItem::default()
         }
         .encode_to_vec(),
         _ => wire::CodexItem {
             kind: Some(wire::codex_item::Kind::Prompt(wire::Prompt::default())),
-            ..wire::CodexItem::default()
         }
         .encode_to_vec(),
     };

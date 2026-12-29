@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::places::Turn;
 use crate::provider::{
-    Facts, From, Listing, MachineName, MachineRef, Plan, Power, ProviderError, RunOutput, Size,
+    Facts, From, Listing, MachineName, MachineRef, Plan, Power, ProviderError, Size,
 };
 
 /// Milliseconds on the clock of whoever asks.

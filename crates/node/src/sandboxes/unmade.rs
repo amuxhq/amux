@@ -115,8 +115,7 @@ async fn is_up_once_wanted(runtime: &Runtime, host: HostId) -> bool {
         want.heard().await;
         let _ = standing.wait_for(is_known).await;
     }
-    let is_up = standing.borrow().up;
-    is_up
+    standing.borrow().up
 }
 
 /// Files the chat of the sandbox `host` where that cannot be started to do it.

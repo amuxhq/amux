@@ -58,8 +58,8 @@ message SandboxConfig {
   // subagent there reports to it. Said once, with the work.
   SandboxStarter starter = 21;
   // The paired device whose virtual machine this is, for a sandbox on a
-  // person's own server.
-  optional SandboxLine server = 22;
+  // person's own computer.
+  optional SandboxLine device = 22;
   // The person's time zone, by its IANA name (`Europe/Oslo`), as the device
   // that sends this is in it. Empty where that device has none of its own: the
   // sandbox then stays in the one it is in.

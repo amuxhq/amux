@@ -10,7 +10,7 @@ amux_rust_library(
     },
 )
 
-# Not shipped: what tries the service on a real server.
+# Not shipped: what tries the service on a real computer.
 amux_rust_binary(
     name = "vmd-proof",
     crate_root = "src/bin/vmd-proof.rs",

@@ -51,7 +51,7 @@ impl ProfileRuntime {
             .shared_sandbox(id)
             .ok_or_else(|| cannot("it was deleted"))?;
         let (provider, _) = self
-            .account_of(&sandbox.provider_id)
+            .account_of(&sandbox.sandbox_provider_id)
             .ok_or_else(|| cannot("its account is no longer connected"))?;
         let facts = provider.facts();
         let machine = sandbox.machine.as_ref();
@@ -98,7 +98,7 @@ async fn restart(runtime: &Runtime, unit: &Unit) {
             // Refused while something is at work in it, which is asked about
             // again.
             let _ = me.sleep_now(unit.id).await;
-        } else if let Some((provider, _)) = me.account_of(&sandbox.provider_id)
+        } else if let Some((provider, _)) = me.account_of(&sandbox.sandbox_provider_id)
             && let Some(machine) = sandbox.machine
             && let Ok(listing) = provider.list().await
         {

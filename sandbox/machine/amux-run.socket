@@ -1,5 +1,5 @@
 [Unit]
-Description=Commands from the server this machine is on
+Description=Commands from the computer this machine is on
 
 [Socket]
 ListenStream=vsock::1024

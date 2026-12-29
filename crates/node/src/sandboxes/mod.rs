@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex, Weak};
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::{Heard, Trouble};
-use sandbox_core::places::Places;
 use sandbox_core::provider::Plan;
+use sandbox_core::slots::Slots;
 use sandbox_core::tell::Tells;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
@@ -73,7 +73,7 @@ pub(crate) struct Standing {
     pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<i64>,
-    /// It is up again, or on its way, after its server ended it for want of
+    /// It is up again, or on its way, after its computer ended it for want of
     /// memory.
     pub ran_out: bool,
     /// It takes calls.
@@ -108,8 +108,8 @@ impl Standing {
             Some(Trouble::Paused) => SandboxTrouble::Paused,
             Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
             Some(Trouble::Busy) => SandboxTrouble::Busy,
-            Some(Trouble::ServerOffline) => SandboxTrouble::ServerOffline,
-            Some(Trouble::ServerGettingReady) => SandboxTrouble::ServerGettingReady,
+            Some(Trouble::DeviceOffline) => SandboxTrouble::DeviceOffline,
+            Some(Trouble::DeviceGettingReady) => SandboxTrouble::DeviceGettingReady,
         }
     }
 }
@@ -202,7 +202,7 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     /// Those that wait for a place, by the account that has none.
-    places: Mutex<BTreeMap<Vec<u8>, Places<HostId>>>,
+    slots: Mutex<BTreeMap<Vec<u8>, Slots<HostId>>>,
     /// What the person's phones are told of them, by account.
     tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
     /// What each account charged and has, by account.
@@ -223,7 +223,7 @@ impl Sandboxes {
     pub(crate) fn new() -> Self {
         Self {
             units: Mutex::default(),
-            places: Mutex::default(),
+            slots: Mutex::default(),
             tells: Mutex::default(),
             charges: Mutex::default(),
             strangers: watch::Sender::default(),
@@ -238,14 +238,18 @@ impl Sandboxes {
         self.units.lock().unwrap().get(&id).cloned()
     }
 
-    /// What `does` comes to with the line for the account `provider_id`. The
+    /// What `does` comes to with the line for the account `sandbox_provider_id`. The
     /// first in it looks again what it may do.
-    fn in_line<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Places<HostId>) -> T) -> T {
-        let mut all = self.places.lock().unwrap();
-        let places = all.entry(provider_id.to_vec()).or_default();
-        let before = places.clone();
-        let answer = does(places);
-        let first = places.first().filter(|_| *places != before);
+    fn in_line<T>(
+        &self,
+        sandbox_provider_id: &[u8],
+        does: impl FnOnce(&mut Slots<HostId>) -> T,
+    ) -> T {
+        let mut all = self.slots.lock().unwrap();
+        let slots = all.entry(sandbox_provider_id.to_vec()).or_default();
+        let before = slots.clone();
+        let answer = does(slots);
+        let first = slots.first().filter(|_| *slots != before);
         drop(all);
         if let Some(first) = first.and_then(|first| self.get(first)) {
             first.ring.notify_one();
@@ -253,21 +257,25 @@ impl Sandboxes {
         answer
     }
 
-    /// What `does` comes to with what is told of the account `provider_id`.
-    fn of_tells<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Tells<HostId>) -> T) -> T {
+    /// What `does` comes to with what is told of the account `sandbox_provider_id`.
+    fn of_tells<T>(
+        &self,
+        sandbox_provider_id: &[u8],
+        does: impl FnOnce(&mut Tells<HostId>) -> T,
+    ) -> T {
         let mut all = self.tells.lock().unwrap();
-        does(all.entry(provider_id.to_vec()).or_default())
+        does(all.entry(sandbox_provider_id.to_vec()).or_default())
     }
 
-    /// What `does` comes to with what is known the account `provider_id`
+    /// What `does` comes to with what is known the account `sandbox_provider_id`
     /// charges.
     fn of_charges<T>(
         &self,
-        provider_id: &[u8],
+        sandbox_provider_id: &[u8],
         does: impl FnOnce(&mut charges::Charges) -> T,
     ) -> T {
         let mut all = self.charges.lock().unwrap();
-        does(all.entry(provider_id.to_vec()).or_default())
+        does(all.entry(sandbox_provider_id.to_vec()).or_default())
     }
 
     fn all(&self) -> Vec<Arc<Unit>> {
@@ -372,7 +380,7 @@ impl ProfileRuntime {
         for (id, sandbox) in &listed {
             let device = SharedDevice {
                 platform: wire::Platform::Linux as i32,
-                name: self.runs_on(&sandbox.provider_id),
+                name: self.runs_on(&sandbox.sandbox_provider_id),
                 pubkey: sandbox.pubkey.clone(),
                 ..SharedDevice::default()
             };
@@ -424,11 +432,11 @@ impl ProfileRuntime {
     /// marked there; none once the account was disconnected.
     fn account_of(
         self: &Arc<Self>,
-        provider_id: &[u8],
+        sandbox_provider_id: &[u8],
     ) -> Option<(Arc<dyn SandboxProvider>, String)> {
         let find = |list: &List| {
             connected(list)
-                .find(|(id, _)| id.as_bytes() == provider_id)
+                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
                 .map(|(_, account)| account)
         };
         let account = self.shared().read(find)?;
@@ -437,14 +445,14 @@ impl ProfileRuntime {
 
     /// What a sandbox runs on, as a person says it, which is the name its host
     /// goes by: its chats have names of their own.
-    fn runs_on(&self, provider_id: &[u8]) -> String {
+    fn runs_on(&self, sandbox_provider_id: &[u8]) -> String {
         let account = self.shared().read(|list| {
             connected(list)
-                .find(|(id, _)| id.as_bytes() == provider_id)
+                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
                 .map(|(_, account)| account)
         });
         match account {
-            Some(server) if server.kind() == SandboxProviderKind::Server => server.label,
+            Some(computer) if computer.kind() == SandboxProviderKind::Device => computer.label,
             account => {
                 let cloud = account.and_then(|account| wire::clouds::cloud(account.kind()));
                 cloud.map_or("Sandbox", |cloud| cloud.name).to_owned()

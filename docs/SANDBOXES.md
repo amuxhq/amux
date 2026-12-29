@@ -4,7 +4,7 @@
 sandboxes, adding a provider, or trying either on real machines.*
 
 A sandbox is a machine of its own for one piece of work: a chat, usually with
-a repository, on a machine at a provider's or on the person's own server. It
+a repository, on a machine at a provider's or on the person's own computer. It
 runs an ordinary amux daemon and is an ordinary host to the person's devices,
 except that they look after it and it puts itself to sleep.
 
@@ -16,8 +16,8 @@ except that they look after it and it puts itself to sleep.
 | `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
-How the person's own server says that it can hold machines, is set up from any
-device, and holds them is in [sandboxes on a server](SANDBOX_SERVERS.md). The list the devices share, and
+How the person's own computer says that it can hold machines, is set up from any
+device, and holds them is in [sandboxes on your own computer](SANDBOX_COMPUTERS.md). The list the devices share, and
 what a sandbox is given of it, is in
 [the network protocol](PROTOCOL.md#the-list-a-persons-devices-share).
 
@@ -48,7 +48,7 @@ the system lets an app do so.
 
 **Waiting for a place costs no starts.** boat counts a start it refuses, since
 as many are awake as the plan allows, against those of the hour and the day. So
-the sandboxes a device wants there wait in a line (`sandbox-core`'s `places`).
+the sandboxes a device wants there wait in a line (`sandbox-core`'s `slots`).
 The first looks at the listing every five seconds and asks again once fewer are
 up, or after five minutes, which grows to an hour: a listing has amux's machines
 only. That comes to 27 starts a day. One its person asks for is tried at once.
@@ -93,7 +93,7 @@ to it tells it. A message to the chat before then opens it again.
 **How a sandbox stands is decided with what is done next,** both by
 `sandbox-core`'s `device`. The daemon's loop (`node/src/sandboxes/tend.rs`)
 shows it what this device sees (`Seen`: who wants the sandbox, its link, whether
-the account pays, whether its server can be asked), does the one thing it
+the account pays, whether its computer can be asked), does the one thing it
 answers, and passes on how the sandbox stands. So every wait and every word has
 one place and is under the same tests (`sandbox-fakes/src/deciding_tests.rs`).
 
@@ -469,10 +469,10 @@ shell or by an agent runs where one started in an app would.
 What differs between them is data (`provider::Facts`), so the deciding has no
 special cases and names no provider.
 
-| | boat | Sprites | E2B | The person's server |
+| | boat | Sprites | E2B | The person's computer |
 | --- | --- | --- | --- | --- |
-| Asked by | its HTTP API, with a key | its HTTP API, with a key | its HTTP API, with a key | `MachineService`, over the link to the server |
-| Reached through | the relay | the relay | the relay | the server's own amux, on any plan ([the line](SANDBOX_SERVERS.md#the-line-to-the-servers-amux)); the relay too with Pro |
+| Asked by | its HTTP API, with a key | its HTTP API, with a key | its HTTP API, with a key | `MachineService`, over the link to the computer |
+| Reached through | the relay | the relay | the relay | the computer's own amux, on any plan ([the line](SANDBOX_COMPUTERS.md#the-line-to-the-computers-amux)); the relay too with Pro |
 | Sleeps after nothing went on for | 10 minutes: it wakes slowly after a long sleep | 2 minutes | 2 minutes | 15 minutes |
 | Puts itself to sleep | yes | yes | no: a device stops it, or its limit does | yes |
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
@@ -651,8 +651,8 @@ minutes at boat, starting machines about eight times. It prints each check and
 what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
-The key for Sprites is on a line `fly:`. A person's own server has the path of
-a socket instead ([how](SANDBOX_SERVERS.md#trying-it-on-a-server)). A third word names a file to keep what
+The key for Sprites is on a line `fly:`. A person's own computer has the path of
+a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third word names a file to keep what
 the provider answered in, with nothing in it of whose account it was.
 `crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
@@ -665,8 +665,8 @@ of that.
 `spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
-other test; those about a person's own server run on the service such a server
-has, whose machines are folders too (`spec_own_server` has more of them). The
+other test; those about a person's own computer run on the service such a computer
+has, whose machines are folders too (`spec_own_computer` has more of them). The
 same stories run on a provider's machines when asked to. The
 daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
@@ -724,7 +724,7 @@ Then:
      "keys": "/path/to/keys"
    }
    ```
-   `provider` is `boat`, `sprites`, `e2b` or `server`. `asleep_secs`, as
+   `provider` is `boat`, `sprites`, `e2b` or `device`. `asleep_secs`, as
    `[120, 900]`, has the first story leave its machine asleep for so long, one
    sleep after another, and `works_secs` says how long the turn takes in the
    one about a long turn. `times` is a file a story adds to: how long it was

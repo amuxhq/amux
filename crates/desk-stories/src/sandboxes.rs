@@ -169,11 +169,11 @@ pub const SCENES: &[Scene] = &[
     a_lost_device,
     this_mac,
     this_mac_runs_them,
-    their_servers,
-    setting_a_server_up,
-    a_server_for_an_administrator,
-    changing_a_server,
-    a_server_to_start_on,
+    their_computers,
+    setting_a_computer_up,
+    a_computer_for_an_administrator,
+    changing_a_computer,
+    a_computer_to_start_on,
 ];
 
 /// Two repositories, one with a file of secrets, sandboxes awake and
@@ -348,7 +348,7 @@ fn in_its_chat(screens: &Screens) {
     let said = shown::waits_for_memory(&mut at.window.w, of, sandbox.clone());
     at.says(|at| at.said.sandboxes = said);
     at.show(screens, "sandboxes.chat-waits");
-    let said = shown::waits_for_a_server(&mut at.window.w, of, sandbox);
+    let said = shown::waits_for_a_computer(&mut at.window.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
 }
@@ -446,8 +446,8 @@ fn a_lost_device(screens: &Screens) {
     at.show(screens, "sandboxes.replace");
 }
 
-/// A server that can run sandboxes, paired with the Mac, from its row.
-fn a_server(says: wire::SandboxServer) -> (Boxed, Machine) {
+/// A computer that can run sandboxes, paired with the Mac, from its row.
+fn a_computer(says: wire::SandboxesOnHost) -> (Boxed, Machine) {
     let mut at = boxed(Sandboxes::all_well);
     let atlas = at.window.w.server("atlas");
     at.window.w.pair(at.mac, atlas);
@@ -468,7 +468,7 @@ fn this_mac(screens: &Screens) {
     shown::offered_here(&mut at.window.w, at.mac);
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.this-computer");
-    at.does(SandboxesAct::SetUpServer(ByteKey(at.mac.host_id())));
+    at.does(SandboxesAct::SetUpOnDevice(ByteKey(at.mac.host_id())));
     at.show(screens, "sandboxes.this-computer-set-up");
 }
 
@@ -477,58 +477,58 @@ fn this_mac_runs_them(screens: &Screens) {
     shown::held_here(&mut at.window.w, at.mac);
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.this-computer-on");
-    at.does(SandboxesAct::ChangeServer(ByteKey(at.mac.host_id())));
+    at.does(SandboxesAct::ChangeOnDevice(ByteKey(at.mac.host_id())));
     at.show(screens, "sandboxes.this-computer-change");
-    at.does(SandboxesAct::TurnOffServer(ByteKey(at.mac.host_id())));
+    at.does(SandboxesAct::TurnOffOnDevice(ByteKey(at.mac.host_id())));
     at.show(screens, "sandboxes.this-computer-turn-off");
 }
 
-/// The person's own servers beside boat, each as it stands.
-fn their_servers(screens: &Screens) {
+/// The person's own computers beside boat, each as it stands.
+fn their_computers(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
-    shown::servers(&mut at.window.w, at.mac);
+    shown::computers(&mut at.window.w, at.mac);
     at.window.w.settle();
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
-    at.show(screens, "sandboxes.servers");
+    at.show(screens, "sandboxes.computers");
 }
 
-fn setting_a_server_up(screens: &Screens) {
-    let (mut at, atlas) = a_server(shown::offered("ada", RootAccess::Password, ""));
+fn setting_a_computer_up(screens: &Screens) {
+    let (mut at, atlas) = a_computer(shown::offered("ada", RootAccess::Password, ""));
     atlas.sandboxes(|it| it.sudo = "open sesame".to_owned());
     let host = || ByteKey(atlas.host_id());
-    at.does(SandboxesAct::SetUpServer(host()));
-    at.show(screens, "sandboxes.server-set-up");
+    at.does(SandboxesAct::SetUpOnDevice(host()));
+    at.show(screens, "sandboxes.computer-set-up");
     type_password(&mut at, "open says me");
-    at.does(SandboxesAct::SendServer);
-    at.show(screens, "sandboxes.server-wrong-password");
+    at.does(SandboxesAct::SendOnDevice);
+    at.show(screens, "sandboxes.computer-wrong-password");
     type_password(&mut at, "open sesame");
-    at.does(SandboxesAct::SendServer);
-    at.show(screens, "sandboxes.server-begun");
+    at.does(SandboxesAct::SendOnDevice);
+    at.show(screens, "sandboxes.computer-begun");
 }
 
 /// Whoever is an administrator there runs a command.
-fn a_server_for_an_administrator(screens: &Screens) {
-    let (mut at, atlas) = a_server(shown::offered("jlw", RootAccess::Administrator, ""));
-    at.does(SandboxesAct::SetUpServer(ByteKey(atlas.host_id())));
-    at.show(screens, "sandboxes.server-administrator");
+fn a_computer_for_an_administrator(screens: &Screens) {
+    let (mut at, atlas) = a_computer(shown::offered("jlw", RootAccess::Administrator, ""));
+    at.does(SandboxesAct::SetUpOnDevice(ByteKey(atlas.host_id())));
+    at.show(screens, "sandboxes.computer-administrator");
 }
 
-fn changing_a_server(screens: &Screens) {
-    let (mut at, atlas) = a_server(shown::held(|_| {}));
+fn changing_a_computer(screens: &Screens) {
+    let (mut at, atlas) = a_computer(shown::held(|_| {}));
     let id = atlas.host_id();
-    at.says(|it| it.on_a_server(id.clone(), "atlas"));
-    at.does(SandboxesAct::ChangeServer(ByteKey(id.clone())));
+    at.says(|it| it.on_a_computer(id.clone(), "atlas"));
+    at.does(SandboxesAct::ChangeOnDevice(ByteKey(id.clone())));
     at.does(SandboxesAct::GiveMemory(48));
-    at.show(screens, "sandboxes.server-change");
+    at.show(screens, "sandboxes.computer-change");
     at.does(SandboxesAct::PutAwaySheet);
-    at.does(SandboxesAct::TurnOffServer(ByteKey(id)));
-    at.show(screens, "sandboxes.server-turn-off");
+    at.does(SandboxesAct::TurnOffOnDevice(ByteKey(id)));
+    at.show(screens, "sandboxes.computer-turn-off");
 }
 
-/// With nothing connected, a server the person has comes first.
-fn a_server_to_start_on(screens: &Screens) {
-    let (mut at, _) = a_server(shown::offered("ada", RootAccess::Password, ""));
+/// With nothing connected, a computer the person has comes first.
+fn a_computer_to_start_on(screens: &Screens) {
+    let (mut at, _) = a_computer(shown::offered("ada", RootAccess::Password, ""));
     at.says(|it| it.said.providers.clear());
     at.new_sandbox(TASK);
-    at.show(screens, "sandboxes.new-server");
+    at.show(screens, "sandboxes.new-computer");
 }

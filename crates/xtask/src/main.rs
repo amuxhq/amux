@@ -249,7 +249,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.ReadSharedFileResponse",
         ".amux.v1.FoundText",
         ".amux.v1.SaveSharedFileRequest",
-        ".amux.v1.SetUpSandboxServerRequest",
+        ".amux.v1.SetUpSandboxesRequest",
         ".amux.v1.SignInProgramRequest",
     ]);
     // Maps that appear in core checkpoints/rings encode in key order, so a

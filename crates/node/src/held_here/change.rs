@@ -1,4 +1,4 @@
-//! Changing what sandboxes on this server may have, and turning them off.
+//! Changing what sandboxes on this computer may have, and turning them off.
 //! Root's part does both because the account they are for asks, so neither
 //! takes a password; it refuses where an administrator set them up.
 
@@ -9,7 +9,7 @@ use vm_core::{Amounts, State};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{ErrorCode, MachineLimits, SetMachineLimitsRequest, TurnOffMachinesRequest};
 
-use super::{Places, service, state};
+use super::{Paths, service, state};
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{SANDBOX, entries};
@@ -24,34 +24,34 @@ fn said(status: Status) -> wire::Error {
 
 impl ProfileRuntime {
     /// The sandboxes here, if they are this account's, and root's part.
-    async fn held_here(
+    async fn with_them_on(
         &self,
     ) -> Result<
         (
-            Places,
+            Paths,
             State,
             MachineServiceClient<tonic::transport::Channel>,
         ),
         wire::Error,
     > {
         let off = || not("Sandboxes aren’t turned on there.");
-        let places = self.launch().own_server.ok_or_else(off)?;
-        let may = self.own_server.may.lock().unwrap().clone();
-        let state = state(&places.root).map_err(|error| not(&error.to_string()))?;
+        let paths = self.launch().held_here.ok_or_else(off)?;
+        let may = self.held_here.may.lock().unwrap().clone();
+        let state = state(&paths.root).map_err(|error| not(&error.to_string()))?;
         let mine = state.filter(|state| may.is_some_and(|(account, _)| account.uid == state.owner));
         let state = mine.ok_or_else(off)?;
         if state.by_administrator {
             return Err(not(
-                "An administrator of this server set its sandboxes up, and changes them.",
+                "An administrator of this computer set its sandboxes up, and changes them.",
             ));
         }
-        let channel = service(&places.socket).await.map_err(said)?;
-        Ok((places, state, wire::machine_service_client(channel)))
+        let channel = service(&paths.socket).await.map_err(said)?;
+        Ok((paths, state, wire::machine_service_client(channel)))
     }
 
-    pub(crate) async fn change_server(&self, to: Amounts) -> Result<(), wire::Error> {
-        let (places, state, mut root) = self.held_here().await?;
-        if let Some(why) = to.refused(&places.look(), state.amounts.disk_gb) {
+    pub(crate) async fn change_here(&self, to: Amounts) -> Result<(), wire::Error> {
+        let (paths, state, mut root) = self.with_them_on().await?;
+        if let Some(why) = to.refused(&paths.look(), state.amounts.disk_gb) {
             return Err(wire_error(ErrorCode::InvalidArgument, &why));
         }
         let limits = Some(MachineLimits {
@@ -61,34 +61,34 @@ impl ProfileRuntime {
         root.set_machine_limits(SetMachineLimitsRequest { limits })
             .await
             .map_err(said)?;
-        self.own_server.ring.notify_one();
+        self.held_here.ring.notify_one();
         Ok(())
     }
 
-    pub(crate) async fn turn_off_server(&self) -> Result<(), wire::Error> {
-        let (places, _, mut root) = self.held_here().await?;
+    pub(crate) async fn turn_off_here(&self) -> Result<(), wire::Error> {
+        let (paths, _, mut root) = self.with_them_on().await?;
         root.turn_off_machines(TurnOffMachinesRequest {})
             .await
             .map_err(said)?;
         // Root answered that it will. It begins by taking away what says that
         // they are on, which the look below is to find gone.
         for _ in 0..50 {
-            if matches!(super::state(&places.root), Ok(None)) {
+            if matches!(super::state(&paths.root), Ok(None)) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        self.own_server.ring.notify_one();
+        self.held_here.ring.notify_one();
         Ok(())
     }
 
-    /// Forgets every sandbox that was on this server, on every device: their
+    /// Forgets every sandbox that was on this computer, on every device: their
     /// machines went as it was turned off, whoever did that.
     pub(super) fn forget_sandboxes_here(&self) {
         let mine = self.host();
         let gone: Vec<_> = self.shared().read(|list| {
             entries(list)
-                .filter(|(_, sandbox)| sandbox.provider_id == mine.as_bytes())
+                .filter(|(_, sandbox)| sandbox.sandbox_provider_id == mine.as_bytes())
                 .map(|(id, _)| id)
                 .collect()
         });

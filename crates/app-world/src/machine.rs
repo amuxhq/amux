@@ -257,9 +257,9 @@ impl Machine {
         look(&self.here().shell.secrets.borrow())
     }
 
-    /// Has the device say this of being a server for sandboxes.
-    pub fn says_of_sandboxes(&self, said: Option<wire::SandboxServer>) {
-        self.here().shell.sandboxes.borrow_mut().server = said;
+    /// Has the device say this of being a computer for sandboxes.
+    pub fn says_of_sandboxes(&self, said: Option<wire::SandboxesOnHost>) {
+        self.here().shell.sandboxes.borrow_mut().computer = said;
         self.here().shell.moved.set(true);
         self.said_again();
     }

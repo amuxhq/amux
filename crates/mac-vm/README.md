@@ -2,7 +2,7 @@
 
 Runs one Linux virtual machine on a Mac with Apple silicon, and puts it to
 sleep with its programs running. It is what a sandbox on a Mac is in; on a
-Linux server that is Firecracker (`crates/vmd`).
+Linux computer that is Firecracker (`crates/vmd`).
 
 One process is one machine. It is started on a folder:
 

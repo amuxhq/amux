@@ -195,11 +195,11 @@ pub struct SandboxSheet {
     pub providers: Vec<ProviderGroup>,
     /// To be given to a page that asks for it.
     pub code: Option<String>,
-    /// How much of a server they may have.
+    /// How much of a computer they may have.
     pub amounts: Vec<Amount>,
     /// Said under those.
     pub foot: Option<String>,
-    /// To be run on a server, and what is said over it.
+    /// To be run on a computer, and what is said over it.
     pub command: Option<String>,
     pub command_words: Option<String>,
     /// Files shown whole: each one's path, and what is in it.
@@ -324,9 +324,9 @@ impl Sandboxes {
         known: Known<'_>,
         at: &wire::SandboxProviderStatus,
     ) -> ProviderRow {
-        let id = || ByteKey(at.provider_id.clone());
+        let id = || ByteKey(at.sandbox_provider_id.clone());
         let all = known.said.sandboxes.iter();
-        let there = all.filter(|one| one.provider_id == at.provider_id);
+        let there = all.filter(|one| one.sandbox_provider_id == at.sandbox_provider_id);
         let awake = there.filter(|one| super::once::is_awake(one)).count();
         let line = [
             Some(at.label.clone()).filter(|label| !label.is_empty()),
@@ -338,11 +338,11 @@ impl Sandboxes {
             false => line.join(" · "),
         };
         ProviderRow {
-            notice: known.provider_notice(profile, &at.provider_id, self),
+            notice: known.provider_notice(profile, &at.sandbox_provider_id, self),
             menu: vec![self.button(profile, "Disconnect…", SandboxesAct::Disconnect(id()))],
             ..ProviderRow::new(
-                at.provider_id.clone(),
-                known.provider_name(&at.provider_id),
+                at.sandbox_provider_id.clone(),
+                known.provider_name(&at.sandbox_provider_id),
                 line,
             )
         }
@@ -385,19 +385,19 @@ impl Sandboxes {
         page.yours = self.yours(profile, known);
         page.unknown = (said.unknown_machines.iter())
             .map(|machine| {
-                let provider = || ByteKey(machine.provider_id.clone());
+                let provider = || ByteKey(machine.sandbox_provider_id.clone());
                 let name = || machine.name.clone();
                 let recover = SandboxesAct::Recover {
                     provider: provider(),
                     name: name(),
                 };
-                let delete = SandboxesAct::DeleteMachine {
+                let delete = SandboxesAct::DeleteUnknownMachine {
                     provider: provider(),
                     name: name(),
                 };
                 UnknownRow {
                     name: name(),
-                    provider: known.provider_name(&machine.provider_id),
+                    provider: known.provider_name(&machine.sandbox_provider_id),
                     recover: self.button(profile, "Recover", recover),
                     delete: self.button(profile, "Delete", delete),
                 }
@@ -422,7 +422,7 @@ impl Sandboxes {
         };
         let script = at.set_up.as_ref();
         let ready_on = at.at.iter().filter(|at| at.copy_made_at_ms.is_some());
-        let ready_on = ready_on.map(|at| known.computer(&at.provider_id, false));
+        let ready_on = ready_on.map(|at| known.computer(&at.sandbox_provider_id, false));
         let ready_on: Vec<_> = ready_on.collect();
         let anywhere = |standing| at.at.iter().any(|at| at.standing() == standing);
         let line = match () {
@@ -460,7 +460,8 @@ impl Sandboxes {
         let checks_out = !here.is_some_and(|host| host.platform().is_phone());
         // A size is one of the provider its next sandbox runs on.
         let mut providers = known.said.providers.iter();
-        let usual = (providers.clone()).find(|one| one.provider_id == at.usual_provider_id);
+        let usual =
+            (providers.clone()).find(|one| one.sandbox_provider_id == at.usual_sandbox_provider_id);
         let usual = usual.or_else(|| providers.next());
         let sizes: BTreeSet<MachineSize> = (usual.iter().flat_map(|at| &at.sizes))
             .map(MachineSize::from)
@@ -579,7 +580,7 @@ impl Sandboxes {
     }
 
     /// Whose the devices are that nobody has said, once something would be
-    /// shared with one: a server a person types `amux secret run` on has to
+    /// shared with one: a computer a person types `amux secret run` on has to
     /// be asked about where they have only secrets.
     pub(crate) fn questions(&self, profile: &ProfileId, told: &Told) -> Vec<Notice> {
         let Some(known) = Known::of(profile, told) else {
@@ -619,9 +620,10 @@ impl Sandboxes {
             }));
             let ended = known.said.providers.iter();
             let ended = ended.filter(|at| at.trouble() == SandboxTrouble::SignIn);
-            notices.extend(
-                ended.filter_map(|at| known.provider_notice(profile, &at.provider_id, self)),
-            );
+            notices
+                .extend(ended.filter_map(|at| {
+                    known.provider_notice(profile, &at.sandbox_provider_id, self)
+                }));
         }
         notices
     }
@@ -857,7 +859,7 @@ impl Sandboxes {
                 let disconnect = button("Disconnect", SandboxesAct::Confirm);
                 sheet.buttons.push(disconnect);
             }
-            Sheet::DeleteMachine { provider: id, name } => {
+            Sheet::DeleteUnknownMachine { provider: id, name } => {
                 sheet.title = format!("Delete {name}?");
                 sheet.words.push(format!(
                     "Everything in it goes from {}. No device of yours knows what that is.",
@@ -945,16 +947,16 @@ impl Sandboxes {
                     Some(_) => button("Import", SandboxesAct::ImportPersonal),
                 });
             }
-            Sheet::Server(it) => {
+            Sheet::Device(it) => {
                 let known = known?;
                 let host = known.fleet?.host(&it.host)?;
-                self.server_sheet(profile, known, it, host, &mut sheet)?;
+                self.device_sheet(profile, known, it, host, &mut sheet)?;
             }
             Sheet::TurnOff(id) => {
                 let known = known?;
                 sheet.title = format!("Turn Off Sandboxes on {}?", known.provider_name(id));
                 let there = known.said.sandboxes.iter();
-                let there = there.filter(|one| one.provider_id == *id);
+                let there = there.filter(|one| one.sandbox_provider_id == *id);
                 sheet.losses = there
                     .filter_map(|one| {
                         let loses = words::unpushed_in_short(&one.unpushed)?;

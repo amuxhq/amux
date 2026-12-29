@@ -279,7 +279,7 @@ pub fn add_done(theme: Theme) -> Shown {
 }
 
 /// One that can run sandboxes says so where adding it ends.
-pub fn add_done_server(theme: Theme) -> Shown {
+pub fn add_done_computer(theme: Theme) -> Shown {
     let mut w = World::new(1);
     let (here, atlas) = (w.machine("studio"), w.server("nova"));
     here.sandboxes(Sandboxes::all_well);

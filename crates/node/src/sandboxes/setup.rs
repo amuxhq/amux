@@ -417,7 +417,7 @@ impl ProfileRuntime {
         if self.copies_in_use().contains(last) {
             return;
         }
-        let Some((provider, _)) = self.account_of(&at.provider_id) else {
+        let Some((provider, _)) = self.account_of(&at.sandbox_provider_id) else {
             return;
         };
         let deleted = tokio::time::timeout(DELETED_WITHIN, provider.delete_copy(last)).await;
@@ -543,7 +543,7 @@ impl ProfileRuntime {
     async fn makes_machine(&self, at: &SetUpAt, run: &SetUpRun, id: Id) -> Result<(), wire::Error> {
         let sandbox = SharedSandbox {
             repository: at.address.clone(),
-            provider_id: at.provider_id.clone(),
+            sandbox_provider_id: at.sandbox_provider_id.clone(),
             purpose: SandboxPurpose::Copy as i32,
             ..SharedSandbox::default()
         };
@@ -599,7 +599,7 @@ impl ProfileRuntime {
             ProviderError::Gone => failed("its machine is there no more"),
             error => error,
         };
-        let account = self.account_of(&at.provider_id);
+        let account = self.account_of(&at.sandbox_provider_id);
         let (provider, mark) = account.ok_or_else(|| failed("its account is not connected"))?;
         let sandbox = self.shared_sandbox(HostId::from_bytes(id));
         let machine = sandbox.and_then(|sandbox| sandbox.machine);
@@ -671,10 +671,14 @@ impl ProfileRuntime {
             && run().is_some_and(|run| run.ran && run.sandbox_id == id.as_bytes())
     }
 
-    /// The size new sandboxes of the repository get at `provider_id`, and
+    /// The size new sandboxes of the repository get at `sandbox_provider_id`, and
     /// whether that can be changed later.
-    fn size_at(self: &Arc<Self>, provider_id: &[u8], address: &str) -> Option<(Size, bool)> {
-        let facts = self.account_of(provider_id)?.0.facts();
+    fn size_at(
+        self: &Arc<Self>,
+        sandbox_provider_id: &[u8],
+        address: &str,
+    ) -> Option<(Size, bool)> {
+        let facts = self.account_of(sandbox_provider_id)?.0.facts();
         let size = self.size_for(address).map(|size| {
             facts.nearest(Size {
                 cpus: size.cpus,
@@ -698,7 +702,7 @@ impl ProfileRuntime {
             let from = known.run?.from_copy;
             return known.copy.filter(|copy| copy.id == from);
         }
-        let (size, resizes) = self.size_at(&sandbox.provider_id, &sandbox.repository)?;
+        let (size, resizes) = self.size_at(&sandbox.sandbox_provider_id, &sandbox.repository)?;
         copy_for(known, resizes, size)
     }
 
@@ -753,7 +757,7 @@ impl ProfileRuntime {
         let starter = HostId::from_slice(&sandbox.started_by_host_id);
         let is_anothers =
             starter.is_ok_and(|starter| starter != self.host() && self.is_linked(starter));
-        let Some((provider, _)) = self.account_of(&sandbox.provider_id) else {
+        let Some((provider, _)) = self.account_of(&sandbox.sandbox_provider_id) else {
             return;
         };
         if !is_newest || is_anothers {
@@ -808,15 +812,15 @@ impl ProfileRuntime {
     pub(crate) fn build_clean_copy(
         self: &Arc<Self>,
         address: &str,
-        provider_id: &[u8],
+        sandbox_provider_id: &[u8],
     ) -> Result<(), wire::Error> {
         let cannot = |said: &str| wire_error(ErrorCode::FailedPrecondition, said);
-        if self.account_of(provider_id).is_none() {
+        if self.account_of(sandbox_provider_id).is_none() {
             return Err(cannot("its account is no longer connected"));
         }
         let at = SetUpAt {
             address: address.to_owned(),
-            provider_id: provider_id.to_vec(),
+            sandbox_provider_id: sandbox_provider_id.to_vec(),
         };
         let (saved, was_set_up) = self.shared().read(|list| {
             (
@@ -1014,7 +1018,7 @@ impl ProfileRuntime {
 
     /// How big a machine for `sandbox` would be, were it made now.
     pub(super) fn size_now(self: &Arc<Self>, sandbox: &SharedSandbox) -> Option<Size> {
-        let (size, resizes) = self.size_at(&sandbox.provider_id, &sandbox.repository)?;
+        let (size, resizes) = self.size_at(&sandbox.sandbox_provider_id, &sandbox.repository)?;
         let copied = match resizes {
             true => None,
             false => self.copy_to_start_from(sandbox).and_then(|copy| copy.size),
@@ -1115,7 +1119,7 @@ mod tests {
         for account in 1..=2 {
             let at = SetUpAt {
                 address: SHOP.into(),
-                provider_id: vec![account; 16],
+                sandbox_provider_id: vec![account; 16],
             };
             change(&mut list, at.name(), Some(known.encode_to_vec()));
         }

@@ -26,8 +26,8 @@ use sandbox_core::provider::{
 };
 use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
-use sandbox_fakes::own_server;
-use sandbox_fakes::pretend_server::PretendServer;
+use sandbox_fakes::own_computer;
+use sandbox_fakes::pretend_computer::PretendComputer;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 use serde::Deserialize;
@@ -41,9 +41,9 @@ pub struct Real {
     /// The relay's certificate, for this process to trust.
     pub relay_ca: PathBuf,
     pub pack: String,
-    /// `boat`, `sprites`, `e2b` or `server`.
+    /// `boat`, `sprites`, `e2b` or `device`.
     pub provider: String,
-    /// A file with a line `boat: <key>`, `fly:` for Sprites. A `server:` has
+    /// A file with a line `boat: <key>`, `fly:` for Sprites. A `device:` has
     /// where its service's socket is on this computer.
     pub keys: PathBuf,
     /// How long a story leaves a machine asleep before it wakes it, each time
@@ -134,7 +134,7 @@ impl Real {
             "boat" => Arc::new(Boat::new(key)),
             "sprites" => Arc::new(Sprites::new(key)),
             "e2b" => Arc::new(E2b::new(key)),
-            "server" => own_server::at(key),
+            "device" => own_computer::at(key),
             other => panic!("no provider is called {other}"),
         }
     }
@@ -154,8 +154,8 @@ impl Real {
 #[derive(Clone)]
 pub enum Ground {
     Pretend(Arc<Folders>),
-    /// A server of the person's own, which holds them itself.
-    Server(PretendServer),
+    /// A computer of the person's own, which holds them itself.
+    Computer(PretendComputer),
     Real(Arc<OnReal>),
 }
 
@@ -163,7 +163,7 @@ impl Ground {
     pub fn provider(&self) -> Arc<dyn SandboxProvider> {
         match self {
             Ground::Pretend(folders) => folders.clone(),
-            Ground::Server(server) => server.machines(),
+            Ground::Computer(computer) => computer.machines(),
             Ground::Real(real) => real.clone(),
         }
     }
@@ -175,7 +175,7 @@ impl Ground {
     /// How long a story waits for anything.
     pub fn patience(&self) -> Duration {
         match self {
-            Ground::Pretend(_) | Ground::Server(_) => PATIENCE,
+            Ground::Pretend(_) | Ground::Computer(_) => PATIENCE,
             // Until the image is published a Sprite installs what is on it
             // before its first turn, for up to two and a half minutes.
             Ground::Real(_) => Duration::from_secs(240),
@@ -204,7 +204,7 @@ impl Ground {
             Ground::Pretend(folders) => {
                 folders.rules().go_wrong(Verb::Create, Fault::AnswerLost);
             }
-            Ground::Server(_) => unimplemented!("a server's answer is lost with its link"),
+            Ground::Computer(_) => unimplemented!("a computer's answer is lost with its link"),
             Ground::Real(real) => real.loses_create.store(true, Relaxed),
         }
     }
@@ -213,7 +213,7 @@ impl Ground {
     pub fn mark(&self) -> String {
         match self {
             Ground::Pretend(_) => "abc123".to_owned(),
-            Ground::Server(_) => unimplemented!("a server picks its own"),
+            Ground::Computer(_) => unimplemented!("a computer picks its own"),
             Ground::Real(real) => real.mark.clone(),
         }
     }
@@ -222,8 +222,8 @@ impl Ground {
     pub async fn vanish(&self, id: &MachineRef) {
         match self {
             Ground::Pretend(folders) => folders.vanish(id),
-            Ground::Server(server) => {
-                let gone = server.machines().delete(id).await;
+            Ground::Computer(computer) => {
+                let gone = computer.machines().delete(id).await;
                 gone.expect("the machine goes");
             }
             Ground::Real(real) => real.at.delete(id).await.expect("the machine goes"),
@@ -236,7 +236,7 @@ impl Ground {
         match self {
             // Its programs are this computer's, so never by their names.
             Ground::Pretend(folders) => folders.kill_programs(id),
-            Ground::Server(server) => server.host().kill_programs(&id.0),
+            Ground::Computer(computer) => computer.host().kill_programs(&id.0),
             Ground::Real(real) => {
                 let kills = "for try in 1 2 3; do pkill -9 -x amux; sleep 1; done; true";
                 let killed = real.at.run(id, kills, b"").await;
@@ -249,7 +249,7 @@ impl Ground {
     pub fn end(&self) {
         match self {
             Ground::Pretend(folders) => folders.end(),
-            Ground::Server(server) => server.end(),
+            Ground::Computer(computer) => computer.end(),
             Ground::Real(real) => real.end(),
         }
     }
@@ -297,7 +297,7 @@ pub struct OnReal {
 const STOCK: &str = r#"set -e
 cd /opt
 if ! test -e amux-test/whole; then
-  # A break keeps what has come and asks for the rest, where the server can.
+  # A break keeps what has come and asks for the rest, where the computer can.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     ended=0
     curl -fsS -C - -o amux-test.tgz "$PACK" || ended=$?
@@ -325,7 +325,7 @@ if test -n "$REPOSITORY"; then
 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
   git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
 fi
-# Where a server's machines have it, it is a link to a disk of many's.
+# Where a computer's machines have it, it is a link to a disk of many's.
 rm -f /usr/local/bin/amux
 if test -n "$REAL"; then
   install -m 755 amux-test/amux /usr/local/bin/amux

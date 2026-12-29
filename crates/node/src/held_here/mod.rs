@@ -18,11 +18,11 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tonic::Status;
 use tonic::transport::{Channel, Endpoint};
-use vm_core::{Root, Server, Stage, State};
-use wire::sandbox_server::Standing;
+use vm_core::{Computer, Root, Stage, State};
+use wire::sandboxes_on_host::Standing;
 use wire::{
-    DescribeMachinesRequest, ListMachinesRequest, MachinePower, RootAccess, SandboxServer,
-    SandboxesHeld, SandboxesOffered,
+    DescribeMachinesRequest, ListMachinesRequest, MachinePower, RootAccess, SandboxesHeld,
+    SandboxesOffered, SandboxesOnHost,
 };
 
 use crate::runtime::ProfileRuntime;
@@ -47,7 +47,7 @@ const SUDO_PATIENCE: Duration = Duration::from_secs(10);
 
 /// This machine as a place for sandboxes, and where the parts of it are.
 #[derive(Clone)]
-pub struct Places {
+pub struct Paths {
     /// Where root keeps what sandboxes have, and says how they stand.
     pub root: PathBuf,
     /// What the root service answers on.
@@ -61,7 +61,7 @@ pub struct Places {
     /// The account amux runs as.
     pub account: Account,
     /// Finds out what the machine has now.
-    pub facts: Arc<dyn Fn() -> Server + Send + Sync>,
+    pub facts: Arc<dyn Fn() -> Computer + Send + Sync>,
     /// Turns sandboxes on where that takes no root, as on a Mac: whoever
     /// starts the daemon holds them beside it.
     pub turn_on: Option<TurnOn>,
@@ -69,9 +69,9 @@ pub struct Places {
 
 pub type TurnOn = Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>;
 
-impl std::fmt::Debug for Places {
+impl std::fmt::Debug for Paths {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Places")
+        f.debug_struct("Paths")
             .field("root", &self.root)
             .field("account", &self.account)
             .finish_non_exhaustive()
@@ -81,12 +81,12 @@ impl std::fmt::Debug for Places {
 /// How often it looks for itself.
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 
-impl Places {
-    /// A server's, as root's.
+impl Paths {
+    /// A computer's, as root's.
     pub fn here(channel: &str) -> Option<Self> {
         let account = Account::this()
             .inspect_err(|error| tracing::warn!(%error, "the account amux runs as is not known"));
-        Some(Places {
+        Some(Paths {
             root: vm_core::ROOT.into(),
             socket: vm_core::SOCKET.into(),
             sudo: "sudo".to_owned(),
@@ -105,11 +105,11 @@ impl Places {
         has_image: bool,
         turn_on: TurnOn,
     ) -> std::io::Result<Self> {
-        let facts = move || Server {
+        let facts = move || Computer {
             has_image,
             ..facts()
         };
-        Ok(Places {
+        Ok(Paths {
             root,
             socket,
             sudo: String::new(),
@@ -121,7 +121,7 @@ impl Places {
         })
     }
 
-    fn look(&self) -> Server {
+    fn look(&self) -> Computer {
         (self.facts)()
     }
 }
@@ -129,8 +129,8 @@ impl Places {
 /// What is known of this machine as a place for sandboxes, while it is
 /// followed as one.
 #[derive(Default)]
-pub(crate) struct OwnServer {
-    said: Mutex<Option<SandboxServer>>,
+pub(crate) struct HeldHere {
+    said: Mutex<Option<SandboxesOnHost>>,
     /// The account, and how it gets root, once both were found out.
     may: Mutex<Option<(Account, Root)>>,
     /// Has it looked at again now.
@@ -209,7 +209,7 @@ pub fn state(root: &Path) -> std::io::Result<Option<State>> {
 pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
     if !socket.exists() {
         return Err(Status::failed_precondition(
-            "Sandboxes aren't turned on for this server.",
+            "Sandboxes aren't turned on for this computer.",
         ));
     }
     let socket = socket.to_owned();
@@ -222,7 +222,7 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
             }
         }))
         .await
-        .map_err(|_| Status::unavailable("The server's sandboxes are starting."))
+        .map_err(|_| Status::unavailable("The computer's sandboxes are starting."))
 }
 
 /// What new machines here begin as.
@@ -273,30 +273,30 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
     })
 }
 
-/// What there is of sandboxes on a server.
+/// What there is of sandboxes on a computer.
 struct Found {
     state: Option<State>,
     /// None while its service doesn't answer.
     doing: Option<Doing>,
 }
 
-async fn found(places: &Places, account: &Account, state: Option<State>) -> Found {
+async fn found(paths: &Paths, account: &Account, state: Option<State>) -> Found {
     let is_on =
         matches!(&state, Some(state) if state.owner == account.uid && state.stage == Stage::On);
     let doing = match is_on {
-        true => doing(&places.socket).await.ok(),
+        true => doing(&paths.socket).await.ok(),
         false => None,
     };
     Found { state, doing }
 }
 
-/// How a server stands, from what was found on it.
-fn standing(account: &Account, root: Root, server: &Server, found: Found) -> SandboxServer {
+/// How a computer stands, from what was found on it.
+fn standing(account: &Account, root: Root, computer: &Computer, found: Found) -> SandboxesOnHost {
     let Found { state, doing } = found;
-    let offered = |failed: String| match server.obstacle() {
+    let offered = |failed: String| match computer.obstacle() {
         Some(why) => Standing::Cannot(why),
         None => {
-            let amounts = server.suggest();
+            let amounts = computer.suggest();
             Standing::Offered(SandboxesOffered {
                 root: match root {
                     Root::Free => RootAccess::Free,
@@ -344,56 +344,56 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
             }
         }
     };
-    SandboxServer {
+    SandboxesOnHost {
         account: account.name.clone(),
         standing: Some(standing),
-        most_memory_gb: (server.all_memory_mib / 1024) as u32,
-        free_disk_gb: (server.free_disk / GIB / 10 * 10) as u32,
+        most_memory_gb: (computer.all_memory_mib / 1024) as u32,
+        free_disk_gb: (computer.free_disk / GIB / 10 * 10) as u32,
     }
 }
 
 impl ProfileRuntime {
     /// Follows this machine as a place for sandboxes until the task is
     /// aborted; none on one that can't be.
-    pub(crate) fn start_own_server(&self) -> Option<JoinHandle<()>> {
-        let places = self.launch().own_server?;
-        let (runtime, own) = (self.me(), self.own_server.clone());
+    pub(crate) fn watch_held_here(&self) -> Option<JoinHandle<()>> {
+        let paths = self.launch().held_here?;
+        let (runtime, own) = (self.me(), self.held_here.clone());
         Some(tokio::spawn(async move {
-            let account = places.account.clone();
-            let root = match places.turn_on {
+            let account = paths.account.clone();
+            let root = match paths.turn_on {
                 Some(_) => Root::Free,
-                None => account.root(&places.sudo).await,
+                None => account.root(&paths.sudo).await,
             };
             *own.may.lock().unwrap() = Some((account.clone(), root));
-            let (mut server, mut looked) = (places.look(), Instant::now());
+            let (mut computer, mut looked) = (paths.look(), Instant::now());
             let mut handed_over: Option<Instant> = None;
             let mut stood = None;
             loop {
-                let at_work = at_work(&places.root);
-                let under_way = match state(&places.root) {
+                let at_work = at_work(&paths.root);
+                let under_way = match state(&paths.root) {
                     // Root is still clearing up after them, or has only just
-                    // begun: what this server can do is told once it is done.
+                    // begun: what this computer can do is told once it is done.
                     Ok(None) if at_work => true,
                     Ok(state) => {
                         // Sandboxes take their disk as they are turned on, and
                         // the system may be a while giving it back once they
                         // are off. Meanwhile there is too little for any.
                         let stands = Some((state.clone(), at_work));
-                        let moved = stood != stands || server.obstacle().is_some();
+                        let moved = stood != stands || computer.obstacle().is_some();
                         if moved || looked.elapsed() > FACTS_FOR {
-                            (server, looked) = (places.look(), Instant::now());
+                            (computer, looked) = (paths.look(), Instant::now());
                             stood = stands;
                         }
-                        let found = found(&places, &account, state).await;
+                        let found = found(&paths, &account, state).await;
                         let version = found.doing.as_ref().map(|doing| doing.version.clone());
                         let Some(me) = runtime.upgrade() else { return };
-                        let under_way = me.server_is(&account, &server, found);
+                        let under_way = me.computer_is(&account, &computer, found);
                         let amux = me.launch().install_path;
                         drop(me);
                         if let Some(there) = version
                             && handed_over.is_none_or(|at| at.elapsed() > hand_over::TRY_AGAIN)
                         {
-                            match hand_over::hand_over(&places, &amux, &there).await {
+                            match hand_over::hand_over(&paths, &amux, &there).await {
                                 Ok(true) => handed_over = Some(Instant::now()),
                                 Ok(false) => {}
                                 Err(error) => {
@@ -411,7 +411,7 @@ impl ProfileRuntime {
                 };
                 let wait = match under_way {
                     true => WHILE_UNDER_WAY,
-                    false => places.look_every,
+                    false => paths.look_every,
                 };
                 tokio::select! {
                     () = own.ring.notified() => {}
@@ -421,11 +421,11 @@ impl ProfileRuntime {
         }))
     }
 
-    /// Says how this server stands, wherever that moved, and answers whether
+    /// Says how this computer stands, wherever that moved, and answers whether
     /// it is being got ready.
-    fn server_is(&self, account: &Account, server: &Server, found: Found) -> bool {
+    fn computer_is(&self, account: &Account, computer: &Computer, found: Found) -> bool {
         // An attempt may have found that it was wrong about root.
-        let may = self.own_server.may.lock().unwrap().clone();
+        let may = self.held_here.may.lock().unwrap().clone();
         let root = may.map_or(Root::Somebody, |(_, root)| root);
         let stage = found
             .state
@@ -438,9 +438,9 @@ impl ProfileRuntime {
             Some(Stage::Failed(_)) => None,
             None => Some(false),
         };
-        let now = standing(account, root, server, found);
+        let now = standing(account, root, computer, found);
         let under_way = matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
-        let before = self.own_server.said.lock().unwrap().replace(now.clone());
+        let before = self.held_here.said.lock().unwrap().replace(now.clone());
         if before.as_ref() != Some(&now) {
             self.tell_own_host();
         }
@@ -453,9 +453,9 @@ impl ProfileRuntime {
         under_way
     }
 
-    /// What this server says of itself on its own entry.
-    pub(crate) fn server_said(&self) -> Option<SandboxServer> {
-        self.own_server.said.lock().unwrap().clone()
+    /// What this computer says of itself on its own entry.
+    pub(crate) fn said_of_holding(&self) -> Option<SandboxesOnHost> {
+        self.held_here.said.lock().unwrap().clone()
     }
 }
 
@@ -473,8 +473,8 @@ mod tests {
         }
     }
 
-    fn server() -> Server {
-        Server {
+    fn computer() -> Computer {
+        Computer {
             mac: None,
             is_x86_64: true,
             is_container: false,
@@ -503,13 +503,13 @@ mod tests {
 
     fn stands(state: Option<State>, doing: Option<Doing>) -> Standing {
         let ada = account(1000, &[]);
-        let told = standing(&ada, Root::Password, &server(), Found { state, doing });
+        let told = standing(&ada, Root::Password, &computer(), Found { state, doing });
         assert_eq!((told.most_memory_gb, told.free_disk_gb), (62, 310));
         told.standing.unwrap()
     }
 
     #[test]
-    fn a_server_stands_as_root_wrote_it() {
+    fn a_computer_stands_as_root_wrote_it() {
         let offered = |failed: &str| {
             Standing::Offered(SandboxesOffered {
                 root: RootAccess::Password as i32,
@@ -568,14 +568,14 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_cant_says_why() {
-        let mut server = server();
-        server.runs_machines = false;
+    fn a_computer_that_cant_says_why() {
+        let mut computer = computer();
+        computer.runs_machines = false;
         let nothing = Found {
             state: None,
             doing: None,
         };
-        let told = standing(&account(1000, &[]), Root::Free, &server, nothing);
+        let told = standing(&account(1000, &[]), Root::Free, &computer, nothing);
         assert!(matches!(told.standing, Some(Standing::Cannot(why)) if why.contains("processor")));
     }
 

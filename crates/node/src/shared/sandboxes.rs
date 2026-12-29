@@ -111,9 +111,9 @@ pub fn usual_provider(list: &List, address: Option<&str>) -> Option<Vec<u8>> {
         chat.map(|chat| chat.created_at_ms)
     };
     let last = address.and_then(|address| repository(list, address));
-    let last = last.map(|repository| repository.provider_id);
+    let last = last.map(|repository| repository.sandbox_provider_id);
     let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
-    let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
+    let newest = newest.map(|(_, sandbox)| sandbox.sandbox_provider_id);
     (last.into_iter().chain(newest))
         .find(|id| known.contains(id))
         .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
@@ -123,20 +123,20 @@ pub fn usual_provider(list: &List, address: Option<&str>) -> Option<Vec<u8>> {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SetUpAt {
     pub address: String,
-    pub provider_id: Vec<u8>,
+    pub sandbox_provider_id: Vec<u8>,
 }
 
 impl SetUpAt {
     pub fn of(sandbox: &SharedSandbox) -> Self {
         Self {
             address: sandbox.repository.clone(),
-            provider_id: sandbox.provider_id.clone(),
+            sandbox_provider_id: sandbox.sandbox_provider_id.clone(),
         }
     }
 
     /// The name of its entry.
     pub fn name(&self) -> String {
-        let provider = Uuid::from_slice(&self.provider_id).unwrap_or_default();
+        let provider = Uuid::from_slice(&self.sandbox_provider_id).unwrap_or_default();
         format!("{SET_UP}{}//{provider}", self.address)
     }
 
@@ -144,7 +144,7 @@ impl SetUpAt {
         let (address, provider) = name.rsplit_once("//")?;
         Some(Self {
             address: address.to_owned(),
-            provider_id: Uuid::parse_str(provider).ok()?.into_bytes().to_vec(),
+            sandbox_provider_id: Uuid::parse_str(provider).ok()?.into_bytes().to_vec(),
         })
     }
 }
@@ -323,14 +323,14 @@ mod tests {
         assert_eq!(say(connect(mac, "K")), [is(mac), is(mac)]);
         assert_eq!(say(connect(boat, "K")), [None, None], "it is theirs to say");
         let sandbox = SharedSandbox {
-            provider_id: boat.as_bytes().to_vec(),
+            sandbox_provider_id: boat.as_bytes().to_vec(),
             ..Default::default()
         };
         let sandbox = (format!("{SANDBOX}{}", HostId::from_u128(9)), sandbox);
         let newest = say((sandbox.0, sandbox.1.encode_to_vec()));
         assert_eq!(newest, [is(boat), is(boat)]);
         let last = SharedRepository {
-            provider_id: mac.as_bytes().to_vec(),
+            sandbox_provider_id: mac.as_bytes().to_vec(),
             ..Default::default()
         };
         let last = say((format!("{REPOSITORY}{SHOP}"), last.encode_to_vec()));

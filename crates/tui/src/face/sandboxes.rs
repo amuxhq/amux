@@ -272,7 +272,7 @@ fn providers(doc: &mut Doc, group: &ProviderGroup, column: usize) {
                 match does.act.ready() {
                     Some(Act::Sandboxes(
                         _,
-                        SandboxesAct::TurnOffServer(_) | SandboxesAct::Disconnect(_),
+                        SandboxesAct::TurnOffOnDevice(_) | SandboxesAct::Disconnect(_),
                     )) => doc.careful(words, &does.act),
                     _ => doc.offer(words, &does.act),
                 };

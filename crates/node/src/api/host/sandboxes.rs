@@ -14,8 +14,8 @@ use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
     AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse,
-    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
-    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
+    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteSandboxRequest,
+    DeleteSandboxResponse, DeleteUnknownMachineRequest, DeleteUnknownMachineResponse,
     DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
     FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, FindPersonalRequest,
     FindPersonalResponse, ForgetSetUpRequest, ForgetSetUpResponse, ForgetSharedFileRequest,
@@ -23,10 +23,10 @@ use wire::{
     ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
     PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
     ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
-    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, RunElsewhereRequest,
-    RunElsewhereResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse,
-    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
-    SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
+    ReadSharedFileResponse, RecoverUnknownMachineRequest, RecoverUnknownMachineResponse,
+    RunElsewhereRequest, RunElsewhereResponse, SandboxProviderKind, SaveSharedFileRequest,
+    SaveSharedFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
+    ShareFilesResponse, SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
     SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
     UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
     connect_sandbox_provider_request,
@@ -125,7 +125,7 @@ impl SandboxService for Sandboxes {
         request: Request<DisconnectSandboxProviderRequest>,
     ) -> Result<Response<DisconnectSandboxProviderResponse>, Status> {
         self.of_a_person(&request)?
-            .disconnect_account(&request.get_ref().provider_id)
+            .disconnect_account(&request.get_ref().sandbox_provider_id)
             .map_err(status)?;
         Ok(Response::new(DisconnectSandboxProviderResponse {}))
     }
@@ -217,7 +217,7 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let asked = request.into_inner();
         runtime
-            .build_clean_copy(&asked.repository, &asked.provider_id)
+            .build_clean_copy(&asked.repository, &asked.sandbox_provider_id)
             .map_err(status)?;
         Ok(Response::new(BuildCleanCopyResponse {}))
     }
@@ -251,10 +251,12 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let RunElsewhereRequest {
             sandbox_id,
-            provider_id,
+            sandbox_provider_id,
         } = request.into_inner();
         let host = named_host(&sandbox_id).map_err(status)?;
-        runtime.run_elsewhere(host, provider_id).map_err(status)?;
+        runtime
+            .run_elsewhere(host, sandbox_provider_id)
+            .map_err(status)?;
         Ok(Response::new(RunElsewhereResponse {}))
     }
 
@@ -402,25 +404,25 @@ impl SandboxService for Sandboxes {
         Ok(Response::new(ForgetSharedFileResponse {}))
     }
 
-    async fn recover_machine(
+    async fn recover_unknown_machine(
         &self,
-        request: Request<RecoverMachineRequest>,
-    ) -> Result<Response<RecoverMachineResponse>, Status> {
+        request: Request<RecoverUnknownMachineRequest>,
+    ) -> Result<Response<RecoverUnknownMachineResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let asked = request.into_inner();
-        let done = runtime.recover_machine(&asked.provider_id, &asked.name);
+        let done = runtime.recover_unknown_machine(&asked.sandbox_provider_id, &asked.name);
         done.await.map_err(status)?;
-        Ok(Response::new(RecoverMachineResponse {}))
+        Ok(Response::new(RecoverUnknownMachineResponse {}))
     }
 
-    async fn delete_machine(
+    async fn delete_unknown_machine(
         &self,
-        request: Request<DeleteMachineRequest>,
-    ) -> Result<Response<DeleteMachineResponse>, Status> {
+        request: Request<DeleteUnknownMachineRequest>,
+    ) -> Result<Response<DeleteUnknownMachineResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let asked = request.into_inner();
-        let done = runtime.delete_machine(&asked.provider_id, &asked.name);
+        let done = runtime.delete_unknown_machine(&asked.sandbox_provider_id, &asked.name);
         done.await.map_err(status)?;
-        Ok(Response::new(DeleteMachineResponse {}))
+        Ok(Response::new(DeleteUnknownMachineResponse {}))
     }
 }

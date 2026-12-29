@@ -183,7 +183,11 @@ pub fn this_computer(theme: Theme) -> Shown {
 }
 
 pub fn this_computer_set_up(theme: Theme) -> Shown {
-    here(theme, shown::offered_here, Some(SandboxesAct::SetUpServer))
+    here(
+        theme,
+        shown::offered_here,
+        Some(SandboxesAct::SetUpOnDevice),
+    )
 }
 
 pub fn this_computer_on(theme: Theme) -> Shown {
@@ -191,11 +195,11 @@ pub fn this_computer_on(theme: Theme) -> Shown {
 }
 
 pub fn this_computer_change(theme: Theme) -> Shown {
-    here(theme, shown::held_here, Some(SandboxesAct::ChangeServer))
+    here(theme, shown::held_here, Some(SandboxesAct::ChangeOnDevice))
 }
 
 pub fn this_computer_turn_off(theme: Theme) -> Shown {
-    here(theme, shown::held_here, Some(SandboxesAct::TurnOffServer))
+    here(theme, shown::held_here, Some(SandboxesAct::TurnOffOnDevice))
 }
 
 fn here(
@@ -213,17 +217,17 @@ fn here(
     seen.into()
 }
 
-/// The person's own servers beside boat, each as it stands.
-pub fn servers(theme: Theme) -> Shown {
+/// The person's own computers beside boat, each as it stands.
+pub fn computers(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);
-    shown::servers(&mut seen.w, seen.here);
+    shown::computers(&mut seen.w, seen.here);
     seen.w.settle();
     seen.press('w');
     seen.into()
 }
 
-/// A server of the person's that says this of itself.
-fn a_server(theme: Theme, says: wire::SandboxServer) -> (Seen, Machine) {
+/// A computer of the person's that says this of itself.
+fn a_computer(theme: Theme, says: wire::SandboxesOnHost) -> (Seen, Machine) {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);
     let atlas = seen.w.server("atlas");
     seen.w.pair(seen.here, atlas);
@@ -234,16 +238,16 @@ fn a_server(theme: Theme, says: wire::SandboxServer) -> (Seen, Machine) {
 }
 
 fn setting_up(theme: Theme, account: &str, root: RootAccess) -> (Seen, Machine) {
-    let (mut seen, atlas) = a_server(theme, shown::offered(account, root, ""));
+    let (mut seen, atlas) = a_computer(theme, shown::offered(account, root, ""));
     atlas.sandboxes(|at| at.sudo = "open sesame".to_owned());
     does(
         &mut seen,
-        SandboxesAct::SetUpServer(ByteKey(atlas.host_id())),
+        SandboxesAct::SetUpOnDevice(ByteKey(atlas.host_id())),
     );
     (seen, atlas)
 }
 
-pub fn server_set_up(theme: Theme) -> Shown {
+pub fn computer_set_up(theme: Theme) -> Shown {
     setting_up(theme, "ada", RootAccess::Password).0.into()
 }
 
@@ -254,42 +258,42 @@ fn with_password(theme: Theme, text: &str) -> Shown {
     seen.into()
 }
 
-pub fn server_wrong_password(theme: Theme) -> Shown {
+pub fn computer_wrong_password(theme: Theme) -> Shown {
     with_password(theme, "open says me")
 }
 
-pub fn server_begun(theme: Theme) -> Shown {
+pub fn computer_begun(theme: Theme) -> Shown {
     with_password(theme, "open sesame")
 }
 
-pub fn server_administrator(theme: Theme) -> Shown {
+pub fn computer_administrator(theme: Theme) -> Shown {
     setting_up(theme, "jlw", RootAccess::Administrator).0.into()
 }
 
-fn on_a_server(theme: Theme, does_there: impl FnOnce(ByteKey) -> SandboxesAct) -> Seen {
-    let (mut seen, atlas) = a_server(theme, shown::held(|_| {}));
+fn on_a_computer(theme: Theme, does_there: impl FnOnce(ByteKey) -> SandboxesAct) -> Seen {
+    let (mut seen, atlas) = a_computer(theme, shown::held(|_| {}));
     let id = atlas.host_id();
     seen.here
-        .sandboxes(|it| it.on_a_server(id.clone(), "atlas"));
+        .sandboxes(|it| it.on_a_computer(id.clone(), "atlas"));
     seen.w.settle();
     does(&mut seen, does_there(ByteKey(id)));
     seen
 }
 
-pub fn server_change(theme: Theme) -> Shown {
-    let mut seen = on_a_server(theme, SandboxesAct::ChangeServer);
+pub fn computer_change(theme: Theme) -> Shown {
+    let mut seen = on_a_computer(theme, SandboxesAct::ChangeOnDevice);
     does(&mut seen, SandboxesAct::GiveMemory(48));
     seen.into()
 }
 
-pub fn server_turn_off(theme: Theme) -> Shown {
-    on_a_server(theme, SandboxesAct::TurnOffServer).into()
+pub fn computer_turn_off(theme: Theme) -> Shown {
+    on_a_computer(theme, SandboxesAct::TurnOffOnDevice).into()
 }
 
-/// With nothing connected, a server the person has comes first.
-pub fn new_server(theme: Theme) -> Shown {
+/// With nothing connected, a computer the person has comes first.
+pub fn new_computer(theme: Theme) -> Shown {
     let says = shown::offered("ada", RootAccess::Password, "");
-    let (mut seen, _) = a_server(theme, says);
+    let (mut seen, _) = a_computer(theme, says);
     seen.here.sandboxes(|at| at.said.providers.clear());
     seen.w.settle();
     seen.code(KeyCode::Esc);
@@ -326,7 +330,7 @@ pub fn new_from_outside(theme: Theme) -> Shown {
 /// on.
 pub fn new_places(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);
-    shown::servers(&mut seen.w, seen.here);
+    shown::computers(&mut seen.w, seen.here);
     seen.w.settle();
     new_sandbox(&mut seen);
     set(&mut seen, 'w');
@@ -553,7 +557,7 @@ pub fn chat_waits(theme: Theme) -> Shown {
 
 pub fn chat_getting_ready(theme: Theme) -> Shown {
     let (mut seen, sandbox, _) = in_chat(theme);
-    let said = shown::waits_for_a_server(&mut seen.w, seen.here, sandbox.host_id());
+    let said = shown::waits_for_a_computer(&mut seen.w, seen.here, sandbox.host_id());
     seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
     seen.w.settle();
     seen.draw();

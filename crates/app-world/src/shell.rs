@@ -225,7 +225,7 @@ impl Shell {
             providers: self.providers(&launch),
             folders: self.folders(&launch.repositories, recent),
             experimental: wire::experimental::Map::new(),
-            sandbox_server: self.sandboxes.borrow().server.clone(),
+            sandboxes: self.sandboxes.borrow().computer.clone(),
             approvals: self.approvals.borrow().in_terminals.clone(),
             ..entry
         }

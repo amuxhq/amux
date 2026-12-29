@@ -17,7 +17,7 @@ impl ProviderKind {
             wire::SandboxProviderKind::Boat => Some(Self::Boat),
             wire::SandboxProviderKind::Sprites => Some(Self::Sprites),
             wire::SandboxProviderKind::E2b => Some(Self::E2b),
-            wire::SandboxProviderKind::Server => Some(Self::Server),
+            wire::SandboxProviderKind::Device => Some(Self::Device),
             wire::SandboxProviderKind::Unspecified => None,
         }
     }
@@ -27,7 +27,7 @@ impl ProviderKind {
             Self::Boat => wire::SandboxProviderKind::Boat,
             Self::Sprites => wire::SandboxProviderKind::Sprites,
             Self::E2b => wire::SandboxProviderKind::E2b,
-            Self::Server => wire::SandboxProviderKind::Server,
+            Self::Device => wire::SandboxProviderKind::Device,
         }
     }
 
@@ -47,7 +47,7 @@ impl ProviderKind {
             Self::Sprites => "Pay for what you use. Quick to wake. In Virginia",
             Self::E2b => "$100 of credit to start. Quick to wake",
             Self::Boat => "From $20 a month. Cheapest for a lot of work, slower to wake",
-            Self::Server => "",
+            Self::Device => "",
         }
     }
 
@@ -55,7 +55,7 @@ impl ProviderKind {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Sprites => "token",
-            Self::Boat | Self::E2b | Self::Server => "key",
+            Self::Boat | Self::E2b | Self::Device => "key",
         }
     }
 
@@ -74,7 +74,7 @@ impl ProviderKind {
                 "Copy a key from its API Keys page. One of the kind “ci” is enough. Choose the \
                  longest lifetime it offers."
             }
-            Self::Server => "",
+            Self::Device => "",
         };
         let then = match takes_copied {
             true => "amux picks it up from there.",
@@ -100,7 +100,7 @@ impl ProviderKind {
                  in your boat default environment reaches these sandboxes. 16 GB needs boat’s \
                  $100 plan.",
             ),
-            Self::Server => None,
+            Self::Device => None,
         }
     }
 
@@ -116,7 +116,7 @@ impl ProviderKind {
                 Self::E2b => text.starts_with("e2b_") && text.len() >= 24,
                 // Fly's say nothing of what they are, but are long.
                 Self::Sprites => text.len() >= 60,
-                Self::Server => false,
+                Self::Device => false,
             }
     }
 }
@@ -314,12 +314,12 @@ pub(super) fn slow(provider: &str) -> String {
     format!("{provider} is slow to start sandboxes right now. amux keeps trying.")
 }
 
-pub(super) fn server_offline(server: &str) -> String {
-    format!("{server} is offline.")
+pub(super) fn computer_offline(computer: &str) -> String {
+    format!("{computer} is offline.")
 }
 
-pub(super) fn server_unready(server: &str) -> String {
-    format!("Starts when {server} is ready.")
+pub(super) fn computer_unready(computer: &str) -> String {
+    format!("Starts when {computer} is ready.")
 }
 
 /// `downloaded` is a percentage, while there is something to download, and
@@ -353,8 +353,8 @@ pub(super) fn stopped(
         SandboxTrouble::StartsUsed | SandboxTrouble::Busy => format!("Waiting for {provider}"),
         SandboxTrouble::TooManyAwake => "Waiting for another sandbox".to_owned(),
         SandboxTrouble::Paused => paused(provider).trim_end_matches('.').to_owned(),
-        SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
-        SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
+        SandboxTrouble::DeviceOffline => format!("Starts when {provider} is back"),
+        SandboxTrouble::DeviceGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
         SandboxTrouble::Plan | SandboxTrouble::Refused => format!("{starts} won’t start this"),
         SandboxTrouble::NeedsPro => format!("{starts} needs amux Pro"),
@@ -666,8 +666,8 @@ pub(crate) fn known(trouble: SandboxTrouble) -> Option<Trouble> {
         SandboxTrouble::Paused => Some(Trouble::Paused),
         SandboxTrouble::StartsUsed => Some(Trouble::StartsUsed),
         SandboxTrouble::Busy => Some(Trouble::Busy),
-        SandboxTrouble::ServerOffline => Some(Trouble::ServerOffline),
-        SandboxTrouble::ServerGettingReady => Some(Trouble::ServerGettingReady),
+        SandboxTrouble::DeviceOffline => Some(Trouble::DeviceOffline),
+        SandboxTrouble::DeviceGettingReady => Some(Trouble::DeviceGettingReady),
         SandboxTrouble::Unspecified
         | SandboxTrouble::SetUpFailed
         | SandboxTrouble::OutOfMemory
@@ -865,7 +865,7 @@ mod tests {
             (ProviderKind::E2b, "fix the totals in the cart".to_owned()),
             (ProviderKind::Sprites, "hunter2".to_owned()),
             (ProviderKind::Sprites, "words ".repeat(20)),
-            (ProviderKind::Server, long("boat_")),
+            (ProviderKind::Device, long("boat_")),
         ] {
             assert!(!kind.is_key(&text), "{kind:?} took {text:?}");
         }

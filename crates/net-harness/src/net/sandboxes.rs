@@ -4,7 +4,7 @@ use provider_fakes::dispatch::{self, Choice, Plan, Runs};
 use provider_fakes::sign_in::Vendor;
 use sandbox_fakes::folders::{Folders, Inside};
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
-use sandbox_fakes::pretend_server::PretendServer;
+use sandbox_fakes::pretend_computer::PretendComputer;
 use sandbox_fakes::rules::Traits;
 
 use super::*;
@@ -19,16 +19,16 @@ impl Net {
         Ok(Folders::new(self.machines(), traits, inside)?)
     }
 
-    /// Has the machines of `server`, whose daemon `host` is, be those of such
+    /// Has the machines of `device`, whose daemon `host` is, be those of such
     /// a provider.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
-    pub fn machines_of(&self, server: &PretendServer, host: &str) -> Result<(), NetError> {
+    pub fn machines_of(&self, computer: &PretendComputer, host: &str) -> Result<(), NetError> {
         let programs = self.host(host)?.dir.join("bin");
         let fake = provider_fakes::binaries::path(dispatch::BINARY);
         let socat = dispatch::program(&programs, "socat");
         dispatch::install(&fake, &socat, &Plan::Socat)?;
         let inside = self.inside(programs);
-        Ok(server.host().runs(&self.machines(), inside)?)
+        Ok(computer.host().runs(&self.machines(), inside)?)
     }
 
     fn machines(&self) -> std::path::PathBuf {

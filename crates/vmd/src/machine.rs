@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! machines/<name>/
-//!   made.json      how it was asked for, and its number on this server
+//!   made.json      how it was asked for, and its number on this computer
 //!   disk           the whole disk, a clone of an image's or a copy's
 //!   kernel         what it boots, which its disk has the modules of
 //!   disk.before    the disk as it was before a wake that isn't over
@@ -33,10 +33,10 @@ use crate::image::hex;
 use crate::service::{Config, Done};
 use crate::update::Parts;
 
-/// A machine that was loaded answers in under a second, unless a busy server
+/// A machine that was loaded answers in under a second, unless a busy computer
 /// or a slow disk is late with its memory. Giving up costs its programs.
 const WAKES_WITHIN: Duration = Duration::from_secs(30);
-/// A disk to check, or a server busy with others, makes a start slow.
+/// A disk to check, or a computer busy with others, makes a start slow.
 const STARTS_WITHIN: Duration = Duration::from_secs(120);
 /// A machine's kernel gives back memory it no longer uses every two seconds,
 /// about 500 MB at a time. It is done when none came back for a while.
@@ -76,7 +76,7 @@ pub enum First<'a> {
     Empty,
 }
 
-/// What machines need of what they are on, which is a Linux server with
+/// What machines need of what they are on, which is a Linux computer with
 /// Firecracker or a Mac with amux's own engine. Each has a process for every
 /// machine, which outlives this service.
 pub trait Host: Send + Sync {
@@ -165,12 +165,12 @@ pub trait Host: Send + Sync {
     fn begin_turning_off(&self, root: &Path, account: &str) -> Result<()>;
 }
 
-/// What every machine on this server shares.
+/// What every machine on this computer shares.
 #[derive(Clone)]
 pub struct Shared {
     pub machines: PathBuf,
     pub host: Arc<dyn Host>,
-    /// The server as a memory file depends on it: one saved on anything else
+    /// The computer as a memory file depends on it: one saved on anything else
     /// starts from its disk instead.
     pub fingerprint: String,
 }
@@ -398,7 +398,7 @@ impl Machine {
             Step::DropMemory => self.drop_memory()?,
             Step::Boot => {
                 let own = self.file("tools");
-                // A server that has only just started may still be looking for
+                // A computer that has only just started may still be looking for
                 // a newer one: the machine keeps the one it has.
                 if let Some(tools) = tools {
                     clear(&own)?;
@@ -641,7 +641,7 @@ mod tests {
                 name: "one".into(),
                 dir,
                 number: 0,
-                host: Arc::new(crate::host::Server {
+                host: Arc::new(crate::host::Computer {
                     network: [10, 213],
                     firecracker: PathBuf::new(),
                     machines: PathBuf::new(),

@@ -297,8 +297,8 @@ impl NewAgent {
         let connected = |id: &&Vec<u8>| known.provider(id).is_some();
         let repository = self.repository(profile, told);
         let usual = match repository.and_then(|address| known.repository(&address)) {
-            Some(at) => &at.usual_provider_id,
-            None => &known.said.usual_provider_id,
+            Some(at) => &at.usual_sandbox_provider_id,
+            None => &known.said.usual_sandbox_provider_id,
         };
         picked
             .or(Some(usual).filter(connected))
@@ -346,7 +346,7 @@ impl NewAgent {
         let provider = self.provider(profile, told).ok_or(Why::NoProvider)?;
         let trouble = known.provider(&provider).map(|at| at.trouble());
         let trouble = trouble.and_then(words::known);
-        if trouble == Some(Trouble::ServerOffline) {
+        if trouble == Some(Trouble::DeviceOffline) {
             return Err(Why::OutOfReach);
         }
         // What passes by itself holds nothing up: the chat says it waits.
@@ -803,7 +803,7 @@ impl NewAgent {
                 // How far one is that gets ready stands with what is needed.
                 let trouble = known.provider(&provider).map(|at| at.trouble());
                 let trouble = trouble
-                    .filter(|trouble| *trouble != SandboxTrouble::ServerGettingReady)
+                    .filter(|trouble| *trouble != SandboxTrouble::DeviceGettingReady)
                     .and_then(|_| known.provider_notice(profile, &provider, sandboxes));
                 trouble.or(asks)
             }

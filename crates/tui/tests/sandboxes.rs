@@ -54,7 +54,7 @@ fn deleting_a_machine_begins_on_the_way_out() {
     seen.press('w');
     let deletes = |seen: &Seen| {
         asked(seen, |asked| {
-            matches!(asked, Request::DeleteMachine(_)).then_some(())
+            matches!(asked, Request::DeleteUnknownMachine(_)).then_some(())
         })
         .len()
     };

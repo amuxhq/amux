@@ -557,7 +557,7 @@ impl Walk<'_> {
         let done = stopped.and(started).map_err(|error| error.to_string());
         let done = done.and(asleep).and(up);
         let has = match (self.bench.real, other) {
-            // A person's own server gives fewer processors where it has
+            // A person's own computer gives fewer processors where it has
             // fewer, and its sizes differ in memory alone.
             (true, Some(other)) => self
                 .says(

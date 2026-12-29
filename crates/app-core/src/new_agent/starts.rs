@@ -479,7 +479,7 @@ impl Page {
                 settings.permission.clone_from(permission);
                 return Request::Task(Box::new(wire::StartTaskRequest {
                     sandbox_id,
-                    provider_id: provider.clone(),
+                    sandbox_provider_id: provider.clone(),
                     repository: repository.clone(),
                     start_from: self.from.wire(),
                     agent: Some(agent),

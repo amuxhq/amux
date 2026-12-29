@@ -22,7 +22,7 @@ you've paired.
 ## What you need
 
 - **Somewhere to run it.** [Your Mac](#on-your-mac) or
-  [a Linux server of yours](#use-your-own-server) costs nothing more and needs no
+  [a Linux computer of yours](#use-your-own-computer) costs nothing more and needs no
   account. Or a provider, a company that runs the machines:
   [Fly Sprites](https://sprites.dev), [E2B](https://e2b.dev) or
   [boat](https://boat.dev). You pay them for the machines, not amux, and
@@ -40,7 +40,7 @@ you've paired.
 
 They all do the job. These are the differences you may notice:
 
-| | boat | Fly Sprites | E2B | Your server |
+| | boat | Fly Sprites | E2B | Your computer |
 |---|---|---|---|---|
 | Size to begin with | 8 GB, 4 CPUs | 16 GB, 8 CPUs | 8 GB, 4 CPUs | 8 GB, 8 CPUs, or 4 GB on a computer with 16 |
 | Programs still running after a long sleep | Not after about 10 minutes | Usually | Usually | Usually |
@@ -96,54 +96,54 @@ From a shell, `amux setup sandboxes` does the same, and `amux setup sandboxes
 --off` turns them off. Your other devices see the Mac in the same list, and can
 do all of this from there.
 
-## Use your own server
+## Use your own computer
 
-Any Linux server can run sandboxes if it has an x86-64 processor that can run
+Any Linux computer can run sandboxes if it has an x86-64 processor that can run
 virtual machines, systemd, and at least 40 GB of disk free. A rented one is
 often a virtual machine itself, and then needs what its host calls nested
 virtualization.
 
-1. [Pair the server](../get-started/add-another-computer.md) with one of your
+1. [Pair the computer](../get-started/add-another-computer.md) with one of your
    devices.
-2. Open **Sandboxes** on any of them, the server itself included, and choose
-   **Set Up** beside the server's name. If you add the server over SSH, amux offers this at the end too.
+2. Open **Sandboxes** on any of them, the computer itself included, and choose
+   **Set Up** beside the computer's name. If you add the computer over SSH, amux offers this at the end too.
 3. Choose how much memory and disk your sandboxes may have between them. amux
    suggests both. They're ceilings: sandboxes take what they use, up to that.
-4. Give your account's password on the server if it's asked for: setting this up
+4. Give your account's password on the computer if it's asked for: setting this up
    needs root. amux uses it once and doesn't keep it.
 
-The server then downloads what sandboxes start from, about 1.3 GB, and its row
+The computer then downloads what sandboxes start from, about 1.3 GB, and its row
 says how far it is. You can close the page. If something fails, the row says what
 and has **Try Again**.
 
-A server that can't run sandboxes is listed with the reason.
+A computer that can't run sandboxes is listed with the reason.
 
 **If your account isn't an administrator there,** amux shows a command instead.
-Copy it and send it to somebody who is. When they've run it, the server is ready
+Copy it and send it to somebody who is. When they've run it, the computer is ready
 for you, and only an administrator can change it or turn it off. Copying the
-command tells amux that the server is yours, so your sandboxes' sign-ins and keys
+command tells amux that the computer is yours, so your sandboxes' sign-ins and keys
 go to it, as they do to each of your own devices.
 
-**From a shell,** run `amux setup sandboxes` on the server. It asks for the same
+**From a shell,** run `amux setup sandboxes` on the computer. It asks for the same
 things.
 
 Each sandbox is a virtual machine. It reaches the internet, but not the
-network the server is on or another sandbox, and nothing on the server but
+network the computer is on or another sandbox, and nothing on the computer but
 amux.
 
-Your devices reach these sandboxes through the server, on any plan and with no
-account. They have to reach the server themselves: on the same network, or over
+Your devices reach these sandboxes through the computer, on any plan and with no
+account. They have to reach the computer themselves: on the same network, or over
 SSH. Away from it, a phone needs
 [amux Pro](https://amux.sh/docs/account/plans-and-billing/), as it does to
 reach any of your computers.
 
-- **To change the memory or disk,** open the menu on the server's row and choose
+- **To change the memory or disk,** open the menu on the computer's row and choose
   **Change Memory or Disk**. Sandboxes that are awake stay awake.
-- **When amux on the server updates,** its sandboxes get the new version too, and
+- **When amux on the computer updates,** its sandboxes get the new version too, and
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
-  the server and their chats, after showing you work in them that isn't pushed. Unpairing the server doesn't: your
+  the computer and their chats, after showing you work in them that isn't pushed. Unpairing the computer doesn't: your
   sandboxes stay on it.
 
 A sandbox that has nothing to do takes about 1 GB, and one at work what it
@@ -161,7 +161,7 @@ sleep until there's room. Only what sandboxes have on the disk counts towards
 what you gave them.
 
 You can give them more or less at any time, but not less disk than they have. On
-a server whose disk can't copy files by reference (ext4, mostly), a part of the
+a computer whose disk can't copy files by reference (ext4, mostly), a part of the
 disk is set aside for them, 40 GB at first. It grows as they fill it, and stays
 that large.
 
@@ -472,7 +472,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Paused until your computer has memory | Nothing. The sandbox goes on by itself, where it was. |
 | Your computer's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
 | Sandboxes use all the disk they may | Delete one you no longer need, or choose **Raise the Limit**. |
-| Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
+| Starts when your computer is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your computer is offline | Turn it on. As with any agent there, nothing is sent until it's back, and what you wrote stays in the box. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
 | This sandbox ran out of memory and started again | It used more than its size, and your computer stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |

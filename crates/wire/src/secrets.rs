@@ -47,6 +47,6 @@ named_only!(
     ReadSharedFileResponse,
     FoundText,
     SaveSharedFileRequest,
-    SetUpSandboxServerRequest,
+    SetUpSandboxesRequest,
     SignInProgramRequest,
 );

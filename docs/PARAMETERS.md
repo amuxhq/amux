@@ -199,7 +199,7 @@ and are tuned the same way:
 | A machine missing from its provider's list | Lost after 10 s, looked for every second | `MISSING` in the same file |
 | A sandbox that never links | Restarted once after 3 minutes | `RESTART`, same file |
 | What keeps an idle sandbox up | A command left running, or a question sleep would lose: 1 hour. A terminal: 10 minutes after its last use | `LEFT` and `TERMINAL_USED` in [`crates/sandbox-core/src/rest.rs`](../crates/sandbox-core/src/rest.rs) |
-| How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's server | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |
+| How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's computer | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |
 | A repository's copy at one provider | Brought up to date once a day at most; made on a new machine once the last clean one is 30 days old; another device goes on with one whose device has been away for 20 s | `REFRESH`, `CLEAN_WITHIN` and `AWAY` in [`crates/sandbox-core/src/setup.rs`](../crates/sandbox-core/src/setup.rs) |
 | Looking over a sandbox account | 30 s after a start, then every hour; a machine nobody knows is shown once it is a day old | `SOON` and `EVERY` in [`crates/node/src/sandboxes/chores.rs`](../crates/node/src/sandboxes/chores.rs); `STRANGE_AFTER` in `sandbox-core` |
 | Analytics batch: wait, size and queue | Sent every 60 s, or at once at 50 events; at most 1,000 waiting, beyond which new events are dropped; at most 100 events in one request, the server's limit | `Params` in [`crates/analytics/src/upload.rs`](../crates/analytics/src/upload.rs) |

@@ -70,9 +70,9 @@ struct Folders(#[serde(with = "codec::messages")] Vec<wire::Folder>);
 /// client of this host may.
 type Experimental = wire::experimental::Map;
 
-/// What a trusted server said of itself as a place for sandboxes.
+/// What a trusted computer said of itself as a place for sandboxes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct AsServer(#[serde(with = "codec::message")] wire::SandboxServer);
+struct OfSandboxes(#[serde(with = "codec::message")] wire::SandboxesOnHost);
 
 /// What commands in a trusted host's terminals wait to be allowed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,7 +104,7 @@ pub struct HostSet {
     #[serde(default)]
     experimental: BTreeMap<HostId, Experimental>,
     #[serde(default)]
-    sandbox_servers: BTreeMap<HostId, AsServer>,
+    sandboxes_on: BTreeMap<HostId, OfSandboxes>,
     #[serde(default)]
     approvals: BTreeMap<HostId, Waiting>,
     /// The set as last published, by host id.
@@ -393,11 +393,11 @@ impl Daemon {
     }
 
     /// What a trusted host said of itself as a place for sandboxes.
-    pub(crate) fn sandbox_server_said(&mut self, host: HostId, said: Option<wire::SandboxServer>) {
-        let said = said.map(AsServer);
+    pub(crate) fn sandboxes_said(&mut self, host: HostId, said: Option<wire::SandboxesOnHost>) {
+        let said = said.map(OfSandboxes);
         let before = match said.clone() {
-            Some(said) => self.host_set.sandbox_servers.insert(host, said),
-            None => self.host_set.sandbox_servers.remove(&host),
+            Some(said) => self.host_set.sandboxes_on.insert(host, said),
+            None => self.host_set.sandboxes_on.remove(&host),
         };
         if before != said {
             self.touched.host_set = true;
@@ -524,9 +524,9 @@ impl Daemon {
                         .get(&host)
                         .map(|folders| folders.0.clone())
                         .unwrap_or_default(),
-                    sandbox_server: self
+                    sandboxes: self
                         .host_set
-                        .sandbox_servers
+                        .sandboxes_on
                         .get(&host)
                         .map(|said| said.0.clone()),
                     approvals: self

@@ -28,22 +28,22 @@ pub fn provider_names(said: &Said, fleet: Option<&FleetState>) -> Vec<String> {
     let known = Known { said, fleet };
     let providers = said.providers.iter();
     providers
-        .map(|at| known.computer(&at.provider_id, false))
+        .map(|at| known.computer(&at.sandbox_provider_id, false))
         .collect()
 }
 
-/// Why `program` cannot be started in a sandbox on `provider_id`, or on any
+/// Why `program` cannot be started in a sandbox on `sandbox_provider_id`, or on any
 /// where it is not known which, until the person does something. What passes
 /// by itself is no reason: the chat says it waits.
 pub fn held_up(
     said: &Said,
     fleet: Option<&FleetState>,
-    provider_id: Option<&[u8]>,
+    sandbox_provider_id: Option<&[u8]>,
     program: &str,
 ) -> Option<String> {
     let known = Known { said, fleet };
-    if let Some(provider) = provider_id.and_then(|id| known.provider(id)) {
-        let name = known.computer(&provider.provider_id, true);
+    if let Some(provider) = sandbox_provider_id.and_then(|id| known.provider(id)) {
+        let name = known.computer(&provider.sandbox_provider_id, true);
         match provider.trouble() {
             SandboxTrouble::SignIn => return Some(words::key_ended(&name)),
             SandboxTrouble::Plan => return Some(words::plan_refuses(&name)),
@@ -89,7 +89,10 @@ pub fn counted(said: &Said, fleet: Option<&FleetState>) -> Vec<Counted> {
         }
         let awake = usize::from(is_awake(sandbox));
         let asleep = usize::from(power == SandboxPower::Asleep);
-        let of = (sandbox.repository.as_str(), &sandbox.provider_id[..]);
+        let of = (
+            sandbox.repository.as_str(),
+            &sandbox.sandbox_provider_id[..],
+        );
         match rows.iter_mut().find(|(at, _)| *at == of) {
             Some((_, row)) => {
                 row.awake += awake;
@@ -101,7 +104,7 @@ pub fn counted(said: &Said, fleet: Option<&FleetState>) -> Vec<Counted> {
                     repository: sandbox.repository.clone(),
                     awake,
                     asleep,
-                    on: known.computer(&sandbox.provider_id, false),
+                    on: known.computer(&sandbox.sandbox_provider_id, false),
                 },
             )),
         }
@@ -113,7 +116,7 @@ pub fn counted(said: &Said, fleet: Option<&FleetState>) -> Vec<Counted> {
 }
 
 impl ProviderKind {
-    /// The company a person names in a command; a server goes by its own
+    /// The company a person names in a command; a computer goes by its own
     /// name.
     pub fn typed(word: &str) -> Option<Self> {
         Self::of(wire::clouds::typed(word)?.kind)

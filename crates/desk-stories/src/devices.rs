@@ -33,8 +33,8 @@ pub const SCENES: &[Scene] = &[
     adding_a_device,
     no_code,
     adding_over_ssh,
-    adding_a_server,
-    unpairing_a_server,
+    adding_a_computer,
+    unpairing_a_computer,
 ];
 
 /// A person at their Mac with Devices in front.
@@ -516,7 +516,7 @@ fn adding_over_ssh(screens: &Screens) {
 }
 
 /// One that can run sandboxes says so where adding it ends.
-fn adding_a_server(screens: &Screens) {
+fn adding_a_computer(screens: &Screens) {
     let mut w = World::new(1);
     let (mac, atlas) = (w.machine(MAC), w.server("atlas"));
     mac.sign_in(ADA);
@@ -529,17 +529,17 @@ fn adding_a_server(screens: &Screens) {
     let choices = list.page().choosing.clone().expect("its choices are open");
     list.press(&choices.add);
     list.w.settle();
-    list.show(screens, "add.done-server");
+    list.show(screens, "add.done-computer");
 }
 
-fn unpairing_a_server(screens: &Screens) {
+fn unpairing_a_computer(screens: &Screens) {
     let mut w = World::new(1);
     let (mac, atlas) = (w.machine(MAC), w.server("atlas"));
     w.pair(mac, atlas);
-    mac.sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    mac.sandboxes(|at| at.on_a_computer(atlas.host_id(), "atlas"));
     atlas.says_of_sandboxes(Some(shown::held(|_| {})));
     let mut list = List::open(w, mac);
     let unpair = list.row("atlas").unpair;
     list.press(&unpair);
-    list.show(screens, "hosts.unpair-server");
+    list.show(screens, "hosts.unpair-computer");
 }

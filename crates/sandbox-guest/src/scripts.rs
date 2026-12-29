@@ -98,7 +98,7 @@ fn said(folder: &Path, args: &[&str]) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
 }
 
-fn hex(bytes: impl AsRef<[u8]>) -> String {
+pub(crate) fn hex(bytes: impl AsRef<[u8]>) -> String {
     let mut text = String::new();
     for byte in bytes.as_ref() {
         let _ = write!(text, "{byte:02x}");

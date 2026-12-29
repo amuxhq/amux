@@ -1461,6 +1461,8 @@ impl Interpreter for Claude {
                 state.shared.stop_requested();
                 state.interrupt(&mut emit);
             }
+            // It opens its session signed out, and a turn says that it is.
+            Event::SignedIn => {}
             Event::Git(git) => state.shared.set_git(git),
             // No item of this kind asks for a picture to be read.
             Event::Picture { .. } => {}

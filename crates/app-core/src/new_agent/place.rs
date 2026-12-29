@@ -13,7 +13,9 @@ use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
-use crate::sandboxes::{AddsFile, FileTick, Known, ProviderOffer, Sandboxes, SandboxesAct, words};
+use crate::sandboxes::{
+    AddsFile, FileTick, Known, ProviderOffer, Sandboxes, SandboxesAct, SignedOut, words,
+};
 use crate::{Button, NewAgentChoices, Notice, Offer, Why};
 
 /// How long the branches are waited for before the menu stops saying so.
@@ -224,9 +226,10 @@ impl Points {
     }
 }
 
-/// Whether sandboxes run this agent: those they have a sign-in for.
+/// Whether sandboxes run this agent: those amux can install there. One a
+/// person added is a command of their own computer.
 pub fn runs_in_sandboxes(provider: &str) -> bool {
-    wire::agents::own_provider(provider).is_some()
+    wire::agents::provider(provider).is_some()
 }
 
 /// An address a sandbox can clone: a local remote is a path.
@@ -346,7 +349,9 @@ impl NewAgent {
             return Err(Why::ProviderInTrouble);
         }
         let agent = self.page.agent.as_ref();
-        if agent.is_some_and(|agent| Self::signed_in(known, &agent.id) != Some(true)) {
+        if agent.is_some_and(|agent| {
+            !words::works_signed_out(&agent.id) && Self::signed_in(known, &agent.id) != Some(true)
+        }) {
             return Err(Why::ProviderInTrouble);
         }
         let mut listed = self.points.found.iter().flat_map(|found| &found.branches);
@@ -381,22 +386,25 @@ impl NewAgent {
         chosen
     }
 
-    /// With no device's agents to choose from, those sandboxes are signed in
-    /// to: they start on what is usual there.
-    pub(super) fn agents_of_sandboxes(&self, profile: &ProfileId, told: &Told) -> Vec<AgentChoice> {
-        let known = Known::of(profile, told).into_iter();
-        let sign_ins = known.flat_map(|known| &known.said.sign_ins);
-        let agents = sign_ins.filter(|at| runs_in_sandboxes(&at.program));
+    /// Those the device picked doesn't have, or all with no device: amux
+    /// installs them in a sandbox, and they start on what is usual there.
+    pub(super) fn agents_of_sandboxes(
+        &self,
+        profile: &ProfileId,
+        on_device: &[AgentChoice],
+    ) -> Vec<AgentChoice> {
+        let known = wire::agents::PROVIDERS.iter();
+        let agents = known.filter(|known| !on_device.iter().any(|it| it.agent == known.id));
         let chosen = self.page.agent.as_ref().map(|agent| agent.id.as_str());
         agents
-            .map(|at| AgentChoice {
-                agent: at.program.clone(),
-                name: words::program(&at.program).to_owned(),
-                chosen: chosen == Some(at.program.as_str()),
+            .map(|known| AgentChoice {
+                agent: known.id.to_owned(),
+                name: known.name.to_owned(),
+                chosen: chosen == Some(known.id),
                 signed_out: None,
                 offered: super::Offered::Unavailable,
                 settings: None,
-                pick: Offer::Ready(act(profile, NewAgentAct::Agent(at.program.clone()))),
+                pick: Offer::Ready(act(profile, NewAgentAct::Agent(known.id.to_owned()))),
             })
             .collect()
     }
@@ -437,16 +445,55 @@ impl NewAgent {
     ) -> Option<Notice> {
         let title = match Self::signed_in(known, program) {
             Some(true) => return None,
+            // It works without, and a key found here makes it work better.
+            None if words::works_signed_out(program) && known.key_here(program).is_none() => {
+                return None;
+            }
             Some(false) => words::signed_out(program),
             None => words::not_signed_in(program),
         };
-        let sign_in = SandboxesAct::SignIn(program.to_owned());
+        let mut buttons = Vec::new();
+        if words::signs_in(program) {
+            let sign_in = SandboxesAct::SignIn(program.to_owned());
+            buttons.push(sandboxes.button(profile, "Sign In", sign_in));
+        }
+        if known.key_here(program).is_some() {
+            let share = SandboxesAct::ShareKey(program.to_owned());
+            buttons.push(sandboxes.button(profile, words::USE_KEY, share));
+        }
         Some(Notice {
             title,
             detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
-            buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
+            buttons,
             ..Notice::default()
         })
+    }
+
+    /// The agent picked is signed out on the device picked.
+    fn signed_out(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<Notice> {
+        let host = self.host(profile, told)?;
+        let agent = self.page.agent.as_ref()?;
+        let provider = host.provider(&agent.id)?;
+        if provider.signed_in != Some(false) {
+            return None;
+        }
+        let descriptor = provider.descriptor.as_ref();
+        let out = SignedOut {
+            profile,
+            program: &agent.id,
+            name: provider.name(),
+            on: Some(host),
+            fleet: told.fleet_so_far(profile),
+            said: &[],
+            hint: descriptor.map_or("", |at| &at.sign_in_hint),
+            then: "start it",
+        };
+        Some(out.notice(sandboxes))
     }
 
     pub(super) fn turn_file(&mut self, path: String, on: bool) {
@@ -723,8 +770,8 @@ impl NewAgent {
             ..Notice::default()
         });
         match self.place(profile, told) {
-            RunsIn::Folder => None,
-            RunsIn::NewWorktree => asks,
+            RunsIn::Folder => self.signed_out(profile, sandboxes, told),
+            RunsIn::NewWorktree => self.signed_out(profile, sandboxes, told).or(asks),
             RunsIn::NewSandbox => {
                 let known = Known::of(profile, told)?;
                 let provider = self.provider(known)?;

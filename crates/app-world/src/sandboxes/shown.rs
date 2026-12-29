@@ -1,6 +1,7 @@
 //! The sandboxes every app's storybook shows: boat is connected, and has
 //! sandboxes of two repositories.
 
+use wire::program_sign_in_card::State;
 use wire::sandboxes_on_host::Standing;
 use wire::shared_file_name::Name;
 use wire::to_replace::What;
@@ -345,16 +346,26 @@ impl Sandboxes {
     pub fn signs_in(&mut self) {
         self.all_well();
         self.said.sign_ins.remove(1);
-        let page = |url: &str, code: &str, wants_answer| wire::ProgramSignInPage {
-            url: url.to_owned(),
-            code: code.to_owned(),
-            wants_answer,
-            said: String::new(),
+        self.signs_in_pages();
+    }
+
+    /// Claude's sign-in asks for a code its page shows, and Codex's and
+    /// GitHub's show one for theirs.
+    pub fn signs_in_pages(&mut self) {
+        let page = |url: &str, code: &str, wants_answer| {
+            vec![State::Page(wire::ProgramSignInPage {
+                url: url.to_owned(),
+                code: code.to_owned(),
+                wants_answer,
+                ..Default::default()
+            })]
         };
         let claude = page("https://claude.ai/oauth", "", true);
+        let codex = page("https://auth.openai.com/codex/device", "7KQM-49TD", false);
         let github = page("https://github.com/login/device", "4F2A-91C7", false);
-        self.sign_ins.insert("claude".to_owned(), vec![claude]);
-        self.sign_ins.insert("github".to_owned(), vec![github]);
+        self.sign_ins.insert("claude".to_owned(), claude);
+        self.sign_ins.insert("codex".to_owned(), codex);
+        self.sign_ins.insert("github".to_owned(), github);
     }
 
     /// Neither repository has had a sandbox, and one has files git leaves
@@ -618,6 +629,38 @@ pub fn computer(account: &str, standing: Standing) -> wire::SandboxesOnHost {
         most_memory_gb: 62,
         free_disk_gb: 310,
     }
+}
+
+/// The coding tools of a computer nobody sits at: Claude is signed in to
+/// this account, a newer Codex is out, and the rest never were.
+pub fn tools(of: Machine, email: &str) {
+    of.signs_in_to("claude", email);
+    of.signs_out_of("codex");
+    for known in &wire::agents::PROVIDERS {
+        let said = of.provider(known.id).unwrap_or(wire::ProviderOnHost {
+            provider: known.id.to_owned(),
+            descriptor: Some(wire::ProviderDescriptor {
+                name: known.name.to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        of.says_of_provider(wire::ProviderOnHost {
+            installed: known.id != "grok",
+            signed_in: Some(known.id == "claude"),
+            newest_version: match known.id {
+                "codex" => "0.144.0".to_owned(),
+                _ => String::new(),
+            },
+            ..said
+        });
+    }
+    of.says_of_github(wire::GitHubOnHost {
+        installed: true,
+        version: "2.108.0".to_owned(),
+        ..Default::default()
+    });
+    of.sandboxes(Sandboxes::signs_in_pages);
 }
 
 /// The devices of this person's know this computer as one that runs them.

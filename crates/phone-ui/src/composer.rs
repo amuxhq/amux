@@ -26,6 +26,7 @@ use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
 use crate::rows::link;
+use crate::sandboxes::notice_panel;
 
 /// How long the plus takes to become a cross, and back.
 const TURNS: Duration = Duration::from_millis(200);
@@ -64,10 +65,7 @@ pub fn writes_in(
 /// What there is to know or to do before a message is written.
 pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
-    let sign_in = maybe(view.sign_in.as_ref(), |view| {
-        let (title, detail) = writing::sign_in(view, device(chat));
-        note(look, title, &detail)
-    });
+    let sign_in = maybe(view.sign_in.as_ref(), |it| notice_panel(look, it));
     let start = maybe(chat.start.as_ref(), |start| {
         let title = "It isn’t known whether the agent started".to_owned();
         let detail = format!(
@@ -77,7 +75,7 @@ pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
         let again = button(look, "Try Again", Tone::First, offer(&start.try_again));
         let back = button(look, "Cancel", Tone::Beside, offer(&start.take_back));
         let buttons = row([again.grow(), back.grow()]).gap(10.0);
-        column([note(look, title, &detail), buttons]).gap(8.0)
+        column([note(look, title, detail), buttons]).gap(8.0)
     });
     column([
         sign_in,
@@ -88,20 +86,13 @@ pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
     .gap(8.0)
 }
 
-/// Something to know before writing, with code between backticks.
-fn note(look: &Look, title: String, detail: &str) -> El<Do> {
-    let mut code = true;
-    let detail = detail.split('`').map(|part| {
-        code = !code;
-        let set = if code { look.small_mono } else { look.detail };
-        span(part.to_owned(), set, MUTED)
-    });
-    let detail: Vec<_> = detail.collect();
+/// Something to know before writing.
+fn note(look: &Look, title: String, detail: String) -> El<Do> {
     let said = row([
         mark(icons::CIRCLE_ALERT, look.grown(20.0), ACCENT).stiff(),
         column([
             words(span(title, look.body.weight(SEMIBOLD), INK)),
-            rich(detail).selects(),
+            words(span(detail, look.detail, MUTED)).selects(),
         ])
         .gap(3.0)
         .grow(),

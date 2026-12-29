@@ -33,8 +33,8 @@ async fn a_sandbox_that_cannot_be_is_refused_before_anything_starts() {
         }
     };
 
-    let said = new("opencode").await;
-    assert!(said.contains("sandboxes run Claude and Codex"), "{said}");
+    let said = new("goose").await;
+    assert!(said.contains("sandboxes don’t run goose"), "{said}");
 
     let git = |args: &[&str]| {
         let git = std::process::Command::new("git")

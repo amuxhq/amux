@@ -38,6 +38,7 @@ use crate::shared::sandboxes::{
     is_too_long, no_name, no_to_name, proposal, proposals, sandbox, sandboxes, script, set_up,
     set_ups, set_ups_of, taken_away_at,
 };
+use crate::shared::sign_ins::SIGN_IN;
 use crate::shared::{Changes, SharedError};
 
 /// How long before what failed is tried again.
@@ -544,8 +545,12 @@ impl ProfileRuntime {
             ..SharedSandbox::default()
         };
         let script = run.script.as_ref().and_then(|saved| saved.script.clone());
+        let programs = self.shared().read(|list| {
+            let signed_in = list.under(SIGN_IN).map(|(program, ..)| program.to_owned());
+            signed_in.collect()
+        });
         let task = SandboxConfig {
-            work: Some(Work::MakeCopy(MakeCopyWork { script })),
+            work: Some(Work::MakeCopy(MakeCopyWork { script, programs })),
             ..SandboxConfig::default()
         };
         self.make_sandbox(HostId::from_bytes(id), sandbox, None, task, None)

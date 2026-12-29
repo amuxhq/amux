@@ -1,16 +1,18 @@
 # sign-ins
 
-A sandbox works with its person's Claude, Codex and GitHub sign-ins, and
-never holds what could sign the person out elsewhere. This crate is the part
-of that which only reads and decides:
+A computer's coding tools are signed in from any of its person's devices, and a
+sandbox works with sign-ins its person made for sandboxes and never holds what
+could sign them out elsewhere. This crate is the part of both which only reads
+and decides:
 
 - `pass`: how long Codex's pass lasts, and when the computer that owns the
   sign-in gets the next one.
-- `screen`: the page, code and token in what `claude setup-token` and
-  `gh auth login` print. Neither has an output for programs. The fixtures are
-  real screens, their codes and links replaced.
+- `screen`: the page, code, token and last words in what a program's sign-in
+  prints, whichever program it is. None but Codex's has an output for programs.
+  Where a fixture is a real screen, its codes and links are replaced.
 - `inside`: the files and variables a sandbox gets for the sign-ins it has.
 - `keys`: the API keys an agent's environment holds.
+- `version`: the version in what a program prints, and which of two is newer.
 
 `agent::sign_in` runs the programs, `sandbox-guest` writes what `inside` says,
 and `node` keeps the results in the list a person's devices share.
@@ -24,4 +26,6 @@ token, and the pass has the same claims.
 | Claude | The year-long token `claude setup-token` makes, or an API key | |
 | Codex | The pass, good for about ten days, or an API key | Codex's sign-in also holds what gets the next pass. That changes at every use, so a second machine using it would sign the first out |
 | GitHub | The token | It reaches every repository its person can |
-| Other agents | The API keys they are started with | Their own sign-ins may break when copied |
+| Antigravity | The file `agy login` wrote for sandboxes, or a Gemini key | Google's sign-ins don't change as they are used, so all may share one |
+| Grok | The file `grok login` wrote for sandboxes, or an xAI key | It holds what gets the next pass, which may change at every use: [whether they may share it](../../docs/SANDBOXES.md#whether-sandboxes-may-share-a-sign-in) |
+| OpenCode | The API keys it reads | It has no sign-in of its own to make |

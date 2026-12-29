@@ -99,9 +99,8 @@ Go ahead? [Y/n]
   to SSH and keeps it nowhere.
 - A machine that already has amux keeps its name, its settings and the account
   it's signed in to.
-- amux finds the tools your login shell finds there. The machine's page in
-  the Mac app says whether Claude and Codex are installed and signed in, with
-  the command to run if one isn't.
+- amux finds the tools your login shell finds there. If one isn't signed in
+  yet, [sign it in from here](#sign-in-its-coding-tools).
 - If a step doesn't work, the list stops with the reason. Try again: the steps
   already done are safe to repeat.
 
@@ -119,6 +118,44 @@ Start-Service ssh-agent
 
 Then, as yourself, `ssh-add` your key. From Windows, amux can't pass on SSH's
 questions, so `ssh you@server` has to log in without asking anything first.
+
+## Sign in its coding tools
+
+Claude, Codex and the others each sign in on the device their agents run on.
+You don't have to sit at it: do it from any device you've paired, your phone
+included.
+
+Open **Devices** and choose the device. **Coding tools** lists what it has:
+Claude Code, Codex, [the other agents](../use/other-agents.md) amux knows, and
+GitHub's `gh`, each with the account it's signed in to. In the terminal app,
+press **tools** beside the device.
+
+Press **Sign In** beside one. The page to sign in on opens on the device you're
+holding, and the other device waits:
+
+- **Codex, Grok and GitHub** show you a code. **Copy Code and Open Page**, enter
+  it there, and the other device signs in by itself.
+- **Claude and Antigravity** may show you a code at the end. Paste it into amux
+  and press **Sign In**.
+
+amux runs the tool's own sign-in, and what comes of it stays on that device. You
+have half an hour, and your phone may lose its connection meanwhile: press
+**Sign In** again and it goes on where it was.
+
+OpenCode signs in only in a terminal. **Copy** gives you the command to run on
+that device.
+
+New Agent offers the same **Sign In** when the agent you picked isn't signed in
+there, and so does a chat whose agent is signed out. Send your message once
+it's done.
+
+If a Mac says its keychain is locked, unlock the Mac. A Mac that restarted with
+nobody at it keeps its keychain locked until somebody logs in there.
+
+When a newer version of a tool is out, its row says so. **Update** has the tool
+update itself, with its own command. amux looks at most once a day, and only
+while you have the page open. For `gh`, only one installed with Homebrew has
+such a command.
 
 ## Through amux's relay
 

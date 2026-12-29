@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-/// The variables each built-in ACP agent reads a key from.
-const KNOWN: [(&str, &[&str]); 3] = [
-    ("antigravity", &["GEMINI_API_KEY", "GOOGLE_API_KEY"]),
+/// The variables each agent amux knows reads a key from.
+const KNOWN: [(&str, &[&str]); 5] = [
+    ("claude", &["ANTHROPIC_API_KEY"]),
+    ("codex", &["OPENAI_API_KEY"]),
+    ("antigravity", &["GEMINI_API_KEY"]),
     (
         "opencode",
         &[
@@ -19,7 +21,7 @@ const KNOWN: [(&str, &[&str]); 3] = [
     ("grok", &["XAI_API_KEY"]),
 ];
 
-/// The keys the ACP agent `agent` has: those it is known to read, wherever
+/// The keys the agent `agent` has: those it is known to read, wherever
 /// `all` its environment got them, and those a person named in its `own`
 /// settings.
 pub fn of_agent(

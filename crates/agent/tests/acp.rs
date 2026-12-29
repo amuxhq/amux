@@ -533,6 +533,37 @@ async fn a_signed_out_agent_waits_for_a_sign_in() {
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
+/// Told that there is a sign-in now, it opens its session, and what waited for
+/// that goes by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_waits_for_a_sign_in_goes_once_there_is_one() {
+    let account = tempfile::tempdir().unwrap();
+    let signed_in = account.path().join("signed-in");
+    let agent = Agent::start(Setup {
+        acp: AcpAgent {
+            signed_in_at: Some(signed_in.clone()),
+            ..AcpAgent::default()
+        },
+        ..acp("grok", said("one"))
+    })
+    .await;
+    let mut daemon = agent.dial().await;
+    agent.ready().await;
+    daemon.prompt(b"p1", "first").await;
+    agent
+        .until("the session is asked for again", || {
+            sent(&agent, "session/new").len() == 2
+        })
+        .await;
+    std::fs::write(&signed_in, b"").unwrap();
+    daemon.send(wire::ctl_frame::Of::Rest(wire::Rest {})).await;
+    agent
+        .wait("the turn ends", |log| log.turn_ends() == 1)
+        .await;
+    daemon.stop().await;
+    assert_eq!(agent.exit().await, ExitCause::Stopped);
+}
+
 /// An attachment's bytes, in the agent's blob folder as its daemon puts
 /// them there, and the attachment naming them.
 fn attached(agent: &Agent, hash: u8, bytes: &[u8], image: bool, name: &str) -> wire::Attachment {

@@ -375,7 +375,10 @@ asks its own device. A computer runs the vendor's own program in the `amux
 internal sign-in` helper and gives what it is signed in with already; a phone
 makes the same call to a sandbox, which keeps nothing and hands the sign-in to
 the device that controls it, and to nobody else. For the host itself nothing is
-shared. Each
+shared: the vendor's program signs in there and keeps what it gets, while the
+page opens on the device in the person's hand. That device may be a phone that
+closes its links to show the page, so the sign-in belongs to the host for half
+an hour, and a call that asks for the same program goes on with it. Each
 step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a

@@ -2,11 +2,12 @@
 //! device of the person's, and renewing Codex's before it ends.
 //!
 //! A computer gives what its own programs are signed in with, or asks its
-//! person for a new sign-in. A phone runs none of those programs, so a
-//! sandbox made for it runs them, and the person answers on the phone
-//! ([`ProfileRuntime::sign_in_elsewhere`]). Either way the program runs in the
-//! `amux internal sign-in` helper.
+//! person for a new sign-in. A phone runs none of those programs, and a
+//! computer may lack one, so a sandbox made for it runs them, and the person
+//! answers where they are ([`ProfileRuntime::sign_in_elsewhere`]). Either way
+//! the program runs in the `amux internal sign-in` helper.
 
+use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,14 +17,15 @@ use futures_util::{Stream, StreamExt as _};
 use prost::Message as _;
 use shared_values::List;
 use sign_ins::pass::Pass;
-use sign_ins::{CLAUDE, CODEX, GITHUB, keys};
+use sign_ins::{ANTIGRAVITY, CLAUDE, CODEX, GITHUB, GROK, keys};
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use wire::program_sign_in_card::State;
 use wire::shared_sign_in::{SignIn, Variables};
 use wire::{
-    ErrorCode, ProgramSignInCard, ProgramSignInStatus, SharedSignIn, SignInProgramResponse,
+    ErrorCode, KeysHere, ProgramSignInCard, ProgramSignInStatus, SharedSignIn,
+    SignInProgramResponse,
 };
 
 use super::SharedError;
@@ -48,11 +50,12 @@ pub(crate) const SIGN_IN_WITHIN: Duration = Duration::from_secs(30 * 60);
 pub(crate) type Answers = BoxStream<'static, String>;
 
 /// Which sign-in the helper is to get (`agent::sign_in::From`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum From {
     Held,
     New,
     Either,
+    Here,
 }
 
 pub(crate) fn failed(why: impl Into<String>) -> SignInProgramResponse {
@@ -70,7 +73,10 @@ pub(crate) fn state_of(step: &SignInProgramResponse) -> Option<&State> {
 
 /// Whether the sign-in ended with `step`.
 pub(crate) fn is_last(step: &SignInProgramResponse) -> bool {
-    matches!(state_of(step), Some(State::Done(_) | State::Failed(_)))
+    matches!(
+        state_of(step),
+        Some(State::Done(_) | State::Failed(_) | State::Locked(_))
+    )
 }
 
 fn done(sign_in: SharedSignIn) -> SignInProgramResponse {
@@ -80,6 +86,20 @@ fn done(sign_in: SharedSignIn) -> SignInProgramResponse {
         }),
         sign_in: Some(sign_in),
     }
+}
+
+/// The API keys in the environment `agent` is started with here, by variable.
+fn keys_here(launch: &Launch, agent: &str) -> BTreeMap<String, String> {
+    let program = launch.agents.iter().find(|program| program.id == agent);
+    let environment = match program {
+        Some(program) => program.environment(&launch.provider_env),
+        None => launch.provider_env.clone(),
+    };
+    let own = program.map(|program| program.env.clone());
+    keys::of_agent(agent, &own.unwrap_or_default(), |name| {
+        let set = environment.get(name).cloned();
+        set.or_else(|| std::env::var(name).ok())
+    })
 }
 
 /// The sign-ins held and whether each still works, for a person to see.
@@ -120,18 +140,26 @@ fn renew_at_ms(list: &List, own: HostId) -> Option<i64> {
 impl ProfileRuntime {
     /// Signs `program` in for every sandbox of the person's, on this device
     /// or a sandbox, and keeps what comes of it for all their devices.
+    /// `with_key`: by the API key this device has for it.
     pub(crate) fn sign_in_for_sandboxes(
         self: &Arc<Self>,
         program: String,
+        with_key: bool,
         answers: Answers,
     ) -> Result<EventStream<SignInProgramResponse>, wire::Error> {
+        let launch = self.launch();
+        let runs_it = launch.runs_programs && crate::programs::is_installed(&launch, &program);
         let steps: BoxStream<'static, _> = match program.as_str() {
-            CLAUDE | CODEX | GITHUB if !self.launch().runs_programs => {
-                let steps = self.sign_in_elsewhere(program.clone(), answers);
-                // Nobody renews what a sandbox signed in: it is gone.
-                return Ok(self.keeping(program, Vec::new(), steps.boxed()));
-            }
-            CLAUDE | CODEX | GITHUB => self.run_sign_in(&program, From::Either, answers).boxed(),
+            CLAUDE | CODEX | GITHUB | ANTIGRAVITY | GROK if !with_key => match runs_it {
+                true => self
+                    .run_sign_in(&program, From::Either, true, answers)
+                    .boxed(),
+                false => {
+                    let steps = self.sign_in_elsewhere(program.clone(), answers);
+                    // Nobody renews what a sandbox signed in: it is gone.
+                    return Ok(self.keeping(program, Vec::new(), steps.boxed()));
+                }
+            },
             agent => {
                 let step = self.keys_of(agent)?;
                 futures_util::stream::once(async { step }).boxed()
@@ -164,43 +192,63 @@ impl ProfileRuntime {
             .boxed()
     }
 
-    /// The API keys the ACP agent `agent` is started with here.
+    /// The API keys `agent` is started with here, kept as what it reads them
+    /// from: Claude's and Codex's as their sign-in, any other's as the
+    /// variables they are in.
     fn keys_of(&self, agent: &str) -> Result<SignInProgramResponse, wire::Error> {
         let launch = self.launch();
-        let program = launch.agents.iter().find(|program| program.id == agent);
-        let program = program.ok_or_else(|| {
+        let known = wire::agents::provider(agent).map(|known| known.name.to_owned());
+        let added = launch.agents.iter().find(|program| program.id == agent);
+        let name = known.or_else(|| added.map(|program| program.name.clone()));
+        let name = name.ok_or_else(|| {
             wire_error(
                 ErrorCode::NotFound,
                 format!("this computer knows no agent called {agent}"),
             )
         })?;
-        let environment = program.environment(&launch.provider_env);
-        let keys = keys::of_agent(agent, &program.env, |name| {
-            let set = environment.get(name).cloned();
-            set.or_else(|| std::env::var(name).ok())
-        });
-        Ok(match keys.is_empty() {
-            true => failed(format!(
-                "{} has no API key here. Sign in to it inside the sandbox.",
-                program.name
-            )),
-            false => done(SharedSignIn {
-                sign_in: Some(SignIn::Variables(Variables { values: keys })),
+        let mut keys = keys_here(&launch, agent);
+        let sign_in = match agent {
+            CLAUDE | CODEX => keys.pop_first().map(|(_, key)| SignIn::ApiKey(key)),
+            _ => (!keys.is_empty()).then_some(SignIn::Variables(Variables { values: keys })),
+        };
+        Ok(match sign_in {
+            Some(sign_in) => done(SharedSignIn {
+                sign_in: Some(sign_in),
                 ..Default::default()
             }),
+            None => failed(format!("{name} has no API key here.")),
         })
+    }
+
+    /// The agents whose API keys were found here, and the variables they are
+    /// in, for a person to say yes to.
+    pub(crate) fn keys_found(&self) -> Vec<KeysHere> {
+        let launch = self.launch();
+        if !launch.runs_programs {
+            return Vec::new();
+        }
+        let known = wire::agents::PROVIDERS.iter().map(|known| known.id);
+        let added = launch.agents.iter().filter(|agent| !agent.built_in);
+        let all = known.chain(added.map(|agent| agent.id.as_str()));
+        let found = all.map(|agent| KeysHere {
+            program: agent.to_owned(),
+            variables: keys_here(&launch, agent).into_keys().collect(),
+        });
+        found.filter(|keys| !keys.variables.is_empty()).collect()
     }
 
     /// Runs the helper, passing it the person's answers. Its last step is
     /// done or failed. Dropping the stream ends it and what it started.
+    /// `in_front`: the person is at this computer.
     pub(crate) fn run_sign_in(
         &self,
         program: &str,
         from: From,
+        in_front: bool,
         answers: Answers,
     ) -> impl Stream<Item = SignInProgramResponse> + Send + use<> {
         let (steps, mut taken) = mpsc::channel(4);
-        let helper = helper(&self.launch(), program, from);
+        let helper = helper(&self.launch(), program, from, in_front);
         tokio::spawn(async move {
             tokio::select! {
                 () = run_helper(helper, answers, &steps) => {}
@@ -257,7 +305,8 @@ impl ProfileRuntime {
             .ok()
             .and_then(|held| pass_of(&held));
         let old = old.ok_or("what is shared is no pass")?;
-        let steps = self.run_sign_in(CODEX, From::Held, futures_util::stream::pending().boxed());
+        let nothing = futures_util::stream::pending().boxed();
+        let steps = self.run_sign_in(CODEX, From::Held, false, nothing);
         let last = tokio::time::timeout(RENEWAL, std::pin::pin!(steps).next())
             .await
             .map_err(|_| "Codex took too long".to_owned())?;
@@ -285,12 +334,8 @@ fn keep(shared: &super::Shared, program: &str, sign_in: &SharedSignIn) -> Result
     Ok(())
 }
 
-fn helper(launch: &Launch, program: &str, from: From) -> tokio::process::Command {
-    let command = match program {
-        CLAUDE => &launch.claude_command,
-        CODEX => &launch.codex_command,
-        _ => "gh",
-    };
+fn helper(launch: &Launch, program: &str, from: From, in_front: bool) -> tokio::process::Command {
+    let (command, environment) = crate::programs::started_as(launch, program);
     let mut helper = tokio::process::Command::new(&launch.install_path);
     helper
         .args(["internal", "sign-in", program])
@@ -298,14 +343,16 @@ fn helper(launch: &Launch, program: &str, from: From) -> tokio::process::Command
         .args(match from {
             From::Held => Some("--only-held"),
             From::New => Some("--only-new"),
+            From::Here => Some("--here"),
             From::Either => None,
         })
-        .envs(&launch.provider_env)
+        .args(in_front.then_some("--in-front"))
+        .envs(&environment)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(false);
-    if let Some(path) = os::paths::Lookup::new(&launch.provider_env).refreshed_path() {
+    if let Some(path) = os::paths::Lookup::new(&environment).refreshed_path() {
         helper.env("PATH", path);
     }
     os::process::own_group(&mut helper);

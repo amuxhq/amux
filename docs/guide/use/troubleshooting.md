@@ -189,15 +189,14 @@ set much up.
 The line under an agent's name, and the box where you type to it or the chat
 just above it, say what's in the way:
 
-- **Claude or Codex needs you to sign in.** amux can't sign in for you. On the
-  device the agent runs on, run `claude` and sign in with `/login`, or run
-  `codex login`. Then send the agent a message: you don't need to stop it, and
-  sending is how it tries again. The notice goes once Claude or Codex answers.
-  Claude can take up to half a minute to notice you signed in, so if the
-  first message still fails, send another. Codex keeps the API key or ChatGPT
-  account it started with: if you signed in with a different one, run
-  `amux settle <agent>` and then `amux resume <agent>`, which starts it again
-  on the same conversation.
+- **Claude or Codex needs you to sign in.** Press **Sign In** beside it, on
+  whichever device you have in your hand. The page opens there, and the device
+  the agent runs on is what [signs in](../get-started/add-another-computer.md#sign-in-its-coding-tools).
+  Then send the agent a message, which starts it again with the new sign-in, on
+  the same conversation. If you signed in outside amux instead, with
+  `codex login` in a terminal say, an agent that was running may still have the
+  account it started with: run `amux settle <agent>` and then
+  `amux resume <agent>`.
 - **Can't reach Claude.** The request got no answer, usually because the
   device the agent runs on has lost its connection. Claude keeps trying by
   itself, and the chat counts down to the next attempt.

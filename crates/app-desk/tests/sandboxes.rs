@@ -929,11 +929,13 @@ fn a_program_sandboxes_are_not_signed_in_to_is_signed_in_first() {
     let mut desk = desk_with(false, |at| {
         all_well(at);
         at.said.sign_ins = vec![sign_in("github", true)];
-        let page = |said: &str| wire::ProgramSignInPage {
-            url: "https://claude.ai/oauth".into(),
-            code: String::new(),
-            wants_answer: true,
-            said: said.into(),
+        let page = |said: &str| {
+            wire::program_sign_in_card::State::Page(wire::ProgramSignInPage {
+                url: "https://claude.ai/oauth".into(),
+                wants_answer: true,
+                said: said.into(),
+                ..Default::default()
+            })
         };
         at.sign_ins.insert(
             "claude".into(),
@@ -949,8 +951,7 @@ fn a_program_sandboxes_are_not_signed_in_to_is_signed_in_first() {
     let says = desk.new_page().notice.clone().expect("it says so");
     assert_eq!(says.title, "Sandboxes aren’t signed in to Claude yet.");
     desk.choose(&says.buttons, "Sign In");
-    assert_eq!(desk.sheet().title, "Sign In to Claude for Sandboxes");
-    desk.press_in_sheet("Open Claude’s Page");
+    assert_eq!(desk.sheet().title, "Sign In to Claude");
     assert_eq!(desk.opened(), ["https://claude.ai/oauth"]);
     let code = FieldId::SandboxCode(desk.profile());
     desk.app.type_into(&code, "wrong");
@@ -1941,6 +1942,8 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
         [
             ("Claude", "Signed in", "Sign In Again"),
             ("Codex", "Signed out", "Sign In"),
+            ("Antigravity", "Not signed in", "Sign In"),
+            ("Grok", "Not signed in", "Sign In"),
             ("GitHub", "Not signed in", "Sign In"),
         ]
     );

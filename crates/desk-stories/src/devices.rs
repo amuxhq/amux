@@ -6,6 +6,8 @@ use app_core::devices::{
     PairingStage,
 };
 use app_core::kit::{HostNews, Kind};
+use app_core::new_agent::NewAgentAct;
+use app_core::sandboxes::SandboxesAct;
 use app_core::{
     Act, AddStepState, DeviceLine, DevicePlace, FieldId, NotTaken, Offer, Page, PairEnd,
 };
@@ -35,6 +37,7 @@ pub const SCENES: &[Scene] = &[
     adding_over_ssh,
     adding_a_computer,
     unpairing_a_computer,
+    coding_tools,
 ];
 
 /// A person at their Mac with Devices in front.
@@ -75,6 +78,14 @@ impl List {
         self.app.type_into(&field, text);
         let question = self.adding().question.expect("ssh asks");
         self.app.press(&question.send);
+    }
+
+    fn signs_in(&mut self, on: Machine, program: &str) {
+        let act = SandboxesAct::SignInOn {
+            device: ByteKey(on.host_id()),
+            program: program.to_owned(),
+        };
+        self.go(Act::Sandboxes(ByteKey(self.mac.profile()), act));
     }
 
     fn page(&self) -> &DevicesView {
@@ -144,6 +155,40 @@ fn paired() -> List {
     w.advance(26 * 60 * 60 * 1_000);
     w.nearby(mac, mini);
     List::open(w, mac)
+}
+
+/// The coding tools of a computer nobody sits at, signed in from the Mac;
+/// and one whose keychain is locked.
+fn coding_tools(screens: &Screens) {
+    let mut w = World::new(1);
+    let mac = w.machine(MAC);
+    let atlas = w.machine("atlas");
+    let studio = w.machine("Studio");
+    w.pair(mac, atlas);
+    w.pair(mac, studio);
+    w.at_provider("claude", ADA, |account| account.plan = "Max".to_owned());
+    shown::tools(atlas, ADA);
+    shown::tools(studio, ADA);
+    let locked = wire::program_sign_in_card::State::Locked(true);
+    studio.sandboxes(|at| {
+        at.sign_ins.insert("claude".to_owned(), vec![locked]);
+    });
+    let mut list = List::open(w, mac);
+    let open = list.row("atlas").open;
+    list.press(&open);
+    list.show(screens, "hosts.tools");
+    let new_agent = list.row("atlas").new_agent;
+    list.press(&new_agent);
+    let codex = NewAgentAct::Agent("codex".to_owned());
+    list.go(Act::NewAgent(ByteKey(mac.profile()), codex));
+    list.show(screens, "new-agent.signed-out");
+    list.go(DeskIntent::OpenPage(Page::Devices));
+    list.signs_in(atlas, "codex");
+    list.show(screens, "hosts.sign-in-code");
+    list.signs_in(atlas, "claude");
+    list.show(screens, "hosts.sign-in");
+    list.signs_in(studio, "claude");
+    list.show(screens, "hosts.sign-in-locked");
 }
 
 fn hosts(screens: &Screens) {

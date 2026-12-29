@@ -852,6 +852,7 @@ fn scripted<I: Interpreter>(host: &[u8], value: &Value) -> Result<Scripted, Stri
             }))
         }
         "stop" => Action::Event(Event::StopRequested),
+        "signed_in" => Action::Event(Event::SignedIn),
         "git" => Action::Event(Event::Git(git_of(body)?)),
         "checkpoint" => Action::Checkpoint,
         "reincarnate" => Action::Reincarnate,
@@ -2597,6 +2598,7 @@ fn event_label(event: &Event) -> String {
         Event::DaemonLost => "daemon_lost".into(),
         Event::Exiting(exiting) => format!("exiting {}", incarnation_end(exiting)),
         Event::StopRequested => "stop".into(),
+        Event::SignedIn => "signed_in".into(),
         Event::Picture { item, picture } => match picture {
             Some(picture) => format!("picture {item} {:?}", picture.name),
             None => format!("picture {item} none"),

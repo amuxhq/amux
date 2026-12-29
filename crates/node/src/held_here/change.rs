@@ -25,10 +25,13 @@ fn said(status: Status) -> wire::Error {
 }
 
 /// How long this device's sandboxes have to fall asleep before amux stops all
-/// the same: well within what a supervisor gives its daemon to stop.
+/// the same: well within what a supervisor gives its daemon to stop. Root's
+/// part goes on with the rest.
 const ASLEEP_WITHIN: Duration = Duration::from_secs(20);
 
-/// Puts the sandboxes on this device to sleep, where it has any.
+/// Puts the sandboxes on this device to sleep, where it has any. Those that only
+/// this daemon holds are ended if they still run then: nobody would hold them
+/// to what they may have, or put them to sleep.
 pub(crate) async fn sleep_all(paths: &Paths) {
     let is_on = matches!(state(&paths.root), Ok(Some(state))
         if state.owner == paths.account.uid && state.stage == Stage::On);
@@ -43,6 +46,13 @@ pub(crate) async fn sleep_all(paths: &Paths) {
         Ok(Ok(_)) => {}
         Ok(Err(status)) => tracing::warn!("sandboxes stay awake: {}", status.message()),
         Err(_) => tracing::warn!("some sandboxes are not asleep yet"),
+    }
+    if let Some(own) = &paths.own {
+        let end = own.end.clone();
+        let ended = tokio::task::spawn_blocking(move || end()).await;
+        if let Err(error) = ended.map_err(std::io::Error::other).and_then(|done| done) {
+            tracing::warn!(%error, "a sandbox runs on with nobody to hold it");
+        }
     }
 }
 

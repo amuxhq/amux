@@ -269,7 +269,9 @@ reaches it while amux there is stopped. So the last thing a daemon does that is
 stopped for good is to ask `vmd` to put all to sleep (`MachineAdminService.SleepMachines`).
 Its supervisor tells it which of the two a stop is
 ([Activation](SUPERVISOR.md#activation)). It waits 20 seconds at most, so that
-the supervisor doesn't end it first; `vmd` goes on with what is left. A machine
+the supervisor doesn't end it first. On Linux `vmd` goes on with what is left.
+On a Mac the daemon is what holds them, so it ends those that still run: they
+start from their disks next, as after a power cut. A machine
 that was stopped for want of memory sleeps on then, in whatever room the others
 leave.
 

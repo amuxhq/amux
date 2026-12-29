@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use node::held_here::Paths;
+use node::held_here::{Own, Paths};
 use settings::InstallationConfig;
 use vmd::mac::{Inside, Parts};
 
@@ -32,16 +32,17 @@ pub fn paths(config: &InstallationConfig) -> Option<Paths> {
         image: image.clone(),
     };
     tokio::spawn(vmd::mac::hold(root.clone(), parts, changed.clone()));
-    let turn_on = {
-        let root = root.clone();
-        Arc::new(move |amounts| {
-            vmd::mac::turn_on(&root, amounts, &image).map_err(std::io::Error::other)?;
+    let (on, left) = (root.clone(), root.clone());
+    let own = Own {
+        turn_on: Arc::new(move |amounts| {
+            vmd::mac::turn_on(&on, amounts, &image).map_err(std::io::Error::other)?;
             changed.notify_one();
             Ok(())
-        })
+        }),
+        end: Arc::new(move || vmd::mac::end_all(&left).map_err(std::io::Error::other)),
     };
     let socket = vmd::mac::socket(&root).ok()?;
-    Paths::own(root, socket, turn_on)
+    Paths::own(root, socket, own)
         .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
         .ok()
 }

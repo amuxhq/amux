@@ -114,6 +114,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     RotateCcw("rotate-ccw", false),
     Sandbox("sandbox", true),
     Search("search", false),
+    Secrets("secrets", true),
     Send("send", true),
     Server("server", true),
     Settings("settings", true),
@@ -251,6 +252,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             RotateCcw -> listOf(IconOp.Stroke("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"), IconOp.Stroke("M3 3v5h5"))
             Sandbox -> listOf(IconOp.Stroke("M10.052 3.786A4 4 0 0 1 13.948 3.786L18.198 6.156A4 4 0 0 1 20.250 9.649L20.250 14.351A4 4 0 0 1 18.198 17.844L13.948 20.214A4 4 0 0 1 10.052 20.214L5.802 17.844A4 4 0 0 1 3.750 14.351L3.750 9.649A4 4 0 0 1 5.802 6.156Z"), IconOp.Stroke("M19.712 7.606L12.000 12.100L4.288 7.606M12.000 12.100L12.000 20.681"))
             Search -> listOf(IconOp.Stroke("m21 21-4.34-4.34"), IconOp.Stroke("M3.0 11.0A8.0 8.0 0 1 0 19.0 11.0A8.0 8.0 0 1 0 3.0 11.0Z"))
+            Secrets -> listOf(IconOp.Stroke("M8.75 3.75H15.25A5 5 0 0 1 20.25 8.75V15.25A5 5 0 0 1 15.25 20.25H8.75A5 5 0 0 1 3.75 15.25V8.75A5 5 0 0 1 8.75 3.75Z"), IconOp.Stroke("M10.1 10.4A1.9 1.9 0 1 0 13.9 10.4A1.9 1.9 0 1 0 10.1 10.4Z"), IconOp.Stroke("M12 12.6V16"))
             Send -> listOf(IconOp.Stroke("M12 19V5.75"), IconOp.Stroke("M6.5 11.25L12 5.75L17.5 11.25"))
             Server -> listOf(IconOp.Stroke("M6.5 3.5H17.5A3 3 0 0 1 20.5 6.5V8.0A3 3 0 0 1 17.5 11.0H6.5A3 3 0 0 1 3.5 8.0V6.5A3 3 0 0 1 6.5 3.5Z"), IconOp.Stroke("M6.5 13H17.5A3 3 0 0 1 20.5 16V17.5A3 3 0 0 1 17.5 20.5H6.5A3 3 0 0 1 3.5 17.5V16A3 3 0 0 1 6.5 13Z"), IconOp.Fill("M6.6 7.25A1.15 1.15 0 1 0 8.9 7.25A1.15 1.15 0 1 0 6.6 7.25Z"), IconOp.Fill("M6.6 16.75A1.15 1.15 0 1 0 8.9 16.75A1.15 1.15 0 1 0 6.6 16.75Z"))
             Settings -> listOf(IconOp.Stroke("M4 8H5.5M13.5 8H20"), IconOp.Stroke("M6.75 8A2.75 2.75 0 1 0 12.25 8A2.75 2.75 0 1 0 6.75 8Z"), IconOp.Stroke("M4 16H10.5M18.5 16H20"), IconOp.Stroke("M11.75 16A2.75 2.75 0 1 0 17.25 16A2.75 2.75 0 1 0 11.75 16Z"))
@@ -290,6 +292,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             NeedsYou -> listOf(IconOp.Solid("M7.055 4.547L14.995 3.572A5 5 0 0 1 20.567 7.926L20.933 10.903A5 5 0 0 1 16.580 16.475L12.113 17.024L8.291 20.767L7.883 17.442A5 5 0 0 1 3.067 13.097L2.701 10.119A5 5 0 0 1 7.055 4.547Z"), IconOp.Erase("M11.482 7.782L11.817 10.511", 1.75f), IconOp.EraseFill("M10.980 13.536A1.2 1.2 0 1 0 13.362 13.243A1.2 1.2 0 1 0 10.980 13.536Z"))
             Phone -> listOf(IconOp.Solid("M10.0 2.75H14.0A3.5 3.5 0 0 1 17.5 6.25V17.75A3.5 3.5 0 0 1 14.0 21.25H10.0A3.5 3.5 0 0 1 6.5 17.75V6.25A3.5 3.5 0 0 1 10.0 2.75Z"), IconOp.Erase("M11 17.5H13", 1.75f))
             Sandbox -> listOf(IconOp.Solid("M10.052 3.786A4 4 0 0 1 13.948 3.786L18.198 6.156A4 4 0 0 1 20.250 9.649L20.250 14.351A4 4 0 0 1 18.198 17.844L13.948 20.214A4 4 0 0 1 10.052 20.214L5.802 17.844A4 4 0 0 1 3.750 14.351L3.750 9.649A4 4 0 0 1 5.802 6.156Z"), IconOp.Erase("M19.712 7.606L12.000 12.100L4.288 7.606M12.000 12.100L12.000 20.681", 1.75f))
+            Secrets -> listOf(IconOp.Solid("M8.75 3.75H15.25A5 5 0 0 1 20.25 8.75V15.25A5 5 0 0 1 15.25 20.25H8.75A5 5 0 0 1 3.75 15.25V8.75A5 5 0 0 1 8.75 3.75Z"), IconOp.EraseFill("M9.8 10.4A2.2 2.2 0 1 0 14.2 10.4A2.2 2.2 0 1 0 9.8 10.4Z"), IconOp.Erase("M12 12.6V16", 2.3f))
             Settings -> listOf(IconOp.Stroke("M4 8H5.5M13.5 8H20"), IconOp.Solid("M6.75 8A2.75 2.75 0 1 0 12.25 8A2.75 2.75 0 1 0 6.75 8Z"), IconOp.Stroke("M4 16H10.5M18.5 16H20"), IconOp.Solid("M11.75 16A2.75 2.75 0 1 0 17.25 16A2.75 2.75 0 1 0 11.75 16Z"))
             Usage -> listOf(IconOp.Solid("M5.25 12.25H5.25A1.75 1.75 0 0 1 7.0 14.0V18.25A1.75 1.75 0 0 1 5.25 20.0H5.25A1.75 1.75 0 0 1 3.5 18.25V14.0A1.75 1.75 0 0 1 5.25 12.25ZM12.0 4H12.0A1.75 1.75 0 0 1 13.75 5.75V18.25A1.75 1.75 0 0 1 12.0 20H12.0A1.75 1.75 0 0 1 10.25 18.25V5.75A1.75 1.75 0 0 1 12.0 4ZM18.75 8.75H18.75A1.75 1.75 0 0 1 20.5 10.5V18.25A1.75 1.75 0 0 1 18.75 20.0H18.75A1.75 1.75 0 0 1 17 18.25V10.5A1.75 1.75 0 0 1 18.75 8.75Z"))
             else -> null

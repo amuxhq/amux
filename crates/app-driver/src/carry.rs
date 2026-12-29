@@ -38,9 +38,9 @@ macro_rules! service {
 
 /// How each kind of call travels.
 macro_rules! travel {
-    (Change $stub:ident save_secret $name:ident($request:ident) $says:ident $hear:ident) => {{
+    (Change $stub:ident save_secret SaveSecret($request:ident) $says:ident $hear:ident) => {{
         $stub.save_secret(lock(*$request)?).await?;
-        Ok(Some(Response::$name(Box::default())))
+        Ok(Some(Response::SaveSecret(Box::default())))
     }};
     (Change $stub:ident answer_approval $name:ident($request:ident) $says:ident $hear:ident) => {{
         let answer = answers(&mut $stub, *$request, &[]).await?;
@@ -176,9 +176,9 @@ fn written(answer: &Answered, opened: &[Opened]) -> Result<wire::AnswerApprovalR
             GivenKey::Saved(id) => {
                 let one = opened.iter().find(|one| one.id == *id);
                 let one = one.ok_or_else(|| cannot_open(NotDone::CannotOpen))?;
-                let about = one.about.clone();
+                let said = one.said.clone();
                 let key = one.key.as_bytes().to_vec();
-                (about.name, about.description, key, true)
+                (said.name, said.description, key, true)
             }
         };
         Ok(wire::GivenSecret {

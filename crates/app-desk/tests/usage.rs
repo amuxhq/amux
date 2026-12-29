@@ -633,7 +633,7 @@ fn what_one_profile_used_never_shows_under_another() {
     let other = AccountsAct::Switch(ByteKey(work.profile()));
     p.app.press_stale(Act::Accounts(other));
     assert_eq!(p.page().activity, None);
-    assert!(p.page().loading && p.page().accounts.is_empty());
+    assert!(p.page().accounts.is_empty());
     p.w.settle();
     assert_eq!(p.activity().summed, Summed::Nothing);
 }

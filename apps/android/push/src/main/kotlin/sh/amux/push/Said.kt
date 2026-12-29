@@ -68,12 +68,13 @@ sealed interface Said {
     ) : Said
 
     /**
-     * It asks its person to allow what takes a key, as whoever asks calls it:
-     * to change something at the website [changes], to run [command], or to
-     * read where both are empty.
+     * It asks its person to allow what takes a key, as whoever asks calls it,
+     * one to be pasted where it is [new]: to change something at the website
+     * [changes], to run [command], or to read where both are empty.
      */
     data class KeyWanted(
         val key: String,
+        val new: Boolean,
         val changes: String,
         val command: String,
     ) : Said
@@ -218,6 +219,11 @@ object SaidSerializer : KSerializer<Said> {
                         fields["key"]
                             ?: throw SerializationException("Said.KeyWanted missing field key"),
                     ),
+                    new = json.decodeFromJsonElement(
+                        serializer<Boolean>(),
+                        fields["new"]
+                            ?: throw SerializationException("Said.KeyWanted missing field new"),
+                    ),
                     changes = json.decodeFromJsonElement(
                         serializer<String>(),
                         fields["changes"]
@@ -311,6 +317,7 @@ object SaidSerializer : KSerializer<Said> {
                 mapOf(
                     "KeyWanted" to buildJsonObject {
                         put("key", json.encodeToJsonElement(serializer<String>(), value.key))
+                        put("new", json.encodeToJsonElement(serializer<Boolean>(), value.new))
                         put("changes", json.encodeToJsonElement(serializer<String>(), value.changes))
                         put("command", json.encodeToJsonElement(serializer<String>(), value.command))
                     },

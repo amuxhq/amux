@@ -3,11 +3,10 @@
 //! called. What an app says of itself and of the device it is on is its own.
 
 use app_core::kit::Offer as Offered;
-use app_core::sandboxes::SandboxNotice;
 use app_core::{
     AgentStanding, AnswerView, CallPhase, CompactionKind, Decision, DecisionView, ExploreVerb,
-    Gone, NoticeReason, PermissionGrant, Resolution, RunClause, RunClauseKind, RunCount, Scope,
-    StandingCount, TurnEnding, TurnLine, Why,
+    Gone, Notice, NoticeReason, PermissionGrant, Resolution, RunClause, RunClauseKind, RunCount,
+    Scope, StandingCount, TurnEnding, TurnLine, Why,
 };
 use gui::brush::Drawing;
 use gui::el::Offer;
@@ -74,7 +73,7 @@ pub fn from_when(at_ms: i64, now: &Now) -> String {
 }
 
 /// A notice about sandboxes as it is drawn, with the time in it if it has one.
-pub fn dated(notice: &SandboxNotice, now: &Now) -> SandboxNotice {
+pub fn dated(notice: &Notice, now: &Now) -> Notice {
     notice.dated(|at| from_when(at, now))
 }
 

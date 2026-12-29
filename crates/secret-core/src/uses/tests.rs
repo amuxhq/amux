@@ -159,7 +159,7 @@ impl World {
             let mut given = given.filter(|(at, _)| *at == key.placeholder);
             let (_, given) = given.next().expect("the answer had this key");
             let by_its_name = *which == Which::Saved(GIVEN.to_owned());
-            assert!(given == which || by_its_name, "the same secret");
+            assert!(given.is(which) || by_its_name, "the same secret");
             if own == Some(key.answer) {
                 continue;
             }
@@ -403,6 +403,7 @@ fn a_secret_that_was_given_is_known_by_its_own_name_too() {
     for (which, covered) in [
         (Which::New("Hetzner".to_owned()), true),
         (Which::Saved(GIVEN.to_owned()), true),
+        (Which::Saved(GIVEN.to_uppercase()), true),
         (Which::Saved("Hetzner".to_owned()), false),
         (Which::New(GIVEN.to_owned()), false),
     ] {

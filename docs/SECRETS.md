@@ -26,8 +26,9 @@ vault of their own.
 [`app-driver`](../crates/app-driver/src/vaults.rs) keeps the private halves in a
 file for each profile, locked by what only this device's own key opens
 (`Chip`). They are in the clear while they are used and wiped after. The app
-tells its daemon which vaults still open, as it starts and each time it uses
-them, and the daemon writes that in the shared list. One whose key is gone, as on a phone
+tells its daemon which vaults still open and what the person shows for them, a
+finger or only the passcode, as it starts, as the person comes back to it and
+each time it uses them, and the daemon writes that in the shared list. One whose key is gone, as on a phone
 restored from another's backup, isn't among them, and the person is asked to let
 the device in again. What can't be looked at for now, as while a phone is
 locked, isn't taken for gone. Nor is a file that can't be read yet taken for
@@ -43,8 +44,10 @@ but holds no vaults is set aside before another is written.
 
 A device that guards vaults saves a new key to one it opens as it is saved, and
 makes one where it opens none: on an Android phone whose screen lock was taken
-off and set again, the vault it had yesterday is gone. A replaced key goes to
-that vault too, not to the one the old key was in. The rest save to the vault
+off and set again, the vault it had yesterday is gone. A replaced key goes to that vault too, not to the one the old key was in.
+The description is outside the lock, so every device can change it. The name and
+the websites are inside it, since they say where the key may go: only a device
+that opens the secret can change those and go on with the key there is. The rest save to the vault
 most of the person's devices open.
 
 On a Mac and an iPhone the key is in the keychain, in the group that is the
@@ -59,7 +62,7 @@ asked. The two keep different folders, as neither opens what the other locked.
 An agent's request waits on its row, so every device that follows the list has
 it. Agents see the list of secrets: the name of each, its description and its
 websites. For each secret a request takes, the agent says whether it is a saved
-one, by exactly its name, or a new one
+one, by its name in whatever capitals, or a new one
 ([`asked`](../crates/app-core/src/approvals/asked.rs)).
 
 - A saved one is chosen on the card, and the person may choose another. Of two
@@ -94,6 +97,20 @@ and is counted as answered.
 A site's name is shown as the request has it, with its port where that isn't
 443, and the link to where a key is made as its bare host, since the agent chose
 both.
+
+## When a command asks
+
+`amux secret run` asks by the names it was given, and nothing where it runs
+checks them. The computer may be one nobody said is the person's, or a sandbox,
+and neither has the list. The device that allows it finds the secret, whatever
+its capitals, or takes a key that is pasted. In the terminal it says which
+devices can allow it where the list is there to tell.
+
+The Mac and Windows apps follow the devices of every profile, not only of the
+one in front, and tell of such a command by a notification where its card isn't
+on screen (`crates/app-desk/src/notices.rs`). The daemon doesn't open an app
+that was quit for one, as it does for a device asking to pair. The Mac app asks
+to be let notify once a secret is saved: nobody else has a command that waits.
 
 ## Letting another device in
 

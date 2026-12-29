@@ -15,6 +15,7 @@ objc2-foundation = { workspace = true }
 objc2-local-authentication = { workspace = true }
 objc2-security = { workspace = true }
 tokio = { workspace = true }
+wire = { workspace = true }
 zeroize = { workspace = true }
 
 [lints]

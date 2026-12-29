@@ -43,8 +43,7 @@ message WantedSecret {
   // the name that is written {{name}} in it, for a command the variable the
   // program reads, or any name for a key it is typed.
   string placeholder = 1;
-  // Of a saved secret, its exact name, as the list had it that the agent was
-  // given. Of a new one, what the agent would call it: "Hetzner".
+  // Of a saved secret, its name, in whatever capitals. Of a new one, what the agent would call it: "Hetzner".
   string name = 2;
   // What the key is and can do. Of a saved secret, as the list had it when it
   // was asked for: all that is left of one that is deleted before its person
@@ -127,9 +126,29 @@ message RunCommand {
   // The program's full path, where it isn't the one that name would start in
   // a person's own terminal. Empty where it is.
   string program = 4;
-  // It is a script of the project, or runs the project's scripts, which an
-  // agent may have changed.
-  bool runs_project_code = 5;
+  // The file of the project that it names, where it names one.
+  optional ProjectScript script = 5;
+}
+
+// A file of the project that a command names, as the host that asks found it.
+// Only that file was looked at, and not what it calls.
+message ProjectScript {
+  // The whole path, as that host writes one.
+  string path = 1;
+  ScriptStanding standing = 2;
+}
+
+// How it compares with the main branch at GitHub: an agent can commit to its
+// own.
+enum ScriptStanding {
+  SCRIPT_STANDING_UNSPECIFIED = 0;
+  SCRIPT_STANDING_SAME = 1;
+  // It is another there, or isn't there.
+  SCRIPT_STANDING_CHANGED = 2;
+  // Git has it nowhere here.
+  SCRIPT_STANDING_NOT_IN_GIT = 3;
+  // It could not be compared: no GitHub was reached, or there is none.
+  SCRIPT_STANDING_UNKNOWN = 4;
 }
 
 // What an agent asked its person to allow, and what came of it so far.

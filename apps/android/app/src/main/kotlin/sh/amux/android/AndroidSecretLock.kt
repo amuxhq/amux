@@ -3,6 +3,8 @@ package sh.amux.android
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
@@ -17,6 +19,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import sh.amux.bridge.LockShown
 import sh.amux.bridge.LockWent
 import sh.amux.bridge.SecretLock
 
@@ -40,6 +43,22 @@ class AndroidSecretLock(
     } catch (_: GeneralSecurityException) {
         // What can't be looked at just now is not gone.
         true
+    }
+
+    override fun shown(): LockShown {
+        val asks = context.getSystemService(BiometricManager::class.java)
+        if (asks.canAuthenticate(Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
+            return LockShown.SCREEN_LOCK
+        }
+        // Which of them is set up, no phone says: only which it has.
+        val has = context.packageManager::hasSystemFeature
+        val finger = has(PackageManager.FEATURE_FINGERPRINT)
+        val face = has(PackageManager.FEATURE_FACE)
+        return when {
+            finger && face -> LockShown.FINGERPRINT_OR_FACE
+            face -> LockShown.FACE
+            else -> LockShown.FINGERPRINT
+        }
     }
 
     override fun lock(plain: ByteArray): LockWent {

@@ -87,6 +87,7 @@ final class SealedPushTests: XCTestCase {
             "a terminal's command failed": "cargo test --workspace failed · exit 101 · 3m 12s",
             "a terminal's command finished": "npm run build finished · 45s",
             "an agent proposes a setup": "Wants to set up sandboxes for shop",
+            "an agent asks for a key nobody saved": "Needs a Hetzner key",
             "an agent asks to read with a key": "Wants to use your Hetzner key",
             "an agent asks to change something with a key": "Wants to change something at api.hetzner.cloud",
             "an agent asks to run a command with a key": "Wants to run fly deploy --app shop with your Fly token",

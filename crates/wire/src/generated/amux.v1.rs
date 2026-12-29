@@ -1213,8 +1213,7 @@ pub struct WantedSecret {
     /// program reads, or any name for a key it is typed.
     #[prost(string, tag = "1")]
     pub placeholder: ::prost::alloc::string::String,
-    /// Of a saved secret, its exact name, as the list had it that the agent was
-    /// given. Of a new one, what the agent would call it: "Hetzner".
+    /// Of a saved secret, its name, in whatever capitals. Of a new one, what the agent would call it: "Hetzner".
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     /// What the key is and can do. Of a saved secret, as the list had it when it
@@ -1345,10 +1344,9 @@ pub struct RunCommand {
     /// a person's own terminal. Empty where it is.
     #[prost(string, tag = "4")]
     pub program: ::prost::alloc::string::String,
-    /// It is a script of the project, or runs the project's scripts, which an
-    /// agent may have changed.
-    #[prost(bool, tag = "5")]
-    pub runs_project_code: bool,
+    /// The file of the project that it names, where it names one.
+    #[prost(message, optional, tag = "5")]
+    pub script: ::core::option::Option<ProjectScript>,
 }
 impl ::prost::Name for RunCommand {
     const NAME: &'static str = "RunCommand";
@@ -1358,6 +1356,26 @@ impl ::prost::Name for RunCommand {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.RunCommand".into()
+    }
+}
+/// A file of the project that a command names, as the host that asks found it.
+/// Only that file was looked at, and not what it calls.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProjectScript {
+    /// The whole path, as that host writes one.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "ScriptStanding", tag = "2")]
+    pub standing: i32,
+}
+impl ::prost::Name for ProjectScript {
+    const NAME: &'static str = "ProjectScript";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProjectScript".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProjectScript".into()
     }
 }
 /// What an agent asked its person to allow, and what came of it so far.
@@ -1500,6 +1518,46 @@ impl RequestEffect {
             "REQUEST_EFFECT_READS" => Some(Self::Reads),
             "REQUEST_EFFECT_QUERIES" => Some(Self::Queries),
             "REQUEST_EFFECT_CHANGES" => Some(Self::Changes),
+            _ => None,
+        }
+    }
+}
+/// How it compares with the main branch at GitHub: an agent can commit to its
+/// own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ScriptStanding {
+    Unspecified = 0,
+    Same = 1,
+    /// It is another there, or isn't there.
+    Changed = 2,
+    /// Git has it nowhere here.
+    NotInGit = 3,
+    /// It could not be compared: no GitHub was reached, or there is none.
+    Unknown = 4,
+}
+impl ScriptStanding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SCRIPT_STANDING_UNSPECIFIED",
+            Self::Same => "SCRIPT_STANDING_SAME",
+            Self::Changed => "SCRIPT_STANDING_CHANGED",
+            Self::NotInGit => "SCRIPT_STANDING_NOT_IN_GIT",
+            Self::Unknown => "SCRIPT_STANDING_UNKNOWN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SCRIPT_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "SCRIPT_STANDING_SAME" => Some(Self::Same),
+            "SCRIPT_STANDING_CHANGED" => Some(Self::Changed),
+            "SCRIPT_STANDING_NOT_IN_GIT" => Some(Self::NotInGit),
+            "SCRIPT_STANDING_UNKNOWN" => Some(Self::Unknown),
             _ => None,
         }
     }
@@ -10603,6 +10661,8 @@ impl ::prost::Name for SharedDevice {
 pub struct GuardedVaults {
     #[prost(bytes = "vec", repeated, tag = "1")]
     pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    #[prost(enumeration = "PersonShows", tag = "2")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for GuardedVaults {
     const NAME: &'static str = "GuardedVaults";
@@ -10792,9 +10852,10 @@ impl ::prost::Name for SharedDeleted {
     }
 }
 /// A key or a password of the person's that agents may ask to use. No sandbox
-/// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
-/// under a name of its own and then this one is deleted, so two devices that
-/// change one while apart lose neither.
+/// is ever given one, only what a ListedSecret says of it. Nothing but its
+/// description is ever changed: another in its place is written under a name of
+/// its own and then this one is deleted, so two devices that change one while
+/// apart lose neither.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedSecret {
@@ -10808,6 +10869,11 @@ pub struct SharedSecret {
     /// The key, locked.
     #[prost(bytes = "vec", tag = "3")]
     pub locked: ::prost::alloc::vec::Vec<u8>,
+    /// What the key is and can do. The lock isn't bound to it, as it is to the
+    /// name and the websites, which decide what a person allows: it can be put
+    /// right on a device that can't open the key.
+    #[prost(string, tag = "4")]
+    pub description: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `SharedSecret`.
 pub mod shared_secret {
@@ -10816,14 +10882,12 @@ pub mod shared_secret {
     pub struct About {
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
-        #[prost(string, tag = "2")]
-        pub description: ::prost::alloc::string::String,
         /// The websites it is for.
-        #[prost(string, repeated, tag = "3")]
+        #[prost(string, repeated, tag = "2")]
         pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
         /// When the key itself was typed in. A change that keeps the key keeps
         /// this, so it says which keys a lost device had.
-        #[prost(int64, tag = "4")]
+        #[prost(int64, tag = "3")]
         pub key_saved_at_ms: i64,
     }
     impl ::prost::Name for About {
@@ -11307,6 +11371,52 @@ impl ::prost::Name for SandboxMachine {
         "type.googleapis.com/amux.v1.SandboxMachine".into()
     }
 }
+/// What a device's person shows it before it opens a vault, as the device is
+/// set up now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PersonShows {
+    Unspecified = 0,
+    TouchId = 1,
+    FaceId = 2,
+    Fingerprint = 3,
+    Face = 4,
+    /// Either: the device doesn't say which is set up.
+    FingerprintOrFace = 5,
+    /// Nothing else is set up than the password, passcode or screen lock that
+    /// unlocks it, which does in place of each of the others too.
+    Unlocking = 6,
+}
+impl PersonShows {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PERSON_SHOWS_UNSPECIFIED",
+            Self::TouchId => "PERSON_SHOWS_TOUCH_ID",
+            Self::FaceId => "PERSON_SHOWS_FACE_ID",
+            Self::Fingerprint => "PERSON_SHOWS_FINGERPRINT",
+            Self::Face => "PERSON_SHOWS_FACE",
+            Self::FingerprintOrFace => "PERSON_SHOWS_FINGERPRINT_OR_FACE",
+            Self::Unlocking => "PERSON_SHOWS_UNLOCKING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PERSON_SHOWS_UNSPECIFIED" => Some(Self::Unspecified),
+            "PERSON_SHOWS_TOUCH_ID" => Some(Self::TouchId),
+            "PERSON_SHOWS_FACE_ID" => Some(Self::FaceId),
+            "PERSON_SHOWS_FINGERPRINT" => Some(Self::Fingerprint),
+            "PERSON_SHOWS_FACE" => Some(Self::Face),
+            "PERSON_SHOWS_FINGERPRINT_OR_FACE" => Some(Self::FingerprintOrFace),
+            "PERSON_SHOWS_UNLOCKING" => Some(Self::Unlocking),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum DeviceStanding {
@@ -11476,6 +11586,13 @@ pub struct SubscribeSecretsResponse {
     pub save_to: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     #[prost(message, repeated, tag = "4")]
     pub lost: ::prost::alloc::vec::Vec<LostSecrets>,
+    /// In a sandbox, which holds no secrets: what it was told of them.
+    #[prost(message, repeated, tag = "5")]
+    pub listed: ::prost::alloc::vec::Vec<ListedSecret>,
+    /// The person's other devices have not given their list to this one, so
+    /// that nothing here says nothing of what they saved.
+    #[prost(bool, tag = "6")]
+    pub not_shared: bool,
 }
 impl ::prost::Name for SubscribeSecretsResponse {
     const NAME: &'static str = "SubscribeSecretsResponse";
@@ -11518,6 +11635,8 @@ pub struct SecretDevice {
     /// amux is open there now, and can guard a vault.
     #[prost(bool, tag = "5")]
     pub can_be_let_in: bool,
+    #[prost(enumeration = "PersonShows", tag = "6")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for SecretDevice {
     const NAME: &'static str = "SecretDevice";
@@ -11552,7 +11671,8 @@ impl ::prost::Name for LostSecrets {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SaveSecretRequest {
-    /// Sixteen random bytes, never used before.
+    /// Sixteen random bytes, never used before; or the id of a secret there is,
+    /// with nothing but another description.
     #[prost(bytes = "vec", tag = "1")]
     pub secret_id: ::prost::alloc::vec::Vec<u8>,
     /// Locked to a vault this device opens, or the one it saves to.
@@ -11625,6 +11745,8 @@ pub mod guard_vaults_request {
     pub struct Guards {
         #[prost(bytes = "vec", repeated, tag = "1")]
         pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+        #[prost(enumeration = "super::PersonShows", tag = "2")]
+        pub person_shows: i32,
     }
     impl ::prost::Name for Guards {
         const NAME: &'static str = "Guards";
@@ -25777,6 +25899,9 @@ impl ::prost::Name for ListSecretsRequest {
 pub struct ListSecretsResponse {
     #[prost(message, repeated, tag = "1")]
     pub secrets: ::prost::alloc::vec::Vec<ListedSecret>,
+    /// As SubscribeSecretsResponse says it: an empty list is not none.
+    #[prost(bool, tag = "2")]
+    pub not_shared: bool,
 }
 impl ::prost::Name for ListSecretsResponse {
     const NAME: &'static str = "ListSecretsResponse";
@@ -25792,7 +25917,8 @@ impl ::prost::Name for ListSecretsResponse {
 pub struct AskForCommandRequest {
     #[prost(message, optional, tag = "1")]
     pub run: ::core::option::Option<RunCommand>,
-    /// Saved ones, by their exact names.
+    /// Saved ones, by name. The device its person allows it on finds them: this
+    /// one may not have been given the list.
     #[prost(message, repeated, tag = "2")]
     pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
 }
@@ -25811,6 +25937,9 @@ pub struct AskForCommandResponse {
     /// One for each secret, with its key.
     #[prost(message, repeated, tag = "1")]
     pub given: ::prost::alloc::vec::Vec<GivenSecret>,
+    /// What the device it was allowed on is called. Empty for this one.
+    #[prost(string, tag = "2")]
+    pub allowed_on: ::prost::alloc::string::String,
 }
 impl ::prost::Name for AskForCommandResponse {
     const NAME: &'static str = "AskForCommandResponse";
@@ -35853,7 +35982,7 @@ pub struct AskApprovalRequest {
     pub why: ::prost::alloc::string::String,
     /// The agent's process works out for itself what an ApprovalRequest says
     /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
-    /// `RunCommand.program` and `runs_project_code`.
+    /// `RunCommand.program` and `script`.
     #[prost(oneof = "ask_approval_request::Wants", tags = "1, 2")]
     pub wants: ::core::option::Option<ask_approval_request::Wants>,
 }
@@ -35861,7 +35990,7 @@ pub struct AskApprovalRequest {
 pub mod ask_approval_request {
     /// The agent's process works out for itself what an ApprovalRequest says
     /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
-    /// `RunCommand.program` and `runs_project_code`.
+    /// `RunCommand.program` and `script`.
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Wants {
         #[prost(message, tag = "1")]

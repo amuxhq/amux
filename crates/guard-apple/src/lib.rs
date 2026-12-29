@@ -18,7 +18,7 @@ use objc2_core_foundation::{
     kCFAllocatorNull,
 };
 use objc2_foundation::NSString;
-use objc2_local_authentication::{LAContext, LAError, LAPolicy};
+use objc2_local_authentication::{LABiometryType, LAContext, LAError, LAPolicy};
 use objc2_security::{
     SecAccessControl, SecAccessControlCreateFlags, SecCopyErrorMessageString, SecItemCopyMatching,
     SecKey, errSecItemNotFound, errSecSuccess, errSecUserCanceled, kSecAttrAccessControl,
@@ -28,6 +28,7 @@ use objc2_security::{
     kSecKeyAlgorithmECIESEncryptionCofactorX963SHA256AESGCM, kSecPrivateKeyAttrs, kSecReturnRef,
     kSecUseAuthenticationContext, kSecUseDataProtectionKeychain,
 };
+use wire::PersonShows;
 use zeroize::{Zeroize as _, Zeroizing};
 
 /// What the key goes by in the keychain.
@@ -180,6 +181,20 @@ impl Chip for Enclave {
         // not gone.
         let key = self.key_of(locked, &quietly());
         key.map_or(true, |key| key.is_some())
+    }
+
+    fn person_shows(&self) -> PersonShows {
+        let asks = unsafe { LAContext::new() };
+        let biometrics = LAPolicy::DeviceOwnerAuthenticationWithBiometrics;
+        // Not while none is set up, nor with the lid over it.
+        if unsafe { asks.canEvaluatePolicy_error(biometrics) }.is_err() {
+            return PersonShows::Unlocking;
+        }
+        match unsafe { asks.biometryType() } {
+            LABiometryType::TouchID => PersonShows::TouchId,
+            LABiometryType::FaceID => PersonShows::FaceId,
+            _ => PersonShows::Unlocking,
+        }
     }
 
     fn lock(&self, plain: Plain) -> BoxFuture<'static, Done<Vec<u8>>> {

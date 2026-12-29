@@ -201,8 +201,13 @@ pub(super) fn starts_used(provider: &str) -> String {
     format!("You’ve used all the starts your {provider} plan includes for now.")
 }
 
+/// Of a device that nobody has said is the person's.
+pub(super) const IF_IT_IS_YOURS: &str = "If it is, it can start your sandboxes and offer your \
+     secrets by name, and it holds your sandboxes’ sign-ins and shared files. It can’t open a \
+     secret by itself.";
+
 /// `at` is a time of day.
-pub(super) fn starts_from(at: &str) -> String {
+pub(crate) fn starts_from(at: &str) -> String {
     format!("This can start from {at}.")
 }
 
@@ -564,22 +569,6 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.".to_owned(),
-        url: None,
-    }
-}
-
-/// It is still locked there, unlike the rest.
-pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
-    let at = match about.websites.first() {
-        Some(website) => format!("make a new key at {website}"),
-        None => "make a new one where it came from".to_owned(),
-    };
-    Held {
-        name: about.name,
-        detail: format!(
-            "Still locked behind that device’s face, finger or passcode. If somebody may know \
-             the passcode, {at} and replace it in Secrets."
-        ),
         url: None,
     }
 }

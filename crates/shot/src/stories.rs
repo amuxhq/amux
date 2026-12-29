@@ -285,6 +285,7 @@ pub fn all() -> Vec<Story> {
         story("secrets.stranded", secrets::stranded),
         story("secrets.removed", secrets::removed),
         story("secrets.no-vault", secrets::no_vault),
+        story("secrets.is-it-yours", secrets::is_it_yours),
         story("secrets.add", secrets::add),
         story("secrets.add-refused", secrets::add_refused),
         story("secrets.replace", secrets::replace),

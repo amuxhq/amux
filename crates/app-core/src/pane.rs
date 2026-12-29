@@ -22,17 +22,17 @@ use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_r
 use crate::network::NetworkView;
 use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::notifications::NotificationsView;
-use crate::parts;
 use crate::previews::{PageProblem, PreviewsView};
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewRows, ReviewShown};
-use crate::sandboxes::{SandboxNotice, SandboxWait, Sandboxes, SandboxesAround, SandboxesPage};
+use crate::sandboxes::{SandboxWait, Sandboxes, SandboxesAround, SandboxesPage};
 use crate::secrets::{Secrets, SecretsPage};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalState, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
+use crate::{Notice, parts};
 
 /// A page that is not of one chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
@@ -111,6 +111,9 @@ parts! {
         secrets_offered: bool,
         /// What there is about sandboxes wherever the person is.
         sandboxes_around: SandboxesAround,
+        /// What there is to say wherever the person is, which clients show the
+        /// first of.
+        notices: Vec<Notice>,
         /// The first command in a terminal that waits to be given a key,
         /// wherever the person is.
         typed: Option<Typed>,
@@ -151,7 +154,7 @@ parts! {
         gone: Option<Gone>,
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
-        sandbox: Option<SandboxNotice>,
+        sandbox: Option<Notice>,
         /// What a tool that has nothing to show yet says of that sandbox
         /// ([`ChatPane::instead_of`]).
         sandbox_wait: Option<SandboxWait>,

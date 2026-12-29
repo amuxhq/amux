@@ -395,6 +395,7 @@ async fn a_request_for_a_key_is_told_once_be_it_a_website_or_a_command() {
     let wanted = |key: &str, changes: &str, command: &str| {
         Pushed::Said(Said::KeyWanted {
             key: key.to_owned(),
+            new: false,
             changes: changes.to_owned(),
             command: command.to_owned(),
         })

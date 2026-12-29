@@ -3,8 +3,8 @@
 //!
 //! - What waits for one site is one card, and one answer is to all of it. The
 //!   person may allow only what reads.
-//! - Whoever asks says for each secret that it is a saved one, by exactly its
-//!   name, or a new one. The person may give another saved one. Nothing is
+//! - Whoever asks says for each secret that it is a saved one, by its name in
+//!   whatever capitals, or a new one. The person may give another saved one. Nothing is
 //!   picked for them by a name that is only like it or by the site: a near miss
 //!   would put a key where it doesn't belong at one press.
 //! - A new key is pasted, and so is one that no longer is there or that only
@@ -26,8 +26,9 @@ pub(crate) mod past;
 mod view;
 pub(crate) mod words;
 
+pub use asked::TypedNotice;
 pub(crate) use view::in_use;
-pub use view::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyTick, KeyUse, KeyView};
+pub use view::{KeyLine, KeyLineKind, KeyPick, KeyScript, KeySlot, KeyTick, KeyUse, KeyView};
 
 /// A command typed in a terminal of one of the person's devices, which waits
 /// for them wherever they are.

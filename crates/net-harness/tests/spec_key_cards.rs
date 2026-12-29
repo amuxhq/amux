@@ -46,6 +46,10 @@ impl Chip for Pretend {
         locked.ends_with(&self.set_again.load(Ordering::SeqCst).to_be_bytes())
     }
 
+    fn person_shows(&self) -> wire::PersonShows {
+        wire::PersonShows::TouchId
+    }
+
     fn lock(&self, plain: Plain) -> BoxFuture<'static, Result<Vec<u8>, GuardFailed>> {
         let set = self.set_again.load(Ordering::SeqCst).to_be_bytes();
         let locked = plain.iter().rev().copied().chain(set).collect();

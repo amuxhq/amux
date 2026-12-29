@@ -12,13 +12,12 @@ use app_core::kit::{ChatId, Effect, HostNews, Kind, Request};
 use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
 use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    MachineSize, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet, SandboxWait,
-    SandboxesAct, SandboxesPage,
+    MachineSize, ProviderKind, SandboxSheet, SandboxWait, SandboxesAct, SandboxesPage,
 };
 use app_core::terminals::{TerminalState, TerminalsAct};
 use app_core::{
-    Act, ActivityNotice, AskBody, CardState, ExitCause, FieldId, NewAgentPick, Offer, Page,
-    RowKind, RowState, SecondLine, SectionKind, Tool, Why,
+    Act, ActivityNotice, AskBody, Button, CardState, ExitCause, FieldId, NewAgentPick,
+    Notice as Told, Offer, Page, RowKind, RowState, SecondLine, SectionKind, Tool, Why,
 };
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
@@ -120,7 +119,7 @@ impl Desk {
     }
 
     /// Presses the button with these words on it.
-    fn choose(&mut self, buttons: &[SandboxButton], label: &str) {
+    fn choose(&mut self, buttons: &[Button], label: &str) {
         let button = buttons.iter().find(|button| button.label == label);
         let labels: Vec<&str> = buttons.iter().map(|button| &*button.label).collect();
         let button = button.unwrap_or_else(|| panic!("no {label:?} of {labels:?}"));
@@ -231,7 +230,7 @@ impl Desk {
         });
     }
 
-    fn chat_says(&self) -> Option<SandboxNotice> {
+    fn chat_says(&self) -> Option<Told> {
         let mut chats = self.app.screen().chats.values();
         chats.next().expect("a chat is open").sandbox.clone()
     }
@@ -257,7 +256,7 @@ impl Desk {
         chats.next().expect("a chat is open").feed.activity.clone()
     }
 
-    fn sandbox_in_trouble(&mut self, trouble: SandboxTrouble) -> SandboxNotice {
+    fn sandbox_in_trouble(&mut self, trouble: SandboxTrouble) -> Told {
         self.sandbox_is(|at| at.trouble = trouble as i32);
         self.chat_says().expect("its chat says so")
     }
@@ -284,8 +283,8 @@ impl Desk {
     }
 
     fn notices(&self) -> Vec<String> {
-        let around = &self.app.screen().pages.sandboxes_around;
-        around.notices.iter().map(|it| it.title.clone()).collect()
+        let pages = &self.app.screen().pages;
+        pages.notices.iter().map(|it| it.title.clone()).collect()
     }
 
     fn press_in_sheet(&mut self, label: &str) {
@@ -303,7 +302,7 @@ impl Desk {
     }
 }
 
-fn labels(buttons: &[SandboxButton]) -> Vec<&str> {
+fn labels(buttons: &[Button]) -> Vec<&str> {
     buttons.iter().map(|button| &*button.label).collect()
 }
 
@@ -1180,13 +1179,13 @@ fn a_button_that_was_not_done_says_why() {
     desk.says(|at| at.refuses = Some("boat has none left.".into()));
     desk.choose(&full.buttons, "Use a Bigger Machine");
     assert_eq!(desk.notices(), ["The sandbox is as large as it was."]);
-    let around = desk.app.screen().pages.sandboxes_around.clone();
-    let why = around.notices[0].detail.as_deref();
+    let notices = desk.app.screen().pages.notices.clone();
+    let why = notices[0].detail.as_deref();
     assert!(
         why.is_some_and(|why| why.contains("boat has none left.")),
         "{why:?}"
     );
-    desk.choose(&around.notices[0].buttons, "OK");
+    desk.choose(&notices[0].buttons, "OK");
     assert!(desk.notices().is_empty());
 }
 
@@ -1975,12 +1974,11 @@ fn a_paired_device_is_asked_about_before_it_is_given_anything() {
     let id = studio.host_id();
     desk.w.nobody_said_whose(desk.laptop, studio);
     assert_eq!(desk.notices(), ["Is studio yours?"]);
-    let row = desk.page().yours[0].clone();
-    assert_eq!(
-        (&*row.yes.label, &*row.no.label),
-        ("It’s Mine", "It’s Someone Else’s")
-    );
-    desk.press(&row.no.act);
+    let [yes, no] = &*desk.page().yours[0].buttons.clone() else {
+        panic!("it has two answers");
+    };
+    assert_eq!((&*yes.label, &*no.label), ("It’s Mine", "Not Mine"));
+    desk.press(&no.act);
     let Some(Request::SetDeviceYours(set)) = desk.asked().pop() else {
         panic!("the answer is kept");
     };

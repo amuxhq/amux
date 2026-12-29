@@ -10,11 +10,12 @@ use os::Pid;
 use tokio::sync::oneshot;
 use wire::approval_request::{From as Asker, Wants};
 use wire::{
-    AnswerApprovalRequest, ApprovalRequest, AskForCommandRequest, ErrorCode, FromCommand,
-    GivenSecret, answer_approval_request,
+    AnswerApprovalRequest, ApprovalRequest, AskForCommandRequest, AskForCommandResponse, ErrorCode,
+    FromCommand, GivenSecret, ListedSecret, answer_approval_request,
 };
 
 use super::{nothing_waits, push};
+use crate::api::At;
 use crate::grpc::wire_error;
 use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
@@ -26,7 +27,7 @@ pub(crate) struct Commands(Mutex<Vec<Waits>>);
 struct Waits {
     request: ApprovalRequest,
     /// None is a no.
-    answer: oneshot::Sender<Option<Vec<GivenSecret>>>,
+    answer: oneshot::Sender<Option<AskForCommandResponse>>,
 }
 
 impl Commands {
@@ -66,9 +67,9 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         from: Option<Pid>,
         asked: AskForCommandRequest,
-    ) -> Result<Vec<GivenSecret>, wire::Error> {
+    ) -> Result<AskForCommandResponse, wire::Error> {
         self.no_agent_asks(from).await?;
-        let request = self.request_of(asked)?;
+        let request = self.request_of(asked);
         let (answer, answered) = oneshot::channel();
         {
             let mut all = self.commands.all();
@@ -97,31 +98,33 @@ impl ProfileRuntime {
         }
     }
 
-    fn request_of(&self, asked: AskForCommandRequest) -> Result<ApprovalRequest, wire::Error> {
+    /// It asks for each key by name, whether this device knows of one that is
+    /// called so or not: the one that allows it finds the key.
+    fn request_of(&self, asked: AskForCommandRequest) -> ApprovalRequest {
         let mut secrets = asked.secrets;
         let listed = self.listed_secrets();
         for one in &mut secrets {
-            let saved = listed.iter().find(|saved| saved.name == one.name);
-            let saved = saved.ok_or_else(|| {
-                let words = format!("no secret is called {}", one.name);
-                wire_error(ErrorCode::NotFound, words)
-            })?;
-            one.description.clone_from(&saved.description);
+            let is_it = |saved: &&ListedSecret| saved.name.eq_ignore_ascii_case(&one.name);
+            if let Some(saved) = listed.iter().find(is_it) {
+                one.name.clone_from(&saved.name);
+                one.description.clone_from(&saved.description);
+            }
         }
-        Ok(ApprovalRequest {
+        ApprovalRequest {
             request_id: uuid::Uuid::new_v4().into_bytes().to_vec(),
             from: Some(Asker::Command(FromCommand {})),
             wants: asked.run.map(Wants::Run),
             secrets,
             why: String::new(),
             asked_at_ms: self.now_ms(),
-        })
+        }
     }
 
     /// The person's answer to a command, where it is to one. The first counts.
     pub(super) fn answer_command(
         &self,
         answer: &AnswerApprovalRequest,
+        at: At,
     ) -> Option<Result<(), wire::Error>> {
         let id = &answer.request_id;
         let asked = self.commands.asked();
@@ -138,7 +141,10 @@ impl ProfileRuntime {
                 };
                 let all: Result<Vec<_>, _> = asked.secrets.iter().map(given).collect();
                 match all {
-                    Ok(all) => Some(all),
+                    Ok(given) => Some(AskForCommandResponse {
+                        given,
+                        allowed_on: self.name_of(at),
+                    }),
                     Err(why) => {
                         return Some(Err(wire_error(ErrorCode::InvalidArgument, why.to_string())));
                     }
@@ -152,6 +158,16 @@ impl ProfileRuntime {
         self.tell_own_host();
         // Its command ended this very moment.
         Some(waits.answer.send(given).map_err(|_| nothing_waits()))
+    }
+
+    /// What the device the person is at is called; nothing for this one.
+    fn name_of(&self, at: At) -> String {
+        let At::Paired(from) = at else {
+            return String::new();
+        };
+        let paired = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
+        let named = paired.into_iter().find(|(host, ..)| *host == from);
+        named.map(|(_, name, _)| name).unwrap_or_default()
     }
 
     /// Refuses an agent's own shell: what the program prints would be in its

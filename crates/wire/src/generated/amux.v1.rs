@@ -11018,6 +11018,11 @@ pub struct SharedSandbox {
     pub parent: ::core::option::Option<AgentRef>,
     #[prost(message, optional, tag = "14")]
     pub started_by: ::core::option::Option<AgentRef>,
+    /// Its person filed the chat while the sandbox could not be started to do it:
+    /// `chat.filing` is what they said, and the device that next links to the
+    /// sandbox tells it.
+    #[prost(bool, tag = "15")]
+    pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";

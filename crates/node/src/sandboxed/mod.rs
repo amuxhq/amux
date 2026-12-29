@@ -530,6 +530,7 @@ impl Sandboxed {
                 ClientRequest::AwaitChat {
                     chat: Box::new(starter),
                     first: None,
+                    filed: false,
                 },
             )
             .await?;

@@ -73,6 +73,12 @@ so does one refused a restart at its size; either then starts at once. Until
 there is a machine, deleting or settling the chat is answered by the device it
 is asked on (`node/src/sandboxes/unmade.rs`), and a settled one is not started.
 
+**A chat is settled even when its sandbox can't be started.** The device it is
+asked on wants the sandbox up, and where anything stands in the way files the
+chat in the list itself (`SharedSandbox.filing_unheard`). Every device shows it
+so, none starts the sandbox for what its agent was at, and the first that links
+to it tells it. A message to the chat before then opens it again.
+
 **How a sandbox stands is decided with what is done next,** both by
 `sandbox-core`'s `device`. The daemon's loop (`node/src/sandboxes/tend.rs`)
 shows it what this device sees (`Seen`: who wants the sandbox, its link, whether

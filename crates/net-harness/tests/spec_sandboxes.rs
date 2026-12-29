@@ -793,6 +793,79 @@ async fn a_settled_chat_goes_on_when_it_is_written_to() {
     world.end().await;
 }
 
+/// A chat whose sandbox can't be started is settled all the same, on every
+/// device. The sandbox hears so once it is up, and a message has the chat go
+/// on instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_sandbox_cannot_start_is_settled_without_it() {
+    let world = World::new(&["desk", "laptop"], quick(), many_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        return world.end().await;
+    };
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    world.until_says("laptop", "Reply 1.").await;
+    let is_filed = async |device: &str, closed: bool| {
+        let agent = world.agent;
+        world
+            .until(
+                &format!("{device} to have it settled: {closed}"),
+                || async {
+                    let runtime = world.net.runtime(device).unwrap();
+                    let row = runtime
+                        .read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap())
+                        .await;
+                    let row = row.unwrap().unwrap();
+                    (row.is_closed() == closed).then_some(()).ok_or(row.filing)
+                },
+            )
+            .await
+            .unwrap();
+    };
+    let desk = world.net.person("desk").await.unwrap();
+    let chat = desk.agent(&world.chat());
+    let settle_unheard = async || {
+        world.until_power(Power::Asleep).await;
+        folders.rules().refuse(Some(ProviderError::Plan {
+            said: "Your credit is used up.".into(),
+        }));
+        let settled = chat.set_filing(wire::Filing::Closed).await.unwrap();
+        assert_eq!(settled.filing(), wire::Filing::Closed);
+        for device in ["desk", "laptop"] {
+            is_filed(device, true).await;
+        }
+        folders.rules().refuse(None);
+        assert_eq!(world.machines().await[0].power, Power::Asleep);
+    };
+
+    settle_unheard().await;
+    let want = wire::WantAwakeRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+    };
+    let mut service = world.service("desk").await;
+    let wanted = service.want_awake(want).await.unwrap();
+    world
+        .until("the sandbox to hear of it", || async {
+            let unheard = world.shared("desk").unwrap().filing_unheard;
+            (!unheard).then_some(()).ok_or("it has not")
+        })
+        .await
+        .unwrap();
+    is_filed("desk", true).await;
+    drop(wanted);
+    chat.set_filing(wire::Filing::Open).await.unwrap();
+
+    settle_unheard().await;
+    let again = net_harness::submission(b"open-the-shop-02", "Again.");
+    chat.resume(Some(again)).await.unwrap();
+    world.until_turns("desk", 2).await;
+    for device in ["desk", "laptop"] {
+        is_filed(device, false).await;
+    }
+    drop(desk);
+    world.end().await;
+}
+
 /// A message from the phone to a sandbox on the person's own server, asleep
 /// and awake, by way of the server.
 async fn is_reached_through_its_server(world: &World) {

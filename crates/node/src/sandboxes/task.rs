@@ -277,6 +277,7 @@ impl ProfileRuntime {
                 ClientRequest::AwaitChat {
                     chat: Box::new(chat),
                     first: first.map(Box::new),
+                    filed: false,
                 },
             )
             .await?;

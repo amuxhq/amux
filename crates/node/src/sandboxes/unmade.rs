@@ -1,6 +1,7 @@
 //! What is asked of the agent in a sandbox that has no machine yet, where
 //! that needs none: to delete it, or to settle it. The provider may never
-//! give it one, and it would else be waited for.
+//! give it one, and it would else be waited for. One that has a machine which
+//! cannot be started is settled without it too, and hears so once it is up.
 
 use std::ops::ControlFlow;
 
@@ -11,10 +12,11 @@ use tonic::codegen::http;
 use tonic::{Request, Response, Status};
 use wire::{
     DeleteAgentRequest, DeleteAgentResponse, ErrorCode, Filing, PreviewDeleteRequest,
-    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandbox,
+    PreviewDeleteResponse, SandboxTrouble, SetFilingRequest, SetFilingResponse, SharedSandbox,
 };
 
-use super::Runtime;
+use super::family::by_its_person;
+use super::{Runtime, Standing, Unit};
 use crate::HostId;
 use crate::api::Caller;
 use crate::grpc::{status, wire_error};
@@ -39,8 +41,22 @@ pub(crate) async fn answer(
     host: HostId,
     request: http::Request<Body>,
 ) -> ControlFlow<http::Response<Body>, http::Request<Body>> {
-    let me = runtime.upgrade();
-    let Some(me) = me.filter(|me| me.shared_sandbox(host).is_some_and(|it| is_unmade(&it))) else {
+    let path = request.uri().path();
+    let Some(sandbox) = runtime.upgrade().and_then(|me| me.shared_sandbox(host)) else {
+        return ControlFlow::Continue(request);
+    };
+    if sandbox.filing_unheard && GOES_ON.contains(&path) {
+        // As the agent itself would open its chat again.
+        let me = runtime.upgrade();
+        let opened = me.map(|me| me.file_in_list(host, Filing::Open));
+        if let Some(Err(error)) = opened {
+            return ControlFlow::Break(status(error).into_http());
+        }
+    }
+    if !is_unmade(&sandbox) && (path != SET_FILING || is_up_once_wanted(runtime, host).await) {
+        return ControlFlow::Continue(request);
+    }
+    let Some(me) = runtime.upgrade() else {
         return ControlFlow::Continue(request);
     };
     let me = &me;
@@ -63,18 +79,62 @@ pub(crate) async fn answer(
             };
             answered(request, preview).await
         }
-        "/amux.v1.AgentService/SetFiling" => {
+        SET_FILING => {
             let file = |request: Request<SetFilingRequest>| async move {
                 let settles = "an agent settles only its own children";
                 me.may_act(&request, &request.get_ref().agent_id, settles)
                     .await?;
-                let filed = me.file_unmade(host, request.into_inner()).await;
+                let filed = me.file_without_it(host, request.into_inner()).await;
                 filed.map(Response::new).map_err(status)
             };
             answered(request, file).await
         }
         _ => return ControlFlow::Continue(request),
     })
+}
+
+const SET_FILING: &str = "/amux.v1.AgentService/SetFiling";
+/// What has a settled chat go on.
+const GOES_ON: [&str; 3] = [
+    "/amux.v1.AgentService/ResumeAgent",
+    "/amux.v1.AgentService/SendInput",
+    "/amux.v1.AgentService/SendMessage",
+];
+
+/// Wants the sandbox `host` up, and answers whether it is, as soon as it is
+/// known what stands in the way.
+async fn is_up_once_wanted(runtime: &Runtime, host: HostId) -> bool {
+    let unit = runtime.upgrade().and_then(|me| me.sandboxes.get(host));
+    let Some(unit) = unit else { return false };
+    let mut standing = unit.standing();
+    let is_known =
+        |standing: &Standing| standing.up || standing.trouble != SandboxTrouble::Unspecified;
+    // Wanted anew, one that never answered would be tried for as long again.
+    if !is_known(&standing.borrow()) {
+        let want = unit.want();
+        want.heard().await;
+        let _ = standing.wait_for(is_known).await;
+    }
+    let is_up = standing.borrow().up;
+    is_up
+}
+
+/// Files the chat of the sandbox `host` where that cannot be started to do it.
+/// False for one that is up, whose own word it is.
+pub(super) async fn files_without_it(
+    runtime: &Runtime,
+    host: HostId,
+    filing: Filing,
+) -> Result<bool, wire::Error> {
+    if is_up_once_wanted(runtime, host).await {
+        return Ok(false);
+    }
+    let Some(me) = runtime.upgrade() else {
+        return Ok(false);
+    };
+    me.file_in_list(host, filing)?;
+    me.list_chats().await;
+    Ok(true)
 }
 
 /// `request` as a service whose one call is `does` answers it.
@@ -112,19 +172,48 @@ impl ProfileRuntime {
         row.ok_or_else(|| wire_error(ErrorCode::NotFound, "there is no such agent"))
     }
 
-    /// Files the chat of the sandbox `id` in the list, where the device that
-    /// is to start it reads whether it still is.
-    async fn file_unmade(
+    /// Files the chat of the sandbox `id` in the list: the device that is to
+    /// start it reads there whether it still is, and one that links to it tells
+    /// it, where it is there.
+    fn file_in_list(&self, id: HostId, filing: Filing) -> Result<(), wire::Error> {
+        if let Some(mut sandbox) = self.shared_sandbox(id)
+            && let Some(chat) = &mut sandbox.chat
+        {
+            chat.filing = filing as i32;
+            sandbox.filing_unheard = !is_unmade(&sandbox);
+            self.keep_sandbox(id, &sandbox)?;
+        }
+        Ok(())
+    }
+
+    /// Tells a sandbox that is up how its person filed its chat while it was
+    /// not.
+    pub(super) async fn says_how_it_is_filed(
+        &self,
+        unit: &Unit,
+        sandbox: &SharedSandbox,
+    ) -> Result<(), wire::Error> {
+        let channel = self.reach(unit.id).await;
+        let channel = channel.map_err(|why| why.error(&self.host_name(unit.id)))?;
+        if let Some(chat) = &sandbox.chat {
+            let filed = SetFilingRequest {
+                agent_id: chat.agent_id.clone(),
+                filing: chat.filing,
+            };
+            let mut agents = wire::agent_service_client(channel);
+            let told = agents.set_filing(by_its_person(filed)).await;
+            told.map_err(|refused| wire_error(ErrorCode::Unavailable, refused.message()))?;
+        }
+        self.change_sandbox(unit, |sandbox| sandbox.filing_unheard = false)
+            .map_err(|error| wire_error(ErrorCode::Unavailable, error.to_string()))
+    }
+
+    async fn file_without_it(
         &self,
         id: HostId,
         asked: SetFilingRequest,
     ) -> Result<SetFilingResponse, wire::Error> {
-        if let Some(mut sandbox) = self.shared_sandbox(id)
-            && let Some(chat) = &mut sandbox.chat
-        {
-            chat.filing = asked.filing;
-            self.keep_sandbox(id, &sandbox)?;
-        }
+        self.file_in_list(id, asked.filing())?;
         self.list_chats().await;
         let row = self.row_of_agent(&asked.agent_id).await?;
         Ok(SetFilingResponse {

@@ -225,6 +225,9 @@ pub enum ClientRequest {
         /// The message it opens with, for one that is new here.
         #[serde(with = "codec::optional_boxed")]
         first: Option<Box<wire::Item>>,
+        /// Its person filed it as `chat` says while the sandbox could not hear
+        /// so, which stands until the sandbox says otherwise.
+        filed: bool,
     },
     /// Writes nothing more to the store, for a machine about to sleep;
     /// answered with nothing, or [`CallError::Busy`] with an agent at work.

@@ -1052,6 +1052,7 @@ impl Daemon {
         call: CallId,
         agent: &Agent,
         first: Option<wire::Item>,
+        filed: bool,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
         let host = HostId::from_slice(&agent.host_id).filter(|host| self.is_paired(*host));
@@ -1077,6 +1078,17 @@ impl Daemon {
                 }
                 Some(_) => {}
             }
+        }
+        if filed
+            && let Some(held) = self.store.agent_by_id(&agent.agent_id)?
+            && held.agent.host == agent.host_id
+            && held.filing != agent.filing
+        {
+            let filed = Agent {
+                filing: agent.filing,
+                ..crate::serve::to_wire(&held)
+            };
+            self.replica_changed(&filed, out)?;
         }
         out.push(Output::EndCall {
             call,
@@ -2243,6 +2255,7 @@ mod tests {
             let request = ClientRequest::AwaitChat {
                 chat: Box::new(agent),
                 first: Some(Box::new(item("prompt", 1, 1))),
+                filed: false,
             };
             let out = step(
                 daemon,
@@ -2295,6 +2308,21 @@ mod tests {
             await_chat(&mut daemon, 903, "late", Idle),
             Some(("its own".to_owned(), Unspecified))
         );
+        // Its person is done with it while it can't be started to hear so.
+        let filed = ClientRequest::AwaitChat {
+            chat: Box::new(Agent {
+                name: "late".into(),
+                filing: wire::Filing::Closed as i32,
+                ..listed(wire::Lifecycle::Live)
+            }),
+            first: None,
+            filed: true,
+        };
+        let (call, request) = (CallId(904), filed);
+        step(&mut daemon, Input::ClientCall { call, request });
+        let row = daemon.store.agent(&key()).unwrap().unwrap();
+        assert!(row.is_closed());
+        assert_eq!(row.name, "its own");
     }
 
     /// A sandbox may be linked to before it has made the agent it is for. Its
@@ -2308,6 +2336,7 @@ mod tests {
         let chat = ClientRequest::AwaitChat {
             chat: Box::new(listed(wire::Lifecycle::Live)),
             first: None,
+            filed: false,
         };
         let reads = ClientRequest::SubscribeSession {
             agent_id: THEIRS.to_vec(),

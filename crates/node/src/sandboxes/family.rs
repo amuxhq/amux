@@ -238,6 +238,11 @@ async fn followed(
             return me.delete_sandbox(sandbox);
         }
     }
+    if follows == Follows::Stop
+        && super::unmade::files_without_it(runtime, sandbox, Filing::Closed).await?
+    {
+        return Ok(());
+    }
     let _awake = awake(runtime, sandbox).await?;
     let me = runtime.upgrade().ok_or_else(gone)?;
     let channel = me.reach(sandbox).await;
@@ -278,7 +283,7 @@ async fn followed(
 }
 
 /// `message` as asked by the person here, whose agent it was.
-fn by_its_person<T>(message: T) -> Request<T> {
+pub(super) fn by_its_person<T>(message: T) -> Request<T> {
     let mut request = Request::new(message);
     let caller = wire::Caller::person(analytics::Token::as_str(analytics::Client::Other));
     let caller = MetadataValue::from_bytes(&caller.encode_to_vec());

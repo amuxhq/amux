@@ -89,7 +89,16 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 }
             }
         }
+        if sandbox.filing_unheard && !is_deleted && me.is_linked(unit.id) {
+            match me.says_how_it_is_filed(&unit, &sandbox).await {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "it has yet to hear how its chat is filed")
+                }
+            }
+        }
         if !is_deleted
+            && !sandbox.filing_unheard
             && me.is_linked(unit.id)
             && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
         {
@@ -279,6 +288,8 @@ impl Unit {
         let said = self.said.lock().unwrap().clone().unwrap_or_default();
         let at_work = match linked {
             true => None,
+            // Its person is done with what it was at.
+            false if is_settled(sandbox) => None,
             false => me.heard_at_work(self.id).await,
         };
         let wanted = *self.wants.borrow() > 0;

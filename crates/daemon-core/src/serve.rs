@@ -306,8 +306,8 @@ impl Daemon {
             ClientRequest::SetIgnored { host, ignored } => {
                 self.set_ignored(call, host, ignored, out)
             }
-            ClientRequest::AwaitChat { chat, first } => self
-                .await_chat(call, &chat, first.map(|first| *first), out)
+            ClientRequest::AwaitChat { chat, first, filed } => self
+                .await_chat(call, &chat, first.map(|first| *first), filed, out)
                 .map_err(Into::into),
             ClientRequest::Rest => self.rest(call, out),
             ClientRequest::Rouse => {

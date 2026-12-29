@@ -74,7 +74,8 @@ fn first_of(rows: Vec<AgentRow>, id: HostId) -> Option<AgentRow> {
 
 impl ProfileRuntime {
     /// Lists the chats of the sandboxes this device never heard from, as
-    /// the list has them.
+    /// the list has them, and files those whose person did so where the sandbox
+    /// could not hear it.
     pub(super) async fn list_chats(&self) {
         let Some(edge) = self.edge() else { return };
         let listed: Vec<(HostId, SharedSandbox)> =
@@ -82,7 +83,7 @@ impl ProfileRuntime {
         let unheard = self.read_store(move |store| {
             let unheard = |id: &HostId| matches!(store.host_generation(id.as_bytes()), Ok(None));
             let mut listed = listed;
-            listed.retain(|(id, _)| unheard(id));
+            listed.retain(|(id, sandbox)| sandbox.filing_unheard || unheard(id));
             listed
         });
         for (id, sandbox) in unheard.await.unwrap_or_default() {
@@ -95,6 +96,7 @@ impl ProfileRuntime {
                 ClientRequest::AwaitChat {
                     chat: Box::new(row),
                     first: None,
+                    filed: sandbox.filing_unheard,
                 },
             )
             .await;

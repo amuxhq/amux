@@ -26,7 +26,8 @@ you've paired.
   they can reach the server directly.
 - **An account with a service that runs the machines:** [boat](https://boat.dev),
   [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
-  the machines, not amux. Or a Linux server of your own.
+  the machines, not amux, and [Usage](usage.md#sandboxes) shows what they
+  charge. Or a Linux server of your own.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
@@ -270,9 +271,10 @@ unless amux still has what you last saw.
 
 You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
-get that one. Your account may not allow the largest: the chat then says that
-the sandbox won't start, or that your plan doesn't have machines that big, with a
-button for the next size down. Your other sandboxes start as before.
+get that one. On boat, only the sizes your plan has are offered. If your
+account doesn't allow one all the same, the chat says that the sandbox won't
+start, or that your plan doesn't have machines that big, with a button for the
+next size down. Your other sandboxes start as before.
 
 If a sandbox runs out of memory, the program using the most is stopped, usually
 a build, so that the sandbox goes on. The agent sees that it was stopped, and

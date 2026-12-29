@@ -21,7 +21,7 @@ use crate::api::{At, Caller};
 use crate::grpc::wire_error;
 use crate::relay::{Said, relay_or_wake};
 use crate::runtime::{AgentId, ProfileRuntime, RegistryError, core_agent};
-use crate::shared::devices::SECRET;
+use crate::shared::devices::{SECRET, Sharing, devices};
 use crate::shared::sandboxes::listed;
 use crate::{HostId, own_agents};
 
@@ -51,11 +51,11 @@ pub fn types(caller: &Caller) -> Result<(), wire::Error> {
     }
 }
 
-/// Refuses all but a person, who alone allows a key, refuses one, or stops
-/// one being used.
-pub fn decides(caller: &Caller) -> Result<(), wire::Error> {
+/// Where the person is who allows a key, refuses one, or stops one being used,
+/// which nobody else does.
+pub fn decides(caller: &Caller) -> Result<At, wire::Error> {
     match caller {
-        Caller::Person { .. } => Ok(()),
+        Caller::Person { at, .. } => Ok(*at),
         Caller::Agent { .. } => Err(wire_error(
             ErrorCode::PermissionDenied,
             "only a person decides about their keys",
@@ -64,6 +64,23 @@ pub fn decides(caller: &Caller) -> Result<(), wire::Error> {
 }
 
 impl ProfileRuntime {
+    /// Whether the person's other devices have a list and have not given it to
+    /// this one. Each writes itself in it, so one is known by that.
+    pub(crate) fn is_left_out(&self) -> bool {
+        let Some(edge) = self.edge() else {
+            return false;
+        };
+        let theirs = |host| match self.sharing_with(host) {
+            Sharing::Shared => true,
+            // Nobody is here to say whose that is, so it is told by it.
+            Sharing::Ask => edge.unattended(),
+            Sharing::NotShared => false,
+        };
+        let own = self.host();
+        edge.trusted().into_iter().any(|(host, ..)| theirs(host))
+            && (self.shared()).read(|list| devices(list).iter().all(|(host, _)| *host == own))
+    }
+
     /// What an agent here may know of its person's secrets, by name.
     pub(crate) fn listed_secrets(&self) -> Vec<ListedSecret> {
         let mut all: Vec<_> = match self.sandboxed() {
@@ -80,13 +97,14 @@ impl ProfileRuntime {
     /// A person's answer. What it allows is under way once this returns.
     pub(crate) async fn answer_approval(
         &self,
+        at: At,
         answer: AnswerApprovalRequest,
     ) -> Result<(), wire::Error> {
         if answer.answer.is_none() {
             let words = "it neither allows nor refuses";
             return Err(wire_error(ErrorCode::InvalidArgument, words));
         }
-        if let Some(answered) = self.answer_command(&answer) {
+        if let Some(answered) = self.answer_command(&answer, at) {
             return answered;
         }
         let agent = self.asked_by(&answer.request_id).await?;

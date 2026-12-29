@@ -41,6 +41,7 @@ use crate::{HostId, pairing};
 
 mod asked;
 mod by_agent;
+mod charges;
 mod chat;
 mod chores;
 mod family;
@@ -204,6 +205,8 @@ pub(crate) struct Sandboxes {
     places: Mutex<BTreeMap<Vec<u8>, Places<HostId>>>,
     /// What the person's phones are told of them, by account.
     tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
+    /// What each account charged and has, by account.
+    charges: Mutex<BTreeMap<Vec<u8>, charges::Charges>>,
     strangers: watch::Sender<chores::Strangers>,
     /// The copies whose making is followed from step to step here.
     carried: Mutex<BTreeSet<SetUpAt>>,
@@ -222,6 +225,7 @@ impl Sandboxes {
             units: Mutex::default(),
             places: Mutex::default(),
             tells: Mutex::default(),
+            charges: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -252,6 +256,17 @@ impl Sandboxes {
     /// What `does` comes to with what is told of the account `provider_id`.
     fn of_tells<T>(&self, provider_id: &[u8], does: impl FnOnce(&mut Tells<HostId>) -> T) -> T {
         let mut all = self.tells.lock().unwrap();
+        does(all.entry(provider_id.to_vec()).or_default())
+    }
+
+    /// What `does` comes to with what is known the account `provider_id`
+    /// charges.
+    fn of_charges<T>(
+        &self,
+        provider_id: &[u8],
+        does: impl FnOnce(&mut charges::Charges) -> T,
+    ) -> T {
+        let mut all = self.charges.lock().unwrap();
         does(all.entry(provider_id.to_vec()).or_default())
     }
 
@@ -287,6 +302,7 @@ impl ProfileRuntime {
                 for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::count(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::watch(runtime.clone(), unit));
                 }

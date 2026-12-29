@@ -2049,6 +2049,7 @@ dependencies = [
  "objc2-local-authentication",
  "objc2-security",
  "tokio",
+ "wire",
  "zeroize",
 ]
 

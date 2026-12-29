@@ -21,12 +21,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex};
 
+mod against_main;
 mod branches;
 pub mod browse;
 pub mod compare;
 pub mod objects;
 pub mod snapshot;
 
+pub use against_main::{AgainstMain, against_main};
 pub use branches::{Branch, branches};
 
 /// How much a comparison changed.

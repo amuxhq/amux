@@ -3,7 +3,7 @@
 
 use app_core::secrets::{OpensRow, SecretRow, SecretSheet, SecretsPage};
 use app_core::{FieldId, Offer};
-use gui::el::{El, Item, column, hosted, mark, maybe, words};
+use gui::el::{El, Item, column, hosted, mark, nothing, words};
 use gui::text::span;
 use ui_parts::icons;
 use ui_parts::said::offer;
@@ -41,15 +41,19 @@ pub fn secrets(it: &SecretsPage, app: &FromApp) -> El<Do> {
             .name(it.add.label.clone())
             .press(offer(&it.add.act)),
     );
-    let mut kept = vec![group(look, AFTER_LEAD, rows)];
+    let mut kept = vec![
+        section(look, &it.saved_title, None),
+        group(look, AFTER_LEAD, rows),
+    ];
     kept.extend(it.cannot_add.iter().chain(&it.kept).map(quiet));
     parts.push(column(kept).gap(8.0));
     if !it.opens.is_empty() {
         let rows = it.opens.iter().map(|it| opener(look, it));
         parts.push(
             column([
-                section(look, "Can Open Secrets", None),
+                section(look, &it.opens_title, None),
                 group(look, AFTER_LEAD, rows),
+                quiet(&it.opens_about),
             ])
             .gap(8.0),
         );
@@ -82,21 +86,23 @@ fn secret(look: &Look, it: &SecretRow) -> El<Do> {
     let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
     line(
         look,
-        lead(look, icons::LOCK),
-        column(two(look, &it.name, &it.line, MUTED)).gap(2.0),
+        lead(look, icons::KEY),
+        column(two(look, &it.name, &it.said(), MUTED)).gap(2.0),
         mark(icons::ELLIPSIS, look.grown(20.0).min(30.0), MUTED),
     )
     .held(HELD)
-    .name(format!("{}, {}", it.name, it.line))
+    .name(format!("{}, {}", it.name, it.said()))
     .menu(does.collect())
     .id(&it.secret.0)
 }
 
 /// The whole row asks whether it may be let in, where it may.
 fn opener(look: &Look, it: &OpensRow) -> El<Do> {
-    let does = maybe(it.let_in.as_ref(), |does| {
-        words(span(does.label.clone(), look.detail, ACCENT)).unsaid()
-    });
+    let does = match &it.let_in {
+        Some(does) => words(span(does.label.clone(), look.detail, ACCENT)).unsaid(),
+        None if it.can => mark(icons::CHECK, look.grown(20.0).min(30.0), MUTED),
+        None => nothing(),
+    };
     let row = line(
         look,
         lead(look, glyph(it.platform)),

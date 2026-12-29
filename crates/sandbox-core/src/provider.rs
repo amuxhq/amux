@@ -153,6 +153,42 @@ pub struct Account {
     pub label: String,
 }
 
+/// When each stretch money is added up over began. All go on until now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Since {
+    pub today: Ms,
+    pub week: Ms,
+    pub month: Ms,
+}
+
+impl Since {
+    pub fn each<T>(self, of: impl FnMut(Ms) -> T) -> [T; 3] {
+        [self.today, self.week, self.month].map(of)
+    }
+}
+
+/// What an account says it charged for amux's machines, deleted ones too, and
+/// what is left of its plan. None is what the provider does not say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// As people name it: "$20 plan".
+    pub plan: Option<String>,
+    /// For each stretch of [`Since`], in millionths of a dollar.
+    pub spent: [Option<u64>; 3],
+    /// amux multiplied what they measured by their price list, which knows of
+    /// no credit.
+    pub is_reckoned: bool,
+    pub left: Option<Allowance>,
+}
+
+/// The hours a plan has for each period.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Allowance {
+    pub hours_left: f64,
+    pub hours: f64,
+    pub renews_at: Ms,
+}
+
 /// What a script run inside a machine left.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunOutput {

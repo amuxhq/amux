@@ -11,8 +11,9 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::sandbox_control_service_server::SandboxControlService;
 use wire::{
-    ErrorCode, HoldAwakeRequest, HoldAwakeResponse, SleepRequest, SleepResponse, TellSetUpRequest,
-    TellSetUpResponse, WatchSandboxRequest, WatchSandboxResponse,
+    ErrorCode, FollowActivityRequest, FollowActivityResponse, HoldAwakeRequest, HoldAwakeResponse,
+    SleepRequest, SleepResponse, TellSetUpRequest, TellSetUpResponse, WatchSandboxRequest,
+    WatchSandboxResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -58,6 +59,7 @@ fn sandboxed(runtime: &ProfileRuntime) -> Result<&Arc<Sandboxed>, Status> {
 #[tonic::async_trait]
 impl SandboxControlService for Control {
     type WatchSandboxStream = EventStream<WatchSandboxResponse>;
+    type FollowActivityStream = EventStream<FollowActivityResponse>;
     type HoldAwakeStream = EventStream<HoldAwakeResponse>;
 
     async fn watch_sandbox(
@@ -76,6 +78,17 @@ impl SandboxControlService for Control {
             Some((Ok(response), state))
         });
         Ok(Response::new(states.boxed()))
+    }
+
+    async fn follow_activity(
+        &self,
+        request: Request<FollowActivityRequest>,
+    ) -> Result<Response<Self::FollowActivityStream>, Status> {
+        let runtime = self.controlled(&request)?;
+        let since_ms = request.into_inner().since_ms;
+        Ok(Response::new(crate::usage::follow_activity(
+            &runtime, since_ms,
+        )))
     }
 
     async fn hold_awake(

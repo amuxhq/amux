@@ -58,18 +58,35 @@ parts! {
         /// An agent that was not started, while the person was busy with
         /// something else.
         not_made: NotMade(Option<NotMadeNotice>),
-        /// The devices asking to pair to tell the person outside the app,
-        /// each by its ask's token: one that arrived while no window of the
-        /// app's was in front, until it is over or opened.
+        /// What to tell the person of outside the app: what came while they
+        /// could not see it there, until it is over or opened.
         notices: Notices(Vec<DeskNotice>),
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeskNotice {
-    pub ask: app_core::devices::AskView,
-    /// Opens the device's page, with its question.
+    pub of: Noticed,
+    /// Opens where it is answered.
     pub open: DeskOffer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Noticed {
+    /// A device asks to pair.
+    Pairing(Box<app_core::devices::AskView>),
+    /// A command in a terminal waits for a key.
+    Command(app_core::approvals::TypedNotice),
+}
+
+impl DeskNotice {
+    /// Tells it from every other for as long as it is up.
+    pub fn id(&self) -> &[u8] {
+        match &self.of {
+            Noticed::Pairing(ask) => &ask.token.0,
+            Noticed::Command(command) => &command.place.agent.agent,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +241,7 @@ pub struct MenuView {
     pub usage: DeskOffer,
     /// Hidden where the daemon runs none.
     pub sandboxes: DeskOffer,
+    pub secrets: DeskOffer,
     pub settings: DeskOffer,
     pub back: DeskOffer,
     pub forward: DeskOffer,
@@ -264,6 +282,7 @@ impl Default for MenuView {
             devices: off(),
             usage: off(),
             sandboxes: Offer::Hidden,
+            secrets: Offer::Hidden,
             settings: off(),
             back: off(),
             forward: off(),

@@ -2,64 +2,11 @@
 //! told of it beyond its words.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use wire::{GiveSecret, RunCommand, WantedSecret};
 
 use crate::website::{LONGEST, Unusable, unusable};
-
-/// Programs that run what a file of the project tells them to.
-const RUNNERS: [&str; 49] = [
-    "ansible-playbook",
-    "bash",
-    "bun",
-    "bundle",
-    "cargo",
-    "cmake",
-    "cmd",
-    "composer",
-    "dash",
-    "deno",
-    "docker",
-    "dotnet",
-    "env",
-    "fastlane",
-    "fish",
-    "go",
-    "gradle",
-    "gradlew",
-    "java",
-    "just",
-    "ksh",
-    "make",
-    "mise",
-    "mvn",
-    "mvnw",
-    "ninja",
-    "node",
-    "npm",
-    "npx",
-    "perl",
-    "php",
-    "pnpm",
-    "poetry",
-    "powershell",
-    "pwsh",
-    "python",
-    "python3",
-    "rake",
-    "ruby",
-    "sh",
-    "swift",
-    "task",
-    "terraform",
-    "tofu",
-    "tox",
-    "tsx",
-    "uv",
-    "yarn",
-    "zsh",
-];
 
 /// `asked` as a person is shown it and as it will be run. `program` is the
 /// file its first word starts, and `usual` the one that same word starts in a
@@ -136,7 +83,6 @@ pub fn command(
     if all.sum::<usize>() > LONGEST {
         return unusable("That's too long to ask a person about: the most is 32 KB.");
     }
-    asked.runs_project_code = runs_project_code(program, Path::new(&asked.folder));
     asked.program = match usual == Some(program) {
         true => String::new(),
         false => program.display().to_string(),
@@ -152,12 +98,19 @@ fn is_variable(name: &str) -> bool {
         && letters.all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-/// Whether what `program` does is said by a file an agent in `folder` could
-/// have written.
-fn runs_project_code(program: &Path, folder: &Path) -> bool {
-    let name = program.file_stem().and_then(|name| name.to_str());
-    let name = name.unwrap_or_default().to_ascii_lowercase();
-    program.starts_with(folder) || RUNNERS.contains(&name.as_str())
+/// Every file that `run` may name, whether it is there or not: `program`,
+/// which its first word starts, and then whatever each other word would name
+/// from its folder.
+pub fn may_name(run: &RunCommand, program: &Path) -> Vec<PathBuf> {
+    let folder = Path::new(&run.folder);
+    let words = run.command.iter().skip(1).filter(|word| !word.is_empty());
+    let mut files = vec![folder.join(program)];
+    for file in words.map(|word| folder.join(word)) {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
 }
 
 #[cfg(test)]
@@ -182,15 +135,11 @@ mod tests {
     }
 
     #[test]
-    fn a_person_is_told_of_an_unusual_program_and_of_the_projects_own_code() {
-        for (program, usual, shown, own) in [
-            ("/usr/bin/fly", Some("/usr/bin/fly"), "", false),
-            ("/opt/fly", Some("/usr/bin/fly"), "/opt/fly", false),
-            ("/opt/fly", None, "/opt/fly", false),
-            ("/work/shop/fly", None, "/work/shop/fly", true),
-            ("/usr/bin/npm", Some("/usr/bin/npm"), "", true),
-            ("/usr/bin/NPM.cmd", Some("/usr/bin/NPM.cmd"), "", true),
-            ("/usr/bin/env", Some("/usr/bin/env"), "", true),
+    fn a_person_is_told_of_an_unusual_program() {
+        for (program, usual, shown) in [
+            ("/usr/bin/fly", Some("/usr/bin/fly"), ""),
+            ("/opt/fly", Some("/usr/bin/fly"), "/opt/fly"),
+            ("/opt/fly", None, "/opt/fly"),
         ] {
             let secrets = [wanted("FLY_API_TOKEN", GiveSecret::Unspecified)];
             let asked = command(
@@ -201,11 +150,7 @@ mod tests {
                 usual.map(Path::new),
             )
             .unwrap();
-            assert_eq!(
-                (&*asked.program, asked.runs_project_code),
-                (shown, own),
-                "{program}"
-            );
+            assert_eq!(asked.program, shown, "{program}");
         }
     }
 

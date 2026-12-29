@@ -1,16 +1,19 @@
 //! What this host knows of its providers' accounts, and what its own agents
-//! used on each: kept by quarter of an hour, agent, account and model.
+//! and those in the sandboxes it controls used on each: kept by quarter of an
+//! hour, agent, account and model.
 //!
 //! An agent's use is filed in the transaction that commits the journal
 //! frames it was written on, with the cursor past them, so each counts once
 //! whatever stops the daemon. None of it is an agent's: deleting one, or
 //! retention taking it, leaves what it used, filed under what it was called.
+//! A sandbox says what its agents used while it is awake, and that stays here
+//! once it is gone.
 
 use std::collections::HashMap;
 
 use prost::Message as _;
 use rusqlite::{OptionalExtension as _, params};
-use wire::{Limits, ProviderAccount, UsageReport};
+use wire::{FollowActivityResponse, Limits, ProviderAccount, UsageReport};
 
 use crate::rows::Rows;
 use crate::sqlite::Sqlite;
@@ -24,7 +27,7 @@ pub const STRETCH_MS: i64 = 15 * 60_000;
 pub const KEPT_MS: i64 = 90 * 24 * 3_600_000;
 
 /// Activity written where some is held is added to it.
-const ADDED: &str = "ON CONFLICT (stretch, agent_id, account, model) DO UPDATE SET \
+const ADDED: &str = "ON CONFLICT DO UPDATE SET \
      input = input + excluded.input, cache_read = cache_read + excluded.cache_read, \
      cache_write = cache_write + excluded.cache_write, output = output + excluded.output, \
      reasoning = reasoning + excluded.reasoning, work_ms = work_ms + excluded.work_ms, \
@@ -48,6 +51,8 @@ pub struct Account {
 pub struct Used {
     /// The index of the stretch's first edge.
     pub stretch: usize,
+    /// The sandbox the agent ran in; None for one of this host's own.
+    pub sandbox: Option<Vec<u8>>,
     pub account: Vec<u8>,
     pub agent: Vec<u8>,
     /// Empty on the row that holds only the time worked.
@@ -73,6 +78,8 @@ pub struct UsedBy {
     pub name: String,
     /// `Checkout.remote`, else the folder it was started in.
     pub repository: String,
+    /// The sandbox it ran in; None for one of this host's own.
+    pub sandbox: Option<Vec<u8>>,
     pub deleted: bool,
 }
 
@@ -129,13 +136,22 @@ impl Sqlite {
         })
     }
 
-    /// Every token used on each account since `since_ms`, by key.
-    pub fn tokens_since(&self, since_ms: i64) -> Result<HashMap<Vec<u8>, u64>, StoreError> {
+    /// Every token used on each account since `since_ms`, by key: by this
+    /// host's own agents, or by those in sandboxes.
+    pub fn tokens_since(
+        &self,
+        since_ms: i64,
+        in_sandboxes: bool,
+    ) -> Result<HashMap<Vec<u8>, u64>, StoreError> {
         self.read(|rows| {
-            let mut read = rows.conn.prepare_cached(
-                "SELECT account, SUM(input + cache_read + cache_write + output) FROM activity \
+            let held = match in_sandboxes {
+                true => "sandbox_activity",
+                false => "activity",
+            };
+            let mut read = rows.conn.prepare_cached(&format!(
+                "SELECT account, SUM(input + cache_read + cache_write + output) FROM {held} \
                  WHERE stretch >= ?1 GROUP BY account",
-            )?;
+            ))?;
             let rows = read.query_map([stretch(since_ms)], |row| {
                 Ok((row.get(0)?, row.get::<_, i64>(1)? as u64))
             })?;
@@ -143,8 +159,90 @@ impl Sqlite {
         })
     }
 
-    /// What this host's agents used between each two of `edges_ms`, which
-    /// rise, and the agents that did.
+    /// When the newest quarter of an hour that something of `sandbox`'s is
+    /// held of began.
+    pub fn heard_of_sandbox(&self, sandbox: &[u8]) -> Result<Option<i64>, StoreError> {
+        self.read(|rows| {
+            let newest: Option<i64> = rows
+                .conn
+                .prepare_cached("SELECT MAX(stretch) FROM sandbox_activity WHERE sandbox = ?1")?
+                .query_row([sandbox], |row| row.get(0))?;
+            Ok(newest.map(|stretch| stretch * STRETCH_MS))
+        })
+    }
+
+    /// Keeps what `sandbox` says its agents used, in place of what is held of
+    /// it of the same time.
+    pub fn keep_sandbox_activity(
+        &mut self,
+        sandbox: &[u8],
+        said: &FollowActivityResponse,
+    ) -> Result<(), StoreError> {
+        self.write(|rows| {
+            let from = stretch(said.from_ms);
+            rows.conn
+                .prepare_cached(
+                    "DELETE FROM sandbox_activity WHERE sandbox = ?1 AND stretch >= ?2",
+                )?
+                .execute(params![sandbox, from])?;
+            // What this host knows of an account is its own to say.
+            let mut account = rows.conn.prepare_cached(
+                "INSERT INTO accounts (key, provider, account, current) VALUES (?1, ?2, ?3, 0) \
+                 ON CONFLICT DO NOTHING",
+            )?;
+            let mut keys = HashMap::new();
+            for of in &said.accounts {
+                let whose = of.account.clone().unwrap_or_default();
+                let key = whose.key_in_sandboxes(&of.provider);
+                account.execute(params![key, of.provider, whose.encode_to_vec()])?;
+                keys.insert(&of.key, key);
+            }
+            let mut agent = rows.conn.prepare_cached(
+                "INSERT INTO sandbox_activity_agents \
+                 (sandbox, agent_id, provider, name, repository) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE SET \
+                 name = excluded.name, repository = excluded.repository",
+            )?;
+            for of in &said.agents {
+                agent.execute(params![
+                    sandbox,
+                    of.agent_id,
+                    of.provider,
+                    of.name,
+                    of.repository
+                ])?;
+            }
+            let mut add = rows.conn.prepare_cached(&format!(
+                "INSERT INTO sandbox_activity (sandbox, stretch, agent_id, account, model, input, \
+                 cache_read, cache_write, output, reasoning, work_ms, cost_micros) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) {ADDED}"
+            ))?;
+            for row in &said.rows {
+                let agent = said.agents.get(row.agent as usize);
+                let (Some(agent), Some(key)) = (agent, keys.get(&row.account_key)) else {
+                    return Err(StoreError::Corrupt("a row of nobody's".into()));
+                };
+                add.execute(params![
+                    sandbox,
+                    from + i64::from(row.bucket),
+                    agent.agent_id,
+                    key,
+                    row.model,
+                    row.input_tokens as i64,
+                    row.cache_read_tokens as i64,
+                    row.cache_write_tokens as i64,
+                    row.output_tokens as i64,
+                    row.reasoning_tokens as i64,
+                    row.work_ms as i64,
+                    row.cost_micros.map(|cost| cost as i64),
+                ])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What this host's agents and its sandboxes' used between each two of
+    /// `edges_ms`, which rise, and the agents that did.
     pub fn activity(&self, edges_ms: &[i64]) -> Result<(Vec<Used>, Vec<UsedBy>), StoreError> {
         let (Some(first), Some(last)) = (edges_ms.first(), edges_ms.last()) else {
             return Ok(Default::default());
@@ -152,11 +250,14 @@ impl Sqlite {
         self.read(|rows| {
             let mut read = rows.conn.prepare_cached(
                 "SELECT stretch, account, agent_id, model, input, cache_read, cache_write, \
-                 output, reasoning, work_ms, cost_micros FROM activity \
+                 output, reasoning, work_ms, cost_micros, NULL FROM activity \
+                 WHERE stretch >= ?1 AND stretch < ?2 UNION ALL \
+                 SELECT stretch, account, agent_id, model, input, cache_read, cache_write, \
+                 output, reasoning, work_ms, cost_micros, sandbox FROM sandbox_activity \
                  WHERE stretch >= ?1 AND stretch < ?2",
             )?;
             let mut held = read.query([stretch(*first), stretch(*last)])?;
-            let mut summed: HashMap<(usize, Vec<u8>, Vec<u8>, String), Used> = HashMap::new();
+            let mut summed: HashMap<_, Used> = HashMap::new();
             while let Some(row) = held.next()? {
                 let at_ms = row.get::<_, i64>(0)? * STRETCH_MS;
                 let within = edges_ms
@@ -165,11 +266,19 @@ impl Sqlite {
                 let count = |at: usize| row.get::<_, i64>(at).map(|count| count as u64);
                 let (account, agent): (Vec<u8>, Vec<u8>) = (row.get(1)?, row.get(2)?);
                 let model: String = row.get(3)?;
+                let sandbox: Option<Vec<u8>> = row.get(11)?;
                 let cost = row.get::<_, Option<i64>>(10)?.map(|cost| cost as u64);
                 let sum = summed
-                    .entry((within, account.clone(), agent.clone(), model.clone()))
+                    .entry((
+                        within,
+                        sandbox.clone(),
+                        account.clone(),
+                        agent.clone(),
+                        model.clone(),
+                    ))
                     .or_insert_with(|| Used {
                         stretch: within,
+                        sandbox,
                         account,
                         agent,
                         model,
@@ -186,15 +295,16 @@ impl Sqlite {
             }
             let mut used: Vec<Used> = summed.into_values().collect();
             used.sort_by(|a, b| {
-                (a.stretch, &a.agent, &a.account, &a.model)
-                    .cmp(&(b.stretch, &b.agent, &b.account, &b.model))
+                (a.stretch, &a.sandbox, &a.agent, &a.account, &a.model)
+                    .cmp(&(b.stretch, &b.sandbox, &b.agent, &b.account, &b.model))
             });
-            let mut agents: Vec<&Vec<u8>> = used.iter().map(|used| &used.agent).collect();
+            let of = |used: &'_ Used| (used.sandbox.clone(), used.agent.clone());
+            let mut agents: Vec<_> = used.iter().map(of).collect();
             agents.sort();
             agents.dedup();
             let agents = agents
                 .into_iter()
-                .map(|agent| used_by(rows, agent))
+                .map(|(sandbox, agent)| used_by(rows, sandbox, agent))
                 .collect::<Result<Vec<_>, StoreError>>()?;
             Ok((used, agents.into_iter().flatten().collect()))
         })
@@ -205,16 +315,22 @@ impl Sqlite {
     /// nothing was used on since.
     pub fn forget_old_activity(&mut self, now_ms: i64) -> Result<(), StoreError> {
         self.write(|rows| {
-            let gone = rows
-                .conn
-                .prepare_cached("DELETE FROM activity WHERE stretch < ?1")?
-                .execute([stretch(now_ms - KEPT_MS)])?;
+            let mut gone = 0;
+            for held in ["activity", "sandbox_activity"] {
+                gone += rows
+                    .conn
+                    .prepare_cached(&format!("DELETE FROM {held} WHERE stretch < ?1"))?
+                    .execute([stretch(now_ms - KEPT_MS)])?;
+            }
             if gone > 0 {
                 rows.conn.execute_batch(
                     "DELETE FROM activity_agents WHERE agent_id NOT IN \
                        (SELECT agent_id FROM activity);
-                     DELETE FROM accounts WHERE NOT current AND key NOT IN \
-                       (SELECT account FROM activity);",
+                     DELETE FROM sandbox_activity_agents WHERE (sandbox, agent_id) NOT IN \
+                       (SELECT sandbox, agent_id FROM sandbox_activity);
+                     DELETE FROM accounts WHERE NOT current \
+                       AND key NOT IN (SELECT account FROM activity) \
+                       AND key NOT IN (SELECT account FROM sandbox_activity);",
                 )?;
             }
             Ok(())
@@ -421,22 +537,34 @@ fn heard(
 }
 
 /// The agent as it stands, else as it stood when it was deleted.
-fn used_by(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<UsedBy>, StoreError> {
+fn used_by(
+    rows: &Rows<'_>,
+    sandbox: Option<Vec<u8>>,
+    agent: Vec<u8>,
+) -> Result<Option<UsedBy>, StoreError> {
+    let (held, host) = match &sandbox {
+        Some(sandbox) => (
+            "(SELECT * FROM sandbox_activity_agents WHERE sandbox = ?2)",
+            &**sandbox,
+        ),
+        None => ("activity_agents", rows.own_host),
+    };
     Ok(rows
         .conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT used.provider, coalesce(agents.title, agents.name, used.name), \
-             used.repository, agents.agent_id IS NULL FROM activity_agents AS used \
+             used.repository, agents.agent_id IS NULL FROM {held} AS used \
              LEFT JOIN agents ON agents.agent_id = used.agent_id AND agents.origin_host = ?2 \
              WHERE used.agent_id = ?1",
-        )?
-        .query_row(params![agent, rows.own_host], |row| {
+        ))?
+        .query_row(params![agent, host], |row| {
             Ok(UsedBy {
-                agent: agent.to_vec(),
                 provider: row.get(0)?,
                 name: row.get(1)?,
                 repository: row.get(2)?,
                 deleted: row.get(3)?,
+                sandbox: sandbox.clone(),
+                agent: agent.clone(),
             })
         })
         .optional()?)

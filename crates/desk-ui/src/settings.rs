@@ -28,7 +28,7 @@ use crate::theme::*;
 use crate::tile::face;
 use crate::words::fleet::folder;
 use crate::words::{capital, here, notices, offer, settings as said};
-use crate::{Do, Folders, icons, middle, secrets};
+use crate::{Do, Folders, icons, middle};
 
 /// The widest it is.
 const WIDEST: f32 = 540.0;
@@ -124,7 +124,6 @@ fn read(
         stale,
         device(desk, lines, mac),
         repositories(lines),
-        maybe(desk.pages.secrets.as_ref(), secrets::secrets),
         keyboard(mac),
         improve(lines),
         accounts(desk, faces, mac),
@@ -391,12 +390,6 @@ fn records(it: &ExportView) -> El<Do> {
 
 /// What is asked over the settings, with what putting it away does.
 pub(crate) fn asked(desk: &DeskScreen, mac: bool) -> Option<(Option<Do>, El<Do>)> {
-    if let Some(page) = &desk.pages.secrets
-        && let Some(sheet) = &page.sheet
-    {
-        let shown = secrets::asks(page, sheet, desk.pages.keys.as_ref());
-        return Some((offer(&sheet.put_away.act).ready().cloned(), shown));
-    }
     let quiet = |does: &Offered| harmless("Cancel", offer(does));
     let nightly = desk.pages.settings.as_ref();
     let nightly = nightly.and_then(|it| it.nightly_question.as_ref());

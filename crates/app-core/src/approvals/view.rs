@@ -31,6 +31,10 @@ pub struct KeyView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeyScript {
     pub said: String,
+    /// It is not as everybody has it, or nobody knows whether it is.
+    pub warns: bool,
+    /// The file, as its own device writes it.
+    pub path: String,
     /// What there is to look at, and where it opens: beside the chat of the
     /// agent that asks, or among the device's own files.
     pub label: String,
@@ -682,12 +686,10 @@ fn script(run: &RunCommand, chat: &ChatId, told: &Told) -> Option<KeyScript> {
     let script = run.script.as_ref()?;
     let sandboxes = Known::of(&chat.profile, told);
     let is_in_one = sandboxes.is_some_and(|all| all.sandbox(&chat.agent.host).is_some());
-    let standing = match script.standing() {
-        // An agent has root in its sandbox, and could have it say so.
-        ScriptStanding::Same if is_in_one => ScriptStanding::Unknown,
-        standing => standing,
-    };
+    let standing = script.standing();
     let (said, label) = match standing {
+        // An agent has root in its sandbox, and could have it say anything.
+        ScriptStanding::Same | ScriptStanding::Unknown if is_in_one => words::IN_A_SANDBOX,
         ScriptStanding::Unspecified | ScriptStanding::Same => return None,
         ScriptStanding::Changed => words::CHANGED,
         ScriptStanding::NotInGit => words::NOT_IN_GIT,
@@ -695,6 +697,8 @@ fn script(run: &RunCommand, chat: &ChatId, told: &Told) -> Option<KeyScript> {
     };
     let opens = |label: &str, act| KeyScript {
         said: said.to_owned(),
+        warns: said != words::IN_A_SANDBOX.0,
+        path: script.path.clone(),
         label: label.to_owned(),
         open: Offer::Ready(act),
     };

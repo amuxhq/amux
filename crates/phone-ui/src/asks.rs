@@ -695,15 +695,20 @@ impl Ask<'_> {
         let warning = key.warning.iter();
         let warning = warning.map(|it| warned(words(span(it.clone(), look.detail, NEARLY_OUT))));
         let script = key.script.iter().map(|it| {
-            let said = span(format!("{} ", it.said), look.detail, NEARLY_OUT);
+            let ink = if it.warns { NEARLY_OUT } else { MUTED };
+            let said = span(format!("{} ", it.said), look.detail, ink);
             // Its two words are pressed as one.
             let label = it.label.replace(' ', "\u{a0}");
             let more = span(label, look.detail, ACCENT).link(0);
-            warned(rich([said, more]).links([Link {
+            let said = rich([said, more]).links([Link {
                 press: offer(&it.open),
                 help: String::new(),
                 menu: Vec::new(),
-            }]))
+            }]);
+            match it.warns {
+                true => warned(said),
+                false => said.selects(),
+            }
         });
         let slots = key.slots.iter().map(|slot| self.key_slot(slot));
         let tick = key.tick.iter().map(|it| {

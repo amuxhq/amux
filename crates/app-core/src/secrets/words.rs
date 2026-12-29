@@ -29,6 +29,11 @@ pub(crate) fn taken(name: &str) -> String {
     format!("You already have a secret called {name}.")
 }
 
+/// Of one that is gone while its form is up. Its key went with it.
+pub(super) fn deleted(name: &str) -> String {
+    format!("{name} was deleted meanwhile. Paste its key to save it again.")
+}
+
 pub(super) fn no_website(wrong: &str) -> String {
     format!("“{wrong}” isn’t the name of a website. One looks like api.example.com.")
 }

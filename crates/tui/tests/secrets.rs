@@ -133,6 +133,27 @@ fn a_command_that_takes_a_key_is_read_before_it_is_answered() {
     assert!(!seen.shows("read on"), "{}", seen.text());
 }
 
+/// A command waiting in a terminal is listed with what is to be known of its
+/// script, and which file that is: the terminal app doesn't open it.
+#[test]
+fn a_script_run_in_a_terminal_is_named_where_it_can_t_be_opened() {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let own = here.as_opener();
+    here.secrets(|at| at.in_use(&[own]));
+    let mut seen = Seen::start(w, here);
+    let mut asks = asked::runs_a_script(1);
+    asks.from = Some(wire::approval_request::From::Command(wire::FromCommand {}));
+    here.waits_in_terminals(vec![asks]);
+    seen.w.settle();
+    seen.draw();
+    let text = seen.text();
+    let warned = text.split("This script was changed on this branch.").nth(1);
+    let after = warned.unwrap_or_else(|| panic!("it isn't said:\n{text}"));
+    assert!(after.contains("/home/jo/shop/scripts/deploy.sh"), "{text}");
+    assert!(!text.contains("Read It"), "{text}");
+}
+
 #[test]
 fn a_key_is_pasted_in_sight_of_where_it_goes_and_isn_t_kept() {
     let (mut seen, agent) = runs_a_script(false);

@@ -302,8 +302,10 @@ push to the repository, or one it can't find.
 Before your first one, the page shows everything a sandbox needs on one card:
 somewhere to run, a sign-in for the agent you picked, one for GitHub, and, on a
 computer, the [files Git doesn't have](#share-files-git-doesnt-have). Each has a
-tick once it's there, and a button until then. Your message stays in the box
-meanwhile. Later the page only tells you if something is missing.
+tick once it's there, and a button until then. While amux looks for those files,
+and for your [instructions and skills](#give-agents-your-instructions-and-skills), it says
+**Looking…**, and you can send once it's done. Your message stays in the box
+meanwhile, with what you ticked. Later the page only tells you if something is missing.
 
 You don't have to wait for a computer you've just set up. Send the message while
 it downloads, and the chat starts by itself once the computer is ready.

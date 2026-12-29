@@ -19,7 +19,7 @@ use app_core::card::{CardAct, Overview};
 use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
-use app_core::new_agent::{Manner, NewAgentNews};
+use app_core::new_agent::{Manner, NewAgentAct, NewAgentNews, RunsIn};
 use app_core::previews::PreviewsNews;
 use app_core::sandboxes::SandboxesAct;
 use app_core::settings::Switch;
@@ -202,6 +202,9 @@ pub enum PhoneIntent {
     /// Goes to a tab, or to the foot of the one on show.
     Tab(Tab),
     Open(PhonePage),
+    /// New Agent, for one in a sandbox: with no device paired there is nowhere
+    /// else for it to run.
+    UseTheCloud,
     /// Raises the list of accounts.
     Accounts,
     /// Leaves the page or the sheet with this id, if it is the one on top.
@@ -294,6 +297,13 @@ impl Shape for Phone {
                 }
             }
             PhoneIntent::Open(page) => place.open(body, page),
+            PhoneIntent::UseTheCloud => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    let sandbox = NewAgentAct::RunIn(RunsIn::NewSandbox);
+                    body.act(Act::NewAgent(profile.into(), sandbox), cx);
+                }
+                place.open(body, PhonePage::NewAgent);
+            }
             PhoneIntent::Accounts => place.raise(SheetKind::Accounts),
             PhoneIntent::Leave(id) => place.leave(id),
         }

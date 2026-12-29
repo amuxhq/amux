@@ -89,6 +89,21 @@ struct KeptPage {
     provider: Option<Vec<u8>>,
     #[prost(uint32, optional, tag = "21")]
     allowed: Option<u32>,
+    #[prost(message, repeated, tag = "22")]
+    turned: Vec<KeptTurn>,
+    #[prost(bool, tag = "23")]
+    leaves_personal: bool,
+}
+
+/// Whether the sandboxes of a repository are to have one of its files.
+#[derive(Clone, PartialEq, prost::Message)]
+struct KeptTurn {
+    #[prost(string, tag = "1")]
+    repository: String,
+    #[prost(string, tag = "2")]
+    path: String,
+    #[prost(bool, tag = "3")]
+    on: bool,
 }
 
 const PLACES: [RunsIn; 3] = [RunsIn::Folder, RunsIn::NewWorktree, RunsIn::NewSandbox];
@@ -200,6 +215,7 @@ impl NewAgent {
             let left = std::mem::replace(&mut page.message, typed);
             page.message.put_back_message(left);
             self.page = page;
+            self.files = None;
         }
         self.returned
             .extend(record.returned.into_iter().map(|page| page.page(files)));
@@ -414,6 +430,16 @@ impl KeptPage {
             repository: page.repository.clone(),
             provider: page.provider.clone(),
             allowed: page.allowed,
+            turned: (page.turned.iter())
+                .flat_map(|(repository, turned)| {
+                    turned.iter().map(|(path, on)| KeptTurn {
+                        repository: repository.clone(),
+                        path: path.clone(),
+                        on: *on,
+                    })
+                })
+                .collect(),
+            leaves_personal: page.leaves_personal,
         }
     }
 
@@ -447,6 +473,7 @@ impl KeptPage {
             repository: self.repository,
             provider: self.provider,
             allowed: self.allowed,
+            leaves_personal: self.leaves_personal,
             why: self.why.map(|why| match why {
                 KeptWhy::Refused(words) => WhyNot::Refused(words),
                 KeptWhy::OutOfReach(words) => {
@@ -459,6 +486,10 @@ impl KeptPage {
             ..Page::default()
         };
         page.name.give(Words::plain(self.name));
+        for one in self.turned {
+            let of = page.turned.entry(one.repository).or_default();
+            of.insert(one.path, one.on);
+        }
         page
     }
 }

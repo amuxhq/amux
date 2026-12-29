@@ -2,14 +2,13 @@
 //! for in, a new worktree of that folder's repository, or a sandbox, which
 //! is of a repository and needs no device to be on.
 
-use std::collections::BTreeMap;
-
 use sandbox_core::device::Trouble;
 use wire::list_start_points_request::Of;
 use wire::{SandboxTrouble, start_from};
 
 use super::folders::in_repository;
 use super::needs::NeedsCard;
+use super::repositories::RepositoriesView;
 use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
@@ -159,17 +158,9 @@ pub struct StartRow {
 pub struct NewSandboxView {
     /// The repository's name.
     pub repository: Option<String>,
-    pub repositories: Vec<RepositoryChoice>,
-    pub needs: Option<NeedsCard>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct RepositoryChoice {
-    pub address: String,
-    pub name: String,
     pub mark: Option<crate::Repository>,
-    pub chosen: bool,
-    pub pick: Offer,
+    pub choose: RepositoriesView,
+    pub needs: Option<NeedsCard>,
 }
 
 /// What was asked of the branches and pull requests there are.
@@ -271,23 +262,6 @@ impl NewAgent {
         self.repositories(profile, told).into_iter().next()
     }
 
-    /// Every repository there is to start a sandbox of: those that had one,
-    /// and those the person's devices have checked out.
-    fn repositories(&self, profile: &ProfileId, told: &Told) -> Vec<String> {
-        let had = Known::of(profile, told).into_iter();
-        let had = had.flat_map(|known| known.said.repositories.iter().map(|at| &at.address));
-        let devices = super::rules::devices(profile, told).into_iter();
-        let folders = devices.flat_map(|host| &host.folders);
-        let remotes = folders.filter_map(|at| at.checkout.as_ref()?.remote.as_ref());
-        let mut all: Vec<String> = had
-            .chain(remotes.filter(|at| clones(at)))
-            .cloned()
-            .collect();
-        all.sort_by_key(|at| (words::repository(at).to_lowercase(), at.clone()));
-        all.dedup();
-        all
-    }
-
     /// What it would run on: the one picked while it is there to pick, else
     /// where the daemon would have it, else the first there is.
     pub(super) fn provider(&self, profile: &ProfileId, told: &Told) -> Option<Vec<u8>> {
@@ -362,9 +336,16 @@ impl NewAgent {
         }
         let mut listed = self.points.found.iter().flat_map(|found| &found.branches);
         let chosen = |name: &str| self.page.from == StartPoint::Branch(name.to_owned());
-        match listed.any(|at| at.only_here && chosen(&at.name)) {
-            true => Err(Why::NotPushed),
-            false => Ok(()),
+        if listed.any(|at| at.only_here && chosen(&at.name)) {
+            return Err(Why::NotPushed);
+        }
+        // Started before they are known, it would go without them.
+        let files = self.files.as_ref().is_none_or(RepositoryFiles::settled);
+        let personal = self.personal.as_ref();
+        let personal = personal.filter(|_| !self.page.leaves_personal);
+        match files && !personal.is_some_and(Importing::looking) {
+            true => Ok(()),
+            false => Err(Why::StillLooking),
         }
     }
 
@@ -520,11 +501,19 @@ impl NewAgent {
                 })
         });
         self.points.settle(profile, of, cx);
+        self.settle_repositories(profile, cx);
         if first.as_ref() != self.files.as_ref().map(|files| &files.repository) {
-            self.files = first.map(|repository| RepositoryFiles::find(profile, repository, cx));
+            self.files = first.map(|repository| {
+                let turned = self.page.turned.get(&repository).cloned();
+                RepositoryFiles::find(profile, repository, turned.unwrap_or_default(), cx)
+            });
         }
         if let Some(files) = &mut self.files {
             files.settle(cx);
+            if !files.turned.is_empty() {
+                let of = files.repository.clone();
+                self.page.turned.insert(of, files.turned.clone());
+            }
         }
         let offers = self.files.is_some()
             && Known::of(profile, cx.told()).is_some_and(|known| {
@@ -661,7 +650,9 @@ impl NewAgent {
         told: &Told,
     ) -> Option<StartFromView> {
         let place = self.place(profile, told);
-        if place == RunsIn::Folder {
+        // One is chosen of a repository.
+        let of_none = || self.repository(profile, told).is_none();
+        if place == RunsIn::Folder || (place == RunsIn::NewSandbox && of_none()) {
             return None;
         }
         let nothing = wire::ListStartPointsResponse::default();
@@ -852,33 +843,11 @@ impl NewAgent {
         if self.place(profile, told) != RunsIn::NewSandbox {
             return None;
         }
-        let of = |does| Offer::Ready(act(profile, does));
         let repository = self.repository(profile, told);
-        let all = self.repositories(profile, told);
-        let mut names: BTreeMap<&str, usize> = BTreeMap::new();
-        for address in &all {
-            *names.entry(words::repository(address)).or_default() += 1;
-        }
-        // Two of one name are told apart by whose they are.
-        let named = |address: &str| {
-            let name = words::repository(address);
-            match names.get(name) {
-                Some(2..) => address.split_once('/').map_or(address, |(_, rest)| rest),
-                _ => name,
-            }
-            .to_owned()
-        };
         Some(NewSandboxView {
-            repositories: (all.iter())
-                .map(|address| RepositoryChoice {
-                    name: named(address),
-                    mark: crate::Repository::of(Some(address), ""),
-                    chosen: repository.as_ref() == Some(address),
-                    pick: of(NewAgentAct::Repository(address.clone())),
-                    address: address.clone(),
-                })
-                .collect(),
-            repository: repository.map(|address| named(&address)),
+            mark: repository.and_then(|address| crate::Repository::of(Some(&address), "")),
+            repository: self.repository_name(profile, told),
+            choose: self.repositories_view(profile, sandboxes, told),
             needs: self.needs(profile, sandboxes, told),
         })
     }

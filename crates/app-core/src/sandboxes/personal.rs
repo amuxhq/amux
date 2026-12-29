@@ -140,6 +140,10 @@ impl Importing {
         }
     }
 
+    pub(crate) fn looking(&self) -> bool {
+        self.found.is_none()
+    }
+
     pub(super) fn working(&self) -> Option<&'static str> {
         match (&self.found, &self.sending) {
             (None, _) => Some("Looking for them…"),

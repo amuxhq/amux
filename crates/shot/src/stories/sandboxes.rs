@@ -432,6 +432,18 @@ pub fn new_ready(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// The repositories one can be of: those the devices know, then GitHub's.
+pub fn choose_repository(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, |at| {
+        at.all_well();
+        at.to_choose();
+        at.said.repositories.truncate(1);
+    });
+    new_sandbox(&mut seen);
+    set(&mut seen, 'd');
+    seen.into()
+}
+
 /// Which files its sandboxes are to get, one of them added by its path.
 pub fn share_files(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::to_share);

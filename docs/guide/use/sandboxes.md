@@ -220,8 +220,29 @@ Choose **Disconnect…** in the menu on its row, or run
 can't reach them until you connect again. You may go on paying for them, so
 **Delete Them First…** deletes them before you go.
 
-<!-- To write: "With only a phone", once the phone apps can start an agent
-     without a paired device. Until then they ask for one first. -->
+### With only a phone
+
+You don't need a computer to start. On the phone app's first screen, choose **Use
+the Cloud Instead**. New Agent opens with everything your first sandbox needs on
+one card:
+
+1. **Somewhere to run it.** Choose a provider and connect it, as above.
+2. **A sign-in for the agent.** Any agent sandboxes run can be picked before you've
+   signed in to it.
+3. **GitHub,** to list your repositories, clone and push.
+4. **A repository.** Yours are listed once you're signed in to GitHub, those pushed
+   to last first. Type `owner/name` for one that isn't, or the whole address of one
+   that isn't on GitHub.
+
+A phone has no checkout to take [a `.env`](#share-files-git-doesnt-have) from. While
+the repository is being set up, its chat says that amux has none. If the project
+needs one, tap **add it** and type or paste it.
+
+No other device of yours is on to look after things. If the app was closed as the
+repository's setup was being saved, that's done when you open it next. And nobody
+can notify you of a sandbox that couldn't start, so look in the app.
+
+You can pair a computer whenever you like. It then sees the same sandboxes.
 
 ## Sign in
 
@@ -264,6 +285,10 @@ and then `w`.
 Next time, a new sandbox runs where the last one of that repository did, or the
 last one of any. You can always pick another place.
 
+Choose the repository beside it. The list has those your devices know and, once
+sandboxes are signed in to GitHub, the others you can open there. Type to search
+it, or type `owner/name` for one that isn't listed.
+
 Then choose what it starts from: the repository's main branch, another branch,
 or a pull request. The newest of each are listed, and you can type the name of
 any other branch or the number of any other pull request. The sandbox clones
@@ -277,8 +302,10 @@ push to the repository, or one it can't find.
 Before your first one, the page shows everything a sandbox needs on one card:
 somewhere to run, a sign-in for the agent you picked, one for GitHub, and, on a
 computer, the [files Git doesn't have](#share-files-git-doesnt-have). Each has a
-tick once it's there, and a button until then. Your message stays in the box
-meanwhile. Later the page only tells you if something is missing.
+tick once it's there, and a button until then. While amux looks for those files,
+and for your [instructions and skills](#give-agents-your-instructions-and-skills), it says
+**Looking…**, and you can send once it's done. Your message stays in the box
+meanwhile, with what you ticked. Later the page only tells you if something is missing.
 
 You don't have to wait for a computer you've just set up. Send the message while
 it downloads, and the chat starts by itself once the computer is ready.
@@ -422,7 +449,7 @@ with the branch's file and not yours. The **Sandboxes** page says so beside it.
 Do this on a computer that has the repository checked out. amux knows the
 folders your agents worked in and those you started a sandbox from; add
 another in **Settings**, under **Repositories**. A phone has no checkout to take
-the files from. A repository with `//` in its address can't
+the files from, but you can [type a `.env`](#with-only-a-phone) there. A repository with `//` in its address can't
 have files shared for it. All that one repository shares may come to 1 MB.
 
 ### Change or remove a file

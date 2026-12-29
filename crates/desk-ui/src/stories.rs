@@ -16,9 +16,9 @@ use gui::ui::Ui;
 use gui::window::{Around, Bounce, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use ui_parts::pictures::app_icon;
 
 use crate::drawn::Drawn;
-use crate::launch::app_icon;
 use crate::theme::{TITLE_ROW, theme};
 use crate::words::Now;
 use crate::{Do, FromApp, Launch, OpensIn, Pages, Widths, launch, least, screen};

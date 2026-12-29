@@ -10,9 +10,9 @@ use app_desk::DeskScreen;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, words};
 use gui::text::span;
+use ui_parts::pictures::app_icon;
 
 use crate::controls::{Controls, Tone, button};
-use crate::launch::app_icon;
 use crate::theme::*;
 use crate::words::offer;
 use crate::{Do, icons, middle};

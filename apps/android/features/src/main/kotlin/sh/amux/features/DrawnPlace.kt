@@ -425,7 +425,7 @@ private fun DrawnField.isOneLine() = secret || numberWanted || isSearch() || whe
 }
 
 private fun DrawnField.isSearch() = when (field) {
-    is FieldId.AgentSearch, is FieldId.FindFiles, is FieldId.FileSearch, is FieldId.NewAgentFolder, is FieldId.StartFrom, is FieldId.ReviewSearch -> true
+    is FieldId.AgentSearch, is FieldId.FindFiles, is FieldId.FileSearch, is FieldId.NewAgentFolder, is FieldId.StartFrom, is FieldId.FindRepository, is FieldId.ReviewSearch -> true
     else -> false
 }
 

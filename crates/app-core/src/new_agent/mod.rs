@@ -13,8 +13,8 @@
 //!   behind them.
 //! - What is started is what the page showed when it was pressed.
 //!
-//! `rules` is the page, `place` where it runs and what it starts from, `needs` what a sandbox has to have
-//! first, `starts` the agents on their way, `folders` the
+//! `rules` is the page, `place` where it runs and what it starts from,
+//! `repositories` what a sandbox is of, `needs` what it has to have first, `starts` the agents on their way, `folders` the
 //! chooser of a folder, `offers` what each agent can be started with, `keep`
 //! what outlives the app, and `view` what is shown.
 
@@ -23,11 +23,12 @@ mod keep;
 mod needs;
 mod offers;
 mod place;
+mod repositories;
 mod rules;
 mod starts;
 mod view;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use folders::{Choosing, FolderChange};
 pub use folders::{
@@ -40,9 +41,11 @@ pub use offers::Offered;
 use offers::Offers;
 use place::Points;
 pub use place::{
-    NewSandboxView, PlaceChoice, PlaceMark, RepositoryChoice, RunsIn, SandboxPlace, SandboxPlaces,
-    StartFromView, StartPoint, StartRow, clones, runs_in_sandboxes,
+    NewSandboxView, PlaceChoice, PlaceMark, RunsIn, SandboxPlace, SandboxPlaces, StartFromView,
+    StartPoint, StartRow, clones, runs_in_sandboxes,
 };
+use repositories::ChoosingRepository;
+pub use repositories::{RepositoriesView, RepositoryChoice};
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;
@@ -52,7 +55,7 @@ use wire::ByteKey;
 use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
-use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::files::{RepositoryFiles, Turned};
 use crate::sandboxes::personal::Importing;
 pub use crate::{FolderChoice, NewAgentPick};
 
@@ -122,6 +125,9 @@ pub enum NewAgentAct {
     AllowOutside(u32),
     /// The repository a sandbox is of, by its address.
     Repository(String),
+    /// Opens the list of repositories, or closes it.
+    ChoosingRepository(bool),
+    RepositoryTyped(Edit),
     /// In a sandbox on this, by the provider's id.
     RunOn(ByteKey),
     /// Copies the person's instructions and skills with the first sandbox, or
@@ -229,11 +235,11 @@ pub struct NewAgent {
     /// What this computer has of the person's instructions and skills, before
     /// their first sandbox.
     personal: Option<Importing>,
-    leaves_personal: bool,
     looked: Looked,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.
     searching: Field,
+    choosing_repository: Option<ChoosingRepository>,
     choosing: Option<Choosing>,
     /// Folders being kept or taken off a device's list.
     changes: Vec<FolderChange>,
@@ -288,6 +294,11 @@ struct Page {
     provider: Option<Vec<u8>>,
     /// The pull request from outside the person said may be used.
     allowed: Option<u32>,
+    /// What the person changed of the files picked for a repository's first
+    /// sandbox, by its address.
+    turned: BTreeMap<String, Turned>,
+    /// Their instructions and skills are not copied with their first sandbox.
+    leaves_personal: bool,
     /// The list of agents and their settings is open.
     picking: bool,
     unattached: Option<NotAttached>,

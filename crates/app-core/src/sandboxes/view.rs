@@ -569,8 +569,14 @@ impl Sandboxes {
             line: match (at, renewed_by) {
                 (None, _) => "Not signed in".to_owned(),
                 (Some(_), _) if !works => "Signed out".to_owned(),
-                (Some(_), Some(device)) => format!("Signed in, renewed by {device}"),
-                (Some(_), None) => "Signed in".to_owned(),
+                (Some(at), renewed_by) => match (&at.account, renewed_by) {
+                    (Some(account), _) if program == words::GITHUB => {
+                        format!("Signed in as {account}")
+                    }
+                    (Some(account), _) => format!("Signed in · {account}"),
+                    (None, Some(device)) => format!("Signed in, renewed by {device}"),
+                    (None, None) => "Signed in".to_owned(),
+                },
             },
             works,
             stopped: at.is_some() && !works,

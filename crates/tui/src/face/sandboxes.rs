@@ -140,16 +140,19 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
 /// Everything a sandbox needs before it can start: what to press or how each
 /// stands, its name, and what is said of it.
 fn card(doc: &mut Doc, it: &NeedsCard) {
-    const CHANGE: &str = "[Change]";
     let theme = doc.theme;
     if let Some(title) = &it.title {
         doc.line().put(title, theme.text());
     }
     let label = |one: &Need| one.button.as_ref().map(|it| format!("[{}]", it.label));
-    let widest = it.rows.iter().map(|one| match one.reopen {
+    let opens = |one: &Need| match one.state {
+        NeedState::Open => "[Choose…]",
+        NeedState::AtWork | NeedState::Done => "[Change]",
+    };
+    let widest = it.rows.iter().map(|one| match one.opens {
         _ if one.switch.is_some() => 3,
         Offer::Hidden => label(one).map_or(1, |label| str_width(&label)),
-        _ => str_width(CHANGE),
+        _ => str_width(opens(one)),
     });
     let names_at = UNDER + widest.max().unwrap_or(0) + 2;
     let names = it.rows.iter().map(|one| str_width(&one.name));
@@ -158,7 +161,7 @@ fn card(doc: &mut Doc, it: &NeedsCard) {
         doc.line().put("  ", theme.muted());
         match (&one.button, one.state) {
             (Some(button), _) => press(doc, &format!("[{}]", button.label), &button.act),
-            _ if one.reopen != Offer::Hidden => press(doc, CHANGE, &one.reopen),
+            _ if one.opens != Offer::Hidden => press(doc, opens(one), &one.opens),
             _ if let Some(it) = &one.switch => {
                 press(doc, if it.on { "[x]" } else { "[ ]" }, &it.turn);
             }

@@ -129,6 +129,8 @@ pub enum Why {
     /// The branch is only on this device, and a sandbox clones what was
     /// pushed.
     NotPushed,
+    /// What goes with a first sandbox is still being looked for.
+    StillLooking,
     /// The provider cannot start one just now, as said beside it.
     ProviderInTrouble,
     /// There is no place before, or after, this one.
@@ -228,6 +230,9 @@ pub enum FieldId {
     /// In one profile, by its id: what a branch or a pull request to start
     /// from is looked for by.
     StartFrom(ByteKey),
+    /// In one profile, by its id: what a repository for a sandbox is looked
+    /// for by.
+    FindRepository(ByteKey),
     /// The computer's name, on the first step of setting up in one profile.
     SetupName(ByteKey),
     /// On the ask this names, which a chat's agent has open.
@@ -292,6 +297,9 @@ impl FieldId {
             }
             FieldId::StartFrom(profile) => {
                 Act::NewAgent(profile.clone(), NewAgentAct::StartFromTyped(edit))
+            }
+            FieldId::FindRepository(profile) => {
+                Act::NewAgent(profile.clone(), NewAgentAct::RepositoryTyped(edit))
             }
             FieldId::SetupName(profile) => Act::Setup(profile.clone(), SetupAct::NameTyped(edit)),
             FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped(edit)),

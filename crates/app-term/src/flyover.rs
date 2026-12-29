@@ -7,7 +7,8 @@ use app_core::card::{EffortChoice, ModeChoice, ModelChoice, PermissionChoice, Se
 use app_core::devices::Reach;
 use app_core::kit::{ChatId, Cx, ProfileId, Told};
 use app_core::new_agent::{
-    FolderChoice, FoldersAct, Manner, NewAgentAct, NewAgentPick, NewAgentView, StartRow,
+    FolderChoice, FoldersAct, Manner, NewAgentAct, NewAgentPick, NewAgentView, RepositoryChoice,
+    StartRow,
 };
 use app_core::{Act, Body, FieldId};
 
@@ -39,12 +40,15 @@ pub enum Setting {
 impl Setting {
     /// Words to write rather than a list to pick from.
     fn written(self) -> bool {
-        matches!(self, Setting::Name | Setting::Folder | Setting::StartFrom)
+        matches!(
+            self,
+            Setting::Name | Setting::Folder | Setting::StartFrom | Setting::Repository
+        )
     }
 
     /// A list that typing narrows.
     fn narrows(self) -> bool {
-        matches!(self, Setting::Agent | Setting::Repository)
+        matches!(self, Setting::Agent)
     }
 }
 
@@ -137,8 +141,9 @@ pub enum What {
         name: String,
         detail: String,
     },
-    /// Something a new sandbox can run on.
-    Sandbox {
+    /// One of several that belong together, such as what a new sandbox can run
+    /// on.
+    Under {
         /// Said over the first of them.
         over: Option<String>,
         name: String,
@@ -202,16 +207,21 @@ pub(crate) fn open_setting(
     of: Setting,
     cx: &mut Cx<'_>,
 ) -> Option<Open> {
-    // These two are menus of the core's, which reads what is in them.
-    if matches!(of, Setting::Folder | Setting::StartFrom) {
+    // These are menus of the core's, which reads what is in them.
+    if matches!(
+        of,
+        Setting::Folder | Setting::StartFrom | Setting::Repository
+    ) {
         let On::NewAgent(profile) = on else {
             return None;
         };
         let view = new_agent_view(body, profile, manner, cx.told())?;
-        let opens = match (of, &view.start_from) {
-            (Setting::Folder, _) => Some(&view.choose_folder),
-            (_, Some(from)) if from.open => None,
-            (_, from) => Some(&from.as_ref()?.turn),
+        let opens = match (of, &view.start_from, &view.sandbox) {
+            (Setting::Folder, ..) => Some(&view.choose_folder),
+            (Setting::Repository, _, Some(at)) if at.choose.open => None,
+            (Setting::Repository, _, at) => Some(&at.as_ref()?.choose.turn),
+            (_, Some(from), _) if from.open => None,
+            (_, from, _) => Some(&from.as_ref()?.turn),
         };
         match opens {
             Some(app_core::Offer::Ready(act)) => body.act(act.clone(), cx),
@@ -296,7 +306,7 @@ pub(crate) fn view(
                         let mut over = Some(format!("{} · {}", on.title, on.detail));
                         on.rows.iter().chain([&on.more]).map(move |one| {
                             let detail = one.first.clone().or(one.detail.clone());
-                            let what = What::Sandbox {
+                            let what = What::Under {
                                 over: over.take(),
                                 name: one.name.clone(),
                                 detail: detail.unwrap_or_default(),
@@ -307,24 +317,34 @@ pub(crate) fn view(
                     places.chain(on).collect()
                 }
                 Setting::Repository => {
-                    let needle = open.filter.to_lowercase();
-                    let sandbox = page.sandbox.as_ref()?;
-                    (sandbox.repositories.iter())
-                        .filter(|one| one.address.to_lowercase().contains(&needle))
-                        .map(|one| {
-                            // Two can have one name.
-                            let same = |at: &&_| {
-                                let at: &app_core::new_agent::RepositoryChoice = at;
-                                at.name == one.name
+                    let choose = &page.sandbox.as_ref().filter(|at| at.choose.open)?.choose;
+                    field = Some(FieldId::FindRepository(key));
+                    (looking, said) = (choose.looking.clone(), choose.said.clone());
+                    let rows = |over: Option<&str>, rows: &[RepositoryChoice]| {
+                        let mut over = over.map(str::to_owned);
+                        let row = |one: &RepositoryChoice| {
+                            let what = What::Under {
+                                over: over.take(),
+                                name: one.name.clone(),
+                                detail: one.detail.clone().unwrap_or_default(),
                             };
-                            let detail = match sandbox.repositories.iter().filter(same).count() {
-                                0 | 1 => String::new(),
-                                _ => one.address.clone(),
-                            };
-                            let name = one.name.clone();
-                            named(What::Named { name, detail }, one.chosen, &one.pick)
-                        })
-                        .collect()
+                            named(what, one.chosen, &one.pick)
+                        };
+                        rows.iter().map(row).collect::<Vec<_>>()
+                    };
+                    let mut choices = rows(None, &choose.yours);
+                    choices.extend(rows(Some("On GitHub"), &choose.on_github));
+                    choices.extend(rows(None, choose.typed.as_slice()));
+                    choices.extend(choose.sign_in.iter().map(|button| {
+                        let what = What::Under {
+                            over: None,
+                            name: format!("{} to GitHub", button.label),
+                            detail: String::new(),
+                        };
+                        named(what, false, &button.act)
+                    }));
+                    walk = walked(open, &choices, &choose.enter);
+                    choices
                 }
                 Setting::StartFrom => {
                     let from = page.start_from.as_ref().filter(|from| from.open)?;
@@ -343,13 +363,7 @@ pub(crate) fn view(
                     let pulls = from.pull_requests.iter().map(pull);
                     let typed = from.typed.iter().map(branch);
                     let choices: Vec<Choice> = branches.chain(pulls).chain(typed).collect();
-                    // With something typed, what Enter takes.
-                    walk = open.walk.map(|at| at.min(choices.len().saturating_sub(1)));
-                    walk = walk.or_else(|| {
-                        let enter = from.enter.clone().map(TermIntent::Act);
-                        enter.ready()?;
-                        choices.iter().position(|choice| choice.pick == enter)
-                    });
+                    walk = walked(open, &choices, &from.enter);
                     choices
                 }
                 Setting::Agent => {
@@ -447,6 +461,33 @@ pub(crate) fn view(
         looking,
         said,
     })
+}
+
+/// Where the arrows are over a list with a field; else, with something typed,
+/// what Enter takes.
+fn walked(open: &Open, choices: &[Choice], enter: &app_core::Offer) -> Option<usize> {
+    let walk = open.walk.map(|at| at.min(choices.len().saturating_sub(1)));
+    walk.or_else(|| {
+        let enter = enter.clone().map(TermIntent::Act);
+        enter.ready()?;
+        choices.iter().position(|choice| choice.pick == enter)
+    })
+}
+
+/// A list of the core's that something pressed on the page opened, which the
+/// flyover is to show.
+pub(crate) fn opened(
+    body: &Body,
+    profile: &ProfileId,
+    manner: &Manner,
+    told: &Told,
+) -> Option<Setting> {
+    let page = new_agent_view(body, profile, manner, told)?;
+    if page.start_from.is_some_and(|from| from.open) {
+        return Some(Setting::StartFrom);
+    }
+    let choosing = page.sandbox.is_some_and(|sandbox| sandbox.choose.open);
+    choosing.then_some(Setting::Repository)
 }
 
 fn named(what: What, current: bool, pick: &app_core::Offer) -> Choice {
@@ -551,7 +592,7 @@ pub(crate) fn key(
                 *slot = None;
             }
         }
-        Setting::StartFrom => {
+        Setting::StartFrom | Setting::Repository => {
             let walk = shown.walk;
             let last = shown.choices.len().saturating_sub(1);
             match key.code {
@@ -566,9 +607,12 @@ pub(crate) fn key(
                     }
                 }
                 Code::Esc => {
+                    let close = match open.of {
+                        Setting::Repository => NewAgentAct::ChoosingRepository(false),
+                        _ => NewAgentAct::ChoosingFrom(false),
+                    };
                     *slot = None;
                     if let Some(profile) = profile {
-                        let close = NewAgentAct::ChoosingFrom(false);
                         body.act(Act::NewAgent(profile.into(), close), cx);
                     }
                 }

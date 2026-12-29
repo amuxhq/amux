@@ -496,6 +496,32 @@ fn a_description_is_changed_without_the_key_on_any_device() {
     }
 }
 
+/// Another device may delete one while its form is up here.
+#[test]
+fn saving_one_that_was_deleted_meanwhile_says_so_and_takes_its_key() {
+    for (line, typed) in [
+        (SecretLine::Description, ", for the shop"),
+        (SecretLine::Name, " 2"),
+    ] {
+        let mut desk = guarding(Secrets::in_use);
+        desk.choose("Hetzner", "Change…");
+        desk.types(line, typed);
+        let id = desk.page().secrets[0].secret.0.clone();
+        desk.mac
+            .secrets(|at| at.said.secrets.retain(|one| one.id != id));
+        desk.w.settle();
+        assert_eq!(desk.names(), ["Release key", "Sentry"]);
+        desk.save();
+        let said = desk.sheet().problem.as_deref();
+        let deleted = "Hetzner was deleted meanwhile. Paste its key to save it again.";
+        assert_eq!(said, Some(deleted));
+        desk.types(SecretLine::Key, KEY);
+        desk.save();
+        assert_eq!(desk.page().sheet, None);
+        assert_eq!(desk.names().len(), 3);
+    }
+}
+
 #[test]
 fn unpairing_says_nothing_of_secrets_which_their_page_does() {
     let mut desk = desk(Secrets::in_use);

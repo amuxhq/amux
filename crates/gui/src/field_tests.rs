@@ -760,6 +760,42 @@ fn copying_says_chips_by_name_and_a_secret_is_copied_nowhere() {
     );
 }
 
+/// What is hidden of a text shows where the person writes, and the places in
+/// it are those of the words all the same.
+#[test]
+fn a_part_that_is_hidden_shows_on_the_line_the_person_is_on() {
+    /// From the é to the !.
+    fn keys(words: &str) -> Vec<Range<usize>> {
+        let starts = words.match_indices('é').map(|(at, _)| at);
+        let ends = words.match_indices('!').map(|(at, _)| at);
+        starts.zip(ends).map(|(from, to)| from..to).collect()
+    }
+    let made = Made {
+        lines: (4, 9),
+        shape: Some(|field| field.hides(keys)),
+        ..Made::default()
+    };
+    let text = "A=1\nB=éabcd!\nC=éefgh!";
+    let hands = writing(text, made);
+    let shown = |hands: &Hands| {
+        let nodes = hands.turns.access().nodes;
+        let role = crate::window::accesskit::Role::MultilineTextInput;
+        let field = nodes.iter().find(|it| it.1.role() == role);
+        field.unwrap().1.value().unwrap().to_owned()
+    };
+    let dots = "A=1\nB=•••••!\nC=•••••!";
+    assert_eq!(shown(&hands), dots, "the keyboard came by itself");
+    let second = hands.letter(text.find('c').unwrap() - 1);
+    hands.clicks(second, 1);
+    assert_eq!(shown(&hands), "A=1\nB=éabcd!\nC=•••••!");
+    hands.types("X");
+    assert_eq!(hands.has(), "A=1\nB=éabXcd!\nC=éefgh!");
+    hands.key(Key::Down, NONE);
+    assert_eq!(shown(&hands), "A=1\nB=••••••!\nC=éefgh!");
+    hands.key(Key::Up, NONE).key(Key::Up, NONE);
+    assert_eq!(shown(&hands), "A=1\nB=••••••!\nC=•••••!");
+}
+
 #[test]
 fn a_chip_moves_and_goes_as_one_letter_and_undo_brings_the_same_one_back() {
     let hands = writing("", many());

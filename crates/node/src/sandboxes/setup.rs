@@ -14,16 +14,18 @@ use std::time::Duration;
 use prost::Message as _;
 use sandbox_core::device::{Ms, Trouble};
 use sandbox_core::provider::{CopyName, CopyRef, MachineName, Power, ProviderError, Size};
+use sandbox_core::settings;
 use sandbox_core::setup::{AWAY, Begun, CLEAN, Clean, Copy, Ended, Id, Next, Run, Seen, is_due};
+use sandbox_guest::files::{file_name, is_inside, is_of_a_setup, names, with_added};
 use sandbox_guest::scripts;
 use shared_values::List;
 use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose, SandboxState,
-    SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp,
-    SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpReady, SharedSetUpScript,
-    TellSetUpRequest,
+    AddedToFile, AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose,
+    SandboxState, SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpScript, SetUpStanding,
+    SharedFile, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo,
+    SharedSetUpProposal, SharedSetUpReady, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -33,8 +35,8 @@ use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{
     ANSWERED, PROPOSAL, READY, SCRIPT, Sandbox, SetUpAt, answered, has_no, is_deleted, is_older,
-    is_too_long, no_name, proposal, proposals, sandbox, sandboxes, script, set_up, set_ups,
-    set_ups_of, taken_away_at,
+    is_too_long, no_name, no_to_name, proposal, proposals, sandbox, sandboxes, script, set_up,
+    set_ups, set_ups_of, taken_away_at,
 };
 use crate::shared::{Changes, SharedError};
 
@@ -96,7 +98,9 @@ fn written(held: &SetUpRun, run: &Run) -> SetUpRun {
 /// Whether the next sandbox of the repository at `address` sets it up: nobody
 /// did, or said no, or has yet to answer, and it is not known not to work.
 pub(super) fn sets_up_first(list: &List, address: &str) -> bool {
-    let of_it = |(_, held): (HostId, SharedSetUpProposal)| held.repository == address;
+    let of_it = |(_, held): (HostId, SharedSetUpProposal)| {
+        held.repository == address && held.proposal.as_ref().is_none_or(is_of_a_setup)
+    };
     let ran = set_ups_of(list, address).any(|(_, known)| known.run.is_some());
     !address.is_empty()
         && script(list, address).is_none()
@@ -113,7 +117,8 @@ pub(super) fn not_set_up(list: &List, address: &str) -> Option<(String, AgentRef
     }
     let cannot = proposals(list).find_map(|(sandbox, held)| {
         let proposal = held.proposal?;
-        let of_it = held.repository == address && proposal.script.is_none();
+        let cannot = proposal.script.is_none() && is_of_a_setup(&proposal);
+        let of_it = held.repository == address && cannot;
         of_it.then(|| (proposal.summary.clone(), chat_of(sandbox, &proposal)))
     });
     cannot.or_else(|| {
@@ -165,6 +170,15 @@ fn forgotten(list: &List, address: &str) -> Vec<(String, Option<Vec<u8>>)> {
 fn is_unheard(list: &List, id: HostId, number: u32) -> bool {
     let held = proposal(list, id).and_then(|held| held.proposal);
     held.is_none_or(|held| held.number < number) && answered(list, id) < number
+}
+
+/// Whether a sandbox may offer `added` for the later ones of the repository at
+/// `address`: it says lines and nothing else, for a file they get or a `.env`.
+fn may_add(list: &List, address: &str, added: &AddedToFile) -> bool {
+    let is_shared = list.get(&file_name(address, &added.path)).is_some();
+    names(added).is_some()
+        && is_inside(&added.path)
+        && settings::takes_lines(&added.path, is_shared)
 }
 
 fn chat_of(sandbox: HostId, proposal: &SetUpProposal) -> AgentRef {
@@ -834,14 +848,25 @@ impl ProfileRuntime {
         if is_too_long(heard) {
             return Err(wire_error(ErrorCode::InvalidArgument, "it is too long"));
         }
+        let (number, mut heard) = (heard.number, heard.clone());
+        let offers = !heard.adds.is_empty();
+        self.shared().read(|list| {
+            heard
+                .adds
+                .retain(|added| may_add(list, &sandbox.repository, added));
+        });
+        if offers && heard.adds.is_empty() && heard.script.is_none() {
+            // It would say that the repository can't be set up.
+            return Ok(());
+        }
         let proposed = SharedSetUpProposal {
             repository: sandbox.repository.clone(),
-            proposal: Some(heard.clone()),
+            proposal: Some(heard),
         };
         let proposed = Some(proposed.encode_to_vec());
         self.shared()
             .set_when(&format!("{PROPOSAL}{id}"), proposed, |list| {
-                is_unheard(list, id, heard.number)
+                is_unheard(list, id, number)
             })
             .map(drop)
             .map_err(|error| error.to_wire())
@@ -885,13 +910,14 @@ impl ProfileRuntime {
         let cannot = |said: &str| Err(wire_error(ErrorCode::FailedPrecondition, said));
         let sandbox = sandbox(list, id).filter(|_| !is_deleted(list, id));
         let held = proposal(list, id).and_then(|held| Some((held.repository, held.proposal?)));
-        let (Some(sandbox), Some((address, proposal))) = (sandbox, held) else {
+        let (Some(sandbox), Some((address, mut proposal))) = (sandbox, held) else {
             return Err(wire_error(ErrorCode::NotFound, "there is no such proposal"));
         };
         let is_open = proposal.number == number && answered(list, id) < number;
-        let (true, Some(proposed)) = (is_open, proposal.script.clone()) else {
+        let proposed = proposal.script.clone();
+        if !is_open || proposed.is_none() && proposal.adds.is_empty() {
             return cannot("it was answered, or its agent has proposed another since");
-        };
+        }
         if is_older(list, id) {
             return cannot("a newer setup is in use since it was proposed");
         }
@@ -906,39 +932,80 @@ impl ProfileRuntime {
                 ));
             }
             SetUpAnswer::Use => {
-                let before = script(list, &address);
-                let saved = SharedSetUpScript {
-                    script: Some(proposed),
-                    chat: Some(chat_of(id, &proposal)),
-                    saved_at_ms: at,
-                    changed: before.is_some(),
-                };
-                // Nothing has shown yet that what is being tried works.
-                let mut runs = set_ups_of(list, &address).filter_map(|(_, known)| known.run);
-                let tried = runs.find(|run| {
-                    read(run).is_under_way() && run.script == before && run.before != before
-                });
-                let before = tried.map_or(before, |run| run.before);
-                changes.push((format!("{SCRIPT}{address}"), Some(saved.encode_to_vec())));
-                let runs_at = SetUpAt::of(&sandbox.started);
-                let known = SharedSetUp {
-                    run: Some(self.begun(SetUpRun {
-                        tells: saved.chat.clone(),
-                        script: Some(saved),
-                        before,
-                        ..SetUpRun::default()
-                    })),
-                    ..set_up(list, &runs_at).unwrap_or_default()
-                };
-                changes.push((runs_at.name(), Some(known.encode_to_vec())));
+                for added in &proposal.adds {
+                    if !may_add(list, &address, added) {
+                        continue;
+                    }
+                    let name = file_name(&address, &added.path);
+                    let held = list.get(&name);
+                    let file = held.and_then(|held| SharedFile::decode(held).ok());
+                    let file = with_added(file.unwrap_or_default(), added);
+                    changes.push((name, Some(file.encode_to_vec())));
+                }
+                if let Some(proposed) = proposed {
+                    let chat = chat_of(id, &proposal);
+                    let at = SetUpAt::of(&sandbox.started);
+                    changes.extend(self.with_script(list, &at, proposed, chat));
+                }
             }
             SetUpAnswer::DontUse => {
-                let name = no_name(&address, &scripts::hash(&proposed));
-                changes.push((name, Some(SharedSetUpNo { at_ms: at }.encode_to_vec())));
+                let script = proposed.map(|script| no_name(&address, &scripts::hash(&script)));
+                let settings = proposal.adds.iter().flat_map(|added| {
+                    let names = names(added).unwrap_or_default().into_iter();
+                    names.map(|setting| no_to_name(&address, &added.path, &setting))
+                });
+                let no = SharedSetUpNo { at_ms: at }.encode_to_vec();
+                let names = script.into_iter().chain(settings);
+                changes.extend(names.map(|name| (name, Some(no.clone()))));
             }
             SetUpAnswer::Replied => {}
         }
+        // What it adds is kept no longer than it takes to answer.
+        if !proposal.adds.is_empty() {
+            proposal.adds.clear();
+            let held = proposal.script.is_some().then(|| SharedSetUpProposal {
+                repository: address,
+                proposal: Some(proposal),
+            });
+            let held = held.map(|held| held.encode_to_vec());
+            changes.push((format!("{PROPOSAL}{id}"), held));
+        }
         Ok(changes)
+    }
+
+    /// What changes on the list to have new sandboxes of a repository start
+    /// from `script`, which was proposed in `chat`, and to try it at `at`.
+    fn with_script(
+        &self,
+        list: &List,
+        at: &SetUpAt,
+        script: SetUpScript,
+        chat: AgentRef,
+    ) -> Changes {
+        let address = &at.address;
+        let before = self::script(list, address);
+        let saved = SharedSetUpScript {
+            script: Some(script),
+            chat: Some(chat),
+            saved_at_ms: self.clock_now(),
+            changed: before.is_some(),
+        };
+        // Nothing has shown yet that what is being tried works.
+        let mut runs = set_ups_of(list, address).filter_map(|(_, known)| known.run);
+        let tried = runs
+            .find(|run| read(run).is_under_way() && run.script == before && run.before != before);
+        let before = tried.map_or(before, |run| run.before);
+        let script = (format!("{SCRIPT}{address}"), Some(saved.encode_to_vec()));
+        let known = SharedSetUp {
+            run: Some(self.begun(SetUpRun {
+                tells: saved.chat.clone(),
+                script: Some(saved),
+                before,
+                ..SetUpRun::default()
+            })),
+            ..set_up(list, at).unwrap_or_default()
+        };
+        vec![script, (at.name(), Some(known.encode_to_vec()))]
     }
 
     /// How big a machine for `sandbox` would be, were it made now.
@@ -1056,6 +1123,11 @@ mod tests {
         assert!(sets_up_first(&list, SHOP));
         assert_eq!(not_set_up(&list, SHOP), None);
         assert!(list.get(&other).is_some(), "of a repository inside it");
+
+        // A no to a key is about no script.
+        let no = no_to_name(SHOP, ".env", "STRIPE_KEY");
+        change(&mut list, no, Some(b"no".to_vec()));
+        assert!(sets_up_first(&list, SHOP));
         let unheard = [(first, 2), (first, 3), (second, 1)];
         let unheard = unheard.map(|(id, number)| is_unheard(&list, id, number));
         assert_eq!(unheard, [false, true, false]);

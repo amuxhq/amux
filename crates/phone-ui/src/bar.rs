@@ -406,6 +406,12 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
         PhonePage::DeviceFiles(of, tool) => files(screen, of, tool),
         PhonePage::Settled => titled("Settled"),
         PhonePage::Sandboxes => titled("Sandboxes"),
+        // As with an account in Usage, the page over it is of it.
+        PhonePage::Personal => {
+            let page = screen.pages.sandboxes.as_ref();
+            let page = page.and_then(|page| page.personal_page.as_ref());
+            titled(page.map_or("Sandboxes", |page| &page.title))
+        }
         PhonePage::Secrets => titled("Secrets"),
         PhonePage::Usage => titled("Usage"),
         PhonePage::UsageAccount => {

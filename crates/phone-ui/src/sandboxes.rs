@@ -27,6 +27,7 @@ use crate::controls::{Tone, answers, button, panel, tick};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
+use crate::personal::{self, personal_row};
 use crate::rows::*;
 
 pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
@@ -65,6 +66,7 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
         );
     }
     let rows = page_of.sign_ins.iter().map(|it| signed_in(look, it));
+    let rows = rows.chain([personal_row(look, &page_of.personal)]);
     let reads = margin([quiet(&page_of.reads_everything)]);
     parts.push(part("Signed In To", rows.collect(), reads));
     if let Some(title) = &page_of.unknown_title {
@@ -242,12 +244,13 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
         let said = maybe(file.said.as_ref(), |said| {
             words(span(said.clone(), look.caption, MUTED))
         });
-        let remove = small(look, &file.remove, &file.path, INK);
+        let changed = words(span(file.changed.clone(), look.caption, MUTED));
+        let edit = small(look, &file.edit, &file.path, INK);
         match look.stacks() {
-            true => column([path, said, row([remove])]).gap(6.0),
+            true => column([path, changed, said, row([edit])]).gap(6.0),
             false => row([
-                column([path.cut_middle(), said]).gap(2.0).grow(),
-                remove.stiff(),
+                column([path.cut_middle(), changed, said]).gap(2.0).grow(),
+                edit.stiff(),
             ])
             .gap(12.0),
         }
@@ -372,7 +375,15 @@ pub fn written(profile: &ByteKey, sheet: &SandboxSheet) -> Vec<Written> {
         }
         it
     });
-    field.collect()
+    field.chain(personal::written(profile, sheet)).collect()
+}
+
+/// Around a field on a sheet.
+pub(crate) fn boxed(place: El<Do>) -> El<Do> {
+    column([place])
+        .pad_xy(12.0, 8.0)
+        .border(1.0, LINE)
+        .round(CONTROL)
 }
 
 fn field_of(profile: &ByteKey, secret: bool) -> FieldId {
@@ -460,6 +471,11 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         };
         button(look, &one.label, tone, offer(&one.act))
     });
+    let aside = it.aside.as_ref();
+    let aside = aside.map(|one| button(look, &one.label, Tone::Beside, offer(&one.act)));
+    if let Some(it) = &it.text {
+        content.push(personal::text(profile, it, look));
+    }
     let foot = match &it.field {
         // Over the keyboard there is room for little more than what is
         // written in, so the rest goes under what is said, and scrolls.
@@ -469,10 +485,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
             let place = hosted(number(&field_of(profile, field.secret)))
                 .least(0.0, look.grown(30.0))
                 .most_height(look.grown(44.0));
-            let place = column([place])
-                .pad_xy(12.0, 8.0)
-                .border(1.0, LINE)
-                .round(CONTROL);
+            let place = boxed(place);
             let label = field
                 .note
                 .as_ref()
@@ -491,7 +504,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         }
         None => {
             content.extend(problem);
-            let mut foot: Vec<_> = working.into_iter().chain(does).collect();
+            let mut foot: Vec<_> = working.into_iter().chain(does).chain(aside).collect();
             foot.push(away);
             foot
         }

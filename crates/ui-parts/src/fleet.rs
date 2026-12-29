@@ -154,10 +154,9 @@ fn wants(said: &Said, provider: &str) -> String {
             repository,
             changes: false,
         } => format!("Wants to set up sandboxes for {repository}"),
-        Said::SetUpProposed {
-            repository,
-            changes: true,
-        } => format!("Wants to change {repository}’s setup"),
+        Said::SetUpProposed { changes: true, .. } => {
+            "Wants to change how sandboxes start".to_owned()
+        }
         Said::KeyWanted { key, new: true, .. } => format!("Needs {}", wire::one_key(key)),
         Said::KeyWanted {
             key,

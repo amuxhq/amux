@@ -41,12 +41,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.viewinterop.AndroidView
@@ -61,6 +64,7 @@ import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.SecretLine
 import sh.amux.appcore.fieldTyped
+import sh.amux.appcore.keysIn
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.DrawnField
 import sh.amux.core.mirror.PhoneMirror
@@ -335,14 +339,23 @@ private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, wi
         }
     }
     val type = AmuxTheme.typography
-    val style = (if (drawn.field is FieldId.Ask) type.detail else type.body).copy(color = colors.ink)
+    val style = when (drawn.field) {
+        is FieldId.Ask -> type.detail
+        is FieldId.SandboxText -> type.monoSmall
+        else -> type.body
+    }.copy(color = colors.ink)
+    val hidden = when {
+        drawn.secret -> PasswordVisualTransformation()
+        drawn.hidesKeys -> HiddenKeys(field.value.selection.takeIf { had })
+        else -> VisualTransformation.None
+    }
     BasicTextField(
         value = field.value,
         onValueChange = field::edited,
         textStyle = style,
         cursorBrush = SolidColor(colors.accent),
         singleLine = drawn.isOneLine(),
-        visualTransformation = if (drawn.secret) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = hidden,
         keyboardOptions = drawn.keyboard(),
         keyboardActions = KeyboardActions(
             onGo = {
@@ -366,6 +379,29 @@ private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, wi
             if (field.value.text.isEmpty()) Text(text = drawn.hint, style = style, color = colors.inkFaint)
             written()
         }
+    }
+}
+
+/**
+ * A dot for each letter of the keys, but on the lines where the person is. Each dot is as long as what it stands for,
+ * so every place in it is one in the words.
+ */
+private data class HiddenKeys(val selected: TextRange?) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val words = text.text
+        val shows = selected?.let {
+            val from = words.lastIndexOf('\n', it.min - 1) + 1
+            val to = words.indexOf('\n', it.max).takeIf { end -> end >= 0 } ?: words.length
+            from..to
+        }
+        val shown = StringBuilder(words)
+        for (key in keysIn(words)) {
+            val (start, end) = key.start.toInt() to key.end.toInt()
+            if (shows == null || end < shows.first || start > shows.last) {
+                for (at in start until end) shown.setCharAt(at, '•')
+            }
+        }
+        return TransformedText(AnnotatedString(shown.toString(), text.spanStyles), OffsetMapping.Identity)
     }
 }
 
@@ -398,7 +434,7 @@ private fun DrawnField.keyboard() = when {
     numberWanted -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
     field is FieldId.Address -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go)
     field == FieldId.AccountEmail -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email)
-    field is FieldId.SandboxCode -> KeyboardOptions(autoCorrectEnabled = false)
+    field is FieldId.SandboxCode || field is FieldId.SandboxText -> KeyboardOptions(autoCorrectEnabled = false)
     isSearch() -> KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
     isOneLine() -> KeyboardOptions.Default
     else -> KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

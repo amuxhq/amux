@@ -13,6 +13,7 @@ use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
 use app_core::review::ReviewAct;
+use app_core::sandboxes::SandboxesAct;
 use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, FieldId, Gone, Page, Tool, Wanted};
 
@@ -208,6 +209,7 @@ impl Place {
             | PhonePage::Tool(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
+            | PhonePage::Personal
             | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount => self.push(Tab::Agents, page),
@@ -397,6 +399,22 @@ impl Place {
         Some(Act::Usage(profile, UsageAct::CloseAccount))
     }
 
+    fn personal_open(body: &Body) -> bool {
+        let profile = body.accounts.current();
+        let profile = profile.and_then(|id| body.profiles.get(id));
+        profile.is_some_and(|at| at.sandboxes.personal_open())
+    }
+
+    /// The same of what every agent is told, over the page about sandboxes.
+    pub(crate) fn personal_left(&self, body: &Body) -> Option<Act> {
+        let there = self.pages().any(|at| at.page == PhonePage::Personal);
+        if there || !Self::personal_open(body) {
+            return None;
+        }
+        let profile = ByteKey(body.accounts.current()?.clone());
+        Some(Act::Sandboxes(profile, SandboxesAct::ClosePersonal))
+    }
+
     /// A page whose view went, wherever it is.
     pub(crate) fn drop_page(&mut self, page: &PhonePage) {
         for tab in [Tab::Agents, Tab::Devices] {
@@ -527,6 +545,11 @@ impl Place {
         let account = PhonePage::UsageAccount;
         if !Self::account_open(body) && self.pages().any(|at| at.page == account) {
             self.drop_page(&account);
+            moved = true;
+        }
+        let personal = PhonePage::Personal;
+        if !Self::personal_open(body) && self.pages().any(|at| at.page == personal) {
+            self.drop_page(&personal);
             moved = true;
         }
         // Nothing can be done on a page of an agent deleted elsewhere: its
@@ -844,7 +867,7 @@ impl Place {
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
         PhonePage::Settled => Some(Page::Fleet),
-        PhonePage::Sandboxes => Some(Page::Sandboxes),
+        PhonePage::Sandboxes | PhonePage::Personal => Some(Page::Sandboxes),
         PhonePage::Secrets => Some(Page::Secrets),
         PhonePage::Usage | PhonePage::UsageAccount => Some(Page::Usage),
         PhonePage::Pro => Some(Page::Pro),

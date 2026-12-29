@@ -8,6 +8,7 @@ use ui_state::StoppedBy;
 use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
+use super::text::SharedText;
 
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
@@ -595,6 +596,119 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     }
 }
 
+pub(super) const PERSONAL: &str = "Your instructions and skills";
+pub(super) const EVERY_NEW_ONE: &str =
+    "Every new sandbox gets these. The files on your computers stay as they are.";
+pub(super) const NOT_COPIED: &str =
+    "MCP servers, plugins and hooks aren’t copied: they hold sign-ins and paths of one computer.";
+pub(super) const KEYS_SHOW: &str = "Values of keys show when you select them.";
+pub(super) const NOT_TEXT: &str = "It isn’t text, so it can’t be changed here.";
+pub(super) const COPIED_ONCE: &str = "They’re copied once. From then on you edit them in amux, and what you import again takes the \
+     place of what is there.";
+pub(super) const NOTHING_PERSONAL: &str = "There are no instructions or skills for agents here.";
+
+pub(super) fn of_its_sandboxes(address: &str) -> String {
+    let name = repository(address);
+    format!("For sandboxes of {name}. The file on your computer isn’t touched.")
+}
+
+/// What a person's instructions and skills come to, in short.
+pub(crate) fn told_and_skills(is_told: bool, skills: usize) -> String {
+    let skills = match skills {
+        0 => None,
+        1 => Some("1 skill".to_owned()),
+        count => Some(format!("{count} skills")),
+    };
+    match (is_told, skills) {
+        (true, Some(skills)) => format!("AGENTS.md and {skills}"),
+        (true, None) => "AGENTS.md".to_owned(),
+        (false, Some(skills)) => skills,
+        (false, None) => "None yet".to_owned(),
+    }
+}
+
+/// What a skill is for, and how many scripts it has.
+pub(super) fn skill(about: &str, scripts: u32) -> String {
+    let scripts = match scripts {
+        0 => None,
+        1 => Some("1 script".to_owned()),
+        count => Some(format!("{count} scripts")),
+    };
+    let about = Some(about.to_owned()).filter(|about| !about.is_empty());
+    let parts: Vec<String> = [about, scripts].into_iter().flatten().collect();
+    parts.join(" · ")
+}
+
+/// When a shared file was changed, and by whom but the person.
+pub(super) fn changed(at_ms: i64, by_an_agent: bool, now: &jiff::Zoned) -> String {
+    const HOUR: i64 = 60;
+    let minutes = (now.timestamp().as_millisecond() - at_ms) / 60_000;
+    let ago = |count: i64, one: &str| match count {
+        1 => format!("1 {one} ago"),
+        count => format!("{count} {one}s ago"),
+    };
+    let when = match minutes {
+        ..1 => "just now".to_owned(),
+        1..HOUR => ago(minutes, "minute"),
+        minutes if minutes < 24 * HOUR => ago(minutes / HOUR, "hour"),
+        _ => crate::devices::list::day_words(at_ms, now).unwrap_or_default(),
+    };
+    match by_an_agent {
+        true => format!("Changed {when}, by an agent"),
+        false => format!("Changed {when}"),
+    }
+}
+
+/// What comes of taking `of` away.
+pub(super) fn removes(of: &SharedText) -> String {
+    match of {
+        SharedText::File { repository: at, .. } => format!(
+            "Sandboxes of {} no longer get it, and those that have it lose it. The file on your \
+             computer isn’t touched.",
+            repository(at)
+        ),
+        SharedText::Instructions => {
+            "Sandboxes no longer get them, and those that have them lose them. The files on your \
+             computers stay as they are."
+                .to_owned()
+        }
+        SharedText::Skill(_) => {
+            "Sandboxes no longer get it, and those that have it lose it. The files on your \
+             computers stay as they are."
+                .to_owned()
+        }
+    }
+}
+
+pub(super) fn proposes(repository: &str, changes: bool) -> String {
+    match changes {
+        true => format!("Change how sandboxes for {repository} start?"),
+        false => format!("Set up sandboxes for {repository} like this?"),
+    }
+}
+
+/// What comes of a yes to a proposed setup. `new_on` is the computer in hand,
+/// for a repository's first: it is not said of each change after it.
+pub(super) fn comes_of_it(repository: &str, new_on: Option<wire::ThisComputer>) -> String {
+    let done = format!("Every later sandbox of {repository} starts with it done");
+    match new_on {
+        Some(this) => format!("{done}. It’s one script for {} and the cloud", this.within),
+        None => done,
+    }
+}
+
+/// What a proposed setup adds to a file: the names, which are all a person is
+/// shown of it.
+pub(super) fn adds(names: &[String]) -> String {
+    let mut named: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    let last = named.pop().unwrap_or_default();
+    let named = match named.is_empty() {
+        true => last,
+        false => format!("{} and {last}", named.join(", ")),
+    };
+    format!("Adds {named}, as it is in this sandbox")
+}
+
 /// Files of a repository were shared, just now.
 pub(super) fn shared(count: usize, repository: &str) -> String {
     match count {
@@ -623,6 +737,21 @@ mod tests {
             (ProviderKind::Device, long("boat_")),
         ] {
             assert!(!kind.is_key(&text), "{kind:?} took {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_says_when_it_was_changed_and_by_whom() {
+        let now: jiff::Zoned = "2030-05-04T12:00[UTC]".parse().unwrap();
+        let ago = |minutes: i64| now.timestamp().as_millisecond() - minutes * 60_000;
+        for (minutes, by_an_agent, expected) in [
+            (0, false, "Changed just now"),
+            (1, false, "Changed 1 minute ago"),
+            (125, true, "Changed 2 hours ago, by an agent"),
+            (24 * 60, false, "Changed yesterday"),
+            (3 * 24 * 60, true, "Changed 1 May, by an agent"),
+        ] {
+            assert_eq!(changed(ago(minutes), by_an_agent, &now), expected);
         }
     }
 

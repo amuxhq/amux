@@ -404,23 +404,31 @@ impl Sandboxed {
     /// Puts the files shared for the repository in its checkout, once there is
     /// one, where Git does not offer them: a repository may have forgotten to
     /// say so. Those its branch has in Git stay, and are said.
-    pub(super) fn put_files(&self, config: &SandboxConfig) -> Result<(), String> {
+    ///
+    /// Answers whether something a script of the repository's had added to one
+    /// went with it, and is to be added again by [`Self::resumes`].
+    pub(super) fn put_files(&self, config: &SandboxConfig) -> Result<bool, String> {
         let Some(repository) = &config.repository else {
-            return Ok(());
+            return Ok(false);
         };
         let folder = checkout(&work_folder(), repository)?;
         if !folder.join(".git").exists() {
-            return Ok(());
+            return Ok(false);
         }
         let (places, address) = (places(&self.root), &repository.address);
-        let in_git = files::apply(&places, &config.values, address, &folder)
+        let begun = config.work.is_none();
+        let applied = files::apply(&places, &config.values, address, &folder, begun)
             .map_err(|error| format!("putting its files in place: {error}"))?;
+        if applied.undid_a_script {
+            self.resumes_again()?;
+        }
+        let in_git = applied.in_git;
         self.state.send_if_modified(|state| {
             let changed = state.files_in_git != in_git;
             state.files_in_git = in_git;
             changed
         });
-        Ok(())
+        Ok(applied.undid_a_script)
     }
 }
 

@@ -18,8 +18,9 @@ use wire::{
     ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteSandboxRequest,
     DeleteSandboxResponse, DeleteUnknownMachineRequest, DeleteUnknownMachineResponse,
     DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
-    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest,
-    ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
+    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, FindPersonalRequest,
+    FindPersonalResponse, ForgetSetUpRequest, ForgetSetUpResponse, ForgetSharedFileRequest,
+    ForgetSharedFileResponse, ImportPersonalRequest, ImportPersonalResponse,
     ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
     PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
     ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
@@ -334,6 +335,25 @@ impl SandboxService for Sandboxes {
         let runtime = self.of_a_person(&request)?;
         let query = request.into_inner().query;
         Ok(Response::new(runtime.github_repositories(&query).await))
+    }
+
+    async fn find_personal(
+        &self,
+        request: Request<FindPersonalRequest>,
+    ) -> Result<Response<FindPersonalResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        Ok(Response::new(runtime.find_personal().await))
+    }
+
+    async fn import_personal(
+        &self,
+        request: Request<ImportPersonalRequest>,
+    ) -> Result<Response<ImportPersonalResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let ImportPersonalRequest { text, skills } = request.into_inner();
+        let kept = runtime.import_personal(text, skills).await;
+        kept.map_err(status)?;
+        Ok(Response::new(ImportPersonalResponse {}))
     }
 
     async fn read_shared_file(

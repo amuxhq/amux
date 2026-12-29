@@ -4,6 +4,7 @@
 
 pub mod clock;
 pub mod files;
+pub mod personal;
 pub mod programs;
 pub mod scripts;
 pub mod secrets;

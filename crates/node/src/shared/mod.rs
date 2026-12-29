@@ -23,6 +23,7 @@ use crate::{Clock, HostId};
 
 pub mod devices;
 pub mod files;
+mod personal;
 pub mod providers;
 pub mod sandboxes;
 pub mod sign_ins;

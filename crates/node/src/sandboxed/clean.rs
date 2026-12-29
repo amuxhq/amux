@@ -48,7 +48,7 @@ pub fn clean(root: &Path) -> std::io::Result<()> {
         let repository = config.repository.unwrap_or_default();
         let folder = checkout(&work_folder(), &repository).map_err(Error::other)?;
         let places = places(root);
-        files::apply(&places, &[], &repository.address, &folder)?;
+        files::apply(&places, &[], &repository.address, &folder, false)?;
         sign_ins::apply(&places, &[])?;
         forget_but(root, &["bin", IS_SET_UP, CLEANING])?;
         blank_machine_id()?;

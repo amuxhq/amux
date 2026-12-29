@@ -5,7 +5,7 @@
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
-use app_core::sandboxes::SandboxesAct;
+use app_core::sandboxes::{SandboxesAct, SharedText};
 use app_core::{Act, ByteKey, FieldId};
 use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
@@ -117,6 +117,37 @@ pub fn left_over(theme: Theme) -> Shown {
     seen.here.sandboxes(Sandboxes::left_over);
     seen.w.settle();
     seen.press('w');
+    seen.into()
+}
+
+pub fn edit_file(theme: Theme) -> Shown {
+    let mut seen = on_the_page(theme, Sandboxes::in_use);
+    let env = SharedText::File {
+        repository: SHOP.to_owned(),
+        path: ".env".to_owned(),
+    };
+    does(&mut seen, SandboxesAct::EditText(env));
+    seen.into()
+}
+
+/// What every agent is told, and the person's skills, on a page of their own.
+fn on_the_personal_page(theme: Theme) -> Seen {
+    let mut seen = on_the_page(theme, |at| {
+        at.in_use();
+        at.told();
+        at.to_import();
+    });
+    does(&mut seen, SandboxesAct::OpenPersonal);
+    seen
+}
+
+pub fn personal(theme: Theme) -> Shown {
+    on_the_personal_page(theme).into()
+}
+
+pub fn import(theme: Theme) -> Shown {
+    let mut seen = on_the_personal_page(theme);
+    does(&mut seen, SandboxesAct::FindPersonal);
     seen.into()
 }
 
@@ -374,6 +405,13 @@ pub fn set_up_change(theme: Theme) -> Shown {
         said.outside_author = Some("pat-dev".to_owned());
     };
     said_of(theme, changes).into()
+}
+
+pub fn add_key(theme: Theme) -> Shown {
+    said_of(theme, |said, agent| {
+        shown::proposes_a_key(said, &agent.agent)
+    })
+    .into()
 }
 
 pub fn set_up_ready(theme: Theme) -> Shown {

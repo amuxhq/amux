@@ -19,12 +19,11 @@ use wire::{
     DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
     FindFilesRequest, FindFilesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
     ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest,
-    SetFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
-    ShareFilesResponse, SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
-    SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
-    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
-    connect_sandbox_provider_request,
+    SandboxProviderKind, SetFileRequest, SetFileResponse, SetRepositorySizeRequest,
+    SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
+    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
+    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
+    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -253,18 +252,6 @@ impl SandboxService for Sandboxes {
             tokio::spawn(async move { runtime.tell_parent(host, report).await });
         }
         Ok(Response::new(DeleteSandboxResponse {}))
-    }
-
-    async fn set_device_yours(
-        &self,
-        request: Request<SetDeviceYoursRequest>,
-    ) -> Result<Response<SetDeviceYoursResponse>, Status> {
-        let runtime = self.of_a_person(&request)?;
-        let host = named_host(&request.get_ref().host_id).map_err(status)?;
-        runtime
-            .say_yours(host, request.get_ref().yours)
-            .map_err(|error| status(error.to_wire()))?;
-        Ok(Response::new(SetDeviceYoursResponse {}))
     }
 
     async fn find_files(

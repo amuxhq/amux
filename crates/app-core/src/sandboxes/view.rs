@@ -493,8 +493,7 @@ impl Sandboxes {
         let Some(fleet) = known.fleet else {
             return Vec::new();
         };
-        let asked = known.said.ask_about_host_ids.iter();
-        let hosts = asked.filter_map(|id| fleet.host(id));
+        let hosts = fleet.hosts().filter(|host| host.asks_whose());
         hosts
             .map(|host| {
                 let device = ByteKey(host.host_id().to_vec());

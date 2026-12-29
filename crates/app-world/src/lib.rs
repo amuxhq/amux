@@ -126,6 +126,14 @@ impl World {
         assert!(connected, "two that pair are connected");
     }
 
+    /// Nobody has said on `here` whose its paired device `there` is.
+    pub fn nobody_said_whose(&mut self, here: Machine, there: Machine) {
+        self.place
+            .with(|inside| inside.says_whose(here.at, there.at, None));
+        self.place.work();
+        self.settle();
+    }
+
     /// Puts the two on one local network, where each finds the other, paired
     /// or not.
     pub fn nearby(&mut self, a: Machine, b: Machine) {

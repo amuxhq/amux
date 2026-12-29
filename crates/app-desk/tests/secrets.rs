@@ -431,10 +431,7 @@ fn a_device_unpaired_says_which_secrets_it_could_open() {
     let old = desk.w.machine("old-laptop");
     desk.w.pair(desk.mac, old);
     let held = secret("Hetzner", "", &[], VAULT);
-    let named = |held: &wire::SavedSecret| {
-        let id = held.id.iter().map(|byte| format!("{byte:02x}"));
-        format!("secret/{}", id.collect::<String>())
-    };
+    let named = |held: &wire::SavedSecret| wire::to_replace::What::SecretId(held.id.clone());
     let gone = secret("Deleted since", "", &[], VAULT);
     desk.mac
         .sandboxes(|at| at.to_replace = vec![named(&held), named(&gone)]);

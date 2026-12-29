@@ -138,6 +138,14 @@ message SharedSignIn {
   bytes renewed_by_host_id = 6;
 }
 
+// A file every sandbox of a repository is given.
+message RepositoryFile {
+  // `github.com/acme/shop`.
+  string repository = 1;
+  // Inside it: `apps/web/.env`.
+  string path = 2;
+}
+
 message SharedFile {
   bytes contents = 1;
 }

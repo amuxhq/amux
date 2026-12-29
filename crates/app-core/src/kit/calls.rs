@@ -60,6 +60,7 @@ macro_rules! with_calls {
             Change Profile ProfileAdminService sign_out SignOut(wire::SignOutRequest) -> wire::SignOutResponse;
             Change Profile ProfileAdminService redeem_sign_in RedeemSignIn(wire::RedeemSignInRequest) -> wire::RedeemSignInResponse;
             Change Profile ProfileAdminService unpair Unpair(wire::UnpairRequest) -> wire::UnpairResponse;
+            Change Profile ProfileAdminService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
             Change Profile ProfileAdminService set_ignored SetIgnored(wire::SetIgnoredRequest) -> wire::SetIgnoredResponse;
             Change Profile ProfileAdminService devices_seen DevicesSeen(wire::DevicesSeenRequest) -> wire::DevicesSeenResponse;
             Change Profile ProfileAdminService offer_sign_in OfferSignIn(wire::OfferSignInRequest) -> wire::OfferSignInResponse;
@@ -80,7 +81,6 @@ macro_rules! with_calls {
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
             Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
             Change Profile SandboxService set_file SetFile(wire::SetFileRequest) -> wire::SetFileResponse;
-            Change Profile SandboxService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
             Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
 

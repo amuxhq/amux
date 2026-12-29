@@ -14,6 +14,7 @@ use futures_util::StreamExt as _;
 use futures_util::stream::{poll_fn, unfold};
 use wire::connect_sandbox_provider_response::Event as Connected;
 use wire::program_sign_in_card::State as Card;
+use wire::to_replace::What;
 use wire::{connect_sandbox_provider_request, sign_in_program_request};
 
 use crate::answer::one;
@@ -42,9 +43,8 @@ pub struct Sandboxes {
     pub github_is_silent: bool,
     /// What each sandbox would lose.
     pub holds: BTreeMap<Vec<u8>, wire::PreviewDeleteSandboxResponse>,
-    /// What a device unpaired everywhere held, by its names on the list the
-    /// person's devices share.
-    pub to_replace: Vec<String>,
+    /// What a device unpaired everywhere held.
+    pub to_replace: Vec<What>,
     /// Why the next change is not made, once.
     pub refuses: Option<String>,
     /// Why this one, a sandbox itself, can't be woken: a shell, folder or

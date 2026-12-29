@@ -52,9 +52,6 @@ service SandboxService {
   rpc ShareFiles(ShareFilesRequest) returns (ShareFilesResponse);
   // Keeps, or forgets, one file as the person wrote it.
   rpc SetFile(SetFileRequest) returns (SetFileResponse);
-  // Says whether a paired device is this person's, and so may hold every
-  // sign-in, provider key and shared file.
-  rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
   // Takes up a machine none of this person's devices knows.
   rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
   // Deletes a machine none of this person's devices knows.
@@ -69,9 +66,6 @@ message SubscribeSandboxesResponse {
   repeated ProgramSignInStatus sign_ins = 3;
   repeated SandboxStatus sandboxes = 4;
   repeated UnknownMachine unknown_machines = 5;
-  // Paired devices nobody has said are this person's or not: any off the
-  // account, and any server.
-  repeated bytes ask_about_host_ids = 6;
 }
 
 // Why something about sandboxes waits or cannot be done, and so what the
@@ -328,13 +322,6 @@ message DeleteSandboxRequest {
 }
 
 message DeleteSandboxResponse {}
-
-message SetDeviceYoursRequest {
-  bytes host_id = 1;
-  bool yours = 2;
-}
-
-message SetDeviceYoursResponse {}
 
 message FindFilesRequest {
   string repository = 1;

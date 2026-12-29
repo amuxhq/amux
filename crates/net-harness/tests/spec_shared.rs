@@ -10,6 +10,7 @@ use net_harness::{Net, Topology, until};
 use node::reports::submit;
 use node::shared::devices::Sharing;
 use support::*;
+use wire::sync_shared_response::News;
 use wire::{DumpFile, DumpRequest, SubmitReportRequest, SyncSharedRequest, UnpairRequest};
 
 use crate::support;
@@ -146,7 +147,10 @@ async fn a_replaced_secret_is_never_missing_from_a_device_cut_off_midway() {
     let mut sent = client.peer.sync_shared(request).await.unwrap().into_inner();
     let (mut has, mut had) = ([true, false], vec![[true, false]]);
     for _ in 0..50 {
-        let sent = sent.message().await.unwrap().unwrap().value.unwrap();
+        let sent = sent.message().await.unwrap().unwrap().news;
+        let Some(News::Value(sent)) = sent else {
+            continue;
+        };
         if let Some(at) = [OLD, NEW].iter().position(|name| *name == sent.name) {
             has[at] = sent.value.is_some();
             had.push(has);
@@ -202,7 +206,8 @@ async fn a_lost_device_is_forgotten_by_all_and_what_it_had_is_said() {
         .unwrap()
         .into_inner();
     assert_eq!(removed.peer.unwrap().name, "phone");
-    assert_eq!(removed.to_replace, ["sign-in/claude"]);
+    let what = Some(wire::to_replace::What::SignIn("claude".into()));
+    assert_eq!(removed.to_replace, [wire::ToReplace { what }]);
     let nova = edge(&net, "nova");
     let trusts = |wanted: bool| {
         let nova = &nova;

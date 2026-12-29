@@ -1610,8 +1610,8 @@ async fn removes_the_phone(day: &mut Day) -> Step {
     drop(desk);
     let from = Instant::now();
     day.record.sees(format!(
-        "the desk: the phone is unpaired, everywhere; to replace: {}",
-        unpaired.to_replace.join(", ")
+        "the desk: the phone is unpaired, everywhere; to replace: {:?}",
+        unpaired.to_replace
     ));
     day.looks_at(&chat);
     let mut refused = None;

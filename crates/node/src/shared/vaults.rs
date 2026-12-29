@@ -13,7 +13,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt as _;
 use prost::Message as _;
@@ -24,11 +24,11 @@ use uuid::Uuid;
 use wire::guard_vaults_request::Step;
 use wire::guard_vaults_response::{Asked, Event, HandedOver};
 use wire::take_vaults_response::{Event as Taking, Taken};
+use wire::to_replace::What;
 use wire::{
-    DeviceStanding as Standing, ErrorCode, FollowCanBeLetInRequest, FollowCanBeLetInResponse,
-    GuardVaultsRequest, GuardVaultsResponse, GuardedVaults, LostSecrets, SavedSecret, SealedVault,
-    SecretDevice, SharedDevice, SharedSecret, SubscribeSecretsResponse, TakeVaultsRequest,
-    TakeVaultsResponse, shared_secret,
+    DeviceStanding as Standing, ErrorCode, GuardVaultsRequest, GuardVaultsResponse, GuardedVaults,
+    LostSecrets, SavedSecret, SealedVault, SecretDevice, SharedDevice, SharedSecret,
+    SubscribeSecretsResponse, TakeVaultsRequest, TakeVaultsResponse, shared_secret,
 };
 
 use super::devices::{DEVICE, SECRET, Sharing, devices, standing, still_to_replace};
@@ -68,8 +68,16 @@ impl Vaults {
         self.changes.send_modify(|changes| *changes += 1);
     }
 
-    fn is_open_here(&self) -> bool {
+    pub(super) fn is_open_here(&self) -> bool {
         self.app.lock().unwrap().is_some()
+    }
+
+    pub(super) fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    pub(super) fn open_on(&self, host: HostId) -> OpenOn<'_> {
+        OpenOn(self, host)
     }
 
     /// The app of `id` is gone, and with it whatever it was in the middle of.
@@ -155,10 +163,11 @@ impl ProfileRuntime {
                     return None;
                 }
                 let had = still_to_replace(list, host);
-                let ids = had.iter().filter_map(|name| name.strip_prefix(SECRET));
-                let secret_ids: Vec<_> = ids
-                    .filter_map(|id| Some(id.parse::<Uuid>().ok()?.as_bytes().to_vec()))
-                    .collect();
+                let ids = had.into_iter().filter_map(|it| match it.what? {
+                    What::SecretId(id) => Some(id),
+                    _ => None,
+                });
+                let secret_ids: Vec<_> = ids.collect();
                 (!secret_ids.is_empty()).then_some(LostSecrets {
                     host_id: host.as_bytes().to_vec(),
                     name: SharedDevice::decode(value).ok()?.name,
@@ -394,85 +403,25 @@ impl ProfileRuntime {
         let _ = tells.send(Ok(Taking::Taken(Taken {}))).await;
         Ok(())
     }
-
-    /// Tells the paired `from` whether this device can be let in, while it is
-    /// one of the person's own devices.
-    pub(crate) fn tell_can_be_let_in(
-        self: &Arc<Self>,
-        from: HostId,
-    ) -> EventStream<FollowCanBeLetInResponse> {
-        let changes = (
-            self.subscribe_hosts(),
-            self.shared().changes(),
-            self.vaults.changes.subscribe(),
-        );
-        let following = (Arc::downgrade(self), changes, None);
-        futures_util::stream::unfold(
-            following,
-            move |(runtime, mut changes, mut last)| async move {
-                loop {
-                    changes.0.borrow_and_update();
-                    changes.1.borrow_and_update();
-                    changes.2.borrow_and_update();
-                    let me = runtime.upgrade()?;
-                    if me.sharing_with(from) == Sharing::Shared {
-                        let can_be_let_in = me.vaults.is_open_here();
-                        if last != Some(can_be_let_in) {
-                            last = Some(can_be_let_in);
-                            let now = FollowCanBeLetInResponse { can_be_let_in };
-                            return Some((Ok(now), (runtime, changes, last)));
-                        }
-                    }
-                    drop(me);
-                    tokio::select! {
-                        more = changes.0.changed() => more.ok()?,
-                        more = changes.1.changed() => more.ok()?,
-                        more = changes.2.changed() => more.ok()?,
-                    }
-                }
-            },
-        )
-        .boxed()
-    }
 }
 
-/// Follows whether `host` can be let in to the end of one stream; whether it
-/// said anything.
-pub(super) async fn follow_once(
-    runtime: &Weak<ProfileRuntime>,
-    host: HostId,
-) -> Result<bool, Status> {
-    let gone = || Status::unavailable("no channel to it");
-    let (vaults, edge) = {
-        let me = runtime.upgrade().ok_or_else(gone)?;
-        (me.vaults.clone(), me.edge().ok_or_else(gone)?)
-    };
-    let mut client = edge.peer(host).await.map_err(|_| gone())?;
-    drop(edge);
-    let request = FollowCanBeLetInRequest {};
-    let said = client.peer.follow_can_be_let_in(request).await?;
-    let mut said = said.into_inner();
-    // What it said is so for as long as it can still say otherwise.
-    let _linked = Linked(&vaults, host);
-    let mut heard = false;
-    while let Some(now) = said.message().await? {
-        heard = true;
-        let mut can = vaults.can_be_let_in.lock().unwrap();
-        match now.can_be_let_in {
-            true => can.insert(host),
-            false => can.remove(&host),
+/// Whether a linked device can be let in, for as long as it is followed.
+pub(super) struct OpenOn<'a>(&'a Vaults, HostId);
+
+impl OpenOn<'_> {
+    pub(super) fn says(&self, can_be_let_in: bool) {
+        let mut can = self.0.can_be_let_in.lock().unwrap();
+        match can_be_let_in {
+            true => can.insert(self.1),
+            false => can.remove(&self.1),
         };
         drop(can);
-        vaults.changed();
+        self.0.changed();
     }
-    Ok(heard)
 }
 
-struct Linked<'a>(&'a Vaults, HostId);
-
-impl Drop for Linked<'_> {
+impl Drop for OpenOn<'_> {
     fn drop(&mut self) {
-        self.0.can_be_let_in.lock().unwrap().remove(&self.1);
-        self.0.changed();
+        self.says(false);
     }
 }

@@ -282,11 +282,6 @@ impl ProfileRuntime {
                     })
                 })
                 .collect(),
-            ask_about_host_ids: self
-                .devices_to_ask_about()
-                .into_iter()
-                .map(|host| host.as_bytes().to_vec())
-                .collect(),
         }
     }
 

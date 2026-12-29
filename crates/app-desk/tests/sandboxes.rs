@@ -24,6 +24,7 @@ use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World, shown};
 use ui_state::AgentKey;
+use wire::to_replace::What;
 use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
 
 const SHOP: &str = "github.com/acme/shop";
@@ -1691,9 +1692,11 @@ fn the_only_other_device_once_unpaired_says_what_it_had_to_replace() {
     desk.w.pair(desk.laptop, old);
     desk.says(|at| {
         at.to_replace = vec![
-            "sign-in/claude".into(),
-            format!("file/{SHOP}//.env"),
-            "sign-in-of-a-newer-amux".into(),
+            What::SignIn("claude".into()),
+            What::File(wire::RepositoryFile {
+                repository: SHOP.into(),
+                path: ".env".into(),
+            }),
         ];
     });
     desk.go(DeskIntent::OpenPage(Page::Devices));
@@ -1933,7 +1936,7 @@ fn a_paired_device_is_asked_about_before_it_is_given_anything() {
     let studio = desk.w.machine("studio");
     desk.w.pair(desk.laptop, studio);
     let id = studio.host_id();
-    desk.says(|at| at.said.ask_about_host_ids = vec![id.clone()]);
+    desk.w.nobody_said_whose(desk.laptop, studio);
     assert_eq!(desk.notices(), ["Is studio yours?"]);
     let row = desk.page().yours[0].clone();
     assert_eq!(

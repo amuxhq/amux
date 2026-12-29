@@ -386,6 +386,7 @@ impl Daemon {
             } => self.accounts_due(out),
             Input::Candidates { found } => self.candidates_found(found, out),
             Input::OwnProfiles { hosts } => self.own_profiles(hosts),
+            Input::SaidYours { devices } => self.said_yours(devices),
         }
     }
 

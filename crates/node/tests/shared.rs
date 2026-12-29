@@ -9,6 +9,7 @@ use node::{Daemon, Edge, LoopbackLink, ProfileRuntime, Role};
 use support::synthetic::*;
 use support::*;
 use wire::SyncSharedRequest;
+use wire::sync_shared_response::News;
 
 use crate::support;
 
@@ -49,7 +50,10 @@ impl Device {
         let following = client.peer.sync_shared(SyncSharedRequest::default()).await;
         let mut following = following.ok()?.into_inner();
         let heard = tokio::time::timeout(Duration::from_millis(300), following.message());
-        heard.await.ok()?.ok()??.value
+        match heard.await.ok()?.ok()??.news? {
+            News::Value(value) => Some(value),
+            News::CanBeLetIn(_) => None,
+        }
     }
 
     async fn stop(self) {
@@ -94,8 +98,17 @@ async fn a_signed_out_mac_gives_a_stranger_and_a_sandbox_nothing() {
     assert_eq!(stranger.hears(&mac).await, None);
     let asked = mac.runtime.sharing_with(stranger.runtime.host());
     assert_eq!(asked, Sharing::Ask, "the asking was taken for an answer");
-    let ask = mac.runtime.devices_to_ask_about();
-    assert_eq!(ask, [stranger.runtime.host()], "a sandbox is no question");
+    until("only the stranger to be asked about", || async {
+        let asks = |of: &Device| {
+            let entry = mac.runtime.host_entry_of(of.runtime.host());
+            entry.is_some_and(|entry| entry.asks_whose())
+        };
+        (asks(&stranger) && !asks(&sandbox))
+            .then_some(())
+            .ok_or("not yet")
+    })
+    .await
+    .unwrap();
     assert_eq!(sandbox.hears(&mac).await, None);
     mac.runtime.say_yours(sandbox.runtime.host(), true).unwrap();
     assert_eq!(sandbox.hears(&mac).await, None);

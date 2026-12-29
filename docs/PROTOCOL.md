@@ -352,7 +352,8 @@ report carries the core's inputs and a copy of the store.
 
 **Who is given it.** A phone or a person's computer on the same account is. A
 Linux server, and any device off the account, is asked about once, on the
-device that would give it; the answer is itself on the list
+device that would give it (`Trusted.yours` is unset until then, and
+`ProfileAdminService.SetDeviceYours` is the answer); the answer is itself on the list
 (`standing/<host id>`), so one answer does for all. A device that is given
 nothing hears nothing: its call stays open and silent, and it is sent the list
 if the answer changes. A Linux server signed in to no account has nobody at
@@ -412,7 +413,8 @@ and to a paired device that is not one of the person's own.
 that can guard a vault saves to the first it opens. One that can't saves to the
 one most devices open, and between equals to the smaller name, so that all of
 them choose the same. A link says only whether amux is open there to be let in
-(`PeerService.FollowCanBeLetIn`), which is so for as long as the link is.
+(an arm of `SyncShared`'s answers, and no value on the list), which is so for as
+long as that call is open.
 
 **What a sandbox is given of it** is decided in one place,
 `node::shared::sandboxes::sandbox_values`: the devices that control it, the
@@ -1288,7 +1290,7 @@ calls in full):
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts), `SandboxService` (what sandboxes run on, and starting work in one), `SecretService` (the keys a person saved for their agents; refused to an agent) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
 | Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, signing a program in, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`, `FollowCanBeLetIn`) | A host, to a paired daemon asking for itself | Link streams only |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from

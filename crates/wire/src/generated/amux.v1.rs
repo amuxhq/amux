@@ -5597,6 +5597,12 @@ pub struct Trusted {
     /// It controls this machine, which is a sandbox, and starts nothing for it.
     #[prost(bool, tag = "11")]
     pub controls: bool,
+    /// It is this person's own device, and so may hold what their devices share:
+    /// sign-ins, provider keys, files and locked secrets. Unset where nobody has
+    /// said and it is to be asked, which a phone or a computer on the same
+    /// account never is, and for a sandbox.
+    #[prost(bool, optional, tag = "12")]
+    pub yours: ::core::option::Option<bool>,
     /// How the host reads from the daemon that lists it, from the outcome of
     /// opening a channel to it. A host whose route comes up keeps the reach it
     /// had until the first channel attempt on that route concludes.
@@ -10641,6 +10647,26 @@ impl ::prost::Name for SharedSignIn {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSignIn".into()
+    }
+}
+/// A file every sandbox of a repository is given.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RepositoryFile {
+    /// `github.com/acme/shop`.
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    /// Inside it: `apps/web/.env`.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RepositoryFile {
+    const NAME: &'static str = "RepositoryFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RepositoryFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RepositoryFile".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -21851,10 +21877,6 @@ pub struct SubscribeSandboxesResponse {
     pub sandboxes: ::prost::alloc::vec::Vec<SandboxStatus>,
     #[prost(message, repeated, tag = "5")]
     pub unknown_machines: ::prost::alloc::vec::Vec<UnknownMachine>,
-    /// Paired devices nobody has said are this person's or not: any off the
-    /// account, and any server.
-    #[prost(bytes = "vec", repeated, tag = "6")]
-    pub ask_about_host_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -22433,35 +22455,6 @@ impl ::prost::Name for DeleteSandboxResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.DeleteSandboxResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetDeviceYoursRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bool, tag = "2")]
-    pub yours: bool,
-}
-impl ::prost::Name for SetDeviceYoursRequest {
-    const NAME: &'static str = "SetDeviceYoursRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetDeviceYoursRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetDeviceYoursRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetDeviceYoursResponse {}
-impl ::prost::Name for SetDeviceYoursResponse {
-    const NAME: &'static str = "SetDeviceYoursResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetDeviceYoursResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetDeviceYoursResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -23336,32 +23329,6 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "SetFile"));
             self.inner.unary(req, path, codec).await
         }
-        /// Says whether a paired device is this person's, and so may hold every
-        /// sign-in, provider key and shared file.
-        pub async fn set_device_yours(
-            &mut self,
-            request: impl tonic::IntoRequest<super::SetDeviceYoursRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetDeviceYoursResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetDeviceYours",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetDeviceYours"));
-            self.inner.unary(req, path, codec).await
-        }
         /// Takes up a machine none of this person's devices knows.
         pub async fn recover_machine(
             &mut self,
@@ -23579,15 +23546,6 @@ pub mod sandbox_service_server {
             &self,
             request: tonic::Request<super::SetFileRequest>,
         ) -> std::result::Result<tonic::Response<super::SetFileResponse>, tonic::Status>;
-        /// Says whether a paired device is this person's, and so may hold every
-        /// sign-in, provider key and shared file.
-        async fn set_device_yours(
-            &self,
-            request: tonic::Request<super::SetDeviceYoursRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetDeviceYoursResponse>,
-            tonic::Status,
-        >;
         /// Takes up a machine none of this person's devices knows.
         async fn recover_machine(
             &self,
@@ -24419,52 +24377,6 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetFileSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.SandboxService/SetDeviceYours" => {
-                    #[allow(non_camel_case_types)]
-                    struct SetDeviceYoursSvc<T: SandboxService>(pub Arc<T>);
-                    impl<
-                        T: SandboxService,
-                    > tonic::server::UnaryService<super::SetDeviceYoursRequest>
-                    for SetDeviceYoursSvc<T> {
-                        type Response = super::SetDeviceYoursResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::SetDeviceYoursRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxService>::set_device_yours(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SetDeviceYoursSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -26478,8 +26390,20 @@ impl ::prost::Name for SyncSharedRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SyncSharedResponse {
-    #[prost(message, optional, tag = "1")]
-    pub value: ::core::option::Option<SharedValue>,
+    #[prost(oneof = "sync_shared_response::News", tags = "1, 2")]
+    pub news: ::core::option::Option<sync_shared_response::News>,
+}
+/// Nested message and enum types in `SyncSharedResponse`.
+pub mod sync_shared_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum News {
+        #[prost(message, tag = "1")]
+        Value(super::SharedValue),
+        /// amux is open there, so it can be let in to a vault. Said whenever that
+        /// changes; where it was never said, or the call ended, it is not.
+        #[prost(bool, tag = "2")]
+        CanBeLetIn(bool),
+    }
 }
 impl ::prost::Name for SyncSharedResponse {
     const NAME: &'static str = "SyncSharedResponse";
@@ -26489,34 +26413,6 @@ impl ::prost::Name for SyncSharedResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SyncSharedResponse".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowCanBeLetInRequest {}
-impl ::prost::Name for FollowCanBeLetInRequest {
-    const NAME: &'static str = "FollowCanBeLetInRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowCanBeLetInRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowCanBeLetInRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowCanBeLetInResponse {
-    /// amux is open there, and can guard a vault.
-    #[prost(bool, tag = "1")]
-    pub can_be_let_in: bool,
-}
-impl ::prost::Name for FollowCanBeLetInResponse {
-    const NAME: &'static str = "FollowCanBeLetInResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowCanBeLetInResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowCanBeLetInResponse".into()
     }
 }
 /// Generated client implementations.
@@ -26867,33 +26763,6 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "SyncShared"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Whether this host can be let in to a vault, now and on every change:
-        /// the list can't say what is open at the moment. Answered to the same
-        /// devices as the list.
-        pub async fn follow_can_be_let_in(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FollowCanBeLetInRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::FollowCanBeLetInResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FollowCanBeLetIn",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowCanBeLetIn"));
-            self.inner.server_streaming(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -27022,25 +26891,6 @@ pub mod peer_service_server {
             &self,
             request: tonic::Request<super::SyncSharedRequest>,
         ) -> std::result::Result<tonic::Response<Self::SyncSharedStream>, tonic::Status>;
-        /// Server streaming response type for the FollowCanBeLetIn method.
-        type FollowCanBeLetInStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::FollowCanBeLetInResponse,
-                    tonic::Status,
-                >,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Whether this host can be let in to a vault, now and on every change:
-        /// the list can't say what is open at the moment. Answered to the same
-        /// devices as the list.
-        async fn follow_can_be_let_in(
-            &self,
-            request: tonic::Request<super::FollowCanBeLetInRequest>,
-        ) -> std::result::Result<
-            tonic::Response<Self::FollowCanBeLetInStream>,
-            tonic::Status,
-        >;
     }
     #[derive(Debug)]
     pub struct PeerServiceServer<T> {
@@ -27556,54 +27406,6 @@ pub mod peer_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SyncSharedSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.server_streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FollowCanBeLetIn" => {
-                    #[allow(non_camel_case_types)]
-                    struct FollowCanBeLetInSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::ServerStreamingService<
-                        super::FollowCanBeLetInRequest,
-                    > for FollowCanBeLetInSvc<T> {
-                        type Response = super::FollowCanBeLetInResponse;
-                        type ResponseStream = T::FollowCanBeLetInStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FollowCanBeLetInRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::follow_can_be_let_in(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FollowCanBeLetInSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -31276,16 +31078,14 @@ impl ::prost::Name for UnpairRequest {
         "type.googleapis.com/amux.v1.UnpairRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UnpairResponse {
     #[prost(message, optional, tag = "1")]
     pub peer: ::core::option::Option<Peer>,
     /// Removed from the devices that share the person's secrets: every one it
-    /// had, by its name on the shared list (`sign-in/claude`,
-    /// `sandbox-provider/<id>`, `file/<repository>//<path>`), which only
-    /// replacing it where it came from takes back.
-    #[prost(string, repeated, tag = "2")]
-    pub to_replace: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// had, which only replacing it where it came from takes back.
+    #[prost(message, repeated, tag = "2")]
+    pub to_replace: ::prost::alloc::vec::Vec<ToReplace>,
 }
 impl ::prost::Name for UnpairResponse {
     const NAME: &'static str = "UnpairResponse";
@@ -31295,6 +31095,67 @@ impl ::prost::Name for UnpairResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.UnpairResponse".into()
+    }
+}
+/// Something a lost device had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToReplace {
+    #[prost(oneof = "to_replace::What", tags = "1, 2, 3, 4")]
+    pub what: ::core::option::Option<to_replace::What>,
+}
+/// Nested message and enum types in `ToReplace`.
+pub mod to_replace {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum What {
+        /// A program's sign-in, by the program's name.
+        #[prost(string, tag = "1")]
+        SignIn(::prost::alloc::string::String),
+        /// The key of an account sandboxes run on.
+        #[prost(bytes, tag = "2")]
+        SandboxProviderId(::prost::alloc::vec::Vec<u8>),
+        #[prost(message, tag = "3")]
+        File(super::RepositoryFile),
+        #[prost(bytes, tag = "4")]
+        SecretId(::prost::alloc::vec::Vec<u8>),
+    }
+}
+impl ::prost::Name for ToReplace {
+    const NAME: &'static str = "ToReplace";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ToReplace".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ToReplace".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetDeviceYoursRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "2")]
+    pub yours: bool,
+}
+impl ::prost::Name for SetDeviceYoursRequest {
+    const NAME: &'static str = "SetDeviceYoursRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetDeviceYoursRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetDeviceYoursRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetDeviceYoursResponse {}
+impl ::prost::Name for SetDeviceYoursResponse {
+    const NAME: &'static str = "SetDeviceYoursResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetDeviceYoursResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetDeviceYoursResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -31838,6 +31699,33 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Unpair"));
             self.inner.unary(req, path, codec).await
         }
+        /// Says whether a paired device is this person's own (`Trusted.yours`).
+        pub async fn set_device_yours(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetDeviceYoursRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/SetDeviceYours",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.ProfileAdminService", "SetDeviceYours"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Ignores a host this machine is not paired with, or stops ignoring it.
         pub async fn set_ignored(
             &mut self,
@@ -32181,6 +32069,14 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::UnpairRequest>,
         ) -> std::result::Result<tonic::Response<super::UnpairResponse>, tonic::Status>;
+        /// Says whether a paired device is this person's own (`Trusted.yours`).
+        async fn set_device_yours(
+            &self,
+            request: tonic::Request<super::SetDeviceYoursRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetDeviceYoursResponse>,
+            tonic::Status,
+        >;
         /// Ignores a host this machine is not paired with, or stops ignoring it.
         async fn set_ignored(
             &self,
@@ -32798,6 +32694,55 @@ pub mod profile_admin_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = UnpairSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/SetDeviceYours" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetDeviceYoursSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::SetDeviceYoursRequest>
+                    for SetDeviceYoursSvc<T> {
+                        type Response = super::SetDeviceYoursResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetDeviceYoursRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::set_device_yours(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetDeviceYoursSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

@@ -657,7 +657,7 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     // with nothing lists it on home, ready to pair.
     journey.found("desk")?;
     journey.wait(
-        |drawn| drawn.on("agents") && drawn.has("desk, Nearby"),
+        |drawn| drawn.on("agents") && drawn.has("desk, On this Wi-Fi"),
         "the desk offered on home",
     )?;
     journey.screen("found-not-paired")?;

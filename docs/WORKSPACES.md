@@ -97,9 +97,22 @@ lists the agent at once, however long a fetch and a checkout take:
 
 `NewWorktree.start_from` says where the new branch starts: the repository's
 default branch, another branch, or a pull request, each fetched from
-`origin` as the workspace is made. A branch that cannot be fetched starts
-from what was fetched last or the repository's own, and one with commits
-not pushed yet starts from those. A pull request is kept at
+`origin` as the workspace is made. How long that is waited for is one rule
+for worktrees and sandboxes
+([`start.rs`](../crates/node/src/workspaces/start.rs)):
+
+- **The default branch, for three seconds.** Then the work starts from what is
+  there while the fetch finishes behind. None is made while the last one is
+  under ten minutes old, which `amux-fetched` in the repository's git
+  directory says. Most work starts here, and the last few commits rarely
+  matter to it as much as beginning at once.
+- **A branch or pull request that was named, until it is there,** for up to a
+  minute: it is what the work is about.
+
+A fetch moves only refs of `origin`'s and of amux's own, so one that ends
+late changes no file under a running agent. A branch that cannot be fetched
+starts from what was fetched last or the repository's own, and one that was
+named and has commits not pushed yet starts from those. A pull request is kept at
 `refs/amux/pull/<number>`, so its commits do not count as the new branch's
 own when the workspace is removed.
 

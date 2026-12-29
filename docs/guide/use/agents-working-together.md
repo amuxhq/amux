@@ -171,6 +171,11 @@ checkout. If a file can't be copied, the chat says which and why. Links aren't
 copied, and neither is a file the new branch doesn't ignore, since the agent's
 next commit would publish it.
 
+When a worktree or a sandbox starts from your main branch, amux fetches the
+latest first, but waits no more than three seconds for it: on a slow network
+the agent starts from what you fetched last. A branch or pull request you
+picked is always waited for.
+
 In a [sandbox](sandboxes.md), a subagent's worktree gets its files from the
 sandbox's own checkout.
 

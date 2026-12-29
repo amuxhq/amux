@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use workspace_core::{Input as Core, MemberId, Output as Wants, Workspaces};
-pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom, needs};
+pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom, latest, needs};
 
 use crate::families::Refusal;
 use crate::ids::{AgentId, JobId, TimerId};

@@ -34,6 +34,8 @@ of them are not to be handed over unasked because they open production. A new
 worktree is given the first, and a person sharing files with their sandboxes is
 offered them.
 
+`latest` says how long a start from the default branch waits for a fetch.
+
 The core does no IO and reads no clock, and it has no step budget of its
 own: the daemon core composes it, runs it inside its own step and checks
 `Workspaces::check_invariants` at the end of that step. The model

@@ -405,6 +405,7 @@ impl Installation {
         let workspaces = crate::workspaces::Workspaces::new(
             profile,
             self.data_dir.join(crate::workspaces::WORKTREES),
+            self.clock.clone(),
         );
         let workspaces = Arc::new(match &sandboxed {
             Some(sandboxed) => workspaces.of_a_sandbox(sandboxed.clone()),

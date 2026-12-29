@@ -2,11 +2,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
+use agent_dir::{ManualClock, SystemClock};
 use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
-use super::{Workspaces, needs};
+use super::{Workspaces, needs, start};
 
 const HOST: Uuid = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
 const OTHER: Uuid = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
@@ -64,7 +66,7 @@ impl Place {
     }
 
     fn backends(&self, host: Uuid) -> Workspaces {
-        Workspaces::new(host, self.worktrees())
+        Workspaces::new(host, self.worktrees(), Arc::new(SystemClock))
     }
 }
 
@@ -766,4 +768,106 @@ fn a_link_is_not_followed_into_a_worktree() {
     assert_eq!((&link.path[..], &link.why[..]), (".env", "it’s a link"));
     assert!(std::fs::symlink_metadata(tree.join(".env")).is_err());
     assert_eq!(read(&place.root, "shared.env").unwrap(), "PORT=1\n");
+}
+
+/// A clone of the place's repository, beside it, as `origin` moves on.
+fn cloned(place: &Place) -> PathBuf {
+    let clone = place.root.join("clone");
+    let from = place.repo().display().to_string();
+    let to = clone.display().to_string();
+    run_git(&place.root, &["clone", "-q", &from, &to]);
+    clone
+}
+
+/// Another commit on `origin`'s `main`.
+fn moves_on(place: &Place) -> String {
+    let more = ["commit", "-q", "--allow-empty", "-m", "more"];
+    run_git(&place.repo(), &more);
+    run_git(&place.repo(), &["rev-parse", "HEAD"])
+}
+
+fn starts(clone: &Path, clock: &ManualClock) -> String {
+    let clock: Arc<dyn crate::Clock> = Arc::new(clock.clone());
+    start::start_commit(clone, &StartFrom::DefaultBranch, &clock).unwrap()
+}
+
+/// Nobody moves the clock while a fetch is waited for here, so each is
+/// started from as soon as it ends.
+#[test]
+fn a_start_has_the_latest_unless_a_fetch_just_ended_or_fails() {
+    let place = Place::new();
+    let clone = cloned(&place);
+    let clock = ManualClock::new(1_000_000);
+    let first = moves_on(&place);
+    assert_eq!(starts(&clone, &clock), first);
+
+    let second = moves_on(&place);
+    clock.advance(10 * 60 * 1_000 - 1);
+    assert_eq!(starts(&clone, &clock), first, "fetched just now");
+    clock.advance(1);
+    assert_eq!(starts(&clone, &clock), second);
+
+    clock.advance(10 * 60 * 1_000);
+    let nowhere = place.root.join("nowhere").display().to_string();
+    run_git(&clone, &["remote", "set-url", "origin", &nowhere]);
+    assert_eq!(starts(&clone, &clock), second);
+}
+
+/// A slow fetch is waited for three seconds. It ends behind the agent that
+/// has started by then, whose files stay as they are.
+#[cfg(unix)]
+#[test]
+fn a_slow_fetch_holds_nobody_up_and_changes_nothing_under_an_agent() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new();
+    let clone = cloned(&place);
+    let before = run_git(&clone, &["rev-parse", "HEAD"]);
+    let latest = moves_on(&place);
+    // Opening one of these waits for whoever opens the other end.
+    let gates = ["answers", "ended"].map(|name| place.root.join(name));
+    for gate in &gates {
+        assert!(Command::new("mkfifo").arg(gate).status().unwrap().success());
+    }
+    let [answers, ended] = gates;
+    let script = |at: &Path, does: String| {
+        std::fs::write(at, format!("#!/bin/sh\n{does}\n")).unwrap();
+        std::fs::set_permissions(at, PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    let slow = place.root.join("slow-upload-pack");
+    let does = format!(
+        "read -r _ < '{}'; exec git-upload-pack \"$@\"",
+        answers.display()
+    );
+    script(&slow, does);
+    let slow = slow.display().to_string();
+    run_git(&clone, &["config", "remote.origin.uploadpack", &slow]);
+
+    let clock = ManualClock::new(1_000_000);
+    let person = clock.clone();
+    let waits = std::thread::spawn(move || {
+        let armed = tokio::runtime::Builder::new_current_thread().build();
+        armed.unwrap().block_on(person.armed(1_003_000));
+        person.advance(3_000);
+    });
+    let backends = Workspaces::new(HOST, place.worktrees(), Arc::new(clock));
+    let from = StartFrom::DefaultBranch;
+    let planned = backends.plan(&clone, "cart", &from).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    waits.join().unwrap();
+    let tree = PathBuf::from(&planned.workspace.id);
+    assert_eq!(run_git(&tree, &["rev-parse", "HEAD"]), before);
+    put(&tree, "README", "the agent's\n");
+
+    let moved = format!(
+        "[ \"$1\" = committed ] && grep -q ' refs/remotes/origin/main$' && echo > '{}'\nexit 0",
+        ended.display()
+    );
+    script(&clone.join(".git/hooks/reference-transaction"), moved);
+    std::fs::write(&answers, "now\n").unwrap();
+    std::fs::read_to_string(&ended).unwrap();
+    let origins = ["rev-parse", "refs/remotes/origin/main"];
+    assert_eq!(run_git(&tree, &origins), latest);
+    assert_eq!(run_git(&tree, &["rev-parse", "HEAD"]), before);
+    assert_eq!(run_git(&tree, &["status", "--porcelain"]), "M README");
+    assert_eq!(read(&tree, "README").unwrap(), "the agent's\n");
 }

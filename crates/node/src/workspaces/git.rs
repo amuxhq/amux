@@ -8,15 +8,18 @@
 //! those another profile of the installation made in the same folder.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use agent_dir::Clock;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
 };
 use uuid::Uuid;
 
+use super::start::start_commit;
 use super::{
     Maker, canonical_beyond, checked_out, commit, default_branch, delete_if_empty, git, needs,
-    refused, start_commit,
+    refused,
 };
 
 /// Where the installation keeps the worktrees it makes, by repository then
@@ -31,16 +34,18 @@ pub const OWNER_MARKER: &str = "amux-owner";
 pub struct GitBackend {
     host: String,
     root: PathBuf,
+    clock: Arc<dyn Clock>,
 }
 
 impl GitBackend {
     /// The worktrees of `host` under `root`, which git is handed plain:
     /// git cannot make a worktree under Windows' verbatim form
     /// (`\\?\C:\…`), which it reads as `//?/C:/…`.
-    pub fn new(host: Uuid, root: PathBuf) -> Self {
+    pub fn new(host: Uuid, root: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
             host: host.to_string(),
             root: crate::plain_paths::plain(root),
+            clock,
         }
     }
 
@@ -179,7 +184,7 @@ impl Maker for GitBackend {
             }
             let path_text = path.to_string_lossy();
             let repository = Path::new(&plan.repository);
-            let start = start_commit(repository, &plan.from)?;
+            let start = start_commit(repository, &plan.from, &self.clock)?;
             // Long paths on, so a deep repository's files fit under the
             // installation's folder on Windows; nothing elsewhere.
             git(

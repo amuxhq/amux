@@ -19,12 +19,11 @@
 //! Everything here blocks on git and the file system: the driver calls it
 //! off the core's thread.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
+use agent_dir::Clock;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom, WorkspaceDone,
     WorkspaceJob,
@@ -36,6 +35,7 @@ use crate::plain_paths::canonical;
 mod clear;
 pub(crate) mod git;
 pub(crate) mod needs;
+pub(crate) mod start;
 
 pub use git::WORKTREES;
 
@@ -73,9 +73,9 @@ pub struct Workspaces {
 impl Workspaces {
     /// The backends of the host `host`: git worktrees under `worktrees`, by
     /// repository then name.
-    pub fn new(host: Uuid, worktrees: PathBuf) -> Self {
+    pub fn new(host: Uuid, worktrees: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
-            git: git::GitBackend::new(host, worktrees),
+            git: git::GitBackend::new(host, worktrees, clock),
             checkout: None,
             deleting: Mutex::default(),
         }
@@ -297,103 +297,10 @@ pub(crate) fn canonical_beyond(path: &Path) -> PathBuf {
     }
 }
 
-/// How long a fetch may take before what was fetched last is used instead.
-const FETCH_PATIENCE: Duration = Duration::from_secs(60);
-
-/// Fetches `from` of the repository's `origin` into the ref `to`. It asks
-/// nobody for a password: there is nobody at the daemon's terminal.
-fn fetch(repository: &Path, from: &str, to: &str) -> Result<(), String> {
-    let refspec = format!("+{from}:{to}");
-    let mut fetching = Command::new(git_facts::program())
-        .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
-        .args(["origin", &refspec])
-        .current_dir(repository)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .spawn()
-        .map_err(|error| format!("running git: {error}"))?;
-    let started = Instant::now();
-    let status = loop {
-        match fetching.try_wait().map_err(|error| error.to_string())? {
-            Some(status) => break status,
-            None if started.elapsed() > FETCH_PATIENCE => {
-                let _ = fetching.kill();
-                let _ = fetching.wait();
-                return Err(format!("fetching {from} from origin took too long"));
-            }
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-    };
-    if status.success() {
-        return Ok(());
-    }
-    let mut said = String::new();
-    if let Some(mut stderr) = fetching.stderr.take() {
-        let _ = stderr.read_to_string(&mut said);
-    }
-    Err(format!("fetching {from} from origin: {}", said.trim()))
-}
-
 /// The commit `name` names, when there is one.
 fn commit(repository: &Path, name: &str) -> Option<String> {
     let name = format!("{name}^{{commit}}");
     git(repository, &["rev-parse", "--verify", "--quiet", &name]).ok()
-}
-
-/// The commit a new branch of the repository `folder` is in starts from,
-/// fetched first when `origin` is where it is. Offline, what was fetched
-/// last serves for a branch.
-pub(crate) fn start_commit(folder: &Path, from: &StartFrom) -> Result<String, String> {
-    match from {
-        StartFrom::Checkout => {
-            commit(folder, "HEAD").ok_or_else(|| "nothing is checked out to start from".to_owned())
-        }
-        StartFrom::DefaultBranch => {
-            let name = default_branch(folder)
-                .ok_or_else(|| "the repository has no default branch".to_owned())?;
-            let fetched = fetch_branch(folder, &name);
-            commit(folder, &format!("refs/remotes/origin/{name}"))
-                .or_else(|| commit(folder, &format!("refs/heads/{name}")))
-                .ok_or_else(|| no_branch(&name, fetched))
-        }
-        StartFrom::Branch(name) => {
-            let fetched = fetch_branch(folder, name);
-            let theirs = commit(folder, &format!("refs/remotes/origin/{name}"));
-            let own = commit(folder, &format!("refs/heads/{name}"));
-            match (own, theirs) {
-                // Ahead of origin's: it has commits not pushed yet.
-                (Some(own), Some(theirs))
-                    if git(folder, &["merge-base", "--is-ancestor", &theirs, &own]).is_ok() =>
-                {
-                    Ok(own)
-                }
-                (own, theirs) => theirs.or(own).ok_or_else(|| no_branch(name, fetched)),
-            }
-        }
-        StartFrom::PullRequest(number) => {
-            // Under a ref of amux's own, so its commits count as kept
-            // elsewhere and a branch nobody added to goes with its worktree.
-            let kept = format!("refs/amux/pull/{number}");
-            fetch(folder, &format!("refs/pull/{number}/head"), &kept)?;
-            commit(folder, &kept).ok_or_else(|| format!("pull request {number} has no commits"))
-        }
-    }
-}
-
-fn fetch_branch(repository: &Path, name: &str) -> Result<(), String> {
-    git(repository, &["remote", "get-url", "origin"])?;
-    fetch(
-        repository,
-        &format!("refs/heads/{name}"),
-        &format!("refs/remotes/origin/{name}"),
-    )
-}
-
-fn no_branch(name: &str, fetched: Result<(), String>) -> String {
-    let why = fetched.err().map(|why| format!(": {why}"));
-    format!("there is no branch {name}{}", why.unwrap_or_default())
 }
 
 /// The repository's default branch: `origin`'s, else `main` or `master`,

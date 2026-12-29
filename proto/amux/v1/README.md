@@ -115,8 +115,9 @@ since a client in any language builds them:
 `amux.v1` took its present shape in 0.11.0, and these promises start there.
 Builds before it spoke an earlier shape of the same package and do not work
 with later builds: hosts, clients and apps on either side of that release
-are updated together, and a later build does not read what a build before
-it left on disk.
+are updated together. A profile's store is no part of that: it is promised
+already, and a later build opens and migrates any since 0.10.44
+([the store](../../../docs/JOURNAL_AND_STORE.md)).
 
 `just proto-compat`, which CI runs, lints these files with buf and checks them
 against the newest release from 0.11.0 on; until that release is tagged there

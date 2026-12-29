@@ -1690,7 +1690,9 @@ The protobuf files change only as
 [their README](../proto/amux/v1/README.md) and
 [the wire](WIRE.md#compatibility) allow: from 0.11.0 on, added to, never
 renumbered, with a removed field's number reserved; `just proto-compat`
-checks it against the latest release. No link or local socket carries a version number.
+checks it against the latest release. What a profile has stored is migrated
+from one release to the next already
+([the store](JOURNAL_AND_STORE.md)). No link or local socket carries a version number.
 
 ## Chapter 8: Diagnostics
 

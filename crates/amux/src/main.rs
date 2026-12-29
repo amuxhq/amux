@@ -1161,6 +1161,9 @@ mod tests {
                 "o",
             ],
             &["amux", "internal", "mcp", "dir"],
+            &["amux", "internal", "sandbox", "apply"],
+            &["amux", "internal", "sandbox", "whose"],
+            &["amux", "internal", "sandbox", "clean"],
             &["amux", "internal", "terminal", "dir"],
             &["amux", "internal", "ssh-add"],
             &["amux", "internal", "ssh-add", "--installed"],
@@ -1180,8 +1183,30 @@ mod tests {
         }
     }
 
-    /// The help a person sees lists the commands they run and nothing amux
-    /// runs on itself; the hidden entries still parse.
+    /// A server's amux and root's part of it are updated apart, and each runs
+    /// the other; the service's unit is as an earlier version installed it.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    #[test]
+    fn a_server_keeps_the_commands_its_two_parts_run_of_each_other() {
+        assert_eq!(node::own_server::GRANTED, "granted");
+        for args in [
+            &["amux", "vmd"][..],
+            &["amux", "setup", "sandboxes", "--update", "--yes"],
+            &["amux", "setup", "sandboxes", "--off", "--yes"],
+            &[
+                "amux",
+                "setup",
+                "sandboxes",
+                "--begin",
+                "--memory=8",
+                "--disk=40",
+                "--channel=stable",
+            ],
+        ] {
+            Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+        }
+    }
+
     #[test]
     fn rm_keeps_a_worktrees_changes_unless_told_to_discard_them() {
         let parsed = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
@@ -1286,6 +1311,8 @@ mod tests {
         assert_eq!(parsed(&["amux", "new", "claude"]), (None, None));
     }
 
+    /// The help a person sees lists the commands they run and nothing amux
+    /// runs on itself; the hidden entries still parse.
     #[test]
     fn help_lists_only_what_people_run() {
         let help = Cli::command().render_help().to_string();

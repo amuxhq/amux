@@ -57,6 +57,23 @@ A server its person took off their devices is left out where the list is read
 and stays on it: its machines are named by the mark kept there, and would be
 strangers under a new one.
 
+## What parts of different versions say to each other
+
+A server's amux, root's part of it, the machines and the person's other devices
+are each updated in their own time, so what they say to each other outside
+protobuf may only be added to:
+
+| | Between |
+| --- | --- |
+| `amux setup sandboxes` with `--begin`, `--update` and `--off`, and `granted` as the first line of `--begin` | The server's amux and root's, either of which may be the newer |
+| `amux vmd` | The unit that was installed and the program put in its place |
+| `state.json` | Root's part, which writes it, and the server's amux |
+| `amux-link-socket-bin`, beside a `MachineService` call: the path of the socket that a machine's line leads to | The server's amux and root's part |
+| Port 1025 of the machine's own socket to its server, which takes the word `sleep` and a line's end, and port 1026, which is a line into the link socket | A machine, by commands a device of any version gave it, and root's part |
+| `amux internal sandbox apply`, `whose` and `clean` | A device of any version and the amux in the machine |
+
+The commands are pinned in the tests of `crates/amux/src/main.rs`.
+
 ## Turning it on
 
 | Asked from | How |

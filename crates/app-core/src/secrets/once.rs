@@ -46,21 +46,24 @@ pub const NOT_SHARED: &str = "Your list of secrets isn’t shared with this comp
 /// `names`.
 pub fn waits(said: &Said, names: &[&str]) -> String {
     let (which, then) = allowed_on(Some(said), names);
+    let then = then.map(|then| format!(" {then}")).unwrap_or_default();
     format!("Waiting for you to allow this in the amux app on {which}.{then} ⌃C to cancel")
 }
 
-/// The same of a command that waits, in an app that opens no secret.
-pub(crate) fn allow_it(said: Option<&Said>, names: &[&str]) -> String {
+/// The same of a command that waits, in an app that opens no secret, a line
+/// for each sentence.
+pub(crate) fn allow_it(said: Option<&Said>, names: &[&str]) -> Vec<String> {
     let (which, then) = allowed_on(said, names);
-    format!("Allow it in the amux app on {which}.{then}")
+    let allow = format!("Allow it in the amux app on {which}.");
+    [allow].into_iter().chain(then).collect()
 }
 
 /// Which devices can allow a command the secrets `names`, where the list is
 /// here to tell, and what more there is to do on them.
-fn allowed_on(said: Option<&Said>, names: &[&str]) -> (String, String) {
-    let one_of = |then: String| ("one of your devices".to_owned(), then);
+fn allowed_on(said: Option<&Said>, names: &[&str]) -> (String, Option<String>) {
+    let one_of = |then| ("one of your devices".to_owned(), then);
     let Some(said) = said.filter(|it| !it.not_shared && it.listed.is_empty()) else {
-        return one_of(String::new());
+        return one_of(None);
     };
     let called = |name: &str| {
         let mut secrets = said.secrets.iter();
@@ -68,9 +71,8 @@ fn allowed_on(said: Option<&Said>, names: &[&str]) -> (String, String) {
     };
     let missing = names.iter().find(|name| called(name).is_none());
     if let Some(name) = missing {
-        return one_of(format!(
-            " No secret is called {name}, so paste its key there."
-        ));
+        let then = format!("No secret is called {name}, so paste its key there.");
+        return one_of(Some(then));
     }
     let opens = |device: &&SecretDevice| {
         let mut all = names.iter().filter_map(|name| called(name));
@@ -91,16 +93,15 @@ fn allowed_on(said: Option<&Said>, names: &[&str]) -> (String, String) {
         } else {
             "the keys"
         };
-        return one_of(format!(
-            " None of them can open {which}, so paste {key} there."
-        ));
+        let then = format!("None of them can open {which}, so paste {key} there.");
+        return one_of(Some(then));
     }
     // "Ada’s iPhone" says whose it is.
     let says_whose = devices
         .iter()
         .any(|name| name.contains("’s ") || name.contains("'s "));
     let your = if says_whose { "" } else { "your " };
-    (format!("{your}{}", either(&devices)), String::new())
+    (format!("{your}{}", either(&devices)), None)
 }
 
 /// "iPhone", "iPhone or studio", "iPhone, nova or studio".
@@ -206,7 +207,7 @@ mod tests {
         assert_eq!(on(&said, &["Fly"]), "Ada’s iPhone.");
         assert_eq!(
             allow_it(Some(&said), &["Fly"]),
-            "Allow it in the amux app on Ada’s iPhone."
+            ["Allow it in the amux app on Ada’s iPhone."]
         );
         said.not_shared = true;
         assert_eq!(on(&said, &["Flyy"]), "one of your devices.");

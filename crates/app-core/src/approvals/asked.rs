@@ -185,7 +185,7 @@ pub(crate) fn typed<'a>(place: &ChatId, told: &'a Told) -> Option<(String, &'a A
 }
 
 /// Where the command typed at `place` can be allowed, in words.
-pub(crate) fn allowed_elsewhere(place: &ChatId, told: &Told) -> Option<String> {
+pub(crate) fn allowed_elsewhere(place: &ChatId, told: &Told) -> Option<Vec<String>> {
     let (_, request) = typed(place, told)?;
     let said = told.secrets(&place.profile).newest();
     Some(allow_it(said, &names(request)))

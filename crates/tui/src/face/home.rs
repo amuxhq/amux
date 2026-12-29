@@ -284,8 +284,9 @@ pub(super) fn draw(
                         (script.path.clone(), theme.code()),
                     ]
                 });
-                let allow = it.elsewhere.clone();
-                for (said, ink) in shown.chain(script).chain([(allow, theme.muted())]) {
+                let elsewhere = it.elsewhere.iter().cloned();
+                let elsewhere = elsewhere.map(|said| (said, theme.muted()));
+                for (said, ink) in shown.chain(script).chain(elsewhere) {
                     let mut line = Line::default();
                     pad_to(&mut line, MARK_COL);
                     push(&mut line, said, ink, width);

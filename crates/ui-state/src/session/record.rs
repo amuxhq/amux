@@ -534,7 +534,7 @@ fn host(host: HostEntry) -> HostEntry {
             Standing::Candidate(_) => Standing::Candidate(Default::default()),
         }),
         push_key: None,
-        sandbox_server: None,
+        sandboxes: None,
         approvals: Vec::new(),
         experimental: Default::default(),
         github: None,

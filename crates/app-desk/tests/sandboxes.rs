@@ -39,7 +39,7 @@ struct Desk {
 fn boat() -> wire::SandboxProviderStatus {
     let size = |memory_gb, cpus| SandboxSize { cpus, memory_gb };
     wire::SandboxProviderStatus {
-        provider_id: b"boat".to_vec(),
+        sandbox_provider_id: b"boat".to_vec(),
         kind: wire::SandboxProviderKind::Boat as i32,
         label: "ada@acme.dev".into(),
         sizes: vec![size(8, 4), size(16, 8)],
@@ -209,7 +209,7 @@ impl Desk {
     fn sandbox_is(&mut self, change: impl FnOnce(&mut SandboxStatus)) {
         let mut said = SandboxStatus {
             sandbox_id: self.sandbox.host_id(),
-            provider_id: b"boat".to_vec(),
+            sandbox_provider_id: b"boat".to_vec(),
             repository: SHOP.into(),
             power: SandboxPower::Awake as i32,
             size: Some(SandboxSize {
@@ -349,7 +349,7 @@ fn a_new_sandbox_is_asked_for_with_its_repository_and_opens_its_chat() {
     desk.start();
     let task = desk.task();
     assert_eq!(
-        (&*task.provider_id, &*task.repository),
+        (&*task.sandbox_provider_id, &*task.repository),
         (&b"boat"[..], SHOP)
     );
     assert_eq!(task.start_from, None);
@@ -816,13 +816,13 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     let id = key().into_bytes();
     desk.says(|at| {
         at.said.providers = vec![wire::SandboxProviderStatus {
-            provider_id: id,
+            sandbox_provider_id: id,
             ..boat()
         }];
     });
     assert_eq!(desk.written(), "fix the totals");
     desk.start();
-    assert_eq!(desk.task().provider_id, key().into_bytes());
+    assert_eq!(desk.task().sandbox_provider_id, key().into_bytes());
 }
 
 #[test]
@@ -1550,8 +1550,8 @@ fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
         (Busy, "Waiting for boat", None),
         (TooManyAwake, "Waiting for another sandbox", None),
         (Paused, "Paused until boat has memory", None),
-        (ServerOffline, "Starts when boat is back", None),
-        (ServerGettingReady, "Starts when boat is ready", None),
+        (DeviceOffline, "Starts when boat is back", None),
+        (DeviceGettingReady, "Starts when boat is ready", None),
     ];
     for (trouble, words, from) in waits {
         is(&mut desk, SandboxPower::Starting, trouble);
@@ -1947,7 +1947,7 @@ fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
     let mut desk = desk();
     desk.says(|at| {
         let machine = |name: &str| wire::UnknownMachine {
-            provider_id: b"boat".to_vec(),
+            sandbox_provider_id: b"boat".to_vec(),
             name: name.into(),
             ..wire::UnknownMachine::default()
         };
@@ -1961,13 +1961,13 @@ fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
     desk.press(&page.unknown[0].recover.act);
     assert_eq!(
         desk.asked().pop().map(|it| it.kind()),
-        Some(Kind::RecoverMachine)
+        Some(Kind::RecoverUnknownMachine)
     );
     desk.press(&page.unknown[1].delete.act);
     assert!(desk.sheet().loses);
     assert_eq!(desk.asked().len(), 1, "it asks first");
     desk.press_in_sheet("Delete");
-    let Some(Request::DeleteMachine(gone)) = desk.asked().pop() else {
+    let Some(Request::DeleteUnknownMachine(gone)) = desk.asked().pop() else {
         panic!("it is deleted");
     };
     assert_eq!(gone.name, "amux-2c");
@@ -2066,10 +2066,10 @@ fn an_answer_that_finds_the_agent_not_back_yet_does_not_say_it_has_exited() {
     });
 }
 
-// --- the person's own servers ---------------------------------------------------------
+// --- the person's own computers ---------------------------------------------------------
 
-/// A server of theirs, `atlas`, that says this of itself.
-fn with_server(says: wire::SandboxServer) -> (Desk, Machine) {
+/// A computer of theirs, `atlas`, that says this of itself.
+fn with_computer(says: wire::SandboxesOnHost) -> (Desk, Machine) {
     let mut desk = desk();
     let atlas = desk.w.server("atlas");
     desk.w.pair(desk.laptop, atlas);
@@ -2079,13 +2079,13 @@ fn with_server(says: wire::SandboxServer) -> (Desk, Machine) {
     (desk, atlas)
 }
 
-fn asks_a_password() -> wire::SandboxServer {
+fn asks_a_password() -> wire::SandboxesOnHost {
     shown::offered("ada", wire::RootAccess::Password, "")
 }
 
 impl Desk {
-    fn set_up(&mut self, server: Machine) -> &SandboxSheet {
-        self.does(SandboxesAct::SetUpServer(ByteKey(server.host_id())));
+    fn set_up(&mut self, computer: Machine) -> &SandboxSheet {
+        self.does(SandboxesAct::SetUpOnDevice(ByteKey(computer.host_id())));
         self.sheet()
     }
 
@@ -2105,9 +2105,9 @@ impl Desk {
         yours.collect()
     }
 
-    /// The server is one of theirs that sandboxes run on.
-    fn runs_on(&mut self, server: Machine) {
-        let at = shown::runs_on(server.host_id(), "atlas");
+    /// The computer is one of theirs that sandboxes run on.
+    fn runs_on(&mut self, computer: Machine) {
+        let at = shown::runs_on(computer.host_id(), "atlas");
         self.says(|it| it.said.providers.push(at));
     }
 
@@ -2120,14 +2120,14 @@ impl Desk {
     }
 }
 
-fn of_server(server: Machine) -> Vec<Request> {
-    server.of_sandboxes(|at| at.asked.clone())
+fn of_computer(computer: Machine) -> Vec<Request> {
+    computer.of_sandboxes(|at| at.asked.clone())
 }
 
 #[test]
-fn each_server_says_how_it_stands_and_what_there_is_to_do() {
+fn each_computer_says_how_it_stands_and_what_there_is_to_do() {
     let mut desk = desk();
-    shown::servers(&mut desk.w, desk.laptop);
+    shown::computers(&mut desk.w, desk.laptop);
     desk.w.settle();
     let page = desk.page().clone();
     let rows = page.providers.iter().map(|it| {
@@ -2198,8 +2198,8 @@ fn each_server_says_how_it_stands_and_what_there_is_to_do() {
 }
 
 #[test]
-fn a_server_is_set_up_with_its_password_and_the_new_agent_runs_there() {
-    let (mut desk, atlas) = with_server(asks_a_password());
+fn a_computer_is_set_up_with_its_password_and_the_new_agent_runs_there() {
+    let (mut desk, atlas) = with_computer(asks_a_password());
     desk.new_sandbox();
     desk.write("Round the totals");
     assert_eq!(desk.set_up(atlas).title, "Set Up atlas");
@@ -2232,8 +2232,8 @@ fn a_server_is_set_up_with_its_password_and_the_new_agent_runs_there() {
     assert_eq!(desk.amounts()[0].0, "24 GB", "what was picked stays");
 
     desk.gives_password("open sesame");
-    let Some(Request::SetUpSandboxServer(asked)) = of_server(atlas).pop() else {
-        panic!("the server is asked");
+    let Some(Request::SetUpSandboxes(asked)) = of_computer(atlas).pop() else {
+        panic!("the computer is asked");
     };
     assert_eq!((asked.memory_gb, asked.disk_gb), (24, 150));
     assert_eq!(asked.password.as_deref(), Some("open sesame"));
@@ -2250,11 +2250,11 @@ fn a_server_is_set_up_with_its_password_and_the_new_agent_runs_there() {
 
 #[test]
 fn a_password_never_shows_in_a_line_of_debug() {
-    let (mut desk, atlas) = with_server(asks_a_password());
+    let (mut desk, atlas) = with_computer(asks_a_password());
     desk.set_up(atlas);
     desk.gives_password("open sesame");
-    let Some(asked) = of_server(atlas).pop() else {
-        panic!("the server is asked");
+    let Some(asked) = of_computer(atlas).pop() else {
+        panic!("the computer is asked");
     };
     for said in [format!("{:?}", desk.sheet()), format!("{asked:?}")] {
         assert!(!said.contains("sesame"), "{said}");
@@ -2262,9 +2262,9 @@ fn a_password_never_shows_in_a_line_of_debug() {
 }
 
 #[test]
-fn a_server_that_could_not_be_set_up_says_why_on_the_sheet_and_is_tried_again() {
+fn a_computer_that_could_not_be_set_up_says_why_on_the_sheet_and_is_tried_again() {
     let old = shown::offered("ada", wire::RootAccess::Free, "it stopped halfway");
-    let (mut desk, atlas) = with_server(old);
+    let (mut desk, atlas) = with_computer(old);
     desk.set_up(atlas);
     assert!(desk.sheet().field.is_none(), "it asks no password");
     desk.press_in_sheet("Set Up");
@@ -2281,13 +2281,13 @@ fn a_server_that_could_not_be_set_up_says_why_on_the_sheet_and_is_tried_again() 
         Some("Couldn’t be set up: it stopped halfway")
     );
     desk.press_in_sheet("Set Up");
-    assert_eq!(of_server(atlas).len(), 2);
+    assert_eq!(of_computer(atlas).len(), 2);
 }
 
 #[test]
 fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
     let nobody = shown::offered("jlw", wire::RootAccess::Administrator, "");
-    let (mut desk, atlas) = with_server(nobody);
+    let (mut desk, atlas) = with_computer(nobody);
     let sheet = desk.set_up(atlas).clone();
     assert_eq!(
         sheet.command_words.as_deref(),
@@ -2327,7 +2327,7 @@ fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
 /// that nobody has to do anything.
 #[test]
 fn a_computer_says_what_it_is_short_of() {
-    let (mut desk, atlas) = with_server(shown::held(|_| {}));
+    let (mut desk, atlas) = with_computer(shown::held(|_| {}));
     desk.in_chat();
     desk.runs_on(atlas);
     let here = desk.laptop.host_id();
@@ -2338,7 +2338,7 @@ fn a_computer_says_what_it_is_short_of() {
     });
     let says = |desk: &mut Desk, on: &[u8], trouble: SandboxTrouble| {
         desk.sandbox_is(|at| {
-            at.provider_id = on.to_vec();
+            at.sandbox_provider_id = on.to_vec();
             at.trouble = trouble as i32;
         });
         let says = desk.chat_says().expect("it says so");
@@ -2380,7 +2380,7 @@ fn a_computer_says_what_it_is_short_of() {
 
 #[test]
 fn an_account_sudo_turns_away_is_told_who_can() {
-    let (mut desk, atlas) = with_server(asks_a_password());
+    let (mut desk, atlas) = with_computer(asks_a_password());
     desk.set_up(atlas);
     // `sudo` turned it away meanwhile.
     let nobody = shown::offered("ada", wire::RootAccess::Administrator, "");
@@ -2390,11 +2390,11 @@ fn an_account_sudo_turns_away_is_told_who_can() {
 }
 
 #[test]
-fn a_servers_amounts_are_changed_and_sandboxes_turned_off_there() {
-    let (mut desk, atlas) = with_server(shown::held(|_| {}));
+fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
+    let (mut desk, atlas) = with_computer(shown::held(|_| {}));
     let host = || ByteKey(atlas.host_id());
-    desk.says(|at| at.on_a_server(atlas.host_id(), "atlas"));
-    desk.does(SandboxesAct::ChangeServer(host()));
+    desk.says(|at| at.on_a_computer(atlas.host_id(), "atlas"));
+    desk.does(SandboxesAct::ChangeOnDevice(host()));
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Change atlas");
     assert!(sheet.field.is_none());
@@ -2413,18 +2413,21 @@ fn a_servers_amounts_are_changed_and_sandboxes_turned_off_there() {
     let change = sheet.buttons[0].act.clone();
     assert_eq!(change, Offer::Disabled(Why::NothingWritten));
     desk.does(SandboxesAct::GiveMemory(48));
-    atlas.sandboxes(|at| at.refuses = Some("This server has 40 GB of memory.".into()));
+    atlas.sandboxes(|at| at.refuses = Some("This computer has 40 GB of memory.".into()));
     desk.press_in_sheet("Change");
     let refused = desk.sheet().problem.clone();
-    assert_eq!(refused.as_deref(), Some("This server has 40 GB of memory."));
+    assert_eq!(
+        refused.as_deref(),
+        Some("This computer has 40 GB of memory.")
+    );
     desk.press_in_sheet("Change");
     assert!(desk.no_sheet());
-    let Some(Request::ChangeSandboxServer(asked)) = of_server(atlas).pop() else {
-        panic!("the server is asked");
+    let Some(Request::ChangeSandboxes(asked)) = of_computer(atlas).pop() else {
+        panic!("the computer is asked");
     };
     assert_eq!((asked.memory_gb, asked.disk_gb), (48, 150));
 
-    desk.does(SandboxesAct::TurnOffServer(host()));
+    desk.does(SandboxesAct::TurnOffOnDevice(host()));
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Turn Off Sandboxes on atlas?");
     assert!(sheet.loses);
@@ -2433,30 +2436,30 @@ fn a_servers_amounts_are_changed_and_sandboxes_turned_off_there() {
         ["This deletes its 3 sandboxes and their chats, with any work that isn’t pushed."]
     );
     desk.press_in_sheet("Turn Off");
-    let asked = of_server(atlas).pop().map(|asked| asked.kind());
-    assert_eq!(asked, Some(Kind::TurnOffSandboxServer));
+    let asked = of_computer(atlas).pop().map(|asked| asked.kind());
+    assert_eq!(asked, Some(Kind::TurnOffSandboxes));
 }
 
-/// A task sent to a server still getting ready waits, and says for what and
+/// A task sent to a computer still getting ready waits, and says for what and
 /// how far that is, wherever it would otherwise look slow. Another can be
 /// sent there all the while.
 #[test]
-fn a_task_waits_for_its_server_to_get_ready() {
+fn a_task_waits_for_its_computer_to_get_ready() {
     let halfway = |held: &mut wire::SandboxesHeld| {
         held.getting_ready = true;
         held.downloaded_percent = Some(40);
     };
-    let (mut desk, atlas) = with_server(shown::held(halfway));
+    let (mut desk, atlas) = with_computer(shown::held(halfway));
     desk.runs_on(atlas);
     desk.says(|it| {
         let at = it.said.providers.last_mut().unwrap();
-        at.trouble = SandboxTrouble::ServerGettingReady as i32;
+        at.trouble = SandboxTrouble::DeviceGettingReady as i32;
     });
     let agent = desk.in_chat();
     desk.sandbox_is(|at| {
-        at.provider_id = atlas.host_id();
+        at.sandbox_provider_id = atlas.host_id();
         at.power = SandboxPower::Starting as i32;
-        at.trouble = SandboxTrouble::ServerGettingReady as i32;
+        at.trouble = SandboxTrouble::DeviceGettingReady as i32;
     });
     let says = desk.chat_says().unwrap();
     assert_eq!(says.title, "Starts when atlas is ready. 40% downloaded.");
@@ -2482,14 +2485,14 @@ fn a_task_waits_for_its_server_to_get_ready() {
     let says = desk.chat_says().unwrap();
     assert_eq!(says.title, "Starts when atlas is ready.");
 
-    desk.sandbox_is(|at| at.provider_id = atlas.host_id());
+    desk.sandbox_is(|at| at.sandbox_provider_id = atlas.host_id());
     assert_eq!(desk.chat_says(), None);
     assert_ne!(line(&desk), waits);
 }
 
 #[test]
-fn a_server_out_of_reach_is_not_asked_for_anything() {
-    let (mut desk, atlas) = with_server(asks_a_password());
+fn a_computer_out_of_reach_is_not_asked_for_anything() {
+    let (mut desk, atlas) = with_computer(asks_a_password());
     desk.w.cut(desk.laptop, atlas);
     desk.w.settle();
     let page = desk.page().clone();

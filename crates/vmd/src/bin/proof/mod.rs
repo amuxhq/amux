@@ -7,10 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use tonic::transport::{Channel, Endpoint};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
-    CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
-    DescribeMachinesRequest, ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest,
-    SaveMachineCopyRequest, SleepMachinesRequest, StartVirtualMachineRequest,
-    StopVirtualMachineRequest,
+    CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
+    ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest, SaveMachineCopyRequest,
+    SleepMachinesRequest, StartMachineRequest, StopMachineRequest,
 };
 
 /// Older than every release, so that none of them is kept in its place.
@@ -129,7 +128,7 @@ pub async fn main() -> Result<()> {
         ["gives-back", memory_mib] => sleeps::gives_back(memory_mib.parse()?).await,
         ["fills", memory_mib] => sleeps::fills(memory_mib.parse()?).await,
         ["many", count, memory_mib] => sleeps::many(count.parse()?, memory_mib.parse()?).await,
-        _ => bail!("see docs/SANDBOX_SERVERS.md"),
+        _ => bail!("see docs/SANDBOX_COMPUTERS.md"),
     }
 }
 
@@ -148,7 +147,7 @@ pub fn client() -> Client {
 }
 
 pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<()> {
-    let request = CreateVirtualMachineRequest {
+    let request = CreateMachineRequest {
         name: name.into(),
         size: Some(MachineSize {
             cpus: 2,
@@ -156,7 +155,7 @@ pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<(
         }),
         copy: copy.map(str::to_owned),
     };
-    client().create_virtual_machine(request).await?;
+    client().create_machine(request).await?;
     Ok(())
 }
 
@@ -169,23 +168,21 @@ pub async fn start(name: &str) -> Result<()> {
     let size = machine.context("no such machine")?.size;
     let name = name.into();
     client()
-        .start_virtual_machine(StartVirtualMachineRequest { name, size })
+        .start_machine(StartMachineRequest { name, size })
         .await?;
     Ok(())
 }
 
 pub async fn stop(name: &str) -> Result<()> {
     let name = name.into();
-    client()
-        .stop_virtual_machine(StopVirtualMachineRequest { name })
-        .await?;
+    client().stop_machine(StopMachineRequest { name }).await?;
     Ok(())
 }
 
 pub async fn delete(name: &str) -> Result<()> {
     let name = name.into();
     client()
-        .delete_virtual_machine(DeleteVirtualMachineRequest { name })
+        .delete_machine(DeleteMachineRequest { name })
         .await?;
     Ok(())
 }

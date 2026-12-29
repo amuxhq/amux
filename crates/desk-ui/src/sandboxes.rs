@@ -149,7 +149,7 @@ pub(crate) fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
         .menu(does)
 }
 
-/// How much of a server they may have, and what comes of that much.
+/// How much of a computer they may have, and what comes of that much.
 fn amount(it: &Amount) -> El<Do> {
     let sizes = it.choices.iter();
     let sizes =

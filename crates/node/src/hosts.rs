@@ -39,7 +39,7 @@ impl ProfileRuntime {
             fresh: false,
             folders: self.folders(),
             push_key: self.push_key(),
-            sandbox_server: self.server_said(),
+            sandboxes: self.said_of_holding(),
             github: self.github_said(),
             approvals: self.commands.asked(),
             experimental: wire::experimental::Map::new(),

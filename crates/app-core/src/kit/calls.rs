@@ -82,8 +82,8 @@ macro_rules! with_calls {
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
             Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
             Change Profile SandboxService forget_shared_file ForgetSharedFile(wire::ForgetSharedFileRequest) -> wire::ForgetSharedFileResponse;
-            Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
-            Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
+            Change Profile SandboxService recover_unknown_machine RecoverUnknownMachine(wire::RecoverUnknownMachineRequest) -> wire::RecoverUnknownMachineResponse;
+            Change Profile SandboxService delete_unknown_machine DeleteUnknownMachine(wire::DeleteUnknownMachineRequest) -> wire::DeleteUnknownMachineResponse;
 
             Listen Profile SecretService subscribe_secrets Secrets(wire::SubscribeSecretsRequest) -> wire::SubscribeSecretsResponse;
             Change Profile SecretService save_secret SaveSecret($crate::secrets::Typed) -> wire::SaveSecretResponse;
@@ -100,9 +100,9 @@ macro_rules! with_calls {
             Change Host HostService remove_folder RemoveFolder(wire::RemoveFolderRequest) -> wire::RemoveFolderResponse;
             Change Host HostService refresh_limits RefreshLimits(wire::RefreshLimitsRequest) -> wire::RefreshLimitsResponse;
             Change Host HostService redeem_reset RedeemReset(wire::RedeemResetRequest) -> wire::RedeemResetResponse;
-            Change Host HostService set_up_sandbox_server SetUpSandboxServer(wire::SetUpSandboxServerRequest) -> wire::SetUpSandboxServerResponse;
-            Change Host HostService change_sandbox_server ChangeSandboxServer(wire::ChangeSandboxServerRequest) -> wire::ChangeSandboxServerResponse;
-            Change Host HostService turn_off_sandbox_server TurnOffSandboxServer(wire::TurnOffSandboxServerRequest) -> wire::TurnOffSandboxServerResponse;
+            Change Host HostService set_up_sandboxes SetUpSandboxes(wire::SetUpSandboxesRequest) -> wire::SetUpSandboxesResponse;
+            Change Host HostService change_sandboxes ChangeSandboxes(wire::ChangeSandboxesRequest) -> wire::ChangeSandboxesResponse;
+            Change Host HostService turn_off_sandboxes TurnOffSandboxes(wire::TurnOffSandboxesRequest) -> wire::TurnOffSandboxesResponse;
 
             Change Host AgentService create_agent CreateAgent(wire::CreateAgentRequest) -> wire::CreateAgentResponse;
             Change Host AgentService send_input SendInput(wire::SendInputRequest) -> wire::SendInputResponse;

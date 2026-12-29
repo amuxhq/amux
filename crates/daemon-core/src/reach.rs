@@ -324,8 +324,8 @@ impl Daemon {
     ///
     /// The line to the computer this one runs on always is: it stays in the
     /// computer, and needs no plan. SSH is where only another paired host
-    /// carries the link. A server that restarts has no way to dial this host
-    /// but through such a one, and what only that server reaches, as a sandbox
+    /// carries the link. A computer that restarts has no way to dial this host
+    /// but through such a one, and what only that computer reaches, as a sandbox
     /// on it, is not reached through two. The relay reaches those itself, and
     /// starting `ssh` beside it could ask a person for their key for nothing.
     fn wants_stream_beside(&self, host: HostId) -> bool {

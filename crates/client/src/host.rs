@@ -136,26 +136,26 @@ impl Host {
     /// Turns sandboxes on for this host, where that takes no password. Its
     /// entry says how far it is.
     pub async fn set_up_sandboxes(&self, memory_gb: u32, disk_gb: u32) -> Result<(), RpcError> {
-        let request = wire::SetUpSandboxServerRequest {
+        let request = wire::SetUpSandboxesRequest {
             memory_gb,
             disk_gb,
             password: None,
         };
-        self.stub()?.set_up_sandbox_server(request).await?;
+        self.stub()?.set_up_sandboxes(request).await?;
         Ok(())
     }
 
     /// Changes what sandboxes on this host may have between them.
     pub async fn change_sandboxes(&self, memory_gb: u32, disk_gb: u32) -> Result<(), RpcError> {
-        let request = wire::ChangeSandboxServerRequest { memory_gb, disk_gb };
-        self.stub()?.change_sandbox_server(request).await?;
+        let request = wire::ChangeSandboxesRequest { memory_gb, disk_gb };
+        self.stub()?.change_sandboxes(request).await?;
         Ok(())
     }
 
     /// Turns sandboxes off for this host, which deletes every one there.
     pub async fn turn_off_sandboxes(&self) -> Result<(), RpcError> {
-        let request = wire::TurnOffSandboxServerRequest {};
-        self.stub()?.turn_off_sandbox_server(request).await?;
+        let request = wire::TurnOffSandboxesRequest {};
+        self.stub()?.turn_off_sandboxes(request).await?;
         Ok(())
     }
 }

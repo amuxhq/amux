@@ -116,7 +116,7 @@ impl Connecting {
                     self.page = Some(page);
                     self.stage = Stage::Waiting;
                 }
-                Some(Event::ProviderId(id)) => {
+                Some(Event::SandboxProviderId(id)) => {
                     self.key.clear();
                     return Some(id);
                 }

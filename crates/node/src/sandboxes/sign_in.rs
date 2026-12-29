@@ -80,7 +80,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     let accounts: Vec<_> = me.shared().read(|list| connected(list).collect());
     let mut accounts = accounts.into_iter();
     let account = accounts.find(|(_, account)| !me.is_offline(account));
-    let (provider_id, _) = account.ok_or_else(|| {
+    let (sandbox_provider_id, _) = account.ok_or_else(|| {
         wire_error(
             ErrorCode::FailedPrecondition,
             "Connect a sandbox provider first: this device signs in on one of its machines.",
@@ -88,7 +88,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     })?;
     let id = HostId::new_v4();
     let sandbox = SharedSandbox {
-        provider_id: provider_id.as_bytes().to_vec(),
+        sandbox_provider_id: sandbox_provider_id.as_bytes().to_vec(),
         purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };

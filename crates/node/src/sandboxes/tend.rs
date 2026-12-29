@@ -8,8 +8,8 @@ use link_layer::routing::core_host;
 use sandbox_core::device::{
     APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
 };
-use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
+use sandbox_core::slots::Slots;
 use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
@@ -63,8 +63,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             return;
         };
         let line = &me.sandboxes;
-        let line = |does: &dyn Fn(&mut Places<_>)| line.in_line(&sandbox.provider_id, does);
-        account_id.get_or_insert_with(|| sandbox.provider_id.clone());
+        let line = |does: &dyn Fn(&mut Slots<_>)| line.in_line(&sandbox.sandbox_provider_id, does);
+        account_id.get_or_insert_with(|| sandbox.sandbox_provider_id.clone());
         let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.
@@ -114,7 +114,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 }
             }
         }
-        let account = me.account_of(&sandbox.provider_id);
+        let account = me.account_of(&sandbox.sandbox_provider_id);
         let asked = unit.asked.load(Ordering::Relaxed);
         if device.is_asked_again(asked) {
             line(&|line| line.pressed(unit.id));
@@ -125,7 +125,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let now = me.clock_now().max(0) as u64;
         seen.turn = me
             .sandboxes
-            .in_line(&sandbox.provider_id, |line| line.turn(unit.id, now));
+            .in_line(&sandbox.sandbox_provider_id, |line| line.turn(unit.id, now));
         let facts = account.as_ref().map(|(provider, _)| provider.facts());
         let its = entry(&sandbox, is_deleted);
         let next = device.next(&its, &seen, facts.as_ref(), now);
@@ -148,13 +148,15 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         // Its first message waits for it as any other does.
         let wanted = device.wants(&seen) || seen.has_task;
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
-        let tell = me.sandboxes.of_tells(&sandbox.provider_id, |tells| {
-            tells.account_is_of(seen.account_at);
-            if standing.up {
-                tells.is_up(unit.id);
-            }
-            tells.stands(unit.id, trouble, wanted, wait, now)
-        });
+        let tell = me
+            .sandboxes
+            .of_tells(&sandbox.sandbox_provider_id, |tells| {
+                tells.account_is_of(seen.account_at);
+                if standing.up {
+                    tells.is_up(unit.id);
+                }
+                tells.stands(unit.id, trouble, wanted, wait, now)
+            });
         if let (Tell::Now, Some(trouble)) = (tell, trouble) {
             me.tell_stopped(unit.id, sandbox.clone(), trouble).await;
         }
@@ -220,7 +222,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 });
                 if starts && matches!(done, Ok(Done::Done)) {
                     me.sandboxes
-                        .of_tells(&sandbox.provider_id, |tells| tells.started());
+                        .of_tells(&sandbox.sandbox_provider_id, |tells| tells.started());
                 }
                 let kept = me.shared_sandbox(unit.id).unwrap_or(sandbox);
                 match done {
@@ -314,9 +316,9 @@ impl Unit {
             resting: linked && said.resting,
             busy: linked && said.busy,
             paid: me.edge().is_some_and(|edge| edge.pays()),
-            account_at: me.account_changed_at(&sandbox.provider_id),
+            account_at: me.account_changed_at(&sandbox.sandbox_provider_id),
             being_kept: me.is_being_kept(self.id, sandbox),
-            server: me.server_held(sandbox),
+            computer: me.computer_held(sandbox),
             size: me.size_now(sandbox),
             ..Seen::default()
         }
@@ -345,7 +347,7 @@ impl std::convert::From<Stands> for Standing {
     }
 }
 
-/// The time zone a person is in, by the one their device is in. A server left
+/// The time zone a person is in, by the one their device is in. A computer left
 /// in the one they come with says nothing of its person, whose laptop may have
 /// told the sandbox before.
 fn persons_time_zone(device: Option<&str>) -> String {
@@ -482,7 +484,7 @@ impl ProfileRuntime {
             return Err(ProviderError::Gone.into());
         };
         let facts = provider.facts();
-        let server = self.line_of(&sandbox, provider);
+        let device = self.line_of(&sandbox, provider);
         let cloud = self
             .token_for(unit, &sandbox, provider, fresh_token)
             .await?;
@@ -507,7 +509,7 @@ impl ProfileRuntime {
                 .unwrap_or_default(),
             values: self.given_to(&sandbox),
             cloud,
-            server,
+            device,
             sleep_with: facts.sleeps_itself,
             stay_awake_with: facts.stays_awake,
             forgets: facts.memory.is_some(),
@@ -527,7 +529,7 @@ impl ProfileRuntime {
         provider: &dyn SandboxProvider,
     ) -> Option<SandboxLine> {
         let line = provider.facts().links_with?;
-        let host_id = self.server_of(sandbox)?;
+        let host_id = self.computer_of(sandbox)?;
         Some(SandboxLine { host_id, line })
     }
 
@@ -568,19 +570,19 @@ impl ProfileRuntime {
 
     /// The paired device `sandbox` runs on, by its id; none for one on a
     /// provider's.
-    fn server_of(&self, sandbox: &SharedSandbox) -> Option<Vec<u8>> {
-        let account = self
-            .shared()
-            .read(|list| connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.provider_id));
-        let server = account?.1.server_host_id;
-        (!server.is_empty()).then_some(server)
+    fn computer_of(&self, sandbox: &SharedSandbox) -> Option<Vec<u8>> {
+        let account = self.shared().read(|list| {
+            connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id)
+        });
+        let computer = account?.1.server_host_id;
+        (!computer.is_empty()).then_some(computer)
     }
 
-    /// Whether a sandbox on the person's own server that has no token could
+    /// Whether a sandbox on the person's own computer that has no token could
     /// get one now: the account pays since.
     fn may_have_a_token(&self, sandbox: &SharedSandbox) -> bool {
         sandbox.cloud.is_none()
-            && self.server_of(sandbox).is_some()
+            && self.computer_of(sandbox).is_some()
             && self.edge().is_some_and(|edge| edge.pays())
     }
 
@@ -681,7 +683,7 @@ pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
         }
         let Some(me) = runtime.upgrade() else { return };
         let machine = me.shared_sandbox(unit.id).and_then(|sandbox| {
-            let (provider, _) = me.account_of(&sandbox.provider_id)?;
+            let (provider, _) = me.account_of(&sandbox.sandbox_provider_id)?;
             Some((provider, MachineName(sandbox.machine?.name)))
         });
         drop(me);
@@ -732,7 +734,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_server_in_no_zone_of_its_own_moves_no_sandbox() {
+    fn a_computer_in_no_zone_of_its_own_moves_no_sandbox() {
         assert_eq!(persons_time_zone(Some("Europe/Oslo")), "Europe/Oslo");
         for nobodys in [Some("UTC"), Some("Etc/UTC"), None] {
             assert_eq!(persons_time_zone(nobodys), "");

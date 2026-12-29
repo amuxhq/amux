@@ -8,7 +8,7 @@ import "amux/v1/records.proto";
 import "amux/v1/sandbox.proto";
 import "amux/v1/shared_values.proto";
 
-// Everything a client does about sandboxes: the accounts and servers they
+// Everything a client does about sandboxes: the accounts and computers they
 // run on, starting work in one, and the few things a person decides about
 // one. Its chats are ordinary chats of a host whose id is the sandbox's.
 //
@@ -19,7 +19,7 @@ import "amux/v1/shared_values.proto";
 service SandboxService {
   // Everything about sandboxes, now and again whole on every change.
   rpc SubscribeSandboxes(SubscribeSandboxesRequest) returns (stream SubscribeSandboxesResponse);
-  // Connects an account or a server. The first message says which; later
+  // Connects an account or a computer. The first message says which; later
   // ones answer what the responses ask.
   rpc ConnectSandboxProvider(stream ConnectSandboxProviderRequest) returns (stream ConnectSandboxProviderResponse);
   rpc DisconnectSandboxProvider(DisconnectSandboxProviderRequest) returns (DisconnectSandboxProviderResponse);
@@ -70,9 +70,9 @@ service SandboxService {
   // Takes one away, or a whole skill.
   rpc ForgetSharedFile(ForgetSharedFileRequest) returns (ForgetSharedFileResponse);
   // Takes up a machine none of this person's devices knows.
-  rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
+  rpc RecoverUnknownMachine(RecoverUnknownMachineRequest) returns (RecoverUnknownMachineResponse);
   // Deletes a machine none of this person's devices knows.
-  rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
+  rpc DeleteUnknownMachine(DeleteUnknownMachineRequest) returns (DeleteUnknownMachineResponse);
 }
 
 message SubscribeSandboxesRequest {}
@@ -108,8 +108,8 @@ enum SandboxTrouble {
   SANDBOX_TROUBLE_TOO_MANY_AWAKE = 3;
   // The provider is full, slow or down, and has been for a minute.
   SANDBOX_TROUBLE_BUSY = 4;
-  // The person's own server is offline.
-  SANDBOX_TROUBLE_SERVER_OFFLINE = 5;
+  // The person's own computer is offline.
+  SANDBOX_TROUBLE_DEVICE_OFFLINE = 5;
   // The provider no longer has the machine.
   SANDBOX_TROUBLE_GONE = 6;
   // The amux account's plan does not include hosted sandboxes.
@@ -120,16 +120,16 @@ enum SandboxTrouble {
   // It started and never took what it was told, so it was stopped. It is left
   // so until somebody newly wants it awake.
   SANDBOX_TROUBLE_NEVER_ANSWERED = 11;
-  // The person's own server was only just set up: it starts when that one is
+  // The person's own computer was only just set up: it starts when that one is
   // ready, whose entry says how far it is.
-  SANDBOX_TROUBLE_SERVER_GETTING_READY = 12;
+  SANDBOX_TROUBLE_DEVICE_GETTING_READY = 12;
   // Every start the account's plan has for now is used up, and the provider
   // said when the next one is to be had.
   SANDBOX_TROUBLE_STARTS_USED = 13;
   // The provider will not have this one as it is asked for, at its size say,
   // whatever else it takes.
   SANDBOX_TROUBLE_REFUSED = 14;
-  // Its server ended it for want of memory, and it started again: its files
+  // Its computer ended it for want of memory, and it started again: its files
   // are there, and what ran is not.
   SANDBOX_TROUBLE_ENDED_FOR_MEMORY = 15;
   // The person's own computer is short of memory and stopped it where it was.
@@ -138,7 +138,7 @@ enum SandboxTrouble {
 }
 
 message SandboxProviderStatus {
-  bytes provider_id = 1;
+  bytes sandbox_provider_id = 1;
   SandboxProviderKind kind = 2;
   string label = 3;
   SandboxTrouble trouble = 4;
@@ -149,12 +149,12 @@ message SandboxProviderStatus {
   // A machine that is there can take another size. Otherwise a size is for
   // the next one.
   bool resizes = 8;
-  // The paired host it is, for a person's own server.
+  // The paired host it is, for a person's own computer.
   bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
   optional int64 starts_from_ms = 10;
   // What it costs and has left, as this device last read it there; absent for
-  // a person's own server, and with only the page until it has been read.
+  // a person's own computer, and with only the page until it has been read.
   SandboxProviderUsage usage = 11;
 }
 
@@ -243,7 +243,7 @@ message SharedSkill {
 
 // The copy a repository's new sandboxes at one provider start from.
 message RepositoryAtProvider {
-  bytes provider_id = 1;
+  bytes sandbox_provider_id = 1;
   // How the making of the newest one stands.
   SetUpStanding standing = 2;
   // Absent where there is none to start from.
@@ -279,7 +279,7 @@ enum SandboxPower {
 
 message SandboxStatus {
   bytes sandbox_id = 1;
-  bytes provider_id = 2;
+  bytes sandbox_provider_id = 2;
   string repository = 3;
   StartFrom start_from = 4;
   SandboxPower power = 5;
@@ -323,7 +323,7 @@ message SandboxPlan {
 }
 
 message UnknownMachine {
-  bytes provider_id = 1;
+  bytes sandbox_provider_id = 1;
   string name = 2;
   // Whose work is on it; empty where the machine has not said.
   string repository = 3;
@@ -345,14 +345,14 @@ message ConnectSandboxProviderResponse {
     // The page the person makes a key on.
     string key_page = 1;
     // Connected, under this id.
-    bytes provider_id = 2;
+    bytes sandbox_provider_id = 2;
     // The key was refused, in the provider's words; another may be sent.
     string refused = 3;
   }
 }
 
 message DisconnectSandboxProviderRequest {
-  bytes provider_id = 1;
+  bytes sandbox_provider_id = 1;
 }
 
 message DisconnectSandboxProviderResponse {}
@@ -361,7 +361,7 @@ message StartTaskRequest {
   // The client picks it, so asking twice makes one.
   bytes sandbox_id = 1;
   // Empty: the one last used.
-  bytes provider_id = 2;
+  bytes sandbox_provider_id = 2;
   // `github.com/acme/shop`.
   string repository = 3;
   // Absent: the default branch.
@@ -425,7 +425,7 @@ message AnswerSetUpResponse {}
 
 message BuildCleanCopyRequest {
   string repository = 1;
-  bytes provider_id = 2;
+  bytes sandbox_provider_id = 2;
 }
 
 message BuildCleanCopyResponse {}
@@ -587,16 +587,16 @@ message ForgetSharedFileRequest {
 
 message ForgetSharedFileResponse {}
 
-message RecoverMachineRequest {
-  bytes provider_id = 1;
+message RecoverUnknownMachineRequest {
+  bytes sandbox_provider_id = 1;
   string name = 2;
 }
 
-message RecoverMachineResponse {}
+message RecoverUnknownMachineResponse {}
 
-message DeleteMachineRequest {
-  bytes provider_id = 1;
+message DeleteUnknownMachineRequest {
+  bytes sandbox_provider_id = 1;
   string name = 2;
 }
 
-message DeleteMachineResponse {}
+message DeleteUnknownMachineResponse {}

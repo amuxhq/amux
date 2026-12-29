@@ -661,7 +661,7 @@ impl Daemon {
                 }
                 self.providers_said(host, entry.providers);
                 self.folders_said(host, entry.folders);
-                self.sandbox_server_said(host, entry.sandbox_server);
+                self.sandboxes_said(host, entry.sandboxes);
                 self.github_said(host, entry.github);
                 self.approvals_said(host, entry.approvals);
                 self.experiments_said(host, entry.experimental);

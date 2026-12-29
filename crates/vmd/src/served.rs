@@ -1,4 +1,4 @@
-//! A server on this computer for tests of what is downloaded.
+//! A computer on this computer for tests of what is downloaded.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

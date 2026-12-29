@@ -1,8 +1,8 @@
-//! Every machine on the server, and what is asked of them.
+//! Every machine on the computer, and what is asked of them.
 //!
 //! ```text
 //! <root>/config.json   what the person allowed
-//! <root>/pool          the file everything below is in, where the server's
+//! <root>/pool          the file everything below is in, where the computer's
 //!                      own filesystem can't clone
 //! <root>/store/        machines/ copies/ images/ tools/
 //! ```
@@ -44,7 +44,7 @@ pub struct Config {
     pub network: [u8; 2],
     /// The sandbox image, by a name that never changes what it means.
     pub image: String,
-    /// Who may ask: the user the server's amux runs as.
+    /// Who may ask: the user the computer's amux runs as.
     pub owner: u32,
     pub account: String,
     /// Somebody else set this up for that account, and changes it.
@@ -266,7 +266,7 @@ impl Held {
 }
 
 impl Service {
-    /// Opens what is on this server and carries on whatever was under way
+    /// Opens what is on this computer and carries on whatever was under way
     /// when the last service ended. `on` makes ready what the machines in its
     /// folder are on.
     pub fn open(
@@ -339,7 +339,7 @@ impl Service {
     fn changeable(&self) -> Done<()> {
         match self.config().by_administrator {
             true => Err(Failed::Refused(
-                "An administrator of this server set its sandboxes up, and changes them.".into(),
+                "An administrator of this computer set its sandboxes up, and changes them.".into(),
             )),
             false => Ok(()),
         }
@@ -552,7 +552,7 @@ impl Service {
         Ok(held.told())
     }
 
-    /// A size this server can give. Zero asks for what suits most.
+    /// A size this computer can give. Zero asks for what suits most.
     fn fit(&self, asked: Size) -> Result<Size> {
         let largest = self.largest();
         let within = |asked: u32, usual: u32, most: u32| match asked {
@@ -707,7 +707,7 @@ impl Service {
     }
 
     /// Where the connections that the machine called `name` makes to `port`
-    /// of its server come out.
+    /// of its computer come out.
     pub fn socket(&self, name: &str, port: u32) -> Option<PathBuf> {
         let held = self.held(name).ok()?;
         held.machine.socket(&format!("vsock_{port}")).ok()

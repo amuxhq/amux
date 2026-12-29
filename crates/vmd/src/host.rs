@@ -1,4 +1,4 @@
-//! What a machine needs of the server: a process of its own, a network of
+//! What a machine needs of the computer: a process of its own, a network of
 //! its own, and to be on the hardware its memory was saved on.
 
 use std::ops::Range;
@@ -26,7 +26,7 @@ pub const SLICE: &str = "amuxvm.slice";
 /// Every machine's network interface starts with this, and no other does.
 pub const TAP: &str = "amuxvm";
 
-/// The servers machines ask for names when this one's own can't be reached
+/// The computers machines ask for names when this one's own can't be reached
 /// from them, as a resolver on the loopback can't.
 const PUBLIC_DNS: &str = "1.1.1.1";
 
@@ -53,7 +53,7 @@ pub fn command(program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Where a machine is on this server. Its number is its own for as long as
+/// Where a machine is on this computer. Its number is its own for as long as
 /// it exists, since its memory remembers its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -138,7 +138,7 @@ impl Place {
         Some(Path::new("/proc").join(processes.lines().next()?))
     }
 
-    /// What it has of the server's memory, in MiB. Pages it only read from
+    /// What it has of the computer's memory, in MiB. Pages it only read from
     /// its memory file are not among that: the kernel takes them when it needs
     /// them.
     pub fn holds_mib(self) -> Option<u64> {
@@ -178,7 +178,7 @@ impl Place {
         let unit = format!("--unit={}", self.unit());
         let slice = format!("--slice={SLICE}");
         let user = format!("--property=User={VM_USER}");
-        // As the server goes down, the service puts it to sleep first.
+        // As the computer goes down, the service puts it to sleep first.
         let after = format!("--property=Before={}", setup::SERVICE);
         let hidden = format!("--property=TemporaryFileSystem={}", machines.display());
         let own = format!("--property=BindPaths={}", dir.display());
@@ -215,7 +215,7 @@ impl Place {
 
     /// Ends the process, as pulling the plug would.
     pub fn end(self) -> Result<()> {
-        // As the server goes down, stopping it would wait for this service to
+        // As the computer goes down, stopping it would wait for this service to
         // have ended.
         let how: &[&str] = match is_going_down() {
             true => &["kill", "--signal=KILL"],
@@ -310,7 +310,7 @@ pub fn fingerprint(firecracker: &str) -> Result<String> {
     Ok(found)
 }
 
-/// Whether the server is being shut down or started again.
+/// Whether the computer is being shut down or started again.
 pub fn is_going_down() -> bool {
     let said = Command::new("systemctl").arg("is-system-running").output();
     // It fails with every answer but one.
@@ -319,7 +319,7 @@ pub fn is_going_down() -> bool {
 
 const FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
 
-/// The name server machines ask, by what the server itself uses now.
+/// The name server machines ask, by what the computer itself uses now.
 fn resolver_now() -> String {
     let resolvers = ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"]
         .iter()
@@ -327,7 +327,7 @@ fn resolver_now() -> String {
     resolver(&resolvers.unwrap_or_default())
 }
 
-/// What the server lets machines do now: every rule that names them, whichever
+/// What the computer lets machines do now: every rule that names them, whichever
 /// firewall has it, and whether it passes anything on at all. Whatever starts a
 /// firewall anew takes other programs' rules away with its own.
 fn rules_now() -> String {
@@ -340,8 +340,8 @@ fn rules_now() -> String {
     format!("{}{}", forwards.unwrap_or_default(), theirs.join("\n"))
 }
 
-/// Lets machines out to the internet and nowhere else: not to this server,
-/// not to the network it is on, and not to each other. The server may reach
+/// Lets machines out to the internet and nowhere else: not to this computer,
+/// not to the network it is on, and not to each other. The computer may reach
 /// them. Names they ask `resolver` for.
 fn set_rules(network: [u8; 2], resolver: &str) -> Result<()> {
     fs::write(FORWARD, "1")?;
@@ -444,8 +444,8 @@ table inet {TAP} {{
     )
 }
 
-/// A Linux server, as machines see it.
-pub struct Server {
+/// A Linux computer, as machines see it.
+pub struct Computer {
     pub network: [u8; 2],
     pub firecracker: PathBuf,
     pub machines: PathBuf,
@@ -454,7 +454,7 @@ pub struct Server {
     pub net: Mutex<Net>,
 }
 
-/// What machines were last given of the server's network.
+/// What machines were last given of the computer's network.
 #[derive(Default)]
 pub struct Net {
     resolver: String,
@@ -463,7 +463,7 @@ pub struct Net {
 }
 
 impl Net {
-    /// Sets what machines need of the server's network, unless it is as this
+    /// Sets what machines need of the computer's network, unless it is as this
     /// last left it: a laptop is taken to another network, and other programs
     /// set the firewall up anew.
     fn keep(&mut self, network: [u8; 2]) -> Result<()> {
@@ -481,8 +481,8 @@ impl Net {
     }
 }
 
-impl Server {
-    /// Has this server ready to run what is in `store`.
+impl Computer {
+    /// Has this computer ready to run what is in `store`.
     pub fn ready(store: &Path, network: [u8; 2]) -> Result<Self> {
         // Firecracker's user passes through these to its own machine's
         // folder, and can list neither.
@@ -493,7 +493,7 @@ impl Server {
         let mut net = Net::default();
         net.keep(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
-        Ok(Server {
+        Ok(Computer {
             network,
             firecracker: firecracker(),
             machines,
@@ -510,7 +510,7 @@ impl Server {
     }
 }
 
-impl Host for Server {
+impl Host for Computer {
     fn address(&self, machine: &Machine) -> String {
         self.place(machine).inside()
     }
@@ -643,7 +643,7 @@ impl Host for Server {
     }
 }
 
-/// Sets what all machines have together, until the server restarts.
+/// Sets what all machines have together, until the computer restarts.
 fn set_of_slice(properties: &[&str]) -> Result<()> {
     let set = ["set-property", "--runtime", SLICE];
     command("systemctl", &[&set[..], properties].concat())?;

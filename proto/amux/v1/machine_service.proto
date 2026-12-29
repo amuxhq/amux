@@ -2,10 +2,10 @@ syntax = "proto3";
 
 package amux.v1;
 
-// The virtual machines a person's own Linux server holds for sandboxes.
+// The virtual machines a person's own Linux computer holds for sandboxes.
 //
 // `amux vmd`, the root service, answers it on its local socket. The
-// server's daemon passes the same calls on from the person's other devices.
+// computer's daemon passes the same calls on from the person's other devices.
 //
 // Each call is one plain request: nothing waits for a machine to reach a
 // state but RunInMachine, which waits for a wake that is under way, and
@@ -29,10 +29,10 @@ service MachineService {
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
   // answers the machine that is there.
-  rpc CreateVirtualMachine(CreateVirtualMachineRequest) returns (CreateVirtualMachineResponse);
-  rpc StartVirtualMachine(StartVirtualMachineRequest) returns (StartVirtualMachineResponse);
+  rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
+  rpc StartMachine(StartMachineRequest) returns (StartMachineResponse);
   // Puts a machine to sleep, with its memory.
-  rpc StopVirtualMachine(StopVirtualMachineRequest) returns (StopVirtualMachineResponse);
+  rpc StopMachine(StopMachineRequest) returns (StopMachineResponse);
   // Puts every machine to sleep, for a computer or an amux that is about to
   // stop, and answers once none is on its way there. They are not waited for
   // to give back memory first, so more of it is written.
@@ -40,8 +40,8 @@ service MachineService {
   // Says that somebody looks at a machine for as long as the call is open: it
   // is not stopped to make room for others then, and of those that were it
   // goes on first. Nothing is answered.
-  rpc HoldVirtualMachine(HoldVirtualMachineRequest) returns (stream HoldVirtualMachineResponse);
-  rpc DeleteVirtualMachine(DeleteVirtualMachineRequest) returns (DeleteVirtualMachineResponse);
+  rpc HoldMachine(HoldMachineRequest) returns (stream HoldMachineResponse);
+  rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
   // Runs a script as root inside, and answers when it ends.
   rpc RunInMachine(RunInMachineRequest) returns (RunInMachineResponse);
   // Saves a machine's disk, awake or asleep, for others to start from.
@@ -67,19 +67,19 @@ enum MachinePower {
   MACHINE_POWER_PAUSED = 6;
 }
 
-message VirtualMachine {
+message Machine {
   string name = 1;
   MachinePower power = 2;
   MachineSize size = 3;
-  // Its address on the server, where the server's own daemon reaches it.
+  // Its address on the computer, where the computer's own daemon reaches it.
   string address = 4;
   // Why its last start failed. Empty when it did not.
   string problem = 5;
   int64 made_at_ms = 6;
-  // The server ended it for want of memory since it last slept, so what ran in
+  // The computer ended it for want of memory since it last slept, so what ran in
   // it is gone.
   bool ran_out_of_memory = 7;
-  // What it has now of the server's memory, and of the disk for itself alone.
+  // What it has now of the computer's memory, and of the disk for itself alone.
   uint64 held_memory_mib = 8;
   uint64 held_disk_bytes = 9;
 }
@@ -87,7 +87,7 @@ message VirtualMachine {
 message DescribeMachinesRequest {}
 
 message DescribeMachinesResponse {
-  string server_name = 1;
+  string computer_name = 1;
   MachineLimits limits = 2;
   // What awake machines really hold between them, and what machines, copies
   // and the image take on disk.
@@ -114,7 +114,7 @@ message MachinesPreparing {
   string problem = 2;
 }
 
-// What the person allows sandboxes on this server.
+// What the person allows sandboxes on this computer.
 message MachineLimits {
   uint64 memory_mib = 1;
   uint64 disk_bytes = 2;
@@ -145,7 +145,7 @@ message UpdateMachineServiceResponse {}
 message ListMachinesRequest {}
 
 message ListMachinesResponse {
-  repeated VirtualMachine machines = 1;
+  repeated Machine machines = 1;
   repeated MachineCopy copies = 2;
 }
 
@@ -154,46 +154,46 @@ message MachineCopy {
   uint64 disk_bytes = 2;
 }
 
-message CreateVirtualMachineRequest {
+message CreateMachineRequest {
   string name = 1;
   MachineSize size = 2;
   // The copy to start from. Absent: the plain image.
   optional string copy = 3;
 }
 
-message CreateVirtualMachineResponse {
-  VirtualMachine machine = 1;
+message CreateMachineResponse {
+  Machine machine = 1;
 }
 
-message StartVirtualMachineRequest {
+message StartMachineRequest {
   string name = 1;
   // The size to have from its next start from disk on.
   MachineSize size = 2;
 }
 
-message StartVirtualMachineResponse {}
+message StartMachineResponse {}
 
-message StopVirtualMachineRequest {
+message StopMachineRequest {
   string name = 1;
 }
 
-message StopVirtualMachineResponse {}
+message StopMachineResponse {}
 
 message SleepMachinesRequest {}
 
 message SleepMachinesResponse {}
 
-message HoldVirtualMachineRequest {
+message HoldMachineRequest {
   string name = 1;
 }
 
-message HoldVirtualMachineResponse {}
+message HoldMachineResponse {}
 
-message DeleteVirtualMachineRequest {
+message DeleteMachineRequest {
   string name = 1;
 }
 
-message DeleteVirtualMachineResponse {}
+message DeleteMachineResponse {}
 
 message RunInMachineRequest {
   string name = 1;

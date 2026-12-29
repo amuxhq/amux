@@ -348,7 +348,7 @@ fn saved_at(name: &str) -> Result<SystemTime> {
     Ok(memory_file(name)?.modified()?)
 }
 
-/// What all machines hold of the server's memory.
+/// What all machines hold of the computer's memory.
 fn held_mib() -> Result<u64> {
     let told = std::fs::read_to_string("/sys/fs/cgroup/amuxvm.slice/memory.stat")?;
     let held = told.lines().find_map(|line| line.strip_prefix("anon "));

@@ -51,7 +51,7 @@ pub async fn connect(client: &Client, to: &str) -> Result<()> {
             .context("the daemon stopped")?
             .map_err(crate::refused)?
         {
-            Event::ProviderId(id) => break id,
+            Event::SandboxProviderId(id) => break id,
             Event::Refused(words) => eprintln!("{}", once::key_refused(&words)),
             Event::KeyPage(page) => println!("Make a key for amux here:\n  {page}\n"),
         }
@@ -66,7 +66,7 @@ pub async fn connect(client: &Client, to: &str) -> Result<()> {
     let said = sandboxes.now().await.map_err(crate::refused)?;
     let mut held = said.into_iter().flat_map(|said| said.providers);
     let label = held
-        .find(|at| at.provider_id == provider)
+        .find(|at| at.sandbox_provider_id == provider)
         .map(|at| at.label);
     match label.filter(|label| !label.is_empty()) {
         Some(label) => println!("✓ Connected as {label}"),
@@ -129,13 +129,13 @@ fn table(counted: &[Counted]) -> String {
 
 /// What the person called one of the connected providers with `--on`: its
 /// name as amux writes it, the word `amux sandbox connect` takes, or a
-/// server's name.
+/// computer's name.
 fn named<'a>(said: &'a SubscribeSandboxesResponse, names: &[String], on: &str) -> Result<&'a [u8]> {
     let kind = ProviderKind::typed(on).map(ProviderKind::wire);
     let named = |name: &str| name.eq_ignore_ascii_case(on);
     let mut found = (said.providers.iter().zip(names))
         .filter(|(at, name)| named(name) || kind == Some(at.kind()))
-        .map(|(at, _)| &at.provider_id[..]);
+        .map(|(at, _)| &at.sandbox_provider_id[..]);
     match (found.next(), found.next()) {
         (Some(id), None) => Ok(id),
         (Some(_), Some(_)) => Err(anyhow!(
@@ -174,7 +174,7 @@ pub async fn start(
             "nothing to run sandboxes on yet; `amux sandbox connect boat` connects an account"
         ),
         (Some(on), _) => Some(named(&said, &names, on)?),
-        (None, [only]) => Some(&only.provider_id[..]),
+        (None, [only]) => Some(&only.sandbox_provider_id[..]),
         // The daemon knows which this repository used last.
         (None, _) => None,
     };
@@ -190,7 +190,7 @@ pub async fn start(
     let id = agent.agent_id.clone();
     let task = wire::StartTaskRequest {
         sandbox_id: sandbox.clone(),
-        provider_id: provider.map(<[u8]>::to_vec).unwrap_or_default(),
+        sandbox_provider_id: provider.map(<[u8]>::to_vec).unwrap_or_default(),
         repository: repository.clone(),
         start_from: from,
         agent: Some(agent),
@@ -297,7 +297,7 @@ mod tests {
 
     fn provider(id: u8, kind: SandboxProviderKind, label: &str) -> SandboxProviderStatus {
         SandboxProviderStatus {
-            provider_id: vec![id],
+            sandbox_provider_id: vec![id],
             kind: kind as i32,
             label: label.to_owned(),
             ..SandboxProviderStatus::default()
@@ -307,7 +307,7 @@ mod tests {
     fn sandbox(repository: &str, provider: u8, power: SandboxPower) -> SandboxStatus {
         SandboxStatus {
             repository: repository.to_owned(),
-            provider_id: vec![provider],
+            sandbox_provider_id: vec![provider],
             power: power as i32,
             ..SandboxStatus::default()
         }
@@ -318,7 +318,7 @@ mod tests {
             providers: vec![
                 provider(1, SandboxProviderKind::Boat, "ada@example.com"),
                 provider(2, SandboxProviderKind::E2b, "acme"),
-                provider(3, SandboxProviderKind::Server, "nova"),
+                provider(3, SandboxProviderKind::Device, "nova"),
             ],
             sign_ins: vec![ProgramSignInStatus {
                 program: "claude".to_owned(),

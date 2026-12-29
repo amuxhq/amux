@@ -269,7 +269,7 @@ impl Net {
             runs_agents: true,
             // Somebody is at every host of a test, whatever runs it, but at
             // one that is to be a server.
-            server: self.launch(&host.info, None).own_server.is_some(),
+            server: self.launch(&host.info, None).held_here.is_some(),
             lan: decl.lan.then(|| LanOptions {
                 bind: SocketAddr::new(loopback(decl), 0),
                 socket: None,

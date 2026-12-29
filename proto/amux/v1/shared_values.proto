@@ -114,20 +114,20 @@ enum SandboxProviderKind {
   SANDBOX_PROVIDER_KIND_BOAT = 1;
   SANDBOX_PROVIDER_KIND_SPRITES = 2;
   SANDBOX_PROVIDER_KIND_E2B = 3;
-  // The person's own server, a paired host.
-  SANDBOX_PROVIDER_KIND_SERVER = 4;
+  // The person's own computer, a paired host.
+  SANDBOX_PROVIDER_KIND_DEVICE = 4;
 }
 
-// An account or server sandboxes run on.
+// An account or computer sandboxes run on.
 message SharedSandboxProvider {
   SandboxProviderKind kind = 1;
-  // What opens the account. Empty for the person's own server, which answers
+  // What opens the account. Empty for the person's own computer, which answers
   // a paired device, and for an account that was disconnected: the rest is
   // kept for when it is connected again, as its machines are still there.
   string key = 2;
-  // The account as the provider names it, or the server's name.
+  // The account as the provider names it, or the computer's name.
   string label = 3;
-  // The paired host that runs the machines, for the person's own server.
+  // The paired host that runs the machines, for the person's own computer.
   bytes server_host_id = 4;
   // What this person's machines are marked with in the account, in their
   // names, so nobody else's there are ever touched. Up to six lowercase
@@ -315,7 +315,7 @@ message PreparedCopy {
 // (`github.com/acme/shop`).
 message SharedRepository {
   // The provider its last sandbox was started on.
-  bytes provider_id = 1;
+  bytes sandbox_provider_id = 1;
   // The size its new sandboxes get; absent, the provider's default.
   SandboxSize size = 2;
 }
@@ -382,9 +382,9 @@ enum SandboxPurpose {
 // chat. Its id is its host id.
 message SharedSandbox {
   string repository = 1;
-  bytes provider_id = 2;
+  bytes sandbox_provider_id = 2;
   StartFrom start_from = 3;
-  // Absent on a sandbox of the person's own server.
+  // Absent on a sandbox of the person's own computer.
   CloudToken cloud = 4;
   // What was asked of the provider, kept before it is first asked, so a
   // device that asks again asks for the same machine. Absent until a

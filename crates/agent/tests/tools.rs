@@ -282,24 +282,24 @@ impl HostService for Fleet {
         Err(Status::unimplemented("remove"))
     }
 
-    async fn set_up_sandbox_server(
+    async fn set_up_sandboxes(
         &self,
-        _: Request<wire::SetUpSandboxServerRequest>,
-    ) -> Result<Response<wire::SetUpSandboxServerResponse>, Status> {
+        _: Request<wire::SetUpSandboxesRequest>,
+    ) -> Result<Response<wire::SetUpSandboxesResponse>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
 
-    async fn change_sandbox_server(
+    async fn change_sandboxes(
         &self,
-        _: Request<wire::ChangeSandboxServerRequest>,
-    ) -> Result<Response<wire::ChangeSandboxServerResponse>, Status> {
+        _: Request<wire::ChangeSandboxesRequest>,
+    ) -> Result<Response<wire::ChangeSandboxesResponse>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
 
-    async fn turn_off_sandbox_server(
+    async fn turn_off_sandboxes(
         &self,
-        _: Request<wire::TurnOffSandboxServerRequest>,
-    ) -> Result<Response<wire::TurnOffSandboxServerResponse>, Status> {
+        _: Request<wire::TurnOffSandboxesRequest>,
+    ) -> Result<Response<wire::TurnOffSandboxesResponse>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
 

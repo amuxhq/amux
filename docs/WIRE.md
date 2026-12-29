@@ -30,7 +30,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`sandbox_service.proto`](../proto/amux/v1/sandbox_service.proto) | `SandboxService`: the providers sandboxes run on, starting work in one, the files and texts they are given, and what a person decides about one ([sandboxes](SANDBOXES.md)) |
 | [`sandbox_control_service.proto`](../proto/amux/v1/sandbox_control_service.proto) | `SandboxControlService`: what a sandbox answers the devices that control it |
 | [`sandbox.proto`](../proto/amux/v1/sandbox.proto) | What a sandbox is told as it starts or wakes, and what it says of itself |
-| [`machine_service.proto`](../proto/amux/v1/machine_service.proto) | `MachineService`: the virtual machines a person's own computer holds for sandboxes ([sandboxes on a server](SANDBOX_SERVERS.md)) |
+| [`machine_service.proto`](../proto/amux/v1/machine_service.proto) | `MachineService`: the virtual machines a person's own computer holds for sandboxes ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)) |
 | [`shared_values.proto`](../proto/amux/v1/shared_values.proto) | The list of named values a person's devices share, and what each name holds |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
@@ -69,7 +69,7 @@ to show something, ask your node; to do something, address the owner.
 - **What only some hosts serve.** A sandbox answers the devices that control
   it with `SandboxControlService` ([sandboxes](SANDBOXES.md)), and a computer
   that holds sandboxes answers `MachineService` for its virtual machines
-  ([sandboxes on a server](SANDBOX_SERVERS.md)).
+  ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)).
 
 | Caller | Transport | Services |
 | --- | --- | --- |
@@ -284,7 +284,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 | `ListStartPoints` | a stream of whole answers: the default branch, other branches and open pull requests | Where new work in a repository can start. For a new worktree it names a folder and is asked of that folder's host; for a sandbox it names the repository and is asked of the host the client is attached to, which needs no other device on. A host with a checkout answers at once with what git knows, then again with what GitHub says or why it says nothing; each answer replaces the one before, and the stream ends with the last. Refused to an agent |
-| `SetUpSandboxServer`, `ChangeSandboxServer`, `TurnOffSandboxServer` | to the first, how it went with root; nothing to the others | Has the host hold sandboxes for its person, with how much memory and disk, or no more ([sandboxes on a server](SANDBOX_SERVERS.md)) |
+| `SetUpSandboxes`, `ChangeSandboxes`, `TurnOffSandboxes` | to the first, how it went with root; nothing to the others | Has the host hold sandboxes for its person, with how much memory and disk, or no more ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)) |
 | `TakeVaults` | a stream, as the two devices agree | Lets the host in to the vaults the person's secrets are locked to, while amux is open on both ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
 | `SignInProgram` | a stream of cards: a page to open, a code, a box to paste into | Signs an agent's program or GitHub in, on the host that is asked or for every sandbox, as the first message says; later ones are what the person typed. Where the person is at another device the sign-in outlives the call, and asking again goes on with it. A person's act, refused to an agent |
 | `CheckPrograms` | nothing | Reads again whether each coding tool and `gh` is signed in and, at most once a day, whether a newer version is out. Asked as a person looks at them; what it finds is on the host's entry |

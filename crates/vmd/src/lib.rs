@@ -1,4 +1,4 @@
-//! The root service that holds a Linux server's virtual machines for
+//! The root service that holds a Linux computer's virtual machines for
 //! sandboxes. See the crate's README.
 
 #![cfg(unix)] // out of scope on Windows: holding sandboxes

@@ -2,7 +2,7 @@
 //! sandboxes of two repositories.
 
 use wire::program_sign_in_card::State;
-use wire::sandbox_server::Standing;
+use wire::sandboxes_on_host::Standing;
 use wire::to_replace::What;
 use wire::{
     SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal,
@@ -87,7 +87,7 @@ impl Sandboxes {
     pub fn all_well(&mut self) {
         self.on = true;
         self.said.providers = vec![wire::SandboxProviderStatus {
-            provider_id: BOAT.to_vec(),
+            sandbox_provider_id: BOAT.to_vec(),
             kind: wire::SandboxProviderKind::Boat as i32,
             label: "ada@example.com".to_owned(),
             sizes: vec![size(8, 4), size(16, 8), size(32, 16)],
@@ -156,26 +156,26 @@ impl Sandboxes {
         self.said.sandboxes = each.collect();
     }
 
-    /// They run on this server too, and three of them are there.
-    pub fn on_a_server(&mut self, host: Vec<u8>, name: &str) {
+    /// They run on this computer too, and three of them are there.
+    pub fn on_a_computer(&mut self, host: Vec<u8>, name: &str) {
         self.all_well();
         self.said.sandboxes = [1, 2, 3]
             .map(|n| SandboxStatus {
-                provider_id: host.clone(),
+                sandbox_provider_id: host.clone(),
                 ..one(vec![n; 32])
             })
             .into();
         self.said.providers.push(runs_on(host, name));
     }
 
-    /// They run here, on `server` and at three companies, which said at `now`
+    /// They run here, on `computer` and at three companies, which said at `now`
     /// what they charged.
-    pub fn charged(&mut self, here: Vec<u8>, server: Vec<u8>, now: i64) {
+    pub fn charged(&mut self, here: Vec<u8>, computer: Vec<u8>, now: i64) {
         use wire::SandboxProviderKind::{Boat, E2b, Sprites};
         self.all_well();
         let company = |id: &[u8], kind: wire::SandboxProviderKind, label: &str, usage| {
             wire::SandboxProviderStatus {
-                provider_id: id.to_vec(),
+                sandbox_provider_id: id.to_vec(),
                 kind: kind as i32,
                 label: label.to_owned(),
                 usage: Some(wire::SandboxProviderUsage {
@@ -214,7 +214,7 @@ impl Sandboxes {
             ),
             company(b"e2b", E2b, "team", reckoned(0, 1_350_000, None)),
             runs_on(here, ""),
-            runs_on(server, ""),
+            runs_on(computer, ""),
         ];
     }
 
@@ -222,7 +222,7 @@ impl Sandboxes {
     pub fn left_over(&mut self) {
         self.all_well();
         let machine = |name: &str| wire::UnknownMachine {
-            provider_id: BOAT.to_vec(),
+            sandbox_provider_id: BOAT.to_vec(),
             name: name.to_owned(),
             ..wire::UnknownMachine::default()
         };
@@ -327,7 +327,7 @@ impl Sandboxes {
 pub fn one(sandbox_id: Vec<u8>) -> SandboxStatus {
     SandboxStatus {
         sandbox_id,
-        provider_id: BOAT.to_vec(),
+        sandbox_provider_id: BOAT.to_vec(),
         repository: SHOP.to_owned(),
         power: SandboxPower::Awake as i32,
         size: Some(size(8, 4)),
@@ -388,7 +388,7 @@ pub const TOOLS: [(&str, i64, Says); 4] = [
 pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
     use wire::SandboxProviderKind::{E2b, Sprites};
     let account = |id: &[u8], kind: wire::SandboxProviderKind| wire::SandboxProviderStatus {
-        provider_id: id.to_vec(),
+        sandbox_provider_id: id.to_vec(),
         kind: kind as i32,
         ..Default::default()
     };
@@ -403,7 +403,7 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
             "nova",
             SHOP,
             "Try the new parser",
-            SandboxTrouble::ServerOffline,
+            SandboxTrouble::DeviceOffline,
         ),
         (
             "E2B",
@@ -450,7 +450,7 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
         sandbox.say(&agent, title);
         let from = (trouble == SandboxTrouble::StartsUsed).then_some(starts_from);
         sandboxes.push(SandboxStatus {
-            provider_id: provider.into_bytes(),
+            sandbox_provider_id: provider.into_bytes(),
             repository: address.to_owned(),
             power: SandboxPower::Starting as i32,
             trouble: trouble as i32,
@@ -478,11 +478,11 @@ pub fn starts(sandbox_id: Vec<u8>, change: Says, asked: i64) -> SandboxStatus {
     at
 }
 
-// --- the person's own servers -----------------------------------------------------
+// --- the person's own computers -----------------------------------------------------
 
-/// A server that can run them, where the account gets root by `root`.
-pub fn offered(account: &str, root: wire::RootAccess, failed: &str) -> wire::SandboxServer {
-    server(
+/// A computer that can run them, where the account gets root by `root`.
+pub fn offered(account: &str, root: wire::RootAccess, failed: &str) -> wire::SandboxesOnHost {
+    computer(
         account,
         Standing::Offered(wire::SandboxesOffered {
             root: root as i32,
@@ -494,7 +494,7 @@ pub fn offered(account: &str, root: wire::RootAccess, failed: &str) -> wire::San
 }
 
 /// One that runs them for this account, with two awake.
-pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServer {
+pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxesOnHost {
     let mut held = wire::SandboxesHeld {
         memory_gb: 40,
         disk_gb: 150,
@@ -504,14 +504,14 @@ pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServe
         ..Default::default()
     };
     change(&mut held);
-    wire::SandboxServer {
+    wire::SandboxesOnHost {
         free_disk_gb: 160,
-        ..server("ada", Standing::Held(held))
+        ..computer("ada", Standing::Held(held))
     }
 }
 
-pub fn server(account: &str, standing: Standing) -> wire::SandboxServer {
-    wire::SandboxServer {
+pub fn computer(account: &str, standing: Standing) -> wire::SandboxesOnHost {
+    wire::SandboxesOnHost {
         account: account.to_owned(),
         standing: Some(standing),
         most_memory_gb: 62,
@@ -551,20 +551,20 @@ pub fn tools(of: Machine, email: &str) {
     of.sandboxes(Sandboxes::signs_in_pages);
 }
 
-/// The devices of this person's know this server as one that runs them.
+/// The devices of this person's know this computer as one that runs them.
 pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
     wire::SandboxProviderStatus {
-        provider_id: host.clone(),
-        kind: wire::SandboxProviderKind::Server as i32,
+        sandbox_provider_id: host.clone(),
+        kind: wire::SandboxProviderKind::Device as i32,
         label: name.to_owned(),
         server_host_id: host,
         ..Default::default()
     }
 }
 
-/// A server paired with `of` that is still getting ready, and what is said of
+/// A computer paired with `of` that is still getting ready, and what is said of
 /// the sandbox a task there waits for.
-pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> SandboxStatus {
+pub fn waits_for_a_computer(w: &mut World, of: Machine, sandbox: Vec<u8>) -> SandboxStatus {
     let vega = w.server("vega");
     w.pair(of, vega);
     vega.says_of_sandboxes(Some(held(|held| {
@@ -572,7 +572,7 @@ pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Sandb
         held.downloaded_percent = Some(40);
         held.awake = 0;
     })));
-    let trouble = SandboxTrouble::ServerGettingReady as i32;
+    let trouble = SandboxTrouble::DeviceGettingReady as i32;
     of.sandboxes(|at| {
         at.said.providers.push(wire::SandboxProviderStatus {
             trouble,
@@ -580,17 +580,17 @@ pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Sandb
         });
     });
     SandboxStatus {
-        provider_id: vega.host_id(),
+        sandbox_provider_id: vega.host_id(),
         power: SandboxPower::Starting as i32,
         trouble,
         ..one(sandbox)
     }
 }
 
-/// A server of each kind, paired with `of`: ready, getting ready, one that
+/// A computer of each kind, paired with `of`: ready, getting ready, one that
 /// could not be set up, one that can be, one that can't, and one that is
 /// somebody else's to use.
-pub fn servers(w: &mut World, of: Machine) {
+pub fn computers(w: &mut World, of: Machine) {
     use wire::RootAccess::Password;
     let halfway = |held: &mut wire::SandboxesHeld| {
         held.getting_ready = true;
@@ -604,8 +604,11 @@ pub fn servers(w: &mut World, of: Machine) {
         ("vega", held(halfway)),
         ("lyra", offered("ada", Password, failed)),
         ("nova", offered("ada", Password, "")),
-        ("pi", server("ada", Standing::Cannot(cannot))),
-        ("orion", server("ada", Standing::HeldFor("sam".to_owned()))),
+        ("pi", computer("ada", Standing::Cannot(cannot))),
+        (
+            "orion",
+            computer("ada", Standing::HeldFor("sam".to_owned())),
+        ),
     ];
     for (name, says) in all {
         let runs = matches!(says.standing, Some(Standing::Held(_)));

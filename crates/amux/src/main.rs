@@ -16,10 +16,10 @@ mod browser;
 mod browser_host;
 mod config;
 mod connect;
+mod held_here;
 mod in_sandboxes;
 mod mac_app;
 mod machine;
-mod own_server;
 mod pairing;
 mod panics;
 mod profiles;
@@ -106,7 +106,7 @@ enum Command {
         #[arg(long, group = "apart")]
         worktree: bool,
         /// Start it in a sandbox: a machine of its own in the cloud or on
-        /// your server, with a clone of the directory's repository. It goes
+        /// your computer, with a clone of the directory's repository. It goes
         /// on working when this device is off.
         #[arg(
             long,
@@ -115,7 +115,7 @@ enum Command {
             conflicts_with_all = ["resume", "continue_newest"]
         )]
         sandbox: bool,
-        /// What the sandbox runs on: boat, sprites, e2b, or your server's
+        /// What the sandbox runs on: boat, sprites, e2b, or your computer's
         /// name. What this repository used last otherwise.
         #[arg(long, value_name = "WHERE", requires = "sandbox")]
         on: Option<String>,
@@ -339,7 +339,7 @@ enum Command {
     /// `--config` names.
     #[command(hide = true)]
     Relay,
-    /// Hold this server's virtual machines for sandboxes, as root: what the
+    /// Hold this computer's virtual machines for sandboxes, as root: what the
     /// unit `amux setup sandboxes` installs runs.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
     #[command(hide = true)]
@@ -357,7 +357,7 @@ enum SandboxCommand {
     /// Connect something for sandboxes to run on.
     ///
     /// An account is opened with a key: this prints the page to make one on
-    /// and reads it. Your own Linux server needs no connecting: it is there
+    /// and reads it. Your own computer needs no connecting: it is there
     /// once `amux setup sandboxes` has run on it.
     Connect {
         /// boat, sprites or e2b.
@@ -1195,12 +1195,12 @@ mod tests {
         }
     }
 
-    /// A server's amux and root's part of it are updated apart, and each runs
+    /// A computer's amux and root's part of it are updated apart, and each runs
     /// the other; the service's unit is as an earlier version installed it.
     #[cfg(unix)] // out of scope on Windows: holding sandboxes
     #[test]
-    fn a_server_keeps_the_commands_its_two_parts_run_of_each_other() {
-        assert_eq!(node::own_server::GRANTED, "granted");
+    fn a_computer_keeps_the_commands_its_two_parts_run_of_each_other() {
+        assert_eq!(node::held_here::GRANTED, "granted");
         for args in [
             &["amux", "vmd"][..],
             &["amux", "setup", "sandboxes", "--update", "--yes"],

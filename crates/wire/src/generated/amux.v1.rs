@@ -5476,7 +5476,7 @@ pub struct HostEntry {
     /// Whether this host can hold sandboxes, or does, said on its own entry by
     /// a Linux host that is no sandbox itself.
     #[prost(message, optional, tag = "9")]
-    pub sandbox_server: ::core::option::Option<SandboxServer>,
+    pub sandboxes: ::core::option::Option<SandboxesOnHost>,
     /// What commands in this host's terminals wait to be allowed, said on its own
     /// entry, oldest first. One goes when it is answered or its command ends.
     #[prost(message, repeated, tag = "10")]
@@ -5547,9 +5547,9 @@ impl ::prost::Name for GitHubOnHost {
         "type.googleapis.com/amux.v1.GitHubOnHost".into()
     }
 }
-/// A person's own server, as a place for sandboxes.
+/// A person's own computer, as a place for sandboxes.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SandboxServer {
+pub struct SandboxesOnHost {
     /// The account amux runs as there.
     #[prost(string, tag = "1")]
     pub account: ::prost::alloc::string::String,
@@ -5558,11 +5558,11 @@ pub struct SandboxServer {
     pub most_memory_gb: u32,
     #[prost(uint32, tag = "7")]
     pub free_disk_gb: u32,
-    #[prost(oneof = "sandbox_server::Standing", tags = "2, 3, 4, 5")]
-    pub standing: ::core::option::Option<sandbox_server::Standing>,
+    #[prost(oneof = "sandboxes_on_host::Standing", tags = "2, 3, 4, 5")]
+    pub standing: ::core::option::Option<sandboxes_on_host::Standing>,
 }
-/// Nested message and enum types in `SandboxServer`.
-pub mod sandbox_server {
+/// Nested message and enum types in `SandboxesOnHost`.
+pub mod sandboxes_on_host {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Standing {
         /// It can't, and why, as a sentence with no full stop.
@@ -5579,14 +5579,14 @@ pub mod sandbox_server {
         HeldFor(::prost::alloc::string::String),
     }
 }
-impl ::prost::Name for SandboxServer {
-    const NAME: &'static str = "SandboxServer";
+impl ::prost::Name for SandboxesOnHost {
+    const NAME: &'static str = "SandboxesOnHost";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SandboxServer".into()
+        "amux.v1.SandboxesOnHost".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SandboxServer".into()
+        "type.googleapis.com/amux.v1.SandboxesOnHost".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -10758,21 +10758,21 @@ impl ::prost::Name for SharedStanding {
         "type.googleapis.com/amux.v1.SharedStanding".into()
     }
 }
-/// An account or server sandboxes run on.
+/// An account or computer sandboxes run on.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedSandboxProvider {
     #[prost(enumeration = "SandboxProviderKind", tag = "1")]
     pub kind: i32,
-    /// What opens the account. Empty for the person's own server, which answers
+    /// What opens the account. Empty for the person's own computer, which answers
     /// a paired device, and for an account that was disconnected: the rest is
     /// kept for when it is connected again, as its machines are still there.
     #[prost(string, tag = "2")]
     pub key: ::prost::alloc::string::String,
-    /// The account as the provider names it, or the server's name.
+    /// The account as the provider names it, or the computer's name.
     #[prost(string, tag = "3")]
     pub label: ::prost::alloc::string::String,
-    /// The paired host that runs the machines, for the person's own server.
+    /// The paired host that runs the machines, for the person's own computer.
     #[prost(bytes = "vec", tag = "4")]
     pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// What this person's machines are marked with in the account, in their
@@ -11216,7 +11216,7 @@ impl ::prost::Name for PreparedCopy {
 pub struct SharedRepository {
     /// The provider its last sandbox was started on.
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     /// The size its new sandboxes get; absent, the provider's default.
     #[prost(message, optional, tag = "2")]
     pub size: ::core::option::Option<SandboxSize>,
@@ -11309,10 +11309,10 @@ pub struct SharedSandbox {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "3")]
     pub start_from: ::core::option::Option<StartFrom>,
-    /// Absent on a sandbox of the person's own server.
+    /// Absent on a sandbox of the person's own computer.
     #[prost(message, optional, tag = "4")]
     pub cloud: ::core::option::Option<CloudToken>,
     /// What was asked of the provider, kept before it is first asked, so a
@@ -11525,8 +11525,8 @@ pub enum SandboxProviderKind {
     Boat = 1,
     Sprites = 2,
     E2b = 3,
-    /// The person's own server, a paired host.
-    Server = 4,
+    /// The person's own computer, a paired host.
+    Device = 4,
 }
 impl SandboxProviderKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -11539,7 +11539,7 @@ impl SandboxProviderKind {
             Self::Boat => "SANDBOX_PROVIDER_KIND_BOAT",
             Self::Sprites => "SANDBOX_PROVIDER_KIND_SPRITES",
             Self::E2b => "SANDBOX_PROVIDER_KIND_E2B",
-            Self::Server => "SANDBOX_PROVIDER_KIND_SERVER",
+            Self::Device => "SANDBOX_PROVIDER_KIND_DEVICE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -11549,7 +11549,7 @@ impl SandboxProviderKind {
             "SANDBOX_PROVIDER_KIND_BOAT" => Some(Self::Boat),
             "SANDBOX_PROVIDER_KIND_SPRITES" => Some(Self::Sprites),
             "SANDBOX_PROVIDER_KIND_E2B" => Some(Self::E2b),
-            "SANDBOX_PROVIDER_KIND_SERVER" => Some(Self::Server),
+            "SANDBOX_PROVIDER_KIND_DEVICE" => Some(Self::Device),
             _ => None,
         }
     }
@@ -12883,93 +12883,93 @@ impl ::prost::Name for RemoveFolderResponse {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
-pub struct SetUpSandboxServerRequest {
+pub struct SetUpSandboxesRequest {
     /// What all sandboxes there may have between them.
     #[prost(uint32, tag = "1")]
     pub memory_gb: u32,
     #[prost(uint32, tag = "2")]
     pub disk_gb: u32,
-    /// The account's password on the server, where `sudo` asks for one. It is
+    /// The account's password on the computer, where `sudo` asks for one. It is
     /// given to `sudo` once and kept nowhere.
     #[prost(string, optional, tag = "3")]
     pub password: ::core::option::Option<::prost::alloc::string::String>,
 }
-impl ::prost::Name for SetUpSandboxServerRequest {
-    const NAME: &'static str = "SetUpSandboxServerRequest";
+impl ::prost::Name for SetUpSandboxesRequest {
+    const NAME: &'static str = "SetUpSandboxesRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpSandboxServerRequest".into()
+        "amux.v1.SetUpSandboxesRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpSandboxServerRequest".into()
+        "type.googleapis.com/amux.v1.SetUpSandboxesRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpSandboxServerResponse {
-    #[prost(enumeration = "SetUpServerOutcome", tag = "1")]
+pub struct SetUpSandboxesResponse {
+    #[prost(enumeration = "RootAnswer", tag = "1")]
     pub outcome: i32,
 }
-impl ::prost::Name for SetUpSandboxServerResponse {
-    const NAME: &'static str = "SetUpSandboxServerResponse";
+impl ::prost::Name for SetUpSandboxesResponse {
+    const NAME: &'static str = "SetUpSandboxesResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpSandboxServerResponse".into()
+        "amux.v1.SetUpSandboxesResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpSandboxServerResponse".into()
+        "type.googleapis.com/amux.v1.SetUpSandboxesResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ChangeSandboxServerRequest {
+pub struct ChangeSandboxesRequest {
     #[prost(uint32, tag = "1")]
     pub memory_gb: u32,
     #[prost(uint32, tag = "2")]
     pub disk_gb: u32,
 }
-impl ::prost::Name for ChangeSandboxServerRequest {
-    const NAME: &'static str = "ChangeSandboxServerRequest";
+impl ::prost::Name for ChangeSandboxesRequest {
+    const NAME: &'static str = "ChangeSandboxesRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ChangeSandboxServerRequest".into()
+        "amux.v1.ChangeSandboxesRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ChangeSandboxServerRequest".into()
+        "type.googleapis.com/amux.v1.ChangeSandboxesRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ChangeSandboxServerResponse {}
-impl ::prost::Name for ChangeSandboxServerResponse {
-    const NAME: &'static str = "ChangeSandboxServerResponse";
+pub struct ChangeSandboxesResponse {}
+impl ::prost::Name for ChangeSandboxesResponse {
+    const NAME: &'static str = "ChangeSandboxesResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ChangeSandboxServerResponse".into()
+        "amux.v1.ChangeSandboxesResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ChangeSandboxServerResponse".into()
+        "type.googleapis.com/amux.v1.ChangeSandboxesResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TurnOffSandboxServerRequest {}
-impl ::prost::Name for TurnOffSandboxServerRequest {
-    const NAME: &'static str = "TurnOffSandboxServerRequest";
+pub struct TurnOffSandboxesRequest {}
+impl ::prost::Name for TurnOffSandboxesRequest {
+    const NAME: &'static str = "TurnOffSandboxesRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TurnOffSandboxServerRequest".into()
+        "amux.v1.TurnOffSandboxesRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TurnOffSandboxServerRequest".into()
+        "type.googleapis.com/amux.v1.TurnOffSandboxesRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TurnOffSandboxServerResponse {}
-impl ::prost::Name for TurnOffSandboxServerResponse {
-    const NAME: &'static str = "TurnOffSandboxServerResponse";
+pub struct TurnOffSandboxesResponse {}
+impl ::prost::Name for TurnOffSandboxesResponse {
+    const NAME: &'static str = "TurnOffSandboxesResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TurnOffSandboxServerResponse".into()
+        "amux.v1.TurnOffSandboxesResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TurnOffSandboxServerResponse".into()
+        "type.googleapis.com/amux.v1.TurnOffSandboxesResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -13215,7 +13215,7 @@ impl RedeemOutcome {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
-pub enum SetUpServerOutcome {
+pub enum RootAnswer {
     Unspecified = 0,
     Started = 1,
     /// Another password may be tried.
@@ -13224,26 +13224,26 @@ pub enum SetUpServerOutcome {
     /// does it.
     NotAllowed = 3,
 }
-impl SetUpServerOutcome {
+impl RootAnswer {
     /// String value of the enum field names used in the ProtoBuf definition.
     ///
     /// The values are not transformed in any way and thus are considered stable
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            Self::Unspecified => "SET_UP_SERVER_OUTCOME_UNSPECIFIED",
-            Self::Started => "SET_UP_SERVER_OUTCOME_STARTED",
-            Self::WrongPassword => "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD",
-            Self::NotAllowed => "SET_UP_SERVER_OUTCOME_NOT_ALLOWED",
+            Self::Unspecified => "ROOT_ANSWER_UNSPECIFIED",
+            Self::Started => "ROOT_ANSWER_STARTED",
+            Self::WrongPassword => "ROOT_ANSWER_WRONG_PASSWORD",
+            Self::NotAllowed => "ROOT_ANSWER_NOT_ALLOWED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
-            "SET_UP_SERVER_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
-            "SET_UP_SERVER_OUTCOME_STARTED" => Some(Self::Started),
-            "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD" => Some(Self::WrongPassword),
-            "SET_UP_SERVER_OUTCOME_NOT_ALLOWED" => Some(Self::NotAllowed),
+            "ROOT_ANSWER_UNSPECIFIED" => Some(Self::Unspecified),
+            "ROOT_ANSWER_STARTED" => Some(Self::Started),
+            "ROOT_ANSWER_WRONG_PASSWORD" => Some(Self::WrongPassword),
+            "ROOT_ANSWER_NOT_ALLOWED" => Some(Self::NotAllowed),
             _ => None,
         }
     }
@@ -13557,15 +13557,15 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "ListStartPoints"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Turns sandboxes on for this server, as HostEntry.sandbox_server offers
-        /// them. Answered once root let it begin, or didn't: the server does the rest
+        /// Turns sandboxes on for this computer, as HostEntry.sandboxes offers
+        /// them. Answered once root let it begin, or didn't: the computer does the rest
         /// by itself, and its entry says how far it is. Asked again while they are
         /// on, it changes nothing. A person's act, refused to an agent.
-        pub async fn set_up_sandbox_server(
+        pub async fn set_up_sandboxes(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetUpSandboxServerRequest>,
+            request: impl tonic::IntoRequest<super::SetUpSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetUpSandboxServerResponse>,
+            tonic::Response<super::SetUpSandboxesResponse>,
             tonic::Status,
         > {
             self.inner
@@ -13578,21 +13578,21 @@ pub mod host_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/SetUpSandboxServer",
+                "/amux.v1.HostService/SetUpSandboxes",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.HostService", "SetUpSandboxServer"));
+                .insert(GrpcMethod::new("amux.v1.HostService", "SetUpSandboxes"));
             self.inner.unary(req, path, codec).await
         }
-        /// Changes what sandboxes on this server may have. What is awake stays
+        /// Changes what sandboxes on this computer may have. What is awake stays
         /// awake. Refused, as turning them off is, where an administrator set them
         /// up. A person's act, refused to an agent.
-        pub async fn change_sandbox_server(
+        pub async fn change_sandboxes(
             &mut self,
-            request: impl tonic::IntoRequest<super::ChangeSandboxServerRequest>,
+            request: impl tonic::IntoRequest<super::ChangeSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ChangeSandboxServerResponse>,
+            tonic::Response<super::ChangeSandboxesResponse>,
             tonic::Status,
         > {
             self.inner
@@ -13605,20 +13605,20 @@ pub mod host_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/ChangeSandboxServer",
+                "/amux.v1.HostService/ChangeSandboxes",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.HostService", "ChangeSandboxServer"));
+                .insert(GrpcMethod::new("amux.v1.HostService", "ChangeSandboxes"));
             self.inner.unary(req, path, codec).await
         }
-        /// Turns sandboxes off for this server, which deletes every one there and
+        /// Turns sandboxes off for this computer, which deletes every one there and
         /// its chats on every device. A person's act, refused to an agent.
-        pub async fn turn_off_sandbox_server(
+        pub async fn turn_off_sandboxes(
             &mut self,
-            request: impl tonic::IntoRequest<super::TurnOffSandboxServerRequest>,
+            request: impl tonic::IntoRequest<super::TurnOffSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::TurnOffSandboxServerResponse>,
+            tonic::Response<super::TurnOffSandboxesResponse>,
             tonic::Status,
         > {
             self.inner
@@ -13631,11 +13631,11 @@ pub mod host_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/TurnOffSandboxServer",
+                "/amux.v1.HostService/TurnOffSandboxes",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.HostService", "TurnOffSandboxServer"));
+                .insert(GrpcMethod::new("amux.v1.HostService", "TurnOffSandboxes"));
             self.inner.unary(req, path, codec).await
         }
         /// Lets this host open the vaults its person's secrets are locked to, while
@@ -13846,34 +13846,34 @@ pub mod host_service_server {
             tonic::Response<Self::ListStartPointsStream>,
             tonic::Status,
         >;
-        /// Turns sandboxes on for this server, as HostEntry.sandbox_server offers
-        /// them. Answered once root let it begin, or didn't: the server does the rest
+        /// Turns sandboxes on for this computer, as HostEntry.sandboxes offers
+        /// them. Answered once root let it begin, or didn't: the computer does the rest
         /// by itself, and its entry says how far it is. Asked again while they are
         /// on, it changes nothing. A person's act, refused to an agent.
-        async fn set_up_sandbox_server(
+        async fn set_up_sandboxes(
             &self,
-            request: tonic::Request<super::SetUpSandboxServerRequest>,
+            request: tonic::Request<super::SetUpSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetUpSandboxServerResponse>,
+            tonic::Response<super::SetUpSandboxesResponse>,
             tonic::Status,
         >;
-        /// Changes what sandboxes on this server may have. What is awake stays
+        /// Changes what sandboxes on this computer may have. What is awake stays
         /// awake. Refused, as turning them off is, where an administrator set them
         /// up. A person's act, refused to an agent.
-        async fn change_sandbox_server(
+        async fn change_sandboxes(
             &self,
-            request: tonic::Request<super::ChangeSandboxServerRequest>,
+            request: tonic::Request<super::ChangeSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ChangeSandboxServerResponse>,
+            tonic::Response<super::ChangeSandboxesResponse>,
             tonic::Status,
         >;
-        /// Turns sandboxes off for this server, which deletes every one there and
+        /// Turns sandboxes off for this computer, which deletes every one there and
         /// its chats on every device. A person's act, refused to an agent.
-        async fn turn_off_sandbox_server(
+        async fn turn_off_sandboxes(
             &self,
-            request: tonic::Request<super::TurnOffSandboxServerRequest>,
+            request: tonic::Request<super::TurnOffSandboxesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::TurnOffSandboxServerResponse>,
+            tonic::Response<super::TurnOffSandboxesResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the TakeVaults method.
@@ -14327,26 +14327,25 @@ pub mod host_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.HostService/SetUpSandboxServer" => {
+                "/amux.v1.HostService/SetUpSandboxes" => {
                     #[allow(non_camel_case_types)]
-                    struct SetUpSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    struct SetUpSandboxesSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::SetUpSandboxServerRequest>
-                    for SetUpSandboxServerSvc<T> {
-                        type Response = super::SetUpSandboxServerResponse;
+                    > tonic::server::UnaryService<super::SetUpSandboxesRequest>
+                    for SetUpSandboxesSvc<T> {
+                        type Response = super::SetUpSandboxesResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetUpSandboxServerRequest>,
+                            request: tonic::Request<super::SetUpSandboxesRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as HostService>::set_up_sandbox_server(&inner, request)
-                                    .await
+                                <T as HostService>::set_up_sandboxes(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -14357,7 +14356,7 @@ pub mod host_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetUpSandboxServerSvc(inner);
+                        let method = SetUpSandboxesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -14373,26 +14372,25 @@ pub mod host_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.HostService/ChangeSandboxServer" => {
+                "/amux.v1.HostService/ChangeSandboxes" => {
                     #[allow(non_camel_case_types)]
-                    struct ChangeSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    struct ChangeSandboxesSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::ChangeSandboxServerRequest>
-                    for ChangeSandboxServerSvc<T> {
-                        type Response = super::ChangeSandboxServerResponse;
+                    > tonic::server::UnaryService<super::ChangeSandboxesRequest>
+                    for ChangeSandboxesSvc<T> {
+                        type Response = super::ChangeSandboxesResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::ChangeSandboxServerRequest>,
+                            request: tonic::Request<super::ChangeSandboxesRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as HostService>::change_sandbox_server(&inner, request)
-                                    .await
+                                <T as HostService>::change_sandboxes(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -14403,7 +14401,7 @@ pub mod host_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = ChangeSandboxServerSvc(inner);
+                        let method = ChangeSandboxesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -14419,25 +14417,25 @@ pub mod host_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.HostService/TurnOffSandboxServer" => {
+                "/amux.v1.HostService/TurnOffSandboxes" => {
                     #[allow(non_camel_case_types)]
-                    struct TurnOffSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    struct TurnOffSandboxesSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::TurnOffSandboxServerRequest>
-                    for TurnOffSandboxServerSvc<T> {
-                        type Response = super::TurnOffSandboxServerResponse;
+                    > tonic::server::UnaryService<super::TurnOffSandboxesRequest>
+                    for TurnOffSandboxesSvc<T> {
+                        type Response = super::TurnOffSandboxesResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::TurnOffSandboxServerRequest>,
+                            request: tonic::Request<super::TurnOffSandboxesRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as HostService>::turn_off_sandbox_server(&inner, request)
+                                <T as HostService>::turn_off_sandboxes(&inner, request)
                                     .await
                             };
                             Box::pin(fut)
@@ -14449,7 +14447,7 @@ pub mod host_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = TurnOffSandboxServerSvc(inner);
+                        let method = TurnOffSandboxesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -19762,14 +19760,14 @@ impl ::prost::Name for MachineSize {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct VirtualMachine {
+pub struct Machine {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(enumeration = "MachinePower", tag = "2")]
     pub power: i32,
     #[prost(message, optional, tag = "3")]
     pub size: ::core::option::Option<MachineSize>,
-    /// Its address on the server, where the server's own daemon reaches it.
+    /// Its address on the computer, where the computer's own daemon reaches it.
     #[prost(string, tag = "4")]
     pub address: ::prost::alloc::string::String,
     /// Why its last start failed. Empty when it did not.
@@ -19777,24 +19775,24 @@ pub struct VirtualMachine {
     pub problem: ::prost::alloc::string::String,
     #[prost(int64, tag = "6")]
     pub made_at_ms: i64,
-    /// The server ended it for want of memory since it last slept, so what ran in
+    /// The computer ended it for want of memory since it last slept, so what ran in
     /// it is gone.
     #[prost(bool, tag = "7")]
     pub ran_out_of_memory: bool,
-    /// What it has now of the server's memory, and of the disk for itself alone.
+    /// What it has now of the computer's memory, and of the disk for itself alone.
     #[prost(uint64, tag = "8")]
     pub held_memory_mib: u64,
     #[prost(uint64, tag = "9")]
     pub held_disk_bytes: u64,
 }
-impl ::prost::Name for VirtualMachine {
-    const NAME: &'static str = "VirtualMachine";
+impl ::prost::Name for Machine {
+    const NAME: &'static str = "Machine";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.VirtualMachine".into()
+        "amux.v1.Machine".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.VirtualMachine".into()
+        "type.googleapis.com/amux.v1.Machine".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -19812,7 +19810,7 @@ impl ::prost::Name for DescribeMachinesRequest {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DescribeMachinesResponse {
     #[prost(string, tag = "1")]
-    pub server_name: ::prost::alloc::string::String,
+    pub computer_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub limits: ::core::option::Option<MachineLimits>,
     /// What awake machines really hold between them, and what machines, copies
@@ -19868,7 +19866,7 @@ impl ::prost::Name for MachinesPreparing {
         "type.googleapis.com/amux.v1.MachinesPreparing".into()
     }
 }
-/// What the person allows sandboxes on this server.
+/// What the person allows sandboxes on this computer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MachineLimits {
     #[prost(uint64, tag = "1")]
@@ -19992,7 +19990,7 @@ impl ::prost::Name for ListMachinesRequest {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMachinesResponse {
     #[prost(message, repeated, tag = "1")]
-    pub machines: ::prost::alloc::vec::Vec<VirtualMachine>,
+    pub machines: ::prost::alloc::vec::Vec<Machine>,
     #[prost(message, repeated, tag = "2")]
     pub copies: ::prost::alloc::vec::Vec<MachineCopy>,
 }
@@ -20024,7 +20022,7 @@ impl ::prost::Name for MachineCopy {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CreateVirtualMachineRequest {
+pub struct CreateMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
@@ -20033,86 +20031,86 @@ pub struct CreateVirtualMachineRequest {
     #[prost(string, optional, tag = "3")]
     pub copy: ::core::option::Option<::prost::alloc::string::String>,
 }
-impl ::prost::Name for CreateVirtualMachineRequest {
-    const NAME: &'static str = "CreateVirtualMachineRequest";
+impl ::prost::Name for CreateMachineRequest {
+    const NAME: &'static str = "CreateMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CreateVirtualMachineRequest".into()
+        "amux.v1.CreateMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CreateVirtualMachineRequest".into()
+        "type.googleapis.com/amux.v1.CreateMachineRequest".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CreateVirtualMachineResponse {
+pub struct CreateMachineResponse {
     #[prost(message, optional, tag = "1")]
-    pub machine: ::core::option::Option<VirtualMachine>,
+    pub machine: ::core::option::Option<Machine>,
 }
-impl ::prost::Name for CreateVirtualMachineResponse {
-    const NAME: &'static str = "CreateVirtualMachineResponse";
+impl ::prost::Name for CreateMachineResponse {
+    const NAME: &'static str = "CreateMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CreateVirtualMachineResponse".into()
+        "amux.v1.CreateMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CreateVirtualMachineResponse".into()
+        "type.googleapis.com/amux.v1.CreateMachineResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartVirtualMachineRequest {
+pub struct StartMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     /// The size to have from its next start from disk on.
     #[prost(message, optional, tag = "2")]
     pub size: ::core::option::Option<MachineSize>,
 }
-impl ::prost::Name for StartVirtualMachineRequest {
-    const NAME: &'static str = "StartVirtualMachineRequest";
+impl ::prost::Name for StartMachineRequest {
+    const NAME: &'static str = "StartMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartVirtualMachineRequest".into()
+        "amux.v1.StartMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartVirtualMachineRequest".into()
+        "type.googleapis.com/amux.v1.StartMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartVirtualMachineResponse {}
-impl ::prost::Name for StartVirtualMachineResponse {
-    const NAME: &'static str = "StartVirtualMachineResponse";
+pub struct StartMachineResponse {}
+impl ::prost::Name for StartMachineResponse {
+    const NAME: &'static str = "StartMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartVirtualMachineResponse".into()
+        "amux.v1.StartMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartVirtualMachineResponse".into()
+        "type.googleapis.com/amux.v1.StartMachineResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StopVirtualMachineRequest {
+pub struct StopMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
 }
-impl ::prost::Name for StopVirtualMachineRequest {
-    const NAME: &'static str = "StopVirtualMachineRequest";
+impl ::prost::Name for StopMachineRequest {
+    const NAME: &'static str = "StopMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StopVirtualMachineRequest".into()
+        "amux.v1.StopMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StopVirtualMachineRequest".into()
+        "type.googleapis.com/amux.v1.StopMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StopVirtualMachineResponse {}
-impl ::prost::Name for StopVirtualMachineResponse {
-    const NAME: &'static str = "StopVirtualMachineResponse";
+pub struct StopMachineResponse {}
+impl ::prost::Name for StopMachineResponse {
+    const NAME: &'static str = "StopMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StopVirtualMachineResponse".into()
+        "amux.v1.StopMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StopVirtualMachineResponse".into()
+        "type.googleapis.com/amux.v1.StopMachineResponse".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -20140,57 +20138,57 @@ impl ::prost::Name for SleepMachinesResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct HoldVirtualMachineRequest {
+pub struct HoldMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
 }
-impl ::prost::Name for HoldVirtualMachineRequest {
-    const NAME: &'static str = "HoldVirtualMachineRequest";
+impl ::prost::Name for HoldMachineRequest {
+    const NAME: &'static str = "HoldMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.HoldVirtualMachineRequest".into()
+        "amux.v1.HoldMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.HoldVirtualMachineRequest".into()
+        "type.googleapis.com/amux.v1.HoldMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct HoldVirtualMachineResponse {}
-impl ::prost::Name for HoldVirtualMachineResponse {
-    const NAME: &'static str = "HoldVirtualMachineResponse";
+pub struct HoldMachineResponse {}
+impl ::prost::Name for HoldMachineResponse {
+    const NAME: &'static str = "HoldMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.HoldVirtualMachineResponse".into()
+        "amux.v1.HoldMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.HoldVirtualMachineResponse".into()
+        "type.googleapis.com/amux.v1.HoldMachineResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeleteVirtualMachineRequest {
+pub struct DeleteMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
 }
-impl ::prost::Name for DeleteVirtualMachineRequest {
-    const NAME: &'static str = "DeleteVirtualMachineRequest";
+impl ::prost::Name for DeleteMachineRequest {
+    const NAME: &'static str = "DeleteMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeleteVirtualMachineRequest".into()
+        "amux.v1.DeleteMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeleteVirtualMachineRequest".into()
+        "type.googleapis.com/amux.v1.DeleteMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeleteVirtualMachineResponse {}
-impl ::prost::Name for DeleteVirtualMachineResponse {
-    const NAME: &'static str = "DeleteVirtualMachineResponse";
+pub struct DeleteMachineResponse {}
+impl ::prost::Name for DeleteMachineResponse {
+    const NAME: &'static str = "DeleteMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeleteVirtualMachineResponse".into()
+        "amux.v1.DeleteMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeleteVirtualMachineResponse".into()
+        "type.googleapis.com/amux.v1.DeleteMachineResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -20348,10 +20346,10 @@ pub mod machine_service_client {
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
-    /// The virtual machines a person's own Linux server holds for sandboxes.
+    /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
     /// `amux vmd`, the root service, answers it on its local socket. The
-    /// server's daemon passes the same calls on from the person's other devices.
+    /// computer's daemon passes the same calls on from the person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
     /// state but RunInMachine, which waits for a wake that is under way, and
@@ -20562,11 +20560,11 @@ pub mod machine_service_client {
         }
         /// Makes a machine and starts it. Asked again with everything the same, it
         /// answers the machine that is there.
-        pub async fn create_virtual_machine(
+        pub async fn create_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::CreateVirtualMachineRequest>,
+            request: impl tonic::IntoRequest<super::CreateMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::CreateVirtualMachineResponse>,
+            tonic::Response<super::CreateMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20579,20 +20577,18 @@ pub mod machine_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/CreateVirtualMachine",
+                "/amux.v1.MachineService/CreateMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.MachineService", "CreateVirtualMachine"),
-                );
+                .insert(GrpcMethod::new("amux.v1.MachineService", "CreateMachine"));
             self.inner.unary(req, path, codec).await
         }
-        pub async fn start_virtual_machine(
+        pub async fn start_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::StartVirtualMachineRequest>,
+            request: impl tonic::IntoRequest<super::StartMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StartVirtualMachineResponse>,
+            tonic::Response<super::StartMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20605,21 +20601,19 @@ pub mod machine_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/StartVirtualMachine",
+                "/amux.v1.MachineService/StartMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.MachineService", "StartVirtualMachine"),
-                );
+                .insert(GrpcMethod::new("amux.v1.MachineService", "StartMachine"));
             self.inner.unary(req, path, codec).await
         }
         /// Puts a machine to sleep, with its memory.
-        pub async fn stop_virtual_machine(
+        pub async fn stop_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::StopVirtualMachineRequest>,
+            request: impl tonic::IntoRequest<super::StopMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StopVirtualMachineResponse>,
+            tonic::Response<super::StopMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20632,11 +20626,11 @@ pub mod machine_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/StopVirtualMachine",
+                "/amux.v1.MachineService/StopMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "StopVirtualMachine"));
+                .insert(GrpcMethod::new("amux.v1.MachineService", "StopMachine"));
             self.inner.unary(req, path, codec).await
         }
         /// Puts every machine to sleep, for a computer or an amux that is about to
@@ -20669,11 +20663,11 @@ pub mod machine_service_client {
         /// Says that somebody looks at a machine for as long as the call is open: it
         /// is not stopped to make room for others then, and of those that were it
         /// goes on first. Nothing is answered.
-        pub async fn hold_virtual_machine(
+        pub async fn hold_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::HoldVirtualMachineRequest>,
+            request: impl tonic::IntoRequest<super::HoldMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::HoldVirtualMachineResponse>>,
+            tonic::Response<tonic::codec::Streaming<super::HoldMachineResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -20686,18 +20680,18 @@ pub mod machine_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/HoldVirtualMachine",
+                "/amux.v1.MachineService/HoldMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "HoldVirtualMachine"));
+                .insert(GrpcMethod::new("amux.v1.MachineService", "HoldMachine"));
             self.inner.server_streaming(req, path, codec).await
         }
-        pub async fn delete_virtual_machine(
+        pub async fn delete_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::DeleteVirtualMachineRequest>,
+            request: impl tonic::IntoRequest<super::DeleteMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::DeleteVirtualMachineResponse>,
+            tonic::Response<super::DeleteMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20710,13 +20704,11 @@ pub mod machine_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/DeleteVirtualMachine",
+                "/amux.v1.MachineService/DeleteMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.MachineService", "DeleteVirtualMachine"),
-                );
+                .insert(GrpcMethod::new("amux.v1.MachineService", "DeleteMachine"));
             self.inner.unary(req, path, codec).await
         }
         /// Runs a script as root inside, and answers when it ends.
@@ -20853,26 +20845,26 @@ pub mod machine_service_server {
         >;
         /// Makes a machine and starts it. Asked again with everything the same, it
         /// answers the machine that is there.
-        async fn create_virtual_machine(
+        async fn create_machine(
             &self,
-            request: tonic::Request<super::CreateVirtualMachineRequest>,
+            request: tonic::Request<super::CreateMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::CreateVirtualMachineResponse>,
+            tonic::Response<super::CreateMachineResponse>,
             tonic::Status,
         >;
-        async fn start_virtual_machine(
+        async fn start_machine(
             &self,
-            request: tonic::Request<super::StartVirtualMachineRequest>,
+            request: tonic::Request<super::StartMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StartVirtualMachineResponse>,
+            tonic::Response<super::StartMachineResponse>,
             tonic::Status,
         >;
         /// Puts a machine to sleep, with its memory.
-        async fn stop_virtual_machine(
+        async fn stop_machine(
             &self,
-            request: tonic::Request<super::StopVirtualMachineRequest>,
+            request: tonic::Request<super::StopMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StopVirtualMachineResponse>,
+            tonic::Response<super::StopMachineResponse>,
             tonic::Status,
         >;
         /// Puts every machine to sleep, for a computer or an amux that is about to
@@ -20885,30 +20877,27 @@ pub mod machine_service_server {
             tonic::Response<super::SleepMachinesResponse>,
             tonic::Status,
         >;
-        /// Server streaming response type for the HoldVirtualMachine method.
-        type HoldVirtualMachineStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::HoldVirtualMachineResponse,
-                    tonic::Status,
-                >,
+        /// Server streaming response type for the HoldMachine method.
+        type HoldMachineStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::HoldMachineResponse, tonic::Status>,
             >
             + std::marker::Send
             + 'static;
         /// Says that somebody looks at a machine for as long as the call is open: it
         /// is not stopped to make room for others then, and of those that were it
         /// goes on first. Nothing is answered.
-        async fn hold_virtual_machine(
+        async fn hold_machine(
             &self,
-            request: tonic::Request<super::HoldVirtualMachineRequest>,
+            request: tonic::Request<super::HoldMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<Self::HoldVirtualMachineStream>,
+            tonic::Response<Self::HoldMachineStream>,
             tonic::Status,
         >;
-        async fn delete_virtual_machine(
+        async fn delete_machine(
             &self,
-            request: tonic::Request<super::DeleteVirtualMachineRequest>,
+            request: tonic::Request<super::DeleteMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::DeleteVirtualMachineResponse>,
+            tonic::Response<super::DeleteMachineResponse>,
             tonic::Status,
         >;
         /// Runs a script as root inside, and answers when it ends.
@@ -20935,10 +20924,10 @@ pub mod machine_service_server {
             tonic::Status,
         >;
     }
-    /// The virtual machines a person's own Linux server holds for sandboxes.
+    /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
     /// `amux vmd`, the root service, answers it on its local socket. The
-    /// server's daemon passes the same calls on from the person's other devices.
+    /// computer's daemon passes the same calls on from the person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
     /// state but RunInMachine, which waits for a wake that is under way, and
@@ -21258,29 +21247,25 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.MachineService/CreateVirtualMachine" => {
+                "/amux.v1.MachineService/CreateMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct CreateVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    struct CreateMachineSvc<T: MachineService>(pub Arc<T>);
                     impl<
                         T: MachineService,
-                    > tonic::server::UnaryService<super::CreateVirtualMachineRequest>
-                    for CreateVirtualMachineSvc<T> {
-                        type Response = super::CreateVirtualMachineResponse;
+                    > tonic::server::UnaryService<super::CreateMachineRequest>
+                    for CreateMachineSvc<T> {
+                        type Response = super::CreateMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::CreateVirtualMachineRequest>,
+                            request: tonic::Request<super::CreateMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as MachineService>::create_virtual_machine(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
+                                <T as MachineService>::create_machine(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21291,7 +21276,7 @@ pub mod machine_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = CreateVirtualMachineSvc(inner);
+                        let method = CreateMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21307,29 +21292,25 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.MachineService/StartVirtualMachine" => {
+                "/amux.v1.MachineService/StartMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct StartVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    struct StartMachineSvc<T: MachineService>(pub Arc<T>);
                     impl<
                         T: MachineService,
-                    > tonic::server::UnaryService<super::StartVirtualMachineRequest>
-                    for StartVirtualMachineSvc<T> {
-                        type Response = super::StartVirtualMachineResponse;
+                    > tonic::server::UnaryService<super::StartMachineRequest>
+                    for StartMachineSvc<T> {
+                        type Response = super::StartMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::StartVirtualMachineRequest>,
+                            request: tonic::Request<super::StartMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as MachineService>::start_virtual_machine(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
+                                <T as MachineService>::start_machine(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21340,7 +21321,7 @@ pub mod machine_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = StartVirtualMachineSvc(inner);
+                        let method = StartMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21356,26 +21337,25 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.MachineService/StopVirtualMachine" => {
+                "/amux.v1.MachineService/StopMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct StopVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    struct StopMachineSvc<T: MachineService>(pub Arc<T>);
                     impl<
                         T: MachineService,
-                    > tonic::server::UnaryService<super::StopVirtualMachineRequest>
-                    for StopVirtualMachineSvc<T> {
-                        type Response = super::StopVirtualMachineResponse;
+                    > tonic::server::UnaryService<super::StopMachineRequest>
+                    for StopMachineSvc<T> {
+                        type Response = super::StopMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::StopVirtualMachineRequest>,
+                            request: tonic::Request<super::StopMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as MachineService>::stop_virtual_machine(&inner, request)
-                                    .await
+                                <T as MachineService>::stop_machine(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21386,7 +21366,7 @@ pub mod machine_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = StopVirtualMachineSvc(inner);
+                        let method = StopMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21447,28 +21427,26 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.MachineService/HoldVirtualMachine" => {
+                "/amux.v1.MachineService/HoldMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct HoldVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    struct HoldMachineSvc<T: MachineService>(pub Arc<T>);
                     impl<
                         T: MachineService,
-                    > tonic::server::ServerStreamingService<
-                        super::HoldVirtualMachineRequest,
-                    > for HoldVirtualMachineSvc<T> {
-                        type Response = super::HoldVirtualMachineResponse;
-                        type ResponseStream = T::HoldVirtualMachineStream;
+                    > tonic::server::ServerStreamingService<super::HoldMachineRequest>
+                    for HoldMachineSvc<T> {
+                        type Response = super::HoldMachineResponse;
+                        type ResponseStream = T::HoldMachineStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::HoldVirtualMachineRequest>,
+                            request: tonic::Request<super::HoldMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as MachineService>::hold_virtual_machine(&inner, request)
-                                    .await
+                                <T as MachineService>::hold_machine(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21479,7 +21457,7 @@ pub mod machine_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = HoldVirtualMachineSvc(inner);
+                        let method = HoldMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21495,29 +21473,25 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.MachineService/DeleteVirtualMachine" => {
+                "/amux.v1.MachineService/DeleteMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct DeleteVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    struct DeleteMachineSvc<T: MachineService>(pub Arc<T>);
                     impl<
                         T: MachineService,
-                    > tonic::server::UnaryService<super::DeleteVirtualMachineRequest>
-                    for DeleteVirtualMachineSvc<T> {
-                        type Response = super::DeleteVirtualMachineResponse;
+                    > tonic::server::UnaryService<super::DeleteMachineRequest>
+                    for DeleteMachineSvc<T> {
+                        type Response = super::DeleteMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::DeleteVirtualMachineRequest>,
+                            request: tonic::Request<super::DeleteMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as MachineService>::delete_virtual_machine(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
+                                <T as MachineService>::delete_machine(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21528,7 +21502,7 @@ pub mod machine_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = DeleteVirtualMachineSvc(inner);
+                        let method = DeleteMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21780,9 +21754,9 @@ pub struct SandboxConfig {
     #[prost(message, optional, tag = "21")]
     pub starter: ::core::option::Option<SandboxStarter>,
     /// The paired device whose virtual machine this is, for a sandbox on a
-    /// person's own server.
+    /// person's own computer.
     #[prost(message, optional, tag = "22")]
-    pub server: ::core::option::Option<SandboxLine>,
+    pub device: ::core::option::Option<SandboxLine>,
     /// The person's time zone, by its IANA name (`Europe/Oslo`), as the device
     /// that sends this is in it. Empty where that device has none of its own: the
     /// sandbox then stays in the one it is in.
@@ -22953,7 +22927,7 @@ impl ::prost::Name for KeysHere {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxProviderStatus {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "SandboxProviderKind", tag = "2")]
     pub kind: i32,
     #[prost(string, tag = "3")]
@@ -22971,14 +22945,14 @@ pub struct SandboxProviderStatus {
     /// the next one.
     #[prost(bool, tag = "8")]
     pub resizes: bool,
-    /// The paired host it is, for a person's own server.
+    /// The paired host it is, for a person's own computer.
     #[prost(bytes = "vec", tag = "9")]
     pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// When the next start is to be had, where they are used up.
     #[prost(int64, optional, tag = "10")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// What it costs and has left, as this device last read it there; absent for
-    /// a person's own server, and with only the page until it has been read.
+    /// a person's own computer, and with only the page until it has been read.
     #[prost(message, optional, tag = "11")]
     pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
@@ -23193,7 +23167,7 @@ impl ::prost::Name for SharedSkill {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RepositoryAtProvider {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     /// How the making of the newest one stands.
     #[prost(enumeration = "SetUpStanding", tag = "2")]
     pub standing: i32,
@@ -23262,7 +23236,7 @@ pub struct SandboxStatus {
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "3")]
     pub repository: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "4")]
@@ -23347,7 +23321,7 @@ impl ::prost::Name for SandboxPlan {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnknownMachine {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     /// Whose work is on it; empty where the machine has not said.
@@ -23410,7 +23384,7 @@ pub mod connect_sandbox_provider_response {
         KeyPage(::prost::alloc::string::String),
         /// Connected, under this id.
         #[prost(bytes, tag = "2")]
-        ProviderId(::prost::alloc::vec::Vec<u8>),
+        SandboxProviderId(::prost::alloc::vec::Vec<u8>),
         /// The key was refused, in the provider's words; another may be sent.
         #[prost(string, tag = "3")]
         Refused(::prost::alloc::string::String),
@@ -23429,7 +23403,7 @@ impl ::prost::Name for ConnectSandboxProviderResponse {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DisconnectSandboxProviderRequest {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for DisconnectSandboxProviderRequest {
     const NAME: &'static str = "DisconnectSandboxProviderRequest";
@@ -23460,7 +23434,7 @@ pub struct StartTaskRequest {
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
     /// Empty: the one last used.
     #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     /// `github.com/acme/shop`.
     #[prost(string, tag = "3")]
     pub repository: ::prost::alloc::string::String,
@@ -23611,7 +23585,7 @@ pub struct BuildCleanCopyRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for BuildCleanCopyRequest {
     const NAME: &'static str = "BuildCleanCopyRequest";
@@ -24140,61 +24114,61 @@ impl ::prost::Name for ForgetSharedFileResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RecoverMachineRequest {
+pub struct RecoverUnknownMachineRequest {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
 }
-impl ::prost::Name for RecoverMachineRequest {
-    const NAME: &'static str = "RecoverMachineRequest";
+impl ::prost::Name for RecoverUnknownMachineRequest {
+    const NAME: &'static str = "RecoverUnknownMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.RecoverMachineRequest".into()
+        "amux.v1.RecoverUnknownMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.RecoverMachineRequest".into()
+        "type.googleapis.com/amux.v1.RecoverUnknownMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RecoverMachineResponse {}
-impl ::prost::Name for RecoverMachineResponse {
-    const NAME: &'static str = "RecoverMachineResponse";
+pub struct RecoverUnknownMachineResponse {}
+impl ::prost::Name for RecoverUnknownMachineResponse {
+    const NAME: &'static str = "RecoverUnknownMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.RecoverMachineResponse".into()
+        "amux.v1.RecoverUnknownMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.RecoverMachineResponse".into()
+        "type.googleapis.com/amux.v1.RecoverUnknownMachineResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeleteMachineRequest {
+pub struct DeleteUnknownMachineRequest {
     #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
 }
-impl ::prost::Name for DeleteMachineRequest {
-    const NAME: &'static str = "DeleteMachineRequest";
+impl ::prost::Name for DeleteUnknownMachineRequest {
+    const NAME: &'static str = "DeleteUnknownMachineRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeleteMachineRequest".into()
+        "amux.v1.DeleteUnknownMachineRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeleteMachineRequest".into()
+        "type.googleapis.com/amux.v1.DeleteUnknownMachineRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeleteMachineResponse {}
-impl ::prost::Name for DeleteMachineResponse {
-    const NAME: &'static str = "DeleteMachineResponse";
+pub struct DeleteUnknownMachineResponse {}
+impl ::prost::Name for DeleteUnknownMachineResponse {
+    const NAME: &'static str = "DeleteUnknownMachineResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeleteMachineResponse".into()
+        "amux.v1.DeleteUnknownMachineResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeleteMachineResponse".into()
+        "type.googleapis.com/amux.v1.DeleteUnknownMachineResponse".into()
     }
 }
 /// Why something about sandboxes waits or cannot be done, and so what the
@@ -24211,8 +24185,8 @@ pub enum SandboxTrouble {
     TooManyAwake = 3,
     /// The provider is full, slow or down, and has been for a minute.
     Busy = 4,
-    /// The person's own server is offline.
-    ServerOffline = 5,
+    /// The person's own computer is offline.
+    DeviceOffline = 5,
     /// The provider no longer has the machine.
     Gone = 6,
     /// The amux account's plan does not include hosted sandboxes.
@@ -24223,16 +24197,16 @@ pub enum SandboxTrouble {
     /// It started and never took what it was told, so it was stopped. It is left
     /// so until somebody newly wants it awake.
     NeverAnswered = 11,
-    /// The person's own server was only just set up: it starts when that one is
+    /// The person's own computer was only just set up: it starts when that one is
     /// ready, whose entry says how far it is.
-    ServerGettingReady = 12,
+    DeviceGettingReady = 12,
     /// Every start the account's plan has for now is used up, and the provider
     /// said when the next one is to be had.
     StartsUsed = 13,
     /// The provider will not have this one as it is asked for, at its size say,
     /// whatever else it takes.
     Refused = 14,
-    /// Its server ended it for want of memory, and it started again: its files
+    /// Its computer ended it for want of memory, and it started again: its files
     /// are there, and what ran is not.
     EndedForMemory = 15,
     /// The person's own computer is short of memory and stopped it where it was.
@@ -24251,14 +24225,14 @@ impl SandboxTrouble {
             Self::Plan => "SANDBOX_TROUBLE_PLAN",
             Self::TooManyAwake => "SANDBOX_TROUBLE_TOO_MANY_AWAKE",
             Self::Busy => "SANDBOX_TROUBLE_BUSY",
-            Self::ServerOffline => "SANDBOX_TROUBLE_SERVER_OFFLINE",
+            Self::DeviceOffline => "SANDBOX_TROUBLE_DEVICE_OFFLINE",
             Self::Gone => "SANDBOX_TROUBLE_GONE",
             Self::NeedsPro => "SANDBOX_TROUBLE_NEEDS_PRO",
             Self::SetUpFailed => "SANDBOX_TROUBLE_SET_UP_FAILED",
             Self::OutOfMemory => "SANDBOX_TROUBLE_OUT_OF_MEMORY",
             Self::DiskNearlyFull => "SANDBOX_TROUBLE_DISK_NEARLY_FULL",
             Self::NeverAnswered => "SANDBOX_TROUBLE_NEVER_ANSWERED",
-            Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
+            Self::DeviceGettingReady => "SANDBOX_TROUBLE_DEVICE_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
             Self::EndedForMemory => "SANDBOX_TROUBLE_ENDED_FOR_MEMORY",
@@ -24273,14 +24247,14 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_PLAN" => Some(Self::Plan),
             "SANDBOX_TROUBLE_TOO_MANY_AWAKE" => Some(Self::TooManyAwake),
             "SANDBOX_TROUBLE_BUSY" => Some(Self::Busy),
-            "SANDBOX_TROUBLE_SERVER_OFFLINE" => Some(Self::ServerOffline),
+            "SANDBOX_TROUBLE_DEVICE_OFFLINE" => Some(Self::DeviceOffline),
             "SANDBOX_TROUBLE_GONE" => Some(Self::Gone),
             "SANDBOX_TROUBLE_NEEDS_PRO" => Some(Self::NeedsPro),
             "SANDBOX_TROUBLE_SET_UP_FAILED" => Some(Self::SetUpFailed),
             "SANDBOX_TROUBLE_OUT_OF_MEMORY" => Some(Self::OutOfMemory),
             "SANDBOX_TROUBLE_DISK_NEARLY_FULL" => Some(Self::DiskNearlyFull),
             "SANDBOX_TROUBLE_NEVER_ANSWERED" => Some(Self::NeverAnswered),
-            "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
+            "SANDBOX_TROUBLE_DEVICE_GETTING_READY" => Some(Self::DeviceGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
             "SANDBOX_TROUBLE_ENDED_FOR_MEMORY" => Some(Self::EndedForMemory),
@@ -24406,7 +24380,7 @@ pub mod sandbox_service_client {
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
-    /// Everything a client does about sandboxes: the accounts and servers they
+    /// Everything a client does about sandboxes: the accounts and computers they
     /// run on, starting work in one, and the few things a person decides about
     /// one. Its chats are ordinary chats of a host whose id is the sandbox's.
     ///
@@ -24508,7 +24482,7 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "SubscribeSandboxes"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Connects an account or a server. The first message says which; later
+        /// Connects an account or a computer. The first message says which; later
         /// ones answer what the responses ask.
         pub async fn connect_sandbox_provider(
             &mut self,
@@ -25057,11 +25031,11 @@ pub mod sandbox_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Takes up a machine none of this person's devices knows.
-        pub async fn recover_machine(
+        pub async fn recover_unknown_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::RecoverMachineRequest>,
+            request: impl tonic::IntoRequest<super::RecoverUnknownMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::RecoverMachineResponse>,
+            tonic::Response<super::RecoverUnknownMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -25074,19 +25048,21 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/RecoverMachine",
+                "/amux.v1.SandboxService/RecoverUnknownMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "RecoverMachine"));
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxService", "RecoverUnknownMachine"),
+                );
             self.inner.unary(req, path, codec).await
         }
         /// Deletes a machine none of this person's devices knows.
-        pub async fn delete_machine(
+        pub async fn delete_unknown_machine(
             &mut self,
-            request: impl tonic::IntoRequest<super::DeleteMachineRequest>,
+            request: impl tonic::IntoRequest<super::DeleteUnknownMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::DeleteMachineResponse>,
+            tonic::Response<super::DeleteUnknownMachineResponse>,
             tonic::Status,
         > {
             self.inner
@@ -25099,11 +25075,13 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/DeleteMachine",
+                "/amux.v1.SandboxService/DeleteUnknownMachine",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "DeleteMachine"));
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxService", "DeleteUnknownMachine"),
+                );
             self.inner.unary(req, path, codec).await
         }
     }
@@ -25148,7 +25126,7 @@ pub mod sandbox_service_server {
             >
             + std::marker::Send
             + 'static;
-        /// Connects an account or a server. The first message says which; later
+        /// Connects an account or a computer. The first message says which; later
         /// ones answer what the responses ask.
         async fn connect_sandbox_provider(
             &self,
@@ -25330,23 +25308,23 @@ pub mod sandbox_service_server {
             tonic::Status,
         >;
         /// Takes up a machine none of this person's devices knows.
-        async fn recover_machine(
+        async fn recover_unknown_machine(
             &self,
-            request: tonic::Request<super::RecoverMachineRequest>,
+            request: tonic::Request<super::RecoverUnknownMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::RecoverMachineResponse>,
+            tonic::Response<super::RecoverUnknownMachineResponse>,
             tonic::Status,
         >;
         /// Deletes a machine none of this person's devices knows.
-        async fn delete_machine(
+        async fn delete_unknown_machine(
             &self,
-            request: tonic::Request<super::DeleteMachineRequest>,
+            request: tonic::Request<super::DeleteUnknownMachineRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::DeleteMachineResponse>,
+            tonic::Response<super::DeleteUnknownMachineResponse>,
             tonic::Status,
         >;
     }
-    /// Everything a client does about sandboxes: the accounts and servers they
+    /// Everything a client does about sandboxes: the accounts and computers they
     /// run on, starting work in one, and the few things a person decides about
     /// one. Its chats are ordinary chats of a host whose id is the sandbox's.
     ///
@@ -26454,25 +26432,28 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/RecoverMachine" => {
+                "/amux.v1.SandboxService/RecoverUnknownMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct RecoverMachineSvc<T: SandboxService>(pub Arc<T>);
+                    struct RecoverUnknownMachineSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::RecoverMachineRequest>
-                    for RecoverMachineSvc<T> {
-                        type Response = super::RecoverMachineResponse;
+                    > tonic::server::UnaryService<super::RecoverUnknownMachineRequest>
+                    for RecoverUnknownMachineSvc<T> {
+                        type Response = super::RecoverUnknownMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::RecoverMachineRequest>,
+                            request: tonic::Request<super::RecoverUnknownMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::recover_machine(&inner, request)
+                                <T as SandboxService>::recover_unknown_machine(
+                                        &inner,
+                                        request,
+                                    )
                                     .await
                             };
                             Box::pin(fut)
@@ -26484,7 +26465,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = RecoverMachineSvc(inner);
+                        let method = RecoverUnknownMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -26500,25 +26481,29 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/DeleteMachine" => {
+                "/amux.v1.SandboxService/DeleteUnknownMachine" => {
                     #[allow(non_camel_case_types)]
-                    struct DeleteMachineSvc<T: SandboxService>(pub Arc<T>);
+                    struct DeleteUnknownMachineSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::DeleteMachineRequest>
-                    for DeleteMachineSvc<T> {
-                        type Response = super::DeleteMachineResponse;
+                    > tonic::server::UnaryService<super::DeleteUnknownMachineRequest>
+                    for DeleteUnknownMachineSvc<T> {
+                        type Response = super::DeleteUnknownMachineResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::DeleteMachineRequest>,
+                            request: tonic::Request<super::DeleteUnknownMachineRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::delete_machine(&inner, request).await
+                                <T as SandboxService>::delete_unknown_machine(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
                             };
                             Box::pin(fut)
                         }
@@ -26529,7 +26514,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = DeleteMachineSvc(inner);
+                        let method = DeleteUnknownMachineSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

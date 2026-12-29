@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use node::own_server::Account;
+use node::held_here::Account;
 use settings::InstallationConfig;
 use vm_core::Stage;
 
@@ -35,7 +35,7 @@ pub async fn find(
         false if config_path.is_none() => vm_core::ROOT.into(),
         false => return Ok(None),
     };
-    let state = node::own_server::state(&root).context("looking for sandboxes")?;
+    let state = node::held_here::state(&root).context("looking for sandboxes")?;
     let uid = Account::this()?.uid;
     let Some(state) = state.filter(|state| state.owner == uid && state.stage == Stage::On) else {
         return Ok(None);

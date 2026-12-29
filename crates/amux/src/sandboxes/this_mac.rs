@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 use client::EventStream;
 use vm_core::Amounts;
 use wire::InventoryEvent;
-use wire::sandbox_server::Standing;
+use wire::sandboxes_on_host::Standing;
 
 use super::{Options, choose, confirm, next};
 use crate::connect;

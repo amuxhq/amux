@@ -63,7 +63,7 @@ RUST_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("crates/node/src/seal.rs", "rewrites the committed fixture"),
     ("crates/node/tests/upgrade.rs", "writes a fixture;"),
     ("crates/node/tests/review_files.rs", "a measurement: run alone in a release build"),
-    ("crates/node/tests/sandbox_servers.rs", "run alone on a server with sandboxes"),
+    ("crates/node/tests/sandbox_computers.rs", "run alone on a computer with sandboxes"),
     ("crates/ghostty-vt/src/tests.rs", "a measurement, not a check"),
     ("crates/terminal/tests/integration.rs", "a measurement, not a check"),
 )

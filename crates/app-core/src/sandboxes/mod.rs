@@ -1,4 +1,4 @@
-//! Sandboxes: the accounts and servers they run on, the repositories they
+//! Sandboxes: the accounts and computers they run on, the repositories they
 //! are of, what they are signed in to, and what there is to do about one.
 //!
 //! - A sandbox is never listed as a device, and nothing is said of it
@@ -11,19 +11,19 @@
 //! - Where the daemon runs none, nothing of any of this shows.
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
-//! it, `connect` and `signing` the two that take several steps, `server` the
-//! person's own servers, `files` the
+//! it, `connect` and `signing` the two that take several steps, `computer` the
+//! person's own computers, `files` the
 //! files a repository keeps to itself, `proposal` the setup an agent
 //! proposes for one, `chat` what is said in one sandbox's
 //! chat, `view` what is shown, and `once` what a command says.
 
 pub(crate) mod chat;
 mod connect;
+mod device;
 pub(crate) mod files;
 pub mod once;
 pub(crate) mod proposal;
 mod rules;
-mod server;
 mod signing;
 mod view;
 pub(crate) mod words;
@@ -31,10 +31,10 @@ pub(crate) mod words;
 use std::collections::{BTreeSet, VecDeque};
 
 use connect::Connecting;
+use device::Choosing;
+pub(crate) use device::{may_yet_say, set_up_on, stay_on};
 use files::RepositoryFiles;
 pub(crate) use proposal::proposed;
-use server::Choosing;
-pub(crate) use server::{may_yet_say, set_up_on, stay_on};
 use signing::Signing;
 pub(crate) use signing::{SignedOut, sign_in_act};
 use ui_state::FleetState;
@@ -63,7 +63,7 @@ pub enum ProviderKind {
     Sprites,
     E2b,
     /// A paired device of the person's own.
-    Server,
+    Device,
 }
 
 /// What a person does about sandboxes. Providers, sandboxes and devices are
@@ -129,22 +129,22 @@ pub enum SandboxesAct {
     StartAnother(ByteKey),
     /// Puts to sleep the one longest idle at this provider.
     SleepOne(ByteKey),
-    /// Asks how much of a server sandboxes may have, and turns them on.
-    SetUpServer(ByteKey),
+    /// Asks how much of a computer sandboxes may have, and turns them on.
+    SetUpOnDevice(ByteKey),
     /// Asks for other amounts, on one they are on.
-    ChangeServer(ByteKey),
+    ChangeOnDevice(ByteKey),
     GiveMemory(u32),
     GiveDisk(u32),
-    SendServer,
+    SendOnDevice,
     /// Asks first: every sandbox there goes.
-    TurnOffServer(ByteKey),
+    TurnOffOnDevice(ByteKey),
     CopyCommand,
     Recover {
         provider: ByteKey,
         name: String,
     },
     /// Asks first.
-    DeleteMachine {
+    DeleteUnknownMachine {
         provider: ByteKey,
         name: String,
     },
@@ -198,11 +198,11 @@ enum Sheet {
     SignIn(Box<Signing>),
     Files(RepositoryFiles),
     Disconnect(Vec<u8>),
-    DeleteMachine {
+    DeleteUnknownMachine {
         provider: Vec<u8>,
         name: String,
     },
-    Server(Box<Choosing>),
+    Device(Box<Choosing>),
     TurnOff(Vec<u8>),
     /// What this repository's new sandboxes are set up with.
     Script(String),
@@ -248,10 +248,10 @@ sent!(
     ForgetFile(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
-    Recover(wire::RecoverMachineResponse),
-    DeleteMachine(wire::DeleteMachineResponse),
+    Recover(wire::RecoverUnknownMachineResponse),
+    DeleteUnknownMachine(wire::DeleteUnknownMachineResponse),
     Yours(wire::SetDeviceYoursResponse),
-    TurnOff(wire::TurnOffSandboxServerResponse),
+    TurnOff(wire::TurnOffSandboxesResponse),
 );
 
 /// Whether this daemon runs sandboxes at all.
@@ -280,13 +280,16 @@ impl<'a> Known<'a> {
     }
 
     pub(crate) fn provider(self, id: &[u8]) -> Option<&'a wire::SandboxProviderStatus> {
-        self.said.providers.iter().find(|one| one.provider_id == id)
+        self.said
+            .providers
+            .iter()
+            .find(|one| one.sandbox_provider_id == id)
     }
 
     /// Those that are somebody else's, who charges for them.
     pub(crate) fn companies(self) -> impl Iterator<Item = &'a wire::SandboxProviderStatus> {
         let providers = self.said.providers.iter();
-        providers.filter(|at| at.kind() != wire::SandboxProviderKind::Server)
+        providers.filter(|at| at.kind() != wire::SandboxProviderKind::Device)
     }
 
     /// Where a provider shows its bills.
@@ -327,12 +330,12 @@ impl<'a> Known<'a> {
             .said
             .sandboxes
             .iter()
-            .filter(|one| one.provider_id == id);
+            .filter(|one| one.sandbox_provider_id == id);
         let name = there.find_map(|one| Some(self.fleet?.host(&one.sandbox_id)?.name()));
         name.filter(|name| !name.is_empty())
     }
 
-    /// What a provider is called: the company, or the server's own name;
+    /// What a provider is called: the company, or the computer's own name;
     /// with its account where two are with one company.
     pub(crate) fn provider_name(self, id: &[u8]) -> String {
         let Some(at) = self.provider(id) else {
@@ -341,7 +344,7 @@ impl<'a> Known<'a> {
         let Some(kind) = ProviderKind::of(at.kind()) else {
             return at.label.clone();
         };
-        if kind == ProviderKind::Server {
+        if kind == ProviderKind::Device {
             let host = self.fleet.and_then(|fleet| fleet.host(&at.server_host_id));
             return host
                 .map(|host| host.name().to_owned())
@@ -388,11 +391,9 @@ impl<'a> Known<'a> {
     /// The sandbox awake at this provider that has been idle longest.
     fn idle_longest(self, provider: &[u8]) -> Option<&'a SandboxStatus> {
         let fleet = self.fleet?;
-        let awake = self
-            .said
-            .sandboxes
-            .iter()
-            .filter(|one| one.provider_id == provider && one.power() == SandboxPower::Awake);
+        let awake = self.said.sandboxes.iter().filter(|one| {
+            one.sandbox_provider_id == provider && one.power() == SandboxPower::Awake
+        });
         // Those whose every agent waits for a message, and since when.
         let idle = awake.filter_map(|one| {
             let agents = fleet.agents();
@@ -417,7 +418,7 @@ impl<'a> Known<'a> {
     /// The next size up at the sandbox's provider, where there is one.
     fn next_size(self, sandbox: &SandboxStatus) -> Option<&'a wire::SandboxSize> {
         let now = sandbox.size.as_ref()?.memory_gb;
-        let sizes = &self.provider(&sandbox.provider_id)?.sizes;
+        let sizes = &self.provider(&sandbox.sandbox_provider_id)?.sizes;
         let larger = sizes.iter().filter(|size| size.memory_gb > now);
         larger.min_by_key(|size| (size.memory_gb, size.cpus))
     }
@@ -426,7 +427,7 @@ impl<'a> Known<'a> {
     /// for one of no repository.
     fn smaller_size(self, sandbox: &SandboxStatus) -> Option<&'a wire::SandboxSize> {
         let now = sandbox.size.as_ref()?.memory_gb;
-        let sizes = &self.provider(&sandbox.provider_id)?.sizes;
+        let sizes = &self.provider(&sandbox.sandbox_provider_id)?.sizes;
         let smaller = sizes.iter().filter(|size| size.memory_gb < now);
         let next = smaller.max_by_key(|size| (size.memory_gb, size.cpus));
         next.filter(|_| !sandbox.repository.is_empty())

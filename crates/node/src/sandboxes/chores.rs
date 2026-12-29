@@ -219,7 +219,7 @@ impl ProfileRuntime {
         });
     }
 
-    pub(crate) async fn delete_machine(
+    pub(crate) async fn delete_unknown_machine(
         self: &Arc<Self>,
         account: &[u8],
         name: &str,
@@ -232,7 +232,7 @@ impl ProfileRuntime {
     }
 
     /// Takes a machine nobody knows up as the sandbox it says it is.
-    pub(crate) async fn recover_machine(
+    pub(crate) async fn recover_unknown_machine(
         self: &Arc<Self>,
         account: &[u8],
         name: &str,
@@ -256,7 +256,7 @@ impl ProfileRuntime {
             .ok_or_else(|| cannot("nothing was ever started on that machine"))?;
         let size = provider.facts().default_size;
         let sandbox = SharedSandbox {
-            provider_id: account.to_vec(),
+            sandbox_provider_id: account.to_vec(),
             machine: Some(SandboxMachine {
                 name: machine.name.0,
                 size: Some(SandboxSize {

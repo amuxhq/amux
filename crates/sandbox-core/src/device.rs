@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::places::Turn;
 use crate::provider::{
     Facts, From, Listing, MachineName, MachineRef, Plan, Power, ProviderError, Size,
 };
+use crate::slots::Turn;
 
 /// Milliseconds on the clock of whoever asks.
 pub type Ms = u64;
@@ -121,8 +121,8 @@ pub struct Seen {
     pub account_at: i64,
     /// Its disk is being kept as a copy: nothing is done with its machine.
     pub being_kept: bool,
-    /// Why the person's own server that it is on cannot be asked.
-    pub server: Option<Held>,
+    /// Why the person's own computer that it is on cannot be asked.
+    pub computer: Option<Held>,
     /// How big it would be, were it made now.
     pub size: Option<Size>,
     /// Whether it may ask to be started, where its account had no place for
@@ -130,7 +130,7 @@ pub struct Seen {
     pub turn: Turn,
 }
 
-/// What keeps a person's own server from being asked for anything.
+/// What keeps a person's own computer from being asked for anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Held {
     Offline,
@@ -166,8 +166,8 @@ pub enum Trouble {
     /// It never took what it was told, or never linked, and is left until it
     /// is asked for again.
     NeverAnswered,
-    ServerOffline,
-    ServerGettingReady,
+    DeviceOffline,
+    DeviceGettingReady,
     TooManyAwake,
     /// Its computer stopped it for want of memory. It goes on by itself.
     Paused,
@@ -183,8 +183,8 @@ impl Trouble {
             Self::SignIn
             | Self::Plan
             | Self::NeedsPro
-            | Self::ServerOffline
-            | Self::ServerGettingReady
+            | Self::DeviceOffline
+            | Self::DeviceGettingReady
             | Self::StartsUsed
             | Self::Busy => true,
             Self::Gone
@@ -202,8 +202,8 @@ impl Trouble {
                 true
             }
             Self::Gone
-            | Self::ServerOffline
-            | Self::ServerGettingReady
+            | Self::DeviceOffline
+            | Self::DeviceGettingReady
             | Self::TooManyAwake
             | Self::Paused
             | Self::StartsUsed
@@ -232,7 +232,7 @@ pub struct Stands {
     pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<Ms>,
-    /// It is up again, or on its way, after its server ended it for want of
+    /// It is up again, or on its way, after its computer ended it for want of
     /// memory.
     pub ran_out: bool,
 }
@@ -350,12 +350,12 @@ pub struct Device {
     /// Why it was given nothing to link with, the last that was asked for.
     no_token: Option<NoToken>,
     /// How often it was asked for, what was paid for, when its account's entry
-    /// was written and what its server was held by when this device last
+    /// was written and what its computer was held by when this device last
     /// decided.
     asked: u64,
     paid: bool,
     account_at: i64,
-    server: Option<Held>,
+    computer: Option<Held>,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
     /// It has linked since it last came up.
@@ -390,7 +390,7 @@ pub struct Device {
     starting_since: Told,
     /// Since when it runs and has not said how its work ended.
     unheard_since: Option<Ms>,
-    /// Its server ended it for want of memory since it last slept.
+    /// Its computer ended it for want of memory since it last slept.
     ran_out: bool,
 }
 
@@ -472,14 +472,14 @@ impl Device {
                 Trouble::SignIn,
                 "its account is no longer connected".to_owned(),
             ),
-            _ if at == At::Starting && seen.server.is_some() => match seen.server {
+            _ if at == At::Starting && seen.computer.is_some() => match seen.computer {
                 Some(Held::Offline) => (
-                    Trouble::ServerOffline,
-                    "the server it is on is offline".to_owned(),
+                    Trouble::DeviceOffline,
+                    "the computer it is on is offline".to_owned(),
                 ),
                 _ => (
-                    Trouble::ServerGettingReady,
-                    "the server it is on is still getting ready".to_owned(),
+                    Trouble::DeviceGettingReady,
+                    "the computer it is on is still getting ready".to_owned(),
                 ),
             },
             None if self.power() == Some(Power::Paused) => (
@@ -536,7 +536,7 @@ impl Device {
     /// Whether nothing is asked of its provider for now, whatever is wanted.
     /// Its machine goes with it all the same once it is deleted.
     fn is_held_up(&self, entry: &Entry, seen: &Seen) -> bool {
-        !entry.deleted && (seen.server.is_some() || seen.being_kept)
+        !entry.deleted && (seen.computer.is_some() || seen.being_kept)
     }
 
     /// Whether it was asked for again since this device last decided.
@@ -704,8 +704,8 @@ impl Device {
         }
         (self.asked, self.paid) = (seen.asked, seen.paid);
         self.account_at = seen.account_at;
-        let held = seen.server.filter(|_| !entry.deleted);
-        match (self.server, held) {
+        let held = seen.computer.filter(|_| !entry.deleted);
+        match (self.computer, held) {
             (Some(Held::GettingReady), None) => self.try_now(),
             (Some(Held::Offline), None) => {
                 self.waits_no_more();
@@ -713,7 +713,7 @@ impl Device {
             }
             _ => {}
         }
-        self.server = held;
+        self.computer = held;
         if self.is_held_up(entry, seen) {
             return Next::Rest;
         }
@@ -1201,7 +1201,7 @@ mod tests {
         memory_gb: 4,
     };
 
-    /// Somebody's own server ended it for want of memory, and it was started
+    /// Somebody's own computer ended it for want of memory, and it was started
     /// again: that is said for as long as it is up, and not of it asleep.
     #[test]
     fn one_that_ran_out_of_memory_says_so_once_it_is_up_again() {

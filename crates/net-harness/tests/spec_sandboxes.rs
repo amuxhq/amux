@@ -2461,8 +2461,8 @@ async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
     world.start("desk").await;
     world
         .until("the machine to be asked for", || async {
-            let shared = world.shared("desk");
-            let asked = shared.is_some_and(|shared| shared.machine.is_some());
+            // The desk writes down that it asks before it does.
+            let asked = folders.rules().went_wrong(Verb::Create);
             asked.then_some(()).ok_or("not yet")
         })
         .await

@@ -5,11 +5,12 @@ use daemon_core::payload::{Push, Pushed};
 use sandbox_core::tell::Stop;
 use shared_values::List;
 use uuid::Uuid;
-use wire::{Said, SandboxStop, SandboxTrouble, SharedSandbox};
+use wire::{Said, SandboxStop, SandboxTrouble};
 
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::PROVIDER;
+use crate::shared::sandboxes::Sandbox;
 use crate::terminals::{phones, send_push};
 
 /// What of `trouble` only the person can put right. amux Pro is not among
@@ -43,8 +44,10 @@ impl ProfileRuntime {
 
     /// Says on the phones paired with this device what stops the sandbox `id`.
     /// A tap there opens its chat.
-    pub(super) async fn tell_stopped(&self, id: HostId, sandbox: SharedSandbox, stop: Stop) {
-        let Some(chat) = sandbox.chat else { return };
+    pub(super) async fn tell_stopped(&self, id: HostId, sandbox: Sandbox, stop: Stop) {
+        let Some(chat) = sandbox.said.chat else {
+            return;
+        };
         let why = match stop {
             Stop::Key => SandboxStop::Key,
             Stop::Plan => SandboxStop::Plan,
@@ -52,7 +55,7 @@ impl ProfileRuntime {
             Stop::NeverAnswered => SandboxStop::NeverAnswered,
             Stop::Gone => SandboxStop::Gone,
         };
-        let runs_on = self.runs_on(&sandbox.sandbox_provider_id);
+        let runs_on = self.runs_on(&sandbox.started.sandbox_provider_id);
         let push = Push {
             host_id: id.as_bytes().to_vec(),
             agent_id: chat.agent_id,
@@ -60,7 +63,7 @@ impl ProfileRuntime {
             name: chat.name,
             what: Pushed::Sandbox {
                 about: match stop.is_of_account() {
-                    true => sandbox.sandbox_provider_id,
+                    true => sandbox.started.sandbox_provider_id,
                     false => id.as_bytes().to_vec(),
                 },
                 said: Said::SandboxStopped { runs_on, why },

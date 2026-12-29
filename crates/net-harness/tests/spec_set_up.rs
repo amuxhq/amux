@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use net_harness::submission;
 use node::HostId;
-use node::shared::sandboxes::set_up;
+use node::shared::sandboxes::{Sandbox, set_up};
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::{CopyRef, MachineRef, Power};
@@ -21,8 +21,8 @@ use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
 use wire::{
-    SandboxPurpose, SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript,
-    SharedSandbox, SharedSetUp, SharedSetUpScript,
+    SandboxPurpose, SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript, SharedSetUp,
+    SharedSetUpScript,
 };
 
 use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
@@ -238,7 +238,7 @@ impl Story {
         ended.await.unwrap()
     }
 
-    fn sandboxes(&self) -> Vec<(Uuid, SharedSandbox)> {
+    fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
         let runtime = self.world.net.runtime("desk").unwrap();
         runtime
             .shared()
@@ -290,8 +290,8 @@ impl Story {
     }
 }
 
-fn is_for_copy(sandbox: &SharedSandbox) -> bool {
-    sandbox.purpose() == SandboxPurpose::Copy
+fn is_for_copy(sandbox: &Sandbox) -> bool {
+    sandbox.started.purpose() == SandboxPurpose::Copy
 }
 
 /// Files under `folder` that have `text` in them.

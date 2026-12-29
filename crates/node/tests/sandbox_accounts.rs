@@ -676,8 +676,8 @@ impl WithEmpty {
 
     /// Writes the sandbox to the list the person's devices share.
     fn is_shared(&self, chat: Option<wire::SharedChat>) {
-        let sandbox = wire::SharedSandbox {
-            sandbox_provider_id: self.account.as_bytes().to_vec(),
+        use prost::Message as _;
+        let machine = wire::SharedSandboxMachine {
             cloud: Some(wire::CloudToken::default()),
             machine: Some(wire::SandboxMachine {
                 name: EMPTY.into(),
@@ -685,12 +685,23 @@ impl WithEmpty {
                 ..Default::default()
             }),
             told: true,
+        };
+        let said = wire::SharedSandboxSaid {
             chat,
             ..Default::default()
         };
-        let sandbox = prost::Message::encode_to_vec(&sandbox);
-        let name = format!("sandbox/{}", self.id);
-        self.runtime.shared().set(&name, sandbox).unwrap();
+        let started = wire::SharedSandbox {
+            sandbox_provider_id: self.account.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        for (of, value) in [
+            ("sandbox-machine", machine.encode_to_vec()),
+            ("sandbox-said", said.encode_to_vec()),
+            ("sandbox", started.encode_to_vec()),
+        ] {
+            let name = format!("{of}/{}", self.id);
+            self.runtime.shared().set(&name, value).unwrap();
+        }
     }
 
     /// Time goes on by `step` at a time, `times` times.

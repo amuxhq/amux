@@ -169,16 +169,14 @@ impl ProfileRuntime {
             // One with no edge yet has no name either, and is asked again.
             let Some(edge) = self.edge() else { return };
             let label = edge.host_name();
-            self.shared().revise(&name, |held| {
-                let held = held.and_then(|held| SharedSandboxProvider::decode(held).ok());
-                let computer = SharedSandboxProvider {
+            self.shared().revise(&name, |held, _| {
+                *held = SharedSandboxProvider {
                     kind: Kind::Device as i32,
                     label,
                     server_host_id: self.host().as_bytes().to_vec(),
-                    mark: held.map_or_else(mark, |held| held.mark),
+                    mark: keep_mark(held),
                     ..Default::default()
                 };
-                computer.encode_to_vec()
             })
         } else if self.shared().read(|list| list.get(&name).is_some()) {
             self.shared().delete(&name)
@@ -236,10 +234,11 @@ impl ProfileRuntime {
                 .find(|(known, held)| known.as_bytes() == id && held.kind() != Kind::Device)
         });
         let held = held.ok_or_else(|| wire_error(ErrorCode::NotFound, "no such account"))?;
-        let (id, mut account) = held;
-        account.key.clear();
+        let name = format!("{PROVIDER}{}", held.0);
         self.shared()
-            .set(&format!("{PROVIDER}{id}"), account.encode_to_vec())
+            .revise(&name, |account: &mut SharedSandboxProvider, _| {
+                account.key.clear();
+            })
             .map_err(|error| error.to_wire())?;
         Ok(())
     }
@@ -273,13 +272,23 @@ fn keep(shared: &Shared, account: SharedSandboxProvider) -> Result<uuid::Uuid, S
                 || (held.label == account.label && !account.label.is_empty()))
     };
     let held = shared.read(|list| known(list).find(|(_, held)| same(held)));
-    let (id, mark) = match held {
-        Some((id, held)) => (id, held.mark),
-        None => (uuid::Uuid::new_v4(), mark()),
-    };
-    let account = SharedSandboxProvider { mark, ..account };
-    shared.set(&format!("{PROVIDER}{id}"), account.encode_to_vec())?;
+    let id = held.map_or_else(uuid::Uuid::new_v4, |(id, _)| id);
+    shared.revise(&format!("{PROVIDER}{id}"), |held, _| {
+        *held = SharedSandboxProvider {
+            mark: keep_mark(held),
+            ..account
+        };
+    })?;
     Ok(id)
+}
+
+/// What the machines at `held` are named by: another would make strangers of
+/// those that are there.
+fn keep_mark(held: &SharedSandboxProvider) -> String {
+    match held.mark.is_empty() {
+        true => mark(),
+        false => held.mark.clone(),
+    }
 }
 
 /// Calls to a host's services, each on the link there is to it then: links

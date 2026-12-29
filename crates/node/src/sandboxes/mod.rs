@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
-use prost::Message as _;
 use sandbox_core::device::Heard;
 use sandbox_core::provider::Plan;
 use sandbox_core::slots::Slots;
@@ -30,13 +29,15 @@ use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use wire::{
     ErrorCode, SandboxPower, SandboxProviderKind, SandboxState, SandboxTrouble, SharedDevice,
-    SharedSandbox,
 };
 
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::shared::SharedError;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, SetUpAt, entries, is_deleted, sandboxes};
+use crate::shared::sandboxes::{
+    FILED, MACHINE, SAID, SANDBOX, Sandbox, SetUpAt, entries, is_deleted, sandbox, sandboxes,
+};
 use crate::{HostId, pairing};
 
 mod asked;
@@ -355,9 +356,15 @@ impl ProfileRuntime {
     /// Trusts the sandboxes in the list, and none that was deleted.
     async fn trust_sandboxes(&self) {
         let Some(edge) = self.edge() else { return };
-        let listed: BTreeMap<HostId, SharedSandbox> =
+        let listed: BTreeMap<HostId, Sandbox> =
             self.shared().read(|list| sandboxes(list).collect());
-        for (id, sandbox) in &listed {
+        for (
+            id,
+            Sandbox {
+                started: sandbox, ..
+            },
+        ) in &listed
+        {
             let device = SharedDevice {
                 platform: wire::Platform::Linux as i32,
                 name: self.runs_on(&sandbox.sandbox_provider_id),
@@ -394,18 +401,38 @@ impl ProfileRuntime {
         self.shared().read(|list| is_deleted(list, id))
     }
 
-    /// The sandbox `id`'s entry, from the list.
-    fn shared_sandbox(&self, id: HostId) -> Option<SharedSandbox> {
-        let name = format!("{SANDBOX}{id}");
-        self.shared()
-            .read(|list| SharedSandbox::decode(list.get(&name)?).ok())
+    /// The sandbox `id`, from the list.
+    fn shared_sandbox(&self, id: HostId) -> Option<Sandbox> {
+        self.shared().read(|list| sandbox(list, id))
     }
 
-    fn keep_sandbox(&self, id: HostId, sandbox: &SharedSandbox) -> Result<(), wire::Error> {
+    /// Changes what the name under `of` has of the sandbox `id`, unless that
+    /// was deleted.
+    fn revise_sandbox<M>(
+        &self,
+        of: &str,
+        id: HostId,
+        change: impl FnOnce(&mut M),
+    ) -> Result<(), wire::Error>
+    where
+        M: prost::Message + Default + Clone + PartialEq,
+    {
+        let is_there = |list: &List| sandbox(list, id).is_some() && !is_deleted(list, id);
         self.shared()
-            .set(&format!("{SANDBOX}{id}"), sandbox.encode_to_vec())
+            .revise(&format!("{of}{id}"), |held, list| {
+                if is_there(list) {
+                    change(held);
+                }
+            })
             .map(drop)
             .map_err(|error| error.to_wire())
+    }
+
+    /// Takes the sandbox `id` off the list, once its machine is gone.
+    pub(crate) fn forget_sandbox(&self, id: HostId) -> Result<(), SharedError> {
+        let of = [MACHINE, FILED, SAID, SANDBOX];
+        let gone = of.map(|of| (format!("{of}{id}"), None));
+        self.shared().change_all(|_| gone.into()).map(drop)
     }
 
     /// What opens the account a sandbox is on, and how its machines are

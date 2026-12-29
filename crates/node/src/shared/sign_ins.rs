@@ -267,10 +267,10 @@ impl ProfileRuntime {
                     return Err("Codex here is signed in to another account".to_owned());
                 }
                 sign_in.renewed_by_host_id = self.host().as_bytes().to_vec();
-                let renewed = self.shared().change(&name, |list| match list.get(&name) {
-                    Some(now) if now == before => Some(sign_in.encode_to_vec()),
-                    now => now.map(<[u8]>::to_vec),
-                });
+                let new = Some(sign_in.encode_to_vec());
+                let renewed = self
+                    .shared()
+                    .set_when(&name, new, |list| list.get(&name) == Some(&before[..]));
                 renewed.map(drop).map_err(|error| error.to_string())
             }
             (None, Some(State::Failed(why))) => Err(why),

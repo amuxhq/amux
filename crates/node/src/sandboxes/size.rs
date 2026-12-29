@@ -5,14 +5,16 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use prost::Message as _;
 use sandbox_core::provider::{Facts, MachineName, Power, Size};
-use wire::{ErrorCode, SandboxSize};
+use wire::{ErrorCode, SandboxSize, SharedSandboxMachine};
 
 use super::status::wire_size;
 use super::{Runtime, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::{MACHINE, SIZE};
 
 /// How long between looks at whether it can be restarted, and whether it is
 /// down.
@@ -33,7 +35,14 @@ impl ProfileRuntime {
         address: &str,
         size: Option<SandboxSize>,
     ) -> Result<(), wire::Error> {
-        self.change_repository(address, |repository| repository.size = size)
+        if address.is_empty() {
+            return Ok(());
+        }
+        let size = size.map(|size| size.encode_to_vec());
+        self.shared()
+            .change_all(|_| vec![(format!("{SIZE}{address}"), size)])
+            .map(drop)
+            .map_err(|error| error.to_wire())
     }
 
     /// Moves the sandbox to the next size up, and its repository's new ones
@@ -51,27 +60,26 @@ impl ProfileRuntime {
             .shared_sandbox(id)
             .ok_or_else(|| cannot("it was deleted"))?;
         let (provider, _) = self
-            .account_of(&sandbox.sandbox_provider_id)
+            .account_of(&sandbox.started.sandbox_provider_id)
             .ok_or_else(|| cannot("its account is no longer connected"))?;
         let facts = provider.facts();
-        let machine = sandbox.machine.as_ref();
-        let of_repository = self.size_for(&sandbox.repository);
+        let machine = sandbox.machine.machine.as_ref();
+        let of_repository = self.size_for(&sandbox.started.repository);
         let size = machine.and_then(|machine| machine.size).or(of_repository);
         let size = size.unwrap_or_else(|| wire_size(facts.default_size));
         let next = bigger(&facts, size).ok_or_else(|| cannot("it has the biggest machine"))?;
         let next = wire_size(next);
         if of_repository.is_none_or(|size| size.memory_gb < next.memory_gb) {
-            self.set_repository_size(&sandbox.repository, Some(next))?;
+            self.set_repository_size(&sandbox.started.repository, Some(next))?;
         }
         if !facts.resizes {
             return Ok(());
         }
-        self.change_sandbox(&unit, |sandbox| {
-            if let Some(machine) = &mut sandbox.machine {
+        self.revise_sandbox(MACHINE, id, |held: &mut SharedSandboxMachine| {
+            if let Some(machine) = &mut held.machine {
                 machine.size = Some(next);
             }
-        })
-        .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+        })?;
         // One that sleeps gets it as it next wakes.
         if unit.standing.borrow().up {
             unit.resizing.store(true, Ordering::Relaxed);
@@ -98,8 +106,8 @@ async fn restart(runtime: &Runtime, unit: &Unit) {
             // Refused while something is at work in it, which is asked about
             // again.
             let _ = me.sleep_now(unit.id).await;
-        } else if let Some((provider, _)) = me.account_of(&sandbox.sandbox_provider_id)
-            && let Some(machine) = sandbox.machine
+        } else if let Some((provider, _)) = me.account_of(&sandbox.started.sandbox_provider_id)
+            && let Some(machine) = sandbox.machine.machine
             && let Ok(listing) = provider.list().await
         {
             match listing.machine(&MachineName(machine.name)) {

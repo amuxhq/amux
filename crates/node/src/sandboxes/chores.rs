@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use prost::Message as _;
 use sandbox_core::chores::{Copies, Known, Loose, copies, loose, stale};
 use sandbox_core::device::{Ms, WHOSE};
 use sandbox_core::provider::{
@@ -13,14 +14,16 @@ use sandbox_core::provider::{
 };
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
-use wire::{ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox};
+use wire::{
+    ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox, SharedSandboxMachine,
+};
 
 use super::{Runtime, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, deleted, entries, sandboxes};
+use crate::shared::sandboxes::{MACHINE, SANDBOX, deleted, entries, sandboxes};
 
 /// How long after it starts a device looks, once it has heard from the
 /// others, and how long until it looks again.
@@ -34,7 +37,7 @@ const AGAIN: Duration = Duration::from_secs(2);
 /// The longest a sandbox woken for its disk's sake is waited for.
 const WAKES_WITHIN: Duration = Duration::from_secs(10 * 60);
 
-/// How long after it was last changed a sandbox for a sign-in is nobody's: a
+/// How long after it was started a sandbox for a sign-in is nobody's: a
 /// good while longer than one may take.
 const LEFT_AFTER: i64 = 60 * 60 * 1000;
 
@@ -71,7 +74,7 @@ fn left_behind(list: &List, now_ms: i64) -> Vec<HostId> {
     };
     sandboxes(list)
         .filter(|(id, sandbox)| {
-            sandbox.purpose() == SandboxPurpose::SignIn && since(id) + LEFT_AFTER <= now_ms
+            sandbox.started.purpose() == SandboxPurpose::SignIn && since(id) + LEFT_AFTER <= now_ms
         })
         .map(|(id, _)| id)
         .collect()
@@ -178,7 +181,8 @@ impl ProfileRuntime {
     fn known_sandboxes(&self) -> BTreeMap<[u8; 16], Known> {
         self.shared().read(|list| {
             let kept = entries(list).map(|(id, sandbox)| {
-                let name = sandbox.machine.map(|machine| MachineName(machine.name));
+                let machine = sandbox.machine.machine;
+                let name = machine.map(|machine| MachineName(machine.name));
                 (*id.as_bytes(), Known::Kept(name))
             });
             // Last, as one whose machine is still there is in both.
@@ -255,8 +259,11 @@ impl ProfileRuntime {
             .filter(|_| said.exit_code == 0)
             .ok_or_else(|| cannot("nothing was ever started on that machine"))?;
         let size = provider.facts().default_size;
-        let sandbox = SharedSandbox {
+        let started = SharedSandbox {
             sandbox_provider_id: account.to_vec(),
+            ..held
+        };
+        let runs_on = SharedSandboxMachine {
             machine: Some(SandboxMachine {
                 name: machine.name.0,
                 size: Some(SandboxSize {
@@ -267,9 +274,15 @@ impl ProfileRuntime {
                 ..SandboxMachine::default()
             }),
             told: true,
-            ..held
+            ..SharedSandboxMachine::default()
         };
-        self.keep_sandbox(id, &sandbox)?;
+        let kept = [
+            (format!("{MACHINE}{id}"), Some(runs_on.encode_to_vec())),
+            (format!("{SANDBOX}{id}"), Some(started.encode_to_vec())),
+        ];
+        self.shared()
+            .change_all(|_| kept.into())
+            .map_err(|error| error.to_wire())?;
         self.no_stranger(account, name);
         // It is up. It is told of this device, says what it has, and sleeps.
         let runtime = self.me();
@@ -333,8 +346,6 @@ async fn asks_whose(
 
 #[cfg(test)]
 mod tests {
-    use prost::Message as _;
-
     use super::*;
 
     /// Nobody would see one, and it may be running.

@@ -1117,7 +1117,11 @@ mod tests {
         "SharedSetUpNo",
         "SharedSetUpProposal",
         "SharedSetUpAnswered",
+        "SharedSetUpReady",
         "SharedSandbox",
+        "SharedSandboxMachine",
+        "SharedSandboxFiled",
+        "SharedSandboxSaid",
         // Named, not encoded: the bits of a number.
         "TerminalMod",
         "TerminalStyleFlag",

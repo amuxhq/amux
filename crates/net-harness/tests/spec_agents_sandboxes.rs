@@ -223,7 +223,7 @@ async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message
     assert_eq!(settings.permission.as_deref(), Some("bypassPermissions"));
     assert_eq!(settings.model.as_deref(), Some("claude-newer"));
 
-    let shared = world.shared("desk").unwrap();
+    let shared = world.shared("desk").unwrap().started;
     let parent = shared.parent.unwrap();
     assert_eq!(parent.host_id, lead.host_id.as_bytes());
     assert_eq!(parent.agent_id, lead.id.as_bytes());
@@ -522,7 +522,7 @@ async fn a_subagent_with_work_that_is_nowhere_else_outlives_its_parent() {
     world.until_power(Power::Asleep).await;
     world.net.delete("lead").await.unwrap();
     let let_go = world.until("it to be nobody's subagent", || async {
-        let shared = world.shared("desk").ok_or("it is deleted")?;
+        let shared = world.shared("desk").ok_or("it is deleted")?.started;
         shared.parent.is_none().then_some(()).ok_or("it is one yet")
     });
     let_go.await.unwrap();
@@ -545,7 +545,7 @@ async fn an_agent_started_for_the_person_stands_by_itself() {
     until_works(&mut world, "planner").await;
     world.until_says("desk", OPENED).await;
     let lead = world.net.agent("lead").unwrap().clone();
-    let shared = world.shared("desk").unwrap();
+    let shared = world.shared("desk").unwrap().started;
     assert_eq!(shared.parent, None);
     assert_eq!(shared.started_by.unwrap().agent_id, lead.id.as_bytes());
     for device in ["desk", "laptop"] {

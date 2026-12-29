@@ -92,7 +92,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
         purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };
-    me.make_sandbox(id, sandbox, SandboxConfig::default(), None)
+    me.make_sandbox(id, sandbox, None, SandboxConfig::default(), None)
         .await?;
     Ok(id)
 }

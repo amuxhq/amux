@@ -25,15 +25,24 @@ import "amux/v1/records.proto";
 //   secret/<random id>           SharedSecret
 //   listed-secret/<random id>    ListedSecret, only ever given to a sandbox
 //   repository/<address>         SharedRepository
+//   repository-size/<address>    SandboxSize
 //   set-up/<address>             SharedSetUp
 //   set-up-script/<address>      SharedSetUpScript
 //   set-up-no/<address>//<hash>  SharedSetUpNo
 //   set-up-proposal/<sandbox>    SharedSetUpProposal
 //   set-up-answered/<sandbox>    SharedSetUpAnswered
+//   set-up-ready/<sandbox>       SharedSetUpReady
 //   sandbox/<id>                 SharedSandbox
+//   sandbox-machine/<id>         SharedSandboxMachine
+//   sandbox-filed/<id>           SharedSandboxFiled
+//   sandbox-said/<id>            SharedSandboxSaid
 //   deleted/<id>                 SharedDeleted
 //
 // Ids in names are written as a call's authority writes a host's.
+//
+// Only the newest change to a name is kept, whole. So what different devices
+// may write at the same time has different names: of a value that two of them
+// read, changed and wrote back, one's change would be lost.
 
 // When a value was changed and by which host. The later wins; between two
 // of the same moment, the greater host id.
@@ -239,13 +248,16 @@ message SharedSetUpProposal {
   SetUpProposal proposal = 2;
 }
 
-// What came of a sandbox's proposals. Apart from the proposal, which a device
-// that has not heard of the answer may write once more.
+// What a person answered to a sandbox's proposals. Apart from the proposal,
+// which a device that has not heard of the answer may write once more.
 message SharedSetUpAnswered {
-  // The newest one a person answered.
+  // The newest one they answered.
   uint32 number = 1;
-  // When new sandboxes started ready because of one.
-  optional int64 ready_at_ms = 2;
+}
+
+// New sandboxes start ready because of a proposal of this one's.
+message SharedSetUpReady {
+  int64 at_ms = 1;
 }
 
 // A setup an agent proposes to its person.
@@ -290,13 +302,11 @@ message PreparedCopy {
   optional uint64 disk_bytes = 8;
 }
 
-// What the person's devices know of one repository, by its address
-// (`github.com/acme/shop`).
+// Where a repository, by its address (`github.com/acme/shop`), was last worked
+// on in a sandbox. The size a person chose for its new ones is a name of its
+// own; without that they have the provider's default.
 message SharedRepository {
-  // The provider its last sandbox was started on.
   bytes sandbox_provider_id = 1;
-  // The size its new sandboxes get; absent, the provider's default.
-  SandboxSize size = 2;
 }
 
 // What a repository's new sandboxes at one provider start from, and the making
@@ -358,40 +368,75 @@ enum SandboxPurpose {
 }
 
 // One sandbox, from the moment a person asks for it until they delete its
-// chat. Its id is its host id.
+// chat. Its id is its host id. Only the device it was started on writes this,
+// and writes it last: a device that has it has the rest as it began.
 message SharedSandbox {
   string repository = 1;
   bytes sandbox_provider_id = 2;
   StartFrom start_from = 3;
-  // Absent on a sandbox of the person's own computer.
-  CloudToken cloud = 4;
+  SandboxPurpose purpose = 4;
+  // The key the sandbox answers under.
+  bytes pubkey = 5;
+  bytes started_by_host_id = 6;
+  // Who wrote the pull request it starts from, where they cannot push to the
+  // repository; empty where nobody could say.
+  optional string outside_author = 7;
+  // The agent that started its chat, when one did, as `Agent.parent` and
+  // `Agent.started_by` say it. Of what the sandbox says itself nothing else is
+  // believed.
+  optional AgentRef parent = 8;
+  optional AgentRef started_by = 9;
+}
+
+// The machine of a sandbox, from whichever device starts it.
+message SharedSandboxMachine {
   // What was asked of the provider, kept before it is first asked, so a
   // device that asks again asks for the same machine. Absent until a
   // device is about to.
-  SandboxMachine machine = 5;
-  // The key the sandbox answers under.
-  bytes pubkey = 6;
-  // Its machine has taken that key. One that comes up without it after this
+  SandboxMachine machine = 1;
+  // It has taken the sandbox's key. One that comes up without it after this
   // has lost its disk, or not got it back yet.
-  bool told = 7;
-  // The chat it was started for, as a device that never heard from the
-  // sandbox lists it. A device with a link to the sandbox keeps it right.
-  // Absent for one that has none.
-  SharedChat chat = 8;
-  bytes started_by_host_id = 9;
-  SandboxPurpose purpose = 10;
-  // Who wrote the pull request it starts from, where they cannot push to the
-  // repository; empty where nobody could say.
-  optional string outside_author = 11;
-  // The agent that started its chat, when one did, as `Agent.parent` and
-  // `Agent.started_by` say it. From the device that agent is on: of what the
-  // sandbox says itself nothing else is believed.
-  optional AgentRef parent = 12;
-  optional AgentRef started_by = 13;
-  // Its person filed the chat while the sandbox could not be started to do it:
-  // `chat.filing` is what they said, and the device that next links to the
-  // sandbox tells it.
-  bool filing_unheard = 14;
+  bool told = 2;
+  // Absent on a sandbox of the person's own computer, until its account pays.
+  CloudToken cloud = 3;
+}
+
+// What a sandbox's person did with its chats while it could not hear of it.
+message SharedSandboxFiled {
+  // How they filed the chat it was started for, and when. A device that links
+  // to the sandbox tells it.
+  Filing filing = 1;
+  int64 filed_at_ms = 2;
+  // All its chats have been settled since then. Absent while one is not.
+  optional int64 settled_at_ms = 3;
+}
+
+// What a sandbox said, as a device linked to it heard.
+message SharedSandboxSaid {
+  // The chat it was started for. As the device it was started on made it,
+  // until the sandbox says otherwise. Absent for one that has none.
+  SharedChat chat = 1;
+  // Absent until it has said.
+  UnpushedCounts unpushed = 2;
+  // It has heard what was filed up to then.
+  int64 heard_filed_at_ms = 3;
+}
+
+// What would have been lost with a sandbox's machine when it last said so. For
+// showing only: it may have worked on since.
+message UnpushedCounts {
+  repeated UnpushedCount folders = 1;
+  // When it first said this.
+  int64 said_at_ms = 2;
+}
+
+message UnpushedCount {
+  string folder = 1;
+  uint32 changed_files = 2;
+  uint32 stashes = 3;
+  uint32 commits = 4;
+  // Git could not say what is there, so there may be more.
+  bool is_unknown = 5;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

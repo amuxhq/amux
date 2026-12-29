@@ -27,19 +27,29 @@ Every one of the person's devices looks after every sandbox, and none is in
 charge. A phone must be able to wake a sandbox with every computer off, so
 there is nowhere to put a leader.
 
-They agree through two things. The shared list has the sandbox's entry: its
-provider, its machine's name and size, whether the provider has had the
+They agree through two things. The shared list says which provider the sandbox
+is at, its machine's name and size, whether the provider has had the
 machine (`seen`), and whether the machine has been handed its work (`told`).
 The provider's own listing has everything else. A device lists, makes one
 call, and lists again. It keeps no progress, so one that restarts, or another
 that takes over, reads the same things and does the same next thing.
 
+The list keeps only the newest change to a name, so a sandbox has a name there
+for each who may write about it at the same time (`shared::sandboxes::Sandbox`):
+
+| | From |
+| --- | --- |
+| `sandbox/<id>`: what it is for, where it runs, what it starts from, its key | The device it was started on, once |
+| `sandbox-machine/<id>`: its machine, `told`, its relay token | Whichever device starts it |
+| `sandbox-filed/<id>`: how its person filed its chat while it could not hear, and since when all its chats are settled | The device they did it on |
+| `sandbox-said/<id>`: its chat as a list shows it, and what is not pushed there | A device that hears it from the sandbox, where it is not what the list has |
+
 **Making one.** The device that starts a task writes everything down before it
 asks for anything: the key it made for the sandbox and the task, in a private
 file; the chat, which opens at once with the message it was started with, whoever
-started it; the entry, last. What the sandbox says of the chat, once it is there,
+started it; its names on the list, `sandbox/` last. What the sandbox says of the chat, once it is there,
 replaces that. It then picks the
-machine's name, keeps it in the entry, and creates the machine by that name.
+machine's name, keeps it in the list, and creates the machine by that name.
 An answer that is lost costs nothing, since asking again by the same name
 finds the machine. Until the sandbox has its work only that device creates or
 tells it: another would make a second machine with nothing to put on it. So a
@@ -75,7 +85,7 @@ is asked on (`node/src/sandboxes/unmade.rs`), and a settled one is not started.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the
-chat in the list itself (`SharedSandbox.filing_unheard`). Every device shows it
+chat in the list itself (`sandbox-filed/<id>`). Every device shows it
 so, none starts the sandbox for what its agent was at, and the first that links
 to it tells it. A message to the chat before then opens it again.
 

@@ -18,12 +18,13 @@ use uuid::Uuid;
 use wire::inventory_event::Of;
 use wire::{
     ChildReport, DeleteAgentRequest, DeliverReportRequest, ErrorCode, ExitCause, Exited, Filing,
-    IncarnationEnd, Lifecycle, SandboxTrouble, SetFilingRequest, child_report,
+    IncarnationEnd, Lifecycle, SandboxTrouble, SetFilingRequest, SharedSandbox, child_report,
 };
 
 use super::{Runtime, Standing, awake};
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::SANDBOX;
 
 /// How long before what failed is tried again, and before the stream of rows
 /// is opened again after it ended.
@@ -134,11 +135,9 @@ impl ProfileRuntime {
 
     /// The sandbox is no longer an agent's: its chat is one of the person's.
     fn let_go_by_its_starter(&self, sandbox: HostId) -> Result<(), wire::Error> {
-        let Some(mut held) = self.shared_sandbox(sandbox) else {
-            return Ok(());
-        };
-        (held.parent, held.started_by) = (None, None);
-        self.keep_sandbox(sandbox, &held)
+        self.revise_sandbox(SANDBOX, sandbox, |held: &mut SharedSandbox| {
+            (held.parent, held.started_by) = (None, None);
+        })
     }
 
     /// The report the agent here that waits for the subagent in `sandbox`

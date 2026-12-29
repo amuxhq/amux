@@ -24,8 +24,8 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script,
-    set_ups_of,
+    Sandbox, answered, has_no, is_older, passing, proposal, ready_since, repositories, said_no,
+    sandboxes, script, set_ups_of, size_of,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -72,7 +72,7 @@ fn trouble(
 
 /// How each repository's new sandboxes start.
 fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
-    let status = |(address, known): (&str, wire::SharedRepository)| {
+    let status = |address: &str| {
         let at = set_ups_of(list, address).map(|(at, known)| {
             let (copy, run) = (known.copy, known.run.unwrap_or_default());
             RepositoryAtProvider {
@@ -86,7 +86,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
         let (not_set_up, chat) = not_set_up(list, address).unzip();
         SandboxRepositoryStatus {
             address: address.to_owned(),
-            size: known.size,
+            size: size_of(list, address),
             set_up: script(list, address),
             at: at.collect(),
             files: files_of(list, address),
@@ -96,7 +96,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             refused_script: has_no(list, address),
         }
     };
-    repositories(list).map(status).collect()
+    repositories(list).into_iter().map(status).collect()
 }
 
 impl ProfileRuntime {
@@ -137,7 +137,8 @@ impl ProfileRuntime {
         }
     }
 
-    fn status_of(&self, id: HostId, sandbox: SharedSandbox) -> SandboxStatus {
+    fn status_of(&self, id: HostId, whole: Sandbox) -> SandboxStatus {
+        let sandbox = whole.started;
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
         let standing = standing.unwrap_or_default();
@@ -154,17 +155,18 @@ impl ProfileRuntime {
             }
             other => other,
         };
-        let (is_older, proposed, answered, saved) = self.shared().read(|list| {
+        let (is_older, proposed, answered, ready, saved) = self.shared().read(|list| {
             (
                 is_older(list, id),
                 proposal(list, id).and_then(|held| held.proposal),
                 answered(list, id),
+                ready_since(list, id),
                 script(list, &sandbox.repository),
             )
         });
-        let chat = sandbox.chat.as_ref().map(|chat| chat.agent_id.clone());
+        let chat = whole.said.chat.map(|chat| chat.agent_id);
         let by = proposed.as_ref().map(|it| it.agent_id.clone()).or(chat);
-        let ready = answered.ready_at_ms.map(|at_ms| SetUpReady {
+        let ready = ready.map(|at_ms| SetUpReady {
             agent_id: by.unwrap_or_default(),
             at_ms,
         });
@@ -177,8 +179,8 @@ impl ProfileRuntime {
                         .read(|list| said_no(list, &sandbox.repository, script))
             })
         };
-        let open = proposed.filter(|it| !is_older && it.number > answered.number && is_new(it));
-        let size = sandbox.machine.and_then(|machine| machine.size);
+        let open = proposed.filter(|it| !is_older && it.number > answered && is_new(it));
+        let size = whole.machine.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
             sandbox_provider_id: sandbox.sandbox_provider_id,
@@ -266,7 +268,7 @@ impl ProfileRuntime {
         for repository in &mut repositories {
             let of = held
                 .iter()
-                .filter(|(_, one)| one.repository == repository.address);
+                .filter(|(_, one)| one.started.repository == repository.address);
             let said = of.filter_map(|(id, _)| {
                 let unit = self.sandboxes.get(*id)?;
                 let said = unit.said.lock().unwrap();

@@ -12,7 +12,7 @@ use wire::{ErrorCode, MachineLimits, SetMachineLimitsRequest, TurnOffMachinesReq
 use super::{Paths, service, state};
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::{SANDBOX, entries};
+use crate::shared::sandboxes::entries;
 
 fn not(why: &str) -> wire::Error {
     wire_error(ErrorCode::FailedPrecondition, why)
@@ -93,15 +93,14 @@ impl ProfileRuntime {
         let mine = self.host();
         let gone: Vec<_> = self.shared().read(|list| {
             entries(list)
-                .filter(|(_, sandbox)| sandbox.sandbox_provider_id == mine.as_bytes())
+                .filter(|(_, sandbox)| sandbox.started.sandbox_provider_id == mine.as_bytes())
                 .map(|(id, _)| id)
                 .collect()
         });
         for id in gone {
             let forgotten = self.mark_deleted(id).and_then(|()| {
-                let name = format!("{SANDBOX}{id}");
-                let deleted = self.shared().delete(&name);
-                deleted.map(drop).map_err(|error| error.to_wire())
+                let forgotten = self.forget_sandbox(id);
+                forgotten.map_err(|error| error.to_wire())
             });
             if let Err(error) = forgotten {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox that went is still listed");

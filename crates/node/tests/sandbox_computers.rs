@@ -423,17 +423,20 @@ async fn a_task_waits_for_its_computer_to_be_ready() {
     let there = providers_are(laptop, "the computer here", &[desk]).await;
     let machines = laptop.open_account(&there[0].1).expect("a computer");
     let id = node::HostId::from_u128(7);
-    let sandbox = wire::SharedSandbox {
-        sandbox_provider_id: desk.as_bytes().to_vec(),
-        // Its machine is any device's to make.
+    // Its machine is any device's to make.
+    let machine = wire::SharedSandboxMachine {
         told: true,
         ..Default::default()
     };
-    let sandbox = prost::Message::encode_to_vec(&sandbox);
-    laptop
-        .shared()
-        .set(&format!("sandbox/{id}"), sandbox)
-        .unwrap();
+    let machine = prost::Message::encode_to_vec(&machine);
+    let started = wire::SharedSandbox {
+        sandbox_provider_id: desk.as_bytes().to_vec(),
+        ..Default::default()
+    };
+    let started = prost::Message::encode_to_vec(&started);
+    for (of, value) in [("sandbox-machine", machine), ("sandbox", started)] {
+        laptop.shared().set(&format!("{of}/{id}"), value).unwrap();
+    }
     let service = addressed(laptop, "amux.local").await;
     let wanted = wire::WantAwakeRequest {
         sandbox_id: id.as_bytes().to_vec(),

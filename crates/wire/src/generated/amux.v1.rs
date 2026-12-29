@@ -10907,16 +10907,13 @@ impl ::prost::Name for SharedSetUpProposal {
         "type.googleapis.com/amux.v1.SharedSetUpProposal".into()
     }
 }
-/// What came of a sandbox's proposals. Apart from the proposal, which a device
-/// that has not heard of the answer may write once more.
+/// What a person answered to a sandbox's proposals. Apart from the proposal,
+/// which a device that has not heard of the answer may write once more.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSetUpAnswered {
-    /// The newest one a person answered.
+    /// The newest one they answered.
     #[prost(uint32, tag = "1")]
     pub number: u32,
-    /// When new sandboxes started ready because of one.
-    #[prost(int64, optional, tag = "2")]
-    pub ready_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for SharedSetUpAnswered {
     const NAME: &'static str = "SharedSetUpAnswered";
@@ -10926,6 +10923,22 @@ impl ::prost::Name for SharedSetUpAnswered {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSetUpAnswered".into()
+    }
+}
+/// New sandboxes start ready because of a proposal of this one's.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpReady {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedSetUpReady {
+    const NAME: &'static str = "SharedSetUpReady";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpReady".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpReady".into()
     }
 }
 /// A setup an agent proposes to its person.
@@ -11017,16 +11030,13 @@ impl ::prost::Name for PreparedCopy {
         "type.googleapis.com/amux.v1.PreparedCopy".into()
     }
 }
-/// What the person's devices know of one repository, by its address
-/// (`github.com/acme/shop`).
+/// Where a repository, by its address (`github.com/acme/shop`), was last worked
+/// on in a sandbox. The size a person chose for its new ones is a name of its
+/// own; without that they have the provider's default.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedRepository {
-    /// The provider its last sandbox was started on.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
-    /// The size its new sandboxes get; absent, the provider's default.
-    #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<SandboxSize>,
 }
 impl ::prost::Name for SharedRepository {
     const NAME: &'static str = "SharedRepository";
@@ -11110,7 +11120,8 @@ impl ::prost::Name for SetUpRun {
     }
 }
 /// One sandbox, from the moment a person asks for it until they delete its
-/// chat. Its id is its host id.
+/// chat. Its id is its host id. Only the device it was started on writes this,
+/// and writes it last: a device that has it has the rest as it began.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSandbox {
     #[prost(string, tag = "1")]
@@ -11119,46 +11130,24 @@ pub struct SharedSandbox {
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "3")]
     pub start_from: ::core::option::Option<StartFrom>,
-    /// Absent on a sandbox of the person's own computer.
-    #[prost(message, optional, tag = "4")]
-    pub cloud: ::core::option::Option<CloudToken>,
-    /// What was asked of the provider, kept before it is first asked, so a
-    /// device that asks again asks for the same machine. Absent until a
-    /// device is about to.
-    #[prost(message, optional, tag = "5")]
-    pub machine: ::core::option::Option<SandboxMachine>,
-    /// The key the sandbox answers under.
-    #[prost(bytes = "vec", tag = "6")]
-    pub pubkey: ::prost::alloc::vec::Vec<u8>,
-    /// Its machine has taken that key. One that comes up without it after this
-    /// has lost its disk, or not got it back yet.
-    #[prost(bool, tag = "7")]
-    pub told: bool,
-    /// The chat it was started for, as a device that never heard from the
-    /// sandbox lists it. A device with a link to the sandbox keeps it right.
-    /// Absent for one that has none.
-    #[prost(message, optional, tag = "8")]
-    pub chat: ::core::option::Option<SharedChat>,
-    #[prost(bytes = "vec", tag = "9")]
-    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(enumeration = "SandboxPurpose", tag = "10")]
+    #[prost(enumeration = "SandboxPurpose", tag = "4")]
     pub purpose: i32,
+    /// The key the sandbox answers under.
+    #[prost(bytes = "vec", tag = "5")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "6")]
+    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
     /// Who wrote the pull request it starts from, where they cannot push to the
     /// repository; empty where nobody could say.
-    #[prost(string, optional, tag = "11")]
+    #[prost(string, optional, tag = "7")]
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
     /// The agent that started its chat, when one did, as `Agent.parent` and
-    /// `Agent.started_by` say it. From the device that agent is on: of what the
-    /// sandbox says itself nothing else is believed.
-    #[prost(message, optional, tag = "12")]
+    /// `Agent.started_by` say it. Of what the sandbox says itself nothing else is
+    /// believed.
+    #[prost(message, optional, tag = "8")]
     pub parent: ::core::option::Option<AgentRef>,
-    #[prost(message, optional, tag = "13")]
+    #[prost(message, optional, tag = "9")]
     pub started_by: ::core::option::Option<AgentRef>,
-    /// Its person filed the chat while the sandbox could not be started to do it:
-    /// `chat.filing` is what they said, and the device that next links to the
-    /// sandbox tells it.
-    #[prost(bool, tag = "14")]
-    pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -11168,6 +11157,123 @@ impl ::prost::Name for SharedSandbox {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSandbox".into()
+    }
+}
+/// The machine of a sandbox, from whichever device starts it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSandboxMachine {
+    /// What was asked of the provider, kept before it is first asked, so a
+    /// device that asks again asks for the same machine. Absent until a
+    /// device is about to.
+    #[prost(message, optional, tag = "1")]
+    pub machine: ::core::option::Option<SandboxMachine>,
+    /// It has taken the sandbox's key. One that comes up without it after this
+    /// has lost its disk, or not got it back yet.
+    #[prost(bool, tag = "2")]
+    pub told: bool,
+    /// Absent on a sandbox of the person's own computer, until its account pays.
+    #[prost(message, optional, tag = "3")]
+    pub cloud: ::core::option::Option<CloudToken>,
+}
+impl ::prost::Name for SharedSandboxMachine {
+    const NAME: &'static str = "SharedSandboxMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxMachine".into()
+    }
+}
+/// What a sandbox's person did with its chats while it could not hear of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSandboxFiled {
+    /// How they filed the chat it was started for, and when. A device that links
+    /// to the sandbox tells it.
+    #[prost(enumeration = "Filing", tag = "1")]
+    pub filing: i32,
+    #[prost(int64, tag = "2")]
+    pub filed_at_ms: i64,
+    /// All its chats have been settled since then. Absent while one is not.
+    #[prost(int64, optional, tag = "3")]
+    pub settled_at_ms: ::core::option::Option<i64>,
+}
+impl ::prost::Name for SharedSandboxFiled {
+    const NAME: &'static str = "SharedSandboxFiled";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxFiled".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxFiled".into()
+    }
+}
+/// What a sandbox said, as a device linked to it heard.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SharedSandboxSaid {
+    /// The chat it was started for. As the device it was started on made it,
+    /// until the sandbox says otherwise. Absent for one that has none.
+    #[prost(message, optional, tag = "1")]
+    pub chat: ::core::option::Option<SharedChat>,
+    /// Absent until it has said.
+    #[prost(message, optional, tag = "2")]
+    pub unpushed: ::core::option::Option<UnpushedCounts>,
+    /// It has heard what was filed up to then.
+    #[prost(int64, tag = "3")]
+    pub heard_filed_at_ms: i64,
+}
+impl ::prost::Name for SharedSandboxSaid {
+    const NAME: &'static str = "SharedSandboxSaid";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxSaid".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxSaid".into()
+    }
+}
+/// What would have been lost with a sandbox's machine when it last said so. For
+/// showing only: it may have worked on since.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnpushedCounts {
+    #[prost(message, repeated, tag = "1")]
+    pub folders: ::prost::alloc::vec::Vec<UnpushedCount>,
+    /// When it first said this.
+    #[prost(int64, tag = "2")]
+    pub said_at_ms: i64,
+}
+impl ::prost::Name for UnpushedCounts {
+    const NAME: &'static str = "UnpushedCounts";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpushedCounts".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpushedCounts".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnpushedCount {
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub changed_files: u32,
+    #[prost(uint32, tag = "3")]
+    pub stashes: u32,
+    #[prost(uint32, tag = "4")]
+    pub commits: u32,
+    /// Git could not say what is there, so there may be more.
+    #[prost(bool, tag = "5")]
+    pub is_unknown: bool,
+}
+impl ::prost::Name for UnpushedCount {
+    const NAME: &'static str = "UnpushedCount";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpushedCount".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpushedCount".into()
     }
 }
 /// What a list of chats shows of one that is not at work. What it is at only

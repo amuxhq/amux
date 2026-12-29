@@ -15,9 +15,12 @@ use daemon_core::payload::{Push, Pushed};
 use daemon_core::workspaces::StartFrom;
 use git_facts::configured::git;
 use prost::Message as _;
-use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
+use sandbox_guest::checkout::{check_out_alone, checkout, work_folder};
+use sandbox_guest::disk::places;
+use sandbox_guest::instructions::{self, Stands};
+use sandbox_guest::scripts::{self, IS_SET_UP, RESUME, Runs, SET_UP};
 use sandbox_guest::secrets::{self, Secret};
-use sandbox_guest::{files, personal};
+use sandbox_guest::{files, memory, personal};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
 use wire::{
@@ -25,17 +28,13 @@ use wire::{
     SetUpProposal, SetUpScript, SharedSetUpScript, TellSetUpRequest,
 };
 
-use super::instructions::{self, Stands};
-use super::work::{self, checkout, work_folder};
-use super::{Sandboxed, memory};
+use super::Sandboxed;
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::find;
 use crate::shared::sandboxes::{has_no, is_too_long, no_to_name, said_no, script};
 
 /// The file, in the installation's root.
 pub(super) const KEPT: &str = "set-up-part";
-/// In the root, once the repository was set up on this disk ([`Done`]).
-pub const IS_SET_UP: &str = "set-up";
 /// What the scripts print, in the root.
 const LOG: &str = "set-up.log";
 /// The longest setting up may take.
@@ -90,7 +89,7 @@ fn cannot(said: impl Into<String>) -> wire::Error {
 /// of the person's was put there. One that was put is another matter whatever
 /// Git says of it now: what sets the repository up may have added it.
 fn was_left(root: &Path, folder: &Path, path: &str) -> bool {
-    files::was_put(&super::places(root), path).is_ok_and(|was_put| !was_put)
+    files::was_put(&places(root), path).is_ok_and(|was_put| !was_put)
         && scripts::is_the_branchs(folder, path).unwrap_or(false)
 }
 
@@ -192,7 +191,7 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.prepare(repository)?;
-        let folder = work::check_out_alone(&work_folder(), repository, &*self.clock)
+        let folder = check_out_alone(&work_folder(), repository, &*self.clock)
             .map_err(|said| secrets::without(&said, &self.secrets(&config, &self.root)))?;
         self.put_files(&config)?;
         Ok(folder)
@@ -317,7 +316,7 @@ impl Sandboxed {
     /// Runs one of the repository's own scripts. What it does to a file of its
     /// person's is no agent's change to it.
     fn runs_script(&self, runs: &Runs, script: &str) -> Result<(), String> {
-        let places = super::places(&self.root);
+        let places = places(&self.root);
         files::around_a_script(&places, &runs.folder, || runs.script(script))
             .map_err(|error| format!("looking at the files it was given: {error}"))?
     }
@@ -389,7 +388,7 @@ impl Sandboxed {
         });
         let machine = (instructions::HEADING, &*instructions::text(stands));
         let begun = config.work.is_none();
-        personal::apply(&super::places(&self.root), &config.values, machine, begun)
+        personal::apply(&places(&self.root), &config.values, machine, begun)
             .map_err(|error| format!("putting what its agents are told in place: {error}"))
     }
 

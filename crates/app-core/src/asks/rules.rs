@@ -12,7 +12,7 @@ use super::{
 use crate::act::FieldId;
 use crate::approvals::{self, KeyUse, asked};
 use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, Offer, Shared, Told, Words};
-use crate::sandboxes::chat::in_sandbox;
+use crate::sandboxes::chat::{in_sandbox, offline};
 use crate::sandboxes::{proposal, words};
 use crate::{
     Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
@@ -37,13 +37,14 @@ impl Asks {
         let Some(card) = self.card(chat, cx.told()) else {
             return;
         };
+        let takes = answerable(&card) && !reaches_nobody(chat, &card, cx.told());
         match act {
             AsksAct::StopKeys => {}
             AsksAct::ChooseKey { ref ask, .. }
             | AsksAct::PickKey { ref ask, .. }
             | AsksAct::TickKey { ref ask }
             | AsksAct::GetKey { ref ask, .. } => {
-                if *ask == card.key && answerable(&card) {
+                if *ask == card.key && takes {
                     self.using.act(chat, &act, cx);
                 }
             }
@@ -52,7 +53,7 @@ impl Asks {
                 field: AskField::Key(slot, line),
                 edit,
             } => {
-                if ask == card.key && answerable(&card) {
+                if ask == card.key && takes {
                     self.using.typed(chat, (slot, line), edit, cx);
                 }
             }
@@ -90,7 +91,7 @@ impl Asks {
                 entered.turn_to();
                 let question = question.unwrap_or(entered.question);
                 let next = next_option(&card, &entered.draft, question, back);
-                if let Some(option) = next.filter(|_| answerable(&card)) {
+                if let Some(option) = next.filter(|_| takes) {
                     let event = AskEvent::ToggleOption {
                         question,
                         option,
@@ -104,7 +105,7 @@ impl Asks {
                 // It would put skips in the place of answers.
                 let over_answers = event == AskEvent::SkipAllQuestions
                     && self.entered.as_ref().is_some_and(Entered::answered_any);
-                if ask == card.key && answerable(&card) && !over_answers {
+                if ask == card.key && takes && !over_answers {
                     self.change(chat, &card, event, cx);
                 }
             }
@@ -115,7 +116,7 @@ impl Asks {
                 let Some(refusal) = card.choices.get(choice as usize) else {
                     return;
                 };
-                if !answerable(&card) {
+                if !takes {
                     return;
                 }
                 let event = if refusal.takes_note {
@@ -152,7 +153,7 @@ impl Asks {
             }
             AsksAct::OpenLink { ask } => {
                 let url = opens_here(&card, chat, cx.told());
-                if let Some(url) = url.filter(|_| ask == card.key && answerable(&card)) {
+                if let Some(url) = url.filter(|_| ask == card.key && takes) {
                     cx.effect(Effect::OpenUrl(url));
                     self.change(chat, &card, AskEvent::MarkLinkOpened, cx);
                 }
@@ -636,6 +637,13 @@ fn next_option(card: &AskCard, draft: &AskDraft, question: u32, back: bool) -> O
 /// Whether the ask takes an answer now.
 fn answerable(card: &AskCard) -> bool {
     matches!(card.state, CardState::Open | CardState::Rejected(_))
+}
+
+/// Whether what the agent asks can't be answered as its sandbox is on a
+/// computer that is offline: like a message, the answer would go nowhere. A
+/// setup it proposed is answered in the shared list, which needs no sandbox.
+pub(super) fn reaches_nobody(chat: &ChatId, card: &AskCard, told: &Told) -> bool {
+    !proposal::is_one(&card.key) && offline(chat, told).is_some()
 }
 
 /// Puts aside an answer that was refused, or that may not have arrived.

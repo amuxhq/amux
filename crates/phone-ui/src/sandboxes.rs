@@ -4,8 +4,8 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    Amount, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow, SandboxRow, SandboxSheet,
-    SandboxWait, SandboxesPage, SignInRow, UnknownRow,
+    Amount, Lacks, ProviderGroup, ProviderRow, RepositoryPage, RepositoryRow, SandboxRow,
+    SandboxSheet, SandboxWait, SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{Button, ByteKey, FieldId, Notice};
 use gui::code::code;
@@ -63,7 +63,7 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
     let rows = page_of.sign_ins.iter().map(|it| signed_in(look, it));
     let rows = rows.chain([personal_row(look, &page_of.personal)]);
     let reads = margin([quiet(&page_of.reads_everything)]);
-    parts.push(part("Signed In To", rows.collect(), reads));
+    parts.push(part("Every Sandbox Has", rows.collect(), reads));
     parts.extend(page_of.unknown.iter().map(|it| {
         let rows = it.rows.iter().map(|it| unknown(look, it));
         let rows = group(look, AFTER_LEAD, rows);
@@ -347,13 +347,7 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
 
 /// Words with code between backticks.
 pub fn with_code(look: &Look, said: &str) -> El<Do> {
-    let mut code = true;
-    let parts = said.split('`').map(|part| {
-        code = !code;
-        let set = if code { look.small_mono } else { look.detail };
-        span(part.to_owned(), set, MUTED)
-    });
-    rich(parts.collect::<Vec<_>>())
+    rich(coded(look, said, MUTED))
 }
 
 /// What is said, with what can be done about it under it. The one to press
@@ -397,6 +391,20 @@ pub fn notice_panel(look: &Look, notice: &Notice) -> El<Do> {
         .cross(Align::Start)
         .pad(14.0);
     panel(look, [shown])
+}
+
+/// What could not be brought to a sandbox that is being set up: all of it
+/// leads to where it is added.
+pub fn lacks(look: &Look, it: &Lacks) -> El<Do> {
+    let mut parts = coded(look, &it.said, MUTED);
+    parts.push(span(" ".to_owned(), look.detail, MUTED));
+    parts.push(span(it.add.label.clone(), look.detail, INK).under(FAINT));
+    parts.push(span(".".to_owned(), look.detail, MUTED));
+    rich(parts)
+        .pad_xy(0.0, 4.0)
+        .held(HELD)
+        .name(it.whole().replace('`', ""))
+        .press(offer(&it.add.act))
 }
 
 /// In place of a tool that has nothing to show before its sandbox is up.

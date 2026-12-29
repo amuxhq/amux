@@ -20,7 +20,7 @@ use crate::install::{INSTALLATION_LOCK, SUPERVISOR_LOCK, SUPERVISOR_SOCKET, priv
 use crate::profiles::PROFILE_SOCKET;
 
 fn memory() -> PathBuf {
-    super::disk().join("run/amux")
+    sandbox_guest::disk::disk().join("run/amux")
 }
 
 /// Those of the amux at `root`, which is not running yet, or has them.

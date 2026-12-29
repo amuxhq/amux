@@ -24,6 +24,7 @@ pub const SCENES: &[Scene] = &[
     signing_in,
     starting_one,
     the_first,
+    with_only_a_phone,
     a_shared_file,
     instructions_and_skills,
     in_its_chat,
@@ -266,6 +267,27 @@ fn the_first(screens: &Screens) {
     at.show(screens, "sandboxes.new-first");
     at.says(|at| at.said.sign_ins[0].works = true);
     at.show(screens, "sandboxes.new-ready");
+}
+
+/// Started from a phone with no computer: what is needed, and the repositories
+/// on GitHub.
+fn with_only_a_phone(screens: &Screens) {
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let phone = w.phone(PHONE);
+    phone.sign_in(ADA);
+    phone.sandboxes(Sandboxes::alone);
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
+    let profile = p.profile();
+    p.go(PhoneIntent::UseTheCloud);
+    p.write(screens, "sandboxes.new-alone");
+    phone.sandboxes(Sandboxes::signed_in_to_github);
+    p.w.settle();
+    p.go(Act::NewAgent(
+        profile,
+        NewAgentAct::ChoosingRepository(true),
+    ));
+    p.write(screens, "sandboxes.choose-repository");
 }
 
 /// The shop's `.env` open to be changed.

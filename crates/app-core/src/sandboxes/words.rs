@@ -722,6 +722,40 @@ pub(crate) fn to_clone(repository: &str) -> String {
     format!("To clone {repository} and push to it")
 }
 
+pub(super) fn has_no_env(repository: &str) -> String {
+    format!("amux has no `.env` for {repository}. If it needs one,")
+}
+
+pub(crate) const TO_LIST_CLONE_AND_PUSH: &str = "To list your repositories, clone and push";
+pub(crate) const AFTER_GITHUB: &str = "After you sign in to GitHub";
+pub(crate) const AGENT_WORKS_ON_IT: &str = "What the agent works on";
+pub(crate) const LOOKING_ON_GITHUB: &str = "Looking on GitHub…";
+pub(crate) const TO_LIST_THEM: &str = "Sign in to GitHub to list your repositories, or type one.";
+pub(crate) const GITHUB_ASKED_TOO_OFTEN: &str =
+    "GitHub was asked too often, and answers again within the hour. Type a repository meanwhile.";
+pub(crate) const GITHUB_IS_SILENT: &str = "GitHub doesn’t answer. Type a repository.";
+
+/// When a repository was last pushed to: "Pushed today", "Pushed on Friday",
+/// "Pushed in October".
+pub(crate) fn pushed(at_ms: i64, now: &jiff::Zoned) -> String {
+    let when = match days_since(at_ms, now) {
+        ..=0 => "today".to_owned(),
+        1 => "yesterday".to_owned(),
+        days => {
+            let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+            let at = at.to_zoned(now.time_zone().clone());
+            let how = match days {
+                2..7 => "on %A",
+                // This October or the last one.
+                7..300 => "in %B",
+                _ => "in %B %Y",
+            };
+            at.strftime(how).to_string()
+        }
+    };
+    format!("Pushed {when}")
+}
+
 pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
 pub(super) const GIT_HAS: &str = "A branch has this file in Git. Its sandbox uses that one.";
 

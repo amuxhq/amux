@@ -50,7 +50,13 @@ impl Needs {
                 ..Notice::default()
             }
         });
-        let sandbox = chat.sandbox.as_ref();
+        let lacks = chat.sandbox_lacks.as_ref().map(|it| Notice {
+            title: it.whole().replace('`', ""),
+            asks: true,
+            buttons: vec![it.add.clone()],
+            ..Notice::default()
+        });
+        let sandbox = chat.sandbox.as_ref().or(lacks.as_ref());
         Self::of_notice(sandbox.or(chat.composer.sign_in.as_ref()).or(used.as_ref()))
     }
 

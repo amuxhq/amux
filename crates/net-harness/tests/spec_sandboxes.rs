@@ -789,7 +789,7 @@ impl World {
         runtime.shared().read(|list| sandbox(list, self.sandbox))
     }
 
-    async fn preview_delete(&self, device: &str) -> wire::PreviewDeleteSandboxResponse {
+    pub(crate) async fn preview_delete(&self, device: &str) -> wire::PreviewDeleteSandboxResponse {
         let asked = wire::PreviewDeleteSandboxRequest {
             sandbox_id: self.sandbox.as_bytes().to_vec(),
         };

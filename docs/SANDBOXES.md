@@ -14,6 +14,7 @@ except that they look after it and it puts itself to sleep.
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | Asks a provider, behind one trait |
 | `node::sandboxes` | A device's side: does what `device`, `setup` and `chores` say |
 | `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
+| [`sandbox-guest`](../crates/sandbox-guest/README.md) | What that does to the machine it is on: its disk, repository, files, programs and memory |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
 How the person's own computer says that it can hold machines, is set up from any
@@ -93,7 +94,9 @@ starts it there. One that has a machine stays with its files.
 **A computer that is offline refuses, as for any other agent there.** Nothing
 wakes a sandbox on it, so a message stays in the box, a tool waits for nothing
 and no new sandbox can be started there: `app-core` says so of a sandbox by the
-name of its computer, and the device refuses `StartTask`.
+name of its computer, and the device refuses `StartTask`. What its agent asks,
+a key among it, can't be answered there either. A setup it proposed can: that
+answer is kept in the shared list.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the
@@ -196,7 +199,7 @@ next told, it refuses calls as asleep, and whoever called wakes it and asks
 again.
 
 The last of settling is to close what the machine's programs have open to
-anywhere outside it (`node/src/sandboxed/connections.rs`). The other end drops a
+anywhere outside it (`sandbox_guest::connections`). The other end drops a
 connection after some minutes of silence, and a machine that stands still hears
 nothing of that. The first message after a wake would go into a dead connection,
 and Linux sends such bytes again for up to a quarter of an hour before it tells
@@ -225,7 +228,7 @@ again.
 
 **Out of memory.** A machine without swap that runs out can stand still for
 minutes: Linux keeps throwing out and reading back the pages programs run from,
-and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)
+and ends nothing. So the sandbox's daemon (`sandbox_guest::memory`)
 watches, with its own pages locked in memory. With under 400 MB left, in memory
 and in swap, it ends the program Linux ranks first, but never amux, Claude,
 Codex or what the system protects, such as Docker. The command that program
@@ -305,7 +308,7 @@ sandbox of it is made from that copy.
 
 **The first agent there works it out,** in the chat its person started and
 before their task. It is told to in its standing instructions
-(`node::sandboxed::instructions`), which never show in the chat. It writes
+(`sandbox_guest::instructions`), which never show in the chat. It writes
 `.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
 of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
 on without waiting. A plain setting it adds to a `.env` file belongs in
@@ -813,6 +816,14 @@ Then:
    lockfile, with another lockfile on a branch `later`.
    `a_size_a_real_plan_lacks` is for an account whose plan has no machine of
    16 GB.
+
+   `spec_real_agents` is about words: whether a real Claude and a real Codex
+   understand what amux tells them of a worktree, of what their person shares
+   and of a message from an agent they do not know. Its stories need
+   `"real_agents": true`, a `repository` and `"works_secs": 1500`, and all but
+   the longest `"real_devices": true`, which runs this computer's own Claude and
+   Codex under its owner's sign-ins. A Codex in a sandbox is not among them: it
+   needs a person to sign it in.
 4. Run one story at a time:
 
    ```sh

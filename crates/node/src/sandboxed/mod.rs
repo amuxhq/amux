@@ -24,12 +24,12 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
-use sandbox_core::device::CONFIG_FORM;
 pub use sandbox_core::device::TOO_OLD;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
-use sandbox_guest::sign_ins::{self, Places};
-use sandbox_guest::{clock, programs, scripts};
+use sandbox_guest::disk::{disk, places};
+use sandbox_guest::told::{keep, kept};
+use sandbox_guest::{checkout, clean, clock, connections, instructions, memory, scripts, sign_ins};
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
@@ -44,17 +44,11 @@ use crate::shared::sandboxes::LISTED;
 use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
-pub mod clean;
-mod connections;
-mod instructions;
 pub(crate) mod links;
-pub mod memory;
 mod setup;
 mod sign_in;
 mod work;
 
-/// The file, in the installation's root.
-const SANDBOX: &str = "sandbox";
 /// How often it looks at what goes on in it.
 const LOOK: Duration = Duration::from_secs(1);
 /// Longer than this from one look to the next, in milliseconds, and the
@@ -114,73 +108,6 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
     }
 }
 
-/// Two machines with one id are taken for one by what runs on them. The next
-/// that starts with this disk gets its own ([`make`]).
-fn blank_machine_id() -> std::io::Result<()> {
-    std::fs::write(disk().join("etc/machine-id"), "")
-}
-
-/// Where this machine's whole disk is.
-fn disk() -> PathBuf {
-    // A pretend machine is a folder of somebody's computer, whose own disk
-    // is nothing to write to.
-    #[cfg(any(test, feature = "testing"))]
-    let disk = std::env::var_os("AMUX_TEST_DISK").expect("AMUX_TEST_DISK names the disk");
-    #[cfg(not(any(test, feature = "testing")))]
-    let disk = "/";
-    PathBuf::from(disk)
-}
-
-/// Clears `root` of everything not in `keep`.
-fn forget_but(root: &Path, keep: &[&str]) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(root)? {
-        let entry = entry?;
-        if keep.iter().any(|kept| entry.file_name() == *kept) {
-            continue;
-        }
-        match entry.file_type()?.is_dir() {
-            true => std::fs::remove_dir_all(entry.path())?,
-            false => std::fs::remove_file(entry.path())?,
-        }
-    }
-    Ok(())
-}
-
-fn keep(root: &Path, config: &SandboxConfig) -> std::io::Result<()> {
-    // Its key has a file of its own.
-    let kept = SandboxConfig {
-        identity: Vec::new(),
-        ..config.clone()
-    };
-    os::fs::write_durably(&root.join(SANDBOX), &kept.encode_to_vec())
-}
-
-/// Installs the programs that a sandbox told `config` lacks here, before its
-/// daemon starts: until that links, every device shows the chat as starting.
-/// Answers what could not be.
-pub fn install_programs(config: &SandboxConfig) -> Vec<String> {
-    programs::install_wanted(config)
-}
-
-/// A config as a device sends it.
-pub fn read(bytes: &[u8]) -> std::io::Result<SandboxConfig> {
-    SandboxConfig::decode(bytes).map_err(std::io::Error::other)
-}
-
-/// Whether doing as `given` says takes a newer amux than this.
-pub fn needs_newer(given: &SandboxConfig) -> bool {
-    given.needs > CONFIG_FORM
-}
-
-/// What the sandbox at `root` was told last; none where there is none.
-pub fn kept(root: &Path) -> std::io::Result<Option<SandboxConfig>> {
-    match std::fs::read(root.join(SANDBOX)) {
-        Ok(bytes) => read(&bytes).map(Some),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 /// What the sandbox at `root` says of itself to a device that never heard of
 /// it, as text, which every provider passes on whole; none where there is none.
 /// [`key_said`] reads it.
@@ -196,16 +123,6 @@ pub(crate) fn key_said(said: &[u8]) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(said.trim_ascii()).ok()?;
     let said = wire::SaysWhose::decode(&*bytes).ok()?;
     (!said.pubkey.is_empty()).then_some(said.pubkey)
-}
-
-/// Where this machine's programs find their sign-ins.
-pub fn places(root: &Path) -> Places {
-    let home = std::env::home_dir().unwrap_or_else(|| root.to_owned());
-    Places {
-        git_settings: disk().join("etc/gitconfig"),
-        private: root.join("sign-ins"),
-        home,
-    }
 }
 
 /// How long a report keeps the sandbox up while the device it is for can be
@@ -935,7 +852,7 @@ impl Sandboxed {
     /// Looks for what would be lost with the machine, for whoever watches.
     pub(crate) async fn find_unpushed(&self, runtime: &ProfileRuntime) {
         let found = match self.trees(runtime).await {
-            Ok(trees) => blocking(move || Ok(work::unpushed(&trees))).await,
+            Ok(trees) => blocking(move || Ok(checkout::unpushed(&trees))).await,
             Err(error) => Err(error),
         };
         // Not known is not nothing.
@@ -967,7 +884,7 @@ impl Sandboxed {
         let (kept, file) = (self.trees.clone(), self.root.join(TREES));
         blocking(move || {
             let mut kept = kept.lock().unwrap();
-            let trees = work::trees(&folders, &kept);
+            let trees = checkout::trees(&folders, &kept);
             if *kept != trees {
                 os::fs::write_durably(&file, &serde_json::to_vec(&trees)?)?;
                 kept.clone_from(&trees);

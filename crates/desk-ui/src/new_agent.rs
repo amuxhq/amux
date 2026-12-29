@@ -3,12 +3,12 @@
 //! agent is to run. Sending starts it, and the page becomes its chat.
 
 use app_core::card::AgentSetting;
-use app_core::kit::{KeysTarget, KeysWanted, Offer as Offered};
+use app_core::kit::{Given, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::new_agent::{
-    AgentChoice, Need, NeedOf, NeedState, NewAgentAct, NewAgentView, NewSandboxView,
-    Offered as Told, RunsIn, StartFromView, StartRow,
+    AgentChoice, Need, NeedOf, NeedState, NewAgentView, NewSandboxView, Offered as Told,
+    RepositoriesView, RepositoryChoice, RunsIn, StartFromView, StartRow,
 };
-use app_core::{Act, ByteKey, FieldId, SettingsView, Why};
+use app_core::{ByteKey, FieldId, SettingsView, Why};
 use app_desk::{DeskIntent, DeskScreen, PickerAct, PickerView};
 use gui::el::{
     self, Align, El, Item, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row,
@@ -143,7 +143,7 @@ fn notes(page: &NewAgentView, device: Option<&str>, now: &Now) -> El<Do> {
 /// of that it has to itself, and what it starts from.
 fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
     let of = match &page.sandbox {
-        Some(sandbox) => repository(sandbox),
+        Some(sandbox) => repository(desk, page, sandbox),
         None => folder(desk, page),
     };
     let more = [runs_in(page), starts_from(desk, page)];
@@ -182,10 +182,9 @@ fn choice(icon: El<Do>, name: El<Do>) -> El<Do> {
     face(row([icon.stiff(), name]).gap(6.0))
 }
 
-/// The repository a sandbox is of.
-fn repository(sandbox: &NewSandboxView) -> El<Do> {
-    let chosen = sandbox.repositories.iter().find(|one| one.chosen);
-    let picture = match chosen.and_then(|one| one.mark.as_ref()) {
+/// The repository a sandbox is of, and the list of others.
+fn repository(desk: &DeskScreen, page: &NewAgentView, sandbox: &NewSandboxView) -> El<Do> {
+    let picture = match &sandbox.mark {
         Some(mark) => tile(Some(mark), false, 16.0),
         None => middle(mark(icons::FOLDER_GIT_2, 13.0, SECONDARY)).size(16.0, 16.0),
     };
@@ -193,12 +192,45 @@ fn repository(sandbox: &NewSandboxView) -> El<Do> {
         Some(name) => (name.as_str(), TEXT),
         None => ("Choose a Repository", SECONDARY),
     };
-    let rows = (sandbox.repositories.iter())
-        .map(|one| Item::new(one.name.clone(), offer(&one.pick)).ticked(one.chosen));
     let shown = words(span(name.to_owned(), BODY, ink)).cut_middle();
-    choice(picture, shown.most_width(NAME_MOST))
+    let turn = offer(&sandbox.choose.turn);
+    let shown = choice(picture, shown.most_width(NAME_MOST))
         .name(format!("Repository: {name}"))
-        .menu(rows.collect())
+        .press(turn.clone());
+    match turn {
+        Offer::Ready(close) if sandbox.choose.open => {
+            let panel = repositories(&page.profile, &sandbox.choose, desk.pages.keys.as_ref());
+            shown.fill(HOVER).opens(above(), close, panel)
+        }
+        _ => shown,
+    }
+}
+
+/// The repositories there are, with a search over them that also takes one
+/// that is not listed.
+fn repositories(profile: &ByteKey, of: &RepositoriesView, keys: Option<&KeysWanted>) -> El<Do> {
+    let line = |at: &RepositoryChoice| found(&at.name, at.detail.as_ref(), at.chosen, &at.pick);
+    let mut rows: Vec<El<Do>> = of.yours.iter().map(line).collect();
+    if !of.on_github.is_empty() {
+        rows.push(titled("On GitHub"));
+        rows.extend(of.on_github.iter().map(line));
+    }
+    rows.extend(of.typed.iter().map(line));
+    rows.extend(of.looking.clone().map(quiet));
+    rows.extend(of.said.clone().map(quiet));
+    rows.extend(of.sign_in.as_ref().map(|button| {
+        let sign_in = small_button(&button.label, Tone::Quiet, offer(&button.act));
+        row([sign_in]).pad_xy(8.0, 6.0)
+    }));
+    let field = FieldId::FindRepository(profile.clone());
+    let search = Search {
+        of: "Repository",
+        hint: "Name, or owner/name",
+        field,
+        given: &of.search,
+        enter: &of.enter,
+    };
+    searched(search, rows, keys)
 }
 
 /// The folder, a new worktree, or a new sandbox on something: one press
@@ -256,68 +288,100 @@ fn starts_from(desk: &DeskScreen, page: &NewAgentView) -> Option<El<Do>> {
     if !from.open {
         return Some(shown);
     }
-    let above = Opens::Beside(el::Beside {
-        below: false,
-        align: Align::Start,
-    });
     let panel = start_points(&page.profile, from, desk.pages.keys.as_ref());
-    Some(shown.fill(HOVER).opens(above, close, panel))
+    Some(shown.fill(HOVER).opens(above(), close, panel))
 }
 
 /// What there is to start from, with a search over it that also takes one
 /// that is not listed.
 fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWanted>) -> El<Do> {
-    const SEARCH: &str = "Branch or pull request";
-    let to = profile.clone();
-    let field = line_field(("start from", profile), &from.search, BODY, move |edit| {
-        Act::NewAgent(to.clone(), NewAgentAct::StartFromTyped(edit))
+    let line = |at: &StartRow| found(&at.name, at.detail.as_ref(), at.chosen, &at.pick);
+    let mut rows: Vec<El<Do>> = from.branches.iter().map(line).collect();
+    if !from.pull_requests.is_empty() {
+        rows.push(titled("Carry On with a Pull Request"));
+        rows.extend(from.pull_requests.iter().map(line));
+    }
+    rows.extend(from.typed.iter().map(line));
+    rows.extend(from.looking.clone().map(quiet));
+    rows.extend(from.said.clone().map(quiet));
+    let search = Search {
+        of: "Starts from",
+        hint: "Branch or pull request",
+        field: FieldId::StartFrom(profile.clone()),
+        given: &from.search,
+        enter: &from.enter,
+    };
+    searched(search, rows, keys)
+}
+
+fn above() -> Opens {
+    Opens::Beside(el::Beside {
+        below: false,
+        align: Align::Start,
+    })
+}
+
+struct Search<'a> {
+    /// What the list is of.
+    of: &'static str,
+    hint: &'static str,
+    field: FieldId,
+    given: &'a Given,
+    enter: &'a app_core::Offer,
+}
+
+/// A list with a search over it.
+fn searched(it: Search<'_>, rows: Vec<El<Do>>, keys: Option<&KeysWanted>) -> El<Do> {
+    let to = it.field.clone();
+    let field = line_field((it.of, &it.field), it.given, BODY, move |edit| {
+        to.typed(edit)
     });
     let field = field
-        .placeholder(SEARCH)
-        .on(Key::Enter, offer(&from.enter).ready().cloned());
-    let at = KeysTarget::Field(FieldId::StartFrom(profile.clone()));
-    let field = typed_in(field.el([]).name(SEARCH), at, keys);
+        .placeholder(it.hint)
+        .on(Key::Enter, offer(it.enter).ready().cloned());
+    let at = KeysTarget::Field(it.field);
+    let field = typed_in(field.el([]).name(it.hint), at, keys);
     let search = row([mark(icons::SEARCH, 15.0, SECONDARY).stiff(), field.grow()])
         .gap(8.0)
         .height(42.0)
         .pad_xy(14.0, 0.0)
         .leads_to_field();
-    let line = |at: &StartRow| {
-        let detail = maybe(at.detail.as_ref(), |detail| {
-            words(span(detail.clone(), SMALL, SECONDARY)).lines(1)
-        });
-        let ticked = maybe(at.chosen.then_some(icons::CHECK), |icon| {
-            mark(icon, 13.0, SECONDARY).stiff()
-        });
-        row([
-            column([words(span(at.name.clone(), BODY, TEXT)).lines(1), detail])
-                .gap(1.0)
-                .grow(),
-            ticked,
-        ])
-        .gap(8.0)
-        .pad_xy(8.0, 6.0)
-        .round(CONTROL)
-        .lights()
-        .name(&*at.name)
-        .role(Role::ListBoxOption)
-        .on(at.chosen)
-        .press(offer(&at.pick))
-    };
-    let mut rows: Vec<El<Do>> = from.branches.iter().map(line).collect();
-    if !from.pull_requests.is_empty() {
-        let title = "Carry On with a Pull Request";
-        let title = words(span(title, SMALL.weight(MEDIUM), SECONDARY)).lines(1);
-        rows.push(title.pads([10.0, 8.0, 4.0, 8.0]));
-        rows.extend(from.pull_requests.iter().map(line));
-    }
-    rows.extend(from.typed.iter().map(line));
-    let quiet = |said: String| words(span(said, SMALL, SECONDARY)).pad_xy(8.0, 6.0);
-    rows.extend(from.looking.clone().map(quiet));
-    rows.extend(from.said.clone().map(quiet));
-    let rows = scroll("start points", column(rows).pad(6.0)).most_height(340.0);
+    let rows = scroll(it.of, column(rows).pad(6.0)).most_height(340.0);
     let panel = column([search, line_across(), rows]);
-    popover("Starts from", panel.width(380.0))
+    popover(it.of, panel.width(380.0))
+}
+
+/// One of such a list.
+fn found(name: &str, detail: Option<&String>, chosen: bool, pick: &app_core::Offer) -> El<Do> {
+    let detail = maybe(detail, |detail| {
+        words(span(detail.clone(), SMALL, SECONDARY)).lines(1)
+    });
+    let ticked = maybe(chosen.then_some(icons::CHECK), |icon| {
+        mark(icon, 13.0, SECONDARY).stiff()
+    });
+    row([
+        column([words(span(name.to_owned(), BODY, TEXT)).lines(1), detail])
+            .gap(1.0)
+            .grow(),
+        ticked,
+    ])
+    .gap(8.0)
+    .pad_xy(8.0, 6.0)
+    .round(CONTROL)
+    .lights()
+    .name(name)
+    .role(Role::ListBoxOption)
+    .on(chosen)
+    .press(offer(pick))
+}
+
+fn titled(said: &str) -> El<Do> {
+    let title = words(span(said.to_owned(), SMALL.weight(MEDIUM), SECONDARY)).lines(1);
+    title.pads([10.0, 8.0, 4.0, 8.0])
+}
+
+fn quiet(said: String) -> El<Do> {
+    words(span(said, SMALL, SECONDARY)).pad_xy(8.0, 6.0)
 }
 
 /// Everything a sandbox needs before it can start, with ticks for what is
@@ -344,7 +408,8 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         NeedOf::Cloud => device_tile(icons::CLOUD, TILE),
         NeedOf::Agent(agent) => provider_tile(agent, &it.name, TILE),
         NeedOf::Key => device_tile(icons::KEY, TILE),
-        NeedOf::Repository => device_tile(icons::GIT_BRANCH, TILE),
+        NeedOf::GitHub => device_tile(icons::GIT_BRANCH, TILE),
+        NeedOf::Repository => device_tile(icons::FOLDER, TILE),
         NeedOf::Files => device_tile(icons::FILE_TEXT, TILE),
         NeedOf::Personal => device_tile(icons::USER, TILE),
     };
@@ -370,9 +435,9 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         (None, NeedState::Open) => nothing(),
     };
     let line = listed(tile, said.gap(2.0), [end]).name(&*it.name);
-    let line = match offer(&it.reopen) {
+    let line = match offer(&it.opens) {
         Offer::Hidden => line,
-        reopen => line.lights().press(reopen),
+        opens => line.lights().press(opens),
     };
     let files = maybe(it.files.as_ref(), |files| {
         let ticks = files.ticks.iter().map(|file| {

@@ -725,6 +725,15 @@ fn new_agent(screen: &PhoneScreen, shuts: Offer<Do>) -> Bar {
             ..titled("Start From")
         };
     }
+    let sandbox = view.and_then(|view| view.sandbox.as_ref());
+    if let Some(sandbox) = sandbox.filter(|sandbox| sandbox.choose.open) {
+        return Bar {
+            start: button("chevron-left", "Back", offer(&sandbox.choose.turn))
+                .into_iter()
+                .collect(),
+            ..titled("Repository")
+        };
+    }
     let Some((view, folders)) = view.and_then(|view| Some((view, view.folders.as_ref()?))) else {
         return Bar {
             start: button("x", "Cancel", shuts).into_iter().collect(),

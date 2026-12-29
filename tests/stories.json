@@ -570,6 +570,17 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.new-alone",
+      "shows": "Somebody's first sandbox with no computer: GitHub to sign in to, and the repository to choose after it.",
+      "clients": ["phone"],
+      "why": "A desktop and a terminal are on a computer, which has repositories of its own."
+    },
+    {
+      "name": "sandboxes.choose-repository",
+      "shows": "The repositories a sandbox can be of: those the person's devices know, and those on GitHub.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.share-files",
       "shows": "Which files Git does not have a repository's sandboxes get: one ticked, one that says why it is not, and one added by hand.",
       "clients": ["terminal", "desktop"]
@@ -709,6 +720,11 @@
     {
       "name": "sandboxes.chat-refused",
       "shows": "A chat whose sandbox its provider’s plan won’t start.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.chat-no-env",
+      "shows": "A chat whose repository is being set up, with no .env from anywhere: it says so, and leads to adding one.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

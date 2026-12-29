@@ -169,8 +169,8 @@ pub fn run_daemon(
     for name in config.experiments.unknown_names() {
         tracing::warn!(name, "ignoring an experiment this build does not have");
     }
-    if let Ok(Some(_)) = node::sandboxed::kept(&config.root) {
-        node::sandboxed::memory::watch();
+    if let Ok(Some(_)) = sandbox_guest::told::kept(&config.root) {
+        sandbox_guest::memory::watch();
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -591,10 +591,10 @@ fn spawn_detached(
     }
     // Where a sandbox's agents and terminals read what they are given, as
     // each of them starts.
-    if let Ok(Some(_)) = node::sandboxed::kept(root) {
+    if let Ok(Some(_)) = sandbox_guest::told::kept(root) {
         command.env(
             agent_dir::given::FILE_VARIABLE,
-            node::sandboxed::places(root).given(),
+            sandbox_guest::disk::places(root).given(),
         );
     }
     os::process::background(command, os::process::Detach::Session, root);

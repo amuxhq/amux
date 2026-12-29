@@ -3,6 +3,7 @@
 //! which takes the page's place while it is open. It is written to in its chat.
 
 mod folders;
+mod repositories;
 mod start_from;
 
 use app_core::kit::Offer as Offered;
@@ -29,7 +30,7 @@ use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
 use crate::rows::{
-    AFTER_LEAD, BETWEEN_PARTS, LEAD, PAD, PLAIN, chevron, dot, group, line, section,
+    AFTER_LEAD, BETWEEN_PARTS, LEAD, PAD, PLAIN, chevron, coded, dot, group, line, section,
 };
 use crate::sandboxes::{acts, notice_panel, small, two};
 use crate::{FromApp, HERE};
@@ -46,6 +47,9 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     }
     if let Some(from) = view.start_from.as_ref().filter(|from| from.open) {
         return start_from::start_from(&view.profile, from, app);
+    }
+    if let Some(sandbox) = view.sandbox.as_ref().filter(|at| at.choose.open) {
+        return repositories::repositories(&view.profile, &sandbox.choose, app);
     }
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
@@ -102,6 +106,11 @@ pub fn written(screen: &PhoneScreen) -> Vec<Written> {
         let hint = "Branch or pull request";
         return vec![Written::new(field, from.search.clone(), hint)];
     }
+    if let Some(sandbox) = view.sandbox.as_ref().filter(|at| at.choose.open) {
+        let field = FieldId::FindRepository(profile());
+        let search = sandbox.choose.search.clone();
+        return vec![Written::new(field, search, "Name, or owner/name")];
+    }
     match &view.folders {
         Some(choosing) => {
             let field = FieldId::NewAgentFolder(profile());
@@ -147,16 +156,7 @@ fn asking(view: &NewAgentView) -> Option<String> {
 
 /// Something to know, with code between backticks.
 fn note(look: &Look, said: &str, ink: Shade) -> El<Do> {
-    let parts = said.split('`').enumerate();
-    let parts = parts.map(|(at, part)| {
-        let set = if at % 2 == 1 {
-            look.small_mono
-        } else {
-            look.detail
-        };
-        span(part.to_owned(), set, ink)
-    });
-    rich(parts.collect::<Vec<_>>()).selects()
+    rich(coded(look, said, ink)).selects()
 }
 
 /// Why an agent did not start and what else came of what was asked for,
@@ -201,10 +201,11 @@ fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
     let mut rows = vec![runs_in];
     match &view.sandbox {
         Some(sandbox) => {
-            let of = sandbox.repositories.iter();
-            let of = of.map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)));
-            let now = sandbox.repository.as_deref().unwrap_or(CHOOSE);
-            rows.push(chooses(look, "Repository", None, now, MUTED, of.collect()));
+            // With none yet, it is among what is needed.
+            rows.extend(sandbox.repository.as_ref().map(|now| {
+                let turn = offer(&sandbox.choose.turn);
+                opens(look, "Repository", None, now, MUTED, true).press(turn)
+            }));
         }
         None => rows.extend(on_device(look, view)),
     }
@@ -237,7 +238,8 @@ fn need(look: &Look, it: &Need) -> El<Do> {
             NeedOf::Cloud => icons::CLOUD,
             NeedOf::Agent(_) => icons::SANDBOX,
             NeedOf::Key => icons::KEY,
-            NeedOf::Repository => icons::GIT_BRANCH,
+            NeedOf::GitHub => icons::GIT_BRANCH,
+            NeedOf::Repository => icons::FOLDER,
             // A phone has no instructions to copy.
             NeedOf::Files | NeedOf::Personal => icons::FILE_TEXT,
         };
@@ -253,9 +255,9 @@ fn need(look: &Look, it: &Need) -> El<Do> {
         (None, NeedState::Open) => nothing(),
     };
     let row = acts(look, lead, two(look, &it.name, &it.line, ink), vec![end]);
-    let row = match offer(&it.reopen) {
+    let row = match offer(&it.opens) {
         Offer::Hidden => row,
-        reopen => row.held(HELD).name(&*it.name).press(reopen),
+        opens => row.held(HELD).name(&*it.name).press(opens),
     };
     let files = maybe(it.files.as_ref(), |files| {
         let ticks = files.ticks.iter().map(|file| {

@@ -55,6 +55,11 @@ macOS a machine starts from its disk.
 A Mac that sleeps stops its machines' clocks. The service notices that the time
 moved further than it waited, and sets them.
 
+## Beside what the person does
+
+Machines take processors a class below what a person starts themselves
+(`QOS_CLASS_UTILITY`), so an agent's build gives way to theirs.
+
 ## Turning it off
 
 `state.json` goes first, so that nobody takes sandboxes for being on; then every

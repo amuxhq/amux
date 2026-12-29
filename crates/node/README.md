@@ -72,7 +72,7 @@ task here.
 | `driver/stepped.rs` | The `amux-core` thread stepping a profile's core, for a daemon whose caller steps none itself (the phone steps its cores on its app's own queue) | The core is synchronous: it waits on its bell and steps on one thread of its own. |
 | `driver/mod.rs` | Two alarms: `alarm` for the core's earliest timer on the profile's clock, `link_alarm` for the earliest link timer; `rearm` replaces one when its deadline moves | A timer is an awaited sleep that wakes the core's loop; one per clock, however many timers are armed. |
 | `driver/mod.rs` | One per job (fsync, WAL checkpoint, blob, relay credential refresh, push, next spec, kill agent, await unlocked, remove dir, make worktree, review); file writes on `spawn_blocking` | Jobs do file, process and network IO the core must not wait on; each result comes back as `JobDone`. |
-| `driver/mod.rs` | Each workspace job on an `amux-workspace` thread | Workspace backends block on git, wt and their hooks. |
+| `driver/mod.rs` | Each workspace job on an `amux-workspace` thread | Workspace backends block on git and the disk. |
 | `driver/mod.rs` | One per peer call the core makes, streaming or unary | A call to a peer awaits the network; the core's `HangUp` aborts it. |
 | `driver/mod.rs` | Sending a blob's file to a call's stream (`Output::SendFile`) | The bytes never pass through the core. |
 | `driver/mod.rs`, `driver/calls.rs` | Waiting for room on a full core input channel (`post`, a dropped call's cancel) | The caller is synchronous and the input must not be lost. |
@@ -102,7 +102,6 @@ task here.
 | `services/reachability.rs` | The discovery event loop; one per dial attempt; keeping each link an attempt brought up until it ends | Each awaits discovery, a link's establishment or its end. |
 | `discovery/mdns.rs` | The browse receiver thread and the wake monitor thread, one of each for every profile | The mDNS library's channel and the sleep detector block. |
 | `transport/ssh.rs` | Draining the SSH process's stderr | The session must not stall on a full pipe; what it said explains a failure. |
-| `workspaces/wt.rs` | A thread waiting on a wt tree's create hook | The hook runs on in the background and is reaped there. |
 | `daemon.rs` | Following the config file for changes made beside the daemon; per profile, republishing the profile list when its relay status or account moves | A poll on an interval; awaits a watch. |
 | `awake.rs` | Holding the keep-awake assertion while it is wanted; per profile, following whether its agents work | Each awaits a watch. |
 | `relay_host.rs` | Accepting the links peers dial and handing each link's streams over | The relay measurement host awaits links and streams. |
@@ -153,5 +152,4 @@ slots shared between the tasks above.
 | `onboarding.rs` | The onboarding answers kept | Front-door answers and the profiles' agents write them; each profile's steps read them. |
 | `sign_in.rs` | Sign-ins waiting for their client to say whether to adopt a profile that holds data | The sign-in waits; the answer arrives on another call. |
 | `reviews/` | One call at a time on each agent's review (a tokio `Mutex` per directory, in a map of them); the `#!` lines read for languages; the highlighting cache | A snapshot and the directory's removal must not interleave; calls on many tasks share what was read and highlighted. |
-| `workspaces/wt.rs` | amux's hold on each wt tree | Workspace jobs on their own threads take and release them. |
 | `telemetry.rs` | Turn counts since the last check-in | Ingest adds, the check-in takes. |

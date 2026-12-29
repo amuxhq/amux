@@ -87,8 +87,11 @@ impl Shell {
             fs::write(providers.join(own.id), offer).expect("what the provider offers is kept");
         }
         let worktrees = dir.join(node::WORKTREES);
-        // No wt here, whatever the machine the test runs on has.
-        let workspaces = Workspaces::new(Uuid::from_bytes(id.0), worktrees, Some(dir.join("wt")));
+        let workspaces = Workspaces::new(
+            Uuid::from_bytes(id.0),
+            worktrees,
+            Arc::new(node::harness::SystemClock),
+        );
         Self {
             name: name.to_owned(),
             id,

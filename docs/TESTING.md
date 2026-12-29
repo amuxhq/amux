@@ -142,13 +142,12 @@ Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simu
 
 ## Holding a test back on Windows
 
-A test runs on every desktop platform. Windows leaves out a short list of features by choice: the wt workspace
-backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, holding sandboxes (being one, or being a computer that runs them, which is Linux's), and the terminal client (`tui`, whose targets Windows doesn't build at all). A test of one of
+A test runs on every desktop platform. Windows leaves out a short list of features by choice: the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, holding sandboxes (being one, or being a computer that runs them, which is Linux's), and the terminal client (`tui`, whose targets Windows doesn't build at all). A test of one of
 those may be compiled out on Windows, and its gate says which:
 
 ```rust
-#[cfg(not(windows))] // out of scope on Windows: wt
-mod wt;
+#[cfg(not(windows))] // out of scope on Windows: the browser's native host
+mod native_host;
 ```
 
 The comment goes on the gate's line or in the comment lines directly above it, and must name one of those

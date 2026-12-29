@@ -61,8 +61,8 @@ paths to the `.md` files, so they work both here and on the site.
   reviews.
 - [Agent tools](AGENT_TOOLS.md) — the tools agents call, messaging, families, delivery, completion and
   work across hosts.
-- [Workspaces](WORKSPACES.md) — where agents run: folders, git worktrees and wt trees, who made each, the
-  row-first create, holding, starting and stopping, deletion and consent.
+- [Workspaces](WORKSPACES.md) — where agents run: folders and git worktrees, who made each, the row-first
+  create, deletion and consent.
 - [Files](FILES.md) — looking through a device's folders and files: the calls, searching names and text, what a client
   keeps, marks for what an agent changed, choosing a folder to start in, and the size of code text.
 - [Reviews](REVIEWS.md) — reviewing an agent's changes round by round: snapshots kept

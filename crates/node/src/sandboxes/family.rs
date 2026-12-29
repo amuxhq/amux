@@ -12,13 +12,14 @@
 use std::collections::BTreeMap;
 
 use prost::Message as _;
+use sandbox_core::device::Trouble;
 use tonic::Request;
 use tonic::metadata::MetadataValue;
 use uuid::Uuid;
 use wire::inventory_event::Of;
 use wire::{
     ChildReport, DeleteAgentRequest, DeliverReportRequest, ErrorCode, ExitCause, Exited, Filing,
-    IncarnationEnd, Lifecycle, SandboxTrouble, SetFilingRequest, SharedSandbox, child_report,
+    IncarnationEnd, Lifecycle, SetFilingRequest, SharedSandbox, child_report,
 };
 
 use super::{Runtime, Standing, awake};
@@ -197,7 +198,7 @@ pub(super) async fn will_not_report(runtime: Runtime, sandbox: HostId, stands: S
     let Some(me) = runtime.upgrade() else { return };
     let on = me.host_name(sandbox);
     let (cause, detail) = match stands.trouble {
-        SandboxTrouble::Gone => (
+        Some(Trouble::Gone) => (
             ExitCause::EndedUnexpectedly,
             format!("{on} no longer has its sandbox, and what it had not pushed is lost"),
         ),
@@ -232,7 +233,7 @@ async fn followed(
     if follows == Follows::Delete {
         let me = runtime.upgrade().ok_or_else(gone)?;
         let unit = me.sandbox_unit(sandbox)?;
-        let lost = unit.standing().borrow().trouble == SandboxTrouble::Gone;
+        let lost = unit.standing().borrow().trouble == Some(Trouble::Gone);
         if lost {
             return me.delete_sandbox(sandbox);
         }

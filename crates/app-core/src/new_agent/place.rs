@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use sandbox_core::device::Trouble;
 use wire::list_start_points_request::Of;
-use wire::{ByteKey, SandboxTrouble, start_from};
+use wire::{ByteKey, start_from};
 
 use super::folders::in_repository;
 use super::view::{AgentChoice, act};
@@ -342,10 +343,9 @@ impl NewAgent {
         }
         let provider = self.provider(known).ok_or(Why::NoProvider)?;
         let trouble = known.provider(&provider).map(|at| at.trouble());
+        let trouble = trouble.and_then(words::known);
         // What passes by itself holds nothing up: the chat says it waits.
-        if let Some(SandboxTrouble::SignIn | SandboxTrouble::Plan | SandboxTrouble::NeedsPro) =
-            trouble
-        {
+        if trouble.is_some_and(Trouble::only_the_person_can_fix_it) {
             return Err(Why::ProviderInTrouble);
         }
         let agent = self.page.agent.as_ref();
@@ -533,7 +533,13 @@ impl NewAgent {
             format!("Works in it as it is, {there}"),
         )];
         if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
-            let detail = format!("Its own branch, {there}");
+            let there = match host {
+                Some(host) if host.here() && host.platform() == wire::Platform::Macos => {
+                    "on this Mac"
+                }
+                _ => &there,
+            };
+            let detail = format!("Its own folder and branch, {there}");
             choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
         }
         if known.is_some() {

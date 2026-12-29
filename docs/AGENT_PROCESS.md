@@ -404,9 +404,7 @@ parent. Only the agent's own host knows it has no process, and handles it so:
   input to an agent the daemon is stopping is answered as exiting at once,
   not after the stop's deadline;
 - stopping or closing it marks it exited with cause `STOPPED` (closed, for a
-  close), and its children follow as for any exit; deleting it removes it;
-- it is no awake member of its workspace while it has no process, and a
-  resume takes the workspace's claim before it launches;
+  close), and its children follow as for any exit; deleting it removes it.
 
 A child's report is for one incarnation of its parent. The parent's host keeps,
 in `agents.run_incarnation`, the incarnation each of its agents' current run

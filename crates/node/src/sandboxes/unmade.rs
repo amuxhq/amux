@@ -12,7 +12,7 @@ use tonic::codegen::http;
 use tonic::{Request, Response, Status};
 use wire::{
     DeleteAgentRequest, DeleteAgentResponse, ErrorCode, Filing, PreviewDeleteRequest,
-    PreviewDeleteResponse, SandboxTrouble, SetFilingRequest, SetFilingResponse, SharedSandboxFiled,
+    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandboxFiled,
     SharedSandboxSaid,
 };
 
@@ -109,8 +109,7 @@ async fn is_up_once_wanted(runtime: &Runtime, host: HostId) -> bool {
     let unit = runtime.upgrade().and_then(|me| me.sandboxes.get(host));
     let Some(unit) = unit else { return false };
     let mut standing = unit.standing();
-    let is_known =
-        |standing: &Standing| standing.up || standing.trouble != SandboxTrouble::Unspecified;
+    let is_known = |standing: &Standing| standing.up || standing.trouble.is_some();
     // Wanted anew, one that never answered would be tried for as long again.
     if !is_known(&standing.borrow()) {
         let want = unit.want();

@@ -15,29 +15,29 @@ import "amux/v1/records.proto";
 // sandbox is given the few of these it may have, under the same names and
 // stamps, and takes them by the same rule.
 //
-//   device/<host id>             SharedDevice
-//   standing/<host id>           SharedStanding
-//   sandbox-provider/<id>        SharedSandboxProvider, by a random id or, of a
-//                                kind DEVICE, by its host id
-//   sign-in/<program>            SharedSignIn
-//   file/<repository>//<path>    SharedFile
-//   instructions                 SharedFile
-//   skill/<name>//<path>         SharedFile
-//   secret/<random id>           SharedSecret
-//   listed-secret/<random id>    ListedSecret, only ever given to a sandbox
-//   repository/<address>         SharedRepository
-//   repository-size/<address>    SandboxSize
-//   set-up/<address>             SharedSetUp
-//   set-up-script/<address>      SharedSetUpScript
-//   set-up-no/<address>//<hash>  SharedSetUpNo
-//   set-up-proposal/<sandbox>    SharedSetUpProposal
-//   set-up-answered/<sandbox>    SharedSetUpAnswered
-//   set-up-ready/<sandbox>       SharedSetUpReady
-//   sandbox/<id>                 SharedSandbox
-//   sandbox-machine/<id>         SharedSandboxMachine
-//   sandbox-filed/<id>           SharedSandboxFiled
-//   sandbox-said/<id>            SharedSandboxSaid
-//   deleted/<id>                 SharedDeleted
+//   device/<host id>              SharedDevice
+//   standing/<host id>            SharedStanding
+//   sandbox-provider/<id>         SharedSandboxProvider, by a random id or, of a
+//                                 kind DEVICE, by its host id
+//   sign-in/<program>             SharedSignIn
+//   file/<repository>//<path>     SharedFile
+//   instructions                  SharedFile
+//   skill/<name>//<path>          SharedFile
+//   secret/<random id>            SharedSecret
+//   listed-secret/<random id>     ListedSecret, only ever given to a sandbox
+//   repository/<address>          SharedRepository
+//   repository-size/<address>     SandboxSize
+//   set-up/<address>//<provider>  SharedSetUp
+//   set-up-script/<address>       SharedSetUpScript
+//   set-up-no/<address>//<hash>   SharedSetUpNo
+//   set-up-proposal/<sandbox>     SharedSetUpProposal
+//   set-up-answered/<sandbox>     SharedSetUpAnswered
+//   set-up-ready/<sandbox>        SharedSetUpReady
+//   sandbox/<id>                  SharedSandbox
+//   sandbox-machine/<id>          SharedSandboxMachine
+//   sandbox-filed/<id>            SharedSandboxFiled
+//   sandbox-said/<id>             SharedSandboxSaid
+//   deleted/<id>                  SharedDeleted
 //
 // Ids in names are written as a call's authority writes a host's.
 //

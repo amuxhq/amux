@@ -2047,6 +2047,7 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     row.experimental = agent.experimental.clone();
     row.review = agent.review.clone();
     row.approvals = agent.approvals.clone();
+    row.worktree = agent.worktree.clone();
     row
 }
 
@@ -2604,7 +2605,6 @@ mod tests {
                         },
                         plan: crate::workspaces::Plan {
                             repository: "/src".into(),
-                            name: "child".into(),
                             branch: "child".into(),
                             from: crate::workspaces::StartFrom::Checkout,
                         },

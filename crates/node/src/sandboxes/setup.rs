@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message as _;
-use sandbox_core::device::Ms;
+use sandbox_core::device::{Ms, Trouble};
 use sandbox_core::provider::{CopyName, CopyRef, MachineName, Power, ProviderError, Size};
 use sandbox_core::setup::{AWAY, Begun, CLEAN, Clean, Copy, Ended, Id, Next, Run, Seen, is_due};
 use sandbox_guest::scripts;
@@ -21,9 +21,9 @@ use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
     AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose, SandboxState,
-    SandboxStep, SandboxTrouble, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding,
-    SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal,
-    SharedSetUpReady, SharedSetUpScript, TellSetUpRequest,
+    SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp,
+    SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpReady, SharedSetUpScript,
+    TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -210,6 +210,8 @@ pub(super) async fn carry(runtime: Runtime, at: SetUpAt) {
         moved.mark_unchanged();
         hosts.mark_unchanged();
         let Some(run) = me.set_up_of(&at).and_then(|known| known.run) else {
+            // It was forgotten in the middle of it.
+            me.sweep_machines(&at, None);
             me.sandboxes.carried.lock().unwrap().remove(&at);
             // One begun just before that is not missed.
             let begun = me.set_up_of(&at).is_some_and(|known| known.run.is_some());
@@ -244,7 +246,7 @@ pub(super) async fn carry(runtime: Runtime, at: SetUpAt) {
             continue;
         }
         away_since = None;
-        me.sweep_machines(&at, &run);
+        me.sweep_machines(&at, Some(&run));
         let now = read(&run);
         let next = now.next(&me.seen_of(&now), *uuid::Uuid::new_v4().as_bytes());
         tracing::debug!(?at, ?next, "a repository's copy");
@@ -313,7 +315,7 @@ async fn tells(runtime: &Runtime, run: &SetUpRun, failed: String) -> Result<(), 
     };
     let is_gone = |me: &ProfileRuntime| {
         let unit = me.sandboxes.get(sandbox);
-        let is_lost = |trouble| trouble == SandboxTrouble::Gone;
+        let is_lost = |trouble| trouble == Some(Trouble::Gone);
         me.is_deleted(sandbox) || unit.is_none_or(|unit| is_lost(unit.standing.borrow().trouble))
     };
     if is_gone(&*runtime.upgrade().ok_or_else(stops)?) {
@@ -372,7 +374,7 @@ impl ProfileRuntime {
     /// Deletes the machines for a copy at `at` that no run goes by: one of a run
     /// that another took the place of, or left as a device stopped. Those of a
     /// device that is on are its own to delete.
-    fn sweep_machines(&self, at: &SetUpAt, run: &SetUpRun) {
+    fn sweep_machines(&self, at: &SetUpAt, run: Option<&SetUpRun>) {
         let me = self.host();
         let is_mine = |sandbox: &SharedSandbox| {
             let starter = HostId::from_slice(&sandbox.started_by_host_id);
@@ -385,7 +387,7 @@ impl ProfileRuntime {
         left.retain(|(id, sandbox)| {
             sandbox.purpose() == SandboxPurpose::Copy
                 && SetUpAt::of(sandbox) == *at
-                && run.sandbox_id != id.as_bytes()
+                && run.is_none_or(|run| run.sandbox_id != id.as_bytes())
                 && is_mine(sandbox)
         });
         for (id, _) in left {
@@ -425,12 +427,8 @@ impl ProfileRuntime {
         let unit = self.sandboxes.get(id);
         if let Some(unit) = &unit {
             let stands = unit.standing.borrow().clone();
-            let lost = [
-                SandboxTrouble::Gone,
-                SandboxTrouble::NeverAnswered,
-                SandboxTrouble::Refused,
-            ];
-            if lost.contains(&stands.trouble) {
+            let lost = |trouble: Trouble| trouble.is_hopeless() && !trouble.is_the_accounts();
+            if stands.trouble.is_some_and(lost) {
                 return Seen::Lost(stands.said);
             }
         }
@@ -1044,7 +1042,13 @@ mod tests {
         change(&mut list, no_name(SHOP, "5e1f"), Some(b"no".to_vec()));
         change(&mut list, other.clone(), Some(b"no".to_vec()));
         change(&mut list, format!("{SCRIPT}{SHOP}"), Some(Vec::new()));
-        change(&mut list, at.name(), Some(known.encode_to_vec()));
+        for account in 1..=2 {
+            let at = SetUpAt {
+                address: SHOP.into(),
+                sandbox_provider_id: vec![account; 16],
+            };
+            change(&mut list, at.name(), Some(known.encode_to_vec()));
+        }
         assert!(!sets_up_first(&list, SHOP));
 
         for (name, value) in forgotten(&list, SHOP) {

@@ -198,9 +198,10 @@ fn git(at: &Path, args: &[&str]) {
     assert!(ran.status.success(), "{args:?}");
 }
 
-/// The files a checkout has and Git does not are offered by name, one for
-/// production not picked and none from an ignored folder of packages; those
-/// the person picks are kept for the repository's sandboxes.
+/// The files a new worktree of a checkout gets are offered by name, one for
+/// production not picked and none from an ignored folder of packages: its
+/// `.env` files, or what it lists. Those the person picks are kept for the
+/// repository's sandboxes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     let install = Install::new();
@@ -210,7 +211,7 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    // `.env.staging` would be offered, but for this having Git take it.
+    // `.env.staging` would be offered, but for Git not ignoring it.
     let ignored = ".env*\n!.env.example\n!.env.staging\nnode_modules/\n.dev.vars\n\
                    config/*.key\n!config/taken.key\nbig\n";
     write(".gitignore", ignored);
@@ -272,7 +273,6 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     .await
     .expect("the checkout found");
     let expected = [
-        (".dev.vars", true),
         (".env", true),
         (".env.production", false),
         ("config/master.key", false),
@@ -280,6 +280,17 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     ];
     assert_eq!(
         found,
+        expected.map(|(path, picked)| (path.to_owned(), picked))
+    );
+
+    write(".worktreeinclude", ".dev.vars\n.env.production\n");
+    let expected = [
+        (".dev.vars", true),
+        (".env.production", false),
+        ("config/master.key", false),
+    ];
+    assert_eq!(
+        find().await,
         expected.map(|(path, picked)| (path.to_owned(), picked))
     );
 

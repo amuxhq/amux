@@ -5864,6 +5864,56 @@ impl ::prost::Name for HostRemoved {
         "type.googleapis.com/amux.v1.HostRemoved".into()
     }
 }
+/// A worktree an agent's host made for it, on a branch of its own. Git gives a
+/// worktree only what is in Git, so the host copies the ignored files the
+/// project needs from the repository's main checkout: what its
+/// .worktreeinclude lists, or else its .env files.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MadeWorktree {
+    /// The branch its own one started from; empty when that was a pull request.
+    #[prost(string, tag = "1")]
+    pub from_branch: ::prost::alloc::string::String,
+    /// The files copied, by their path in the checkout, with a `/` at the end of
+    /// a folder copied whole: the first few, and how many more there were.
+    #[prost(string, repeated, tag = "2")]
+    pub copied: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "3")]
+    pub more_copied: u32,
+    /// Those the project needs that could not be, in the same way.
+    #[prost(message, repeated, tag = "4")]
+    pub not_copied: ::prost::alloc::vec::Vec<NotCopied>,
+    #[prost(uint32, tag = "5")]
+    pub more_not_copied: u32,
+}
+impl ::prost::Name for MadeWorktree {
+    const NAME: &'static str = "MadeWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MadeWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MadeWorktree".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotCopied {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Why, for a person to read after the path and a colon.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NotCopied {
+    const NAME: &'static str = "NotCopied";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NotCopied".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NotCopied".into()
+    }
+}
 /// The inventory row: lifecycle, filing and family from the daemon, and the
 /// status its newest snapshot reports, never a snapshot. The agent's host
 /// writes two parts of that status itself: the phase of an agent whose
@@ -5968,6 +6018,10 @@ pub struct Agent {
     /// that ends first.
     #[prost(message, optional, tag = "23")]
     pub approvals: ::core::option::Option<AgentApprovals>,
+    /// Set by the agent's host once it has made the worktree the agent was
+    /// created in. Absent on an agent created in a folder that was there.
+    #[prost(message, optional, tag = "24")]
+    pub worktree: ::core::option::Option<MadeWorktree>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -9033,9 +9087,8 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. The host chooses where it
-    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
     /// agent, when folder is not in a repository. A name whose branch or folder
     /// is taken gets the next free suffix; the call answers as soon as the
     /// agent's row is written and makes the worktree in the background.
@@ -9293,6 +9346,11 @@ pub struct PreviewDeleteResponse {
     /// The working tree against HEAD, untracked files included.
     #[prost(message, optional, tag = "4")]
     pub uncommitted: ::core::option::Option<ChangeTotals>,
+    /// The ignored files the host copied into the worktree as it made it that
+    /// are no longer what the repository's main checkout has. Git shows no
+    /// change to one, and it goes with the worktree.
+    #[prost(string, repeated, tag = "5")]
+    pub changed_copies: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for PreviewDeleteResponse {
     const NAME: &'static str = "PreviewDeleteResponse";
@@ -23015,6 +23073,35 @@ impl ::prost::Name for AnswerSetUpResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BuildCleanCopyRequest {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for BuildCleanCopyRequest {
+    const NAME: &'static str = "BuildCleanCopyRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BuildCleanCopyRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BuildCleanCopyRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BuildCleanCopyResponse {}
+impl ::prost::Name for BuildCleanCopyResponse {
+    const NAME: &'static str = "BuildCleanCopyResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BuildCleanCopyResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BuildCleanCopyResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ForgetSetUpRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
@@ -23096,35 +23183,6 @@ impl ::prost::Name for GitHubRepository {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.GitHubRepository".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BuildCleanCopyRequest {
-    #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(bytes = "vec", tag = "2")]
-    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for BuildCleanCopyRequest {
-    const NAME: &'static str = "BuildCleanCopyRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.BuildCleanCopyRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.BuildCleanCopyRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BuildCleanCopyResponse {}
-impl ::prost::Name for BuildCleanCopyResponse {
-    const NAME: &'static str = "BuildCleanCopyResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.BuildCleanCopyResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.BuildCleanCopyResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -24074,6 +24132,32 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "AnswerSetUp"));
             self.inner.unary(req, path, codec).await
         }
+        /// Sets the repository up anew on a machine as the provider makes them, for
+        /// new sandboxes there to start from.
+        pub async fn build_clean_copy(
+            &mut self,
+            request: impl tonic::IntoRequest<super::BuildCleanCopyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BuildCleanCopyResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/BuildCleanCopy",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "BuildCleanCopy"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Forgets how a repository is set up, and which scripts were said no to: the
         /// agent in its next sandbox works it out again. Sandboxes that are there
         /// stay as they are, and what their agents proposed is no longer asked about.
@@ -24127,32 +24211,6 @@ pub mod sandbox_service_client {
                 .insert(
                     GrpcMethod::new("amux.v1.SandboxService", "ListGitHubRepositories"),
                 );
-            self.inner.unary(req, path, codec).await
-        }
-        /// Sets the repository up anew on a machine as the provider makes them, for
-        /// new sandboxes there to start from.
-        pub async fn build_clean_copy(
-            &mut self,
-            request: impl tonic::IntoRequest<super::BuildCleanCopyRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::BuildCleanCopyResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/BuildCleanCopy",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "BuildCleanCopy"));
             self.inner.unary(req, path, codec).await
         }
         /// Sets the size a repository's new sandboxes get.
@@ -24584,6 +24642,15 @@ pub mod sandbox_service_server {
             tonic::Response<super::AnswerSetUpResponse>,
             tonic::Status,
         >;
+        /// Sets the repository up anew on a machine as the provider makes them, for
+        /// new sandboxes there to start from.
+        async fn build_clean_copy(
+            &self,
+            request: tonic::Request<super::BuildCleanCopyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BuildCleanCopyResponse>,
+            tonic::Status,
+        >;
         /// Forgets how a repository is set up, and which scripts were said no to: the
         /// agent in its next sandbox works it out again. Sandboxes that are there
         /// stay as they are, and what their agents proposed is no longer asked about.
@@ -24601,15 +24668,6 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::ListGitHubRepositoriesRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ListGitHubRepositoriesResponse>,
-            tonic::Status,
-        >;
-        /// Sets the repository up anew on a machine as the provider makes them, for
-        /// new sandboxes there to start from.
-        async fn build_clean_copy(
-            &self,
-            request: tonic::Request<super::BuildCleanCopyRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::BuildCleanCopyResponse>,
             tonic::Status,
         >;
         /// Sets the size a repository's new sandboxes get.
@@ -25136,6 +25194,52 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.SandboxService/BuildCleanCopy" => {
+                    #[allow(non_camel_case_types)]
+                    struct BuildCleanCopySvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::BuildCleanCopyRequest>
+                    for BuildCleanCopySvc<T> {
+                        type Response = super::BuildCleanCopyResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::BuildCleanCopyRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::build_clean_copy(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = BuildCleanCopySvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.SandboxService/ForgetSetUp" => {
                     #[allow(non_camel_case_types)]
                     struct ForgetSetUpSvc<T: SandboxService>(pub Arc<T>);
@@ -25215,52 +25319,6 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ListGitHubRepositoriesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.SandboxService/BuildCleanCopy" => {
-                    #[allow(non_camel_case_types)]
-                    struct BuildCleanCopySvc<T: SandboxService>(pub Arc<T>);
-                    impl<
-                        T: SandboxService,
-                    > tonic::server::UnaryService<super::BuildCleanCopyRequest>
-                    for BuildCleanCopySvc<T> {
-                        type Response = super::BuildCleanCopyResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::BuildCleanCopyRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxService>::build_clean_copy(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = BuildCleanCopySvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

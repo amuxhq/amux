@@ -25,6 +25,10 @@ pub struct WorkspaceGoes {
     /// None when the host could not count them.
     #[uniffi(default = None)]
     pub branch_commits: Option<u32>,
+    /// The ignored files its host copied into it that the checkout they came
+    /// from has otherwise. No other change says that they go.
+    #[uniffi(default = [])]
+    pub changed_copies: Vec<String>,
 }
 
 /// What a delete's confirmation says about the agent's workspace, and so
@@ -67,6 +71,7 @@ impl DeleteWarning {
                 uncommitted: preview.uncommitted.filter(|totals| totals.files > 0),
                 branch: preview.branch.clone(),
                 branch_commits: preview.branch.as_ref().and(preview.own_commits),
+                changed_copies: preview.changed_copies.clone(),
             })
         })
     }

@@ -253,7 +253,7 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
+| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `MarkSeen` | nothing | The person has been shown the agent's turns up to the one named, so its row's `unseen_turn` clears unless a later one ended since ([seen turns](PROTOCOL.md#seen-turns)). Refused to an agent |
@@ -1731,8 +1731,7 @@ flag = true
   starts the quiet over), the config reads as a start would read it (a
   named file that is gone does not, and the quiet starts over once it
   does), and none of its own work a restart would cut off is under way: a
-  workspace being planned, made, started, stopped or removed, a hook among
-  them, a resumed agent's spec being built, an agent's directory being waited
+  workspace being planned, made or removed, a resumed agent's spec being built, an agent's directory being waited
   on or removed (`holds_a_restart` in `crates/node/src/driver/mod.rs`). The
   decision is made again whenever any of that moves. Work stops holding it
   five minutes after the config first asked otherwise

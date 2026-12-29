@@ -222,7 +222,7 @@ impl Pending {
         Some(match output {
             Output::Spawn { daemon } => Pending::Spawn(daemon),
             Output::Go { daemon } => Pending::Go(daemon),
-            Output::Stop { daemon } => Pending::Stop(daemon),
+            Output::Stop { daemon, .. } => Pending::Stop(daemon),
             Output::Kill { daemon } => Pending::Kill(daemon),
             Output::List { job, .. } => Pending::List(job),
             Output::Fetch { job, .. } => Pending::Fetch(job),

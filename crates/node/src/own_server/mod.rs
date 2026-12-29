@@ -32,6 +32,7 @@ mod facts;
 mod hand_over;
 mod set_up;
 
+pub(crate) use change::sleep_all;
 pub use facts::facts;
 pub use set_up::GRANTED;
 
@@ -441,14 +442,15 @@ impl ProfileRuntime {
         let now = standing(account, root, server, found);
         let under_way = matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
         let before = self.own_server.said.lock().unwrap().replace(now.clone());
-        if before.as_ref() != Some(&now) {
-            self.tell_own_host();
-        }
         if let Some(on) = is_provider {
             if !on {
                 self.forget_sandboxes_here();
             }
             self.is_provider(on);
+        }
+        // Whoever waits to hear that they are off finds them forgotten.
+        if before.as_ref() != Some(&now) {
+            self.tell_own_host();
         }
         under_way
     }

@@ -641,7 +641,7 @@ async fn uninstall_stops_agents_and_the_daemon_and_deletes_the_installation() {
     assert!(!refused.status.success());
     let said = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        said.contains("1 agent is still running") && said.contains("--yes"),
+        said.contains("stops 1 running agent.") && said.contains("--yes"),
         "{said}"
     );
     assert!(install.front_door().await.is_some(), "nothing was stopped");

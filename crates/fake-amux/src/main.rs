@@ -46,6 +46,16 @@ fn event(what: &str) {
         .expect("the events file takes a line");
 }
 
+/// Notes why the supervisor said it stops this, if it did.
+fn told(ending: node::Ending) -> bool {
+    match ending {
+        node::Ending::ForGood => event("told-for-good"),
+        node::Ending::Restart => event("told-restart"),
+        node::Ending::SupervisorGone => return false,
+    }
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -117,7 +127,7 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
         }
         let closed = async move {
             match pipe {
-                Some(pipe) => pipe.closed().await,
+                Some(pipe) => pipe.ends().await,
                 None => std::future::pending().await,
             }
         };
@@ -129,7 +139,12 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
         let mut listening = true;
         loop {
             tokio::select! {
-                () = &mut closed, if open => {
+                ending = &mut closed, if open => {
+                    if told(ending) && cfg!(unix) {
+                        // The signal follows.
+                        open = false;
+                        continue;
+                    }
                     if behaviour == "ignore-term" {
                         event("ignored-term");
                         open = false;
@@ -140,6 +155,12 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
                 }
                 stop = &mut stopped, if listening => {
                     stop.expect("the listener runs").expect("the stop handlers register");
+                    // It was said before the signal, and may be read after it.
+                    let word = tokio::time::timeout(Duration::from_secs(1), &mut closed);
+                    if open && let Ok(ending) = word.await {
+                        told(ending);
+                        open = false;
+                    }
                     if behaviour == "ignore-term" {
                         event("ignored-term");
                         listening = false;

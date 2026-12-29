@@ -6,13 +6,11 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 use client::EventStream;
-use futures_util::StreamExt as _;
 use vm_core::Amounts;
-use wire::inventory_event::Of;
+use wire::InventoryEvent;
 use wire::sandbox_server::Standing;
-use wire::{InventoryEvent, SandboxServer};
 
-use super::{Options, choose, confirm};
+use super::{Options, choose, confirm, next};
 use crate::connect;
 
 pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
@@ -100,19 +98,6 @@ fn names(machines: &Path) -> Result<Vec<String>> {
     entries
         .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
         .collect()
-}
-
-/// How this Mac stands with sandboxes, the next time its entry says so.
-async fn next(news: &mut EventStream<InventoryEvent>, me: &[u8]) -> Result<SandboxServer> {
-    while let Some(event) = news.next().await {
-        if let Some(Of::Host(host)) = event?.of
-            && host.host_id() == me
-            && let Some(stands) = host.sandbox_server
-        {
-            return Ok(stands);
-        }
-    }
-    bail!("the amux daemon went away")
 }
 
 /// Says how far it is until a sandbox can start.

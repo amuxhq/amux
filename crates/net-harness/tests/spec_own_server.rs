@@ -15,7 +15,7 @@ use wire::{
     SetUpSandboxServerRequest, SetUpServerOutcome, TurnOffSandboxServerRequest,
 };
 
-use crate::spec_sandboxes::{AMOUNTS, OPENED, PHONE, SERVER, World, until_said};
+use crate::spec_sandboxes::{AMOUNTS, IN_SHOP, OPENED, PHONE, SERVER, World, until_said};
 use crate::support;
 
 type HostService = wire::host_service_client::HostServiceClient<client::Conn>;
@@ -225,6 +225,111 @@ async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
     world.start(PHONE).await;
     world.until_says(PHONE, OPENED).await;
     assert!(asked.elapsed() < Duration::from_secs(30));
+    world.end().await;
+}
+
+/// A sandbox on the person's own computer, in the middle of a turn that takes
+/// some seconds more.
+async fn at_work(server: &PretendServer) -> World {
+    let long = vec![
+        text("The paint has to dry."),
+        Step::Pause { ms: 4_000 },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let world = World::beside(server, long).await;
+    server.turn_on(AMOUNTS);
+    is_theirs(&world).await;
+    let mut door = world.net.front_door(SERVER).await.unwrap();
+    let asked = wire::UpdateSettingsRequest {
+        keep_awake: Some(true),
+        ..Default::default()
+    };
+    door.update_settings(asked).await.unwrap();
+    assert!(!world.net.keeps_awake(SERVER).unwrap());
+    world.start(PHONE).await;
+    world.until_says(SERVER, "The paint has to dry.").await;
+    world
+}
+
+/// Nobody notices an update: the sandbox runs on without amux, and its agent
+/// ends its turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_of_amux_leaves_its_sandboxes_running() {
+    let server = PretendServer::new();
+    let mut world = at_work(&server).await;
+    let awake = world.until("the computer to be kept awake", || async {
+        world
+            .net
+            .keeps_awake(SERVER)
+            .unwrap()
+            .then_some(())
+            .ok_or("no")
+    });
+    awake.await.unwrap();
+    let before = world.on_machine("echo $AMUX_TEST_BOOT_ID").await;
+    world.net.update_daemon(SERVER).await.unwrap();
+    assert_eq!(world.machines().await[0].power, Power::Running);
+    let after = world.on_machine("echo $AMUX_TEST_BOOT_ID").await;
+    assert_eq!(before, after);
+    world.until_says(PHONE, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    assert!(!world.net.keeps_awake(SERVER).unwrap());
+    world.end().await;
+}
+
+/// Somebody stops amux there: by the time it is gone its sandboxes are asleep,
+/// whatever they were at. Started again, it has the one at work go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_amux_puts_its_sandboxes_to_sleep_first() {
+    let server = PretendServer::new();
+    let mut world = at_work(&server).await;
+    world.net.stop_daemon(SERVER).await.unwrap();
+    assert_eq!(world.machines().await[0].power, Power::Asleep);
+    world.net.restart_daemon(SERVER).await.unwrap();
+    world.until_says(PHONE, OPENED).await;
+    world.end().await;
+}
+
+/// `amux uninstall --delete-data` there. It says which sandbox has work that is
+/// nowhere else, though that one sleeps, and has none of them left before amux
+/// goes: no machine, no file, no service, and no chat on the person's phone.
+#[tokio::test(flavor = "multi_thread")]
+async fn uninstalling_amux_says_what_its_sandboxes_hold_and_leaves_nothing_of_them() {
+    let server = PretendServer::new();
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let world = World::beside(&server, steps).await;
+    server.turn_on(AMOUNTS);
+    is_theirs(&world).await;
+    world.start(PHONE).await;
+    world.until_says(SERVER, OPENED).await;
+    let work = format!("{IN_SHOP} && echo 12.40 > till.txt");
+    world.on_machine(&work).await;
+    world.until_power(Power::Asleep).await;
+
+    let person = world.net.person(SERVER).await.unwrap();
+    let me = host_id(&world.net, SERVER);
+    let going = person.sandboxes().would_lose(me.as_bytes()).await.unwrap();
+    let mut inventory = world.net.observe_inventory(SERVER).await.unwrap();
+    let agents = |events: &[wire::InventoryEvent]| net_harness::observe::inventory_agents(events);
+    let has_it = |events: &[wire::InventoryEvent]| !agents(events).is_empty();
+    let events = inventory
+        .observe_until(has_it, net_harness::PATIENCE)
+        .await
+        .unwrap();
+    let agents = agents(events);
+    assert_eq!(
+        app_core::sandboxes::once::go_with_amux(false, &going, &agents),
+        [
+            "This computer has 1 sandbox. It and its chats go too.",
+            "Work in it isn’t pushed: open-the-shop.",
+        ]
+    );
+    let here = person.host(me.as_bytes());
+    here.turn_off_sandboxes().await.unwrap();
+    world.until_nowhere().await;
+    assert!(!server.holds_any(), "its service");
+    assert_eq!(std::fs::read_dir(server.root()).unwrap().count(), 0);
     world.end().await;
 }
 

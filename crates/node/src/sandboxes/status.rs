@@ -187,6 +187,9 @@ impl ProfileRuntime {
             outside_author: sandbox.outside_author,
             set_up_ready: ready,
             starts_from_ms: standing.starts_from,
+            plan: standing.plan.map(|plan| wire::SandboxPlan {
+                dollars: plan.dollars,
+            }),
             starting_since_ms: standing.starting_since,
         }
     }

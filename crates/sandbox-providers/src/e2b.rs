@@ -330,7 +330,7 @@ fn error(refused: Refused) -> ProviderError {
     match refused.status {
         401 => ProviderError::SignIn { said },
         402 | 403 => ProviderError::Plan { said },
-        400 if said.contains("increase this limit") => ProviderError::Refused { said },
+        400 if said.contains("increase this limit") => ProviderError::Refused { said, plan: None },
         429 if said.contains("concurrent") => ProviderError::TooManyAwake { said },
         404 if refused.body["code"] == 404 => ProviderError::Gone,
         _ => refused.busy(said),

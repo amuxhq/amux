@@ -1083,6 +1083,25 @@ fn each_button_of_a_trouble_does_what_it_says() {
         panic!("its repository's size is changed");
     };
     assert_eq!(set.size.map(|size| size.memory_gb), Some(8));
+    // Where its plan is why, that is what they are told, and it is said of
+    // this sandbox alone.
+    desk.sandbox_is(|at| {
+        at.trouble = SandboxTrouble::Refused as i32;
+        at.size = Some(wire::SandboxSize {
+            cpus: 8,
+            memory_gb: 16,
+        });
+        at.said = "large requires a higher plan".into();
+        at.plan = Some(wire::SandboxPlan { dollars: Some(20) });
+    });
+    let refused = desk.chat_says().expect("it says so");
+    assert_eq!(
+        refused.title,
+        "boat’s $20 plan doesn’t have 16 GB machines."
+    );
+    assert_eq!(refused.detail, None);
+    let labels: Vec<_> = refused.buttons.iter().map(|it| &*it.label).collect();
+    assert_eq!(labels, ["Use 8 GB Instead", "Open Billing"]);
     // The next time it is said again.
     desk.sandbox_is(|_| {});
     let sleep = desk

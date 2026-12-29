@@ -21940,6 +21940,9 @@ pub struct SandboxStatus {
     /// Since when it has been starting with nothing known to be in its way.
     #[prost(int64, optional, tag = "15")]
     pub starting_since_ms: ::core::option::Option<i64>,
+    /// The plan that has no machine of its size, where it was refused for that.
+    #[prost(message, optional, tag = "16")]
+    pub plan: ::core::option::Option<SandboxPlan>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -21949,6 +21952,23 @@ impl ::prost::Name for SandboxStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxStatus".into()
+    }
+}
+/// What a person pays a provider for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxPlan {
+    /// Its price a month in dollars, where the provider says one.
+    #[prost(uint32, optional, tag = "1")]
+    pub dollars: ::core::option::Option<u32>,
+}
+impl ::prost::Name for SandboxPlan {
+    const NAME: &'static str = "SandboxPlan";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxPlan".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxPlan".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

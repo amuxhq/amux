@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::places::Turn;
 use crate::provider::{
-    Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, RunOutput, Size,
+    Facts, From, Listing, MachineName, MachineRef, Plan, Power, ProviderError, RunOutput, Size,
 };
 
 /// Milliseconds on the clock of whoever asks.
@@ -183,6 +183,8 @@ pub struct Stands {
     pub quoted: bool,
     /// When a start is to be had again, where they are used up.
     pub starts_from: Option<Ms>,
+    /// The plan that has no machine of its size, where that is the trouble.
+    pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<Ms>,
 }
@@ -407,6 +409,7 @@ impl Device {
             said: String::new(),
             quoted: false,
             starts_from: None,
+            plan: None,
             starting_since: self.starting_since.0,
         };
         // What only has to be waited out is nobody's trouble while nobody
@@ -447,6 +450,9 @@ impl Device {
                 stands.quoted = error.quote().is_some();
                 if trouble == Trouble::StartsUsed {
                     stands.starts_from = self.starts_from;
+                }
+                if let ProviderError::Refused { plan, .. } = error {
+                    stands.plan = *plan;
                 }
                 (trouble, error.to_string())
             }

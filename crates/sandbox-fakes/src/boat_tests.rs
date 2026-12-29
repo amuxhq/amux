@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sandbox_core::provider::{
-    CopyName, From, Machine, MachineName, MachineRef, Power, ProviderError, Size,
+    CopyName, From, Machine, MachineName, MachineRef, Plan, Power, ProviderError, Size,
 };
 use sandbox_providers::{Boat, SandboxProvider};
 use serde_json::{Value, json};
@@ -278,6 +278,50 @@ async fn a_boat_key_that_ended_is_connected_again() {
     })
     .await;
     stand_in::takes_an_ended_key_for_one(&Boat::at(&at, KEY)).await;
+}
+
+/// A size that a plan has not: the next sandbox may well start, so it says
+/// nothing of the account. boat's refusal doesn't say which plan that is.
+#[tokio::test]
+async fn a_machine_too_large_for_a_boat_plan_is_refused_alone() {
+    let refusal = |code: &'static str, limits: Value| async move {
+        let at = serve(move |asked| {
+            let limits = limits.clone();
+            async move {
+                let one = json!({"id": "one", "state": "archived", "type": "default"});
+                match (asked.method.as_str(), asked.path.len()) {
+                    ("POST", _) => Answered::json(403, &json!({"code": code, "message": "No."})),
+                    (_, 2) => Answered::json(200, &json!({"sandbox": one})),
+                    _ if asked.path[0] == "limits" => Answered::json(200, &limits),
+                    _ => Answered::json(
+                        200,
+                        &json!({"sandboxes": [], "pageInfo": {"hasMore": false}}),
+                    ),
+                }
+            }
+        })
+        .await;
+        let boat = Boat::at(&at, KEY);
+        let started = boat.start(&MachineRef("one".into()), size("large")).await;
+        let name = MachineName("one".into());
+        let made = boat.create(&name, &From::Base, size("large")).await;
+        assert_eq!(made.unwrap_err(), started.clone().unwrap_err());
+        started
+    };
+    let refused = |dollars| {
+        let (said, plan) = ("No.".to_owned(), Some(Plan { dollars }));
+        Err(ProviderError::Refused { said, plan })
+    };
+    let paid = json!({"sandboxPlanKey": "box_20", "sandboxPlanDollars": 20});
+    assert_eq!(
+        refusal("machine_class_plan_required", paid).await,
+        refused(Some(20))
+    );
+    let trial = json!({"sandboxPlanKey": "trial", "sandboxPlanDollars": 20});
+    assert_eq!(
+        refusal("trial_machine_class_not_allowed", trial).await,
+        refused(None)
+    );
 }
 
 /// The two refusals of a start that are both a 429: one says which of its

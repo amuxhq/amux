@@ -196,6 +196,14 @@ message SandboxStatus {
   optional int64 starts_from_ms = 14;
   // Since when it has been starting with nothing known to be in its way.
   optional int64 starting_since_ms = 15;
+  // The plan that has no machine of its size, where it was refused for that.
+  optional SandboxPlan plan = 16;
+}
+
+// What a person pays a provider for.
+message SandboxPlan {
+  // Its price a month in dollars, where the provider says one.
+  optional uint32 dollars = 1;
 }
 
 message UnknownMachine {

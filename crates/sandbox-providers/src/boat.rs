@@ -7,8 +7,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Client, Method, RequestBuilder};
 use sandbox_core::provider::{
-    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
-    ProviderError, RunOutput, SavedCopy, Size,
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Plan,
+    Power, ProviderError, RunOutput, SavedCopy, Size,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -23,7 +23,10 @@ const API: &str = "https://boat.dev/api/v1";
 /// on: the most a trial allows, and what a machine that lost its daemon costs
 /// at most.
 const DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
-const IDLE: Duration = Duration::from_secs(2 * 60);
+/// Longer than at a provider that wakes one as it was within seconds: boat is
+/// slow to wake one that slept long, and what was running there is lost about
+/// ten minutes into its sleep.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 /// Not promised: boat may let a stopped machine go sooner.
 const MEMORY: Duration = Duration::from_secs(10 * 60);
 /// boat keeps a stopped machine's disk for at least fourteen days.
@@ -117,6 +120,29 @@ impl Boat {
     async fn named(&self, name: &MachineName) -> Result<Option<Machine>, ProviderError> {
         let found = self.labelled(&format!("{NAME}={name}")).await?;
         Ok(found.into_iter().find_map(Sandbox::machine))
+    }
+
+    /// Why boat would not start one. A size its plan has not says nothing of
+    /// the next, and its refusal does not say which plan that is.
+    async fn refuses(&self, refused: Refused) -> ProviderError {
+        let too_large = [
+            "machine_class_plan_required",
+            "trial_machine_class_not_allowed",
+        ];
+        if !too_large.contains(&code(&refused)) {
+            return error(refused);
+        }
+        let limits = answer(self.ask(Method::GET, "limits")).await;
+        let paid = limits
+            .ok()
+            .filter(|it: &Limits| it.sandbox_plan_key != "trial");
+        let dollars = paid.and_then(|it| it.sandbox_plan_dollars);
+        ProviderError::Refused {
+            said: refused.text("message").to_owned(),
+            plan: Some(Plan {
+                dollars: dollars.filter(|dollars| *dollars > 0.0).map(|it| it as u32),
+            }),
+        }
     }
 
     async fn stop_whole(&self, id: &str) -> Result<(), ProviderError> {
@@ -265,7 +291,7 @@ fn error(refused: Refused) -> ProviderError {
         }
         (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
         (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
-        (400 | 422, _) => ProviderError::Refused { said },
+        (400 | 422, _) => ProviderError::Refused { said, plan: None },
         _ => {
             let details = &refused.body["error"]["details"];
             let within = [&details["retryAfterSeconds"], &details["retryAfter"]];
@@ -282,6 +308,15 @@ fn error(refused: Refused) -> ProviderError {
             }
         }
     }
+}
+
+/// What the account has to pay for machines with.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Limits {
+    /// `trial` before anything was paid.
+    sandbox_plan_key: String,
+    sandbox_plan_dollars: Option<f64>,
 }
 
 async fn done(asked: RequestBuilder) -> Result<(), Refused> {
@@ -379,7 +414,7 @@ impl SandboxProvider for Boat {
                 let there = self.named(name).await?;
                 return there.ok_or_else(|| ProviderError::busy("it is being made"));
             }
-            Err(refused) => return Err(error(refused)),
+            Err(refused) => return Err(self.refuses(refused).await),
         };
         if matches!(from, From::Copy(_)) {
             // For whoever looks at boat's own page. Nothing here reads it.
@@ -422,7 +457,8 @@ impl SandboxProvider for Boat {
             {
                 Ok(())
             }
-            other => other.map_err(error),
+            Err(refused) => Err(self.refuses(refused).await),
+            Ok(()) => Ok(()),
         }
     }
 

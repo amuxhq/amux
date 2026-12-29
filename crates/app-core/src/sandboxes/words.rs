@@ -251,6 +251,20 @@ pub(super) fn refused(provider: &str) -> String {
     format!("{provider} won’t start this sandbox.")
 }
 
+/// A price names a plan as a provider's own page does; without one it is
+/// whichever they have.
+pub(super) fn plan_lacks(
+    provider: &str,
+    plan: &wire::SandboxPlan,
+    size: &wire::SandboxSize,
+) -> String {
+    let gb = size.memory_gb;
+    match plan.dollars {
+        Some(dollars) => format!("{provider}’s ${dollars} plan doesn’t have {gb} GB machines."),
+        None => format!("Your {provider} plan doesn’t have {gb} GB machines."),
+    }
+}
+
 /// The size to have instead of one that was refused.
 pub(super) fn smaller(size: &wire::SandboxSize) -> String {
     format!("Use {} GB Instead", size.memory_gb)

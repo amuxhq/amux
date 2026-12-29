@@ -230,8 +230,8 @@ read a secret where it's needed instead of writing it into another file.
 Close your laptop if you like. The agent carries on, and your phone tells you
 when it's done or needs you, as with any agent.
 
-A sandbox goes to sleep a couple of minutes after its agent finishes, and wakes when
-you write to it. You don't have to do either. After a long sleep, the first
+A sandbox goes to sleep a couple of minutes after its agent finishes, on boat
+after ten, and wakes when you write to it. You don't have to do either. After a long sleep, the first
 answer can take 10 seconds or more. Files are always kept. A program the agent
 left running, such as a dev server, may need starting again.
 
@@ -251,7 +251,8 @@ unless amux still has what you last saw.
 You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
 get that one. Your account may not allow the largest: the chat then says that
-the sandbox won't start, with a button for the next size down.
+the sandbox won't start, or that your plan doesn't have machines that big, with a
+button for the next size down. Your other sandboxes start as before.
 
 If a sandbox runs out of memory, the program using the most is stopped, usually
 a build, so that the sandbox goes on. The agent sees that it was stopped, and
@@ -356,6 +357,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
+| boat's $20 plan doesn't have 16 GB machines | Choose the smaller size it offers, or **Open Billing** for a larger plan. Only this sandbox waits. |
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |

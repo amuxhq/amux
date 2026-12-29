@@ -454,10 +454,24 @@ impl Known<'_> {
                     };
                     button(&words::smaller(size), set)
                 });
+                let name = self.provider_name(&sandbox.provider_id);
+                let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
+                let kind = plan.and_then(|_| self.kind(&sandbox.provider_id));
+                let billing = kind.and_then(ProviderKind::pages).map(|pages| {
+                    let page = SandboxesAct::GoTo(pages.billing.to_owned());
+                    button("Open Billing", page)
+                });
+                let (title, detail) = match plan {
+                    Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
+                    None => (
+                        words::refused(&name),
+                        self.provider_says(&sandbox.provider_id, &sandbox.said),
+                    ),
+                };
                 SandboxNotice {
-                    title: words::refused(&self.provider_name(&sandbox.provider_id)),
-                    detail: self.provider_says(&sandbox.provider_id, &sandbox.said),
-                    buttons: smaller.into_iter().collect(),
+                    title,
+                    detail,
+                    buttons: smaller.into_iter().chain(billing).collect(),
                     ..SandboxNotice::default()
                 }
             }

@@ -193,9 +193,20 @@ pub enum ProviderError {
     },
     /// It will not have this, however often it is asked: a size it doesn't
     /// have, say. That says nothing of anything else it is asked for.
-    Refused { said: String },
+    Refused {
+        said: String,
+        /// The plan that has no machine of this size, where that is why.
+        plan: Option<Plan>,
+    },
     /// It answered properly, and there is no such machine.
     Gone,
+}
+
+/// What a person pays a provider for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Plan {
+    /// Its price a month, where it has one and the provider says.
+    pub dollars: Option<u32>,
 }
 
 impl ProviderError {
@@ -216,7 +227,7 @@ impl ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
-            | ProviderError::Refused { said }
+            | ProviderError::Refused { said, .. }
             | ProviderError::Busy { said, .. } => said,
         };
         Some(said.as_str()).filter(|said| !said.is_empty())
@@ -230,7 +241,7 @@ impl fmt::Display for ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
-            | ProviderError::Refused { said }
+            | ProviderError::Refused { said, .. }
             | ProviderError::Busy { said, .. } => f.write_str(said),
             ProviderError::Gone => f.write_str("the provider no longer has it"),
         }

@@ -290,8 +290,6 @@ message Snapshot {
   // The SHA-256 of the Catalogue blob the agent offers now, in its
   // directory; absent until its provider says what it offers.
   optional bytes catalogue = 7;
-  // A released version stored it.
-  reserved 8;
   // What this agent can do that differs between agents, filled by its
   // interpreter from what its program said. Every client reads it, for
   // every kind, the same way, to decide which controls to offer.

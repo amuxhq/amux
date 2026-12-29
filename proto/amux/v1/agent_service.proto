@@ -117,9 +117,6 @@ message CreateAgentRequest {
   // The first prompt, with attachments: the agent's first turn, written to
   // the provider once it takes input.
   optional PromptSubmission initial_prompt = 7;
-  // A released version sent it.
-  reserved 8;
-  reserved "new_workspace";
   // The settings' model, effort and permission are a person's picks, so the
   // host starts its later agents of this provider on them too.
   bool remember_model = 9;

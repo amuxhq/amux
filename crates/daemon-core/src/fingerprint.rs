@@ -70,6 +70,7 @@ impl Daemon {
         self.blobs.jobs(&mut jobs);
         self.checkpoints.jobs(&mut jobs);
         self.workspaces.jobs(&mut jobs);
+        jobs.extend(self.pending.refresh.map(|(job, _)| job));
         let mut sessions = Vec::new();
         self.sources.sessions(&mut sessions);
         self.pending.peers.sessions(&mut sessions);
@@ -85,6 +86,10 @@ impl Daemon {
         let pending = Pending {
             next_job: 0,
             peers: self.pending.peers.canonical(&ids),
+            refresh: self
+                .pending
+                .refresh
+                .map(|(job, link)| (ids.jobs.get(job), link)),
         };
         let attempts = Renumber::new(
             self.routing.reach.attempts(),

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use app_core::kit::{ChatId, Given, Shared, Words};
 use app_core::terminals::{
-    EndAsk, NameAsk, PasteAsk, TerminalCaptureOf, TerminalControlKey, TerminalCopyOf,
+    CursorRoom, EndAsk, NameAsk, PasteAsk, TerminalCaptureOf, TerminalControlKey, TerminalCopyOf,
     TerminalCursorShape, TerminalCursorView, TerminalHeld, TerminalInk, TerminalItem,
     TerminalKeyPress, TerminalLine, TerminalLink, TerminalLinkKind, TerminalMarkView,
     TerminalNamedKey, TerminalPoint, TerminalProblem, TerminalRunState, TerminalScreenView,
@@ -846,6 +846,25 @@ fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
     let copy = TerminalsAct::Copy { view: VIEW, of };
     assert_eq!(here.heard().last(), Some(&copy));
 
+    // Pasting is beside the words too, though another view has the keyboard.
+    let pastes = |here: &Here, items: &[MenuItem]| {
+        choose(here, items, "Paste");
+        assert_eq!(here.asked.0.borrow_mut().pop(), Some(Ask::Paste));
+        let clip = Clip {
+            text: Some("make".to_owned()),
+            ..Clip::default()
+        };
+        here.turns.input(Input::Pasted(clip), here.now);
+        let text = "make".to_owned();
+        let paste = TerminalsAct::Paste { view: VIEW, text };
+        assert_eq!(here.heard().last(), Some(&paste));
+    };
+    holds(&mut here, on);
+    touch(&here, Touching::Up, on);
+    let menu = here.turns.wants().over_words.expect("it is selected");
+    pastes(&here, &menu.items);
+    assert!(here.turns.wants().over_words.is_none());
+
     // Where there is no word it is what can be done with the terminal.
     let on = cell(5, 0);
     holds(&mut here, on);
@@ -856,14 +875,125 @@ fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
     let Some(Ask::Menu { items, .. }) = asked else {
         panic!("no menu: {asked:?}");
     };
-    choose(&here, &items, "Paste");
+    pastes(&here, &items);
+
+    // A command's mark is as wide as a finger needs.
+    here.now += Time::from_millis(600);
+    let on = point(24.0, 8.0);
+    touch(&here, Touching::Down, on);
+    touch(&here, Touching::Up, on);
+    let asked = here.asked.0.borrow_mut().pop();
+    let Some(Ask::Menu { items, .. }) = asked else {
+        panic!("no menu: {asked:?}");
+    };
+    choose(&here, &items, "Copy Output");
+    let of = TerminalCopyOf::Output { row: 100 };
+    let copy = TerminalsAct::Copy { view: VIEW, of };
+    assert_eq!(here.heard().last(), Some(&copy));
+
+    // A prompt nothing was run at has no mark to press.
+    here.change(|shell| {
+        let mark = shell.lines[0].mark.as_mut();
+        mark.expect("it is marked").command.clear();
+    });
+    here.now += Time::from_millis(600);
+    touch(&here, Touching::Down, on);
+    touch(&here, Touching::Up, on);
+    assert!(here.asked.0.borrow().is_empty());
+}
+
+#[test]
+fn a_tap_at_the_cursor_offers_to_paste_what_is_on_the_clipboard() {
+    let now = |now| Typing::Beside { now };
+    let typed = now(false);
+    let mut here = open(Shell { typed, ..shell() }, false);
+    // Answers what the terminal asks of the clipboard, and says whether it did.
+    let tap = |here: &mut Here, on, can| {
+        here.now += Time::from_millis(1000);
+        for how in [Touching::Down, Touching::Up] {
+            let (at, when) = (on, here.now);
+            here.turns
+                .input(Input::Touch(Touch { at, when, how }), here.now);
+        }
+        let asked = here.asked.0.borrow_mut().pop();
+        if asked == Some(Ask::CanPaste) {
+            here.turns.input(Input::CanPaste(can), here.now);
+        }
+        here.turns.frame(here.now);
+        asked.is_some()
+    };
+    let offered = |here: &Here| here.turns.wants().over_words;
+    let cursor = cell(12, 2);
+
+    assert!(!tap(&mut here, cursor, true), "it brings the keyboard");
+    here.change(move |shell| shell.typed = now(true));
+    here.turns.frame(here.now);
+    assert!(tap(&mut here, cursor, false));
+    assert_eq!(offered(&here), None, "there is nothing to paste");
+
+    // At the cursor, after it, and in the empty room under it.
+    for on in [cursor, cell(30, 2), cell(5, 7)] {
+        assert!(tap(&mut here, on, true));
+        let menu = offered(&here).expect("it is offered");
+        assert!(menu.of.rect.distance(cursor) < CELL.y, "at the cursor");
+        assert!(here.turns.wants().grips.is_empty(), "nothing is selected");
+        // Another tap is to be rid of it.
+        assert!(!tap(&mut here, on, true));
+        assert_eq!(offered(&here), None);
+    }
+
+    // So is one that the system took it away for first, and none later.
+    assert!(tap(&mut here, cursor, true));
+    here.now += Time::from_millis(1000);
+    here.turns.input(Input::MenuClosed, here.now);
+    assert_eq!(offered(&here), None);
+    here.now -= Time::from_millis(900);
+    assert!(!tap(&mut here, cursor, true));
+    assert!(tap(&mut here, cursor, true));
+
+    let menu = offered(&here).expect("it is offered");
+    let [MenuItem::Item { number, name, .. }] = &menu.items[..] else {
+        panic!("one thing to do: {menu:?}");
+    };
+    assert_eq!(name, "Paste");
+    here.heard();
+    here.turns.input(Input::Chosen(*number), here.now);
     assert_eq!(here.asked.0.borrow_mut().pop(), Some(Ask::Paste));
+    let text = "make".to_owned();
     let clip = Clip {
-        text: Some("make".to_owned()),
+        text: Some(text.clone()),
         ..Clip::default()
     };
     here.turns.input(Input::Pasted(clip), here.now);
-    assert!(matches!(here.heard()[..], [TerminalsAct::Paste { .. }]));
+    assert_eq!(here.heard(), [TerminalsAct::Paste { view: VIEW, text }]);
+    assert_eq!(offered(&here), None);
+
+    // What is typed takes it away.
+    assert!(tap(&mut here, cursor, true));
+    here.change(|shell| {
+        let cursor = shell.screen.cursor.as_mut();
+        cursor.expect("it shows").column += 1;
+    });
+    here.turns.frame(here.now);
+    assert_eq!(offered(&here), None);
+
+    // Elsewhere a tap is for what is there, and moves the cursor.
+    let moves = |here: &mut Here, on| {
+        here.heard();
+        assert!(!tap(here, on, true));
+        assert!(matches!(here.heard()[..], [TerminalsAct::Tap { .. }]));
+    };
+    moves(&mut here, cell(30, 1));
+    here.change(|shell| {
+        shell.screen.cursor_room = Some(CursorRoom {
+            before: 3,
+            after: 4,
+        });
+    });
+    moves(&mut here, cell(20, 2));
+    // A program that fills the screen says nothing of where one types.
+    here.change(|shell| shell.screen.alt_screen = true);
+    moves(&mut here, cell(13, 2));
 }
 
 #[test]

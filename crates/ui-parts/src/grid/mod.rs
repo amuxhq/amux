@@ -19,7 +19,8 @@ use app_core::kit::{ChatId, Shared};
 use app_core::terminals::{
     TerminalCaptureOf, TerminalCopyOf, TerminalCursorShape, TerminalCursorView, TerminalKeyPress,
     TerminalLine, TerminalLines, TerminalLink, TerminalLinkKind, TerminalMarkView,
-    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct, stopped,
+    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalState,
+    TerminalsAct, stopped,
 };
 use gui::brush::Brush;
 use gui::color::Shade;
@@ -45,6 +46,11 @@ const BLINK: Duration = Duration::from_millis(550);
 const PULL: Duration = Duration::from_millis(50);
 /// How far up the command that printed a row is looked for.
 const LOOKS: u64 = 4000;
+/// How far from the edge a finger is on a command's mark, in points.
+const MARK_REACH: f32 = 28.0;
+/// A finger that comes down has the system put away the menu it offered. A tap
+/// this soon after was to be rid of it, and does not ask for it again.
+const PUTS_AWAY: Duration = Duration::from_millis(500);
 
 /// What the grid is described with.
 pub struct Grid {
@@ -113,6 +119,10 @@ pub struct GridKept {
     back_at: Option<u64>,
     reading: Option<(u64, u64)>,
     selection: Option<TerminalSelection>,
+    /// A tap at the cursor offers to paste there.
+    offers: bool,
+    /// When the system last put that away.
+    put_away: Option<Time>,
     drag: Option<Drag>,
     /// A double click asked the core for the word there, which is selected
     /// once it answers.
@@ -151,6 +161,8 @@ impl<A: Does> Filling<A> for Grid {
             back_at: None,
             reading: None,
             selection: None,
+            offers: false,
+            put_away: None,
             drag: None,
             asked_word: false,
             pointer: Point::default(),
@@ -182,6 +194,11 @@ impl<A: Does> Filling<A> for Grid {
             return;
         }
         kept.other = true;
+        if (was.screen.cursor, was.typed) != (now.screen.cursor, now.typed)
+            || now.screen.state != TerminalState::Live
+        {
+            kept.offers = false;
+        }
         let typed =
             was.screen.history.len() > now.screen.history.len() && now.screen.history.is_empty();
         if typed && now.typed != Typing::Here {
@@ -292,7 +309,7 @@ impl GridKept {
         let newest = self.follows_at();
         let to = self.top().saturating_add_signed(by).min(newest);
         self.back_at = (to < newest).then_some(to);
-        self.other = true;
+        (self.other, self.offers) = (true, false);
         let asks = self.back_at.map(|first| (first, self.shown()));
         if let Some((first, count)) = asks.filter(|_| asks != self.reading) {
             self.reading = asks;
@@ -304,15 +321,27 @@ impl GridKept {
     /// What is typed goes to the screen, and the reader with it.
     fn follows_again(&mut self) {
         (self.selection, self.back_at, self.reading) = (None, None, None);
+        self.offers = false;
         self.still_since = self.stands.now;
         self.other = true;
     }
 
-    /// The command that a row belongs to, and the row it is marked on.
+    /// The command that a row belongs to, and the row it is marked on. None at
+    /// a prompt where nothing has been run yet.
     fn command(&self, row: u64) -> Option<(u64, &TerminalMarkView)> {
         let rows = (row.saturating_sub(LOOKS)..=row).rev();
         let mut lines = rows.map_while(|row| Some((row, self.line(row)?)));
-        lines.find_map(|(row, line)| Some((row, line.mark.as_ref()?)))
+        let marked = lines.find_map(|(row, line)| Some((row, line.mark.as_ref()?)));
+        marked.filter(|(_, mark)| !mark.command.is_empty())
+    }
+
+    /// How far from the edge a press is on a command's mark. A finger needs
+    /// more than the mark's own width.
+    fn mark_reach(&self) -> f32 {
+        match self.said.typed {
+            Typing::Here => self.said.gutter,
+            Typing::Beside { .. } => self.said.gutter.max(MARK_REACH),
+        }
     }
 
     fn link(&self, at: TerminalPoint) -> Option<&TerminalLink> {
@@ -341,6 +370,26 @@ impl GridKept {
         let row = self.scrollback() + u64::from(cursor.line);
         let down = row.checked_sub(self.top())?;
         (down < self.shown()).then_some((cursor, down))
+    }
+
+    /// Whether a finger here is at the cursor, or in the room after it that
+    /// nothing is typed or printed in: where the next thing typed goes.
+    fn is_at_cursor(&self, at: TerminalPoint) -> bool {
+        let screen = &self.said.screen;
+        let Some(cursor) = screen.cursor.filter(|_| !screen.alt_screen) else {
+            return false;
+        };
+        let row = self.scrollback() + u64::from(cursor.line);
+        // A cell is narrower than a finger.
+        let near = at.row == row && at.column.abs_diff(cursor.column) <= 1;
+        let last = screen.cursor_room.is_none_or(|room| room.after == 0);
+        let blank = |row| self.line(row).is_none_or(|line| words(line).is_empty());
+        let after = match at.row.checked_sub(row) {
+            Some(0) => at.column > cursor.column,
+            Some(_) => (row + 1..=at.row).all(blank),
+            None => false,
+        };
+        near || last && after
     }
 
     /// Where a cell that shows is.
@@ -488,7 +537,10 @@ impl GridKept {
                 .push(self.does(TerminalsAct::OpenLink { view, link }));
             return;
         }
-        let lets_go = self.selection.take().is_some();
+        let put_away = self.put_away.take();
+        let put_away = put_away.is_some_and(|then| now.saturating_sub(then) < PUTS_AWAY);
+        let offered = std::mem::take(&mut self.offers) || put_away;
+        let lets_go = self.selection.take().is_some() || offered;
         self.drag = None;
         match press.clicks {
             0 | 1 => {
@@ -579,7 +631,7 @@ impl GridKept {
         }
         let at = self.cell_at(press.at);
         let marked = self.command(at.row).filter(|(row, _)| *row == at.row);
-        if press.at.x < self.at.x + self.said.gutter
+        if press.at.x < self.at.x + self.mark_reach()
             && let Some((row, mark)) = marked
         {
             came.menu = Some((self.of_command(row, mark), press.at));
@@ -591,6 +643,11 @@ impl GridKept {
             let view = self.view();
             came.actions
                 .push(self.does(TerminalsAct::OpenLink { view, link }));
+            return;
+        }
+        let live = self.said.screen.state == TerminalState::Live;
+        if live && self.said.typed == (Typing::Beside { now: true }) && self.is_at_cursor(at) {
+            came.asks.push(Ask::CanPaste);
             return;
         }
         // Back in the history there is nothing being typed.
@@ -671,21 +728,13 @@ impl GridKept {
             menu.push(self.item(name, TerminalsAct::OpenLink { view, link }));
             menu.push(Item::Line);
         }
-        let edit = |name: &str, edit| Item::Edit {
-            name: name.to_owned(),
-            edit,
-            on: true,
-            shortcut: None,
-        };
         if let Some(it) = self.selection {
             menu.push(edit("Copy", Edit::Copy));
             let (first, last) = (it.start.row.min(it.end.row), it.start.row.max(it.end.row));
             let rows = TerminalCaptureOf::Rows { first, last };
             menu.extend(self.sending("Send Selected Lines to Chat", rows));
             menu.push(Item::Line);
-        } else if let Some((row, mark)) = self.command(at.row)
-            && !mark.command.is_empty()
-        {
+        } else if let Some((row, mark)) = self.command(at.row) {
             menu.push(plain(&mark.command, Offer::Off(String::new())));
             menu.extend(self.of_command(row, mark));
             menu.push(Item::Line);
@@ -721,6 +770,7 @@ impl GridKept {
         let view = self.view();
         let lines = || self.in_sight().rev();
         let marked = lines().filter_map(|line| Some((line.row, line.mark.as_ref()?)));
+        let marked = marked.filter(|(_, mark)| !mark.command.is_empty());
         let commands = marked.flat_map(|(row, mark)| {
             let of = TerminalCaptureOf::Command { row };
             let send = (
@@ -999,6 +1049,12 @@ impl<A: Does> Kept<A> for GridKept {
                     came.actions.push(self.does(paste));
                 }
             }
+            Input::CanPaste(can) => self.offers = *can,
+            Input::MenuClosed => {
+                if std::mem::take(&mut self.offers) {
+                    self.put_away = Some(now);
+                }
+            }
             Input::Access(request) => {
                 // Another command may have come since it was offered: one no
                 // longer there does nothing.
@@ -1114,11 +1170,17 @@ impl<A: Does> Kept<A> for GridKept {
 
     fn unpick(&mut self) {
         (self.selection, self.drag, self.other) = (None, None, true);
+        self.offers = false;
+    }
+
+    fn offers_at(&self) -> Option<Rect> {
+        let (cursor, down) = self.cursor_shown().filter(|_| self.offers)?;
+        Some(self.place(cursor.column, down))
     }
 
     fn does_with_picked(&self) -> Vec<Item<A>> {
         let Some((start, end)) = self.picked() else {
-            return Vec::new();
+            return vec![edit("Paste", Edit::Paste)];
         };
         let selection = TerminalSelection { start, end };
         let copy = TerminalsAct::Copy {
@@ -1136,8 +1198,10 @@ impl<A: Does> Kept<A> for GridKept {
             };
             self.item(opens(link), open)
         });
+        let live = matches!(self.said.screen.state, TerminalState::Live);
         [self.item("Copy", copy)]
             .into_iter()
+            .chain(live.then(|| edit("Paste", Edit::Paste)))
             .chain(link)
             .chain(self.sending("Send to Chat", rows))
             .collect()
@@ -1253,6 +1317,15 @@ fn words(line: &TerminalLine) -> String {
 
 fn plain<A: Does>(name: &str, offer: Offer<A>) -> Item<A> {
     Item::new(name, offer)
+}
+
+fn edit<A: Does>(name: &str, edit: Edit) -> Item<A> {
+    Item::Edit {
+        name: name.to_owned(),
+        edit,
+        on: true,
+        shortcut: None,
+    }
 }
 
 fn named(key: Key) -> Option<TerminalNamedKey> {

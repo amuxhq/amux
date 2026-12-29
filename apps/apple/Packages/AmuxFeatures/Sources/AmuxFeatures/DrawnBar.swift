@@ -108,16 +108,21 @@ public struct DrawnBarChoice {
     public let more: String?
     public let ticked: Bool
     public let warns: Bool
+    /// Named to the system as its own Paste, so it does not ask whether the
+    /// app may read what another one copied.
+    public let pastes: Bool
     public let act: (() -> Void)?
 
     public init(
-        shows: DrawnBarShows, name: String, more: String?, ticked: Bool, warns: Bool, act: (() -> Void)?
+        shows: DrawnBarShows, name: String, more: String?, ticked: Bool, warns: Bool, pastes: Bool,
+        act: (() -> Void)?
     ) {
         self.shows = shows
         self.name = name
         self.more = more
         self.ticked = ticked
         self.warns = warns
+        self.pastes = pastes
         self.act = act
     }
 }
@@ -275,7 +280,8 @@ final class DrawnBarItem {
                 signedIn: signedIn, design: design, traits: traits)
         case .changed: nil
         }
-        let action = UIAction(title: choice.name, image: image) { [weak self] _ in
+        let action = UIAction(title: choice.name, image: image, identifier: choice.pastes ? .paste : nil) {
+            [weak self] _ in
             self?.before()
             choice.act?()
         }

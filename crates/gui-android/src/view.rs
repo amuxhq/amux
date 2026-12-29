@@ -109,6 +109,14 @@ impl Window for Asks {
                     ..Clip::default()
                 }));
             }
+            Ask::CanPaste => {
+                let mut can = false;
+                view.host(|env, host| {
+                    can = env.call_method(host, "canPaste", "()Z", &[])?.z()?;
+                    Ok(())
+                });
+                view.tell(Input::CanPaste(can));
+            }
             // Only a window is dragged.
             Ask::DragWindow => {}
         }

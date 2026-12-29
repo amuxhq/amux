@@ -30,6 +30,5 @@ pub fn facts() -> Computer {
         is_a_machine: false,
         all_memory_mib,
         free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
-        has_image: false,
     }
 }

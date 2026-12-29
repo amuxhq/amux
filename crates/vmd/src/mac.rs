@@ -64,7 +64,7 @@ pub struct Parts {
     /// The amux inside.
     pub inside: Inside,
     /// What machines start from: the name of a published image, or a folder.
-    pub image: Option<String>,
+    pub image: String,
 }
 
 /// The Mac this is on.
@@ -483,11 +483,8 @@ async fn held(root: &Path, parts: &Parts) -> Result<()> {
     let is_on = || root.join(vm_core::STATE).exists();
     let mut config = Config::read(root)?;
     // A newer amux may come with a newer image.
-    if let Some(image) = &parts.image
-        && *image != config.image
-        && is_on()
-    {
-        config.image.clone_from(image);
+    if parts.image != config.image && is_on() {
+        config.image.clone_from(&parts.image);
         config.write(root)?;
     }
     let mac = Arc::new(Mac {

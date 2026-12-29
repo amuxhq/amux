@@ -86,7 +86,6 @@ impl PretendComputer {
             is_a_machine: false,
             all_memory_mib: 62 << 10,
             free_disk: FREE_DISK_GB * GIB,
-            has_image: true,
         };
         let has = Has {
             all_memory_mib: facts.all_memory_mib,

@@ -94,12 +94,12 @@ without a `state.json` as it starts, and goes on deleting.
 
 ## The image
 
-A Mac can't make a Linux filesystem. So [`sandbox-image.yml`](../.github/workflows/sandbox-image.yml),
-which builds the image for Linux computers and providers, also builds it for ARM and makes
-the disk and the kernel of it that a Linux computer makes for itself (`sandbox/disk.sh`).
-Both are published, compressed, as one version of `ghcr.io/amuxhq/sandbox`, and
-`sandbox/mac-image.txt` names it by digest. While that is empty a Mac offers no
-sandboxes, unless one is named for it (below).
+A Mac can't make a Linux filesystem. So
+[`sandbox-image.yml`](../.github/workflows/sandbox-image.yml), which builds the
+image for Linux computers and providers, also builds it for ARM and makes the
+disk and the kernel of it that a Linux computer makes for itself
+(`sandbox/disk.sh`). Both are published, compressed, as one version of
+`ghcr.io/amuxhq/sandbox`, and `sandbox/mac-image.txt` names it by digest.
 
 A Mac downloads the two once. It goes on where it was after a cut, checks both,
 and writes the disk without its empty parts: of 100 GB it takes about 4. Each
@@ -159,7 +159,7 @@ the folder they are in, for every other command of it
 
 ```sh
 vmd-proof mac-on /tmp/sandboxes /tmp/image 16 60
-vmd-proof mac /tmp/sandboxes .wt/build/amux /tmp/amux-linux-arm64   # until it is stopped
+vmd-proof mac /tmp/sandboxes /tmp/image .wt/build/amux /tmp/amux-linux-arm64   # until it is stopped
 ```
 
 `just live sandboxes device <keys file>` makes the checks every provider passes,

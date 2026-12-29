@@ -17,7 +17,6 @@ pub fn facts() -> Computer {
         is_a_machine: false,
         all_memory_mib: 0,
         free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
-        has_image: vm_core::image().is_some(),
     }
     .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
 }

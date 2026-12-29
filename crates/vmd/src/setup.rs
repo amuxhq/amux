@@ -337,7 +337,7 @@ pub async fn update(version: Version) -> Result<()> {
     };
     let choices = Choices {
         amounts: config.amounts(),
-        image: vm_core::image().map_or_else(|| config.image.clone(), str::to_owned),
+        image: vm_core::image().to_owned(),
         owner: config.owner,
         account: config.account.clone(),
         by_administrator: config.by_administrator,

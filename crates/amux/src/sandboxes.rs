@@ -72,8 +72,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         // other.
         return begun.inspect_err(|error| println!("{error:#}"));
     }
-    let image = vm_core::image();
-    let amounts = amounts(&options, image.is_some())?;
+    let amounts = amounts(&options)?;
     if !is_root {
         return on_to_root(&options, amounts, config).await;
     }
@@ -87,7 +86,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
     };
     let choices = vmd::Choices {
         amounts,
-        image: image.context("no sandbox image")?.to_owned(),
+        image: vm_core::image().to_owned(),
         owner,
         account,
         by_administrator: options.account.is_some(),
@@ -112,11 +111,8 @@ pub fn version() -> Result<semver::Version> {
 /// How much sandboxes are to have: what was given, and otherwise what they
 /// have already or what suits this computer, asking where there is somebody to
 /// ask. Nothing of it takes root, so it comes before a password is asked for.
-fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
-    let computer = vm_core::Computer {
-        has_image,
-        ..node::held_here::facts()
-    };
+fn amounts(options: &Options) -> Result<Amounts> {
+    let computer = node::held_here::facts();
     let state = node::held_here::state(Path::new(vm_core::ROOT))?;
     let before = state.filter(|state| state.stage == vm_core::Stage::On);
     let before = before.map(|state| state.amounts);
@@ -125,9 +121,6 @@ fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
         && let Some(why) = computer.obstacle()
     {
         bail!("this computer can't hold sandboxes. {why}.");
-    }
-    if !has_image {
-        bail!("this build of amux has no sandbox image");
     }
     let suggested = before.unwrap_or_else(|| computer.suggest());
     let ask = !options.yes && std::io::stdin().is_terminal();

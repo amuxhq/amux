@@ -344,6 +344,20 @@ fn a_repository_that_is_not_taken_stays_written() {
 }
 
 #[test]
+fn a_folder_that_is_not_there_is_no_repository() {
+    let mut p = at_the_settings();
+    let path = p.laptop.home().join("srcc").to_str().unwrap().to_owned();
+    p.app.write_over(&FieldId::NewRepository, &path);
+    let add = p.lines().add_repository.clone();
+    p.press(&add);
+    assert_eq!(p.repositories(), Vec::<&str>::new());
+    let why = NotTaken::Said(format!("there is no folder {path}"));
+    let said = (Setting::Repository(path.clone()), why);
+    assert_eq!(p.problem(), Some(said));
+    assert_eq!(p.app.written(&FieldId::NewRepository).text, path);
+}
+
+#[test]
 fn nothing_written_is_no_repository_to_add() {
     let p = at_the_settings();
     assert_eq!(

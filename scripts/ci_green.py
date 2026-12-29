@@ -18,7 +18,7 @@ version-number bumps). Skipped, cancelled or failed jobs judge nothing.
 
 A scheduled nightly run (`nightly-release.yml`) whose commit already has a
 release tag (`v*` / `nightly-v*`) or a completed nightly publish run does
-nothing, so an unchanged main does not spin up macOS runners twice a day.
+nothing, so an unchanged main does not spin up macOS runners every time.
 """
 
 from __future__ import annotations

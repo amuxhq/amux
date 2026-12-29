@@ -3,7 +3,8 @@
 The fingerprints of the release signing key, its offline backup and the
 nightly key live here so every shipping release build (amux, Mac app, iOS,
 Android) embeds them automatically and shares one Buck2 cache key, and
-`xtask` reads them from the tagged commit.
+`xtask` reads them from the tagged commit. The website lists them again, to
+check what amux.sh serves (docs/RELEASE.md, "What amux.sh serves").
 """
 
 load("@toolchains//:nix.bzl", "NixToolchainInfo", "nix_tool")

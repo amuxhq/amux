@@ -14,7 +14,7 @@ the same two commands, on its own schedule:
 | --- | --- | --- | --- |
 | The iPhone app | `just ios release`: build, sign, audit, validate, upload to App Store Connect | `just ios deploy <version>`: submit it for review, or give it to TestFlight's external testers | `ios-v<version>-b<build>` |
 | The Android app | `just android release`: audit, build and sign `.aab`, upload to Google Play internal testing | `just android deploy <version>`: promote the build to closed testing, open testing, or production | `android-v<version>-b<build>` |
-| `amux` and the Mac app | CI, twice a day: a [nightly](#nightly-builds), whole and tried by the machines that asked for it. By hand on the release Mac, for a fix that can't wait: `just amux release <version>` | `just amux deploy <version>`: make a nightly's files the stable release of the same version, sign the channel manifest and have amux.sh serve it, with the download links | `v<version>`; nightlies `nightly-v<version>` |
+| `amux` and the Mac app | CI, every four hours: a [nightly](#nightly-builds), whole and tried by the machines that asked for it. By hand on the release Mac, for a fix that can't wait: `just amux release <version>` | `just amux deploy <version>`: make a nightly's files the stable release of the same version, sign the channel manifest and have amux.sh serve it, with the download links | `v<version>`; nightlies `nightly-v<version>` |
 | The browser extension | `just browser release <version>`: raise the manifest's version, build, zip, and keep the zip as the tag's GitHub Release asset | `just browser deploy <version>`: upload that zip to the Chrome Web Store and submit it for review | `browser-v<version>` |
 
 CI runs the Linux gate on every push (`ci.yml`) and daily platform verification
@@ -836,7 +836,7 @@ at version 0.0.0 and the release writes its version into a copy's
 `Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`,
 before signing it, for the same reason.
 
-CI makes a release from main twice a day, a nightly, and stable takes one that
+CI makes a release from main every four hours, a nightly, and stable takes one that
 has been tried, file for file ([`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
 
 ```
@@ -992,7 +992,7 @@ that where the files are can change without a page or an old link breaking.
 ## Nightly builds
 
 A nightly is a release CI cuts by itself: [`nightly-release.yml`](../.github/workflows/nightly-release.yml)
-([CI](CI.md#nightly-builds)) runs twice daily on `main`, gates on the Linux
+([CI](CI.md#nightly-builds)) runs every four hours on `main`, gates on the Linux
 gate (`just premerge`) plus macOS build/sign/smoke check, tags
 `nightly-v<version>`, and signs `nightly.json` over it. Machines whose
 installation chose the nightly channel take it; nothing else does.
@@ -1022,42 +1022,10 @@ installation chose the nightly channel take it; nothing else does.
   key, tags `nightly-v<version>` on the commit, and creates its GitHub
   Release, manifest included, as a prerelease that is never marked latest.
 
-The build host serves it. `just amux pull-nightly FILE` reads the
-repository's releases from GitHub, takes the newest that carries a
+amux.sh serves it: the website fetches the newest release that carries a
 `nightly.json` (a nightly, or a stable release deployed to nightly with
-`just amux deploy <version> --channel nightly`), and writes it to `FILE` only once its signature
-is a key the checkout trusts for nightlies, every entry is that release's
-file at that release's version, and every file hashes to its entry; when a
-check fails, the file served stays the last good one. A systemd timer on
-the build host runs it from a checkout of main every fifteen minutes,
-writing where amux.sh serves `/releases/nightly.json`:
-
-```ini
-# ~/.config/systemd/user/amux-nightly-pull.service
-[Unit]
-Description=Serve amux's newest nightly manifest
-
-[Service]
-Type=oneshot
-Environment=GITHUB_REPOSITORY=<owner>/<repository>
-WorkingDirectory=<checkout of main>
-ExecStartPre=/usr/bin/git pull --ff-only
-ExecStart=/usr/bin/env just amux pull-nightly <served folder>/releases/nightly.json
-
-# ~/.config/systemd/user/amux-nightly-pull.timer
-[Unit]
-Description=Serve amux's newest nightly manifest every fifteen minutes
-
-[Timer]
-OnBootSec=5min
-OnUnitActiveSec=15min
-
-[Install]
-WantedBy=timers.target
-```
-
-`systemctl --user enable --now amux-nightly-pull.timer` starts it; `loginctl
-enable-linger` keeps it running without a session.
+`just amux deploy <version> --channel nightly`) within five minutes
+([What amux.sh serves](#what-amuxsh-serves)).
 
 Sending usage counts and reports is a condition of the channel: an
 installation on nightly has `telemetry` and `auto_reports` on, and neither
@@ -1423,19 +1391,18 @@ secret holds one for the certificate CI signs with.
 ### What amux.sh serves
 
 A machine reads `https://amux.sh/releases/<channel>.json`. Those are static files
-that the host behind amux.sh fetches from GitHub on a timer, each by a recipe run
-from a checkout of main, so nobody signs in to that host to deploy:
+that the website fetches from GitHub every five minutes, so nobody signs in to its
+server to deploy: `nightly.json` from the newest release that carries one,
+`stable.json` from GitHub's latest release, and the two install scripts the stable
+manifest names. It takes a manifest only when a key trusted for its channel signed
+it and it names files of its own release alone, and an install script only when it
+is the one the manifest names; otherwise the last good one stays. A deploy waits
+until amux.sh serves what it put out.
 
-```sh
-just amux pull-nightly <folder>/nightly.json   # the newest release carrying one (Nightly builds)
-just amux pull-stable <folder>                 # GitHub's latest release's
-```
-
-`pull-stable` writes `stable.json` and the two install scripts it names. It
-refuses a manifest no release key signed, one naming files of another release, or
-one whose files don't download as their entries say, and then writes nothing, so
-the last good one stays. The scripts go in place before the manifest. What it
-costs is a wait of up to the timer's interval, which a deploy sits out.
+The website is a repository of its own (amuxcloud), which lists the trusted
+fingerprints again, in its `appsettings.json`, and reads the manifest's format. A new
+key therefore goes there, and a change to the format too, before the first manifest
+that needs it. Until then amux.sh keeps serving the release before.
 
 Copying the files over from the release Mac, as deploys once did, was dropped: it
 took an administrator's login on the host, and so the Mac that login is kept on.

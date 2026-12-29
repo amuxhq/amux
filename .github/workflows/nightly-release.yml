@@ -1,7 +1,7 @@
 name: Nightly release
 
-# Builds and publishes `nightly-v<version>` from main (dispatched twice daily
-# at 04:00 and 16:00 UTC by nova's systemd timer, or on demand): gated only by
+# Builds and publishes `nightly-v<version>` from main (dispatched every
+# four hours from 00:00 UTC by nova's systemd timer, or on demand): gated only by
 # the Linux gate (`just premerge`) on `nova` plus macOS compilation/signing/
 # smoke check on GitHub's own Macs (backed by Hetzner Object Storage). Full macOS/
 # Windows/iPhone platform test suites run daily in `verify.yml` and gate stable

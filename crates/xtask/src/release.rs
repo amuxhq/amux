@@ -1,7 +1,7 @@
 //! Building, tagging and deploying an amux release: the `amux` binaries for
 //! every platform and the Mac app, one version, one tag, one manifest.
 //!
-//! CI cuts a release from main twice a day, a nightly, in three jobs:
+//! CI cuts a release from main every four hours, a nightly, in three jobs:
 //! `build-nova` (Linux and Windows on the build host), `build-macos` (the
 //! Mac's binary and the app, signed with a Developer ID certificate the job
 //! imports, and notarized) and `publish-nightly`, which tags
@@ -41,15 +41,10 @@
 //! xtask release build-macos VERSION --out DIR
 //! xtask release build-windows-app VERSION --out DIR
 //! xtask release publish-nightly VERSION --commit SHA --from DIR [--from DIR...]
-//! xtask release pull-nightly --to FILE
-//! xtask release pull-stable --to FOLDER
 //! ```
 //!
 //! `build-windows-app` packs the Windows app alone, to try one that is in no
 //! release (`windows_app.rs`).
-//!
-//! `pull-nightly` and `pull-stable` are the build host's half: amux.sh serves
-//! what they write (docs/RELEASE.md, "What amux.sh serves").
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -124,9 +119,7 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             build_windows_app(version, Path::new(out))
         }
         ["publish-nightly", version, rest @ ..] => publish_nightly(version, rest),
-        ["pull-nightly", "--to", to] => pull_nightly(Path::new(to)),
-        ["pull-stable", "--to", to] => pull_stable(Path::new(to)),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse [--no-notarize]]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|build-windows-app VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE|pull-stable --to FOLDER>".into()),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--rehearse [--no-notarize]]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|build-windows-app VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...>".into()),
     }
 }
 
@@ -693,200 +686,8 @@ fn publish_nightly(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::erro
     gh_args.push(file.to_string_lossy().into_owned());
     let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
     gh(&gh_refs)?;
-    println!("published {tag}; amux.sh serves its nightly.json once the build host fetches it");
+    println!("published {tag}; amux.sh serves its nightly.json once it fetches it");
     Ok(())
-}
-
-/// Writes the newest nightly's manifest to `to` once it checks out: its
-/// signature is a key this checkout trusts for nightlies, it names only that
-/// release's files, and every file it names hashes to what it says. A
-/// manifest already at `to` byte for byte is left alone, and nothing is
-/// written when a check fails, so amux.sh keeps serving the last good one.
-/// Reads GitHub without signing in; `GITHUB_REPOSITORY` names the
-/// repository.
-fn pull_nightly(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let root = repository_root();
-    let trusted = channel_trusted(
-        &std::fs::read_to_string(root.join(KEYS_FILE))?,
-        release::NIGHTLY,
-    )?;
-    let repository = repository_name()?;
-    let releases = curl(&format!(
-        "https://api.github.com/repos/{repository}/releases?per_page=50"
-    ))?;
-    let Some((tag, url)) = newest_nightly(&serde_json::from_slice(&releases)?) else {
-        println!("no release carries a nightly manifest yet");
-        return Ok(());
-    };
-    let bytes = curl(&url)?;
-    if std::fs::read(to).ok().as_deref() == Some(bytes.as_slice()) {
-        println!("{tag} is served already");
-        return Ok(());
-    }
-    let manifest: Manifest = serde_json::from_slice(&bytes)?;
-    check_pulled(&manifest, release::NIGHTLY, &repository, &tag, &trusted)?;
-    serve_checked(&root, &manifest, &tag, &bytes, to, None)
-}
-
-/// The stable channel's half of the same: writes `stable.json` and the
-/// install scripts it names into the folder `to`, from the release GitHub
-/// has as the latest, which a deploy to stable makes the one it put out. The
-/// manifest must be signed with a release key, which GitHub never holds. One
-/// already served byte for byte is left alone, and so is everything when a
-/// check fails.
-fn pull_stable(to: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let root = repository_root();
-    let trusted = channel_trusted(&std::fs::read_to_string(root.join(KEYS_FILE))?, STABLE)?;
-    let repository = repository_name()?;
-    let bytes = curl(&format!(
-        "https://github.com/{repository}/releases/latest/download/{STABLE}.json"
-    ))?;
-    let served = to.join(format!("{STABLE}.json"));
-    let manifest: Manifest = serde_json::from_slice(&bytes)?;
-    let version = manifest
-        .targets
-        .values()
-        .next()
-        .map(|build| build.version.clone())
-        .ok_or("the latest release's stable manifest names nothing")?;
-    let tag = format!("v{version}");
-    if std::fs::read(&served).ok().as_deref() == Some(bytes.as_slice()) {
-        println!("{tag} is served already");
-        return Ok(());
-    }
-    check_pulled(&manifest, STABLE, &repository, &tag, &trusted)?;
-    if let Some(missing) = installers().find(|name| !manifest.targets.contains_key(*name)) {
-        return Err(format!("{tag}'s stable manifest names no {missing}").into());
-    }
-    serve_checked(&root, &manifest, &tag, &bytes, &served, Some(to))
-}
-
-/// Moves `bytes`, `tag`'s manifest, into place at `to` once every file it
-/// names downloads as its entry says, and the install scripts among them
-/// into `scripts` before it: a new installer is in place before the manifest
-/// that may need it.
-fn serve_checked(
-    root: &Path,
-    manifest: &Manifest,
-    tag: &str,
-    bytes: &[u8],
-    to: &Path,
-    scripts: Option<&Path>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = tempfile_dir(to)?;
-    let served = download_checked(root, manifest, tag, &scratch).and_then(|()| {
-        if let Some(folder) = scripts {
-            for name in installers() {
-                std::fs::rename(scratch.join(name), folder.join(name))?;
-            }
-        }
-        let staged = scratch.join("manifest.json");
-        std::fs::write(&staged, bytes)?;
-        std::fs::rename(&staged, to)?;
-        Ok(())
-    });
-    let _ = std::fs::remove_dir_all(&scratch);
-    served?;
-    println!("serving {tag}");
-    Ok(())
-}
-
-/// Downloads every file `manifest` names, one at a time, refuses any that is
-/// not what its entry says, and leaves the install scripts in `scratch`
-/// under their own names.
-fn download_checked(
-    root: &Path,
-    manifest: &Manifest,
-    tag: &str,
-    scratch: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    for (target, build) in &manifest.targets {
-        let file = scratch.join("download");
-        run(
-            root,
-            "curl",
-            &[
-                "-fsSL",
-                "--retry",
-                "3",
-                "-o",
-                &file.to_string_lossy(),
-                &build.url,
-            ],
-        )?;
-        let downloaded = std::fs::read(&file)?;
-        let sha256 = release::sha256_of(&downloaded);
-        if sha256 != build.sha256 || downloaded.len() as u64 != build.size {
-            return Err(format!(
-                "{tag}'s {target} is {sha256} ({} bytes), not the {} ({} bytes) its manifest names",
-                downloaded.len(),
-                build.sha256,
-                build.size
-            )
-            .into());
-        }
-        if installers().any(|name| name == target) {
-            std::fs::rename(&file, scratch.join(target))?;
-        }
-    }
-    Ok(())
-}
-
-/// A scratch folder beside `to`, so the manifest moves into place whole.
-fn tempfile_dir(to: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let parent = to.parent().filter(|parent| !parent.as_os_str().is_empty());
-    let dir = parent
-        .unwrap_or(Path::new("."))
-        .join(format!(".pull-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-fn curl(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let output = Command::new("curl")
-        .args([
-            "-fsSL",
-            "--retry",
-            "3",
-            "-H",
-            "Accept: application/vnd.github+json",
-            url,
-        ])
-        .output()?;
-    if !output.status.success() {
-        return Err(format!(
-            "fetching {url} failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )
-        .into());
-    }
-    Ok(output.stdout)
-}
-
-/// The newest release in GitHub's list that carries a nightly manifest, and
-/// where that manifest downloads from: CI's nightlies, and a stable release
-/// the operator deployed to nightly (`deploy --channel nightly`), which is
-/// how machines on nightly move up to it, or take a build that trusts a
-/// new nightly key.
-pub(crate) fn newest_nightly(releases: &serde_json::Value) -> Option<(String, String)> {
-    let name = format!("{}.json", release::NIGHTLY);
-    releases
-        .as_array()?
-        .iter()
-        .filter(|entry| entry["draft"] != true)
-        .filter_map(|entry| {
-            let tag = entry["tag_name"].as_str()?;
-            let version = tag_version(tag)?;
-            let url = entry["assets"]
-                .as_array()?
-                .iter()
-                .find(|asset| asset["name"] == name.as_str())?["browser_download_url"]
-                .as_str()?;
-            Some((version, tag.to_owned(), url.to_owned()))
-        })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, tag, url)| (tag, url))
 }
 
 /// Refuses a manifest read from the release `tag` unless one of `trusted`
@@ -1683,11 +1484,32 @@ fn await_served(channel: &str, manifest: &[u8]) -> Result<(), Box<dyn std::error
     }
     Err(format!(
         "the release has the new manifest, but {address} still does not serve it after {} \
-         minutes; the build host's log says why it was not taken (docs/RELEASE.md, \"What \
+         minutes; its server's log says why it was not taken (docs/RELEASE.md, \"What \
          amux.sh serves\")",
         SERVED_WITHIN.as_secs() / 60
     )
     .into())
+}
+
+fn curl(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let output = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--retry",
+            "3",
+            "-H",
+            "Accept: application/vnd.github+json",
+            url,
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "fetching {url} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    Ok(output.stdout)
 }
 
 /// The commit the local tag names.
@@ -2055,41 +1877,6 @@ mod tests {
         let mut published = shipped("1.2.3");
         published.sort();
         assert_eq!(asked, published);
-    }
-
-    /// The build host serves the newest release that carries a nightly
-    /// manifest, a stable one deployed to nightly among them.
-    #[test]
-    fn the_newest_nightly_with_a_manifest_is_pulled() {
-        let asset = |tag: &str| {
-            serde_json::json!({
-                "name": "nightly.json",
-                "browser_download_url": format!("https://example.test/{tag}/nightly.json"),
-            })
-        };
-        let releases = serde_json::json!([
-            {"tag_name": "nightly-v0.12.3", "draft": false, "assets": []},
-            {"tag_name": "nightly-v0.12.2", "draft": false, "assets": [asset("nightly-v0.12.2")]},
-            {"tag_name": "v0.12.0", "draft": false, "assets": [asset("v0.12.0")]},
-            {"tag_name": "nightly-v0.12.9", "draft": true, "assets": [asset("nightly-v0.12.9")]},
-            {"tag_name": "nightly-v0.12.1", "draft": false, "assets": [asset("nightly-v0.12.1")]},
-        ]);
-        assert_eq!(
-            newest_nightly(&releases),
-            Some((
-                "nightly-v0.12.2".to_owned(),
-                "https://example.test/nightly-v0.12.2/nightly.json".to_owned()
-            ))
-        );
-        let mut deployed = releases.as_array().unwrap().clone();
-        deployed.push(serde_json::json!(
-            {"tag_name": "v0.12.4", "draft": false, "assets": [asset("v0.12.4")]}
-        ));
-        assert_eq!(
-            newest_nightly(&serde_json::Value::Array(deployed)).map(|(tag, _)| tag),
-            Some("v0.12.4".to_owned())
-        );
-        assert_eq!(newest_nightly(&serde_json::json!([])), None);
     }
 
     /// Only a manifest signed for its channel, naming the tag's own files, is

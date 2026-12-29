@@ -94,6 +94,29 @@ def pack(certificate: Path, to: Path, repository: Path | None, arm: bool) -> Non
     print(f"packed {to} ({to.stat().st_size >> 20} MB)")
 
 
+def with_probes(words: list[str], folder: Path) -> list[str]:
+    """`words` with the programs that this computer's own agents are run
+    through beside those every story starts, all in `folder`."""
+    names = ("claude-probe", "codex-probe", "acp-probe")
+    targets = [f"//crates/qualification:{name}" for name in names]
+    built = subprocess.run(
+        [BUCK2, "build", *targets, "--show-full-output"]
+        + ["--target-platforms", "root//build/platforms:macos-testing-dev"],
+        cwd=REPO,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+    for line in built.splitlines():
+        target, program = line.split(maxsplit=1)
+        name = re.search(r":([a-z-]+)", target)
+        (folder / name.group(1)).symlink_to(program)
+    at = next(n for n, word in enumerate(words) if word.startswith("TESTNET_BINARIES="))
+    for program in Path(words[at].split("=", 1)[1]).iterdir():
+        (folder / program.name).symlink_to(program)
+    return [*words[:at], f"TESTNET_BINARIES={folder}", *words[at + 1 :]]
+
+
 def run(real: Path, story: str) -> int:
     named = json.loads(real.read_text())
     certificate = named.get("relay_ca")
@@ -118,8 +141,11 @@ def run(real: Path, story: str) -> int:
     if certificate:
         env["AMUX_CLOUD_TLS_CA"] = certificate
     within = STORY_SECS + waits
-    ran = subprocess.run([*words, "--nocapture"], cwd=REPO, env=env, timeout=within, check=False)
-    return ran.returncode
+    with tempfile.TemporaryDirectory() as made:
+        if named.get("real_devices"):
+            words = with_probes(words, Path(made))
+        words.append("--nocapture")
+        return subprocess.run(words, cwd=REPO, env=env, timeout=within, check=False).returncode
 
 
 def main() -> int:

@@ -31,7 +31,7 @@ const GONE_WITHIN: Duration = Duration::from_secs(5);
 static RAN_OUT: AtomicBool = AtomicBool::new(false);
 
 /// Whether something was ended for memory since this daemon started.
-pub(super) fn ran_out() -> bool {
+pub fn ran_out() -> bool {
     RAN_OUT.load(Ordering::Relaxed)
 }
 
@@ -40,7 +40,7 @@ pub(super) fn ran_out() -> bool {
 pub fn watch() {
     // A pretend machine's memory is that of the computer it is on.
     #[cfg(any(test, feature = "testing"))]
-    if super::disk() != std::path::Path::new("/") {
+    if crate::disk::disk() != std::path::Path::new("/") {
         return;
     }
     // What watches would else be among what is taken back.

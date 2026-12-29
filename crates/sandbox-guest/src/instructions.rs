@@ -1,12 +1,12 @@
 //! What every agent in a sandbox is told of the machine it is on, after its
-//! person's own standing instructions ([`sandbox_guest::personal`]).
+//! person's own standing instructions ([`crate::personal`]).
 
 /// What it begins with.
-pub(super) const HEADING: &str = "# This machine";
+pub const HEADING: &str = "# This machine";
 
 /// How the sandbox's repository stands, for an agent that starts now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stands {
+pub enum Stands {
     /// It has its own script in Git, which is changed like the rest of it.
     SaysItself,
     /// A person said yes to a script.
@@ -25,7 +25,7 @@ can go in `.agents/resume`.
 ";
 
 /// This machine's, as people call it.
-pub(super) fn processor() -> &'static str {
+pub fn processor() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "ARM",
         _ => "x86",
@@ -45,7 +45,7 @@ one.
 ";
 
 /// `repository` is none for a sandbox that has none.
-pub(super) fn text(repository: Option<Stands>) -> String {
+pub fn text(repository: Option<Stands>) -> String {
     let set_up = match repository {
         None => String::new(),
         Some(Stands::SaysItself) => format!(

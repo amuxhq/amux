@@ -14,6 +14,8 @@ use wire::SetUpScript;
 /// start of its machine.
 pub const SET_UP: &str = ".agents/setup";
 pub const RESUME: &str = ".agents/resume";
+/// In the installation's root, once the repository was set up on this disk.
+pub const IS_SET_UP: &str = "set-up";
 
 /// How much of the end of a script's output is told.
 const SAID: usize = 4_000;

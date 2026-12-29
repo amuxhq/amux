@@ -669,15 +669,22 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
 
 /// How long a story of real agents waits for anything of theirs.
 #[cfg(feature = "live")]
-const LONG: Duration = Duration::from_secs(400);
+pub(crate) const LONG: Duration = Duration::from_secs(400);
 
 /// A desk with this computer's Claude, connected to a real provider, and a
 /// checkout of the test's repository. No copy is made of how that is set up,
 /// which another story is about.
 #[cfg(feature = "live")]
-async fn real_desk() -> World {
+pub(crate) async fn real_desk() -> World {
     let real = Real::with_real_agents().filter(|real| real.real_devices);
-    let real = real.expect("a provider, for real agents here and there");
+    real.expect("a provider, for real agents here and there");
+    signed_in_desk().await
+}
+
+/// The same, where nothing real need run on the desk itself.
+#[cfg(feature = "live")]
+pub(crate) async fn signed_in_desk() -> World {
+    let real = Real::with_real_agents().expect("a provider, for real agents");
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {

@@ -420,6 +420,8 @@ fn a_hole_gives_its_room_back_and_leaves_the_rest() {
 #[cfg(any(target_os = "linux", target_os = "macos"))] // out of scope on Windows: holding sandboxes
 #[test]
 fn a_clone_takes_only_what_was_written_to_it() {
+    use std::io::Write as _;
+
     const MB: usize = 1 << 20;
     let dir = tempfile::tempdir().unwrap();
     let (one, other) = (dir.path().join("one"), dir.path().join("other"));

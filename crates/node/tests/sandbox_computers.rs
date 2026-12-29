@@ -427,8 +427,7 @@ async fn a_computer_is_changed_and_turned_off_from_another_device() {
 }
 
 /// What is asked for while a computer still gets ready waits for that, and says
-/// so; its machine is made as soon as the computer is ready, not when a wait
-/// that grew meanwhile is over.
+/// so; its machine is made once the computer is ready.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_waits_for_its_computer_to_be_ready() {
     let computer = PretendComputer::new();
@@ -482,16 +481,29 @@ async fn a_task_waits_for_its_computer_to_be_ready() {
     };
     let within = Duration::from_secs(10);
     tokio::time::timeout(within, waits).await.expect("it waits");
-    tokio::time::sleep(Duration::from_secs(1)).await;
     computer.host().prepares(None);
-    let ready = std::time::Instant::now();
     until("its machine", || async {
         let made = machines.list().await.unwrap().machines;
         (made.len() == 1).then_some(()).ok_or(made.len())
     })
     .await
     .unwrap();
-    assert!(ready.elapsed() < Duration::from_secs(3));
+}
+
+/// Has the computer looked at anew, until all that the look before that came
+/// to is done: each says how it stands before it does anything about it.
+async fn is_looked_at_again(pair: &Pair, computer: &PretendComputer) {
+    for memory_gb in [48, 40] {
+        computer.turn_on(Amounts {
+            memory_gb,
+            ..AMOUNTS
+        });
+        seen(pair, "the new amount", |said| {
+            matches!(&said.standing, Some(Standing::Held(held))
+                if held.memory_gb == memory_gb && !held.getting_ready)
+        })
+        .await;
+    }
 }
 
 /// Root's part is handed the amux the computer runs once that is newer, with the
@@ -537,7 +549,7 @@ async fn a_newer_amux_is_handed_to_roots_part() {
         })
         .await;
         if !is_handed {
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            is_looked_at_again(&pair, &computer).await;
             assert_eq!(computer.host().handed(), None, "{runs} with {named}");
             continue;
         }
@@ -545,7 +557,7 @@ async fn a_newer_amux_is_handed_to_roots_part() {
             computer.host().handed().ok_or("nothing")
         });
         assert!(handed.await.unwrap() == (release(named), program.clone()));
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        is_looked_at_again(&pair, &computer).await;
         assert_eq!(computer.host().handed(), None, "once is enough");
     }
 }

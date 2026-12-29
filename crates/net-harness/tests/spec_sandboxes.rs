@@ -1080,22 +1080,19 @@ async fn a_sandbox_on_ones_own_computer_needs_no_account() {
 /// from then on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
-    let long = [
+    let mut steps = vec![
+        text("On my way."),
+        Step::TurnEnd,
         text("The paint has to dry."),
-        Step::Pause { ms: 8_000 },
+        Step::WaitFor { path: "go".into() },
         text(OPENED),
         Step::TurnEnd,
     ];
-    let mut steps = vec![Step::Repeat {
-        times: 3,
-        steps: vec![text("Reply {pass}."), Step::TurnEnd],
-        played: 0,
-    }];
-    steps.extend(long);
     steps.extend(many_turns());
     let on = On::OwnComputer(Some(net_harness::TierDecl::Free));
     let mut world = World::on(on, &["computer", PHONE], quick(), steps, &[]).await;
-    is_reached_through_its_computer(&world).await;
+    world.start(PHONE).await;
+    world.until_says(PHONE, "On my way.").await;
     assert_eq!(world.shared(PHONE).unwrap().machine.cloud, None);
 
     world.send(PHONE, "Paint it.").await.unwrap();
@@ -1109,12 +1106,13 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     told.await.unwrap();
     // With the computer's amux gone, nothing else reaches it.
     world.net.kill_daemon("computer").await.unwrap();
+    world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
     world.net.restart_daemon("computer").await.unwrap();
     world.send(PHONE, "Again.").await.unwrap();
-    world.until_turns(PHONE, 5).await;
+    world.until_turns(PHONE, 3).await;
     world.end().await;
 }
 

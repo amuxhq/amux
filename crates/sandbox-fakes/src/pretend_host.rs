@@ -430,10 +430,10 @@ impl Host for PretendHost {
         // that was only on its way comes after that.
         std::fs::create_dir(&folder)?;
         tar(&["-xf", text(&machine.file("disk"))?, "-C", text(&folder)?])?;
-        // Where what it says to its server comes out.
-        let server = folder.join("server");
-        let _ = std::fs::remove_file(&server);
-        std::os::unix::fs::symlink(&machine.dir, server)?;
+        // Where what it says to its computer comes out.
+        let computer = folder.join("computer");
+        let _ = std::fs::remove_file(&computer);
+        std::os::unix::fs::symlink(&machine.dir, computer)?;
         self.with(machine, |one| one.process = Some(Process::Running));
         self.listen(machine)
     }

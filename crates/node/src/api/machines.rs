@@ -1,4 +1,4 @@
-//! The virtual machines this server holds for sandboxes, for the person's
+//! The virtual machines this computer holds for sandboxes, for the person's
 //! other devices: MachineService.
 //!
 //! A root service answers it on a socket only this daemon's user may open
@@ -55,7 +55,7 @@ impl NamedService for Machines {
 impl Machines {
     fn here(runtime: &ProfileRuntime) -> Self {
         Machines {
-            socket: runtime.launch().own_server.map(|places| places.socket),
+            socket: runtime.launch().held_here.map(|paths| paths.socket),
             links: runtime.dir().join(LINK_SOCKET),
         }
     }
@@ -70,12 +70,12 @@ impl Machines {
         let links = http::HeaderValue::from_bytes(links.as_encoded_bytes());
         let links = links.map_err(|error| Status::internal(error.to_string()))?;
         request.headers_mut().insert(vm_core::LINK_SOCKET, links);
-        let off = || Status::failed_precondition("Sandboxes aren't turned on for this server.");
-        crate::own_server::service(self.socket.as_deref().ok_or_else(off)?)
+        let off = || Status::failed_precondition("Sandboxes aren't turned on for this computer.");
+        crate::held_here::service(self.socket.as_deref().ok_or_else(off)?)
             .await?
             .oneshot(request)
             .await
-            .map_err(|_| Status::unavailable("The server's sandboxes stopped answering."))
+            .map_err(|_| Status::unavailable("The computer's sandboxes stopped answering."))
     }
 }
 

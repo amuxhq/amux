@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use node::own_server::Places;
+use node::held_here::Paths;
 use settings::InstallationConfig;
 use vmd::mac::{Inside, Parts};
 
@@ -11,7 +11,7 @@ const SANDBOX_IMAGE_ENV: &str = "AMUX_SANDBOX_IMAGE";
 const SANDBOX_AMUX_ENV: &str = "AMUX_SANDBOX_AMUX";
 
 /// This daemon holds its sandboxes itself, from here on.
-pub fn places(config: &InstallationConfig) -> Option<Places> {
+pub fn paths(config: &InstallationConfig) -> Option<Paths> {
     let root = config.root.join("sandboxes");
     let image = std::env::var(SANDBOX_IMAGE_ENV).ok();
     let image = image.or_else(|| vm_core::mac_image().map(str::to_owned));
@@ -43,7 +43,7 @@ pub fn places(config: &InstallationConfig) -> Option<Places> {
         })
     };
     let socket = vmd::mac::socket(&root).ok()?;
-    Places::own(root, socket, has_image, turn_on)
+    Paths::own(root, socket, has_image, turn_on)
         .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
         .ok()
 }

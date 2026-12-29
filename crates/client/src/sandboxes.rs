@@ -87,7 +87,9 @@ impl Sandboxes {
     /// itself: one that sleeps is woken for it, so this may take minutes.
     pub async fn would_lose(&self, host: &[u8]) -> Result<Vec<WouldLose>, RpcError> {
         let all = self.now().await?.unwrap_or_default().sandboxes;
-        let there = all.into_iter().filter(|one| one.provider_id == host);
+        let there = all
+            .into_iter()
+            .filter(|one| one.sandbox_provider_id == host);
         let asked = there.map(|sandbox| async {
             let request = wire::PreviewDeleteSandboxRequest {
                 sandbox_id: sandbox.sandbox_id.clone(),

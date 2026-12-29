@@ -2,7 +2,7 @@
 # Adds to the sandbox image unpacked in ROOT what it needs as a machine of its
 # own, and wouldn't use at a provider.
 #
-#   fit-out.sh ROOT link   for a Linux server, which gives a machine a link
+#   fit-out.sh ROOT link   for a Linux computer, which gives a machine a link
 #   fit-out.sh ROOT mac    for a Mac, which opens every connection for it
 set -eu
 root=$1 network=$2

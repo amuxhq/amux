@@ -1520,10 +1520,10 @@ fn a_phone_paired_here_has_the_app_ask_to_notify_and_a_computer_does_not() {
     assert!(!two.here.effects().contains(&Effect::AskToNotify));
 }
 
-// --- a server that can run sandboxes ----------------------------------------------------
+// --- a computer that can run sandboxes ----------------------------------------------------
 
-/// The laptop runs sandboxes, and SSH reaches a server from it.
-fn with_a_server(says: Option<wire::SandboxServer>) -> Two {
+/// The laptop runs sandboxes, and SSH reaches a computer from it.
+fn with_a_computer(says: Option<wire::SandboxesOnHost>) -> Two {
     let mut two = over_ssh_with(&[], Sandboxes::all_well);
     let atlas = two.w.server("atlas");
     if says.is_some() {
@@ -1542,9 +1542,9 @@ fn with_a_server(says: Option<wire::SandboxServer>) -> Two {
 }
 
 #[test]
-fn a_server_that_can_run_sandboxes_says_so_where_adding_it_ends() {
+fn a_computer_that_can_run_sandboxes_says_so_where_adding_it_ends() {
     let can = shown::offered("ada", wire::RootAccess::Password, "");
-    let mut two = with_a_server(Some(can));
+    let mut two = with_a_computer(Some(can));
     let adding = page(&two.here).adding.clone().unwrap();
     assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
     two.press_here(&adding.sandboxes.expect("it can run them").act);
@@ -1556,8 +1556,8 @@ fn a_server_that_can_run_sandboxes_says_so_where_adding_it_ends() {
 
 /// Nothing turns up under what they were about to press.
 #[test]
-fn a_server_that_says_nothing_of_sandboxes_ends_its_adding_a_little_later() {
-    let mut two = with_a_server(None);
+fn a_computer_that_says_nothing_of_sandboxes_ends_its_adding_a_little_later() {
+    let mut two = with_a_computer(None);
     let adding = page(&two.here).adding.clone().unwrap();
     assert_eq!(adding.end, None);
     assert!(adding.put_away.ready().is_none());
@@ -1582,7 +1582,7 @@ fn unpairing_a_server_says_that_its_sandboxes_stay() {
     two.w.settle();
     assert_eq!(asks(&mut two), None);
     two.laptop
-        .sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+        .sandboxes(|at| at.on_a_computer(atlas.host_id(), "atlas"));
     two.w.settle();
     assert_eq!(
         asks(&mut two).as_deref(),

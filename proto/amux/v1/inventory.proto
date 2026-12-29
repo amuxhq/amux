@@ -65,7 +65,7 @@ message HostEntry {
   bool fresh = 8;
   // Whether this host can hold sandboxes, or does, said on its own entry by
   // a Linux host that is no sandbox itself.
-  optional SandboxServer sandbox_server = 9;
+  optional SandboxesOnHost sandboxes = 9;
   // What commands in this host's terminals wait to be allowed, said on its own
   // entry, oldest first. One goes when it is answered or its command ends.
   repeated ApprovalRequest approvals = 10;
@@ -77,8 +77,8 @@ message HostEntry {
   map<string, bytes> experimental = 1000;
 }
 
-// A person's own server, as a place for sandboxes.
-message SandboxServer {
+// A person's own computer, as a place for sandboxes.
+message SandboxesOnHost {
   // The account amux runs as there.
   string account = 1;
   oneof standing {

@@ -1,7 +1,7 @@
 //! What sandboxes run on: the accounts a person connects with a key they made
-//! there, and forgetting one; and their own servers, which nobody connects.
+//! there, and forgetting one; and their own computers, which nobody connects.
 //!
-//! A server puts itself on the list while sandboxes are on there and takes
+//! A computer puts itself on the list while sandboxes are on there and takes
 //! itself off when they are not. It alone writes that, so however many
 //! devices see it come there is one of it, and one nobody has said is this
 //! person's has no list of theirs to be on.
@@ -15,14 +15,14 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::{Stream, StreamExt as _};
 use prost::Message as _;
-use sandbox_providers::{Boat, E2b, SandboxProvider, Server, Sprites};
+use sandbox_providers::{Boat, Device, E2b, SandboxProvider, Sprites};
 use shared_values::List;
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::http;
 use tower::ServiceExt as _;
 use wire::connect_sandbox_provider_response::Event;
-use wire::sandbox_server::Standing as Holds;
+use wire::sandboxes_on_host::Standing as Holds;
 use wire::{
     DeviceStanding as Standing, ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider,
 };
@@ -36,15 +36,15 @@ use crate::reach::Unreached;
 use crate::runtime::ProfileRuntime;
 
 /// Where each is kept: an account by an id picked as it is connected, a
-/// server by its own.
+/// computer by its own.
 pub const PROVIDER: &str = "sandbox-provider/";
 
 /// How an account is opened with its key; none for a kind that has none. A
-/// test opens pretend ones, and has sandboxes on a server be idle sooner.
+/// test opens pretend ones, and has sandboxes on a computer be idle sooner.
 #[derive(Clone)]
 pub struct Accounts {
     open: Arc<Open>,
-    idle_on_servers: Option<Duration>,
+    idle_on_computers: Option<Duration>,
 }
 
 type Open = dyn Fn(Kind, &str) -> Option<Arc<dyn SandboxProvider>> + Send + Sync;
@@ -55,13 +55,13 @@ impl Accounts {
     ) -> Self {
         Self {
             open: Arc::new(open),
-            idle_on_servers: None,
+            idle_on_computers: None,
         }
     }
 
-    pub fn idle_on_servers(self, after: Duration) -> Self {
+    pub fn idle_on_computers(self, after: Duration) -> Self {
         Self {
-            idle_on_servers: Some(after),
+            idle_on_computers: Some(after),
             ..self
         }
     }
@@ -77,7 +77,7 @@ impl Default for Accounts {
             Kind::Boat => Some(Arc::new(Boat::new(key))),
             Kind::Sprites => Some(Arc::new(Sprites::new(key))),
             Kind::E2b => Some(Arc::new(E2b::new(key))),
-            Kind::Server | Kind::Unspecified => None,
+            Kind::Device | Kind::Unspecified => None,
         })
     }
 }
@@ -96,11 +96,11 @@ pub fn key_page(kind: Kind) -> Option<&'static str> {
         Kind::Boat => Some("https://boat.dev/dashboard?tab=api-keys"),
         Kind::Sprites => Some("https://fly.io/dashboard/personal/sprites/tokens"),
         Kind::E2b => Some("https://console.e2b.dev/?tab=keys"),
-        Kind::Server | Kind::Unspecified => None,
+        Kind::Device | Kind::Unspecified => None,
     }
 }
 
-/// What sandboxes can run on, by id. A server its person took off their
+/// What sandboxes can run on, by id. A computer its person took off their
 /// devices is none, though it still holds what is on it: it is one again once
 /// it is theirs again.
 pub fn connected(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider)> {
@@ -108,7 +108,8 @@ pub fn connected(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandbox
         if is_disconnected(held) {
             return false;
         }
-        let said = HostId::from_slice(&held.server_host_id).map(|server| standing(list, server));
+        let said =
+            HostId::from_slice(&held.server_host_id).map(|computer| standing(list, computer));
         !matches!(said, Ok(Some(Standing::Removed | Standing::NotYours)))
     })
 }
@@ -122,7 +123,7 @@ fn known(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider
 
 /// Its sandboxes are still there, and nothing here opens it.
 pub(super) fn is_disconnected(account: &SharedSandboxProvider) -> bool {
-    account.kind() != Kind::Server && account.key.is_empty()
+    account.kind() != Kind::Device && account.key.is_empty()
 }
 
 /// A mark for a person's machines at a provider, as in
@@ -152,7 +153,7 @@ impl ProfileRuntime {
                 let mut keys = keys?;
                 let key = keys.next().await?.trim().to_owned();
                 match checked(&accounts, &shared, kind, key).await {
-                    Ok(id) => Some((Event::ProviderId(id.as_bytes().to_vec()), None)),
+                    Ok(id) => Some((Event::SandboxProviderId(id.as_bytes().to_vec()), None)),
                     Err(said) => Some((Event::Refused(said), Some(keys))),
                 }
             }
@@ -161,7 +162,7 @@ impl ProfileRuntime {
         Ok(futures_util::stream::iter([page]).chain(answers))
     }
 
-    /// Puts this server on the list by the name it goes by now, or takes it
+    /// Puts this computer on the list by the name it goes by now, or takes it
     /// off, as sandboxes are on here or not.
     pub(crate) fn is_provider(&self, on: bool) {
         let name = format!("{PROVIDER}{}", self.host());
@@ -171,14 +172,14 @@ impl ProfileRuntime {
             let label = edge.host_name();
             self.shared().revise(&name, |held| {
                 let held = held.and_then(|held| SharedSandboxProvider::decode(held).ok());
-                let server = SharedSandboxProvider {
-                    kind: Kind::Server as i32,
+                let computer = SharedSandboxProvider {
+                    kind: Kind::Device as i32,
                     label,
                     server_host_id: self.host().as_bytes().to_vec(),
                     mark: held.map_or_else(mark, |held| held.mark),
                     ..Default::default()
                 };
-                server.encode_to_vec()
+                computer.encode_to_vec()
             })
         } else if self.shared().read(|list| list.get(&name).is_some()) {
             self.shared().delete(&name)
@@ -196,7 +197,7 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         account: &SharedSandboxProvider,
     ) -> Option<Arc<dyn SandboxProvider>> {
-        if account.kind() == Kind::Server {
+        if account.kind() == Kind::Device {
             let host = HostId::from_slice(&account.server_host_id).ok()?;
             return Some(self.machines_on(host));
         }
@@ -206,9 +207,7 @@ impl ProfileRuntime {
     /// The machines `host` holds, asked for over the link to it, or here
     /// when it is this host.
     fn machines_on(self: &Arc<Self>, host: HostId) -> Arc<dyn SandboxProvider> {
-        let said = self
-            .host_entry_of(host)
-            .and_then(|entry| entry.sandbox_server);
+        let said = self.host_entry_of(host).and_then(|entry| entry.sandboxes);
         let most_mib = said
             .as_ref()
             .map_or(0, |said| u64::from(said.most_memory_gb) << 10);
@@ -221,14 +220,14 @@ impl ProfileRuntime {
             runtime: Arc::downgrade(self),
             host,
         };
-        let mut server = Server::new(to, base.filter(|base| !base.is_empty()));
-        if let Some(idle) = self.launch().accounts.idle_on_servers {
-            server.idle = idle;
+        let mut computer = Device::new(to, base.filter(|base| !base.is_empty()));
+        if let Some(idle) = self.launch().accounts.idle_on_computers {
+            computer.idle = idle;
         }
         if let Some(held) = held {
-            server.sizes = vm_core::sizes(held.memory_gb, most_mib);
+            computer.sizes = vm_core::sizes(held.memory_gb, most_mib);
         }
-        Arc::new(server)
+        Arc::new(computer)
     }
 
     /// Forgets the key of the account `id` on every device. What its machines
@@ -238,7 +237,7 @@ impl ProfileRuntime {
     pub(crate) fn disconnect_account(&self, id: &[u8]) -> Result<(), wire::Error> {
         let held = self.shared().read(|list| {
             connected(list)
-                .find(|(known, held)| known.as_bytes() == id && held.kind() != Kind::Server)
+                .find(|(known, held)| known.as_bytes() == id && held.kind() != Kind::Device)
         });
         let held = held.ok_or_else(|| wire_error(ErrorCode::NotFound, "no such account"))?;
         let (id, mut account) = held;

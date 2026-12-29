@@ -1,4 +1,4 @@
-//! A real server with sandboxes on, for trying its adapter by hand: asked on
+//! A real computer with sandboxes on, for trying its adapter by hand: asked on
 //! its service's own socket, which `ssh -L` brings to this computer.
 
 use std::convert::Infallible;
@@ -9,16 +9,16 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use hyper_util::rt::TokioIo;
-use sandbox_providers::{SandboxProvider, Server};
+use sandbox_providers::{Device, SandboxProvider};
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::http;
 use tonic::transport::Endpoint;
 use tower::{Service, ServiceExt as _};
 
-/// The server whose service answers on `socket`.
+/// The computer whose service answers on `socket`.
 pub fn at(socket: &str) -> Arc<dyn SandboxProvider> {
-    Arc::new(Server::new(Socket(socket.into()), None))
+    Arc::new(Device::new(Socket(socket.into()), None))
 }
 
 /// All that its service answers.
@@ -35,7 +35,7 @@ pub(crate) struct Socket(PathBuf);
 impl Socket {
     async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         let away = |error: tonic::transport::Error| Status::unavailable(format!("{error:?}"));
-        let channel = Endpoint::from_static("http://server")
+        let channel = Endpoint::from_static("http://computer")
             .connect_with_connector(tower::service_fn(move |_| {
                 let socket = self.0.clone();
                 async move {

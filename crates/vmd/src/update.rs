@@ -1,7 +1,7 @@
-//! Taking up a newer amux that the server's own hands over, without anybody
+//! Taking up a newer amux that the computer's own hands over, without anybody
 //! being asked for root again. Whoever hands it over may be an agent on that
 //! account, so nothing they say is believed: the release has to be one amux
-//! signed, for this kind of server, and newer than what runs.
+//! signed, for this kind of computer, and newer than what runs.
 
 use std::fs;
 use std::path::Path;
@@ -26,7 +26,7 @@ const LARGEST: u64 = 512 << 20;
 /// A newer amux as it is handed over: its manifest, and then the program.
 pub type Parts = BoxStream<'static, Result<UpdateMachineServiceRequest, tonic::Status>>;
 
-/// Has the server's service, which is amux `running`, go on as the amux in
+/// Has the computer's service, which is amux `running`, go on as the amux in
 /// `parts` if that is one to take.
 pub async fn take_up(running: &Version, config: &Config, mut parts: Parts) -> Done<()> {
     let first = parts.next().await.transpose();
@@ -66,7 +66,7 @@ pub struct Takes {
 }
 
 impl Takes {
-    /// The release that `manifest` names for this server, once it is known to
+    /// The release that `manifest` names for this computer, once it is known to
     /// be amux's own and newer.
     pub fn release(&self, manifest: &[u8]) -> Done<Release> {
         let refused = |why: String| Failed::Refused(why);
@@ -74,7 +74,7 @@ impl Takes {
             .map_err(|error| refused(format!("That is no release's manifest: {error}")))?;
         release::verify_manifest(&manifest, &self.channel, &self.keys)
             .map_err(|error| refused(format!("That release isn’t taken: {error}")))?;
-        // Whose turn it is, the server's own amux knew when it took it.
+        // Whose turn it is, the computer's own amux knew when it took it.
         let manifest = Manifest {
             rollout: None,
             ..manifest
@@ -87,13 +87,13 @@ impl Takes {
                 release.size
             ))),
             Choice::Skip(why) => Err(refused(match why {
-                Skip::NoBuildForTarget => "That release isn’t for this kind of server.".into(),
+                Skip::NoBuildForTarget => "That release isn’t for this kind of computer.".into(),
                 Skip::NotNewer(version) => {
                     format!("amux {version} isn’t newer than the {} here.", self.running)
                 }
                 Skip::Rejected(version) => format!("amux {version} didn’t start here before."),
                 Skip::UnreadableVersion(version) => format!("{version:?} is no version."),
-                Skip::OutsideRollout => "It isn’t this server’s turn.".into(),
+                Skip::OutsideRollout => "It isn’t this computer’s turn.".into(),
             })),
         }
     }
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_newer_release_that_amux_signed_for_this_server_is_taken() {
+    fn only_a_newer_release_that_amux_signed_for_this_computer_is_taken() {
         let ours = |version| manifest(version, release::TARGET);
         let good = signed(ours("0.12.0"), &release::TEST_SEED);
         assert_eq!(takes().release(&good).unwrap().version, "0.12.0");
@@ -208,7 +208,7 @@ mod tests {
             (test(ours("0.10.0")), "isn’t newer"),
             (test(ours("0.11.0")), "isn’t newer"),
             (test(ours("0.11.9")), "didn’t start here"),
-            (test(manifest("0.12.0", "riscv64")), "this kind of server"),
+            (test(manifest("0.12.0", "riscv64")), "this kind of computer"),
             (signed(ours("0.12.0"), &OTHER_SEED), "signature"),
             (relabelled, "signature"),
             (test(nightly), "nightly channel"),

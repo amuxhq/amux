@@ -15,13 +15,13 @@ use tonic::{Request, Response, Status, Streaming};
 use wire::host_service_server::HostService;
 use wire::sign_in_program_request::Step;
 use wire::{
-    ChangeSandboxServerRequest, ChangeSandboxServerResponse, ErrorCode, GetActivityRequest,
+    ChangeSandboxesRequest, ChangeSandboxesResponse, ErrorCode, GetActivityRequest,
     GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, ListStartPointsRequest,
     ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
     RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
-    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse, SignInFor,
+    RemoveFolderResponse, SetUpSandboxesRequest, SetUpSandboxesResponse, SignInFor,
     SignInProgramRequest, SignInProgramResponse, TakeVaultsRequest, TakeVaultsResponse,
-    TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
+    TurnOffSandboxesRequest, TurnOffSandboxesResponse,
 };
 
 use super::sandboxes::{first_names, typed};
@@ -48,11 +48,11 @@ struct Offers {
 
 impl Offers {
     /// This host as a place for sandboxes, for a person to change.
-    fn as_server<T>(&self, request: &Request<T>) -> Result<Arc<ProfileRuntime>, Status> {
+    fn as_computer<T>(&self, request: &Request<T>) -> Result<Arc<ProfileRuntime>, Status> {
         if let Caller::Agent { .. } = Caller::of(request)? {
             return Err(status(wire_error(
                 ErrorCode::PermissionDenied,
-                "only a person decides about the sandboxes a server holds",
+                "only a person decides about the sandboxes a computer holds",
             )));
         }
         upgrade(&self.runtime)
@@ -135,11 +135,11 @@ impl HostService for Offers {
         }))
     }
 
-    async fn set_up_sandbox_server(
+    async fn set_up_sandboxes(
         &self,
-        request: Request<SetUpSandboxServerRequest>,
-    ) -> Result<Response<SetUpSandboxServerResponse>, Status> {
-        let server = self.as_server(&request)?;
+        request: Request<SetUpSandboxesRequest>,
+    ) -> Result<Response<SetUpSandboxesResponse>, Status> {
+        let computer = self.as_computer(&request)?;
         let from = match Caller::of(&request)? {
             Caller::Person {
                 at: At::Paired(from),
@@ -147,30 +147,30 @@ impl HostService for Offers {
             } => Some(from),
             _ => None,
         };
-        let outcome = server.set_up_server(from, request.into_inner()).await;
-        Ok(Response::new(SetUpSandboxServerResponse {
+        let outcome = computer.set_up_here(from, request.into_inner()).await;
+        Ok(Response::new(SetUpSandboxesResponse {
             outcome: outcome.map_err(status)? as i32,
         }))
     }
 
-    async fn change_sandbox_server(
+    async fn change_sandboxes(
         &self,
-        request: Request<ChangeSandboxServerRequest>,
-    ) -> Result<Response<ChangeSandboxServerResponse>, Status> {
-        let server = self.as_server(&request)?;
-        let ChangeSandboxServerRequest { memory_gb, disk_gb } = request.into_inner();
+        request: Request<ChangeSandboxesRequest>,
+    ) -> Result<Response<ChangeSandboxesResponse>, Status> {
+        let computer = self.as_computer(&request)?;
+        let ChangeSandboxesRequest { memory_gb, disk_gb } = request.into_inner();
         let amounts = vm_core::Amounts { memory_gb, disk_gb };
-        server.change_server(amounts).await.map_err(status)?;
-        Ok(Response::new(ChangeSandboxServerResponse {}))
+        computer.change_here(amounts).await.map_err(status)?;
+        Ok(Response::new(ChangeSandboxesResponse {}))
     }
 
-    async fn turn_off_sandbox_server(
+    async fn turn_off_sandboxes(
         &self,
-        request: Request<TurnOffSandboxServerRequest>,
-    ) -> Result<Response<TurnOffSandboxServerResponse>, Status> {
-        let server = self.as_server(&request)?;
-        server.turn_off_server().await.map_err(status)?;
-        Ok(Response::new(TurnOffSandboxServerResponse {}))
+        request: Request<TurnOffSandboxesRequest>,
+    ) -> Result<Response<TurnOffSandboxesResponse>, Status> {
+        let computer = self.as_computer(&request)?;
+        computer.turn_off_here().await.map_err(status)?;
+        Ok(Response::new(TurnOffSandboxesResponse {}))
     }
 
     async fn remove_folder(

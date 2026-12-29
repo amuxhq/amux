@@ -11,10 +11,10 @@ use tokio::io::AsyncReadExt as _;
 use wire::UpdateMachineServiceRequest;
 use wire::update_machine_service_request::Part;
 
-use super::{Places, service};
+use super::{Paths, service};
 use crate::release::{Manifest, TARGET};
 
-/// How long after one try the next is, for a server that couldn't.
+/// How long after one try the next is, for a computer that couldn't.
 pub(super) const TRY_AGAIN: Duration = Duration::from_secs(60 * 60);
 /// How much of the program goes in one message.
 const PART: usize = 1 << 20;
@@ -23,7 +23,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// Hands `amux` to root's part, which says it is `there`, where it is newer.
 /// Answers whether it did.
-pub(super) async fn hand_over(places: &Places, amux: &Path, there: &str) -> Result<bool, Error> {
+pub(super) async fn hand_over(paths: &Paths, amux: &Path, there: &str) -> Result<bool, Error> {
     let ours = semver::Version::parse(crate::release::version())?;
     if semver::Version::parse(there).is_ok_and(|there| there >= ours) {
         return Ok(false);
@@ -55,7 +55,7 @@ pub(super) async fn hand_over(places: &Places, amux: &Path, there: &str) -> Resu
         .take_while(|part| std::future::ready(part.is_ok()))
         .filter_map(|part| std::future::ready(part.ok()));
     let parts = parts.map(|part| UpdateMachineServiceRequest { part: Some(part) });
-    let mut root = wire::machine_service_client(service(&places.socket).await?);
+    let mut root = wire::machine_service_client(service(&paths.socket).await?);
     root.update_machine_service(parts).await?;
     Ok(true)
 }

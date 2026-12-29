@@ -1,11 +1,11 @@
 # sandbox-providers
 
-The accounts and servers sandboxes run on, each behind `SandboxProvider`: one
+The accounts and computers sandboxes run on, each behind `SandboxProvider`: one
 plain request for each call, with nothing retried, waited for or remembered.
 It knows nothing of chats or repositories. What to call and when is
 [`sandbox-core`](../sandbox-core/README.md)'s.
 
-What boat and a person's own server each do, how to check an adapter on a real
+What boat and a person's own computer each do, how to check an adapter on a real
 account and how to add one are in [sandboxes](../../docs/SANDBOXES.md).
 
 `sandbox_fakes::checks::check` makes the same checks of every provider: the

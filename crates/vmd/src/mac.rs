@@ -3,10 +3,10 @@
 //! of the person's amux and ends with it. The machines don't.
 //!
 //! ```text
-//! <root>/config.json, state.json   as on a server
+//! <root>/config.json, state.json   as on a Linux computer
 //! <root>/service.sock              what answers for the machines
 //! <root>/store/amux/<version>      what goes into machines as their amux
-//! <root>/store/machines/<name>/    as on a server, and:
+//! <root>/store/machines/<name>/    as on a Linux computer, and:
 //!   machine.json                   what the engine is told to start
 //!   process, pid                   locked for as long as it lives, and which
 //!   console, log                   what the system inside and the engine said

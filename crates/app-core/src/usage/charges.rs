@@ -72,7 +72,7 @@ impl Usage {
     /// is connected, and every few minutes after.
     pub(super) fn read_charges(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
         let accounts = Known::of(profile, cx.told())
-            .map(|known| known.companies().map(|at| at.provider_id.clone()))
+            .map(|known| known.companies().map(|at| at.sandbox_provider_id.clone()))
             .into_iter()
             .flatten()
             .collect::<std::collections::BTreeSet<_>>();
@@ -131,14 +131,14 @@ impl Usage {
                     _ if usage.plan.is_empty() => "Pay by use".to_owned(),
                     _ => usage.plan,
                 };
-                let open = UsageAct::OpenBilling(ByteKey(at.provider_id.clone()));
+                let open = UsageAct::OpenBilling(ByteKey(at.sandbox_provider_id.clone()));
                 CompanyCharges {
-                    provider: ByteKey(at.provider_id.clone()),
-                    name: known.provider_name(&at.provider_id),
+                    provider: ByteKey(at.sandbox_provider_id.clone()),
+                    name: known.provider_name(&at.sandbox_provider_id),
                     about,
                     paid,
                     figures,
-                    open: match known.billing(&at.provider_id) {
+                    open: match known.billing(&at.sandbox_provider_id) {
                         Some(_) => Offer::Ready(Act::Usage(ByteKey(profile.clone()), open)),
                         None => Offer::Hidden,
                     },
@@ -148,7 +148,7 @@ impl Usage {
         companies.sort_by_key(|it| matches!(it.figures, Charged::Hours(_)));
         let free = |fleet: &FleetState| {
             let own = known.said.providers.iter();
-            let own = own.filter(|at| at.kind() == ProviderKind::Server.wire());
+            let own = own.filter(|at| at.kind() == ProviderKind::Device.wire());
             own.filter_map(|at| fleet.host(&at.server_host_id))
                 .map(|host| {
                     let is_here = fleet

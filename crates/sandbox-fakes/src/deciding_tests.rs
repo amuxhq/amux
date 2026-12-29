@@ -6,8 +6,8 @@ use std::time::Duration;
 use sandbox_core::device::{
     Asked, At, Device, Do, Done, Entry, Heard, Held, InLine, Ms, Next, NoToken, Seen, Trouble,
 };
-use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
+use sandbox_core::slots::Slots;
 
 use crate::rules::{Answer, Call, Effect, Fault, Rules, Traits, Verb};
 
@@ -34,8 +34,8 @@ struct World {
     left_out: u8,
     /// The account gets no token for it.
     no_token: bool,
-    /// Its server, where it is on one, cannot be asked.
-    server: Option<Held>,
+    /// Its computer, where it is on one, cannot be asked.
+    computer: Option<Held>,
     /// The size its person has chosen by now.
     size: Option<Size>,
     /// The account began to pay.
@@ -60,7 +60,7 @@ impl World {
             link_lasts: false,
             left_out: 0,
             no_token: false,
-            server: None,
+            computer: None,
             size: None,
             paid: false,
             account_at: 0,
@@ -94,7 +94,7 @@ impl World {
             linked: self.linked(),
             resting: self.linked() && self.resting,
             busy: self.linked() && !self.resting,
-            server: self.server,
+            computer: self.computer,
             size: self.size,
             paid: self.paid,
             account_at: self.account_at,
@@ -847,7 +847,7 @@ fn a_machine_stopped_at_its_limit_is_started_again() {
 /// `meanwhile` happens to the account. Answers when all were done.
 fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules)) -> Ms {
     let facts = rules.facts().clone();
-    let mut places = Places::default();
+    let mut slots = Slots::default();
     let mut tasks: Vec<(Device, Entry, Option<Ms>)> = vec![Default::default(); count];
     let seen = |turn| Seen {
         wanted: true,
@@ -875,10 +875,10 @@ fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules
                 }
                 continue;
             }
-            let seen = seen(places.turn(who, now));
+            let seen = seen(slots.turn(who, now));
             let next = device.next(entry, &seen, Some(&facts), now);
             if device.in_line(entry, &seen, Some(&facts), now) == InLine::Joins {
-                places.joins(who);
+                slots.joins(who);
             }
             let Next::Do(what) = next else { continue };
             let asks = match &what {
@@ -908,19 +908,19 @@ fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules
             let done = match answer {
                 Some(Err(error)) => {
                     if let ProviderError::TooManyAwake { said } = &error {
-                        places.refused(who, said.clone(), &facts, now);
+                        slots.refused(who, said.clone(), &facts, now);
                     }
                     device.failed(error, now);
                     continue;
                 }
                 Some(Ok(Answer::Listing(listing))) => {
-                    places.listed(&listing, now);
+                    slots.listed(&listing, now);
                     Done::Listed(listing)
                 }
                 _ => Done::Done,
             };
             match what {
-                Do::Create(_) => places.started(who, now),
+                Do::Create(_) => slots.started(who, now),
                 Do::Tell { .. } => {
                     entry.told = true;
                     *until = Some(now + 60_000);
@@ -952,10 +952,10 @@ fn ten_tasks_get_by_with_two_places_and_hardly_more_starts_than_ten() {
     assert!(took < 9 * 60_000, "it took {} s", took / 1_000);
 }
 
-/// The other programs of a person's own server have its memory for ten
+/// The other programs of a person's own computer have its memory for ten
 /// minutes. Nothing in its list says when they let go of it.
 #[test]
-fn a_task_starts_soon_after_a_servers_own_programs_let_go_of_memory() {
+fn a_task_starts_soon_after_a_computers_own_programs_let_go_of_memory() {
     const FREE_AT: Ms = 10 * 60_000;
     let boat = crate::like_boat();
     let mut rules = Rules::new(Traits {
@@ -1118,24 +1118,24 @@ fn a_size_that_is_refused_is_made_at_the_one_chosen_since() {
     assert_eq!(world.rules.created.len(), 1);
 }
 
-/// A server that cannot be asked is not, and what waits for it starts as soon
+/// A computer that cannot be asked is not, and what waits for it starts as soon
 /// as it can be. Its person is told what it waits for from the first moment.
 #[test]
-fn a_server_that_is_offline_is_waited_for() {
+fn a_computer_that_is_offline_is_waited_for() {
     for (held, trouble) in [
-        (Held::Offline, Trouble::ServerOffline),
-        (Held::GettingReady, Trouble::ServerGettingReady),
+        (Held::Offline, Trouble::DeviceOffline),
+        (Held::GettingReady, Trouble::DeviceGettingReady),
     ] {
         let mut world = World::new(crate::like_boat());
         let mut device = Device::default();
-        world.server = Some(held);
+        world.computer = Some(held);
         let heard = hears(&mut world, &mut device, 60 * 60_000);
         assert!(
             matches!(heard[..], [_, (0..=1, Some(told))] if told == trouble),
             "{heard:?}"
         );
         assert!(world.done.is_empty(), "{:?}", world.done);
-        world.server = None;
+        world.computer = None;
         world
             .run(&mut device, true, 15_000, World::linked)
             .expect("it starts by itself");

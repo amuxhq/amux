@@ -17,7 +17,7 @@ mod spec_key_requests;
 mod spec_links;
 mod spec_network;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
-mod spec_own_server;
+mod spec_own_computer;
 mod spec_pairing;
 mod spec_replication;
 mod spec_reports;

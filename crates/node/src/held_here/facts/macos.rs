@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use vm_core::Server;
+use vm_core::Computer;
 
 /// What this Mac has.
-pub fn facts() -> Server {
+pub fn facts() -> Computer {
     let number = |name: &str| -> u64 {
         let told = std::process::Command::new("sysctl")
             .args(["-n", name])
@@ -17,7 +17,7 @@ pub fn facts() -> Server {
         .split('.')
         .next()
         .and_then(|major| major.parse().ok());
-    Server {
+    Computer {
         mac: Some(vm_core::Mac {
             is_apple_silicon: cfg!(target_arch = "aarch64"),
             is_new_enough: major.unwrap_or(0) >= 15,

@@ -189,7 +189,7 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
                 let words = verb(does);
                 let words = words.trim_end_matches('…');
                 match does.act.ready() {
-                    Some(Act::Sandboxes(_, SandboxesAct::TurnOffServer(_))) => {
+                    Some(Act::Sandboxes(_, SandboxesAct::TurnOffOnDevice(_))) => {
                         doc.careful(words, &does.act)
                     }
                     _ => doc.offer(words, &does.act),

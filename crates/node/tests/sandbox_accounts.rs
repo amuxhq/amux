@@ -100,7 +100,7 @@ async fn a_pasted_key_connects_an_account_once() {
     for key in ["good-1", "good-2", "good-3"] {
         if key == "good-3" {
             let forget = |id: &[u8]| DisconnectSandboxProviderRequest {
-                provider_id: id.to_vec(),
+                sandbox_provider_id: id.to_vec(),
             };
             service
                 .disconnect_sandbox_provider(forget(&ids[0]))
@@ -129,7 +129,7 @@ async fn a_pasted_key_connects_an_account_once() {
             .await
             .unwrap();
         match next().await {
-            Event::ProviderId(id) => ids.push(id),
+            Event::SandboxProviderId(id) => ids.push(id),
             other => panic!("{other:?}"),
         }
         let held = held();
@@ -145,7 +145,7 @@ async fn a_pasted_key_connects_an_account_once() {
     }
 
     let forget = |id: &[u8]| DisconnectSandboxProviderRequest {
-        provider_id: id.to_vec(),
+        sandbox_provider_id: id.to_vec(),
     };
     service
         .disconnect_sandbox_provider(forget(&ids[0]))
@@ -164,7 +164,7 @@ async fn a_pasted_key_connects_an_account_once() {
     runtime.shared().set(&name, left).unwrap();
     let task = wire::StartTaskRequest {
         sandbox_id: vec![7; 16],
-        provider_id: ids[0].clone(),
+        sandbox_provider_id: ids[0].clone(),
         agent: Some(wire::CreateAgentRequest {
             agent_id: vec![8; 16],
             provider: "claude".into(),
@@ -696,7 +696,7 @@ impl WithEmpty {
     /// Writes the sandbox to the list the person's devices share.
     fn is_shared(&self, chat: Option<wire::SharedChat>) {
         let sandbox = wire::SharedSandbox {
-            provider_id: self.account.as_bytes().to_vec(),
+            sandbox_provider_id: self.account.as_bytes().to_vec(),
             cloud: Some(wire::CloudToken::default()),
             machine: Some(wire::SandboxMachine {
                 name: EMPTY.into(),

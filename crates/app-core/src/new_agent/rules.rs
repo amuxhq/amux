@@ -205,7 +205,7 @@ impl NewAgent {
             Some(sandbox) => {
                 self.page.place = RunsIn::NewSandbox;
                 self.page.repository = Some(sandbox.repository.clone());
-                self.page.provider = Some(sandbox.provider_id.clone());
+                self.page.provider = Some(sandbox.sandbox_provider_id.clone());
             }
             None => {
                 self.page.device = Device::On(agent.host);

@@ -230,7 +230,8 @@ impl Known<'_> {
     ) -> Option<Notice> {
         let at = self.provider(id)?;
         let waits = self.said.sandboxes.iter();
-        let mut waits = waits.filter(|one| one.provider_id == id && one.trouble == at.trouble);
+        let mut waits =
+            waits.filter(|one| one.sandbox_provider_id == id && one.trouble == at.trouble);
         let wrong = Wrong {
             trouble: at.trouble(),
             said: &at.said,
@@ -251,8 +252,8 @@ impl Known<'_> {
                 return None;
             }
             let provider = match trouble {
-                SandboxTrouble::Paused => self.computer(&one.provider_id, false),
-                _ => self.provider_name(&one.provider_id),
+                SandboxTrouble::Paused => self.computer(&one.sandbox_provider_id, false),
+                _ => self.provider_name(&one.sandbox_provider_id),
             };
             let from = one.starts_from_ms;
             let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
@@ -314,15 +315,15 @@ impl Known<'_> {
                 waits: true,
                 ..notice(words::slow(&name), said, go("Check Status", status))
             },
-            SandboxTrouble::ServerOffline => Notice {
+            SandboxTrouble::DeviceOffline => Notice {
                 waits: true,
-                ..notice(words::server_offline(&name), None, Vec::new())
+                ..notice(words::computer_offline(&name), None, Vec::new())
             },
-            SandboxTrouble::ServerGettingReady => {
+            SandboxTrouble::DeviceGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
                 Notice {
                     waits: true,
-                    ..notice(words::server_unready(&name, downloaded), None, Vec::new())
+                    ..notice(words::computer_unready(&name, downloaded), None, Vec::new())
                 }
             }
             SandboxTrouble::NeedsPro => {
@@ -337,12 +338,12 @@ impl Known<'_> {
         })
     }
 
-    /// What the provider said, as its words. A server of the person's is amux
+    /// What the provider said, as its words. A computer of the person's is amux
     /// too, which says it itself.
     fn provider_says(self, id: &[u8], said: &str) -> Option<String> {
         let said = Some(said).filter(|said| !said.is_empty());
         said.map(|said| match self.kind(id) {
-            Some(ProviderKind::Server) | None => said.to_owned(),
+            Some(ProviderKind::Device) | None => said.to_owned(),
             Some(kind) => words::provider_says(kind.name(), said),
         })
     }
@@ -365,7 +366,7 @@ impl Known<'_> {
         let held = self.held_on(provider);
         // An administrator's limit is theirs to raise.
         let raise = (self.held(provider).filter(|held| !held.by_administrator))
-            .map(|_| button("Raise the Limit", SandboxesAct::ChangeServer(id())));
+            .map(|_| button("Raise the Limit", SandboxesAct::ChangeOnDevice(id())));
         if let Some(held) = held.filter(|held| held.short_disk_gb > 0) {
             return match held.wanted_free_gb {
                 0 => notice(
@@ -418,19 +419,19 @@ impl Known<'_> {
                     starts_from_ms: sandbox.starts_from_ms,
                     sandbox: Some(&sandbox.sandbox_id),
                 };
-                self.of_provider(profile, &sandbox.provider_id, wrong, sandboxes)?
+                self.of_provider(profile, &sandbox.sandbox_provider_id, wrong, sandboxes)?
             }
             SandboxTrouble::TooManyAwake => {
-                self.waits_for_a_place(profile, &sandbox.provider_id, sandboxes)
+                self.waits_for_a_place(profile, &sandbox.sandbox_provider_id, sandboxes)
             }
             SandboxTrouble::Paused => Notice {
-                title: words::paused(&self.computer(&sandbox.provider_id, false)),
+                title: words::paused(&self.computer(&sandbox.sandbox_provider_id, false)),
                 detail: Some(words::GOES_ON.to_owned()),
                 waits: true,
                 ..Notice::default()
             },
             SandboxTrouble::Gone => Notice {
-                title: words::gone(&self.provider_name(&sandbox.provider_id)),
+                title: words::gone(&self.provider_name(&sandbox.sandbox_provider_id)),
                 buttons: vec![button(
                     "Start a New Agent",
                     SandboxesAct::StartAnother(id()),
@@ -446,7 +447,7 @@ impl Known<'_> {
             SandboxTrouble::OutOfMemory => {
                 let next = self.next_size(sandbox);
                 let resizes = self
-                    .provider(&sandbox.provider_id)
+                    .provider(&sandbox.sandbox_provider_id)
                     .is_some_and(|at| at.resizes);
                 let bigger =
                     next.map(|_| button("Use a Bigger Machine", SandboxesAct::UseBigger(id())));
@@ -478,16 +479,16 @@ impl Known<'_> {
                     };
                     button(&words::smaller(size), set)
                 });
-                let name = self.provider_name(&sandbox.provider_id);
+                let name = self.provider_name(&sandbox.sandbox_provider_id);
                 let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
-                let billing = plan.and_then(|_| self.billing(&sandbox.provider_id));
+                let billing = plan.and_then(|_| self.billing(&sandbox.sandbox_provider_id));
                 let billing =
                     billing.map(|page| button("Open Billing", SandboxesAct::GoTo(page.to_owned())));
                 let (title, detail) = match plan {
                     Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
                     None => (
                         words::refused(&name),
-                        self.provider_says(&sandbox.provider_id, &sandbox.said),
+                        self.provider_says(&sandbox.sandbox_provider_id, &sandbox.said),
                     ),
                 };
                 Notice {
@@ -542,7 +543,7 @@ impl Sandboxes {
             return Between { line: None, notice };
         }
         let long = at.filter(|_| held.long).map(|(known, sandbox)| {
-            let id = &sandbox.provider_id;
+            let id = &sandbox.sandbox_provider_id;
             let status = known.kind(id).and_then(ProviderKind::status_page);
             let status = status.map(|page| SandboxesAct::GoTo(page.to_owned()));
             let status = status.map(|go| self.button(&chat.profile, "Check Status", go));

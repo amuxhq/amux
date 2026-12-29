@@ -135,7 +135,8 @@ impl ProfileRuntime {
         let mut agent = asked.agent.ok_or_else(|| invalid("a task has an agent"))?;
         let agent_id = uuid::Uuid::from_slice(&agent.agent_id)
             .map_err(|_| invalid("the agent's id is not sixteen bytes"))?;
-        let provider_id = self.provider_for(asked.provider_id, &asked.repository)?;
+        let sandbox_provider_id =
+            self.provider_for(asked.sandbox_provider_id, &asked.repository)?;
         let name = agent.name.clone().filter(|name| !name.is_empty());
         let name = name.unwrap_or_else(|| {
             daemon_core::names::assign_name(u128::from_be_bytes(*agent_id.as_bytes()), &|_| false)
@@ -171,7 +172,7 @@ impl ProfileRuntime {
             parent,
             started_by,
             repository: asked.repository.clone(),
-            provider_id: provider_id.clone(),
+            sandbox_provider_id: sandbox_provider_id.clone(),
             start_from: asked.start_from.clone(),
             outside_author: asked.outside_author.clone(),
             ..SharedSandbox::default()
@@ -191,7 +192,7 @@ impl ProfileRuntime {
             work: Some(Work::Task(agent)),
             ..SandboxConfig::default()
         };
-        self.remember_provider(&asked.repository, provider_id)?;
+        self.remember_provider(&asked.repository, sandbox_provider_id)?;
         let mut agent = self.make_sandbox(id, sandbox, task, first).await?;
         if let Some(agent) = &mut agent {
             agent.status.get_or_insert_default().settings = settings;
@@ -256,7 +257,7 @@ impl ProfileRuntime {
             .ok_or_else(|| failed(&"amux is only just starting"))?;
         let device = SharedDevice {
             platform: wire::Platform::Linux as i32,
-            name: self.runs_on(&sandbox.provider_id),
+            name: self.runs_on(&sandbox.sandbox_provider_id),
             pubkey,
             ..SharedDevice::default()
         };
@@ -334,8 +335,8 @@ impl ProfileRuntime {
                 )),
             };
         }
-        let last = last.map(|repository| repository.provider_id);
-        let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
+        let last = last.map(|repository| repository.sandbox_provider_id);
+        let newest = newest.map(|(_, sandbox)| sandbox.sandbox_provider_id);
         let usual = last.filter(|id| known.contains(id));
         usual
             .or(newest.filter(|id| known.contains(id)))
@@ -355,8 +356,14 @@ impl ProfileRuntime {
             })
     }
 
-    fn remember_provider(&self, address: &str, provider_id: Vec<u8>) -> Result<(), wire::Error> {
-        self.change_repository(address, |repository| repository.provider_id = provider_id)
+    fn remember_provider(
+        &self,
+        address: &str,
+        sandbox_provider_id: Vec<u8>,
+    ) -> Result<(), wire::Error> {
+        self.change_repository(address, |repository| {
+            repository.sandbox_provider_id = sandbox_provider_id
+        })
     }
 
     /// Changes what is known of the repository at `address`, if there is one.

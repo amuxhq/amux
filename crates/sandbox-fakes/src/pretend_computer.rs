@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
-use vm_core::{Amounts, Server};
+use vm_core::{Amounts, Computer};
 use vmd::{Config, Service};
 
 use crate::pretend_host::{Has, PretendHost};
@@ -26,12 +26,12 @@ const GIB: u64 = 1 << 30;
 const FREE_DISK_GB: u64 = 310;
 
 #[derive(Clone)]
-pub struct PretendServer(Arc<Shared>);
+pub struct PretendComputer(Arc<Shared>);
 
 struct Shared {
     dir: TempDir,
     account: Account,
-    facts: Mutex<Server>,
+    facts: Mutex<Computer>,
     host: PretendHost,
     runtime: Handle,
     by_administrator: Mutex<bool>,
@@ -47,7 +47,7 @@ pub struct Account {
     pub groups: Vec<String>,
 }
 
-/// How a server's `sudo` takes being asked.
+/// How a computer's `sudo` takes being asked.
 #[derive(Clone, Copy, Debug)]
 pub enum Sudo {
     Missing,
@@ -59,13 +59,13 @@ pub enum Sudo {
     DoesNotKnow,
 }
 
-impl Default for PretendServer {
+impl Default for PretendComputer {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl PretendServer {
+impl PretendComputer {
     /// One with room for five sandboxes, whose account `ada` gets root by
     /// `sudo`, for `open sesame`.
     pub fn new() -> Self {
@@ -76,7 +76,7 @@ impl PretendServer {
             let made = Command::new("mkfifo").arg(dir.join(pipe)).status();
             assert!(made.unwrap().success());
         }
-        let facts = Server {
+        let facts = Computer {
             mac: None,
             is_x86_64: true,
             is_container: false,
@@ -94,7 +94,7 @@ impl PretendServer {
             pressure: vm_core::Pressure::None,
             free_disk: facts.free_disk,
         };
-        let server = PretendServer(Arc::new(Shared {
+        let computer = PretendComputer(Arc::new(Shared {
             account: Account {
                 // Its service gives its socket to the account it is for.
                 uid: fs::metadata(&dir).unwrap().uid(),
@@ -109,10 +109,10 @@ impl PretendServer {
             serving: Mutex::default(),
             dir: files,
         }));
-        server.sudo(Sudo::Asks("open sesame"));
-        let shared = Arc::downgrade(&server.0);
+        computer.sudo(Sudo::Asks("open sesame"));
+        let shared = Arc::downgrade(&computer.0);
         std::thread::spawn(move || is_asked(&shared, &dir));
-        server
+        computer
     }
 
     pub fn account(&self) -> &Account {
@@ -139,7 +139,7 @@ impl PretendServer {
 
     /// Its machines, asked for on the service's own socket.
     pub fn machines(&self) -> Arc<dyn SandboxProvider> {
-        crate::own_server::at(self.socket().to_str().unwrap())
+        crate::own_computer::at(self.socket().to_str().unwrap())
     }
 
     /// Has its `sudo` be this one from now on. What it lets through has root's
@@ -182,7 +182,7 @@ impl PretendServer {
     }
 
     /// What is found on it, now.
-    pub fn facts(&self) -> Server {
+    pub fn facts(&self) -> Computer {
         self.0.facts.lock().unwrap().clone()
     }
 
@@ -246,7 +246,7 @@ impl PretendServer {
         let listener = vmd::listen_on(&socket, self.account().uid).unwrap();
         *serving = Some(self.0.runtime.spawn(async move {
             if let Err(error) = serve(host, root, socket, listener, version).await {
-                eprintln!("the pretend server's service ended: {error:#}");
+                eprintln!("the pretend computer's service ended: {error:#}");
             }
         }));
     }
@@ -293,15 +293,15 @@ impl Drop for Shared {
 
 /// Turns sandboxes on each time `sudo` let somebody ask for them. It waits for
 /// the next until the story's process ends.
-fn is_asked(server: &Weak<Shared>, dir: &Path) {
+fn is_asked(computer: &Weak<Shared>, dir: &Path) {
     while let Ok(asked) = fs::read_to_string(dir.join("asks")) {
         let mut gb = asked.split_whitespace().map(|gb| gb.parse().unwrap());
-        let (Some(memory_gb), Some(disk_gb), Some(server)) =
-            (gb.next(), gb.next(), server.upgrade())
+        let (Some(memory_gb), Some(disk_gb), Some(computer)) =
+            (gb.next(), gb.next(), computer.upgrade())
         else {
             return;
         };
-        PretendServer(server).turn_on(Amounts { memory_gb, disk_gb });
+        PretendComputer(computer).turn_on(Amounts { memory_gb, disk_gb });
         fs::write(dir.join("answers"), "\n").unwrap();
     }
 }
@@ -349,12 +349,12 @@ mod tests {
         disk_gb: 300,
     };
 
-    fn server() -> PretendServer {
-        let server = PretendServer::new();
+    fn computer() -> PretendComputer {
+        let computer = PretendComputer::new();
         let fake = provider_fakes::binaries::path("fake-provider");
-        let socat = program(&server.0.dir.path().join("m/bin"), "socat");
+        let socat = program(&computer.0.dir.path().join("m/bin"), "socat");
         install(&fake, &socat, &Plan::Socat).unwrap();
-        server
+        computer
     }
 
     const GB_8: Size = Size {
@@ -401,9 +401,9 @@ mod tests {
     /// machines never notice, awake or asleep.
     #[tokio::test(flavor = "multi_thread")]
     async fn machines_go_on_while_the_service_starts_again() {
-        let server = server();
-        server.turn_on(AMOUNTS);
-        let machines = server.machines();
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
+        let machines = computer.machines();
         let (awake, runs) = makes(&*machines, 1).await;
         let (asleep, sleeps) = makes(&*machines, 2).await;
         let left = "nohup sleep 900 >/dev/null 2>&1 & echo $!";
@@ -412,7 +412,7 @@ mod tests {
         machines.stop(&sleeps).await.unwrap();
         comes_to(&*machines, &asleep, Power::Asleep).await;
 
-        server.start();
+        computer.start();
         comes_to(&*machines, &awake, Power::Running).await;
         comes_to(&*machines, &asleep, Power::Asleep).await;
         let look = |pid: &str| format!("kill -0 {pid} && echo runs");
@@ -431,9 +431,9 @@ mod tests {
     /// What one has now decides, and not the size it may grow to.
     #[tokio::test(flavor = "multi_thread")]
     async fn as_many_are_awake_as_fit_by_what_they_have() {
-        let server = server();
-        server.turn_on(gb(16, 300));
-        let machines = server.machines();
+        let computer = computer();
+        computer.turn_on(gb(16, 300));
+        let machines = computer.machines();
         for number in 1..=5 {
             makes(&*machines, number).await;
         }
@@ -447,9 +447,9 @@ mod tests {
         };
         assert!(said.contains("16 GB"), "{said}");
         // They have been awake for a while, and use half of that.
-        server.start();
+        computer.start();
         let (sixth, _) = makes(&*machines, 6).await;
-        server.host().has_memory(&sixth.0, 7 * GIB_IN_MIB, 0);
+        computer.host().has_memory(&sixth.0, 7 * GIB_IN_MIB, 0);
         let refused = one_more(7).await;
         assert!(matches!(refused, Err(ProviderError::TooManyAwake { .. })));
     }
@@ -457,13 +457,13 @@ mod tests {
     /// A machine is made well before it starts.
     #[tokio::test(flavor = "multi_thread")]
     async fn what_a_machine_is_said_to_have_holds_from_before_it_starts() {
-        let server = server();
-        server.turn_on(AMOUNTS);
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
         let name = MachineName::new("test-0", &[1; 16], 1);
-        server.host().has_memory(&name.0, 3 * GIB_IN_MIB, 0);
-        server.host().has_disk(&name.0, 23 * GIB);
-        makes(&*server.machines(), 1).await;
-        let mut calls = crate::own_server::calls(server.socket().to_str().unwrap());
+        computer.host().has_memory(&name.0, 3 * GIB_IN_MIB, 0);
+        computer.host().has_disk(&name.0, 23 * GIB);
+        makes(&*computer.machines(), 1).await;
+        let mut calls = crate::own_computer::calls(computer.socket().to_str().unwrap());
         let is_so = async {
             loop {
                 let told = calls.list_machines(wire::ListMachinesRequest {});
@@ -480,11 +480,11 @@ mod tests {
     }
 
     /// Has two machines that have been awake for a while, with `gb` for both.
-    async fn two(server: &PretendServer, memory_gb: u32) -> [(MachineName, MachineRef); 2] {
-        server.turn_on(gb(memory_gb, 300));
-        let machines = server.machines();
+    async fn two(computer: &PretendComputer, memory_gb: u32) -> [(MachineName, MachineRef); 2] {
+        computer.turn_on(gb(memory_gb, 300));
+        let machines = computer.machines();
         let two = [makes(&*machines, 1).await, makes(&*machines, 2).await];
-        server.start();
+        computer.start();
         for (name, _) in &two {
             comes_to(&*machines, name, Power::Running).await;
         }
@@ -493,15 +493,15 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn one_that_grows_has_an_idle_one_sleep_early() {
-        let server = server();
+        let computer = computer();
         // As the amux in a machine does once nothing goes on there.
-        let amux = server.0.dir.path().join("m/bin/amux");
+        let amux = computer.0.dir.path().join("m/bin/amux");
         let sleeps = "#!/bin/sh\necho sleep | socat - VSOCK-CONNECT:2:1025\n";
         fs::write(&amux, sleeps).unwrap();
         fs::set_permissions(&amux, fs::Permissions::from_mode(0o755)).unwrap();
-        let [(grows, _), (idles, _)] = two(&server, 10).await;
-        let machines = server.machines();
-        server.host().has_memory(&grows.0, 3 * GIB_IN_MIB, 100);
+        let [(grows, _), (idles, _)] = two(&computer, 10).await;
+        let machines = computer.machines();
+        computer.host().has_memory(&grows.0, 3 * GIB_IN_MIB, 100);
         comes_to(&*machines, &idles, Power::Asleep).await;
         comes_to(&*machines, &grows, Power::Running).await;
     }
@@ -512,9 +512,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn one_stopped_for_want_of_memory_goes_on_by_itself() {
         for is_watched in [false, true] {
-            let server = server();
-            let [slow, fast] = two(&server, 15).await;
-            let machines = server.machines();
+            let computer = computer();
+            let [slow, fast] = two(&computer, 15).await;
+            let machines = computer.machines();
             let (stops, stays) = match is_watched {
                 false => (&fast, &slow),
                 true => (&slow, &fast),
@@ -529,8 +529,8 @@ mod tests {
                 // Until it is heard that somebody looks.
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
-            server.host().has_memory(&slow.0.0, 7 * GIB_IN_MIB, 50);
-            server
+            computer.host().has_memory(&slow.0.0, 7 * GIB_IN_MIB, 50);
+            computer
                 .host()
                 .has_memory(&fast.0.0, 7 * GIB_IN_MIB + 100, 100);
             comes_to(&*machines, &stops.0, Power::Paused).await;
@@ -542,7 +542,7 @@ mod tests {
             let still = all.machine(&stops.0).unwrap().power;
             assert_eq!(still, Power::Paused, "it would come and go");
             // A minute later.
-            let paused = server.root().join("store/machines").join(&stops.0.0);
+            let paused = computer.root().join("store/machines").join(&stops.0.0);
             let paused = fs::File::options().write(true).open(paused.join("paused"));
             let before = std::time::SystemTime::now() - Duration::from_secs(61);
             paused.unwrap().set_modified(before).unwrap();
@@ -558,13 +558,13 @@ mod tests {
     /// Only what sandboxes have counts, and never what else is on the disk.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_disk_they_may_use_goes_both_ways() {
-        let server = server();
-        server.turn_on(gb(8, 100));
-        let machines = server.machines();
+        let computer = computer();
+        computer.turn_on(gb(8, 100));
+        let machines = computer.machines();
         let (name, _) = makes(&*machines, 1).await;
-        server.host().has_disk(&name.0, 30 * GIB);
-        server.has_free(200);
-        let mut calls = crate::own_server::calls(server.socket().to_str().unwrap());
+        computer.host().has_disk(&name.0, 30 * GIB);
+        computer.has_free(200);
+        let mut calls = crate::own_computer::calls(computer.socket().to_str().unwrap());
         // It looks at the disk of one that is awake each second.
         let told = loop {
             let told = calls.describe_machines(wire::DescribeMachinesRequest {});
@@ -590,7 +590,7 @@ mod tests {
         assert!(give(25).await.unwrap_err().contains("30 GB"));
         give(60).await.unwrap();
         // Somebody's own films.
-        server.has_free(40);
+        computer.has_free(40);
         let told = calls.describe_machines(wire::DescribeMachinesRequest {});
         let told = told.await.unwrap().into_inner();
         assert_eq!(told.used_disk_bytes >> 30, 30);
@@ -600,15 +600,15 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn the_real_service_does_what_a_provider_must() {
-        let server = server();
-        server.turn_on(AMOUNTS);
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
         let bench = Bench {
             mark: "test-0".into(),
             patience: Duration::from_secs(20),
             look: Duration::from_millis(50),
             real: false,
         };
-        let found = check(&*server.machines(), &bench).await;
+        let found = check(&*computer.machines(), &bench).await;
         assert_eq!(found.wrong(), 0, "{found}");
     }
 }

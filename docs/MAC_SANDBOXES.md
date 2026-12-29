@@ -1,10 +1,10 @@
 # Sandboxes on a Mac
 
 *For anyone changing how a Mac holds its person's own sandboxes: the engine,
-the service in the daemon, and what differs from a server.*
+the service in the daemon, and what differs from a Linux computer.*
 
-A Mac holds sandboxes as [a Linux server](SANDBOX_SERVERS.md) does, by the same
-rules and behind the same calls, so every device sees one more server of its
+A Mac holds sandboxes as [a Linux computer](SANDBOX_COMPUTERS.md) does, by the same
+rules and behind the same calls, so every device sees one more computer of its
 person's.
 
 It needs Apple silicon and macOS 15.
@@ -12,17 +12,17 @@ It needs Apple silicon and macOS 15.
 ## The parts
 
 - `vm-core` decides each machine's next step and whether another fits, as on a
-  server.
+  computer.
 - `vmd` does the steps. What it asks of the computer it is on is its `Host`:
-  `host.rs` is a server with Firecracker, `mac.rs` a Mac with amux's own engine.
+  `host.rs` is a Linux computer with Firecracker, `mac.rs` a Mac with amux's own engine.
 - `mac-vm` is that engine, `amux internal machine <folder>`: one process is one
   machine. Its devices are in `vm-devices`.
 - `vm-net` runs in each machine and is its network, with the Mac opening the
   connections.
 
-## What differs from a server
+## What differs from a Linux computer
 
-| | Server | Mac |
+| | Linux | Mac |
 | --- | --- | --- |
 | Holds the machines | A root service of its own, `amux vmd` | The person's daemon. Nothing takes root |
 | While amux restarts | Machines run on | Machines run on, each process being its own |
@@ -45,7 +45,7 @@ machine.
 
 ## Sleeping and waking
 
-As on a server, the memory file, the disk and the state are of one moment, and
+As on a Linux computer, the memory file, the disk and the state are of one moment, and
 the disk is cloned before a wake so that one that fails can be undone. What is
 different is how the pages to write are found. A machine's memory is a private
 mapping of the file it last slept in, so the pages that macOS made its own are
@@ -61,7 +61,7 @@ moved further than it waited, and sets them.
 
 When amux is stopped, its sandboxes are put to sleep first, and they run on
 through an update or a crash
-([the rules](SANDBOX_SERVERS.md#when-amux-or-the-computer-stops)). A Mac that
+([the rules](SANDBOX_COMPUTERS.md#when-amux-or-the-computer-stops)). A Mac that
 shuts down asks every program to end before it ends them. A machine doesn't
 listen to that (`SIGTERM`), or it would be gone before the daemon had saved it.
 One that isn't saved in time starts from its disk, as after a power cut.
@@ -76,7 +76,7 @@ Machines take processors a class below what a person starts themselves
 
 ## Memory and disk
 
-The rules are [a server's](SANDBOX_SERVERS.md#limits). No kernel holds the
+The rules are [a Linux computer's](SANDBOX_COMPUTERS.md#limits). No kernel holds the
 machines to a limit here, so macOS's own word is listened to besides: while it
 says that memory is short no machine starts, and those doing nothing are asked to
 sleep; once it says that it is critical, one that somebody isn't looking at is
@@ -95,8 +95,8 @@ without a `state.json` as it starts, and goes on deleting.
 ## The image
 
 A Mac can't make a Linux filesystem. So [`sandbox-image.yml`](../.github/workflows/sandbox-image.yml),
-which builds the image for servers and providers, also builds it for ARM and makes
-the disk and the kernel of it that a server makes for itself (`sandbox/disk.sh`).
+which builds the image for Linux computers and providers, also builds it for ARM and makes
+the disk and the kernel of it that a Linux computer makes for itself (`sandbox/disk.sh`).
 Both are published, compressed, as one version of `ghcr.io/amuxhq/sandbox`, and
 `sandbox/mac-image.txt` names it by digest. While that is empty a Mac offers no
 sandboxes, unless one is named for it (below).
@@ -108,7 +108,7 @@ deleted as soon as the new one is here. Until then new machines start from the
 old one.
 
 What the image needs as a machine and nowhere else is in `sandbox/machine/`. A
-server adds the same as it unpacks the image.
+computer adds the same as it unpacks the image.
 
 ## amux in new machines
 
@@ -120,7 +120,7 @@ installed reads its channel's. It is checked as an update is
 
 The disk of amux and the agents is made on the Mac whenever one of them has a
 newer version: a machine started from the image, with a shell in place of
-systemd, unpacks them. As on a server, a sandbox gets it when it next starts from
+systemd, unpacks them. As on a Linux computer, a sandbox gets it when it next starts from
 its disk.
 
 ## Trying it on a Mac
@@ -155,21 +155,21 @@ image, and a sandbox is such a computer.
 
 `vmd-proof` holds sandboxes without a daemon. `$VMD_SOCKET` is `service.sock` in
 the folder they are in, for every other command of it
-([the list](SANDBOX_SERVERS.md)):
+([the list](SANDBOX_COMPUTERS.md)):
 
 ```sh
 vmd-proof mac-on /tmp/sandboxes /tmp/image 16 60
 vmd-proof mac /tmp/sandboxes .wt/build/amux /tmp/amux-linux-arm64   # until it is stopped
 ```
 
-`just live sandboxes server <keys file>` makes the checks every provider passes,
-with a line `server: /tmp/sandboxes/service.sock` in the file.
+`just live sandboxes device <keys file>` makes the checks every provider passes,
+with a line `device: /tmp/sandboxes/service.sock` in the file.
 `AMUX_TEST_MAC_SANDBOXES=/tmp/sandboxes` lets the ignored test that uses a
-server's machines as a paired device does
-(`sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`) use a Mac's.
+computer's machines as a paired device does
+(`sandbox_computers::a_computers_machines_are_used_over_the_link_to_it`) use a Mac's.
 `vmd-proof cycles` and `cuts` have databases sleep and wake while the service, or
 everything, is killed; `$VMD_KILL` is a script that does it, given the name of
-the unit it is on a server. `vmd-proof sleep-all` is what amux does as it is
+the unit it is on a Linux computer. `vmd-proof sleep-all` is what amux does as it is
 stopped.
 
 ## Rejected

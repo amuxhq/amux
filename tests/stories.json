@@ -339,8 +339,8 @@
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone asks in the system's own dialog."
     },
     {
-      "name": "hosts.unpair-server",
-      "shows": "Asking before a server with sandboxes is unpaired, saying that they stay on it.",
+      "name": "hosts.unpair-computer",
+      "shows": "Asking before a computer with sandboxes is unpaired, saying that they stay on it.",
       "clients": ["phone", "desktop"],
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows."
     },
@@ -410,8 +410,8 @@
       "why": "A phone has no SSH to add a machine with."
     },
     {
-      "name": "add.done-server",
-      "shows": "A server added that can run sandboxes too, with what turns them on.",
+      "name": "add.done-computer",
+      "shows": "A computer added that can run sandboxes too, with what turns them on.",
       "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
@@ -580,7 +580,7 @@
     },
     {
       "name": "sandboxes.chat-getting-ready",
-      "shows": "A chat whose sandbox starts once the person’s server is ready.",
+      "shows": "A chat whose sandbox starts once the person’s computer is ready.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
@@ -669,43 +669,43 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.servers",
-      "shows": "The person’s own servers beside a provider: ready, getting ready, one that couldn’t be set up, one that can be, one that can’t, and one that is another account’s.",
+      "name": "sandboxes.computers",
+      "shows": "The person’s own computers beside a provider: ready, getting ready, one that couldn’t be set up, one that can be, one that can’t, and one that is another account’s.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-set-up",
-      "shows": "Turning sandboxes on for a server: how much they may have, and the account’s password there.",
+      "name": "sandboxes.computer-set-up",
+      "shows": "Turning sandboxes on for a computer: how much they may have, and the account’s password there.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-wrong-password",
+      "name": "sandboxes.computer-wrong-password",
       "shows": "The same after a password that isn’t right.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-begun",
-      "shows": "The same while the server starts on it, which goes on by itself.",
+      "name": "sandboxes.computer-begun",
+      "shows": "The same while the computer starts on it, which goes on by itself.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-administrator",
-      "shows": "A server whose administrator has to do it: the command for them.",
+      "name": "sandboxes.computer-administrator",
+      "shows": "A computer whose administrator has to do it: the command for them.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-change",
-      "shows": "Changing how much sandboxes on a server may have.",
+      "name": "sandboxes.computer-change",
+      "shows": "Changing how much sandboxes on a computer may have.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.server-turn-off",
-      "shows": "Asking before sandboxes on a server are turned off, which deletes them.",
+      "name": "sandboxes.computer-turn-off",
+      "shows": "Asking before sandboxes on a computer are turned off, which deletes them.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
-      "name": "sandboxes.new-server",
-      "shows": "A new sandbox with nothing connected, where a server of the person’s could run it.",
+      "name": "sandboxes.new-computer",
+      "shows": "A new sandbox with nothing connected, where a computer of the person’s could run it.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

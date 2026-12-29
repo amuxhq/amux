@@ -8,4 +8,4 @@ mod imp;
 #[path = "other.rs"]
 mod imp;
 
-pub use imp::places;
+pub use imp::paths;

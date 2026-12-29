@@ -2,13 +2,11 @@
 //! script an agent proposes for others, and in nothing said of one that fails.
 
 use prost::Message as _;
+use sandbox_core::settings::{SHORTEST, made, settings, telling};
 use wire::shared_sign_in::SignIn;
 use wire::{SharedFile, SharedSignIn, SharedValue};
 
 use crate::files::file_name;
-
-/// Shorter ones are anywhere by chance.
-const SHORTEST: usize = 8;
 
 /// Something of the person's, and what they would call it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,169 +52,49 @@ pub fn secrets(
             && !is_absent(path)
             && let Ok(file) = SharedFile::decode(held)
         {
-            let text = String::from_utf8_lossy(&file.contents);
-            let mut found = |name: String, value: &str| {
-                if !is_public(value) {
-                    let value = value.as_bytes().to_vec();
-                    secrets.push(Secret { name, value });
-                }
-            };
-            let (settings, is_all) = settings(&text);
-            for (variable, value) in settings {
-                for part in telling(&variable, &value) {
-                    found(format!("`{variable}` of `{path}`"), part);
-                }
-            }
-            if is_all {
-                continue;
-            }
-            let whole = file.contents.trim_ascii();
-            for part in made(&text) {
-                // The one key of a file that is nothing else is that file.
-                if part != text.trim().trim_end_matches('=') {
-                    found(format!("part of `{path}`"), part);
-                }
-            }
-            // A key may be no text at all. Git is asked of one line at a time.
-            let line = std::str::from_utf8(whole).ok();
-            let line = line.filter(|text| !text.contains('\n'));
-            if !line.is_some_and(&is_public) {
-                secrets.push(Secret {
-                    name: format!("`{path}`"),
-                    value: whole.to_vec(),
-                });
-            }
+            secrets.extend(in_file(path, &file.contents, &is_public));
         }
     }
     secrets.retain(|secret| secret.value.len() >= SHORTEST);
     secrets
 }
 
-/// The variables a file like `.env` sets, and whether that is all there is in
-/// it. A value in quotes may go over several lines.
-fn settings(text: &str) -> (Vec<(String, String)>, bool) {
-    let (mut found, mut is_all) = (Vec::new(), true);
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let line = line.trim();
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+/// The secrets in the file at `path`, as [`secrets`] finds them.
+pub fn in_file(path: &str, contents: &[u8], is_public: impl Fn(&str) -> bool) -> Vec<Secret> {
+    let mut secrets = Vec::new();
+    let text = String::from_utf8_lossy(contents);
+    let mut found = |name: String, value: &str| {
+        if value.len() >= SHORTEST && !is_public(value) {
+            let value = value.as_bytes().to_vec();
+            secrets.push(Secret { name, value });
         }
-        let setting = line.split_once('=').filter(|(name, value)| {
-            let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
-            // A key in base64 may end in some of these.
-            let is_key = value.trim_matches('=').is_empty() && is_random(name.trim());
-            !name.trim().is_empty() && name.trim().chars().all(plain) && !is_key
-        });
-        let Some((name, value)) = setting else {
-            is_all = false;
-            continue;
-        };
-        let value = value.trim();
-        let quote = value.chars().next().filter(|first| "\"'`".contains(*first));
-        let value = match quote {
-            None => value.split(" #").next().unwrap_or(value).trim().to_owned(),
-            Some(quote) => {
-                let mut whole = value[1..].to_owned();
-                while !whole.contains(quote) {
-                    let Some(more) = lines.next() else { break };
-                    whole.push('\n');
-                    whole.push_str(more);
-                }
-                whole.split(quote).next().unwrap_or_default().to_owned()
-            }
-        };
-        found.push((name.trim().to_owned(), value));
-    }
-    (found, is_all)
-}
-
-/// The parts of a setting's value that would give something away wherever
-/// they were found: the password in an address, each line of a key, a value
-/// whose name says that it is secret or that nobody would pick by hand. One
-/// that is secret by its name is so whole too: a password may be words none
-/// of which says anything.
-fn telling<'a>(name: &str, value: &'a str) -> Vec<&'a str> {
-    const SAY_SO: [&str; 10] = [
-        "KEY",
-        "SECRET",
-        "TOKEN",
-        "PASS",
-        "PWD",
-        "CREDENTIAL",
-        "PRIVATE",
-        "AUTH",
-        "SALT",
-        "SIGNATURE",
-    ];
-    let name = name.to_uppercase();
-    let says_so = SAY_SO.iter().any(|word| name.contains(word));
-    let whole = [value].into_iter().filter(|_| says_so);
-    let parts = value.split(['\n', '"', '\'', ' ', ',']);
-    // A key's lines are often written as one, with `\n` between.
-    let parts = parts.flat_map(|part| part.split("\\n"));
-    parts
-        .flat_map(|part| match part.split_once("://") {
-            None => vec![(part, says_so)],
-            Some((_, rest)) => {
-                let (before, query) = rest.split_once('?').unwrap_or((rest, ""));
-                let (user, place) = match before.rsplit_once('@') {
-                    Some((user, place)) => (Some(user), place),
-                    None => (None, before),
-                };
-                let password = user.and_then(|user| user.split_once(':'));
-                let whole = says_so.then_some((part, true));
-                password
-                    .map(|(_, password)| (password, true))
-                    .into_iter()
-                    .chain(
-                        user.filter(|_| password.is_none())
-                            .map(|user| (user, false)),
-                    )
-                    .chain(query.split('&').filter_map(|pair| {
-                        let (_, value) = pair.split_once('=')?;
-                        Some((value, false))
-                    }))
-                    .chain(place.split('/').map(|part| (part, false)))
-                    .chain(whole)
-                    .collect()
-            }
-        })
-        .filter(|(part, sure)| part.len() >= SHORTEST && (*sure || is_random(part)))
-        .map(|(part, _)| part)
-        .filter(|part| !says_so || *part != value)
-        .chain(whole)
-        .collect()
-}
-
-/// The parts of a file of any form that look made by a machine. Not its every
-/// line: any script may say `adapter: postgresql`.
-fn made(text: &str) -> Vec<&str> {
-    let words = text.split(|c: char| c.is_whitespace() || "\"'`,;<>".contains(c));
-    words
-        .flat_map(|word| word.split("\\n"))
-        .flat_map(|word| match word.contains("://") {
-            true => telling("", word),
-            false => {
-                let parts = word.split([':', '=']);
-                parts.filter(|part| is_random(part)).collect()
-            }
-        })
-        .collect()
-}
-
-/// Whether `text` looks made by a machine: a long run of letters and digits
-/// mixed, or the shape of a UUID.
-fn is_random(text: &str) -> bool {
-    let is_mixed = |run: &str| {
-        run.bytes().any(|byte| byte.is_ascii_digit())
-            && run.bytes().any(|byte| byte.is_ascii_alphabetic())
     };
-    let hex = |run: &str| run.bytes().all(|byte| byte.is_ascii_hexdigit());
-    let uuid = text.split('-').map(str::len).eq([8, 4, 4, 4, 12]) && text.split('-').all(hex);
-    let runs = text.split(|c: char| !(c.is_ascii_alphanumeric() || "+/=".contains(c)));
-    uuid || runs.into_iter().any(|run| run.len() >= 16 && is_mixed(run))
+    let (settings, is_all) = settings(&text);
+    for it in settings {
+        for part in telling(it.name, it.value) {
+            found(format!("`{}` of `{path}`", it.name), part);
+        }
+    }
+    if is_all {
+        return secrets;
+    }
+    let whole = contents.trim_ascii();
+    for part in made(&text) {
+        // The one key of a file that is nothing else is that file.
+        if part != text.trim().trim_end_matches('=') {
+            found(format!("part of `{path}`"), part);
+        }
+    }
+    // A key may be no text at all. Git is asked of one line at a time.
+    let line = std::str::from_utf8(whole).ok();
+    let line = line.filter(|text| !text.contains('\n'));
+    if !line.is_some_and(&is_public) {
+        secrets.push(Secret {
+            name: format!("`{path}`"),
+            value: whole.to_vec(),
+        });
+    }
+    secrets
 }
 
 /// `text` with every secret in it blotted out.

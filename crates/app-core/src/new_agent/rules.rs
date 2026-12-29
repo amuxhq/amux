@@ -71,6 +71,7 @@ impl NewAgent {
             }
             NewAgentAct::LookAtFiles => self.looked = super::Looked::Again,
             NewAgentAct::TurnFile { path, on } => self.turn_file(path, on),
+            NewAgentAct::TakePersonal(on) => self.leaves_personal = !on,
             NewAgentAct::AddFiles(paths) => {
                 if let Some(files) = &mut self.files {
                     files.add(profile, paths, cx);
@@ -346,6 +347,12 @@ impl NewAgent {
                 sandboxes.share_files(profile, repository, picked, cx);
             }
         }
+        if let RunsIn::NewSandbox = place
+            && !self.leaves_personal
+            && let Some(request) = self.personal.take().and_then(|found| found.request())
+        {
+            sandboxes.copy_personal(profile, request, cx);
+        }
         let asked = self
             .settings(place)
             .map(|it| crate::ControlsSummary::asked(&it));
@@ -413,6 +420,7 @@ impl NewAgent {
         self.choosing = None;
         self.close_start_from();
         self.files = None;
+        self.personal = None;
         self.not_changed = None;
         if self.page.message.is_blank() {
             self.page = match &self.last {

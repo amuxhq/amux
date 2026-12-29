@@ -29,10 +29,18 @@ pub struct Need {
     /// The line is about something that went wrong.
     pub failed: bool,
     pub button: Option<Button>,
+    /// Whether it is to be, where that is the person's to say.
+    pub switch: Option<Switch>,
     /// The files there are to choose among, while they are.
     pub files: Option<NeedsFiles>,
     /// Shows those again.
     pub reopen: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switch {
+    pub on: bool,
+    pub turn: Offer,
 }
 
 /// What one is about, for its picture.
@@ -45,6 +53,8 @@ pub enum NeedOf {
     Agent(String),
     Repository,
     Files,
+    /// What the person tells every agent, and their skills.
+    Personal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +94,7 @@ impl Need {
             state: NeedState::Done,
             failed: false,
             button: None,
+            switch: None,
             files: None,
             reopen: Offer::Hidden,
         }
@@ -99,6 +110,12 @@ impl Need {
 /// Whether nothing is left to do about any of them but the files.
 fn ready(rows: &[Need]) -> bool {
     rows.iter().all(|row| row.state != NeedState::Open)
+}
+
+/// Whether the person has never had one.
+pub(super) fn is_first_of_all(known: Known<'_>) -> bool {
+    let mut repositories = known.said.repositories.iter();
+    known.said.sandboxes.is_empty() && repositories.all(|at| at.sets_up_first)
 }
 
 impl NewAgent {
@@ -120,10 +137,10 @@ impl NewAgent {
             return (!rows.is_empty()).then_some(NeedsCard { title: None, rows });
         };
         let ready = ready(&rows);
-        let first_of_all = known.said.sandboxes.is_empty()
-            && known.said.repositories.iter().all(|at| at.sets_up_first);
+        let first_of_all = is_first_of_all(known);
         let name = words::repository(&files.repository);
         rows.extend(self.files_needed(profile, files, ready));
+        rows.extend(self.personal_offered(profile, told));
         Some(NeedsCard {
             title: Some(words::first_sandbox((!first_of_all).then_some(name), ready)),
             rows,
@@ -265,6 +282,23 @@ impl NewAgent {
         })
     }
 
+    /// The person's instructions and skills on this computer, while amux holds
+    /// none.
+    fn personal_offered(&self, profile: &ProfileId, told: &Told) -> Option<Need> {
+        let found = self.personal.as_ref()?.comes_to()?;
+        let here = told.fleet_so_far(profile)?.here()?.platform().this()?;
+        let line = format!("{found}, copied from {}", here.within);
+        let on = !self.leaves_personal;
+        let turn = act(profile, NewAgentAct::TakePersonal(!on));
+        Some(Need {
+            switch: Some(Switch {
+                on,
+                turn: Offer::Ready(turn),
+            }),
+            ..Need::new(NeedOf::Personal, words::PERSONAL, line)
+        })
+    }
+
     /// Notes whether something else is missing beside the files.
     pub(super) fn settle_needs(&mut self, profile: &ProfileId, sandboxes: &Sandboxes, told: &Told) {
         if self.files.is_none() {
@@ -287,7 +321,8 @@ impl NeedsCard {
         let offers = self.rows.iter().flat_map(|row| {
             let files = row.files.iter().flat_map(|files| &files.ticks);
             let button = row.button.iter().map(|button| &button.act);
-            let all = button.chain([&row.reopen]);
+            let switch = row.switch.iter().map(|switch| &switch.turn);
+            let all = button.chain([&row.reopen]).chain(switch);
             all.chain(files.map(|file| &file.turn))
         });
         offers.filter_map(Offer::ready)

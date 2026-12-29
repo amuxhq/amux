@@ -1,4 +1,4 @@
-//! Fields of one line: a name, a search.
+//! Fields: a name, a search, a text.
 
 use std::hash::Hash;
 
@@ -21,9 +21,29 @@ pub fn line_field<I: Into<DeskIntent>>(
     set: Type,
     typed: impl Fn(kit::Edit) -> I + 'static,
 ) -> Field<Do> {
+    core_field(key, given, set, 0.0, typed)
+}
+
+/// A field of many lines for words the core holds.
+pub fn lines_field<I: Into<DeskIntent>>(
+    key: impl Hash,
+    given: &kit::Given,
+    set: Type,
+    typed: impl Fn(kit::Edit) -> I + 'static,
+) -> Field<Do> {
+    core_field(key, given, set, 4.0, typed)
+}
+
+fn core_field<I: Into<DeskIntent>>(
+    key: impl Hash,
+    given: &kit::Given,
+    set: Type,
+    leading: f32,
+    typed: impl Fn(kit::Edit) -> I + 'static,
+) -> Field<Do> {
     let look = Look {
         set,
-        leading: 0.0,
+        leading,
         ink: TEXT,
         placeholder: SECONDARY,
         caret: TEXT,

@@ -26,6 +26,7 @@ mod new_agent;
 mod offers;
 mod over;
 mod pairing;
+mod personal;
 mod picker;
 mod places;
 mod qr;

@@ -270,3 +270,33 @@ fn a_new_sandboxs_chat_has_the_persons_message_and_what_is_happening() {
     assert!(text.contains("Fix the flaky cart spec"), "{text}");
     assert!(text.contains("Starting the sandbox"), "{text}");
 }
+
+/// The keys in a shared file are dots but on the line the person is on, and
+/// what they write is what amux keeps.
+#[test]
+fn a_shared_file_is_changed_with_its_keys_as_dots() {
+    let mut seen = boxed(Sandboxes::in_use);
+    seen.press('w');
+    walk_to(&mut seen, "enter edit");
+    seen.code(KeyCode::Enter);
+    let text = seen.text();
+    assert!(text.contains("PORT=3000"), "{text}");
+    for key in ["kfw83nx02", "sk_test_4eC", "re_8XyQ"] {
+        assert!(!text.contains(key), "{key} shows:\n{text}");
+    }
+    // It opens after its last line.
+    seen.code(KeyCode::Up);
+    seen.code(KeyCode::Up);
+    let text = seen.text();
+    assert!(text.contains("RESEND_API_KEY=re_8XyQ"), "{text}");
+    assert!(!text.contains("sk_test_4eC"), "{text}");
+    seen.typed("# ");
+    walk_to(&mut seen, "›  [Save]");
+    seen.code(KeyCode::Enter);
+    let saved = asked(&seen, |asked| match asked {
+        Request::SaveSharedFile(saved) => Some(saved.contents.clone()),
+        _ => None,
+    });
+    let changed = shown::ENV.replace("RESEND", "# RESEND");
+    assert_eq!(saved, [changed.into_bytes()]);
+}

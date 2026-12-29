@@ -1589,6 +1589,7 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/os:os",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
             "//third-party/rust:prost",

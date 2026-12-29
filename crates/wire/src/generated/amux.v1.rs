@@ -11095,12 +11095,13 @@ pub struct SetUpProposal {
     pub number: u32,
     #[prost(bytes = "vec", tag = "2")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Absent: the repository cannot be set up, for the reason in `summary`.
+    /// Absent with nothing in `adds`: the repository cannot be set up, for the
+    /// reason in `summary`.
     #[prost(message, optional, tag = "3")]
     pub script: ::core::option::Option<SetUpScript>,
     #[prost(string, tag = "4")]
     pub summary: ::prost::alloc::string::String,
-    /// What it adds to shared files, for its script to work.
+    /// What it adds to shared files, which may be all it proposes.
     #[prost(message, repeated, tag = "5")]
     pub adds: ::prost::alloc::vec::Vec<AddedToFile>,
 }
@@ -11114,17 +11115,15 @@ impl ::prost::Name for SetUpProposal {
         "type.googleapis.com/amux.v1.SetUpProposal".into()
     }
 }
-/// Lines a setup adds to a shared file. A person is shown the path and the
-/// names, and never the lines.
+/// Lines a setup adds to a shared file, each `NAME=value`. They go between a
+/// person's devices, and until it is answered: a client is told an
+/// `AddedNames` in place of them.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct AddedToFile {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// What the lines name: `PORT`, `DATABASE_URL`.
-    #[prost(string, repeated, tag = "2")]
-    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(bytes = "vec", tag = "3")]
+    #[prost(bytes = "vec", tag = "2")]
     pub lines: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for AddedToFile {
@@ -22864,7 +22863,8 @@ pub struct SandboxStatus {
     pub said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
     pub size: ::core::option::Option<SandboxSize>,
-    /// A setup its agent proposes, while nobody has answered.
+    /// A setup its agent proposes, while nobody has answered. What it adds to
+    /// files is in `proposal_adds`.
     #[prost(message, optional, tag = "10")]
     pub proposal: ::core::option::Option<SetUpProposal>,
     /// What that would replace; absent where the repository is not set up.
@@ -22901,6 +22901,8 @@ pub struct SandboxStatus {
     /// The plan that has no machine of its size, where it was refused for that.
     #[prost(message, optional, tag = "21")]
     pub plan: ::core::option::Option<SandboxPlan>,
+    #[prost(message, repeated, tag = "22")]
+    pub proposal_adds: ::prost::alloc::vec::Vec<AddedNames>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -22910,6 +22912,26 @@ impl ::prost::Name for SandboxStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxStatus".into()
+    }
+}
+/// What a proposed setup adds to a file later sandboxes get, as it is in the
+/// sandbox. The values stay between the person's devices.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AddedNames {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// `STRIPE_KEY`, `PORT`.
+    #[prost(string, repeated, tag = "2")]
+    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for AddedNames {
+    const NAME: &'static str = "AddedNames";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AddedNames".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AddedNames".into()
     }
 }
 /// What a person pays a provider for.
@@ -23722,6 +23744,113 @@ impl ::prost::Name for ForgetSharedFileResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ForgetSharedFileResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindPersonalRequest {}
+impl ::prost::Name for FindPersonalRequest {
+    const NAME: &'static str = "FindPersonalRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FindPersonalRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FindPersonalRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FindPersonalResponse {
+    /// Each once, where several agents have the same.
+    #[prost(message, repeated, tag = "1")]
+    pub texts: ::prost::alloc::vec::Vec<FoundText>,
+    #[prost(message, repeated, tag = "2")]
+    pub skills: ::prost::alloc::vec::Vec<FoundSkill>,
+}
+impl ::prost::Name for FindPersonalResponse {
+    const NAME: &'static str = "FindPersonalResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FindPersonalResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FindPersonalResponse".into()
+    }
+}
+/// What an agent on this device is told.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct FoundText {
+    /// Inside the person's home folder: `.claude/CLAUDE.md`.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub contents: ::prost::alloc::string::String,
+    /// Why it cannot be copied, for its person to read; empty where it can.
+    #[prost(string, tag = "3")]
+    pub refused_because: ::prost::alloc::string::String,
+}
+impl ::prost::Name for FoundText {
+    const NAME: &'static str = "FoundText";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FoundText".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FoundText".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FoundSkill {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// In its own words, from its `SKILL.md`.
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    /// All its files together.
+    #[prost(uint64, tag = "3")]
+    pub bytes: u64,
+    /// As on `FoundText`.
+    #[prost(string, tag = "4")]
+    pub refused_because: ::prost::alloc::string::String,
+}
+impl ::prost::Name for FoundSkill {
+    const NAME: &'static str = "FoundSkill";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FoundSkill".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FoundSkill".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ImportPersonalRequest {
+    /// The `path` of the text to have; empty leaves the instructions as they are.
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub skills: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ImportPersonalRequest {
+    const NAME: &'static str = "ImportPersonalRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ImportPersonalRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ImportPersonalRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ImportPersonalResponse {}
+impl ::prost::Name for ImportPersonalResponse {
+    const NAME: &'static str = "ImportPersonalResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ImportPersonalResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ImportPersonalResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -24641,6 +24770,57 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "ForgetSharedFile"));
             self.inner.unary(req, path, codec).await
         }
+        /// What the agents on this device are told and their skills, to copy.
+        pub async fn find_personal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FindPersonalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FindPersonalResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/FindPersonal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "FindPersonal"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Copies what is named of them into what every sandbox gets: all, or none
+        /// and why. The files on this device stay as they are.
+        pub async fn import_personal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ImportPersonalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ImportPersonalResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ImportPersonal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ImportPersonal"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Takes up a machine none of this person's devices knows.
         pub async fn recover_machine(
             &mut self,
@@ -24912,6 +25092,23 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::ForgetSharedFileRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ForgetSharedFileResponse>,
+            tonic::Status,
+        >;
+        /// What the agents on this device are told and their skills, to copy.
+        async fn find_personal(
+            &self,
+            request: tonic::Request<super::FindPersonalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FindPersonalResponse>,
+            tonic::Status,
+        >;
+        /// Copies what is named of them into what every sandbox gets: all, or none
+        /// and why. The files on this device stay as they are.
+        async fn import_personal(
+            &self,
+            request: tonic::Request<super::ImportPersonalRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ImportPersonalResponse>,
             tonic::Status,
         >;
         /// Takes up a machine none of this person's devices knows.
@@ -26024,6 +26221,97 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ForgetSharedFileSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/FindPersonal" => {
+                    #[allow(non_camel_case_types)]
+                    struct FindPersonalSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::FindPersonalRequest>
+                    for FindPersonalSvc<T> {
+                        type Response = super::FindPersonalResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FindPersonalRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::find_personal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FindPersonalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ImportPersonal" => {
+                    #[allow(non_camel_case_types)]
+                    struct ImportPersonalSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ImportPersonalRequest>
+                    for ImportPersonalSvc<T> {
+                        type Response = super::ImportPersonalResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ImportPersonalRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::import_personal(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ImportPersonalSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

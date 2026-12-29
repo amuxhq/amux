@@ -12,5 +12,6 @@ pub mod news;
 pub mod places;
 pub mod provider;
 pub mod rest;
+pub mod settings;
 pub mod setup;
 pub mod tell;

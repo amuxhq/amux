@@ -44,6 +44,8 @@ pub struct DrawnField {
     pub called: String,
     /// What is written is not shown.
     pub secret: bool,
+    /// The keys in it are dots, but on the line the person is on.
+    pub hides_keys: bool,
     /// It takes a number.
     pub number_wanted: bool,
 }

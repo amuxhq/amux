@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use wire::{ByteKey, SandboxTrouble, SetUpStanding};
 
 use super::connect::Stage;
+use super::personal::{PersonalPage, PersonalRow};
 use super::rules::lacks_pro;
+use super::text::SharedText;
 use super::{Known, MachineSize, ProviderKind, Sandboxes, SandboxesAct, Sheet, ready, words};
 use crate::accounts::{AccountsAct, Standing};
 use crate::kit::{Given, ProfileId, Told};
@@ -23,6 +25,10 @@ pub struct SandboxesPage {
     pub providers: Vec<ProviderGroup>,
     pub repositories: Vec<RepositoryRow>,
     pub sign_ins: Vec<SignInRow>,
+    /// What every agent is told, and their skills; and all of it in place of
+    /// the rest while it is open.
+    pub personal: PersonalRow,
+    pub personal_page: Option<PersonalPage>,
     /// Said under the sign-ins.
     pub reads_everything: String,
     /// Paired devices nobody has said are this person's.
@@ -113,9 +119,12 @@ pub struct RepositoryRow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SharedFileRow {
     pub path: String,
+    /// When it was changed, and whether an agent's lines were added to it.
+    pub changed: String,
     /// Where it is not what a sandbox works with.
     pub said: Option<String>,
-    pub remove: Button,
+    /// Opens it to be changed, or taken away.
+    pub edit: Button,
 }
 
 /// A setup that is another than it was not long ago: the words, and then the
@@ -201,6 +210,7 @@ pub struct SandboxSheet {
     pub adds: Option<AddsFile>,
     /// What would be lost: in which chat, and how much of it.
     pub losses: Vec<(String, String)>,
+    pub text: Option<SheetText>,
     pub field: Option<SheetField>,
     /// Set apart from the rest: what to know before going on.
     pub note: Option<SheetNote>,
@@ -235,6 +245,19 @@ pub struct SheetField {
 pub struct SheetNote {
     pub title: String,
     pub words: String,
+}
+
+/// A text of many lines to be changed, as wide as the sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetText {
+    /// What it is, for whoever does not see it.
+    pub name: String,
+    pub given: Given,
+    /// Where [`super::keys`] finds one, it is dots but on the line the person
+    /// is on.
+    pub hides_keys: bool,
+    /// Said under it.
+    pub note: Option<String>,
 }
 
 /// How much of one thing, out of what there is.
@@ -333,6 +356,12 @@ impl Sandboxes {
             providers: Vec::new(),
             repositories: Vec::new(),
             sign_ins: Vec::new(),
+            personal: PersonalRow {
+                title: words::PERSONAL.to_owned(),
+                line: String::new(),
+                edit: self.button(profile, "Edit", SandboxesAct::OpenPersonal),
+            },
+            personal_page: None,
             reads_everything: words::READS_EVERYTHING.to_owned(),
             yours: Vec::new(),
             unknown: Vec::new(),
@@ -351,6 +380,8 @@ impl Sandboxes {
         page.sign_ins = words::programs()
             .map(|program| self.sign_in(profile, known, program))
             .collect();
+        page.personal = self.personal_row(profile, known);
+        page.personal_page = self.personal_page(profile, known);
         page.yours = self.yours(profile, known);
         page.unknown = (said.unknown_machines.iter())
             .map(|machine| {
@@ -468,14 +499,16 @@ impl Sandboxes {
                 .collect(),
             files: (at.files.iter())
                 .map(|file| {
-                    let forget = SandboxesAct::ForgetFile {
+                    let edit = SandboxesAct::EditText(SharedText::File {
                         repository: address(),
                         path: file.path.clone(),
-                    };
+                    });
+                    let now = jiff::Zoned::now();
                     SharedFileRow {
+                        changed: words::changed(file.changed_at_ms, file.from_agent, &now),
                         path: file.path.clone(),
                         said: (file.in_git).then(|| words::GIT_HAS.to_owned()),
-                        remove: self.button(profile, "Remove", forget),
+                        edit: self.button(profile, "Edit", edit),
                     }
                 })
                 .collect(),
@@ -614,6 +647,7 @@ impl Sandboxes {
             ticks: Vec::new(),
             adds: None,
             losses: Vec::new(),
+            text: None,
             field: None,
             note: None,
             working: None,
@@ -839,6 +873,71 @@ impl Sandboxes {
                     .collect();
                 sheet.put_away.label = "Done".to_owned();
             }
+            Sheet::Text(it) => {
+                sheet.title = it.of.title();
+                sheet.words.push(it.of.about());
+                sheet.problem = it.problem();
+                let is_open = it.is_open();
+                if it.is_loading() || it.is_saving() {
+                    let working = if it.is_saving() {
+                        "Saving…"
+                    } else {
+                        "Opening it…"
+                    };
+                    sheet.working = Some(working.to_owned());
+                }
+                if is_open {
+                    let hides_keys = it.of.holds_keys();
+                    let has_keys = hides_keys && !super::keys(&it.typed.words().text).is_empty();
+                    sheet.text = Some(SheetText {
+                        name: sheet.title.clone(),
+                        given: it.typed.given(),
+                        hides_keys,
+                        note: has_keys.then(|| words::KEYS_SHOW.to_owned()),
+                    });
+                    sheet.buttons.push(button("Save", SandboxesAct::SaveText));
+                }
+                if !it.is_loading() && !it.is_saving() {
+                    let remove = SandboxesAct::RemoveText(it.of.clone());
+                    sheet.aside = Some(button("Remove…", remove));
+                }
+            }
+            Sheet::RemoveText(of) => {
+                sheet.title = match of {
+                    SharedText::Instructions => "Remove Your Instructions?".to_owned(),
+                    of => format!("Remove {}?", of.title()),
+                };
+                sheet.words.push(words::removes(of));
+                sheet.loses = true;
+                sheet.buttons.push(button("Remove", SandboxesAct::Confirm));
+            }
+            Sheet::Import(it) => {
+                let here = known.and_then(|known| known.fleet?.here()?.platform().this());
+                let this = here.map_or("This Computer", |this| this.name);
+                sheet.title = format!("Import from {this}");
+                sheet.problem = it.problem();
+                sheet.working = it.working().map(str::to_owned);
+                if sheet.working.is_some() {
+                    return Some(sheet);
+                }
+                sheet.amounts.extend(it.choice(profile));
+                sheet.ticks = it.ticks(profile);
+                sheet.ticks_title = (!sheet.ticks.is_empty()).then(|| "Skills".to_owned());
+                if sheet.amounts.is_empty() && sheet.ticks.is_empty() {
+                    if sheet.problem.is_none() {
+                        sheet.words.push(words::NOTHING_PERSONAL.to_owned());
+                    }
+                    return Some(sheet);
+                }
+                sheet.words.push(words::COPIED_ONCE.to_owned());
+                sheet.buttons.push(match it.request() {
+                    None => Button {
+                        label: "Import".to_owned(),
+                        act: Offer::Disabled(Why::NotFilledIn),
+                    },
+                    Some(_) => button("Import", SandboxesAct::ImportPersonal),
+                });
+            }
             Sheet::Server(it) => {
                 let known = known?;
                 let host = known.fleet?.host(&it.host)?;
@@ -880,6 +979,10 @@ impl Sandboxes {
         if let Some(adds) = &sheet.adds {
             let id = crate::FieldId::SandboxFile(profile.clone());
             return Some((id, adds.given.clone()));
+        }
+        if let Some(text) = &sheet.text {
+            let id = crate::FieldId::SandboxText(profile.clone());
+            return Some((id, text.given.clone()));
         }
         let field = sheet.field.as_ref()?;
         let id = match field.secret {

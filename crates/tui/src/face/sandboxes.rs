@@ -13,11 +13,12 @@ use app_term::{Needs, TermIntent};
 use ratatui::style::{Modifier, Style};
 
 use super::doc::{Doc, MARGIN};
+use super::personal;
 use crate::text::{str_width, wrap};
 use crate::theme::Theme;
 
 /// Where what is under a line starts.
-const UNDER: usize = MARGIN + 2;
+pub(super) const UNDER: usize = MARGIN + 2;
 
 /// A button's words as a row's action, which the footer says in lower case.
 pub(super) fn verb(button: &Button) -> String {
@@ -129,6 +130,7 @@ fn card(doc: &mut Doc, it: &NeedsCard) {
     }
     let label = |one: &Need| one.button.as_ref().map(|it| format!("[{}]", it.label));
     let widest = it.rows.iter().map(|one| match one.reopen {
+        _ if one.switch.is_some() => 3,
         Offer::Hidden => label(one).map_or(1, |label| str_width(&label)),
         _ => str_width(CHANGE),
     });
@@ -140,6 +142,9 @@ fn card(doc: &mut Doc, it: &NeedsCard) {
         match (&one.button, one.state) {
             (Some(button), _) => press(doc, &format!("[{}]", button.label), &button.act),
             _ if one.reopen != Offer::Hidden => press(doc, CHANGE, &one.reopen),
+            _ if let Some(it) = &one.switch => {
+                press(doc, if it.on { "[x]" } else { "[ ]" }, &it.turn);
+            }
             (None, NeedState::Done) => {
                 doc.put("✓", theme.ok());
             }
@@ -181,6 +186,9 @@ pub(super) fn can_run(doc: &mut Doc, it: &CanRun) {
 }
 
 pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
+    if let Some(page) = &page.personal_page {
+        return personal::page(doc, page);
+    }
     let theme = doc.theme;
     doc.blank().line().put("Sandboxes", theme.emphasis());
     if page.loading {
@@ -225,6 +233,7 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
             .put(&one.line, ink)
             .offer(&verb(&one.sign_in), &one.sign_in.act);
     }
+    personal::row(doc, &page.personal, column);
     doc.para(&page.reads_everything, MARGIN, theme.faint());
     if let Some(title) = &page.unknown_title {
         doc.blank().para(title, MARGIN, theme.muted());
@@ -309,7 +318,9 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
         doc.line()
             .put("  All get  ", theme.faint())
             .put(&file.path, theme.muted())
-            .careful(&verb(&file.remove), &file.remove.act);
+            .put("  ", theme.faint())
+            .put(&file.changed, theme.faint())
+            .offer(&verb(&file.edit), &file.edit.act);
         if let Some(said) = &file.said {
             doc.para(said, MARGIN + "  All get  ".len(), theme.faint());
         }
@@ -413,6 +424,9 @@ pub(super) fn sheet(
         let add = Act::Sandboxes(profile.clone(), SandboxesAct::AddTyped);
         let field = FieldId::SandboxFile(profile.clone());
         fields.put(doc, field, "", Some(TermIntent::Act(add)));
+    }
+    if let Some(text) = &it.text {
+        personal::text(doc, profile, text, fields);
     }
     if let Some(field) = &it.field {
         doc.asking = Some(doc.stops().len());

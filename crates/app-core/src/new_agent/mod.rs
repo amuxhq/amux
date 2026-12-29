@@ -53,6 +53,7 @@ use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
 use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::personal::Importing;
 pub use crate::{FolderChoice, NewAgentPick};
 
 /// What differs between apps in how an agent is started.
@@ -123,6 +124,9 @@ pub enum NewAgentAct {
     Repository(String),
     /// In a sandbox on this, by the provider's id.
     RunOn(ByteKey),
+    /// Copies the person's instructions and skills with the first sandbox, or
+    /// leaves them out.
+    TakePersonal(bool),
     /// Whether the repository's sandboxes get this file.
     TurnFile {
         path: String,
@@ -222,6 +226,10 @@ pub struct NewAgent {
     points: Points,
     /// The files Git does not have of a repository that has had no sandbox.
     files: Option<RepositoryFiles>,
+    /// What this computer has of the person's instructions and skills, before
+    /// their first sandbox.
+    personal: Option<Importing>,
+    leaves_personal: bool,
     looked: Looked,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.

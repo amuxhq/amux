@@ -737,8 +737,14 @@ impl Body {
             let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
-            self.news
-                .extend((profile.sandboxes).settle(id, in_front, self.takes_copied, cx));
+            let shows = shown(Page::Sandboxes);
+            self.news.extend((profile.sandboxes).settle(
+                id,
+                in_front,
+                shows,
+                self.takes_copied,
+                cx,
+            ));
             let guards = self.guards_secrets;
             (profile.secrets).settle(id, guards, in_front, shown(Page::Secrets), cx);
         }

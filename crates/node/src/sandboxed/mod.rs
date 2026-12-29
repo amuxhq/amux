@@ -521,14 +521,18 @@ impl Sandboxed {
         if roused.is_some() {
             self.rouse(runtime).await;
         }
-        self.puts_in_place(runtime, &config).await?;
+        let undid_a_script = self.puts_in_place(runtime, &config).await?;
         // Answered once its chat is there, so a device that follows it finds
         // the chat it already shows.
         self.do_work(runtime).await.map_err(|why| {
             // There is no chat to say it in.
             self.at_step(SandboxStep::Failed, why.clone());
             failed("starting its agent")(why)
-        })
+        })?;
+        if undid_a_script {
+            self.resumes();
+        }
+        Ok(())
     }
 
     /// The secrets its agent may ask to use, of which it is told no more.
@@ -540,12 +544,12 @@ impl Sandboxed {
     }
 
     /// Trusts whom `config` names, and puts what an agent here may use where
-    /// it looks for it.
+    /// it looks for it. Answers as [`Self::put_files`] does.
     async fn puts_in_place(
         self: &Arc<Self>,
         runtime: &Arc<ProfileRuntime>,
         config: &SandboxConfig,
-    ) -> Result<(), wire::Error> {
+    ) -> Result<bool, wire::Error> {
         self.set_controllers(runtime, config).await?;
         if let Some(edge) = runtime.edge() {
             edge.line(config.server.as_ref());
@@ -566,12 +570,12 @@ impl Sandboxed {
             .await?;
         }
         let (sandboxed, given) = (self.clone(), config.clone());
-        blocking(move || {
+        let undid_a_script = blocking(move || {
             sign_ins::apply(&places(&sandboxed.root), &given.values)?;
-            sandboxed
-                .put_files(&given)
-                .and_then(|()| sandboxed.instructs())
-                .map_err(std::io::Error::other)
+            let undid_a_script = sandboxed.put_files(&given);
+            let undid_a_script = undid_a_script.map_err(std::io::Error::other)?;
+            sandboxed.instructs().map_err(std::io::Error::other)?;
+            Ok(undid_a_script)
         })
         .await
         .map_err(failed("putting what it may use in place"))?;
@@ -582,7 +586,7 @@ impl Sandboxed {
                 .await
                 .map_err(failed("using its token"))?;
         }
-        Ok(())
+        Ok(undid_a_script)
     }
 
     /// Trusts the devices that control it, and no others.

@@ -201,10 +201,16 @@ pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {
 
 /// Whether the sandbox `id` proposed its setup before the one in use was
 /// saved. Its agent did not know of that one, and using its own would undo
-/// what a person has since said yes to.
+/// what a person has since said yes to. Lines for a file are added to it as
+/// it is by then.
 pub fn is_older(list: &List, id: HostId) -> bool {
     let proposed = list.entry(&format!("{PROPOSAL}{id}"));
-    let saved = proposal(list, id).and_then(|held| script(list, &held.repository));
+    let held = proposal(list, id);
+    let held = held.filter(|held| {
+        let proposal = held.proposal.as_ref();
+        proposal.is_none_or(|proposal| proposal.script.is_some())
+    });
+    let saved = held.and_then(|held| script(list, &held.repository));
     proposed
         .zip(saved)
         .is_some_and(|(proposed, saved)| proposed.stamp.at_ms < saved.saved_at_ms)

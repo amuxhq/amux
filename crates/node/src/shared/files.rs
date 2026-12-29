@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 use daemon_core::workspaces::needs::held_back;
 use prost::Message as _;
-use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name};
+use sandbox_guest::files::{FILE, INSTRUCTIONS, SKILL, file_name};
 use sandbox_guest::scripts::{asked_for, is_tracked, submodule_of};
 use shared_values::List;
 use wire::shared_file_name::Name;
@@ -26,6 +26,10 @@ use crate::workspaces::needs::needed;
 
 /// The most offered: a repository with more is asking for something else.
 const MOST: usize = 50;
+
+/// The most that all files a repository shares may be together, and all a
+/// person's instructions and skills: every sandbox is told all of it.
+pub(super) const MOST_TOGETHER: usize = 1024 * 1024;
 
 /// Opens what a repository keeps encrypted in Git, so it is offered whether
 /// the project says that it needs it or not.
@@ -73,7 +77,7 @@ pub fn personal(list: &List) -> PersonalStatus {
 
 /// What a skill says it is for, from the head of its `SKILL.md`; empty where
 /// it says nothing.
-fn described(skill: &str) -> String {
+pub(super) fn described(skill: &str) -> String {
     let mut lines = skill.lines();
     if lines.next().map(str::trim_end) != Some("---") {
         return String::new();
@@ -120,7 +124,7 @@ fn skill_name(skill: &str) -> Result<String, wire::Error> {
 }
 
 /// `path` when it names a file inside a repository that is not Git's own.
-fn inside(path: &str) -> Result<&str, wire::Error> {
+pub(crate) fn inside(path: &str) -> Result<&str, wire::Error> {
     let plain = !path.is_empty()
         && !path.contains('\\')
         && Path::new(path).components().all(
@@ -172,10 +176,13 @@ fn read(root: &Path, path: &str) -> Result<SharedFile, wire::Error> {
         from_agent: false,
     };
     if file.encoded_len() > shared_values::MAX_VALUE {
-        let said = format!("{path} is too large to share: 64 KB is the most");
-        return Err(wire_error(ErrorCode::InvalidArgument, said));
+        return Err(wire_error(ErrorCode::InvalidArgument, too_large(path)));
     }
     Ok(file)
+}
+
+pub(super) fn too_large(path: &str) -> String {
+    format!("{path} is too large to share: 64 KB is the most")
 }
 
 /// The file a person picked at `path`, which may be anywhere on this
@@ -206,7 +213,7 @@ fn picked(root: &Path, path: &str) -> Result<FoundFile, wire::Error> {
 /// The files the checkout at `root` has that its sandboxes could start with:
 /// those a new worktree of it gets, but what looks like production starts
 /// unpicked.
-fn find(root: &Path) -> Vec<FoundFile> {
+pub(crate) fn find(root: &Path) -> Vec<FoundFile> {
     let mut found = needed(root).unwrap_or_default();
     found.push(MASTER_KEY.to_owned());
     found.sort();
@@ -221,6 +228,34 @@ fn find(root: &Path) -> Vec<FoundFile> {
         path,
     };
     found.into_iter().map(offered).collect()
+}
+
+/// Says that the file listed as `name` is one too many.
+fn too_much(name: &str) -> wire::Error {
+    let what = match name.starts_with(FILE) {
+        true => "all files a repository shares",
+        false => "your instructions and skills",
+    };
+    let said = format!("1 MB is the most for {what} together");
+    wire_error(ErrorCode::InvalidArgument, said)
+}
+
+/// How much is kept in the files that count together with the one listed as
+/// `name`: those of its repository, or all a person gives every sandbox.
+fn size_beside(list: &List, name: &str) -> usize {
+    let size = |value: &[u8]| SharedFile::decode(value).map_or(0, |file| file.contents.len());
+    let under = |prefix: &str| {
+        let files = list.under(prefix);
+        let others = files.filter(|(rest, ..)| name.strip_prefix(prefix) != Some(rest));
+        others.map(|(.., value)| size(value)).sum::<usize>()
+    };
+    match name.strip_prefix(FILE).and_then(|it| it.split_once("//")) {
+        Some((repository, _)) => under(&file_name(repository, "")),
+        None => {
+            let instructions = list.get(INSTRUCTIONS).filter(|_| name != INSTRUCTIONS);
+            under(SKILL) + instructions.map_or(0, size)
+        }
+    }
 }
 
 /// Refuses a repository no file can be kept for: `//` in a name is where the
@@ -316,9 +351,58 @@ impl ProfileRuntime {
         Ok(())
     }
 
+    /// Keeps `file`, unless its repository would then share more than may be,
+    /// or the person's instructions and skills be more together.
     fn keep_file(&self, name: &str, file: &SharedFile) -> Result<(), wire::Error> {
+        if file.encoded_len() > shared_values::MAX_VALUE {
+            let name = name.rsplit("//").next().unwrap_or(name);
+            return Err(wire_error(ErrorCode::InvalidArgument, too_large(name)));
+        }
+        let beside = self.shared().read(|list| size_beside(list, name));
+        if beside + file.contents.len() > MOST_TOGETHER {
+            return Err(too_much(name));
+        }
         let kept = self.shared().set(name, file.encode_to_vec());
         kept.map(drop).map_err(|error| error.to_wire())
+    }
+
+    /// Keeps all of `files`, by name, in place of what there is of `skills`.
+    pub(super) fn keep_personal(
+        &self,
+        files: BTreeMap<String, SharedFile>,
+        skills: &[String],
+    ) -> Result<(), wire::Error> {
+        let of_these = |name: &str| {
+            let skill = name.strip_prefix(SKILL).and_then(|it| it.split_once("//"));
+            skill.is_some_and(|(skill, _)| skills.iter().any(|it| it == skill))
+        };
+        let size = |value: &[u8]| SharedFile::decode(value).map_or(0, |file| file.contents.len());
+        let (gone, stays) = self.shared().read(|list| {
+            let (mut gone, mut stays) = (Vec::new(), 0);
+            for (path, _, value) in list.under(SKILL) {
+                let name = format!("{SKILL}{path}");
+                match of_these(&name) {
+                    true if !files.contains_key(&name) => gone.push(name),
+                    true => {}
+                    false => stays += size(value),
+                }
+            }
+            let text = list.get(INSTRUCTIONS);
+            let text = text.filter(|_| !files.contains_key(INSTRUCTIONS));
+            (gone, stays + text.map_or(0, size))
+        });
+        let new: usize = files.values().map(|file| file.contents.len()).sum();
+        if stays + new > MOST_TOGETHER {
+            return Err(too_much(INSTRUCTIONS));
+        }
+        for name in gone {
+            let gone = self.shared().delete(&name);
+            gone.map_err(|error| error.to_wire())?;
+        }
+        for (name, file) in &files {
+            self.keep_file(name, file)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn read_shared_file(

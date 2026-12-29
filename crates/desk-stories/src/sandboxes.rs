@@ -6,7 +6,7 @@ use app_core::fleet::FleetAct;
 use app_core::kit::Kind;
 use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
 use app_core::previews::PreviewsAct;
-use app_core::sandboxes::{ProviderKind, SandboxesAct};
+use app_core::sandboxes::{ProviderKind, SandboxesAct, SharedText};
 use app_core::{Act, Button, FieldId, Page};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::shown::{self, SHOP, SITE};
@@ -158,6 +158,8 @@ pub const SCENES: &[Scene] = &[
     starting_one,
     the_first,
     sharing_files,
+    a_shared_file,
+    instructions_and_skills,
     in_its_chat,
     starting_slowly,
     tools_beside_it,
@@ -281,6 +283,33 @@ fn sharing_files(screens: &Screens) {
     at.show(screens, "sandboxes.share-files");
 }
 
+/// The shop's `.env` open to be changed.
+fn a_shared_file(screens: &Screens) {
+    let mut at = boxed(Sandboxes::in_use);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    let env = SharedText::File {
+        repository: SHOP.to_owned(),
+        path: ".env".to_owned(),
+    };
+    at.does(SandboxesAct::EditText(env));
+    at.show(screens, "sandboxes.edit-file");
+}
+
+/// What every agent is told, and the person's skills, on
+/// a page of their own, and what is on this Mac to copy.
+fn instructions_and_skills(screens: &Screens) {
+    let mut at = boxed(|at| {
+        at.in_use();
+        at.told();
+        at.to_import();
+    });
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.does(SandboxesAct::OpenPersonal);
+    at.show(screens, "sandboxes.personal");
+    at.does(SandboxesAct::FindPersonal);
+    at.show(screens, "sandboxes.import");
+}
+
 /// An agent proposes how the shop is set up, then another line of it where
 /// what it works on is a stranger's; and what is said once one is used.
 fn setting_up(screens: &Screens) {
@@ -293,6 +322,8 @@ fn setting_up(screens: &Screens) {
         it.outside_author = Some("pat-dev".to_owned());
     });
     at.show(screens, "sandboxes.set-up-change");
+    at.sandbox_is(|it| shown::proposes_a_key(it, &agent.agent));
+    at.show(screens, "sandboxes.add-key");
     at.sandbox_is(|it| {
         it.set_up_ready = Some(wire::SetUpReady {
             agent_id: agent.agent.clone(),

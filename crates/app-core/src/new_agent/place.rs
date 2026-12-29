@@ -14,6 +14,7 @@ use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::personal::Importing;
 use crate::sandboxes::{Known, Sandboxes, words};
 use crate::{Button, NewAgentChoices, Notice, Offer, Why};
 
@@ -488,6 +489,17 @@ impl NewAgent {
         }
         if let Some(files) = &mut self.files {
             files.settle(cx);
+        }
+        let offers = self.files.is_some()
+            && Known::of(profile, cx.told()).is_some_and(|known| {
+                let here = known.fleet.and_then(|fleet| fleet.here());
+                let is_computer = here.is_some_and(|here| here.platform().this().is_some());
+                is_computer && super::needs::is_first_of_all(known) && !known.has_personal()
+            });
+        match &mut self.personal {
+            _ if !offers => self.personal = None,
+            Some(found) => drop(found.settle(cx)),
+            None => self.personal = Some(Importing::find(profile, cx)),
         }
         self.settle_needs(profile, sandboxes, cx.told());
         if place == RunsIn::Folder {

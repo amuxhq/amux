@@ -236,7 +236,8 @@ fn need(look: &Look, it: &Need) -> El<Do> {
             NeedOf::Cloud => icons::CLOUD,
             NeedOf::Agent(_) => icons::SANDBOX,
             NeedOf::Repository => icons::GIT_BRANCH,
-            NeedOf::Files => icons::FILE_TEXT,
+            // A phone has no instructions to copy.
+            NeedOf::Files | NeedOf::Personal => icons::FILE_TEXT,
         };
         mark(icon, side, MUTED)
     });

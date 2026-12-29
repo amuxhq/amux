@@ -22,7 +22,7 @@ use gui::window::accesskit::Role;
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, frame, message_field, round, with_code};
 use crate::controls::{
-    Controls, Tone, dismiss, help, line_across, popover, small_button, spinner, typed_in,
+    Controls, Tone, dismiss, help, line_across, popover, small_button, spinner, switch, typed_in,
 };
 use crate::does::Shares;
 use crate::fields::{line_field, refused};
@@ -345,6 +345,7 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         NeedOf::Agent(agent) => provider_tile(agent, &it.name, TILE),
         NeedOf::Repository => device_tile(icons::GIT_BRANCH, TILE),
         NeedOf::Files => device_tile(icons::FILE_TEXT, TILE),
+        NeedOf::Personal => device_tile(icons::USER, TILE),
     };
     let (set, ink) = match (&it.of, it.failed) {
         // Closed, it lists the paths of those picked.
@@ -357,6 +358,7 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         words(span(it.line.clone(), set, ink)),
     ]);
     let end = match (&it.button, it.state) {
+        _ if let Some(it_is) = &it.switch => switch(&it.name, it_is.on, offer(&it_is.turn)),
         (Some(button), _) => {
             let tone = if first { Tone::Primary } else { Tone::Quiet };
             small_button(&button.label, tone, offer(&button.act))

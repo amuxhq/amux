@@ -472,9 +472,7 @@ fn a_daemon_that_ends_while_it_deletes_leaves_no_half_folder_and_the_next_finish
     assert!(!tree.exists());
 }
 
-// Unix only by nature: where Buck2 keeps what it says of a daemon, by the
-// path of its tree from `/`.
-#[cfg(unix)]
+#[cfg(unix)] // Unix only by nature: Buck2 keeps a daemon's files by its tree's path from `/`
 #[test]
 fn buck2s_folder_stays_while_its_daemon_runs_and_the_others_go() {
     let place = Place::new();
@@ -748,7 +746,7 @@ fn a_worktree_says_which_files_it_could_not_get() {
     assert_eq!(run_git(&tree, &["status", "--porcelain"]), "");
 }
 
-#[cfg(unix)]
+#[cfg(unix)] // Unix only by nature: making a link on Windows takes an administrator
 #[test]
 fn a_link_is_not_followed_into_a_worktree() {
     let place = Place::new();
@@ -815,7 +813,7 @@ fn a_start_has_the_latest_unless_a_fetch_just_ended_or_fails() {
 
 /// A slow fetch is waited for three seconds. It ends behind the agent that
 /// has started by then, whose files stay as they are.
-#[cfg(unix)]
+#[cfg(unix)] // Unix only by nature: the slow fetch is a script for sh
 #[test]
 fn a_slow_fetch_holds_nobody_up_and_changes_nothing_under_an_agent() {
     use std::os::unix::fs::PermissionsExt;

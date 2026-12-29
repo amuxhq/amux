@@ -59,7 +59,7 @@ amux new claude --worktree    # in a new worktree, as w does
 The home screen lists your agents in sections:
 
 - **Pinned:** agents you pinned, kept at the top.
-- **Needs you:** agents waiting on an answer from you.
+- **Needs you:** agents waiting on an answer from you, and any that could not start.
 - **Idle:** agents at rest, ready for more.
 - **Working:** agents at work, a line each. There's nothing to read until
   they stop.

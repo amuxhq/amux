@@ -129,6 +129,12 @@ pub(crate) fn answer(
 ) -> Result<Answering, Request> {
     let kept = here.shell.sandboxes.clone();
     let on = kept.borrow().on;
+    if let Request::ListStartPoints(list) = &request
+        && let Some(wire::list_start_points_request::Of::Folder(folder)) = &list.of
+        && here.shell.asked_about(folder)
+    {
+        here.nudge();
+    }
     let is_theirs = matches!(
         request,
         Request::Sandboxes(_)

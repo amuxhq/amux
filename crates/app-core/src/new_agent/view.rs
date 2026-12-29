@@ -61,7 +61,7 @@ pub struct NewAgentView {
     /// there is to say.
     pub enter: Offer,
     pub unattached: Option<NotAttached>,
-    /// Why this is back.
+    /// Why this is back, where the notice doesn't say it.
     pub why: Option<WhyNot>,
     pub put_away: Offer,
     /// How many other starts came back, and wait for this page to be free.
@@ -222,7 +222,10 @@ impl NewAgent {
             step: self.step(place).map_or(Offer::Hidden, of),
             start,
             unattached: page.unattached.clone(),
-            why: page.why.clone(),
+            why: page
+                .why
+                .clone()
+                .filter(|_| self.did_not_start_from().is_none()),
             put_away: match says {
                 true => of(NewAgentAct::PutAwayNotices),
                 false => Offer::Hidden,

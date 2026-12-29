@@ -592,6 +592,13 @@ impl SessionFollow {
         !self.sending.is_empty() || self.waits()
     }
 
+    /// Nothing follows from how what it sent lands.
+    pub(super) fn let_go(self, flight: &mut Flight) {
+        for sent in self.sending {
+            sent.outcome.hand_over(flight, |_, _| {});
+        }
+    }
+
     /// Lets nothing more go of what waits its turn.
     pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
         for input in std::mem::take(&mut self.behind) {

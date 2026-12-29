@@ -20,6 +20,8 @@ use crate::{Button, NewAgentChoices, Notice, Offer, Why};
 /// How long the branches are waited for before the menu stops saying so.
 /// One can always be typed.
 const PATIENCE_MS: Ms = 8_000;
+/// With this many branches listed there may be others that were not.
+const MAY_BE_MORE: usize = 100;
 /// How many branches and pull requests the menu lists of each.
 const LISTED: usize = 8;
 
@@ -252,10 +254,8 @@ impl NewAgent {
         if let Some(picked) = &self.page.repository {
             return Some(picked.clone());
         }
-        let host = self.host(profile, told);
-        if let Some(folder) = &self.page.folder {
-            let mut listed = host?.folders.iter();
-            let at = listed.find(|at| at.path == folder.path)?;
+        if self.page.folder.is_some() {
+            let at = self.listed_folder(profile, told)?;
             let remote = at.checkout.as_ref()?.remote.clone();
             return remote.filter(|remote| clones(remote));
         }
@@ -280,6 +280,41 @@ impl NewAgent {
             .or_else(|| places.iter().find(connected))
             .or(places.first())
             .cloned()
+    }
+
+    /// Whether a branch is known not to be there: GitHub said which there are,
+    /// or the repository has no other copy to have it. One that is only not
+    /// listed may have been pushed since.
+    fn lacks_branch(&self, name: &str, profile: &ProfileId, told: &Told) -> bool {
+        let points = &self.points;
+        let Some(found) = points.found.as_ref() else {
+            return false;
+        };
+        if points.asked.is_some() || points.failed || found.branches.len() >= MAY_BE_MORE - 1 {
+            return false;
+        }
+        let only_copy = || {
+            let checkout = self.listed_folder(profile, told)?.checkout.as_ref()?;
+            Some(self.place(profile, told) == RunsIn::NewWorktree && checkout.remote.is_none())
+        };
+        (found.no_pull_requests.is_none() || only_copy() == Some(true))
+            && found.default_branch != name
+            && !found.branches.iter().any(|at| at.name == name)
+    }
+
+    /// The branch it was to start from, where there is none of that name.
+    fn missing_branch(&self, profile: &ProfileId, told: &Told) -> Option<&str> {
+        match &self.page.from {
+            StartPoint::Branch(name) if self.lacks_branch(name, profile, told) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The folder chosen, as its device lists it.
+    fn listed_folder<'a>(&self, profile: &ProfileId, told: &'a Told) -> Option<&'a wire::Folder> {
+        let path = &self.page.folder.as_ref()?.path;
+        let mut listed = self.host(profile, told)?.folders.iter();
+        listed.find(|at| at.path == *path)
     }
 
     /// The pull request chosen and not yet allowed, with what there is to
@@ -349,9 +384,13 @@ impl NewAgent {
         }
     }
 
-    /// Whether the code it starts from may run: that of a pull request from
-    /// outside waits for the person's word, in a worktree as in a sandbox.
-    pub(super) fn may_run_its_code(&self) -> Result<(), Why> {
+    /// Whether what it starts from is there and its code may run: that of a
+    /// pull request from outside waits for the person's word, in a worktree
+    /// as in a sandbox.
+    pub(super) fn may_start_from(&self, profile: &ProfileId, told: &Told) -> Result<(), Why> {
+        if self.missing_branch(profile, told).is_some() {
+            return Err(Why::NoSuchBranch);
+        }
         match self.outside_pull() {
             Some(_) => Err(Why::NotConfirmed),
             None => Ok(()),
@@ -480,14 +519,22 @@ impl NewAgent {
         let place = self.place(profile, told);
         let repository = self.repository(profile, told);
         let here = told.fleet_so_far(profile).and_then(|fleet| fleet.here());
+        let host = self.host(profile, told).filter(|host| host.reachable());
+        let of_folder = || {
+            let path = self.page.folder.as_ref()?.path.clone();
+            Some((host?.host_id().to_vec(), Of::Folder(path)))
+        };
         let of = match place {
-            RunsIn::Folder => None,
-            RunsIn::NewWorktree => {
-                let host = self.host(profile, told).filter(|host| host.reachable());
-                let folder = self.page.folder.as_ref();
-                host.zip(folder)
-                    .map(|(host, at)| (host.host_id().to_vec(), Of::Folder(at.path.clone())))
+            // A folder its device doesn't list is one it knows nothing of
+            // until it is asked about it.
+            RunsIn::Folder | RunsIn::NewSandbox
+                if self.page.repository.is_none()
+                    && self.listed_folder(profile, told).is_none() =>
+            {
+                of_folder()
             }
+            RunsIn::Folder => None,
+            RunsIn::NewWorktree => of_folder(),
             RunsIn::NewSandbox => here
                 .zip(repository.clone())
                 .map(|(here, repository)| (here.host_id().to_vec(), Of::Repository(repository))),
@@ -609,7 +656,10 @@ impl NewAgent {
             }
         };
         let of_a_folder = self.page.folder.is_some() && self.page.repository.is_none();
-        let detail_of = match of_a_folder && self.repository(profile, told).is_none() {
+        // Not of one that is still being looked at.
+        let known = self.listed_folder(profile, told).is_some() || !self.points.looking();
+        let has_none = of_a_folder && known && self.repository(profile, told).is_none();
+        let detail_of = match has_none {
             true => "This folder has no repository to clone",
             false => "A machine of its own",
         };
@@ -758,6 +808,14 @@ impl NewAgent {
                     (name, "A new branch from this one")
                 }
             };
+            if let StartPoint::Branch(branch) = &named
+                && self.lacks_branch(branch, profile, told)
+            {
+                return StartRow {
+                    pick: Offer::Disabled(Why::NoSuchBranch),
+                    ..row(named, name, Some("There is no such branch".to_owned()))
+                };
+            }
             row(named, name, Some(detail.to_owned()))
         });
         let looking = self.points.looking().then(|| match self.points.found {
@@ -794,6 +852,17 @@ impl NewAgent {
         })
     }
 
+    /// Why it did not start, where that may be what it was to start from.
+    pub(super) fn did_not_start_from(&self) -> Option<String> {
+        match (&self.page.why, &self.page.from) {
+            (
+                Some(super::WhyNot::Refused(words)),
+                StartPoint::Branch(_) | StartPoint::PullRequest(_),
+            ) => Some(words.clone()),
+            _ => None,
+        }
+    }
+
     /// What keeps it from starting, or will hold it up.
     pub(super) fn notice(
         &self,
@@ -818,6 +887,23 @@ impl NewAgent {
             ],
             ..Notice::default()
         });
+        let missing = self.missing_branch(profile, told).map(|name| {
+            let of = self.repository(profile, told);
+            let of = of.map(|address| format!(" in {}", words::repository(&address)));
+            format!("There is no branch {name}{}.", of.unwrap_or_default())
+        });
+        let asks = missing
+            .or_else(|| self.did_not_start_from())
+            .map_or(asks, |title| {
+                Some(Notice {
+                    title,
+                    buttons: vec![Button {
+                        label: "Choose Another".to_owned(),
+                        act: of(NewAgentAct::ChoosingFrom(true)),
+                    }],
+                    ..Notice::default()
+                })
+            });
         match self.place(profile, told) {
             RunsIn::Folder => self.signed_out(profile, sandboxes, told),
             RunsIn::NewWorktree => self.signed_out(profile, sandboxes, told).or(asks),

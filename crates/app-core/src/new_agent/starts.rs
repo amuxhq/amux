@@ -16,9 +16,9 @@ use crate::message::Message;
 #[derive(Debug)]
 pub(super) struct Start {
     pub(super) agent: AgentKey,
-    /// The page it was started from, with its message while that travels
-    /// with the request. One with files waits in the agent's composer for
-    /// somewhere to store them.
+    /// The page it was started from, with its message, which the agent has
+    /// not taken before it is at work. One with files waits in the agent's
+    /// composer for somewhere to store them.
     pub(super) page: Page,
     /// The first message's id, if there is one.
     pub(super) input: Option<Vec<u8>>,
@@ -42,6 +42,9 @@ pub(super) enum Stage {
     },
     /// The agent is there, and its first message waits for its files.
     Made,
+    /// It has all it needs, and gets ready: what it starts from may still
+    /// turn out not to be there.
+    GettingReady,
 }
 
 /// What is to be made.
@@ -193,6 +196,7 @@ impl Start {
         let at = chats.entry(chat.clone()).or_default();
         match &self.input {
             Some(input) if message.holds_files() => {
+                self.page.message = message.copied();
                 at.composer.first(&chat, input.clone(), message, cx);
             }
             Some(input) => {
@@ -239,6 +243,16 @@ impl Start {
     fn listed(&self, profile: &ProfileId, told: &Told) -> bool {
         told.fleet_so_far(profile)
             .is_some_and(|fleet| fleet.listed(&self.agent).is_some())
+    }
+
+    /// Whether it has yet to be at work, for all this app knows.
+    fn gets_ready(&self, profile: &ProfileId, told: &Told) -> bool {
+        let Have::Have(fleet) = told.fleet(profile) else {
+            return true;
+        };
+        fleet.agent(&self.agent).is_some_and(|row| {
+            row.lifecycle() == wire::Lifecycle::Live && row.phase() == wire::Phase::Starting
+        })
     }
 
     /// Why it was certainly not made, once a link to its device that came
@@ -288,12 +302,26 @@ impl NewAgent {
                 }
                 None => {}
             }
-            let start = &self.starts[at];
-            let waits = || {
-                let chat = chats.get(&start.chat(profile))?;
-                chat.composer.parcel(start.input.as_ref()?)
-            };
-            if matches!(start.stage, Stage::Made) && waits().is_none() {
+            let start = &mut self.starts[at];
+            if matches!(start.stage, Stage::Made) {
+                let of = start.chat(profile);
+                let waits = || chats.get(&of)?.composer.parcel(start.input.as_ref()?);
+                if waits().is_some() {
+                    at += 1;
+                    continue;
+                }
+                let sent = |input: &Vec<u8>| {
+                    let session = cx.told().session(&of);
+                    session.is_some_and(|it| it.state().input_state(input).is_some())
+                };
+                // One whose files could not be stored is back in its chat.
+                if !start.input.as_ref().is_some_and(sent) {
+                    start.page.message = Message::default();
+                }
+                start.stage = Stage::GettingReady;
+                continue;
+            }
+            if matches!(start.stage, Stage::GettingReady) && !start.gets_ready(profile, cx.told()) {
                 self.starts.remove(at);
             } else {
                 at += 1;
@@ -337,19 +365,40 @@ impl NewAgent {
             mut page,
             request,
             stage,
+            input,
             ..
         } = self.starts.remove(at);
         match stage {
             Stage::Asking(outcome) => cx.let_go(outcome),
             Stage::AskingTask(outcome) => cx.let_go(outcome),
             Stage::Unknown { .. } | Stage::Made => {}
+            Stage::GettingReady => {
+                // What there is of it holds nothing.
+                match &request {
+                    Request::Agent(_) => {
+                        let delete = wire::DeleteAgentRequest {
+                            agent_id: agent.agent.clone(),
+                            ..wire::DeleteAgentRequest::default()
+                        };
+                        let outcome = cx.host(profile, &agent.host).change(delete);
+                        cx.let_go(outcome);
+                    }
+                    Request::Task(task) => {
+                        let delete = wire::DeleteSandboxRequest {
+                            sandbox_id: task.sandbox_id.clone(),
+                        };
+                        let outcome = cx.profile(profile).change(delete);
+                        cx.let_go(outcome);
+                    }
+                }
+            }
         }
         let chat = ChatId {
             profile: profile.clone(),
             agent,
         };
         let mut written = match chats.remove(&chat) {
-            Some(mut chat) => chat.composer.give_up(cx),
+            Some(mut at) => at.composer.give_up(&chat, input.as_deref(), cx),
             None => Message::default(),
         };
         cx.agent_not_made(profile, &chat.agent);
@@ -441,6 +490,15 @@ impl Start {
             }
             Stage::Unknown { .. } => {}
             Stage::Made => return None,
+            Stage::GettingReady => {
+                let fleet = cx.told().fleet_so_far(profile)?;
+                let row = fleet.agent(&self.agent)?;
+                let failed = row.lifecycle() == wire::Lifecycle::Exited
+                    && row.incarnation <= 1
+                    && row.exit_cause() == wire::ExitCause::CouldNotStart;
+                let words = || row.exit_words().unwrap_or_default();
+                return failed.then(|| Became::NotMade(WhyNot::Refused(words())));
+            }
         }
         if self.listed(profile, cx.told()) {
             return Some(Became::Made(None));

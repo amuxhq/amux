@@ -322,7 +322,7 @@ impl NewAgent {
             return Err(Why::NoFolder);
         }
         if place != RunsIn::Folder {
-            self.may_run_its_code()?;
+            self.may_start_from(profile, told)?;
         }
         if let Err(problem) = page.called() {
             return Err(Why::NotAName(problem));

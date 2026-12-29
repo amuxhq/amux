@@ -30,7 +30,7 @@ in up to five sections:
 
 - **Pinned**: agents you pinned, kept at the top.
 - **Needs you**: agents waiting on you, to approve a command, answer a
-  question or decide on a plan.
+  question or decide on a plan, and agents that could not start.
 - **Idle**: agents ready for the next prompt, and agents that have stopped
   but you haven't settled yet.
 - **Working**: agents at work, a line each.

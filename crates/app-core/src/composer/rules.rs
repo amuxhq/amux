@@ -575,12 +575,38 @@ impl Composer {
         parcel.map(|parcel| &parcel.message)
     }
 
-    /// The agent was not made. What was written for it, for whoever was
-    /// starting it to put back.
-    pub fn give_up(&mut self, cx: &mut Cx<'_>) -> Message {
+    /// The agent did not come to be. What was written for it and it never
+    /// took, for whoever was starting it to put back: all but its first
+    /// message `first`, which they have.
+    pub fn give_up(&mut self, chat: &ChatId, first: Option<&[u8]>, cx: &mut Cx<'_>) -> Message {
         let mut left = self.message.take(cx);
-        for parcel in std::mem::take(&mut self.parcels).into_iter().rev() {
+        let mut parcels = std::mem::take(&mut self.parcels);
+        parcels.retain(|parcel| Some(&*parcel.id) != first);
+        let session = cx.told().session(chat);
+        let inputs = session
+            .into_iter()
+            .flat_map(|it| it.state().inputs().iter());
+        let sent: Vec<_> = inputs
+            .filter(|sent| Some(&*sent.id) != first)
+            .filter(|sent| !parcels.iter().any(|parcel| parcel.id == sent.id))
+            .filter(|sent| {
+                matches!(
+                    sent.state,
+                    InputState::Sent | InputState::Queued | InputState::Uncertain
+                )
+            })
+            .filter_map(|sent| match &sent.what {
+                InputWhat::Prompt { text, attachments } => {
+                    Some((text.clone(), attachments.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for parcel in parcels.into_iter().rev() {
             left.put_back_message(parcel.message);
+        }
+        for (text, attachments) in sent.into_iter().rev() {
+            left.put_back(&text, &attachments);
         }
         self.let_go(cx);
         left

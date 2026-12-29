@@ -135,6 +135,9 @@ struct KeptStart {
     /// In place of `request`, for a sandbox.
     #[prost(message, optional, tag = "5")]
     task: Option<wire::StartTaskRequest>,
+    /// Its message is with it too, and it gets ready.
+    #[prost(bool, tag = "6")]
+    gets_ready: bool,
 }
 
 fn record_name(profile: &ProfileId) -> String {
@@ -227,7 +230,7 @@ impl NewAgent {
             let mut page = page.page(files);
             let message = std::mem::take(&mut page.message);
             let agent = page.agent_of(&request);
-            let made = start.made;
+            let (made, gets_ready) = (start.made, start.gets_ready);
             let mut start = Start {
                 agent,
                 page,
@@ -246,7 +249,12 @@ impl NewAgent {
                 chat.composer.put_back(message);
                 continue;
             }
-            start.open(profile, message, chats, cx);
+            if gets_ready {
+                start.stage = Stage::GettingReady;
+                start.page.message = message;
+            } else {
+                start.open(profile, message, chats, cx);
+            }
             self.starts.push(start);
         }
     }
@@ -342,6 +350,7 @@ impl NewAgent {
                         task: start.request.of_task(),
                         input: start.input.clone(),
                         made: matches!(start.stage, Stage::Made),
+                        gets_ready: matches!(start.stage, Stage::GettingReady),
                     }
                 })
                 .collect(),

@@ -592,6 +592,7 @@ pub struct ProfileRuntime {
     pins: crate::repositories::Pins,
     /// Where this host offers to start an agent, as its own entry says.
     folders: crate::repositories::Offered,
+    asked_about: std::sync::Mutex<crate::repositories::AskedAbout>,
     /// The recent chats the installed agents hold from outside amux.
     pub(crate) outside: Arc<crate::outside::Outside>,
 }
@@ -959,6 +960,7 @@ impl ProfileRuntime {
             remember_pick,
             pins,
             folders: crate::repositories::Offered::default(),
+            asked_about: Default::default(),
             outside: Default::default(),
         });
         runtime
@@ -1276,6 +1278,7 @@ impl ProfileRuntime {
             let home = held.roots.home.clone();
             let workspaces = held.workspaces().clone();
             let outside = held.outside.clone();
+            let asked_about = held.asked_about.lock().unwrap().clone();
             let recent = held
                 .driver()
                 .read(|store| store.recent_directories())
@@ -1290,13 +1293,14 @@ impl ProfileRuntime {
             drop(held);
             let Ok(folders) = tokio::task::spawn_blocking(move || {
                 let history = outside.repositories(home.as_deref());
-                crate::repositories::folders(
+                let folders = crate::repositories::folders(
                     &pinned,
                     &recent,
                     history,
                     git_facts::checkout,
                     |path| workspaces.made_by_amux(path),
-                )
+                );
+                asked_about.after(folders, git_facts::checkout)
             })
             .await
             else {
@@ -1309,6 +1313,13 @@ impl ProfileRuntime {
                 runtime.tell_own_host();
             }
         });
+    }
+
+    /// Offers a folder its person asked about for as long as the daemon runs.
+    pub(crate) fn asked_about(self: &Arc<Self>, folder: &Path) {
+        if self.asked_about.lock().unwrap().insert(folder) {
+            self.refresh_folders();
+        }
     }
 
     /// Looks again every few minutes for folders that went, while the
@@ -1349,6 +1360,7 @@ impl ProfileRuntime {
     /// Takes a folder off the recent ones this host offers, until an agent
     /// starts there again; the host's entry then says so.
     pub async fn remove_folder(&self, path: String) {
+        self.asked_about.lock().unwrap().remove(Path::new(&path));
         let _ = self.ask(ClientRequest::RemoveFolder { path }).await;
     }
 

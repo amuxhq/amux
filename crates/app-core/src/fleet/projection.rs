@@ -192,6 +192,15 @@ fn asks_to_set_up(fleet: &FleetState, agent: &Agent) -> bool {
     agent.filing() != Filing::Closed && fleet.set_up_proposed(&ui_state::agent_key(agent)).is_some()
 }
 
+/// Whether the person asked for work that didn't begin: nobody else will see to
+/// it. One that an agent started is that agent's to see to.
+fn never_began(agent: &Agent) -> bool {
+    agent.lifecycle() == Lifecycle::Exited
+        && agent.exit_cause() == wire::ExitCause::CouldNotStart
+        && agent.filing() != Filing::Closed
+        && agent.parent.is_none()
+}
+
 /// Home's sections, computed once for every client. Empty sections are
 /// left out.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -442,7 +451,7 @@ fn placed(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> Attention {
         Some(StoppedBy::Waiting) if !asks(fleet, agent) => return Attention::Idle,
         Some(StoppedBy::Waiting) | None => {}
     }
-    if asks_to_set_up(fleet, agent) {
+    if asks_to_set_up(fleet, agent) || never_began(agent) {
         return Attention::NeedsYou;
     }
     let attention = ui_state::attention(agent);

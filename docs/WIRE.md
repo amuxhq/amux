@@ -1278,7 +1278,9 @@ A host's own entry says where it offers to start an agent, as `folders`:
 the folders its person pinned (the `repositories` key of its config) in their order,
 then those its agents started in, newest first, then the repositories its
 person's chats outside amux ran in lately, each path once and at most 50,
-each with its `kind`. A folder in Git carries its `Checkout`: the working tree's
+each with its `kind`. After those come the folders `ListStartPoints` was asked
+about since the daemon started, as `recent`: the one a person opened amux in is
+offered, with its repository, before any agent has worked there. A folder in Git carries its `Checkout`: the working tree's
 `root`, the `main` clone's root when it is a linked worktree, and the origin
 `remote`. An agent row's `git.checkout` is the same shape, so a client
 matches an agent to a folder by `root` and groups checkouts of one
@@ -1287,7 +1289,7 @@ searches the list itself; `HostService.PinFolder`, addressed to that host,
 is the only call that changes the pinned part, `HostService.RemoveFolder`
 takes a folder off the rest, and the host's entry says either.
 The host works the list out again when its pins change, when an agent starts
-somewhere, when a folder is removed, when the chats outside amux are listed,
+somewhere, when a folder is asked about for the first time or removed, when the chats outside amux are listed,
 and every ten minutes, for folders that went.
 
 A host's entry also says which accounts each of its providers works on, as

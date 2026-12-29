@@ -131,6 +131,9 @@ pub(crate) struct Unit {
     standing: watch::Sender<Standing>,
     /// It is being restarted on a bigger machine.
     resizing: AtomicBool,
+    /// The amux in it was too old for what it is told, and the newest is there
+    /// since.
+    is_updated: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -341,6 +344,7 @@ impl ProfileRuntime {
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
+                    is_updated: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());

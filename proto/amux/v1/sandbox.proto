@@ -65,6 +65,11 @@ message SandboxConfig {
   // that sends this is in it. Empty where that device has none of its own: the
   // sandbox then stays in the one it is in.
   string time_zone = 23;
+  // The least form of this message the sandbox's amux has to know, to do as it
+  // says rather than leave out what it doesn't understand. One that knows less
+  // takes nothing of it and says so, and is brought up to date first. A new
+  // field that may not be left out raises it. Today's form is 1.
+  uint32 needs = 24;
 }
 
 // The sandbox links to it over a line inside that computer, which no network

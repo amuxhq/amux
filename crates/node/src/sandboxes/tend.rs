@@ -5,7 +5,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble,
+    APPLY, Asked, At, CONFIG_FORM, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
+    TOO_OLD, Trouble, UPDATE,
 };
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
 use sandbox_core::slots::Slots;
@@ -451,7 +452,14 @@ impl ProfileRuntime {
             Do::Tell { id, fresh_token } => {
                 let config = self.config_for(unit, provider, fresh_token).await?;
                 let config = prost::Message::encode_to_vec(&config);
-                let ran = provider.run(&id, APPLY, &config).await?;
+                let mut ran = provider.run(&id, APPLY, &config).await?;
+                // Once: a release that is too old as well stays so.
+                if ran.exit_code == TOO_OLD && !unit.is_updated.load(Ordering::Relaxed) {
+                    let updated = provider.run(&id, UPDATE, b"").await?;
+                    updated.worked("the amux in the sandbox could not be brought up to date")?;
+                    unit.is_updated.store(true, Ordering::Relaxed);
+                    ran = provider.run(&id, APPLY, &config).await?;
+                }
                 ran.worked("it could not be set up")?;
                 self.change_machine(unit, |held| held.told = true)?;
                 self.has_its_task(unit.id);
@@ -513,6 +521,7 @@ impl ProfileRuntime {
             sent_at_ms: self.clock_now(),
             time_zone: persons_time_zone(jiff::tz::TimeZone::system().iana_name()),
             pubkey: sandbox.pubkey.clone(),
+            needs: CONFIG_FORM,
             ..task
         })
     }

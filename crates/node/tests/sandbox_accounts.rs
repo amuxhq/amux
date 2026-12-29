@@ -8,6 +8,7 @@ use std::time::Duration;
 use node::Launch;
 use node::shared::files::files_of;
 use node::shared::providers::{Accounts, connected};
+use sandbox_core::device::{APPLY, TOO_OLD, UPDATE};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
     ProviderError, RunOutput, SavedCopy, Size,
@@ -538,6 +539,10 @@ struct Counted {
     up: bool,
     starts: usize,
     stops: usize,
+    /// Its amux is too old for what it is told, until it is brought up to date.
+    is_old: bool,
+    /// What was run on it.
+    ran: Vec<String>,
 }
 
 const EMPTY: &str = "amux-abc123-07070707070707070707070707070707-00000001";
@@ -607,9 +612,22 @@ impl SandboxProvider for Empty {
     async fn set_deadline(&self, _: &MachineRef, _: Duration) -> Result<(), ProviderError> {
         unreachable!()
     }
-    async fn run(&self, _: &MachineRef, _: &str, _: &[u8]) -> Result<RunOutput, ProviderError> {
+    async fn run(
+        &self,
+        _: &MachineRef,
+        script: &str,
+        _: &[u8],
+    ) -> Result<RunOutput, ProviderError> {
+        let mut counted = self.0.lock().unwrap();
+        counted.ran.push(script.to_owned());
+        let exit_code = match (counted.is_old, script) {
+            (true, UPDATE) => 0,
+            (true, _) => TOO_OLD,
+            (false, _) => 1,
+        };
+        counted.is_old &= exit_code != 0;
         Ok(RunOutput {
-            exit_code: 1,
+            exit_code,
             stdout: Vec::new(),
             stderr: b"this disk is not the sandbox's".to_vec(),
         })
@@ -770,6 +788,20 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     assert_eq!(counts(), (3, 2, true), "called again");
     assert!(!called.is_finished(), "it waits for this try");
     drop(again);
+}
+
+/// The amux in a sandbox is older than what it is told: the newest is put there,
+/// once, and it is told again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_amux_too_old_for_what_it_is_told_is_brought_up_to_date() {
+    let with = WithEmpty::start(Install::new(), Arc::new(node::NoopSender)).await;
+    with.provider.0.lock().unwrap().is_old = true;
+    let wanted = is_looked_after(&with.runtime, with.id).await;
+    with.pass(Duration::from_secs(2), 30).await;
+    let ran = with.provider.0.lock().unwrap().ran.clone();
+    assert_eq!(ran[..3], [APPLY, UPDATE, APPLY]);
+    assert_eq!(ran.iter().filter(|ran| *ran == UPDATE).count(), 1);
+    drop(wanted);
 }
 
 /// Waits until the sandbox just shared is taken on, which is in a moment, and

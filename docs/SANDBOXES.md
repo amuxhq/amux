@@ -153,6 +153,11 @@ Once it took it, the device lists once more. The sandbox may have asked to be
 stopped just before, and goes down all the same with its link still up; the
 device then starts it again.
 
+A config says the least form of itself that it takes to act on it
+(`SandboxConfig.needs`). `apply` looks at that before anything else. An amux in
+the sandbox that knows less does nothing and exits with a code of its own; the
+device then installs the newest there and tells it again.
+
 A change to what a sandbox is given is told to one that is up. One that sleeps
 hears it at its next wake.
 

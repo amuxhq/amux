@@ -8,6 +8,8 @@
 #
 # What comes after `sandboxes` is what `amux setup sandboxes` takes.
 #
+# `--into <folder>` installs it there rather than in ~/.amux/bin.
+#
 # The stable channel's manifest is the one document that says which build
 # each machine should run. This script reads it, takes this machine's
 # entry, downloads the binary the entry names, and installs it only if its
@@ -35,6 +37,9 @@ main() {
         shift
         set_up_sandboxes "$@"
         return
+    fi
+    if [ "${1:-}" = --into ]; then
+        INSTALL_DIR="$2"
     fi
     detect_target
     read_manifest

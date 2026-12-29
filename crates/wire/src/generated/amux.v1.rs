@@ -21359,6 +21359,12 @@ pub struct SandboxConfig {
     /// sandbox then stays in the one it is in.
     #[prost(string, tag = "23")]
     pub time_zone: ::prost::alloc::string::String,
+    /// The least form of this message the sandbox's amux has to know, to do as it
+    /// says rather than leave out what it doesn't understand. One that knows less
+    /// takes nothing of it and says so, and is brought up to date first. A new
+    /// field that may not be left out raises it. Today's form is 1.
+    #[prost(uint32, tag = "24")]
+    pub needs: u32,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,

@@ -24,6 +24,8 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
+use sandbox_core::device::CONFIG_FORM;
+pub use sandbox_core::device::TOO_OLD;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::sign_ins::{self, Places};
@@ -163,6 +165,11 @@ pub fn install_programs(config: &SandboxConfig) -> Vec<String> {
 /// A config as a device sends it.
 pub fn read(bytes: &[u8]) -> std::io::Result<SandboxConfig> {
     SandboxConfig::decode(bytes).map_err(std::io::Error::other)
+}
+
+/// Whether doing as `given` says takes a newer amux than this.
+pub fn needs_newer(given: &SandboxConfig) -> bool {
+    given.needs > CONFIG_FORM
 }
 
 /// What the sandbox at `root` was told last; none where there is none.

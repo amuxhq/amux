@@ -71,6 +71,19 @@ pub const APPLY: &str = "command -v amux >/dev/null \\
   || curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
 exec amux internal sandbox apply";
 
+/// The newest form of a sandbox's config that this amux knows, and what it asks
+/// of the amux in a sandbox.
+pub const CONFIG_FORM: u32 = 1;
+/// How [`APPLY`] exits where the config needs a newer amux than the machine
+/// has. It has done nothing then.
+pub const TOO_OLD: i32 = 78;
+
+/// What is run on such a machine, before it is told again: the newest amux in
+/// place of the one there, which is no longer running.
+pub const UPDATE: &str = "set -e
+curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
+amux server stop >&2";
+
 /// What is run on a machine no device knows, to hear whose it is: it prints
 /// what the shared list would hold of the sandbox.
 pub const WHOSE: &str = "amux internal sandbox whose";

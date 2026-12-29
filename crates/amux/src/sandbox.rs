@@ -28,6 +28,10 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
         bail!("the config is over {MOST} bytes");
     }
     let given = node::sandboxed::read(&input).context("reading the config on standard input")?;
+    if node::sandboxed::needs_newer(&given) {
+        eprintln!("the amux in the sandbox is older than the device's");
+        std::process::exit(node::sandboxed::TOO_OLD);
+    }
     let id = node::HostId::from_slice(&given.sandbox_id).context("the config names no sandbox")?;
 
     if !node::sandboxed::is_here(&config.root, &given)? {

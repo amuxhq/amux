@@ -1,6 +1,6 @@
-//! Answering `MachineService` on the service's socket, and what happens
-//! without being asked: getting the image and the tools ready, and putting
-//! machines to sleep that say they are done.
+//! Answering `MachineService` and `MachineAdminService` on the service's
+//! socket, and what happens without being asked: getting the image and the
+//! tools ready, and putting machines to sleep that say they are done.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 use tonic::{Request, Response, Status, Streaming};
+use wire::machine_admin_service_server::MachineAdminService;
 use wire::machine_service_server::MachineService;
 use wire::{
     CreateMachineRequest, CreateMachineResponse, DeleteMachineCopyRequest,
@@ -120,7 +121,8 @@ pub async fn answer_on(
         Some((listener.accept().await.map(|(stream, _)| stream), listener))
     });
     tonic::transport::Server::builder()
-        .add_service(wire::machine_service_server(calls))
+        .add_service(wire::machine_service_server(calls.clone()))
+        .add_service(wire::machine_admin_service_server(calls))
         .serve_with_incoming(incoming)
         .await?;
     Ok(())
@@ -169,6 +171,7 @@ async fn prepare(service: Arc<Service>) {
     }
 }
 
+#[derive(Clone)]
 struct Calls {
     service: Arc<Service>,
     /// Who hears what each machine asks, and carries its links.
@@ -363,35 +366,6 @@ impl MachineService for Calls {
         Ok(Response::new(told.await?))
     }
 
-    async fn set_machine_limits(
-        &self,
-        request: Request<SetMachineLimitsRequest>,
-    ) -> Answer<SetMachineLimitsResponse> {
-        let limits = request
-            .into_inner()
-            .limits
-            .ok_or_else(|| Status::invalid_argument("no limits"))?;
-        self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
-            .await?;
-        Ok(Response::new(SetMachineLimitsResponse {}))
-    }
-
-    async fn turn_off_machines(
-        &self,
-        _: Request<TurnOffMachinesRequest>,
-    ) -> Answer<TurnOffMachinesResponse> {
-        self.ask(|service| service.turn_off()).await?;
-        Ok(Response::new(TurnOffMachinesResponse {}))
-    }
-
-    async fn update_machine_service(
-        &self,
-        request: Request<Streaming<UpdateMachineServiceRequest>>,
-    ) -> Answer<UpdateMachineServiceResponse> {
-        self.take_up(request.into_inner()).await.map_err(answer)?;
-        Ok(Response::new(UpdateMachineServiceResponse {}))
-    }
-
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {
         let told = self.ask(|service| {
             Ok(ListMachinesResponse {
@@ -495,6 +469,38 @@ impl MachineService for Calls {
         self.ask(move |service| service.delete_copy(&asked.copy))
             .await?;
         Ok(Response::new(DeleteMachineCopyResponse {}))
+    }
+}
+
+#[tonic::async_trait]
+impl MachineAdminService for Calls {
+    async fn set_machine_limits(
+        &self,
+        request: Request<SetMachineLimitsRequest>,
+    ) -> Answer<SetMachineLimitsResponse> {
+        let limits = request
+            .into_inner()
+            .limits
+            .ok_or_else(|| Status::invalid_argument("no limits"))?;
+        self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
+            .await?;
+        Ok(Response::new(SetMachineLimitsResponse {}))
+    }
+
+    async fn turn_off_machines(
+        &self,
+        _: Request<TurnOffMachinesRequest>,
+    ) -> Answer<TurnOffMachinesResponse> {
+        self.ask(|service| service.turn_off()).await?;
+        Ok(Response::new(TurnOffMachinesResponse {}))
+    }
+
+    async fn update_machine_service(
+        &self,
+        request: Request<Streaming<UpdateMachineServiceRequest>>,
+    ) -> Answer<UpdateMachineServiceResponse> {
+        self.take_up(request.into_inner()).await.map_err(answer)?;
+        Ok(Response::new(UpdateMachineServiceResponse {}))
     }
 }
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tonic::Status;
 use vm_core::{Amounts, State};
-use wire::machine_service_client::MachineServiceClient;
+use wire::machine_admin_service_client::MachineAdminServiceClient;
 use wire::{ErrorCode, MachineLimits, SetMachineLimitsRequest, TurnOffMachinesRequest};
 
 use super::{Paths, service, state};
@@ -30,7 +30,7 @@ impl ProfileRuntime {
         (
             Paths,
             State,
-            MachineServiceClient<tonic::transport::Channel>,
+            MachineAdminServiceClient<tonic::transport::Channel>,
         ),
         wire::Error,
     > {
@@ -46,7 +46,7 @@ impl ProfileRuntime {
             ));
         }
         let channel = service(&paths.socket).await.map_err(said)?;
-        Ok((paths, state, wire::machine_service_client(channel)))
+        Ok((paths, state, wire::machine_admin_service_client(channel)))
     }
 
     pub(crate) async fn change_here(&self, to: Amounts) -> Result<(), wire::Error> {

@@ -4,8 +4,9 @@ package amux.v1;
 
 // The virtual machines a person's own Linux computer holds for sandboxes.
 //
-// `amux vmd`, the root service, answers it on its local socket. The
-// computer's daemon passes the same calls on from the person's other devices.
+// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+// root service. The computer's daemon passes the same calls on from the
+// person's other devices.
 //
 // Each call is one plain request: nothing waits for a machine to reach a
 // state but RunInMachine, which waits for a wake that is under way. Errors
@@ -15,15 +16,6 @@ package amux.v1;
 // each with a sentence for the person.
 service MachineService {
   rpc DescribeMachines(DescribeMachinesRequest) returns (DescribeMachinesResponse);
-  rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
-  // Ends the service and removes every machine, with all that was installed
-  // for them. Answered once that is under way. This and SetMachineLimits are
-  // refused where an administrator set it up.
-  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
-  // Has the service go on as a newer amux, with every machine as it is. It is
-  // taken only as a release amux signed, whoever hands it over, and answered
-  // once it was copied and checked and starting it is under way.
-  rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
   // Every machine and copy.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
@@ -38,6 +30,20 @@ service MachineService {
   // Saves a machine's disk, awake or asleep, for others to start from.
   rpc SaveMachineCopy(SaveMachineCopyRequest) returns (SaveMachineCopyResponse);
   rpc DeleteMachineCopy(DeleteMachineCopyRequest) returns (DeleteMachineCopyResponse);
+}
+
+// What only the computer's own daemon asks of whatever holds the machines, on
+// the same local socket. None of it is passed on from anywhere else.
+service MachineAdminService {
+  rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
+  // Ends the service and removes every machine, with all that was installed
+  // for them. Answered once that is under way. This and SetMachineLimits are
+  // refused where an administrator set it up.
+  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
+  // Has the service go on as a newer amux, with every machine as it is. It is
+  // taken only as a release amux signed, whoever hands it over, and answered
+  // once it was copied and checked and starting it is under way.
+  rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
 }
 
 message MachineSize {

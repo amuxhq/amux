@@ -19880,8 +19880,9 @@ pub mod machine_service_client {
     use tonic::codegen::http::Uri;
     /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
-    /// `amux vmd`, the root service, answers it on its local socket. The
-    /// computer's daemon passes the same calls on from the person's other devices.
+    /// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+    /// root service. The computer's daemon passes the same calls on from the
+    /// person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
     /// state but RunInMachine, which waits for a wake that is under way. Errors
@@ -19981,88 +19982,6 @@ pub mod machine_service_client {
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.MachineService", "DescribeMachines"));
             self.inner.unary(req, path, codec).await
-        }
-        pub async fn set_machine_limits(
-            &mut self,
-            request: impl tonic::IntoRequest<super::SetMachineLimitsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetMachineLimitsResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/SetMachineLimits",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "SetMachineLimits"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Ends the service and removes every machine, with all that was installed
-        /// for them. Answered once that is under way. This and SetMachineLimits are
-        /// refused where an administrator set it up.
-        pub async fn turn_off_machines(
-            &mut self,
-            request: impl tonic::IntoRequest<super::TurnOffMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::TurnOffMachinesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/TurnOffMachines",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "TurnOffMachines"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Has the service go on as a newer amux, with every machine as it is. It is
-        /// taken only as a release amux signed, whoever hands it over, and answered
-        /// once it was copied and checked and starting it is under way.
-        pub async fn update_machine_service(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::UpdateMachineServiceRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<super::UpdateMachineServiceResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/UpdateMachineService",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.MachineService", "UpdateMachineService"),
-                );
-            self.inner.client_streaming(req, path, codec).await
         }
         /// Every machine and copy.
         pub async fn list_machines(
@@ -20285,33 +20204,6 @@ pub mod machine_service_server {
             tonic::Response<super::DescribeMachinesResponse>,
             tonic::Status,
         >;
-        async fn set_machine_limits(
-            &self,
-            request: tonic::Request<super::SetMachineLimitsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetMachineLimitsResponse>,
-            tonic::Status,
-        >;
-        /// Ends the service and removes every machine, with all that was installed
-        /// for them. Answered once that is under way. This and SetMachineLimits are
-        /// refused where an administrator set it up.
-        async fn turn_off_machines(
-            &self,
-            request: tonic::Request<super::TurnOffMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::TurnOffMachinesResponse>,
-            tonic::Status,
-        >;
-        /// Has the service go on as a newer amux, with every machine as it is. It is
-        /// taken only as a release amux signed, whoever hands it over, and answered
-        /// once it was copied and checked and starting it is under way.
-        async fn update_machine_service(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::UpdateMachineServiceRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<super::UpdateMachineServiceResponse>,
-            tonic::Status,
-        >;
         /// Every machine and copy.
         async fn list_machines(
             &self,
@@ -20377,8 +20269,9 @@ pub mod machine_service_server {
     }
     /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
-    /// `amux vmd`, the root service, answers it on its local socket. The
-    /// computer's daemon passes the same calls on from the person's other devices.
+    /// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+    /// root service. The computer's daemon passes the same calls on from the
+    /// person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
     /// state but RunInMachine, which waits for a wake that is under way. Errors
@@ -20504,150 +20397,6 @@ pub mod machine_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/SetMachineLimits" => {
-                    #[allow(non_camel_case_types)]
-                    struct SetMachineLimitsSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::UnaryService<super::SetMachineLimitsRequest>
-                    for SetMachineLimitsSvc<T> {
-                        type Response = super::SetMachineLimitsResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::SetMachineLimitsRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::set_machine_limits(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SetMachineLimitsSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/TurnOffMachines" => {
-                    #[allow(non_camel_case_types)]
-                    struct TurnOffMachinesSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::UnaryService<super::TurnOffMachinesRequest>
-                    for TurnOffMachinesSvc<T> {
-                        type Response = super::TurnOffMachinesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::TurnOffMachinesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::turn_off_machines(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = TurnOffMachinesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/UpdateMachineService" => {
-                    #[allow(non_camel_case_types)]
-                    struct UpdateMachineServiceSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::ClientStreamingService<
-                        super::UpdateMachineServiceRequest,
-                    > for UpdateMachineServiceSvc<T> {
-                        type Response = super::UpdateMachineServiceResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::UpdateMachineServiceRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::update_machine_service(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = UpdateMachineServiceSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.client_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -21051,6 +20800,490 @@ pub mod machine_service_server {
     /// Generated gRPC service name
     pub const SERVICE_NAME: &str = "amux.v1.MachineService";
     impl<T> tonic::server::NamedService for MachineServiceServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod machine_admin_service_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    /// What only the computer's own daemon asks of whatever holds the machines, on
+    /// the same local socket. None of it is passed on from anywhere else.
+    #[derive(Debug, Clone)]
+    pub struct MachineAdminServiceClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> MachineAdminServiceClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> MachineAdminServiceClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            MachineAdminServiceClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        pub async fn set_machine_limits(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetMachineLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetMachineLimitsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/SetMachineLimits",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.MachineAdminService", "SetMachineLimits"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        pub async fn turn_off_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/TurnOffMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.MachineAdminService", "TurnOffMachines"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        pub async fn update_machine_service(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::UpdateMachineServiceRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/UpdateMachineService",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "amux.v1.MachineAdminService",
+                        "UpdateMachineService",
+                    ),
+                );
+            self.inner.client_streaming(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod machine_admin_service_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with MachineAdminServiceServer.
+    #[async_trait]
+    pub trait MachineAdminService: std::marker::Send + std::marker::Sync + 'static {
+        async fn set_machine_limits(
+            &self,
+            request: tonic::Request<super::SetMachineLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetMachineLimitsResponse>,
+            tonic::Status,
+        >;
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        async fn turn_off_machines(
+            &self,
+            request: tonic::Request<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        >;
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        async fn update_machine_service(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::UpdateMachineServiceRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
+            tonic::Status,
+        >;
+    }
+    /// What only the computer's own daemon asks of whatever holds the machines, on
+    /// the same local socket. None of it is passed on from anywhere else.
+    #[derive(Debug)]
+    pub struct MachineAdminServiceServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> MachineAdminServiceServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for MachineAdminServiceServer<T>
+    where
+        T: MachineAdminService,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.v1.MachineAdminService/SetMachineLimits" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetMachineLimitsSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::SetMachineLimitsRequest>
+                    for SetMachineLimitsSvc<T> {
+                        type Response = super::SetMachineLimitsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetMachineLimitsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::set_machine_limits(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetMachineLimitsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineAdminService/TurnOffMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct TurnOffMachinesSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::TurnOffMachinesRequest>
+                    for TurnOffMachinesSvc<T> {
+                        type Response = super::TurnOffMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TurnOffMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::turn_off_machines(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TurnOffMachinesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineAdminService/UpdateMachineService" => {
+                    #[allow(non_camel_case_types)]
+                    struct UpdateMachineServiceSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::ClientStreamingService<
+                        super::UpdateMachineServiceRequest,
+                    > for UpdateMachineServiceSvc<T> {
+                        type Response = super::UpdateMachineServiceResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::UpdateMachineServiceRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::update_machine_service(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = UpdateMachineServiceSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.client_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for MachineAdminServiceServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.v1.MachineAdminService";
+    impl<T> tonic::server::NamedService for MachineAdminServiceServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }
 }

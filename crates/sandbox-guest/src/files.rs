@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
@@ -46,6 +46,15 @@ fn put(places: &Places) -> io::Result<BTreeMap<String, String>> {
     }
 }
 
+/// Whether `path` names a file inside a repository or a skill, in the one way
+/// it is written, so that no file has two names. Git's own are none of them: a
+/// hook there runs with the next commit.
+pub fn is_inside(path: &str) -> bool {
+    let is_name =
+        |part: &str| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git");
+    !path.contains('\\') && path.split('/').all(is_name)
+}
+
 /// Whether the file at `path` was put in the checkout, and may still be there
 /// or have been copied from there.
 pub fn was_put(places: &Places, path: &str) -> io::Result<bool> {
@@ -72,8 +81,7 @@ pub fn apply(
         else {
             continue;
         };
-        let inside = |part| matches!(part, Component::Normal(_));
-        if !Path::new(path).components().all(inside) {
+        if !is_inside(path) {
             continue;
         }
         if scripts::is_the_branchs(project, path)? {

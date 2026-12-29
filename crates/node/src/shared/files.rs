@@ -7,11 +7,11 @@
 //! picked it.
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use daemon_core::workspaces::needs::held_back;
 use prost::Message as _;
-use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name};
+use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name, is_inside};
 use sandbox_guest::scripts::{asked_for, is_tracked, submodule_of};
 use shared_values::List;
 use wire::shared_file_name::Name;
@@ -122,12 +122,7 @@ fn skill_name(skill: &str) -> Result<String, wire::Error> {
 
 /// `path` when it names a file inside a repository that is not Git's own.
 fn inside(path: &str) -> Result<&str, wire::Error> {
-    let plain = !path.is_empty()
-        && !path.contains('\\')
-        && Path::new(path).components().all(
-            |part| matches!(part, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")),
-        );
-    plain.then_some(path).ok_or_else(|| {
+    is_inside(path).then_some(path).ok_or_else(|| {
         wire_error(
             ErrorCode::InvalidArgument,
             "a file is named by its path inside the repository or the skill",
@@ -403,6 +398,10 @@ mod tests {
             "a/../../.env",
             "a\\.env",
             ".git/config",
+            "./.env",
+            "web//.env",
+            "web/./.env",
+            "web/",
             "vendor/dep/.GIT/config",
         ] {
             assert!(inside(path).is_err(), "{path}");

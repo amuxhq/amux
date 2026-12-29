@@ -3146,11 +3146,14 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     journey.screen("warmed")?;
     leave_chat(journey)?;
     journey.tap("bystander")?;
-    let drawn = journey.wait(
+    journey.wait(
         |drawn| drawn.says("Watching the logs.") && out_of_reach(drawn, "desk"),
         "the bystander's chat, with the desk away",
     )?;
-    if drawn.says("The logs are quiet.") {
+    // The list says the answer in the bystander's row, and is still on
+    // screen while the chat slides in over it.
+    journey.app(json!({"kind": "settle"}))?;
+    if journey.elements()?.says("The logs are quiet.") {
         return Err(
             "the bystander's chat was brought current by a push that named the asker".to_owned(),
         );

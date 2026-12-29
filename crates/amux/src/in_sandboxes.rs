@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use app_core::new_agent::{clones, runs_in_sandboxes};
 use app_core::sandboxes::ProviderKind;
-use app_core::sandboxes::once::{self, Counted, repository_name};
+use app_core::sandboxes::once::{self, Listed, repository_name};
 use client::Client;
 use futures_util::StreamExt as _;
 use uuid::Uuid;
@@ -15,7 +15,7 @@ use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
 use wire::list_start_points_request::Of;
 use wire::start_from::At;
-use wire::{ErrorCode, StartFrom, SubscribeSandboxesResponse};
+use wire::{ErrorCode, SandboxProviderKind, StartFrom, SubscribeSandboxesResponse};
 
 use crate::pairing::{Typed, fleet_of};
 use crate::verbs::Create;
@@ -28,8 +28,8 @@ const ASKING: Duration = Duration::from_secs(20);
 async fn now(client: &Client) -> Result<(SubscribeSandboxesResponse, ui_state::FleetState)> {
     let said = client.sandboxes().now().await.map_err(crate::refused)?;
     let said = said.context("this amux doesn't run sandboxes")?;
-    let (hosts, _) = crate::verbs::inventory(client).await?;
-    Ok((said, fleet_of(hosts)))
+    let (hosts, agents) = crate::verbs::inventory(client).await?;
+    Ok((said, fleet_of(hosts, agents)))
 }
 
 /// `amux sandbox connect`: an account, opened with a key the person makes.
@@ -75,12 +75,34 @@ pub async fn connect(client: &Client, to: &str) -> Result<()> {
     Ok(())
 }
 
-/// `amux sandbox list`: how many each repository has, and where.
+/// `amux sandbox disconnect`: amux forgets the key to an account, whose
+/// sandboxes stay there.
+pub async fn disconnect(client: &Client, from: &str, yes: bool) -> Result<()> {
+    let (said, fleet) = now(client).await?;
+    let names = once::provider_names(&said, Some(&fleet));
+    let id = named(&said, &names, from)?;
+    let held = said.providers.iter().zip(&names);
+    let mut held = held.filter(|(at, _)| at.sandbox_provider_id == id);
+    let (provider, name) = held.next().context("no such account")?;
+    if provider.kind() == SandboxProviderKind::Device {
+        bail!("{from} is a computer of yours. Run this on it: amux setup sandboxes --off");
+    }
+    println!("{}", once::stay_when_disconnected(&said, Some(&fleet), id));
+    if !yes && !Typed::new().yes(&format!("Disconnect {name}?")).await? {
+        bail!("{name} is still connected");
+    }
+    let disconnected = client.sandboxes().disconnect(id).await;
+    disconnected.map_err(crate::refused)?;
+    println!("✓ Disconnected {name}");
+    Ok(())
+}
+
+/// `amux sandbox list`: each of them, what it is for and how it is.
 pub async fn list(client: &Client) -> Result<()> {
     let (said, fleet) = now(client).await?;
-    let counted = once::counted(&said, Some(&fleet));
-    if !counted.is_empty() {
-        print!("{}", table(&counted));
+    let listed = once::listed(&said, &fleet, &jiff::Zoned::now());
+    if !listed.is_empty() {
+        print!("{}", table(&listed));
         return Ok(());
     }
     match &once::provider_names(&said, Some(&fleet))[..] {
@@ -93,10 +115,10 @@ pub async fn list(client: &Client) -> Result<()> {
     Ok(())
 }
 
-fn table(counted: &[Counted]) -> String {
+fn table(listed: &[Listed]) -> String {
     let name = |address: &str| {
         let name = repository_name(address);
-        let mut others = counted.iter().map(|row| &row.repository[..]);
+        let mut others = listed.iter().map(|row| &row.repository[..]);
         match others.any(|other| other != address && repository_name(other) == name) {
             // Two of one name are told apart by whose they are.
             true => address.split_once('/').map_or(address, |(_, rest)| rest),
@@ -105,26 +127,20 @@ fn table(counted: &[Counted]) -> String {
         }
         .to_owned()
     };
-    let rows: Vec<[String; 4]> = (counted.iter())
-        .map(|row| {
-            [
-                name(&row.repository),
-                format!("{} awake", row.awake),
-                format!("{} asleep", row.asleep),
-                row.on.clone(),
-            ]
-        })
-        .collect();
+    let head = ["REPOSITORY", "CHAT", "RUNS ON", "STATE"].map(str::to_owned);
+    let rows = listed.iter().map(|row| {
+        let Listed {
+            chat, on, state, ..
+        } = row.clone();
+        [name(&row.repository), chat, on, state]
+    });
+    let rows: Vec<[String; 4]> = std::iter::once(head).chain(rows).collect();
     let width = |column: usize| rows.iter().map(|row| row[column].chars().count()).max();
-    let widths = [0, 1, 2].map(|column| width(column).unwrap_or(0));
-    let mut out = String::new();
-    for [repository, awake, asleep, on] in &rows {
-        let [first, second, third] = widths;
-        out.push_str(&format!(
-            "{repository:first$}   {awake:>second$}   {asleep:>third$}   {on}\n"
-        ));
-    }
-    out
+    let [first, second, third] = [0, 1, 2].map(|column| width(column).unwrap_or(0));
+    let line = |[repository, chat, on, state]: &[String; 4]| {
+        format!("{repository:first$}  {chat:second$}  {on:third$}  {state}\n")
+    };
+    rows.iter().map(line).collect()
 }
 
 /// What the person called one of the connected providers with `--on`: its
@@ -293,10 +309,7 @@ pub async fn check(client: &Client, host: &[u8], of: Of, from: Option<&StartFrom
 
 #[cfg(test)]
 mod tests {
-    use wire::{
-        ProgramSignInStatus, SandboxPower, SandboxProviderKind, SandboxProviderStatus,
-        SandboxStatus, SandboxTrouble,
-    };
+    use wire::{ProgramSignInStatus, SandboxProviderStatus, SandboxTrouble};
 
     use super::*;
 
@@ -306,15 +319,6 @@ mod tests {
             kind: kind as i32,
             label: label.to_owned(),
             ..SandboxProviderStatus::default()
-        }
-    }
-
-    fn sandbox(repository: &str, provider: u8, power: SandboxPower) -> SandboxStatus {
-        SandboxStatus {
-            repository: repository.to_owned(),
-            sandbox_provider_id: vec![provider],
-            power: power as i32,
-            ..SandboxStatus::default()
         }
     }
 
@@ -335,33 +339,24 @@ mod tests {
     }
 
     #[test]
-    fn the_list_has_a_line_for_each_repository_on_each_provider() {
-        use SandboxPower::{Asleep, Awake, Gone, Starting};
-        let mut said = said();
-        let shop = "github.com/acme/shop";
-        let starts = SandboxStatus {
-            starting_since_ms: Some(1),
-            ..sandbox(shop, 1, Starting)
+    fn repositories_of_one_name_are_told_apart_in_the_list() {
+        let row = |repository: &str, chat: &str, state: &str| Listed {
+            repository: repository.to_owned(),
+            chat: chat.to_owned(),
+            on: "nova".to_owned(),
+            state: state.to_owned(),
         };
-        // The second of these waits until boat takes it.
-        said.sandboxes = [Awake, Starting, Gone]
-            .map(|power| sandbox(shop, 1, power))
-            .into_iter()
-            .chain([starts])
-            .chain((0..11).map(|_| sandbox(shop, 1, Asleep)))
-            .chain([
-                sandbox(shop, 3, Asleep),
-                sandbox("github.com/acme/api", 3, Awake),
-                sandbox("github.com/ada/api", 2, Awake),
-                sandbox("github.com/acme/web", 2, Gone),
-            ])
-            .collect();
+        let rows = [
+            row("github.com/acme/api", "Fix the totals", "awake"),
+            row("github.com/ada/api", "Größe ändern", "asleep 3 weeks"),
+            row("", "", "asleep"),
+        ];
         assert_eq!(
-            table(&once::counted(&said, None)),
-            "acme/api   1 awake    0 asleep   nova\n\
-             ada/api    1 awake    0 asleep   E2B\n\
-             shop       2 awake   11 asleep   boat\n\
-             shop       0 awake    1 asleep   nova\n"
+            table(&rows),
+            "REPOSITORY     CHAT            RUNS ON  STATE\n\
+             acme/api       Fix the totals  nova     awake\n\
+             ada/api        Größe ändern    nova     asleep 3 weeks\n\
+             no repository                  nova     asleep\n"
         );
     }
 

@@ -91,12 +91,11 @@ login.
 
 ### Sleep
 
-On a Mac, amux keeps the Mac awake while it's plugged in, as long as the
-lid is open. On Windows, amux keeps the PC awake while it's plugged in, and a
-desktop with no battery counts as plugged in. Turn that off with
-`amux config set keep_awake false`. On Linux,
-amux leaves power settings to you, so make sure the machine doesn't suspend on
-its own.
+amux keeps a Mac or a PC awake while it's plugged in, and on battery while an
+agent works, in a sandbox there too. A Mac has to have its lid open. A desktop
+with no battery counts as plugged in. Turn that off with
+`amux config set keep_awake false`. On Linux, amux leaves power settings to you,
+so make sure the machine doesn't suspend on its own.
 
 ## Running amux under your own service manager
 

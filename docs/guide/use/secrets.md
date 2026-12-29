@@ -152,8 +152,17 @@ any device. The name and the websites say where the key may go, so they're
 locked with it: a device that can't open the secret asks for the key again to
 change those.
 
-Don't save a key an agent may have without asking. Put that in the project's
-`.env`.
+### Secret, sign-in or shared file
+
+| | Who uses it | You're asked each time | Where it is |
+|---|---|---|---|
+| **A secret**, such as a Hetzner key | An agent, on any device | Yes | **Secrets** |
+| **A sign-in**, such as Claude or GitHub | The agent itself | No | **Sandboxes**, for all of them. **Devices**, for one device |
+| **A shared file**, such as `.env` | The project, in a sandbox | No | **Sandboxes**, beside the repository |
+| **A provider's key**, such as boat's | amux, to start [sandboxes](sandboxes.md#use-the-cloud) | No. No agent has it | **Sandboxes**, beside the provider |
+
+If an agent may have a key without asking, such as a test key the project needs
+to run, put it in the project's `.env` and not here.
 
 ## Which devices can open them
 

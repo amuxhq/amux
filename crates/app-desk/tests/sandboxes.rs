@@ -2639,7 +2639,10 @@ fn disconnecting_says_what_stays_and_asks_first() {
     assert_eq!(sheet.title, "Disconnect boat?");
     assert_eq!(
         sheet.words,
-        ["The sandbox there stays, and can’t be used until you connect again."]
+        [
+            "1 sandbox stays in your boat account. You may go on paying boat for it, and amux \
+             can’t reach it until you connect again."
+        ]
     );
     assert!(desk.asked().is_empty());
     desk.press_in_sheet("Disconnect");

@@ -116,7 +116,10 @@ enum DoorHeard {
     private static func children(of node: NSObject) -> [NSObject] {
         if let listed = node.accessibilityElements as? [NSObject] { return listed }
         guard let view = node as? UIView else { return [] }
-        let views = view.subviews
+        // A bar lists nothing until the system has met a reader, and holds its
+        // large title before the buttons that stand over it.
+        let views = view is UINavigationBar
+            ? view.subviews.sorted { $0.frame.minY < $1.frame.minY } : view.subviews
         // A page's bar is drawn over it, and read before it.
         return views.last(where: isModal).map { [$0] }
             ?? views.filter { $0 is UINavigationBar } + views.filter { !($0 is UINavigationBar) }

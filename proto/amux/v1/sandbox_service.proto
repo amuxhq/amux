@@ -42,8 +42,6 @@ service SandboxService {
   rpc PreviewDeleteSandbox(PreviewDeleteSandboxRequest) returns (PreviewDeleteSandboxResponse);
   // Deletes a sandbox, with its chats and its machine.
   rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
-  // Signs a program in for every sandbox, on a sandbox of its own.
-  rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
   // The files this device's checkout of a repository has, Git does not, and
   // its sandboxes are likely to need.
   rpc FindFiles(FindFilesRequest) returns (FindFilesResponse);
@@ -330,18 +328,6 @@ message DeleteSandboxRequest {
 }
 
 message DeleteSandboxResponse {}
-
-message SignInForSandboxesRequest {
-  oneof step {
-    // `claude`, `codex` or `github`. The first message.
-    string program = 1;
-    string typed = 2;
-  }
-}
-
-message SignInForSandboxesResponse {
-  ProgramSignInCard card = 1;
-}
 
 message SetDeviceYoursRequest {
   bytes host_id = 1;

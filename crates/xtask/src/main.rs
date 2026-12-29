@@ -239,8 +239,6 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     config.skip_debug([
         ".amux.v1.SharedValue",
         ".amux.v1.SharedSignIn",
-        ".amux.v1.SharedSignIn.sign_in",
-        ".amux.v1.SharedSignIn.Variables",
         ".amux.v1.SharedSandboxProvider",
         ".amux.v1.SharedFile",
         ".amux.v1.SharedSecret",
@@ -250,7 +248,6 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.ConnectSandboxProviderRequest",
         ".amux.v1.SetFileRequest",
         ".amux.v1.SetUpSandboxServerRequest",
-        ".amux.v1.SignInForSandboxesRequest",
         ".amux.v1.SignInProgramRequest",
     ]);
     // Maps that appear in core checkpoints/rings encode in key order, so a

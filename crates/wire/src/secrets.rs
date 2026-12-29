@@ -45,6 +45,5 @@ named_only!(
     ConnectSandboxProviderRequest,
     SetFileRequest,
     SetUpSandboxServerRequest,
-    SignInForSandboxesRequest,
     SignInProgramRequest,
 );

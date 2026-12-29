@@ -23,8 +23,7 @@ use tokio::task::JoinHandle;
 use wire::program_sign_in_card::State;
 use wire::shared_sign_in::{SignIn, Variables};
 use wire::{
-    ErrorCode, ProgramSignInCard, ProgramSignInStatus, SharedSignIn, SignInForSandboxesResponse,
-    SignInProgramResponse,
+    ErrorCode, ProgramSignInCard, ProgramSignInStatus, SharedSignIn, SignInProgramResponse,
 };
 
 use super::SharedError;
@@ -124,7 +123,7 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         program: String,
         answers: Answers,
-    ) -> Result<EventStream<SignInForSandboxesResponse>, wire::Error> {
+    ) -> Result<EventStream<SignInProgramResponse>, wire::Error> {
         let steps: BoxStream<'static, _> = match program.as_str() {
             CLAUDE | CODEX | GITHUB if !self.launch().runs_programs => {
                 let steps = self.sign_in_elsewhere(program.clone(), answers);
@@ -147,7 +146,7 @@ impl ProfileRuntime {
         program: String,
         renewed_by_host_id: Vec<u8>,
         steps: BoxStream<'static, SignInProgramResponse>,
-    ) -> EventStream<SignInForSandboxesResponse> {
+    ) -> EventStream<SignInProgramResponse> {
         let shared = self.shared().clone();
         steps
             .map(move |mut step| {
@@ -159,7 +158,7 @@ impl ProfileRuntime {
                         step = failed(error.to_string());
                     }
                 }
-                Ok(SignInForSandboxesResponse { card: step.card })
+                Ok(step)
             })
             .boxed()
     }

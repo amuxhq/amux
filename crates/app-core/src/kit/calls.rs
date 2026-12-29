@@ -67,7 +67,6 @@ macro_rules! with_calls {
 
             Listen Profile SandboxService subscribe_sandboxes Sandboxes(wire::SubscribeSandboxesRequest) -> wire::SubscribeSandboxesResponse;
             Converse Profile SandboxService connect_sandbox_provider ConnectSandboxProvider(wire::ConnectSandboxProviderRequest) -> wire::ConnectSandboxProviderResponse;
-            Converse Profile SandboxService sign_in_for_sandboxes SignInForSandboxes(wire::SignInForSandboxesRequest) -> wire::SignInForSandboxesResponse;
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
             Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
             Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
@@ -89,6 +88,7 @@ macro_rules! with_calls {
             Change Profile SecretService save_secret SaveSecret($crate::secrets::Typed) -> wire::SaveSecretResponse;
             Change Profile SecretService delete_secret DeleteSecret(wire::DeleteSecretRequest) -> wire::DeleteSecretResponse;
 
+            Converse Host HostService sign_in_program SignInProgram(wire::SignInProgramRequest) -> wire::SignInProgramResponse;
             Listen Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
             Ask Host HostService get_catalogue GetCatalogue(wire::GetCatalogueRequest) -> wire::GetCatalogueResponse;
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;

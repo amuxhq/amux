@@ -277,8 +277,8 @@ async fn followed(
     }
 }
 
-/// `message` as asked by the person here, whose agent it was.
-fn by_its_person<T>(message: T) -> Request<T> {
+/// `message` as asked by the person here.
+pub(super) fn by_its_person<T>(message: T) -> Request<T> {
     let mut request = Request::new(message);
     let caller = wire::Caller::person(analytics::Token::as_str(analytics::Client::Other));
     let caller = MetadataValue::from_bytes(&caller.encode_to_vec());

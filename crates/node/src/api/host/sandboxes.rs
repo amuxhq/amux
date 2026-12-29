@@ -21,11 +21,10 @@ use wire::{
     ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
     SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest,
     SetFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
-    ShareFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
-    sign_in_for_sandboxes_request,
+    ShareFilesResponse, SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
+    SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
+    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -85,28 +84,6 @@ impl SandboxService for Sandboxes {
     type SubscribeSandboxesStream = EventStream<SubscribeSandboxesResponse>;
     type ConnectSandboxProviderStream = EventStream<ConnectSandboxProviderResponse>;
     type WantAwakeStream = EventStream<WantAwakeResponse>;
-    type SignInForSandboxesStream = EventStream<SignInForSandboxesResponse>;
-
-    async fn sign_in_for_sandboxes(
-        &self,
-        request: Request<Streaming<SignInForSandboxesRequest>>,
-    ) -> Result<Response<Self::SignInForSandboxesStream>, Status> {
-        use sign_in_for_sandboxes_request::Step;
-        let runtime = self.of_a_person(&request)?;
-        let mut asked = request.into_inner();
-        let Some(Step::Program(program)) = asked.message().await?.and_then(|asked| asked.step)
-        else {
-            return Err(first_names("program"));
-        };
-        let answers = typed(asked, |asked| match asked.step {
-            Some(Step::Typed(typed)) => Some(typed),
-            _ => None,
-        });
-        runtime
-            .sign_in_for_sandboxes(program, answers.boxed())
-            .map(Response::new)
-            .map_err(status)
-    }
 
     async fn subscribe_sandboxes(
         &self,

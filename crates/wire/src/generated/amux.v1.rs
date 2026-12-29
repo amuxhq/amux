@@ -12581,6 +12581,129 @@ impl ::prost::Name for TurnOffSandboxServerResponse {
         "type.googleapis.com/amux.v1.TurnOffSandboxServerResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SignInProgramRequest {
+    #[prost(oneof = "sign_in_program_request::Step", tags = "1, 2")]
+    pub step: ::core::option::Option<sign_in_program_request::Step>,
+}
+/// Nested message and enum types in `SignInProgramRequest`.
+pub mod sign_in_program_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct Begin {
+        /// `claude`, `codex`, `github`, or an ACP agent's id.
+        #[prost(string, tag = "1")]
+        pub program: ::prost::alloc::string::String,
+        #[prost(enumeration = "super::SignInFor", tag = "2")]
+        pub what_for: i32,
+    }
+    impl ::prost::Name for Begin {
+        const NAME: &'static str = "Begin";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SignInProgramRequest.Begin".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SignInProgramRequest.Begin".into()
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[prost(skip_debug)]
+    pub enum Step {
+        /// The first message.
+        #[prost(message, tag = "1")]
+        Begin(Begin),
+        /// What the person pasted or typed.
+        #[prost(string, tag = "2")]
+        Typed(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for SignInProgramRequest {
+    const NAME: &'static str = "SignInProgramRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SignInProgramRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SignInProgramRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SignInProgramResponse {
+    #[prost(message, optional, tag = "1")]
+    pub card: ::core::option::Option<ProgramSignInCard>,
+    /// With the card that says it is done, from a sandbox to a device that
+    /// controls it: what every sandbox may have of the sign-in. The one that
+    /// answers keeps nothing of it.
+    #[prost(message, optional, tag = "2")]
+    pub sign_in: ::core::option::Option<SharedSignIn>,
+}
+impl ::prost::Name for SignInProgramResponse {
+    const NAME: &'static str = "SignInProgramResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SignInProgramResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SignInProgramResponse".into()
+    }
+}
+/// One step of signing a program in, as a card a person answers.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProgramSignInCard {
+    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3")]
+    pub state: ::core::option::Option<program_sign_in_card::State>,
+}
+/// Nested message and enum types in `ProgramSignInCard`.
+pub mod program_sign_in_card {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum State {
+        /// Open this page.
+        #[prost(message, tag = "1")]
+        Page(super::ProgramSignInPage),
+        /// Signed in; the person's devices have it, or soon will.
+        #[prost(bool, tag = "2")]
+        Done(bool),
+        /// It ended without a sign-in, in the program's words.
+        #[prost(string, tag = "3")]
+        Failed(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for ProgramSignInCard {
+    const NAME: &'static str = "ProgramSignInCard";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProgramSignInCard".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProgramSignInCard".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProgramSignInPage {
+    #[prost(string, tag = "1")]
+    pub url: ::prost::alloc::string::String,
+    /// A code the page asks for; empty when it asks for none.
+    #[prost(string, tag = "2")]
+    pub code: ::prost::alloc::string::String,
+    /// The page may end with something to paste back.
+    #[prost(bool, tag = "3")]
+    pub wants_answer: bool,
+    /// What was wrong with the last thing pasted, in the program's words.
+    #[prost(string, tag = "4")]
+    pub said: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ProgramSignInPage {
+    const NAME: &'static str = "ProgramSignInPage";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProgramSignInPage".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProgramSignInPage".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -12648,6 +12771,41 @@ impl SetUpServerOutcome {
             "SET_UP_SERVER_OUTCOME_STARTED" => Some(Self::Started),
             "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD" => Some(Self::WrongPassword),
             "SET_UP_SERVER_OUTCOME_NOT_ALLOWED" => Some(Self::NotAllowed),
+            _ => None,
+        }
+    }
+}
+/// What a program is signed in for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SignInFor {
+    Unspecified = 0,
+    /// The host that is asked, whose own program keeps the sign-in. Nothing of
+    /// it is shared.
+    ThisHost = 1,
+    /// Every sandbox of the person's. Asked of the host the client is attached
+    /// to, which keeps what comes of it on the list the person's devices share.
+    /// A device that runs no programs asks the same of a sandbox made for it.
+    Sandboxes = 2,
+}
+impl SignInFor {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SIGN_IN_FOR_UNSPECIFIED",
+            Self::ThisHost => "SIGN_IN_FOR_THIS_HOST",
+            Self::Sandboxes => "SIGN_IN_FOR_SANDBOXES",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SIGN_IN_FOR_UNSPECIFIED" => Some(Self::Unspecified),
+            "SIGN_IN_FOR_THIS_HOST" => Some(Self::ThisHost),
+            "SIGN_IN_FOR_SANDBOXES" => Some(Self::Sandboxes),
             _ => None,
         }
     }
@@ -13035,6 +13193,36 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "TakeVaults"));
             self.inner.streaming(req, path, codec).await
         }
+        /// Signs a program in with the person's answers, by the program's own
+        /// command. A person's act, refused to an agent. The sign-in outlives the
+        /// call where a sandbox runs it: asked again for the same program, it answers
+        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        pub async fn sign_in_program(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::SignInProgramRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SignInProgramResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/SignInProgram",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "SignInProgram"));
+            self.inner.streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -13175,6 +13363,23 @@ pub mod host_service_server {
             &self,
             request: tonic::Request<tonic::Streaming<super::TakeVaultsRequest>>,
         ) -> std::result::Result<tonic::Response<Self::TakeVaultsStream>, tonic::Status>;
+        /// Server streaming response type for the SignInProgram method.
+        type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Signs a program in with the person's answers, by the program's own
+        /// command. A person's act, refused to an agent. The sign-in outlives the
+        /// call where a sandbox runs it: asked again for the same program, it answers
+        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        async fn sign_in_program(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<Self::SignInProgramStream>,
+            tonic::Status,
+        >;
     }
     #[derive(Debug)]
     pub struct HostServiceServer<T> {
@@ -13740,6 +13945,54 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = TakeVaultsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/SignInProgram" => {
+                    #[allow(non_camel_case_types)]
+                    struct SignInProgramSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::StreamingService<super::SignInProgramRequest>
+                    for SignInProgramSvc<T> {
+                        type Response = super::SignInProgramResponse;
+                        type ResponseStream = T::SignInProgramStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::SignInProgramRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::sign_in_program(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SignInProgramSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -20865,61 +21118,6 @@ impl ::prost::Name for SandboxState {
         "type.googleapis.com/amux.v1.SandboxState".into()
     }
 }
-/// One step of signing a program in, as a card a person answers.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ProgramSignInCard {
-    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3")]
-    pub state: ::core::option::Option<program_sign_in_card::State>,
-}
-/// Nested message and enum types in `ProgramSignInCard`.
-pub mod program_sign_in_card {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum State {
-        /// Open this page.
-        #[prost(message, tag = "1")]
-        Page(super::ProgramSignInPage),
-        /// Signed in; the person's devices have it, or soon will.
-        #[prost(bool, tag = "2")]
-        Done(bool),
-        /// It ended without a sign-in, in the program's words.
-        #[prost(string, tag = "3")]
-        Failed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for ProgramSignInCard {
-    const NAME: &'static str = "ProgramSignInCard";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ProgramSignInCard".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ProgramSignInCard".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ProgramSignInPage {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-    /// A code the page asks for; empty when it asks for none.
-    #[prost(string, tag = "2")]
-    pub code: ::prost::alloc::string::String,
-    /// The page may end with something to paste back.
-    #[prost(bool, tag = "3")]
-    pub wants_answer: bool,
-    /// What was wrong with the last thing pasted, in the program's words.
-    #[prost(string, tag = "4")]
-    pub said: ::prost::alloc::string::String,
-}
-impl ::prost::Name for ProgramSignInPage {
-    const NAME: &'static str = "ProgramSignInPage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ProgramSignInPage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ProgramSignInPage".into()
-    }
-}
 /// Where a sandbox is on its way to an agent at work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -21069,55 +21267,6 @@ impl ::prost::Name for TellSetUpResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.TellSetUpResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SignInProgramRequest {
-    #[prost(oneof = "sign_in_program_request::Step", tags = "1, 2")]
-    pub step: ::core::option::Option<sign_in_program_request::Step>,
-}
-/// Nested message and enum types in `SignInProgramRequest`.
-pub mod sign_in_program_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    #[prost(skip_debug)]
-    pub enum Step {
-        /// Begin, for `claude`, `codex` or `github`. The first message.
-        #[prost(string, tag = "1")]
-        Program(::prost::alloc::string::String),
-        /// What the person pasted or typed.
-        #[prost(string, tag = "2")]
-        Typed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for SignInProgramRequest {
-    const NAME: &'static str = "SignInProgramRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInProgramRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInProgramRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SignInProgramResponse {
-    #[prost(message, optional, tag = "1")]
-    pub card: ::core::option::Option<ProgramSignInCard>,
-    /// With the card that says it is done: what a sandbox may have of the
-    /// sign-in, for the device that asked to share. The sandbox keeps nothing
-    /// of it.
-    #[prost(message, optional, tag = "2")]
-    pub sign_in: ::core::option::Option<SharedSignIn>,
-}
-impl ::prost::Name for SignInProgramResponse {
-    const NAME: &'static str = "SignInProgramResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInProgramResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInProgramResponse".into()
     }
 }
 /// Generated client implementations.
@@ -21311,38 +21460,6 @@ pub mod sandbox_control_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxControlService", "TellSetUp"));
             self.inner.unary(req, path, codec).await
         }
-        /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on. The sign-in outlives
-        /// the call: asked again for the same program, it answers with the card the
-        /// sign-in is at. Opening a page closes a phone's links.
-        pub async fn sign_in_program(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::SignInProgramRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::SignInProgramResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxControlService/SignInProgram",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.SandboxControlService", "SignInProgram"),
-                );
-            self.inner.streaming(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -21399,23 +21516,6 @@ pub mod sandbox_control_service_server {
             request: tonic::Request<super::TellSetUpRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TellSetUpResponse>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the SignInProgram method.
-        type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on. The sign-in outlives
-        /// the call: asked again for the same program, it answers with the card the
-        /// sign-in is at. Opening a page closes a phone's links.
-        async fn sign_in_program(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::SignInProgramStream>,
             tonic::Status,
         >;
     }
@@ -21683,58 +21783,6 @@ pub mod sandbox_control_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.SandboxControlService/SignInProgram" => {
-                    #[allow(non_camel_case_types)]
-                    struct SignInProgramSvc<T: SandboxControlService>(pub Arc<T>);
-                    impl<
-                        T: SandboxControlService,
-                    > tonic::server::StreamingService<super::SignInProgramRequest>
-                    for SignInProgramSvc<T> {
-                        type Response = super::SignInProgramResponse;
-                        type ResponseStream = T::SignInProgramStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::SignInProgramRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxControlService>::sign_in_program(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SignInProgramSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -22385,49 +22433,6 @@ impl ::prost::Name for DeleteSandboxResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.DeleteSandboxResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SignInForSandboxesRequest {
-    #[prost(oneof = "sign_in_for_sandboxes_request::Step", tags = "1, 2")]
-    pub step: ::core::option::Option<sign_in_for_sandboxes_request::Step>,
-}
-/// Nested message and enum types in `SignInForSandboxesRequest`.
-pub mod sign_in_for_sandboxes_request {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    #[prost(skip_debug)]
-    pub enum Step {
-        /// `claude`, `codex` or `github`. The first message.
-        #[prost(string, tag = "1")]
-        Program(::prost::alloc::string::String),
-        #[prost(string, tag = "2")]
-        Typed(::prost::alloc::string::String),
-    }
-}
-impl ::prost::Name for SignInForSandboxesRequest {
-    const NAME: &'static str = "SignInForSandboxesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInForSandboxesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInForSandboxesRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SignInForSandboxesResponse {
-    #[prost(message, optional, tag = "1")]
-    pub card: ::core::option::Option<ProgramSignInCard>,
-}
-impl ::prost::Name for SignInForSandboxesResponse {
-    const NAME: &'static str = "SignInForSandboxesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SignInForSandboxesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SignInForSandboxesResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -23229,33 +23234,6 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "DeleteSandbox"));
             self.inner.unary(req, path, codec).await
         }
-        /// Signs a program in for every sandbox, on a sandbox of its own.
-        pub async fn sign_in_for_sandboxes(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::SignInForSandboxesRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::SignInForSandboxesResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SignInForSandboxes",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SignInForSandboxes"));
-            self.inner.streaming(req, path, codec).await
-        }
         /// The files this device's checkout of a repository has, Git does not, and
         /// its sandboxes are likely to need.
         pub async fn find_files(
@@ -23568,23 +23546,6 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::DeleteSandboxRequest>,
         ) -> std::result::Result<
             tonic::Response<super::DeleteSandboxResponse>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the SignInForSandboxes method.
-        type SignInForSandboxesStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<
-                    super::SignInForSandboxesResponse,
-                    tonic::Status,
-                >,
-            >
-            + std::marker::Send
-            + 'static;
-        /// Signs a program in for every sandbox, on a sandbox of its own.
-        async fn sign_in_for_sandboxes(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::SignInForSandboxesRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::SignInForSandboxesStream>,
             tonic::Status,
         >;
         /// The files this device's checkout of a repository has, Git does not, and
@@ -24289,58 +24250,6 @@ pub mod sandbox_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.SandboxService/SignInForSandboxes" => {
-                    #[allow(non_camel_case_types)]
-                    struct SignInForSandboxesSvc<T: SandboxService>(pub Arc<T>);
-                    impl<
-                        T: SandboxService,
-                    > tonic::server::StreamingService<super::SignInForSandboxesRequest>
-                    for SignInForSandboxesSvc<T> {
-                        type Response = super::SignInForSandboxesResponse;
-                        type ResponseStream = T::SignInForSandboxesStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::SignInForSandboxesRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxService>::sign_in_for_sandboxes(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SignInForSandboxesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

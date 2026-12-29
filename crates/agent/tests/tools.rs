@@ -313,6 +313,16 @@ impl HostService for Fleet {
         Err(Status::unimplemented("no tool asks it"))
     }
 
+    type SignInProgramStream =
+        futures_util::stream::Empty<Result<wire::SignInProgramResponse, Status>>;
+
+    async fn sign_in_program(
+        &self,
+        _: Request<tonic::Streaming<wire::SignInProgramRequest>>,
+    ) -> Result<Response<Self::SignInProgramStream>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
     type TakeVaultsStream = futures_util::stream::Empty<Result<wire::TakeVaultsResponse, Status>>;
 
     async fn take_vaults(

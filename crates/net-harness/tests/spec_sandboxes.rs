@@ -24,10 +24,11 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
+use wire::host_service_client::HostServiceClient;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
 use wire::shared_sign_in::SignIn;
-use wire::sign_in_for_sandboxes_request::Step as SignInStep;
+use wire::sign_in_program_request::{Begin, Step as SignInStep};
 
 use crate::support;
 
@@ -2424,19 +2425,24 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
 
 /// One sign-in on the phone, as its app follows it.
 struct SigningIn {
-    says: tokio::sync::mpsc::Sender<wire::SignInForSandboxesRequest>,
-    cards: tonic::Streaming<wire::SignInForSandboxesResponse>,
+    says: tokio::sync::mpsc::Sender<wire::SignInProgramRequest>,
+    cards: tonic::Streaming<wire::SignInProgramResponse>,
 }
 
 impl SigningIn {
     async fn begin(world: &World, program: &str) -> Self {
         let (says, mut said) = tokio::sync::mpsc::channel(4);
-        let step = Some(SignInStep::Program(program.to_owned()));
-        let first = wire::SignInForSandboxesRequest { step };
+        let step = Some(SignInStep::Begin(Begin {
+            program: program.to_owned(),
+            what_for: wire::SignInFor::Sandboxes as i32,
+        }));
+        let first = wire::SignInProgramRequest { step };
         says.send(first).await.unwrap();
         let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
-        let mut service = world.service(PHONE).await;
-        let cards = service.sign_in_for_sandboxes(said).await.unwrap();
+        let node = world.net.person(PHONE).await.unwrap().node();
+        let origin = node.origin();
+        let mut service = HostServiceClient::with_origin(node, origin);
+        let cards = service.sign_in_program(said).await.unwrap();
         Self {
             says,
             cards: cards.into_inner(),
@@ -2445,7 +2451,7 @@ impl SigningIn {
 
     async fn types(&self, text: &str) {
         let step = Some(SignInStep::Typed(text.to_owned()));
-        let typed = wire::SignInForSandboxesRequest { step };
+        let typed = wire::SignInProgramRequest { step };
         self.says.send(typed).await.unwrap();
     }
 

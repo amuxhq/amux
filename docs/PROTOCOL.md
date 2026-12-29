@@ -368,10 +368,13 @@ been replaced since: nothing takes back what it already holds. Pairing with it
 again clears the mark.
 
 **What a person puts in it** goes through `SandboxService`, each a call only a
-person makes. `SignInForSandboxes` signs Claude, Codex or GitHub in: a
-computer runs the vendor's own program in the `amux internal sign-in` helper
-and gives what it is signed in with already; a phone has a sandbox run it
-(`SandboxControlService.SignInProgram`), and the sandbox keeps nothing. Each
+person makes, but for signing in. That is `HostService.SignInProgram`, which
+says what for: the host that is asked, or every sandbox. For sandboxes a client
+asks its own device. A computer runs the vendor's own program in the `amux
+internal sign-in` helper and gives what it is signed in with already; a phone
+makes the same call to a sandbox, which keeps nothing and hands the sign-in to
+the device that controls it, and to nobody else. For the host itself nothing is
+shared. Each
 step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
@@ -1284,7 +1287,7 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts), `SandboxService` (what sandboxes run on, and starting work in one), `SecretService` (the keys a person saved for their agents; refused to an agent) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, signing a program in, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`, `FollowCanBeLetIn`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of

@@ -14,9 +14,9 @@ use support::*;
 use tokio::sync::mpsc;
 use wire::program_sign_in_card::State;
 use wire::shared_sign_in::SignIn;
-use wire::sign_in_for_sandboxes_request::Step;
+use wire::sign_in_program_request::{Begin, Step};
 use wire::{
-    ProgramSignInPage, SharedSignIn, SignInForSandboxesRequest, SignInForSandboxesResponse,
+    ProgramSignInPage, SharedSignIn, SignInFor, SignInProgramRequest, SignInProgramResponse,
 };
 
 use crate::support;
@@ -89,9 +89,7 @@ fn shared_pass(pass: &str) -> SignIn {
 
 /// The next card, as a person sees it.
 async fn card(
-    cards: &mut (
-             impl futures_util::Stream<Item = Result<SignInForSandboxesResponse, tonic::Status>> + Unpin
-         ),
+    cards: &mut (impl futures_util::Stream<Item = Result<SignInProgramResponse, tonic::Status>> + Unpin),
 ) -> State {
     let next = tokio::time::timeout(PATIENCE, cards.next()).await;
     let card = next.expect("a card in time").expect("a card").unwrap();
@@ -104,29 +102,34 @@ async fn card(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_computer_signs_its_programs_in_for_sandboxes() {
     let mac = Device::start().await;
-    let mut service = wire::sandbox_service_client(addressed(&mac.runtime, "amux.local").await);
-    let begin = |program: &str| {
+    let mut service = wire::host_service_client(addressed(&mac.runtime, "amux.local").await);
+    let begins = |program: &str, what_for: SignInFor| {
         let (steps, asked) = mpsc::channel(4);
-        let first = Step::Program(program.to_owned());
+        let first = Step::Begin(Begin {
+            program: program.to_owned(),
+            what_for: what_for as i32,
+        });
         steps
-            .try_send(SignInForSandboxesRequest { step: Some(first) })
+            .try_send(SignInProgramRequest { step: Some(first) })
             .unwrap();
         (steps, tokio_stream(asked))
     };
+    let begin = |program: &str| begins(program, SignInFor::Sandboxes);
+
+    // Its own programs are not signed in this way yet, and it says so.
+    let (_steps, asked) = begins("claude", SignInFor::ThisHost);
+    let refused = service.sign_in_program(asked).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
 
     let (steps, asked) = begin("claude");
-    let mut cards = service
-        .sign_in_for_sandboxes(asked)
-        .await
-        .unwrap()
-        .into_inner();
+    let mut cards = service.sign_in_program(asked).await.unwrap().into_inner();
     let page = ProgramSignInPage {
         url: "https://claude.ai/oauth/authorize?abc".into(),
         wants_answer: true,
         ..Default::default()
     };
     assert_eq!(card(&mut cards).await, State::Page(page.clone()));
-    let paste = |code: &str| SignInForSandboxesRequest {
+    let paste = |code: &str| SignInProgramRequest {
         step: Some(Step::Typed(code.to_owned())),
     };
     steps.send(paste("half")).await.unwrap();
@@ -152,7 +155,7 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
         ("github", SignIn::Token("gho_held".into())),
     ] {
         let (_steps, asked) = begin(program);
-        let cards = service.sign_in_for_sandboxes(asked).await.unwrap();
+        let cards = service.sign_in_program(asked).await.unwrap();
         assert_eq!(card(&mut cards.into_inner()).await, State::Done(true));
         assert_eq!(mac.kept(program).unwrap().sign_in, Some(sign_in));
     }

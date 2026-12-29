@@ -37,8 +37,9 @@ message SandboxConfig {
   optional string stay_awake_with = 11;
   // How long with nothing going on before it sleeps.
   uint32 idle_seconds = 12;
-  // The sender's clock as it sent this: a machine's own stands still while
-  // it sleeps.
+  // The sender's clock as it sent this, to set the machine's own by, which
+  // stands still while it sleeps. It never says which of two tellings is the
+  // newer: the last to arrive is.
   int64 sent_at_ms = 13;
   // The key the sandbox answers under. A disk without it is not this
   // sandbox's, whatever the provider says, and is left as it is: a machine

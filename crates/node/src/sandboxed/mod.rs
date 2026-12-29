@@ -965,8 +965,8 @@ impl Sandboxed {
 
 /// `held` as `given` changes it. The newest of each value stands, whoever
 /// sent it, so a device that has not heard of a removal does not undo it;
-/// of everything else the newest telling does. What it was made for is said
-/// once, and kept.
+/// of everything else what it is told last does: the devices' clocks don't say
+/// which of two that is. What it was made for is said once, and kept.
 fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let mut values = list(held);
     for value in given.values.iter().cloned() {
@@ -974,10 +974,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
             values.take(name, entry);
         }
     }
-    let mut config = match given.sent_at_ms >= held.sent_at_ms {
-        true => given,
-        false => held.clone(),
-    };
+    let mut config = given;
     config.work = held.work.clone();
     config.repository = held.repository.clone();
     config.sets_up_first = held.sets_up_first;
@@ -1109,7 +1106,6 @@ mod tests {
     #[test]
     fn a_device_that_missed_a_removal_does_not_undo_it() {
         let held = SandboxConfig {
-            sent_at_ms: 50,
             values: vec![
                 value("standing/phone", 40, Some("removed")),
                 value("sign-in/codex", 10, Some("old")),
@@ -1117,7 +1113,6 @@ mod tests {
             ..SandboxConfig::default()
         };
         let given = SandboxConfig {
-            sent_at_ms: 60,
             values: vec![
                 value("standing/phone", 5, Some("yours")),
                 value("sign-in/codex", 55, Some("new")),

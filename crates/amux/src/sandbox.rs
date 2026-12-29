@@ -14,9 +14,11 @@ use crate::{connect, server};
 
 /// The most a config may be. Anything larger goes over the link.
 const MOST: u64 = 4 << 20;
-/// How far the clock may be off and be left alone: it stands still while a
+/// How far behind the clock may be and be left alone: it stands still while a
 /// machine sleeps.
-const CLOCK_OFF: i64 = 2_000;
+const BEHIND: i64 = 2_000;
+/// How far ahead: a config may have been on its way for so long.
+const AHEAD: i64 = 5 * 60_000;
 
 pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<()> {
     let mut input = Vec::new();
@@ -77,7 +79,7 @@ fn set_clock(sent_at_ms: i64) {
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_millis() as i64;
-    if sent_at_ms - now < CLOCK_OFF {
+    if (-AHEAD..BEHIND).contains(&(sent_at_ms - now)) {
         return;
     }
     let to = format!("@{}.{:03}", sent_at_ms / 1000, sent_at_ms % 1000);
@@ -85,6 +87,6 @@ fn set_clock(sent_at_ms: i64) {
         .args(["--utc", "--set", &to])
         .output();
     if !set.is_ok_and(|set| set.status.success()) {
-        eprintln!("the clock is behind and could not be set");
+        eprintln!("the clock is off and could not be set");
     }
 }

@@ -21323,8 +21323,9 @@ pub struct SandboxConfig {
     /// How long with nothing going on before it sleeps.
     #[prost(uint32, tag = "12")]
     pub idle_seconds: u32,
-    /// The sender's clock as it sent this: a machine's own stands still while
-    /// it sleeps.
+    /// The sender's clock as it sent this, to set the machine's own by, which
+    /// stands still while it sleeps. It never says which of two tellings is the
+    /// newer: the last to arrive is.
     #[prost(int64, tag = "13")]
     pub sent_at_ms: i64,
     /// The key the sandbox answers under. A disk without it is not this

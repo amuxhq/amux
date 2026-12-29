@@ -228,7 +228,8 @@ impl Daemon {
                 self.checkpoint_done(result, out)
             }
             Input::JobDone { job, result } => {
-                if !self.push_done(job, &result, out)
+                if !self.refresh_done(job, &result, out)
+                    && !self.push_done(job, &result, out)
                     && !self.blob_done(job, &result, out)
                     && !self.workspace_job_done(job, &result, out)
                     && !self.review_job_done(job, &result, out)
@@ -885,6 +886,8 @@ pub struct Pending {
     next_job: u64,
     /// The calls made of peers.
     peers: peers::PeerCalls,
+    /// The relay credential's refresh under way, and the link it is for.
+    refresh: Option<(JobId, LinkId)>,
 }
 
 pub use core_ring::{Check, DumpReason, SlowStep, StepBudget, StepStart, Violation, finish_step};

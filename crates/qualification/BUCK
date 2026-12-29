@@ -63,6 +63,13 @@ amux_rust_binary(
 )
 
 amux_rust_binary(
+    name = "relay-check",
+    crate_root = "src/bin/relay_check.rs",
+    deps = DEPS,
+    tool = True,
+)
+
+amux_rust_binary(
     name = "relay-curve",
     crate_root = "src/bin/relay_curve.rs",
     deps = DEPS,

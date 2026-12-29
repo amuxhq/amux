@@ -98,6 +98,8 @@ struct CloudState {
     /// Whether ticket requests are turned down, as an account service that
     /// is having trouble answers them.
     refusing_tickets: bool,
+    refusing_connects: bool,
+    refused_connects: usize,
 }
 
 /// A one-time sign-in ticket: the account it signs in to, the host it was
@@ -423,6 +425,17 @@ impl Relay {
     /// minted for another of its peers.
     pub fn mint_tickets_for(&self, host_id: Option<&str>) {
         self.cloud.state.lock().unwrap().tickets_for = host_id.map(str::to_owned);
+    }
+
+    /// Answers no request for a relay credential from now on, as an account
+    /// service that is down; `false` mints them again.
+    pub fn refuse_connects(&self, refusing: bool) {
+        self.cloud.state.lock().unwrap().refusing_connects = refusing;
+    }
+
+    /// How many requests for a relay credential were refused.
+    pub fn refused_connects(&self) -> usize {
+        self.cloud.state.lock().unwrap().refused_connects
     }
 
     /// Turns every sign-in ticket request down from now on, as an account
@@ -774,6 +787,7 @@ impl Cloud {
                 }
                 None => status(401, serde_json::json!({})),
             },
+            "/api/connect" if self.refuses_connect() => status(503, serde_json::json!({})),
             "/api/connect" => match bearer.filter(|account| self.signed_in(account)) {
                 Some(account) => json(self.mint(&account)),
                 None => status(401, serde_json::json!({})),
@@ -833,6 +847,12 @@ impl Cloud {
             spent: false,
         });
         ticket
+    }
+
+    fn refuses_connect(&self) -> bool {
+        let mut state = self.state.lock().unwrap();
+        state.refused_connects += usize::from(state.refusing_connects);
+        state.refusing_connects
     }
 
     fn signed_in(&self, account: &str) -> bool {

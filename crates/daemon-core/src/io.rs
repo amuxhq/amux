@@ -797,7 +797,8 @@ pub enum Job {
     },
     /// Fetch a fresh relay credential with the account's session token
     /// and present it on `link`, which reports it as [`Input::Credential`];
-    /// a refresh that fails ends the link.
+    /// a refresh that is refused ends the link, and one nobody answers is
+    /// asked for again.
     RefreshToken { link: LinkId },
     /// Hand the push to the profile's sender.
     SendPush(Push),

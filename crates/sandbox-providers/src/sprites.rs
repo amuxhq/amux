@@ -211,6 +211,7 @@ impl Sprite {
             power: self.power(),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: None,
+            ran_out: false,
             said: self
                 .last_error_message
                 .or(self.last_error)

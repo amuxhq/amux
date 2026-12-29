@@ -59,6 +59,7 @@ fn trouble(
             let said = standing.quoted.then(|| standing.said.clone());
             (standing.trouble, said.unwrap_or_default())
         }
+        () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
         () if said.disk_nearly_full => own(SandboxTrouble::DiskNearlyFull),
@@ -138,7 +139,9 @@ impl ProfileRuntime {
         let resizing = unit.is_some_and(|unit| unit.resizing.load(Ordering::Relaxed));
         let (trouble, words) = match trouble(&standing, step, &said) {
             // Being seen to.
-            (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
+            (SandboxTrouble::OutOfMemory | SandboxTrouble::EndedForMemory, _) if resizing => {
+                Default::default()
+            }
             other => other,
         };
         let (is_older, proposed, answered, saved) = self.shared().read(|list| {

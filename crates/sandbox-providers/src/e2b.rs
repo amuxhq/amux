@@ -287,6 +287,7 @@ impl Sandbox {
             id: MachineRef(self.id),
             made_at: ms(self.started_at.as_deref()),
             asleep_since: None,
+            ran_out: false,
             said: self.state,
         })
     }
@@ -472,6 +473,7 @@ impl SandboxProvider for E2b {
             said: "running".into(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         })
     }
 

@@ -366,6 +366,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
+| This sandbox ran out of memory and started again | Your own server ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
 | This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |

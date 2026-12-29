@@ -187,6 +187,9 @@ pub struct Stands {
     pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<Ms>,
+    /// It is up again, or on its way, after its server ended it for want of
+    /// memory.
+    pub ran_out: bool,
 }
 
 /// What is to become of its place among those that wait for one.
@@ -342,6 +345,8 @@ pub struct Device {
     starting_since: Told,
     /// Since when it runs and has not said how its work ended.
     unheard_since: Option<Ms>,
+    /// Its server ended it for want of memory since it last slept.
+    ran_out: bool,
 }
 
 /// A time that is only told, and decides nothing: two devices that differ in
@@ -411,6 +416,7 @@ impl Device {
             starts_from: None,
             plan: None,
             starting_since: self.starting_since.0,
+            ran_out: self.ran_out && matches!(at, At::Awake | At::Starting),
         };
         // What only has to be waited out is nobody's trouble while nobody
         // waits for it.
@@ -1061,6 +1067,7 @@ impl Device {
         };
         self.missing_since = None;
         self.view = View::There(machine.id.clone(), machine.power);
+        self.ran_out = machine.ran_out;
         match machine.power {
             Power::Running => {
                 self.unsure = false;
@@ -1125,6 +1132,46 @@ mod tests {
         memory_gb: 4,
     };
 
+    /// Somebody's own server ended it for want of memory, and it was started
+    /// again: that is said for as long as it is up, and not of it asleep.
+    #[test]
+    fn one_that_ran_out_of_memory_says_so_once_it_is_up_again() {
+        let name = MachineName::new("a1b2c3", &[7; 16], 1);
+        let entry = Entry {
+            asked: Some(Asked {
+                name: name.clone(),
+                from: From::Base,
+                size: SIZE,
+                seen: true,
+            }),
+            told: true,
+            deleted: false,
+        };
+        let machine = crate::provider::Machine {
+            id: MachineRef("one".into()),
+            name,
+            power: Power::Running,
+            said: String::new(),
+            made_at: None,
+            asleep_since: None,
+            ran_out: true,
+        };
+        let listing = Listing {
+            machines: vec![machine],
+            copies: Vec::new(),
+        };
+        let mut device = Device::default();
+        device.listed(&entry, &listing, 0);
+        let up = Seen {
+            linked: true,
+            ..Seen::default()
+        };
+        assert!(device.stands(&up, true, 0).ran_out);
+        device.went_down();
+        device.view = View::Absent;
+        assert!(!device.stands(&Seen::default(), true, 0).ran_out);
+    }
+
     /// The provider still says of one that went to sleep that it runs. Its
     /// link may be gone before it was heard to rest.
     #[test]
@@ -1161,6 +1208,7 @@ mod tests {
                 said: String::new(),
                 made_at: None,
                 asleep_since: None,
+                ran_out: false,
             };
             Done::Listed(Listing {
                 machines: vec![machine],

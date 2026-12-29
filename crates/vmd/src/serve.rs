@@ -79,6 +79,7 @@ fn keep(service: &Weak<Service>) {
         if let Err(error) = service.keep_room() {
             tracing::warn!("{error:#}");
         }
+        service.find_ended();
         let now = ahead();
         let should_be = before.0 + (now.1 - before.1);
         if should_be.abs_diff(now.0) > OFF_BY {
@@ -342,6 +343,7 @@ fn on_the_wire(told: Told) -> VirtualMachine {
         address: told.address,
         problem: told.problem,
         made_at_ms: told.made_at_ms,
+        ran_out_of_memory: told.ran_out,
     }
 }
 

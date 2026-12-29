@@ -18844,6 +18844,10 @@ pub struct VirtualMachine {
     pub problem: ::prost::alloc::string::String,
     #[prost(int64, tag = "6")]
     pub made_at_ms: i64,
+    /// The server ended it for want of memory since it last slept, so what ran in
+    /// it is gone.
+    #[prost(bool, tag = "7")]
+    pub ran_out_of_memory: bool,
 }
 impl ::prost::Name for VirtualMachine {
     const NAME: &'static str = "VirtualMachine";
@@ -22692,6 +22696,9 @@ pub enum SandboxTrouble {
     /// The provider will not have this one as it is asked for, at its size say,
     /// whatever else it takes.
     Refused = 14,
+    /// Its server ended it for want of memory, and it started again: its files
+    /// are there, and what ran is not.
+    EndedForMemory = 15,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22715,6 +22722,7 @@ impl SandboxTrouble {
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
+            Self::EndedForMemory => "SANDBOX_TROUBLE_ENDED_FOR_MEMORY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22735,6 +22743,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
+            "SANDBOX_TROUBLE_ENDED_FOR_MEMORY" => Some(Self::EndedForMemory),
             _ => None,
         }
     }

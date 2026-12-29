@@ -1019,6 +1019,11 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
             &["Use a Bigger Machine", "Not Now"],
         ),
         (
+            Of::EndedForMemory,
+            "This sandbox ran out of memory and started again.",
+            &["Use a Bigger Machine"],
+        ),
+        (
             Of::DiskNearlyFull,
             "This sandbox is nearly out of room.",
             &["Not Now"],
@@ -1571,7 +1576,7 @@ fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
     assert!(desk.chat_says().is_some());
 
     // The agent goes on for all of these.
-    for trouble in [OutOfMemory, DiskNearlyFull, SetUpFailed] {
+    for trouble in [OutOfMemory, EndedForMemory, DiskNearlyFull, SetUpFailed] {
         is(&mut desk, SandboxPower::Awake, trouble);
         assert_eq!(row(&desk), (SectionKind::Working, RowState::Working, None));
         assert!(desk.chat_says().is_some());

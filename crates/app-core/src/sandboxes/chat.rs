@@ -445,6 +445,17 @@ impl Known<'_> {
                     ..SandboxNotice::default()
                 }
             }
+            SandboxTrouble::EndedForMemory => {
+                let bigger = self
+                    .next_size(sandbox)
+                    .map(|_| button("Use a Bigger Machine", SandboxesAct::UseBigger(id())));
+                SandboxNotice {
+                    title: words::ENDED_FOR_MEMORY.to_owned(),
+                    detail: Some(words::LOST_WHAT_RAN.to_owned()),
+                    buttons: bigger.into_iter().collect(),
+                    ..SandboxNotice::default()
+                }
+            }
             // Mostly for its size, which the provider's own words say.
             SandboxTrouble::Refused => {
                 let smaller = self.smaller_size(sandbox).map(|size| {

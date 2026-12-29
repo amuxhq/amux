@@ -109,6 +109,9 @@ enum SandboxTrouble {
   // The provider will not have this one as it is asked for, at its size say,
   // whatever else it takes.
   SANDBOX_TROUBLE_REFUSED = 14;
+  // Its server ended it for want of memory, and it started again: its files
+  // are there, and what ran is not.
+  SANDBOX_TROUBLE_ENDED_FOR_MEMORY = 15;
 }
 
 message SandboxProviderStatus {

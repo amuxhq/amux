@@ -397,6 +397,7 @@ impl Rules {
             said: said.into(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         }
     }
 

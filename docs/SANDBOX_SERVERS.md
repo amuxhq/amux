@@ -231,9 +231,13 @@ Each awake machine counts for its full memory. When the next one doesn't fit,
 the caller is told that another must sleep first. It also has to fit in what
 the server has left beside its other programs at that moment, with half a GB
 to spare. Programs that grow later can still use the memory up; the kernel then
-kills something, and a machine it kills starts from its disk when next woken. Memory files of machines
-asleep for over a day are dropped, oldest first, when disk is short; those
-machines then start from disk.
+kills something. A machine it kills starts again from its disk, at once where
+its agent was at work and otherwise when next woken, and its chat says that it
+ran out of memory. The kernel only counts what it killed, so `vmd` takes a
+machine that ended by itself as that count grew for one of them, and says so of
+the machine until it next sleeps. A Mac keeps no such count. Memory files of
+machines asleep for over a day are dropped, oldest first, when disk is short;
+those machines then start from disk.
 
 A tenth of the disk is kept free besides, for running machines to go on
 writing to. When half of that is gone, every awake machine is put to sleep,

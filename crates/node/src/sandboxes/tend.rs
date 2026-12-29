@@ -328,6 +328,7 @@ impl std::convert::From<Stands> for Standing {
             starts_from: stands.starts_from.map(|at| at as i64),
             plan: stands.plan,
             starting_since: stands.starting_since.map(|since| since as i64),
+            ran_out: stands.ran_out,
             up: stands.at == At::Awake,
         }
     }

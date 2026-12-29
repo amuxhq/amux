@@ -108,6 +108,11 @@ pub trait Host: Send + Sync {
     /// What all machines could have between them now, in MiB: what is free,
     /// and what they hold already.
     fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64>;
+    /// How many machines the kernel ended for want of memory, ever. Zero on a
+    /// computer whose kernel doesn't say.
+    fn ended_for_memory(&self) -> u64 {
+        0
+    }
 
     /// The folder with the disk and kernel machines start from, which `name`
     /// names, made ready in `images`. `downloaded` hears how far it is.

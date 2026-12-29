@@ -1071,6 +1071,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         });
         let unmet = (!s.seen.deleted_unmet).then(|| Listed {
             id: MachineRef("unmet".into()),
@@ -1079,6 +1080,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         });
         Listing {
             machines: ours.chain(unmet).collect(),

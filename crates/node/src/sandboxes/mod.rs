@@ -72,6 +72,9 @@ pub(crate) struct Standing {
     pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<i64>,
+    /// It is up again, or on its way, after its server ended it for want of
+    /// memory.
+    pub ran_out: bool,
     /// It takes calls.
     pub up: bool,
 }

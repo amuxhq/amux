@@ -242,6 +242,7 @@ pub(super) fn stopped(
         SandboxTrouble::Unspecified
         | SandboxTrouble::SetUpFailed
         | SandboxTrouble::OutOfMemory
+        | SandboxTrouble::EndedForMemory
         | SandboxTrouble::DiskNearlyFull => return None,
     };
     Some((by, words))
@@ -269,6 +270,9 @@ pub(super) fn plan_lacks(
 pub(super) fn smaller(size: &wire::SandboxSize) -> String {
     format!("Use {} GB Instead", size.memory_gb)
 }
+
+pub(super) const ENDED_FOR_MEMORY: &str = "This sandbox ran out of memory and started again.";
+pub(super) const LOST_WHAT_RAN: &str = "Its files are here. What was running isn’t.";
 
 pub(super) const NEVER_ANSWERED: &str =
     "This sandbox started but didn’t answer, so amux stopped it.";

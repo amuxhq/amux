@@ -1,36 +1,19 @@
 //! Starting an agent in a new workspace from another host, across real
 //! daemons on a loopback link with real agents on the fakes. The desk holds a
 //! repository; the laptop asks for agents there. The desk answers with the
-//! row at its final folder and makes the workspace after: a wt tree where wt
-//! is configured for the repository, a git worktree otherwise.
+//! row at its final folder and makes the worktree after.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
-use net_harness::{HostDecl, Net, NetOptions, PATIENCE, Topology, until};
-use node::Launch;
+use net_harness::{HostDecl, Net, PATIENCE, Topology, until};
 use wire::inventory_event;
 
-/// A `.wt.toml` with an environment and a start hook that records itself
-/// in the tree.
-const WT_CONFIG: &str = r#"
-[env]
-SITE_MODE = "tree-{{name}}"
-
-[lifecycle]
-start = "echo started >> .wt/ran"
-"#;
-
-/// The desk, holding the repository `site` (configured for wt when `wt`),
-/// and the laptop, linked.
-fn topology(wt: bool) -> Topology {
-    let mut files = std::collections::BTreeMap::from([(
+/// The desk, holding the repository `site`, and the laptop, linked.
+fn topology() -> Topology {
+    let files = std::collections::BTreeMap::from([(
         "site/README.md".to_owned(),
         "# The site\n".to_owned(),
     )]);
-    if wt {
-        files.insert("site/.wt.toml".to_owned(), WT_CONFIG.to_owned());
-    }
     Topology::new()
         .host_decl(HostDecl {
             name: "desk".to_owned(),
@@ -40,16 +23,6 @@ fn topology(wt: bool) -> Topology {
         })
         .host("laptop")
         .link("desk", "laptop")
-}
-
-/// Each host has a wt home of its own under `homes`.
-fn options(homes: PathBuf) -> NetOptions {
-    NetOptions {
-        launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            launch.wt_home = Some(homes.join(host));
-        })),
-        ..NetOptions::default()
-    }
 }
 
 /// The laptop asks for an agent named `name` in a new workspace of the
@@ -142,10 +115,7 @@ async fn made_on(net: &Net, host: &str, agent: &wire::Agent) -> wire::Agent {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_worktree_from_another_host_is_answered_first_and_replicated() {
-    let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(false), options(homes.path().to_owned()))
-        .await
-        .unwrap();
+    let net = Net::start(topology()).await.unwrap();
 
     let agent = create(&net, "fix-header").await;
     let worktree = net
@@ -187,58 +157,6 @@ async fn a_new_worktree_from_another_host_is_answered_first_and_replicated() {
     net.shutdown().await.unwrap();
 }
 
-#[cfg(not(windows))] // out of scope on Windows: the wt workspace backend
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
-    use prost::Message as _;
-
-    let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(true), options(homes.path().to_owned()))
-        .await
-        .unwrap();
-
-    let agent = create(&net, "fix-footer").await;
-    let tree = homes
-        .path()
-        .canonicalize()
-        .unwrap()
-        .join("desk")
-        .join("trees")
-        .join("site")
-        .join("fix-footer");
-    assert_eq!(Path::new(&agent.folder), tree);
-    let on_laptop = row_on(&net, "laptop", &agent, "the tree replicated", |_| true).await;
-    assert_eq!(Path::new(&on_laptop.folder), tree);
-    until("the start hook to run", || async {
-        let ran = std::fs::read_to_string(tree.join(".wt/ran")).unwrap_or_default();
-        if ran.contains("started") {
-            Ok(())
-        } else {
-            Err(ran)
-        }
-    })
-    .await
-    .unwrap();
-    // The start hook and the agent's launch run side by side once the tree
-    // is made, and the launch writes the spec only after it has read the
-    // tree's environment, so the hook having run says nothing about the spec.
-    let desk = net.host("desk").unwrap();
-    let path = node::profile_dir(&desk.data_dir, desk.profile)
-        .join(node::AGENTS)
-        .join(uuid::Uuid::from_slice(&agent.agent_id).unwrap().to_string())
-        .join("spec.1");
-    let spec = until("the agent's spec to be written", || async {
-        std::fs::read(&path)
-    })
-    .await
-    .unwrap();
-    let spec = wire::AgentSpec::decode(spec.as_slice()).unwrap();
-    assert_eq!(spec.provider_env["SITE_MODE"], "tree-fix-footer");
-    println!("{} in {}", agent.name, agent.folder);
-
-    net.shutdown().await.unwrap();
-}
-
 /// The laptop deletes an agent on the desk whose worktree has work nobody
 /// committed, saying `discard`.
 async fn delete_from_laptop(net: &Net, agent: &wire::Agent, discard: bool) {
@@ -253,10 +171,7 @@ async fn delete_from_laptop(net: &Net, agent: &wire::Agent, discard: bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_from_another_host_discards_a_worktrees_changes_only_when_it_says_so() {
-    let homes = tempfile::tempdir().unwrap();
-    let net = Net::start_with(topology(false), options(homes.path().to_owned()))
-        .await
-        .unwrap();
+    let net = Net::start(topology()).await.unwrap();
     let mut agents = Vec::new();
     for name in ["keep-draft", "lose-draft"] {
         let agent = create(&net, name).await;

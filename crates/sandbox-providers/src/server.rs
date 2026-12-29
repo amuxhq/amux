@@ -87,6 +87,7 @@ fn machine(told: VirtualMachine) -> Machine {
         },
         made_at: u64::try_from(told.made_at_ms).ok(),
         asleep_since: None,
+        ran_out: told.ran_out_of_memory,
     }
 }
 

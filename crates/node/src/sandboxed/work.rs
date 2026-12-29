@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use agent_dir::Clock;
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
 use sandbox_guest::{files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
@@ -19,7 +20,7 @@ use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
 use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
-use crate::workspaces::{Maker, git};
+use crate::workspaces::{Maker, default_branch, git, start};
 
 impl Sandboxed {
     /// Starts the agent the sandbox is for, unless it was. Its chat is there
@@ -109,7 +110,7 @@ impl Sandboxed {
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.at_step(SandboxStep::Cloning, String::new());
         self.prepare(repository)?;
-        let folder = check_out(&work_folder(), repository, named, from)?;
+        let folder = check_out(&work_folder(), repository, named, from, &self.clock)?;
         self.put_files(&config)?;
         // Written by a setup, and in nobody's changes until its person wants it
         // in Git.
@@ -185,7 +186,6 @@ impl Maker for Sandboxed {
             },
             plan: Plan {
                 repository: repository.address.clone(),
-                name: name.to_owned(),
                 branch: name.to_owned(),
                 from: from.clone(),
             },
@@ -193,7 +193,7 @@ impl Maker for Sandboxed {
         }))
     }
 
-    fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
+    fn make(&self, _: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         let config = self.config.lock().unwrap().clone();
         let made = programs::ready_for_agent(&config)
             .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
@@ -202,11 +202,7 @@ impl Maker for Sandboxed {
             // Its agent ends with why, which its chat then says.
             self.at_step(SandboxStep::Ready, String::new());
         }
-        made
-    }
-
-    fn start(&self, _: &Key) -> Result<(), String> {
-        Ok(())
+        made.map(|()| wire::MadeWorktree::default())
     }
 
     /// It goes with its machine.
@@ -272,9 +268,12 @@ pub(super) fn checkout(work: &Path, repository: &SandboxRepository) -> Result<Pa
 pub(super) fn check_out_alone(
     work: &Path,
     repository: &SandboxRepository,
+    clock: &dyn Clock,
 ) -> Result<PathBuf, String> {
-    let folder = clone(work, repository)?;
-    let commit = crate::workspaces::start_commit(&folder, &StartFrom::DefaultBranch)?;
+    let folder = clone(work, repository, clock)?;
+    let main = default_branch(&folder).ok_or("the repository has no default branch")?;
+    // Many sandboxes are to start from what comes of this, so it waits.
+    let commit = start::latest_of(&folder, &main)?;
     let switch = [
         "switch",
         "--quiet",
@@ -328,7 +327,11 @@ fn not_started_from(address: &str, from: &StartFrom, said: &str) -> String {
 }
 
 /// The repository, cloned if it is not there.
-fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
+fn clone(
+    work: &Path,
+    repository: &SandboxRepository,
+    clock: &dyn Clock,
+) -> Result<PathBuf, String> {
     let address = &repository.address;
     let folder = checkout(work, repository)?;
     if !folder.join(".git").exists() {
@@ -348,6 +351,7 @@ fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String>
         .map_err(|said| not_cloned(address, &said))?;
         std::fs::rename(&partial, &folder)
             .map_err(|error| format!("putting the clone in place: {error}"))?;
+        start::just_fetched(&folder, clock);
     }
     Ok(folder)
 }
@@ -362,8 +366,9 @@ fn check_out(
     repository: &SandboxRepository,
     branch: &str,
     from: &StartFrom,
+    clock: &Arc<dyn Clock>,
 ) -> Result<PathBuf, String> {
-    let folder = clone(work, repository)?;
+    let folder = clone(work, repository, &**clock)?;
     for (key, value) in [
         ("user.name", &repository.git_name),
         ("user.email", &repository.git_email),
@@ -376,7 +381,7 @@ fn check_out(
         // By an earlier try: whatever was done since stays as it is.
         return Ok(folder);
     }
-    let commit = crate::workspaces::start_commit(&folder, from)
+    let commit = start::start_commit(&folder, from, clock)
         .map_err(|said| not_started_from(&repository.address, from, &said))?;
     // What setting it up changed on a disk that was copied is nobody's work,
     // and a branch of that name is the clone's own.
@@ -651,6 +656,10 @@ mod tests {
         assert!(found.unknown.contains("git status"), "{found:?}");
     }
 
+    fn clock() -> Arc<dyn Clock> {
+        Arc::new(agent_dir::SystemClock)
+    }
+
     /// A daemon that stopped halfway checks out again over what is there,
     /// and an agent's own work on it is left alone.
     #[test]
@@ -670,7 +679,7 @@ mod tests {
         };
         let again = || {
             let from = StartFrom::Branch("main".into());
-            check_out(&work, &repository, "fix-cart", &from).unwrap()
+            check_out(&work, &repository, "fix-cart", &from, &clock()).unwrap()
         };
         assert_eq!(again(), folder);
         assert_eq!(
@@ -705,7 +714,8 @@ mod tests {
             address: "github.com/acme/shop".into(),
             ..SandboxRepository::default()
         };
-        let missing = |from| check_out(&home.path().join("work"), &repository, "fix", &from);
+        let work = home.path().join("work");
+        let missing = |from| check_out(&work, &repository, "fix", &from, &clock());
         assert_eq!(
             missing(StartFrom::Branch("sale".into())).unwrap_err(),
             "There is no branch sale in github.com/acme/shop."
@@ -758,9 +768,10 @@ mod tests {
             let to = folder.display().to_string();
             git(&work, &["clone", "--quiet", "--no-checkout", &from, &to]).unwrap();
             if was_set_up {
-                check_out_alone(&work, &repository).unwrap();
+                check_out_alone(&work, &repository, &*clock()).unwrap();
             }
-            check_out(&work, &repository, "main", &StartFrom::PullRequest(7)).unwrap();
+            let from = StartFrom::PullRequest(7);
+            check_out(&work, &repository, "main", &from, &clock()).unwrap();
             let text = std::fs::read_to_string(folder.join("shop.js")).unwrap();
             assert_eq!(text, "theirs", "set up before: {was_set_up}");
             let branch = git(&folder, &["branch", "--show-current"]).unwrap();

@@ -86,10 +86,10 @@ pub use feed::fold::{
 pub use feed::inputs::{act_input, create_request};
 pub use feed::live::{LiveRow, live_row, newest_row};
 pub use feed::rows::{
-    AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
-    ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, KeyAnswered, NoticeReason,
-    NoticeSeverity, PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution, Row, RowKind,
-    TurnClosing, TurnEnding, TurnLine, patch_head,
+    AnswerView, AskRow, CANNOT_ANSWER, CONTINUED_WORDS, CallPhase, ChildAction, Decision,
+    DecisionView, ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, KeyAnswered,
+    NoticeReason, NoticeSeverity, PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution,
+    Row, RowKind, TurnClosing, TurnEnding, TurnLine, patch_head,
 };
 pub use feed::run::{
     AskedCount, Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open,

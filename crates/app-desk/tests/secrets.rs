@@ -435,13 +435,13 @@ fn a_question_comes_before_what_stays_as_it_is() {
     desk.w.pair(desk.mac, atlas);
     desk.mac.sandboxes(|at| {
         at.on = true;
-        at.said.ask_about_host_ids = vec![atlas.host_id()];
         at.said.sign_ins = vec![wire::ProgramSignInStatus {
             program: "codex".to_owned(),
             works: false,
             ..Default::default()
         }];
     });
+    desk.w.nobody_said_whose(desk.mac, atlas);
     desk.app = desk.w.relaunch_with(desk.app, guards());
     desk.w.settle();
     let titles = |desk: &Desk| -> Vec<String> {
@@ -502,8 +502,7 @@ fn unpairing_says_nothing_of_secrets_which_their_page_does() {
     let old = desk.w.machine("old-laptop");
     desk.w.pair(desk.mac, old);
     let held = secret("Hetzner", "", &[], VAULT);
-    let id = held.id.iter().map(|byte| format!("{byte:02x}"));
-    let named = format!("secret/{}", id.collect::<String>());
+    let named = wire::to_replace::What::SecretId(held.id);
     desk.mac.sandboxes(|at| at.to_replace = vec![named]);
     desk.w.settle();
     desk.go(DeskIntent::OpenPage(Page::Devices));

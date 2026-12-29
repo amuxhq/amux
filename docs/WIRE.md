@@ -27,6 +27,11 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`terminal_service.proto`](../proto/amux/v1/terminal_service.proto) | `TerminalService`: listing, creating, attaching to, capturing and ending shells on a host |
 | [`terminal_process.proto`](../proto/amux/v1/terminal_process.proto) | The terminal process's spec and daemon↔terminal IPC frames |
 | [`tunnel_service.proto`](../proto/amux/v1/tunnel_service.proto) | `TunnelService`: TCP tunnels to ports on a paired host |
+| [`sandbox_service.proto`](../proto/amux/v1/sandbox_service.proto) | `SandboxService`: the providers sandboxes run on, starting work in one, the files and texts they are given, and what a person decides about one ([sandboxes](SANDBOXES.md)) |
+| [`sandbox_control_service.proto`](../proto/amux/v1/sandbox_control_service.proto) | `SandboxControlService`: what a sandbox answers the devices that control it |
+| [`sandbox.proto`](../proto/amux/v1/sandbox.proto) | What a sandbox is told as it starts or wakes, and what it says of itself |
+| [`machine_service.proto`](../proto/amux/v1/machine_service.proto) | `MachineService`: the virtual machines a person's own computer holds for sandboxes ([sandboxes on a server](SANDBOX_SERVERS.md)) |
+| [`shared_values.proto`](../proto/amux/v1/shared_values.proto) | The list of named values a person's devices share, and what each name holds |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -49,7 +54,7 @@ The services are sorted by who answers them, and a client learns one rule:
 to show something, ask your node; to do something, address the owner.
 
 - **Local services** (`InventoryService`, `SessionService`, `DraftService`,
-  `SecretService`, beside the profile's `ProfileAdminService`) are answered by the node a
+  `SecretService`, `SandboxService`, beside the profile's `ProfileAdminService`) are answered by the node a
   client is attached to, a desktop daemon or the phone's runtime, from what it
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where
@@ -61,6 +66,10 @@ to show something, ask your node; to do something, address the owner.
 - **The peer service** (`PeerService`) answers a paired daemon asking for
   itself, and is served on links only: the feeds a node keeps its copy of
   that host with, and a child's report to its parent.
+- **What only some hosts serve.** A sandbox answers the devices that control
+  it with `SandboxControlService` ([sandboxes](SANDBOXES.md)), and a computer
+  that holds sandboxes answers `MachineService` for its virtual machines
+  ([sandboxes on a server](SANDBOX_SERVERS.md)).
 
 | Caller | Transport | Services |
 | --- | --- | --- |
@@ -244,7 +253,7 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
+| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `MarkSeen` | nothing | The person has been shown the agent's turns up to the one named, so its row's `unseen_turn` clears unless a later one ended since ([seen turns](PROTOCOL.md#seen-turns)). Refused to an agent |
@@ -275,6 +284,9 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 | `ListStartPoints` | a stream of whole answers: the default branch, other branches and open pull requests | Where new work in a repository can start. For a new worktree it names a folder and is asked of that folder's host; for a sandbox it names the repository and is asked of the host the client is attached to, which needs no other device on. A host with a checkout answers at once with what git knows, then again with what GitHub says or why it says nothing; each answer replaces the one before, and the stream ends with the last. Refused to an agent |
+| `SetUpSandboxServer`, `ChangeSandboxServer`, `TurnOffSandboxServer` | to the first, how it went with root; nothing to the others | Has the host hold sandboxes for its person, with how much memory and disk, or no more ([sandboxes on a server](SANDBOX_SERVERS.md)) |
+| `TakeVaults` | a stream, as the two devices agree | Lets the host in to the vaults the person's secrets are locked to, while amux is open on both ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
+| `SignInProgram` | a stream of cards: a page to open, a code, a box to paste into | Signs an agent's program or GitHub in, on the host that is asked or for every sandbox, as the first message says; later ones are what the person typed. A person's act, refused to an agent |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 
@@ -325,7 +337,7 @@ never for its copies of others:
 | `DeliverReport` | nothing | A child's report to its parent here. The child is one of the calling host's agents; the report is for one incarnation of the parent, dropped when the parent is gone, has exited, or is in a run that incarnation is not of, and never wakes it |
 | `Introduce` | `STORED`, `ALREADY_PAIRED` or `REFUSED` | The caller's person had this host paired with the device named too, by its identity and key ([introductions](PROTOCOL.md#introductions)) |
 | `UnpairPeer` | nothing | The caller's person had this host forget the device named too. One it does not trust is done already |
-| `SyncShared` | stream of `SharedValue` | What is newer in the list the person's devices share than the caller holds, then every change ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
+| `SyncShared` | stream of `SharedValue`, and of whether this host can be let in to a vault | What is newer in the list the person's devices share than the caller holds, then every change ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
 
 Each local read has its feed here: the inventory from `FollowAgents`, a
 conversation from `FollowSession`, older pages from `FetchEntries` and
@@ -912,7 +924,6 @@ message Envelope {
   oneof body {
     MessageBody message = 4;    // text, attachments
     ChildReport report = 5;
-    ApprovalOutcome outcome = 6; // text, request, end, opened
   }
 }
 
@@ -956,12 +967,13 @@ the child incarnation it is from (`from_incarnation`). Its end is one of two:
   and its own words), which the parent's interpreter words for its provider,
   and it is always the incarnation's last report.
 
-An `ApprovalOutcome` is the daemon's own as well: what came of a request that
-takes a key, in words for the agent, with the request as its person was asked,
-how it ended (`ALLOWED`, `REFUSED`, `STOPPED`, or `CUT_OFF` where the daemon
-stopped while it was making it), and what allowing it opened for reading. That
-stays open until the turn in which the outcome reaches the agent has ended,
-unless the person stops it before.
+What came of a request that takes a key reaches the agent the same way, but
+no daemon carries it: the agent's own process makes the request, and writes
+the message itself. Its item has an `ApprovalOutcome` beside the words: the
+request as its person was asked, how it ended (`ALLOWED`, `REFUSED`,
+`STOPPED`, or `CUT_OFF` where the process ended while it was making it), and
+what allowing it opened for reading. That stays open until the turn in which
+the outcome reaches the agent has ended, unless the person stops it before.
 
 Each child incarnation ends with exactly one last report, but for one that
 waits for its person, whose last report is that of the incarnation that goes
@@ -979,7 +991,7 @@ transcript, whose `EnvelopeKind` says what its body was: `MESSAGE`, `FINISHED`
 for a turn report, `WAITS` for that of a child that waits for its person,
 `STOPPED` for that of a turn stopped or interrupted, `FAILED` for that of a turn
 that failed and for an exit report, and `OUTCOME` for what came of a request, whose
-item holds the outcome without its text, which is the item's.
+item holds the outcome; its words are the item's text.
 
 ## Inputs
 
@@ -1529,8 +1541,9 @@ which every client reads the same way whatever the service.
 Builds before it spoke an earlier shape of the same package and do not work
 with later builds: a link between the two comes up, and then neither
 answers what the other asks. Hosts, clients and the iPhone app on either
-side of that release are updated together, and a later build does not read
-the stores, journals and profiles a build before it left.
+side of that release are updated together. A person's profile is no part of
+that: it is opened by every later build, whose migrations bring its store
+forward from 0.10.44 on ([the store](JOURNAL_AND_STORE.md)).
 
 `just proto-compat`, which CI runs, lints the schemas with buf's `STANDARD`
 rules and checks them against the newest release tag at or after 0.11.0 (until
@@ -1718,8 +1731,7 @@ flag = true
   starts the quiet over), the config reads as a start would read it (a
   named file that is gone does not, and the quiet starts over once it
   does), and none of its own work a restart would cut off is under way: a
-  workspace being planned, made, started, stopped or removed, a hook among
-  them, a resumed agent's spec being built, an agent's directory being waited
+  workspace being planned, made or removed, a resumed agent's spec being built, an agent's directory being waited
   on or removed (`holds_a_restart` in `crates/node/src/driver/mod.rs`). The
   decision is made again whenever any of that moves. Work stops holding it
   five minutes after the config first asked otherwise

@@ -23,6 +23,12 @@ fn record(places: &Places) -> PathBuf {
 /// Where a repository's files are in the list its person's devices share.
 pub const FILE: &str = "file/";
 
+/// Where what a person tells every agent is.
+pub const INSTRUCTIONS: &str = "instructions";
+/// Where each file of a person's skills is, by the skill's name, `//` and its
+/// path inside it.
+pub const SKILL: &str = "skill/";
+
 /// The name `path`, in the repository at `repository`, is kept under. The
 /// `//` is where the repository ends: `host/a/b` and `host/a/b/c` may both be
 /// one, and neither gets the other's files.
@@ -79,18 +85,24 @@ pub fn apply(
             left.push(path.to_owned());
             continue;
         }
-        let contents = SharedFile::decode(file).map_err(io::Error::other)?.contents;
-        let hash: String = Sha256::digest(&contents)
+        let file = SharedFile::decode(file).map_err(io::Error::other)?;
+        let mut hash: String = Sha256::digest(&file.contents)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        if file.executable {
+            hash.push_str(" may be run");
+        }
         if put.get(path) != Some(&hash) {
             scripts::keep_out(project, path)?;
             let at = project.join(path);
             if let Some(dir) = at.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            os::fs::write_durably(&at, &contents)?;
+            os::fs::write_durably(&at, &file.contents)?;
+            if file.executable {
+                os::fs::make_executable(&at)?;
+            }
         }
         now.insert(path.to_owned(), hash);
     }
@@ -157,12 +169,39 @@ mod tests {
     }
 
     fn file(path: &str, text: &str) -> SharedValue {
-        let contents = text.as_bytes().to_vec();
+        value(
+            path,
+            SharedFile {
+                contents: text.as_bytes().to_vec(),
+                ..SharedFile::default()
+            },
+        )
+    }
+
+    fn value(path: &str, file: SharedFile) -> SharedValue {
         SharedValue {
             name: file_name(SHOP, path),
             stamp: None,
-            value: Some(SharedFile { contents }.encode_to_vec()),
+            value: Some(file.encode_to_vec()),
         }
+    }
+
+    /// One turned into a script, with nothing else of it changed.
+    #[test]
+    fn a_script_can_be_run() {
+        let shop = Shop::new(&[("README.md", "Shop")]);
+        let runs = |executable| {
+            let contents = b"#!/bin/sh".to_vec();
+            let file = SharedFile {
+                contents,
+                executable,
+                ..SharedFile::default()
+            };
+            shop.apply(&[value("bin/check", file)]);
+            let at = shop.project.join("bin/check").metadata().unwrap();
+            os::fs::has_execute_bit(&at)
+        };
+        assert_eq!([runs(false), runs(true), runs(false)], [false, true, false]);
     }
 
     #[test]

@@ -824,8 +824,7 @@ mod tests {
             home: None,
         });
         let wire = to_wire(&settings.current(), "desk", false, &InEffect::default());
-        // A name this build does not know is not listed, on or off.
-        assert!(wire.experiments.iter().all(|one| one.name != "teleport"));
+        assert!(wire.experiments.is_empty());
 
         let switch = |names: &[&str]| UpdateSettingsRequest {
             experiments: Some(wire::ExperimentList {

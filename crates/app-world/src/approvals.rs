@@ -4,8 +4,6 @@
 //! is run.
 
 use app_core::approvals::{Answer, Answered};
-use daemon_core::payload::ClientRequest;
-use node::handle::Host as _;
 use node::{Caller, approvals};
 use serde_json::json;
 use ui_state::AgentKey;
@@ -446,31 +444,14 @@ impl Machine {
             asked.reading.extend(opened.clone());
         });
         let outcome = wire::ApprovalOutcome {
-            text: text.to_owned(),
             request: Some(request.clone()),
             end: end as i32,
             opened,
         };
-        let envelope = wire::Envelope {
-            id: request.request_id.clone(),
-            from: Some(wire::Sender {
-                value: Some(wire::sender::Value::Agent(wire::AgentSender {
-                    agent: None,
-                    name: "amux".to_owned(),
-                })),
-            }),
-            to: Some(wire::AgentRef {
-                host_id: agent.host.clone(),
-                agent_id: agent.agent.clone(),
-            }),
-            body: Some(wire::envelope::Body::Outcome(Box::new(outcome))),
-        };
-        let here = self.here();
-        let told = here.ask(ClientRequest::SendMessage {
-            envelope: Box::new(envelope),
-        });
-        let told = self.place.finish(told);
-        told.unwrap_or_else(|error| panic!("the agent is told: {error:?}"));
-        self.place.settle();
+        let outcome = crate::says::hex(&outcome);
+        self.says(
+            agent,
+            json!({ "type": "outcome", "outcome": outcome, "text": text }),
+        );
     }
 }

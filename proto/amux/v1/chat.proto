@@ -212,6 +212,9 @@ message AgentMessage {
   string rejection = 5;
   // For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
   optional ApprovalOutcome outcome = 6;
+  // The recipient works in a sandbox that does not reach the sender, so no
+  // answer comes. Of a received message, and of a sent one once it was sent.
+  bool cannot_answer = 7;
 }
 
 // What a received agent message was, from its envelope's body: a message,

@@ -5,15 +5,7 @@ the service in the daemon, and what differs from a server.*
 
 A Mac holds sandboxes as [a Linux server](SANDBOX_SERVERS.md) does, by the same
 rules and behind the same calls, so every device sees one more server of its
-person's. It is an experiment (`macsandboxes`), off until somebody switches it on:
-
-```toml
-[experiments]
-enabled = ["macsandboxes"]
-
-[experiments.macsandboxes]
-image = "/path/to/an/image"   # as sandbox/mac/build-image.py makes one
-```
+person's.
 
 It needs Apple silicon and macOS 15.
 
@@ -41,7 +33,7 @@ It needs Apple silicon and macOS 15.
 | Address | One for each machine | The same for all, as no two meet |
 | Memory that is free | Goes back when the machine sleeps | Goes back as Linux frees it |
 | Processor and image | x86-64 | ARM |
-| Newer amux in new machines | The service's own | The image's, for now |
+| amux in new machines | The service's own | The release of the Mac's version for ARM Linux |
 
 The daemon's amux needs `com.apple.security.hypervisor` in its signature.
 `just build` and releases sign with it; a program built any other way starts no
@@ -71,26 +63,72 @@ without a `state.json` as it starts, and goes on deleting.
 
 ## The image
 
-A Mac can't make a Linux filesystem, so machines do. `sandbox/mac/build-image.py`
-starts one that is all in memory, from Ubuntu's own base system and kernel, and
-has it run `sandbox/install.sh` on an empty disk. The disk of amux and the agents
-is made the same way, on the Mac, whenever one of them has a newer version: a
-machine started from the image, with a shell in place of systemd, unpacks them.
+A Mac can't make a Linux filesystem. So [`sandbox-image.yml`](../.github/workflows/sandbox-image.yml),
+which builds the image for servers and providers, also builds it for ARM and makes
+the disk and the kernel of it that a server makes for itself (`sandbox/disk.sh`).
+Both are published, compressed, as one version of `ghcr.io/amuxhq/sandbox`, and
+`sandbox/mac-image.txt` names it by digest. While that is empty a Mac offers no
+sandboxes, unless one is named for it (below).
 
-No image is published yet. When one is, `vm_core::image` has to name it for
-ARM too, and `mac.rs` has to fetch it.
+A Mac downloads the two once. It goes on where it was after a cut, checks both,
+and writes the disk without its empty parts: of 100 GB it takes about 4. Each
+machine has a clone, so when a newer amux names another image, the one before is
+deleted as soon as the new one is here. Until then new machines start from the
+old one.
+
+What the image needs as a machine and nowhere else is in `sandbox/machine/`. A
+server adds the same as it unpacks the image.
+
+## amux in new machines
+
+Machines run Linux, so a Mac's own amux is no use in them. They get the release for
+ARM Linux of the same version. The manifest an update was installed by is kept
+beside the program and names that one too; a Mac that hasn't updated since it was
+installed reads its channel's. It is checked as an update is
+([the manifest](RELEASE.md#the-manifest)), and one is kept.
+
+The disk of amux and the agents is made on the Mac whenever one of them has a
+newer version: a machine started from the image, with a shell in place of
+systemd, unpacks them. As on a server, a sandbox gets it when it next starts from
+its disk.
 
 ## Trying it on a Mac
+
+Two variables, read as the daemon starts, take the place of what is published:
+
+| Variable | What it is |
+| --- | --- |
+| `AMUX_SANDBOX_IMAGE` | A folder, by its whole path, with a `disk` and a `kernel`. Or a published version, `ghcr.io/amuxhq/sandbox@sha256:…` |
+| `AMUX_SANDBOX_AMUX` | The file that is amux inside, an ARM Linux program. A build that is no release needs it, since no manifest names one for it |
+
+The image is what a run of the workflow leaves, whether it published or not. amux
+for ARM Linux is built on the build host, from any computer that reaches it:
+
+```sh
+gh run download <run> --name sandbox-mac --dir /tmp/image
+zstd -d --rm /tmp/image/*.zst
+scripts/buck2 build '//crates/amux:linux-release[binary]' \
+  --target-platforms root//build/platforms:linux-arm64-shipping-release \
+  --out /tmp/amux-linux-arm64
+
+just build
+amux server stop
+AMUX_SANDBOX_IMAGE=/tmp/image AMUX_SANDBOX_AMUX=/tmp/amux-linux-arm64 amux server start
+amux setup sandboxes
+```
+
+Unpacked so, the disk takes about 14 GB, as `zstd` fills the smaller gaps; a Mac
+that fetches it leaves them out. A nightly's build job leaves `amux-linux-arm64` among its files too. On ARM Linux
+with Docker, `sandbox/build.sh` and then `sandbox/disk.sh <folder>` make the same
+image, and a sandbox is such a computer.
 
 `vmd-proof` holds sandboxes without a daemon. `$VMD_SOCKET` is `service.sock` in
 the folder they are in, for every other command of it
 ([the list](SANDBOX_SERVERS.md)):
 
 ```sh
-sandbox/mac/build-amux.py /tmp/amux-arm
-sandbox/mac/build-image.py /tmp/image --engine /tmp/mac-vm --amux /tmp/amux-arm
 vmd-proof mac-on /tmp/sandboxes /tmp/image 16 60
-vmd-proof mac /tmp/sandboxes .wt/build/amux    # goes on until it is stopped
+vmd-proof mac /tmp/sandboxes .wt/build/amux /tmp/amux-linux-arm64   # until it is stopped
 ```
 
 `just live sandboxes server <keys file>` makes the checks every provider passes,

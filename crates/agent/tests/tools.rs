@@ -313,6 +313,16 @@ impl HostService for Fleet {
         Err(Status::unimplemented("no tool asks it"))
     }
 
+    type SignInProgramStream =
+        futures_util::stream::Empty<Result<wire::SignInProgramResponse, Status>>;
+
+    async fn sign_in_program(
+        &self,
+        _: Request<tonic::Streaming<wire::SignInProgramRequest>>,
+    ) -> Result<Response<Self::SignInProgramStream>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
     type TakeVaultsStream = futures_util::stream::Empty<Result<wire::TakeVaultsResponse, Status>>;
 
     async fn take_vaults(
@@ -986,8 +996,13 @@ async fn send_resolves_the_recipient_and_addresses_its_host() {
         )
         .await;
     let calls = fleet.calls();
-    let [Call::Resolve(name), Call::Send(addressed, request)] = calls.as_slice() else {
-        panic!("resolve then send, got {calls:?}");
+    let [
+        Call::Resolve(name),
+        Call::Inventory,
+        Call::Send(addressed, request),
+    ] = calls.as_slice()
+    else {
+        panic!("resolve, see where it is, then send, got {calls:?}");
     };
     assert_eq!(name, "reviewer");
     assert_eq!(*addressed, to(STUDIO), "sent to the recipient's host");

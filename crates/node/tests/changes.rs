@@ -300,6 +300,8 @@ async fn the_preview_says_what_a_delete_would_take() {
     let repo = shop(&install);
     let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = runtime(&daemon, &install);
+    std::fs::write(repo.join(".git/info/exclude"), ".env\n").unwrap();
+    std::fs::write(repo.join(".env"), "PORT=1\n").unwrap();
 
     let lead = runtime
         .spawn(
@@ -320,11 +322,14 @@ async fn the_preview_says_what_a_delete_would_take() {
             branch: Some("checkout-fix".into()),
             own_commits: Some(0),
             uncommitted: totals(0, 0, 0),
+            changed_copies: Vec::new(),
         },
         "a clean new worktree, and its branch, go with it"
     );
 
-    // A commit of its own, and work not committed.
+    // A commit of its own, work not committed, and an ignored file it was
+    // given that it changed.
+    std::fs::write(tree.join(".env"), "PORT=2\n").unwrap();
     std::fs::write(tree.join("feature.txt"), "on feature\nfixed\n").unwrap();
     git(&tree, &["commit", "-q", "-am", "fix"]);
     std::fs::write(tree.join("feature.txt"), "on feature\nfixed\nagain\n").unwrap();
@@ -338,8 +343,11 @@ async fn the_preview_says_what_a_delete_would_take() {
             branch: Some("checkout-fix".into()),
             own_commits: Some(1),
             uncommitted: totals(2, 3, 0),
+            changed_copies: vec![".env".into()],
         }
     );
+    let held = std::fs::read_to_string(repo.join(".env")).unwrap();
+    assert_eq!(held, "PORT=1\n", "the checkout keeps its own");
 
     // Its child working there goes with it, so the workspace still does;
     // the child's own delete leaves its parent there.

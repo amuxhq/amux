@@ -523,7 +523,13 @@ impl NewAgent {
             format!("Works in it as it is, {there}"),
         )];
         if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
-            let detail = format!("Its own branch, {there}");
+            let there = match host {
+                Some(host) if host.here() && host.platform() == wire::Platform::Macos => {
+                    "on this Mac"
+                }
+                _ => &there,
+            };
+            let detail = format!("Its own folder and branch, {there}");
             choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
         }
         if known.is_some() {

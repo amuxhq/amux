@@ -4,6 +4,8 @@
 TARGETS = {
     "macos": ["prelude//os:macos", "prelude//cpu:arm64"],
     "linux": ["prelude//os:linux", "prelude//cpu:x86_64"],
+    # Built on x86-64 Linux and only ever released: nothing is tested as it.
+    "linux-arm64": ["prelude//os:linux", "prelude//cpu:arm64"],
     "windows": ["prelude//os:windows", "prelude//cpu:x86_64"],
     # Windows on Arm, which a Windows VM on an Apple Silicon Mac is: its
     # tests run natively there rather than as x64 under emulation.
@@ -168,7 +170,10 @@ execution_platforms = rule(
 # what crates that name it (release's AMUX_TARGET) are told.
 RUST_TARGET_TRIPLE = select({
     "prelude//os:macos": "aarch64-apple-darwin",
-    "prelude//os:linux": "x86_64-unknown-linux-gnu",
+    "prelude//os:linux": select({
+        "DEFAULT": "x86_64-unknown-linux-gnu",
+        "prelude//cpu:arm64": "aarch64-unknown-linux-gnu",
+    }),
     "prelude//os:windows": select({
         "DEFAULT": "x86_64-pc-windows-msvc",
         "prelude//cpu:arm64": "aarch64-pc-windows-msvc",

@@ -186,6 +186,7 @@
         "made_at": null,
         "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -238,6 +239,7 @@
         "made_at": 1798273468264,
         "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -290,6 +292,7 @@
         "made_at": 1798273468264,
         "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -343,6 +346,7 @@
             "made_at": 1798273468264,
             "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -1969,6 +1973,7 @@
             "made_at": 1798273468264,
             "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
             "power": "Asleep",
+            "ran_out": false,
             "said": "paused"
           }
         ]
@@ -2044,6 +2049,7 @@
             "made_at": 1798273554285,
             "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -2550,6 +2556,7 @@
             "made_at": 1798273558032,
             "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -2819,6 +2826,7 @@
         "made_at": null,
         "name": "amux-test-1798273461-02020202020202020202020202020202-00000002",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -2885,6 +2893,7 @@
             "made_at": 1798273568107,
             "name": "amux-test-1798273461-02020202020202020202020202020202-00000002",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]

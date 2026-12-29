@@ -138,7 +138,8 @@ Every sandbox gets them. Sign in once, not once for each sandbox.
 
 Commits made in a sandbox have the name and email Git has on the computer you
 start it from. From a phone, which has neither, they have your GitHub account's
-name and its no-reply address.
+name and its no-reply address. A sandbox's clock is in the time zone of the
+device that starts or wakes it.
 
 You can do this on your phone with every computer off. amux starts a sandbox
 to sign in on, which takes a moment, and deletes it afterwards. Go to your
@@ -221,18 +222,17 @@ each time, such as a database, in `.agents/resume`. If the project needs
 settings that your shared `.env` file hasn't got, add those there too: every
 sandbox gets `.env` as you shared it.
 
-amux searches the disk before it keeps it. If your setup wrote a sign-in or a
-secret from a file you shared somewhere else on it, amux doesn't keep that disk.
-It can't see inside compressed files, so don't have a setup pack a secret into
-one.
+Before amux keeps the disk, it takes off your sign-ins and the files you shared.
+Each new sandbox gets them again. What your setup itself wrote stays, so have it
+read a secret where it's needed instead of writing it into another file.
 
 ## While it works
 
 Close your laptop if you like. The agent carries on, and your phone tells you
 when it's done or needs you, as with any agent.
 
-A sandbox goes to sleep a couple of minutes after its agent finishes, and wakes when
-you write to it. You don't have to do either. After a long sleep, the first
+A sandbox goes to sleep a couple of minutes after its agent finishes, on boat
+after ten, and wakes when you write to it. You don't have to do either. After a long sleep, the first
 answer can take 10 seconds or more. Files are always kept. A program the agent
 left running, such as a dev server, may need starting again.
 
@@ -252,7 +252,8 @@ unless amux still has what you last saw.
 You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
 get that one. Your account may not allow the largest: the chat then says that
-the sandbox won't start, with a button for the next size down.
+the sandbox won't start, or that your plan doesn't have machines that big, with a
+button for the next size down. Your other sandboxes start as before.
 
 If a sandbox runs out of memory, the program using the most is stopped, usually
 a build, so that the sandbox goes on. The agent sees that it was stopped, and
@@ -267,16 +268,16 @@ don't run without them. On **Sandboxes**, find the repository and choose
 **Share Files**, tick the ones its sandboxes should have, and choose
 **Share**. All its sandboxes get them.
 
-amux looks for these in your checkout:
+amux looks for the files Git ignores in your checkout that the project needs,
+the same ones [a new worktree gets](agents-working-together.md#worktrees):
 
 | File | Ticked for you |
 |---|---|
-| `.env`, and kinds of it such as `.env.local` | Yes |
-| `.dev.vars` (Cloudflare) | Yes |
+| Those your `.worktreeinclude` lists, or without one `.env` and kinds of it such as `.env.local`, in any folder | Yes |
 | `.env.production` and others that look like production | No |
 | `config/master.key` (Rails) | No. It can open production credentials |
 
-It doesn't offer templates such as `.env.example`. For any other file, choose
+For any other file, choose
 **Add a File…**, or type its path in the terminal. It has to be in the
 checkout, at most 64 KB, and not in Git. amux refuses one in a submodule, which
 sandboxes don't fetch. It also refuses one your `.gitignore` tells Git to take
@@ -357,6 +358,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
+| boat's $20 plan doesn't have 16 GB machines | Choose the smaller size it offers, or **Open Billing** for a larger plan. Only this sandbox waits. |
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
@@ -365,11 +367,12 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
-| This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
+| This sandbox ran out of memory and started again | Your own server ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
+| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. Otherwise ask it to delete what it doesn't need. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. What boat itself says is under it. |
 | This sandbox started but didn't answer, so amux stopped it | amux tried for 15 minutes. Choose **Try Again**. |
-| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same: ask it to look. |
+| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. |
 | boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
 | Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

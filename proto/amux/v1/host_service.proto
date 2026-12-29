@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/secret_service.proto";
+import "amux/v1/shared_values.proto";
 import "amux/v1/usage.proto";
 
 // What a host offers before any agent exists: each provider's catalogue,
@@ -66,6 +67,11 @@ service HostService {
   // them, and says when it guards them. Only for a person at another of the
   // person's own devices, as the shared list is.
   rpc TakeVaults(stream TakeVaultsRequest) returns (stream TakeVaultsResponse);
+  // Signs a program in with the person's answers, by the program's own
+  // command. A person's act, refused to an agent. The sign-in outlives the
+  // call where a sandbox runs it: asked again for the same program, it answers
+  // with the card the sign-in is at. Opening a page closes a phone's links.
+  rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
 }
 
 // The first says nothing, and the second has the vaults.
@@ -239,4 +245,60 @@ enum SetUpServerOutcome {
   // `sudo` doesn't let this account, whatever its password: an administrator
   // does it.
   SET_UP_SERVER_OUTCOME_NOT_ALLOWED = 3;
+}
+
+// What a program is signed in for.
+enum SignInFor {
+  SIGN_IN_FOR_UNSPECIFIED = 0;
+  // The host that is asked, whose own program keeps the sign-in. Nothing of
+  // it is shared.
+  SIGN_IN_FOR_THIS_HOST = 1;
+  // Every sandbox of the person's. Asked of the host the client is attached
+  // to, which keeps what comes of it on the list the person's devices share.
+  // A device that runs no programs asks the same of a sandbox made for it.
+  SIGN_IN_FOR_SANDBOXES = 2;
+}
+
+message SignInProgramRequest {
+  message Begin {
+    // `claude`, `codex`, `github`, or an ACP agent's id.
+    string program = 1;
+    SignInFor what_for = 2;
+  }
+  oneof step {
+    // The first message.
+    Begin begin = 1;
+    // What the person pasted or typed.
+    string typed = 2;
+  }
+}
+
+message SignInProgramResponse {
+  ProgramSignInCard card = 1;
+  // With the card that says it is done, from a sandbox to a device that
+  // controls it: what every sandbox may have of the sign-in. The one that
+  // answers keeps nothing of it.
+  SharedSignIn sign_in = 2;
+}
+
+// One step of signing a program in, as a card a person answers.
+message ProgramSignInCard {
+  oneof state {
+    // Open this page.
+    ProgramSignInPage page = 1;
+    // Signed in; the person's devices have it, or soon will.
+    bool done = 2;
+    // It ended without a sign-in, in the program's words.
+    string failed = 3;
+  }
+}
+
+message ProgramSignInPage {
+  string url = 1;
+  // A code the page asks for; empty when it asks for none.
+  string code = 2;
+  // The page may end with something to paste back.
+  bool wants_answer = 3;
+  // What was wrong with the last thing pasted, in the program's words.
+  string said = 4;
 }

@@ -146,6 +146,10 @@ amux_cxx_toolchain(
     }),
     nix_paths = select({
         "DEFAULT": {},
+        "prelude//os:linux": select({
+            "DEFAULT": {},
+            "prelude//cpu:arm64": {tool: "arm64/" + tool for tool in ["bin/cc", "bin/c++"]},
+        }),
         "prelude//os:windows": select({
             "DEFAULT": _WINDOWS_TOOLS,
             "prelude//cpu:arm64": _WINDOWS_ARM64_TOOLS,

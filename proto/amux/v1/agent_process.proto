@@ -396,14 +396,13 @@ message AgentAsk {
   }
 }
 
+// One of `request` and `task` is there.
 message SpawnAsk {
-  oneof of {
-    CreateAgentRequest request = 1;
-    // In a sandbox of its own, which the agent's own host starts.
-    StartTaskRequest task = 3;
-  }
-  // The host a `request` is made on, by id; empty, the agent's own host.
+  CreateAgentRequest request = 1;
+  // The host `request` is made on, by id; empty, the agent's own host.
   bytes host_id = 2;
+  // In a sandbox of its own, which the agent's own host starts.
+  StartTaskRequest task = 3;
 }
 
 message AskApprovalRequest {

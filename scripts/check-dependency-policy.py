@@ -120,11 +120,13 @@ OS_FFI_HOMES = {
     "gui-android",
     "gui-mac",
     "link-layer",
+    "mac-vm",
     "node",
     "os",
     "page-proxy",
     "qualification",
     "tui",
+    "vm-net",
 }
 
 

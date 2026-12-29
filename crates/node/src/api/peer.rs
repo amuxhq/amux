@@ -17,9 +17,8 @@ use wire::{
     DeliverReportRequest, DeliverReportResponse, ErrorCode, FetchBlobRequest, FetchBlobResponse,
     FetchEntriesRequest, FetchEntriesResponse, FetchItemsRequest, FetchItemsResponse,
     FetchMessagesRequest, FetchMessagesResponse, FollowAgentsRequest, FollowAgentsResponse,
-    FollowCanBeLetInRequest, FollowCanBeLetInResponse, FollowSessionRequest, FollowSessionResponse,
-    IntroduceRequest, IntroduceResponse, SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest,
-    UnpairPeerResponse,
+    FollowSessionRequest, FollowSessionResponse, IntroduceRequest, IntroduceResponse,
+    SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest, UnpairPeerResponse,
 };
 
 use crate::api::caller::{OnlyAbout, PairedDaemon};
@@ -56,7 +55,6 @@ impl PeerService for Peer {
     type FollowAgentsStream = EventStream<FollowAgentsResponse>;
     type FollowSessionStream = EventStream<FollowSessionResponse>;
     type SyncSharedStream = EventStream<SyncSharedResponse>;
-    type FollowCanBeLetInStream = EventStream<FollowCanBeLetInResponse>;
 
     /// This host's entry and its own agents, on opening and live.
     async fn follow_agents(
@@ -282,14 +280,5 @@ impl PeerService for Peer {
         let PairedDaemon(from) = PairedDaemon::of(&request)?;
         let following = self.runtime()?.sync_shared(from, request.into_inner());
         Ok(Response::new(following))
-    }
-
-    /// Whether this host can be let in, for one of its person's devices.
-    async fn follow_can_be_let_in(
-        &self,
-        request: Request<FollowCanBeLetInRequest>,
-    ) -> Result<Response<Self::FollowCanBeLetInStream>, Status> {
-        let PairedDaemon(from) = PairedDaemon::of(&request)?;
-        Ok(Response::new(self.runtime()?.tell_can_be_let_in(from)))
     }
 }

@@ -93,7 +93,6 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
         agents,
         experiments,
         ask_providers_at_start: true,
-        own_server: own_server(config),
         ..Launch::default()
     })
 }
@@ -104,20 +103,39 @@ fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
     node::own_server::Places::here(config.channel_name())
 }
 
-/// The same for a Mac, whose sandboxes are an experiment. This daemon holds
-/// them itself, from here on.
+/// For whoever works on sandboxes on a Mac (docs/MAC_SANDBOXES.md): a folder
+/// with the `disk` and `kernel` machines start from, in place of the published
+/// ones, and the file that is amux inside them, in place of a release's.
+#[cfg(target_os = "macos")]
+const SANDBOX_IMAGE_ENV: &str = "AMUX_SANDBOX_IMAGE";
+#[cfg(target_os = "macos")]
+const SANDBOX_AMUX_ENV: &str = "AMUX_SANDBOX_AMUX";
+
+/// The same for a Mac. This daemon holds its sandboxes itself, from here on.
 #[cfg(target_os = "macos")]
 fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
-    use settings::experiments::{MAC_SANDBOXES, mac_sandbox_image};
+    use vmd::mac::{Inside, Parts};
 
-    if !config.experiments.is_on(&MAC_SANDBOXES) {
-        return None;
-    }
     let root = config.root.join("sandboxes");
-    let image = mac_sandbox_image(config.experiments.table(&MAC_SANDBOXES)).map(str::to_owned);
+    let image = std::env::var(SANDBOX_IMAGE_ENV).ok();
+    let image = image.or_else(|| vm_core::mac_image().map(str::to_owned));
     let changed = Arc::new(tokio::sync::Notify::new());
-    let (amux, version) = (std::env::current_exe().ok()?, node::version().parse().ok()?);
-    tokio::spawn(vmd::mac::hold(root.clone(), amux, version, changed.clone()));
+    let amux = std::env::current_exe().ok()?;
+    let inside = match std::env::var_os(SANDBOX_AMUX_ENV) {
+        Some(file) => Inside::File(file.into()),
+        None => Inside::Releases {
+            channel: config.channel_name().to_owned(),
+            manifest_url: config.manifest_url(),
+            kept: node::release::manifest(&amux),
+        },
+    };
+    let parts = Parts {
+        amux,
+        version: node::version().parse().ok()?,
+        inside,
+        image: image.clone(),
+    };
+    tokio::spawn(vmd::mac::hold(root.clone(), parts, changed.clone()));
     let own = node::own_server::Own {
         has_image: image.is_some(),
         turn_on: {
@@ -212,7 +230,10 @@ pub fn run_daemon(
         let options = StartOptions {
             data_dir: config.root.clone(),
             boot_id: None,
-            launch: launch(config)?,
+            launch: Launch {
+                own_server: own_server(config),
+                ..launch(config)?
+            },
             clock: Arc::new(agent_dir::SystemClock),
             push: Arc::new(HttpSender::new()),
             daemon_log: Some(log),

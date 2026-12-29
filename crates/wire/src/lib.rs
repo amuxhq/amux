@@ -706,6 +706,12 @@ impl HostEntry {
         self.trusted().is_some_and(|trusted| trusted.sandbox)
     }
 
+    /// Whether the person is still to say that this paired device is theirs.
+    pub fn asks_whose(&self) -> bool {
+        self.trusted()
+            .is_some_and(|it| it.yours.is_none() && !it.sandbox && !it.controls)
+    }
+
     pub fn away(&self) -> bool {
         matches!(self.reach(), Some(trusted::Reach::Away(_)))
     }
@@ -1056,6 +1062,8 @@ mod tests {
     /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
+        // The bytes of a shared value under `deleted/`.
+        "SharedDeleted",
         "CtlFrame",
         "AgentAsk",
         "AgentAnswer",

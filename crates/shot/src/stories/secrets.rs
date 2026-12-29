@@ -49,10 +49,8 @@ pub fn is_it_yours(theme: Theme) -> Shown {
     let (here, atlas) = (w.machine("studio"), w.machine("atlas"));
     w.pair(here, atlas);
     here.secrets(|at| at.in_use(&[here.as_opener()]));
-    here.sandboxes(|at| {
-        at.on = true;
-        at.said.ask_about_host_ids = vec![atlas.host_id()];
-    });
+    here.sandboxes(|at| at.on = true);
+    w.nobody_said_whose(here, atlas);
     let mut seen = term(w, here, theme);
     seen.draw();
     seen.into()

@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
 use wire::{Agent, ByteKey, Filing, HostEntry};
 
+use super::worktree::copies_go;
 use super::{AgentMenu, AgentRows, Asking, Change, Fleet, FleetAct, SandboxGoing};
 use crate::kit::{ChatId, Failure, Given, Have, NotSent, ProfileId, Shared, Told};
 use crate::sandboxes::words;
@@ -95,6 +96,8 @@ pub enum AgentQuestion {
         card: FleetCard,
         /// What goes from the disk. Nothing does where there is none.
         warning: Option<DeleteWarning>,
+        /// Which files it was given go changed, in words of their own.
+        copies: Option<String>,
         /// The sandbox goes with it, being the last agent there.
         sandbox: Option<SandboxGoes>,
         delete: Offer,
@@ -381,6 +384,10 @@ impl Fleet {
                         agent: at.clone(),
                         discard: warning.as_ref().is_some_and(DeleteWarning::discards),
                     })
+                },
+                copies: match warning {
+                    Some(DeleteWarning::Goes(goes)) => copies_go(&goes.changed_copies),
+                    _ => None,
                 },
                 warning: warning.clone(),
                 card,

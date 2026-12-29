@@ -906,6 +906,7 @@ impl World for SimNet {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),
+            cannot_answer: false,
         };
         let what = format!("{from}'s message to {to}");
         // The sender's host states the incarnation sending, from its own

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::SandboxProvider;
-use crate::base::{self, INSTALL, WITH_INPUT};
+use crate::base::{self, WITH_INPUT};
 use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
 const API: &str = "https://api.sprites.dev/v1";
@@ -50,17 +50,6 @@ const RUN_WITHIN: Duration = Duration::from_secs(600);
 const WORKS_WITHIN: Duration = Duration::from_secs(180);
 /// The most of each output that is answered.
 const MOST_OUTPUT: u32 = 10 << 20;
-
-/// Makes the machine what the image is, once, and then goes on to `$1` and
-/// `$2` as [`WITH_INPUT`] does.
-const INSTALLED: &str = r#"done=/var/lib/amux-installed
-if ! test -e $done; then
-  log=/var/log/amux-install.log
-  flock /run/amux-install.lock sh -c 'test -e "$1" || {
-    bash -c "$2" && systemctl start docker && touch "$1"; }' \
-    install $done "$3" > $log 2>&1 < /dev/null || { tail -n 3 $log >&2; exit 1; }
-fi
-"#;
 
 const fn size(cpus: u32, memory_gb: u32) -> Size {
     Size { cpus, memory_gb }
@@ -211,6 +200,7 @@ impl Sprite {
             power: self.power(),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: None,
+            ran_out: false,
             said: self
                 .last_error_message
                 .or(self.last_error)
@@ -256,7 +246,7 @@ fn error(refused: Refused) -> ProviderError {
         (402, _) | (_, "sprite_spend_limit_reached") => ProviderError::Plan { said },
         // The second is a token that may only look.
         (401 | 403, _) => ProviderError::SignIn { said },
-        (400 | 422, _) => ProviderError::Refused { said },
+        (400 | 422, _) => ProviderError::Refused { said, plan: None },
         _ => refused.busy(said),
     }
 }
@@ -334,15 +324,13 @@ impl SandboxProvider for Sprites {
     ) -> Result<Machine, ProviderError> {
         let made = match from {
             From::Base => {
-                let mut config = json!({
+                let config = json!({
                     "max_cpus": size.cpus,
                     "max_ram_gb": size.memory_gb,
                     "idle_timeout_ms": UNUSED.as_millis() as u64,
+                    "image_url": base::image(),
+                    "init": "systemd",
                 });
-                if let Some(image) = base::image() {
-                    config["image_url"] = json!(image);
-                    config["init"] = json!("systemd");
-                }
                 let asked = self
                     .ask(Method::POST, "sprites")
                     .timeout(WORKS_WITHIN)
@@ -426,12 +414,7 @@ impl SandboxProvider for Sprites {
             .header("Content-Type", "application/octet-stream")
             .body(input.to_vec());
         http::sent(WHO, written).await.map_err(error)?;
-        let mut argv = vec!["/bin/sh", "-c", WITH_INPUT, "sh", script, &file];
-        let installed = format!("{INSTALLED}{WITH_INPUT}");
-        if base::image().is_none() {
-            argv[2] = &installed;
-            argv.push(INSTALL);
-        }
+        let argv = ["/bin/sh", "-c", WITH_INPUT, "sh", script, &file];
         let asked = self
             .ask(Method::POST, &format!("sprites/{}/exec", id.0))
             .timeout(ANSWERS_WITHIN + RUN_WITHIN)

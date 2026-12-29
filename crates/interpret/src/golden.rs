@@ -987,6 +987,7 @@ fn agent_message(body: &Value) -> Result<Envelope, String> {
             text: message.text,
             attachments: Vec::new(),
         })),
+        cannot_answer: false,
     })
 }
 

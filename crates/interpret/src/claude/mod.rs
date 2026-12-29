@@ -700,7 +700,7 @@ impl State {
     /// turn runs folds into it.
     fn hand_message(&mut self, emit: &mut Emit, envelope: &Envelope) {
         self.boundary_above_prompt(emit);
-        let item = agent_message_item(envelope);
+        let item = agent_message_item(&mut self.shared, envelope);
         self.clients.insert(
             client_uuid(&envelope.id),
             Client {

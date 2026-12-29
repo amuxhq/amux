@@ -60,6 +60,7 @@ macro_rules! with_calls {
             Change Profile ProfileAdminService sign_out SignOut(wire::SignOutRequest) -> wire::SignOutResponse;
             Change Profile ProfileAdminService redeem_sign_in RedeemSignIn(wire::RedeemSignInRequest) -> wire::RedeemSignInResponse;
             Change Profile ProfileAdminService unpair Unpair(wire::UnpairRequest) -> wire::UnpairResponse;
+            Change Profile ProfileAdminService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
             Change Profile ProfileAdminService set_ignored SetIgnored(wire::SetIgnoredRequest) -> wire::SetIgnoredResponse;
             Change Profile ProfileAdminService devices_seen DevicesSeen(wire::DevicesSeenRequest) -> wire::DevicesSeenResponse;
             Change Profile ProfileAdminService offer_sign_in OfferSignIn(wire::OfferSignInRequest) -> wire::OfferSignInResponse;
@@ -67,7 +68,6 @@ macro_rules! with_calls {
 
             Listen Profile SandboxService subscribe_sandboxes Sandboxes(wire::SubscribeSandboxesRequest) -> wire::SubscribeSandboxesResponse;
             Converse Profile SandboxService connect_sandbox_provider ConnectSandboxProvider(wire::ConnectSandboxProviderRequest) -> wire::ConnectSandboxProviderResponse;
-            Converse Profile SandboxService sign_in_for_sandboxes SignInForSandboxes(wire::SignInForSandboxesRequest) -> wire::SignInForSandboxesResponse;
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
             Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
             Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
@@ -80,8 +80,7 @@ macro_rules! with_calls {
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
             Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
-            Change Profile SandboxService set_file SetFile(wire::SetFileRequest) -> wire::SetFileResponse;
-            Change Profile SandboxService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
+            Change Profile SandboxService forget_shared_file ForgetSharedFile(wire::ForgetSharedFileRequest) -> wire::ForgetSharedFileResponse;
             Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
 
@@ -90,6 +89,7 @@ macro_rules! with_calls {
             Change Profile SecretService save_secret DescribeSecret(wire::SaveSecretRequest) -> wire::SaveSecretResponse;
             Change Profile SecretService delete_secret DeleteSecret(wire::DeleteSecretRequest) -> wire::DeleteSecretResponse;
 
+            Converse Host HostService sign_in_program SignInProgram(wire::SignInProgramRequest) -> wire::SignInProgramResponse;
             Listen Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
             Ask Host HostService get_catalogue GetCatalogue(wire::GetCatalogueRequest) -> wire::GetCatalogueResponse;
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;

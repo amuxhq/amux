@@ -16,7 +16,7 @@ use net_harness::{ClockMode, HostDecl, Net, NetOptions, Topology, until};
 use prost::Message as _;
 use wire::approval_service_client::ApprovalServiceClient;
 use wire::host_service_client::HostServiceClient;
-use wire::sandbox_service_client::SandboxServiceClient;
+use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::secret_service_client::SecretServiceClient;
 use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
@@ -586,9 +586,7 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
 
     let to = host_id(&net, "mac");
     let mut link = edge(&net, "colleague").peer(to).await.unwrap();
-    let said = link
-        .peer
-        .follow_can_be_let_in(wire::FollowCanBeLetInRequest {});
+    let said = link.peer.sync_shared(wire::SyncSharedRequest::default());
     let mut said = said.await.unwrap().into_inner();
     let heard = tokio::time::timeout(Duration::from_millis(300), said.message()).await;
     assert!(heard.is_err(), "{heard:?}");
@@ -848,7 +846,7 @@ async fn a_command_on_a_server_that_is_not_said_to_be_theirs_is_allowed_from_the
         host_id: host_id(&net, "phone").as_bytes().to_vec(),
         yours: true,
     };
-    let mut there = SandboxServiceClient::with_origin(node, origin);
+    let mut there = ProfileAdminServiceClient::with_origin(node, origin);
     there.set_device_yours(says).await.unwrap();
     let there = atlas.secrets().now().await.unwrap();
     assert!(there.not_shared && there.secrets.is_empty(), "{there:?}");

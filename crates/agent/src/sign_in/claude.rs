@@ -9,6 +9,7 @@ use std::time::Duration;
 use sign_ins::screen::ClaudeScreen;
 use terminal::pty::{self, Pty};
 use tokio::sync::{mpsc, oneshot};
+use wire::shared_sign_in::SignIn;
 use wire::{ProgramSignInPage, SharedSignIn};
 
 use super::{From, Person, lasting, not_started, now_ms};
@@ -32,7 +33,7 @@ pub(super) async fn sign_in(
     // sandbox does what this computer does.
     let key = std::env::var("ANTHROPIC_API_KEY").ok();
     if let (Some(key), From::Held | From::Either) = (key.filter(|key| !key.is_empty()), from) {
-        return Ok(lasting(key));
+        return Ok(lasting(SignIn::ApiKey(key)));
     }
     if from == From::Held {
         return Err("Claude's token is made by a person.".to_owned());
@@ -76,7 +77,7 @@ async fn new_token(command: &Path, person: &mut Person) -> Result<SharedSignIn, 
                 if let Some(token) = screen.token() {
                     return Ok(SharedSignIn {
                         ends_at_ms: Some(now_ms() + YEAR_MS),
-                        ..lasting(token)
+                        ..lasting(SignIn::Token(token.to_owned()))
                     });
                 }
                 let page = ProgramSignInPage {

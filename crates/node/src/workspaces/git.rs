@@ -1,24 +1,25 @@
-//! Git worktrees amux makes without wt, under the installation's folder by
+//! Git worktrees amux makes, under the installation's folder by
 //! repository then name, each on a branch named after it.
 //!
 //! Each worktree carries `amux-owner` in its private git directory
 //! (`<repository>/.git/worktrees/<name>/amux-owner`), holding the id of the
 //! host that made it: git removes the marker with the worktree, it is never
 //! part of the working tree, and it tells this host's worktrees apart from
-//! those another profile of the installation made in the same folder. A
-//! worktree has no hooks and nothing holds it but amux, so claiming,
-//! starting and stopping one do nothing.
+//! those another profile of the installation made in the same folder.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use agent_dir::Clock;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
 };
 use uuid::Uuid;
 
+use super::start::start_commit;
 use super::{
-    Environment, Holder, Maker, canonical_beyond, commit, delete_if_empty, git, refused,
-    start_commit,
+    Maker, canonical_beyond, checked_out, commit, default_branch, delete_if_empty, git, needs,
+    refused,
 };
 
 /// Where the installation keeps the worktrees it makes, by repository then
@@ -33,16 +34,18 @@ pub const OWNER_MARKER: &str = "amux-owner";
 pub struct GitBackend {
     host: String,
     root: PathBuf,
+    clock: Arc<dyn Clock>,
 }
 
 impl GitBackend {
     /// The worktrees of `host` under `root`, which git is handed plain:
     /// git cannot make a worktree under Windows' verbatim form
     /// (`\\?\C:\…`), which it reads as `//?/C:/…`.
-    pub fn new(host: Uuid, root: PathBuf) -> Self {
+    pub fn new(host: Uuid, root: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
             host: host.to_string(),
             root: crate::plain_paths::plain(root),
+            clock,
         }
     }
 
@@ -68,6 +71,23 @@ impl GitBackend {
         git(path, &["rev-parse", "--absolute-git-dir"])
             .ok()
             .map(PathBuf::from)
+    }
+
+    /// The worktree `folder` (canonical) is in, if this host made it.
+    pub(super) fn resolve(&self, folder: &Path) -> Option<Resolved> {
+        // Read from the disk rather than asked of git: folders are resolved
+        // each time the host's own entry is worked out.
+        let (root, _) = git_facts::working_tree(folder)?;
+        if !self.ours(&git_facts::private_dir(&root)?) {
+            return None;
+        }
+        Some(Resolved {
+            workspace: Key {
+                kind: Kind::Git,
+                id: root.to_string_lossy().into_owned(),
+            },
+            made_here: true,
+        })
     }
 
     /// Whether the worktree whose private git directory is `git_dir` says
@@ -97,16 +117,15 @@ impl Maker for GitBackend {
         };
         let base_branch = match from {
             StartFrom::Checkout => {
-                let branch =
-                    git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map_err(|_| {
-                        refused(
-                            wire::ErrorCode::FailedPrecondition,
-                            format!(
-                                "{} has no branch checked out to start a new one from",
-                                folder.display()
-                            ),
-                        )
-                    })?;
+                let branch = checked_out(folder).ok_or_else(|| {
+                    refused(
+                        wire::ErrorCode::FailedPrecondition,
+                        format!(
+                            "{} has no branch checked out to start a new one from",
+                            folder.display()
+                        ),
+                    )
+                })?;
                 if commit(folder, "HEAD").is_none() {
                     return Err(refused(
                         wire::ErrorCode::FailedPrecondition,
@@ -147,7 +166,6 @@ impl Maker for GitBackend {
             },
             plan: Plan {
                 repository: folder.to_string_lossy().into_owned(),
-                name: name.to_owned(),
                 branch: name.to_owned(),
                 from: from.clone(),
             },
@@ -155,7 +173,7 @@ impl Maker for GitBackend {
         }))
     }
 
-    fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String> {
+    fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         let path = Path::new(&workspace.id);
         let made = (|| {
             if path.exists() {
@@ -166,7 +184,7 @@ impl Maker for GitBackend {
             }
             let path_text = path.to_string_lossy();
             let repository = Path::new(&plan.repository);
-            let start = start_commit(repository, &plan.from)?;
+            let start = start_commit(repository, &plan.from, &self.clock)?;
             // Long paths on, so a deep repository's files fit under the
             // installation's folder on Windows; nothing elsewhere.
             git(
@@ -199,13 +217,19 @@ impl Maker for GitBackend {
                     tracing::warn!(id = %workspace.id, %error, "undoing an unmarked worktree failed");
                 }
             }
-            marked
+            marked?;
+            let from_branch = match &plan.from {
+                StartFrom::Checkout => checked_out(repository),
+                StartFrom::DefaultBranch => default_branch(repository),
+                StartFrom::Branch(name) => Some(name.clone()),
+                StartFrom::PullRequest(_) => None,
+            };
+            Ok(wire::MadeWorktree {
+                from_branch: from_branch.unwrap_or_default(),
+                ..needs::bring(path)
+            })
         })();
         made.map_err(|error| format!("making the worktree: {error}"))
-    }
-
-    fn start(&self, _: &Key) -> Result<(), String> {
-        Ok(())
     }
 
     fn delete(&self, workspace: &Key, discard: bool) -> Removal {
@@ -229,8 +253,8 @@ impl Maker for GitBackend {
         // not remove the worktree it runs in.
         let common = PathBuf::from(common);
         let main = common.parent().map_or(common.clone(), Path::to_owned);
-        let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-        // Explicit flags, as wt's own check has, since a repository's
+        let branch = checked_out(path);
+        // Explicit flags, since a repository's
         // `status.showUntrackedFiles=no` would hide files the forced removal
         // then deletes. Ignored files are not changes: build output goes.
         let clean = || {
@@ -333,41 +357,5 @@ impl Maker for GitBackend {
             }
         }
         owned
-    }
-}
-
-impl Holder for GitBackend {
-    fn resolve(&self, folder: &Path) -> Option<Resolved> {
-        // Read from the disk rather than asked of git: folders are resolved
-        // each time the host's own entry is worked out.
-        let (root, _) = git_facts::working_tree(folder)?;
-        if !self.ours(&git_facts::private_dir(&root)?) {
-            return None;
-        }
-        Some(Resolved {
-            workspace: Key {
-                kind: Kind::Git,
-                id: root.to_string_lossy().into_owned(),
-            },
-            made_here: true,
-        })
-    }
-
-    fn try_claim(&self, _: &Key) -> Result<bool, String> {
-        Ok(true)
-    }
-
-    fn claim(&self, _: &Key) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn release(&self, _: &Key) {}
-
-    fn stop_when_unheld(&self, _: &Key) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn environment(&self, _: &Key) -> Result<Option<Environment>, String> {
-        Ok(None)
     }
 }

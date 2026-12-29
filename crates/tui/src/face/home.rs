@@ -718,13 +718,17 @@ fn question(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
         AgentQuestion::Delete {
             card,
             warning,
+            copies,
             sandbox,
             delete,
             cancel,
         } => (
             match sandbox {
                 Some(goes) => sandbox_sentences(&card.name, goes),
-                None => delete_sentences(&card.name, warning.as_ref()),
+                None => {
+                    let goes = delete_sentences(&card.name, warning.as_ref());
+                    goes.into_iter().chain(copies.clone()).collect()
+                }
             },
             "Delete",
             delete,

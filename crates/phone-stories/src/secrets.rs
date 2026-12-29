@@ -42,10 +42,8 @@ fn a_linux_computer(screens: &Screens) {
     phone.sign_in(ADA);
     w.pair(phone, atlas);
     phone.secrets(|at| at.in_use(&[phone.as_opener()]));
-    phone.sandboxes(|at| {
-        at.on = true;
-        at.said.ask_about_host_ids = vec![atlas.host_id()];
-    });
+    phone.sandboxes(|at| at.on = true);
+    w.nobody_said_whose(phone, atlas);
     let config = PhoneConfig {
         guards_secrets: true,
         ..PhoneConfig::android()

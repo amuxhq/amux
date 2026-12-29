@@ -25,6 +25,7 @@ pub use view::{
     SshQuestionView, UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
+use wire::to_replace::What;
 use wire::{ByteKey, HostEntry, answer_ask_request};
 
 pub use crate::Reach;
@@ -524,7 +525,7 @@ impl Devices {
                     let peer = || answer.peer.as_ref().map(|peer| peer.name.clone());
                     let things = answer.to_replace.iter();
                     let things: Vec<Held> = things
-                        .filter_map(|name| held(name, &unpairing.keys))
+                        .filter_map(|it| held(it.what.as_ref()?, &unpairing.keys))
                         .collect();
                     if !things.is_empty() {
                         self.held = Some(HeldThere {
@@ -1001,28 +1002,17 @@ fn provider_kinds(profile: &ProfileId, told: &Told) -> Vec<(Vec<u8>, ProviderKin
     kinds.collect()
 }
 
-/// Something a lost device held, by its name on the list the person's
-/// devices share.
-fn held(name: &str, keys: &[(Vec<u8>, ProviderKind)]) -> Option<Held> {
-    let (sort, rest) = name.split_once('/')?;
-    match sort {
-        "sign-in" => Some(words::held_program(rest)),
-        "sandbox-provider" => {
-            let hex = |id: &[u8]| {
-                id.iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-            };
-            let plain = rest.replace('-', "").to_lowercase();
-            let (_, kind) = keys.iter().find(|(id, _)| hex(id) == plain)?;
+/// Something a lost device held that is no secret.
+fn held(what: &What, keys: &[(Vec<u8>, ProviderKind)]) -> Option<Held> {
+    match what {
+        What::SignIn(program) => Some(words::held_program(program)),
+        What::SandboxProviderId(at) => {
+            let (_, kind) = keys.iter().find(|(id, _)| id == at)?;
             // A server has no key: it is a device of its own.
             (*kind != ProviderKind::Server).then(|| words::held_key(*kind))
         }
-        "file" => {
-            let (repository, path) = rest.split_once("//")?;
-            Some(words::held_file(repository, path))
-        }
-        _ => None,
+        What::File(file) => Some(words::held_file(&file.repository, &file.path)),
+        What::SecretId(_) => None,
     }
 }
 
@@ -1081,24 +1071,19 @@ mod tests {
         let boat = vec![0xb0; 16];
         let server = vec![0x5e; 16];
         let keys = [(boat, ProviderKind::Boat), (server, ProviderKind::Server)];
-        let named = |name: &str| held(name, &keys).map(|held| (held.name, held.url.is_some()));
+        let named = |what: What| held(&what, &keys).map(|held| (held.name, held.url.is_some()));
         let some = |name: &str, page| Some((name.to_owned(), page));
-        assert_eq!(named("sign-in/claude"), some("Claude sign-in", true));
-        assert_eq!(named("sign-in/github"), some("GitHub sign-in", true));
-        let id = |byte: &str| {
-            let (four, two) = (byte.repeat(4), byte.repeat(2));
-            format!(
-                "sandbox-provider/{four}-{two}-{two}-{two}-{}",
-                byte.repeat(6)
-            )
-        };
-        assert_eq!(named(&id("b0")), some("boat key", true));
+        let sign_in = |program: &str| named(What::SignIn(program.to_owned()));
+        assert_eq!(sign_in("claude"), some("Claude sign-in", true));
+        assert_eq!(sign_in("github"), some("GitHub sign-in", true));
+        let key = |byte| named(What::SandboxProviderId(vec![byte; 16]));
+        assert_eq!(key(0xb0), some("boat key", true));
         // A server has none: it is a device, and unpaired like one.
-        assert_eq!(named(&id("5e")), None);
-        assert_eq!(
-            named("file/github.com/acme/shop//web/.env"),
-            some("web/.env of shop", false)
-        );
-        assert_eq!(named("repository/github.com/acme/shop"), None);
+        assert_eq!(key(0x5e), None);
+        let file = What::File(wire::RepositoryFile {
+            repository: "github.com/acme/shop".to_owned(),
+            path: "web/.env".to_owned(),
+        });
+        assert_eq!(named(file), some("web/.env of shop", false));
     }
 }

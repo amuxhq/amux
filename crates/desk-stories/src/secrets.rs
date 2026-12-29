@@ -103,10 +103,8 @@ fn a_linux_computer(screens: &Screens) {
     w.pair(mac, atlas);
     mac.sign_in("ada@example.com");
     mac.secrets(|at| at.in_use(&[mac.as_opener()]));
-    mac.sandboxes(|at| {
-        at.on = true;
-        at.said.ask_about_host_ids = vec![atlas.host_id()];
-    });
+    mac.sandboxes(|at| at.on = true);
+    w.nobody_said_whose(mac, atlas);
     let config = DeskConfig {
         guards_secrets: true,
         ..DeskConfig::default()

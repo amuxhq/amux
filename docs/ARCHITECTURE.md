@@ -639,7 +639,6 @@ of what differs.
 
 **Left out by choice**, each a module or test gated whole and saying so:
 
-- **The wt workspace backend.**
 - **The browser extension's native host.**
 - **SSH with a Windows machine at the far end.** A Windows host dials out
   over SSH with the system's `ssh.exe`, but binds no `link.sock`, so a host
@@ -830,7 +829,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
 | [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
-| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. Composed into `daemon-core`. |
+| [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made and removed, and when a member may launch. Composed into `daemon-core`. |
 | [`sandbox-core`](../crates/sandbox-core/README.md) | Every decision about sandboxes: what a device does next for one, when one sleeps, and what a provider is and says, as data. |
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
 | [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
@@ -939,11 +938,10 @@ mirroring every crate's `Cargo.toml` edge list):
    platform-home crates may depend directly on `libc` or `windows-sys`. `just
    cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
-5. **Every dependency comes from crates.io, but rustls and wt.** The sources
+5. **Every dependency comes from crates.io, but rustls.** The sources
    table in `deny.toml` holds it, and CI checks it: rustls may come from git
-   only from the fork that carries the patch below, and wt, whose library
-   makes, holds and stops wt's trees, only from its own repository, each at
-   whatever commit the lockfile pins.
+   only from the fork that carries the patch below, at whatever commit the
+   lockfile pins.
 
 The allowed sets encode the layering above:
 
@@ -970,7 +968,7 @@ The allowed sets encode the layering above:
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
 | `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own server, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
-| `vmd` | `os`, `release`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one |
+| `vmd` | `agent-dir`, `installer`, `os`, `release`, `tls`, `vm-core`, `vm-devices`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one, and `installer` for fetching the one a Mac's machines get |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `secret-core` | at most `wire` | the request it judges is the one kept on an agent's row, and read there by whoever allows it |
 | `secret-lock` | nothing in the workspace | `client` locks and opens secrets with it for every app and command, and no daemon ever does |

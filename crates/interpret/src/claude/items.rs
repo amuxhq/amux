@@ -26,10 +26,7 @@ use crate::describe::{
     clip, compact_json, describe_cause, describe_class, describe_compaction, describe_grant,
     describe_tasks,
 };
-use crate::{
-    Emit, ItemDraft, ItemView, Shared, SnapshotView, agent_message_body, agent_message_key,
-    serde_pb,
-};
+use crate::{Emit, ItemDraft, ItemView, Shared, SnapshotView, agent_message_key, serde_pb};
 
 /// Built-in tools that only look, each by what it looks at: views fold runs
 /// of them together and name each by this verb.
@@ -1468,16 +1465,16 @@ pub(crate) fn boundary_item(key: String, kind: BoundaryKind, exit: IncarnationEn
 }
 
 /// The item recording that another agent's message arrived.
-pub(crate) fn agent_message_item(envelope: &Envelope) -> ItemDraft {
+pub(crate) fn agent_message_item(shared: &mut Shared<ClaudeAsk>, envelope: &Envelope) -> ItemDraft {
     ItemDraft {
         key: agent_message_key(&envelope.id),
         text: crate::shared::words(envelope),
         attachments: crate::shared::attachments(envelope).to_vec(),
         input_id: envelope.id.clone(),
         from_person: crate::shared::is_person(envelope.from.as_ref()),
-        body: item_body(claude_item::Kind::AgentMessage(agent_message_body(
-            envelope,
-        ))),
+        body: item_body(claude_item::Kind::AgentMessage(
+            shared.message_body(envelope),
+        )),
         complete: true,
         ..Default::default()
     }

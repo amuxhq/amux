@@ -312,3 +312,18 @@ fn a_paired_device_was_last_seen_when_its_link_went_down() {
     );
     assert_eq!(last_seen(&daemon), Some(9_000));
 }
+
+#[test]
+fn a_device_off_the_account_and_any_server_is_asked_about_once() {
+    use wire::Platform::{Ios, Linux, Macos};
+    for (said, on_account, platform, expected) in [
+        (None, true, Ios, Some(true)),
+        (None, true, Macos, Some(true)),
+        (None, true, Linux, None),
+        (None, false, Macos, None),
+        (Some(true), false, Linux, Some(true)),
+        (Some(false), true, Macos, Some(false)),
+    ] {
+        assert_eq!(super::is_yours(said, on_account, platform), expected);
+    }
+}

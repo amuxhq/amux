@@ -643,6 +643,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
             to,
             sent,
             rejection,
+            cannot_answer,
         } => {
             let (verb, who) = if to.is_empty() {
                 ("From", from.as_str())
@@ -656,6 +657,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
                 (EnvelopeKind::Waits, _) => "waiting for you".to_owned(),
                 (_, SendState::Sending) => "sending".to_owned(),
                 (_, SendState::Rejected) => format!("not delivered · {rejection}"),
+                _ if *cannot_answer => app_core::CANNOT_ANSWER.to_owned(),
                 _ => String::new(),
             };
             let mut lines = vec![head(("✉", theme.muted()), verb, who, &meta, width, theme)];

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use net_harness::{AgentDecl, until_within};
 use prost::Message as _;
-use provider_fakes::script::{Step, Tool, ToolClass};
+use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
 use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
@@ -189,8 +189,8 @@ async fn starts_now(world: &World, name: &str) -> wire::StartTaskResponse {
         ..wire::StartTaskRequest::default()
     };
     let ask = wire::SpawnAsk {
-        of: Some(wire::spawn_ask::Of::Task(task)),
-        host_id: Vec::new(),
+        task: Some(task),
+        ..wire::SpawnAsk::default()
     };
     let lead = world.net.agent_dir("lead").unwrap();
     match agent_dir::agent_sock::spawn(&lead, ask).await {
@@ -257,6 +257,56 @@ async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message
     again.await.unwrap();
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
+}
+
+/// Two agents on the desk write to a subagent in a sandbox: the one that started
+/// it, which it can answer, and another, which it can't. All three are told
+/// which it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_a_sandbox_cannot_answer_says_so_to_both() {
+    // At work throughout: one that is done is written to by its parent alone.
+    let mut world = World::new(&["desk"], quick(), opens_after(600_000)).await;
+    let tells = |words: &str| calls("message_agent", json!({ "to": "scout", "text": words }));
+    lead(&mut world, vec![starts("scout"), tells("Close it.")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_message(&world, "lead", "Close it.", false).await;
+    let other = AgentDecl::new("other", "desk")
+        .prompt("Tell the scout about the floor.")
+        .steps(vec![tells("Sweep it."), text("I told it."), Step::TurnEnd]);
+    world.net.spawn(other).await.unwrap();
+    until_message(&world, "other", "Sweep it.", true).await;
+
+    world.until_says("desk", "Sweep it.").await;
+    let items = items(&world, scout.agent).await;
+    let mut got = items.iter().filter_map(|item| {
+        let message = agent_message(item)?;
+        Some((item.text.as_str(), message.cannot_answer))
+    });
+    assert_eq!(got.next(), Some(("Close it.", false)));
+    assert_eq!(got.next(), Some(("Sweep it.", true)));
+    world.end().await;
+}
+
+fn agent_message(item: &wire::Item) -> Option<wire::AgentMessage> {
+    match wire::ClaudeItem::decode(&*item.body).unwrap().kind {
+        Some(wire::claude_item::Kind::AgentMessage(message)) => Some(message),
+        _ => None,
+    }
+}
+
+/// Waits until `name`'s chat has the message it sent, and reads there whether
+/// an answer can come.
+async fn until_message(world: &World, name: &str, words: &str, cannot_answer: bool) {
+    let key = world.net.agent(name).unwrap().key();
+    let what = format!("{name} to send {words:?}");
+    let sent = world.until(&what, || async {
+        let items = items(world, key.clone()).await;
+        let sent = items.iter().filter(|item| item.text == words);
+        let sent = sent.filter_map(agent_message).next_back();
+        let is_sent = |message: &wire::AgentMessage| message.send_state() == wire::SendState::Sent;
+        sent.filter(is_sent).ok_or(format!("{items:?}"))
+    });
+    assert_eq!(sent.await.unwrap().cannot_answer, cannot_answer);
 }
 
 /// The device is shut while the subagent works. Its report keeps no machine
@@ -404,6 +454,92 @@ async fn an_agent_in_a_sandbox_starts_subagents_there_and_no_sandbox() {
     world.end().await;
 }
 
+/// Starts the shop's app, which does not run without its `.env`, and has a
+/// subagent do the same in a worktree of its own.
+fn runs_the_app() -> Vec<Step> {
+    let app = ". ./.env && echo \"open on $PORT\" > open.txt";
+    let painter = json!({
+        "agent": "claude", "task": "Start the app.", "name": "painter",
+        "workspace": "new_worktree",
+    });
+    vec![
+        Step::Spawn {
+            command: app.into(),
+        },
+        calls("start_subagent", painter),
+        text(OPENED),
+        Step::TurnEnd,
+    ]
+}
+
+/// A worktree starts with the files its project needs and Git does not have,
+/// from the main checkout of the machine it is made on: here a device's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_starts_in_a_new_worktree_on_a_device() {
+    let mut desk = net_harness::HostDecl {
+        name: "desk".to_owned(),
+        repositories: vec!["shop".to_owned()],
+        script: Some(Script {
+            steps: runs_the_app(),
+            ..Script::default()
+        }),
+        ..net_harness::HostDecl::default()
+    };
+    let ignores = "open.txt\n.env\n".to_owned();
+    desk.files.insert("shop/.gitignore".to_owned(), ignores);
+    let topology = net_harness::Topology::new().host_decl(desk);
+    let mut net = net_harness::Net::start(topology).await.unwrap();
+    let work = net.host("desk").unwrap().work.clone();
+    let shop = work.with_file_name("repositories").join("shop");
+    std::fs::write(shop.join(".env"), "PORT=8412\n").unwrap();
+    let mut lead = AgentDecl::new("lead", "desk")
+        .prompt("Get the shop open.")
+        .steps(runs_the_app());
+    lead.repository = Some("shop".to_owned());
+    net.spawn(lead).await.unwrap();
+
+    let runtime = net.runtime("desk").unwrap();
+    let painted = net_harness::until("the app in the worktree", || async {
+        let rows = runtime.read_store(|store| store.agents().unwrap()).await;
+        let mut rows = rows.unwrap().into_iter();
+        let row = rows.find(|row| row.name == "painter").ok_or("no painter")?;
+        let open = std::path::Path::new(&row.folder).join("open.txt");
+        let said = std::fs::read_to_string(open).map_err(|error| error.to_string())?;
+        Ok::<_, String>((row, said))
+    });
+    let (painter, said) = painted.await.unwrap();
+    assert_eq!(said, "open on 8412\n");
+    assert_ne!(std::path::Path::new(&painter.folder), shop);
+    assert_eq!(painter.worktree.unwrap().copied, [".env"]);
+    drop(runtime);
+    net.shutdown().await.unwrap();
+}
+
+/// The same in a sandbox, whose own checkout has the file from what sets the
+/// shop up there.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_starts_in_a_new_worktree_in_a_sandbox() {
+    let files = [
+        (".gitignore", "open.txt\n.env\n"),
+        (".agents/setup", "echo PORT=8412 > .env\n"),
+    ];
+    let mut world = World::with(&["desk"], quick(), runs_the_app(), &files).await;
+    world.makes_no_copy("desk", SHOP);
+    lead(&mut world, vec![starts("scout")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    let painter = until_row(&world, "desk", "painter", |row| row.worktree.is_some()).await;
+    assert_eq!(painter.agent.host, scout.agent.host);
+    assert_ne!(painter.folder, scout.folder);
+    assert_eq!(painter.worktree.unwrap().copied, [".env"]);
+    let look = format!("cat '{}/open.txt' 2>&1 || true", painter.folder);
+    let opened = world.until("the app in the worktree", || async {
+        let said = world.on_machine(&look).await;
+        (said == "open on 8412\n").then_some(()).ok_or(said)
+    });
+    opened.await.unwrap();
+    world.end().await;
+}
+
 /// Five may be at work for an agent and its subagents. The next is refused
 /// with what to do about it, and those that finished make room.
 #[tokio::test(flavor = "multi_thread")]
@@ -538,7 +674,7 @@ async fn real_desk() -> Option<World> {
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
-        secret: real.key("claude"),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(real.key("claude"))),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();

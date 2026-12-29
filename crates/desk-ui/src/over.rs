@@ -122,11 +122,12 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
         AgentQuestion::Delete {
             card,
             warning,
+            copies,
             sandbox,
             delete,
             cancel,
         } => {
-            let goes = (warning.as_ref(), sandbox.as_ref());
+            let goes = (warning.as_ref(), copies.as_ref(), sandbox.as_ref());
             (cancel, deletes(card, goes, [cancel, delete]))
         }
     }
@@ -232,7 +233,11 @@ pub fn asks_name(
 
 fn deletes(
     card: &FleetCard,
-    (warning, sandbox): (Option<&DeleteWarning>, Option<&SandboxGoes>),
+    (warning, copies, sandbox): (
+        Option<&DeleteWarning>,
+        Option<&String>,
+        Option<&SandboxGoes>,
+    ),
     [cancel, delete]: [&Offered; 2],
 ) -> El<Do> {
     let title = format!("Delete “{}”?", fleet::name(card));
@@ -268,6 +273,9 @@ fn deletes(
     let said = column([
         words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
         rich(spans),
+        maybe(copies, |copies| {
+            words(span(copies.clone(), BODY, SECONDARY))
+        }),
         column(
             sandbox
                 .into_iter()

@@ -120,10 +120,11 @@ amux new claude --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
 `--worktree` starts the agent in a new worktree of the folder's repository, on
-a new branch named after it, and amux says where the worktree is. `--sandbox`
-starts it in a [sandbox](sandboxes.md) of that repository instead, so it needs
-its `--prompt` there and then, and `--on` says what the sandbox runs on. With
-either, `--branch` or `--pr` says what the work starts from, and amux asks first
+a new branch named after it. Once the worktree is made, amux says where it is
+and which [files Git ignores](agents-working-together.md#worktrees) it copied
+there from your checkout. `--sandbox` starts it in a [sandbox](sandboxes.md) of
+that repository instead, so it needs its `--prompt` there and then, and `--on`
+says what the sandbox runs on. With either, `--branch` or `--pr` says what the work starts from, and amux asks first
 about a pull request written by someone who can't push to the repository, or
 one it can't find. `--permission` and
 `--mode` take the agent program's own values: `--mode plan` starts it planning,
@@ -395,7 +396,7 @@ Press `,` on home for settings:
 - experiments (when a build has any): features still taking shape, which you
   can try before they settle. Each is on or off for the whole device. When you
   switch one, amux restarts itself to apply it, a few seconds later, or once
-  it has finished making a worktree or running a worktree's hook; the switch
+  it has finished making a worktree; the switch
   says `applying…` until then. Your agents keep running, as they do whenever
   amux restarts. An experiment may change or go in any release, and what it
   keeps may be lost when amux updates.

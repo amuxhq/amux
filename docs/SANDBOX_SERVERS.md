@@ -57,6 +57,23 @@ A server its person took off their devices is left out where the list is read
 and stays on it: its machines are named by the mark kept there, and would be
 strangers under a new one.
 
+## What parts of different versions say to each other
+
+A server's amux, root's part of it, the machines and the person's other devices
+are each updated in their own time, so what they say to each other outside
+protobuf may only be added to:
+
+| | Between |
+| --- | --- |
+| `amux setup sandboxes` with `--begin`, `--update` and `--off`, and `granted` as the first line of `--begin` | The server's amux and root's, either of which may be the newer |
+| `amux vmd` | The unit that was installed and the program put in its place |
+| `state.json` | Root's part, which writes it, and the server's amux |
+| `amux-link-socket-bin`, beside a `MachineService` call: the path of the socket that a machine's line leads to | The server's amux and root's part |
+| Port 1025 of the machine's own socket to its server, which takes the word `sleep` and a line's end, and port 1026, which is a line into the link socket | A machine, by commands a device of any version gave it, and root's part |
+| `amux internal sandbox apply`, `whose` and `clean` | A device of any version and the amux in the machine |
+
+The commands are pinned in the tests of `crates/amux/src/main.rs`.
+
 ## Turning it on
 
 | Asked from | How |
@@ -173,8 +190,8 @@ the server can fill the room machines count on.
 
 `sandbox/` makes an ordinary container image, the same one for every provider
 that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
-digest, unpacks it into a disk, and takes Ubuntu's kernel out to start
-machines with. amux, Claude Code and Codex come on a second, read-only disk
+digest, unpacks it, adds what a machine of its own needs (`sandbox/machine/`),
+makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux, Claude Code and Codex come on a second, read-only disk
 the server makes, so a newer amux needs no new image; a machine takes the
 newest one when it starts from disk. While a newer image downloads, new machines
 start from the one before.
@@ -231,9 +248,13 @@ Each awake machine counts for its full memory. When the next one doesn't fit,
 the caller is told that another must sleep first. It also has to fit in what
 the server has left beside its other programs at that moment, with half a GB
 to spare. Programs that grow later can still use the memory up; the kernel then
-kills something, and a machine it kills starts from its disk when next woken. Memory files of machines
-asleep for over a day are dropped, oldest first, when disk is short; those
-machines then start from disk.
+kills something. A machine it kills starts again from its disk, at once where
+its agent was at work and otherwise when next woken, and its chat says that it
+ran out of memory. The kernel only counts what it killed, so `vmd` takes a
+machine that ended by itself as that count grew for one of them, and says so of
+the machine until it next sleeps. A Mac keeps no such count. Memory files of
+machines asleep for over a day are dropped, oldest first, when disk is short;
+those machines then start from disk.
 
 A tenth of the disk is kept free besides, for running machines to go on
 writing to. When half of that is gone, every awake machine is put to sleep,

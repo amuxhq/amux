@@ -74,7 +74,8 @@ fn first_of(rows: Vec<AgentRow>, id: HostId) -> Option<AgentRow> {
 
 impl ProfileRuntime {
     /// Lists the chats of the sandboxes this device never heard from, as
-    /// the list has them.
+    /// the list has them, and files those whose person did so where the sandbox
+    /// could not hear it.
     pub(super) async fn list_chats(&self) {
         let Some(edge) = self.edge() else { return };
         let listed: Vec<(HostId, SharedSandbox)> =
@@ -82,7 +83,7 @@ impl ProfileRuntime {
         let unheard = self.read_store(move |store| {
             let unheard = |id: &HostId| matches!(store.host_generation(id.as_bytes()), Ok(None));
             let mut listed = listed;
-            listed.retain(|(id, _)| unheard(id));
+            listed.retain(|(id, sandbox)| sandbox.filing_unheard || unheard(id));
             listed
         });
         for (id, sandbox) in unheard.await.unwrap_or_default() {
@@ -90,7 +91,15 @@ impl ProfileRuntime {
             let Some(row) = row_of(id, &sandbox, Phase::Idle) else {
                 continue;
             };
-            let kept = pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(row))).await;
+            let kept = pairing::ask(
+                &*edge,
+                ClientRequest::AwaitChat {
+                    chat: Box::new(row),
+                    first: None,
+                    filed: sandbox.filing_unheard,
+                },
+            )
+            .await;
             if let Err(error) = kept {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox's chat could not be listed");
             }
@@ -120,7 +129,9 @@ impl ProfileRuntime {
         let row = self.read_store(move |store| store.agent_by_id(&agent));
         let row = row.await.ok()?.ok()??;
         let host = HostId::from_slice(&row.agent.host).ok()?;
-        (row.complete_from_order.is_none() && self.sandboxes.get(host).is_some()).then_some(host)
+        // What a chat that is only waited for opens with is of no generation.
+        let unread = row.complete_from_order.is_none() || row.source_generation == 0;
+        (unread && self.sandboxes.get(host).is_some()).then_some(host)
     }
 }
 

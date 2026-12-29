@@ -6,12 +6,16 @@
 //! phone that was removed and does not know it yet may still write what it
 //! is, and must not undo its removal by it.
 
+use std::collections::BTreeMap;
+
 use prost::Message as _;
 use sandbox_guest::files::FILE;
 use shared_values::{List, Stamp};
+use uuid::Uuid;
+use wire::to_replace::What;
 use wire::{
-    DeviceStanding as Standing, SharedDevice, SharedSandboxProvider, SharedSecret, SharedStanding,
-    shared_secret,
+    DeviceStanding as Standing, RepositoryFile, SharedDevice, SharedSandboxProvider, SharedSecret,
+    SharedStanding, ToReplace, shared_secret,
 };
 
 use super::providers::{PROVIDER, is_disconnected};
@@ -55,16 +59,25 @@ pub enum Sharing {
     Ask,
 }
 
-/// A phone or a person's own computer on the same amux account is theirs. A
-/// server on it is too, but an agent there may be running for others, so
-/// the person is asked once, as they are of any device off the account.
+/// Whether a paired device is given the list, which it is where it is the
+/// person's own ([`daemon_core::host_set::is_yours`]).
 pub fn sharing(standing: Option<Standing>, on_account: bool, platform: wire::Platform) -> Sharing {
-    match standing {
-        Some(Standing::Yours) => Sharing::Shared,
-        Some(Standing::NotYours | Standing::Removed) => Sharing::NotShared,
-        _ if on_account && platform != wire::Platform::Linux => Sharing::Shared,
-        _ => Sharing::Ask,
+    let said = standing.map(|said| said == Standing::Yours);
+    match daemon_core::host_set::is_yours(said, on_account, platform) {
+        Some(true) => Sharing::Shared,
+        Some(false) => Sharing::NotShared,
+        None => Sharing::Ask,
     }
+}
+
+/// Everything the person said of whose their devices are.
+pub(super) fn said_yours(list: &List) -> BTreeMap<daemon_core::ids::HostId, bool> {
+    let said = list.under(STANDING).filter_map(|(id, ..)| {
+        let host: HostId = id.parse().ok()?;
+        let yours = standing(list, host)? == Standing::Yours;
+        Some((daemon_core::ids::HostId(*host.as_bytes()), yours))
+    });
+    said.collect()
 }
 
 /// The person's devices, each as it last described itself, but for those
@@ -88,9 +101,26 @@ fn key_saved_at(value: &[u8]) -> Option<i64> {
     Some(about.key_saved_at_ms)
 }
 
+/// What is kept on the list under `prefix` and `rest`.
+fn what(prefix: &str, rest: &str) -> Option<What> {
+    let id = || Some(rest.parse::<Uuid>().ok()?.as_bytes().to_vec());
+    Some(match prefix {
+        PROVIDER => What::SandboxProviderId(id()?),
+        SECRET => What::SecretId(id()?),
+        FILE => {
+            let (repository, path) = rest.split_once("//")?;
+            What::File(RepositoryFile {
+                repository: repository.to_owned(),
+                path: path.to_owned(),
+            })
+        }
+        _ => What::SignIn(rest.to_owned()),
+    })
+}
+
 /// The secrets the removed device `host` had that have not been replaced
-/// since, by name: what the person is to replace where each came from.
-pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
+/// since: what the person is to replace where each came from.
+pub fn still_to_replace(list: &List, host: HostId) -> Vec<ToReplace> {
     let removed = match (standing(list, host), list.entry(&standing_name(host))) {
         (Some(Standing::Removed), Some(entry)) => entry.stamp,
         _ => return Vec::new(),
@@ -110,7 +140,11 @@ pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
                     let account = SharedSandboxProvider::decode(*value);
                     prefix != PROVIDER || !account.is_ok_and(|held| is_disconnected(&held))
                 })
-                .map(move |(rest, ..)| format!("{prefix}{rest}"))
+                .filter_map(move |(rest, ..)| {
+                    Some(ToReplace {
+                        what: Some(what(prefix, rest)?),
+                    })
+                })
         })
         .collect()
 }
@@ -126,22 +160,6 @@ mod tests {
         let value = value.map(<[u8]>::to_vec);
         if let Some(entry) = list.change(name, value, now_ms, *MAC.as_bytes()).unwrap() {
             list.take(name.to_owned(), entry);
-        }
-    }
-
-    #[test]
-    fn a_device_off_the_account_and_any_server_is_asked_about_once() {
-        use wire::Platform::{Ios, Linux, Macos};
-        for (standing, on_account, platform, expected) in [
-            (None, true, Ios, Sharing::Shared),
-            (None, true, Macos, Sharing::Shared),
-            (None, true, Linux, Sharing::Ask),
-            (None, false, Macos, Sharing::Ask),
-            (Some(Standing::Yours), false, Linux, Sharing::Shared),
-            (Some(Standing::NotYours), true, Macos, Sharing::NotShared),
-            (Some(Standing::Removed), true, Ios, Sharing::NotShared),
-        ] {
-            assert_eq!(sharing(standing, on_account, platform), expected);
         }
     }
 
@@ -178,23 +196,30 @@ mod tests {
         let renamed = renamed.encode_to_vec();
         set(&mut list, &device_name(PHONE), Some(&renamed), 20);
         assert!(devices(&list).is_empty());
-        assert_eq!(
-            still_to_replace(&list, PHONE),
-            ["sign-in/claude", "file/shop//.env"]
-        );
+        let env = What::File(RepositoryFile {
+            repository: "shop".to_owned(),
+            path: ".env".to_owned(),
+        });
+        let had = |list: &List| -> Vec<What> {
+            let had = still_to_replace(list, PHONE).into_iter();
+            had.filter_map(|it| it.what).collect()
+        };
+        assert_eq!(had(&list), [What::SignIn("claude".into()), env.clone()]);
         // Disconnected before then, and with no key to replace.
         let account = SharedSandboxProvider {
             kind: wire::SandboxProviderKind::Boat as i32,
             ..SharedSandboxProvider::default()
         };
         let account = account.encode_to_vec();
-        set(&mut list, "sandbox-provider/x", Some(&account), 5);
-        assert_eq!(still_to_replace(&list, PHONE).len(), 2);
+        let name = format!("{PROVIDER}{}", Uuid::from_u128(3));
+        set(&mut list, &name, Some(&account), 5);
+        assert_eq!(had(&list).len(), 2);
         set(&mut list, "sign-in/claude", Some(b"another"), 30);
-        assert_eq!(still_to_replace(&list, PHONE), ["file/shop//.env"]);
+        assert_eq!(had(&list), std::slice::from_ref(&env));
 
         // A new note after it was lost makes a new record of a key it had.
-        for (name, key_saved_at_ms) in [("secret/noted", 9), ("secret/new", 40)] {
+        let [noted, new] = [4, 5].map(Uuid::from_u128);
+        for (id, key_saved_at_ms) in [(noted, 9), (new, 40)] {
             let about = shared_secret::About {
                 key_saved_at_ms,
                 ..Default::default()
@@ -203,11 +228,9 @@ mod tests {
                 about: about.encode_to_vec(),
                 ..SharedSecret::default()
             };
-            set(&mut list, name, Some(&secret.encode_to_vec()), 40);
+            let name = format!("{SECRET}{id}");
+            set(&mut list, &name, Some(&secret.encode_to_vec()), 40);
         }
-        assert_eq!(
-            still_to_replace(&list, PHONE),
-            ["file/shop//.env", "secret/noted"]
-        );
+        assert_eq!(had(&list), [env, What::SecretId(noted.as_bytes().to_vec())]);
     }
 }

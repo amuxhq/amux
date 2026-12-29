@@ -3091,7 +3091,8 @@ pub fn is_send_tool(server: &str, tool: &str) -> bool {
 pub enum SendOutcome<'a> {
     Running,
     /// It returned this text: `{"id": "<hex envelope id>"}` when the
-    /// recipient's provider has the message.
+    /// recipient's provider has the message, with `"can_answer": false` where
+    /// the recipient's sandbox does not reach this agent.
     Returned(&'a str),
     /// It failed, was refused or never ran, with this text.
     Failed(&'a str),
@@ -3132,12 +3133,11 @@ pub fn sent_message(arguments_json: &[u8], outcome: SendOutcome<'_>) -> (String,
     match outcome {
         SendOutcome::Running => {}
         SendOutcome::Returned(result) => {
-            let id = serde_json::from_str::<serde_json::Value>(result)
-                .ok()
-                .and_then(|result| result.get("id")?.as_str().map(serde_pb::from_hex))
-                .and_then(Result::ok);
-            if id.is_some() {
+            let answer = serde_json::from_str::<serde_json::Value>(result).unwrap_or_default();
+            let id = answer["id"].as_str().map(serde_pb::from_hex);
+            if matches!(id, Some(Ok(_))) {
                 body.send_state = wire::SendState::Sent as i32;
+                body.cannot_answer = answer["can_answer"] == false;
             } else {
                 body.send_state = wire::SendState::Rejected as i32;
                 body.rejection = result.to_owned();
@@ -3253,7 +3253,6 @@ pub fn words(envelope: &Envelope) -> String {
             Some(child_report::End::Exited(exited)) => ended_words(exited.ended.as_ref()),
             None => String::new(),
         },
-        Some(envelope::Body::Outcome(outcome)) => outcome.text.clone(),
         None => String::new(),
     }
 }
@@ -3272,7 +3271,8 @@ pub fn attachments(envelope: &Envelope) -> &[Attachment] {
 /// child's report (or how else its turn ended: stopped, interrupted or
 /// failed before it finished), `[agent <name> stopped: <cause>]` for an
 /// incarnation that exited, and `[message from agent <name>]` before
-/// anything else an agent sends. The provider's own channel carries only
+/// anything else an agent sends, which also says where no answer can come of
+/// it. The provider's own channel carries only
 /// text, so without the label a model takes another agent's words for its
 /// person's. A message from no agent is its own text.
 pub(crate) fn carried(envelope: &Envelope) -> String {
@@ -3303,6 +3303,9 @@ pub(crate) fn carried(envelope: &Envelope) -> String {
             format!("[{from} {ended}]\n{text}")
         }
         Some(child_report::End::Exited(_)) => format!("[{from} stopped: {text}]"),
+        None if envelope.cannot_answer => {
+            format!("[message from {from}, which you can't answer from this sandbox]\n{text}")
+        }
         None => format!("[message from {from}]\n{text}"),
     }
 }
@@ -3342,8 +3345,9 @@ fn ended_words(end: Option<&wire::IncarnationEnd>) -> String {
     }
 }
 
-/// The body every kind's agent-message item carries.
-pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
+/// The body every kind's agent-message item carries, but for what came of a
+/// request, which only the agent's state has ([`Shared::message_body`]).
+pub(crate) fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     let kind = match &envelope.body {
         Some(envelope::Body::Message(_)) => wire::EnvelopeKind::Message,
         Some(envelope::Body::Report(report)) => match &report.end {
@@ -3358,21 +3362,12 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
             Some(child_report::End::Exited(_)) => wire::EnvelopeKind::Failed,
             None => wire::EnvelopeKind::Unspecified,
         },
-        Some(envelope::Body::Outcome(_)) => wire::EnvelopeKind::Outcome,
         None => wire::EnvelopeKind::Unspecified,
-    };
-    let outcome = match &envelope.body {
-        // The item has its words.
-        Some(envelope::Body::Outcome(outcome)) => Some(Box::new(wire::ApprovalOutcome {
-            text: String::new(),
-            ..(**outcome).clone()
-        })),
-        _ => None,
     };
     AgentMessage {
         kind: kind as i32,
         from: envelope.from.clone(),
-        outcome,
+        cannot_answer: envelope.cannot_answer,
         ..Default::default()
     }
 }
@@ -4421,6 +4416,42 @@ mod tests {
             let body = wire::TurnBody::decode(ended.body.as_slice()).expect("a body");
             assert_eq!(body.duration_ms, Some(worked), "{measured:?}");
         }
+    }
+
+    /// A model that is told to answer, or waits for one, would do so for
+    /// nothing where the two cannot reach each other.
+    #[test]
+    fn a_message_that_cannot_be_answered_says_so_on_both_sides() {
+        let mut envelope = Envelope {
+            from: Some(Sender {
+                value: Some(sender::Value::Agent(wire::AgentSender {
+                    agent: None,
+                    name: "lead".into(),
+                })),
+            }),
+            body: Some(envelope::Body::Message(wire::MessageBody {
+                text: "Rebase first.".into(),
+                attachments: Vec::new(),
+            })),
+            ..Envelope::default()
+        };
+        assert_eq!(
+            carried(&envelope),
+            "[message from agent lead]\nRebase first."
+        );
+        envelope.cannot_answer = true;
+        assert_eq!(
+            carried(&envelope),
+            "[message from agent lead, which you can't answer from this sandbox]\nRebase first."
+        );
+        let sent = |result| {
+            let to = br#"{"to": "refunds", "text": "Rebase first."}"#;
+            sent_message(to, SendOutcome::Returned(result)).1
+        };
+        assert!(!sent(r#"{"id": "0a"}"#).cannot_answer);
+        let told = sent(r#"{"id": "0a", "can_answer": false, "note": "Don't wait."}"#);
+        assert!(told.cannot_answer);
+        assert_eq!(told.send_state(), wire::SendState::Sent);
     }
 
     #[test]

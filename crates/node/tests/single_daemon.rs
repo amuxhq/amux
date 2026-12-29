@@ -1509,6 +1509,7 @@ async fn retention_sweep() {
                     text: "one more thing".into(),
                     attachments: Vec::new(),
                 })),
+                cannot_answer: false,
             },
             Some(parent),
         )

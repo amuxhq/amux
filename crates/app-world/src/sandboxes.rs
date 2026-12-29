@@ -14,7 +14,8 @@ use futures_util::StreamExt as _;
 use futures_util::stream::{poll_fn, unfold};
 use wire::connect_sandbox_provider_response::Event as Connected;
 use wire::program_sign_in_card::State as Card;
-use wire::{connect_sandbox_provider_request, sign_in_for_sandboxes_request};
+use wire::to_replace::What;
+use wire::{connect_sandbox_provider_request, sign_in_program_request};
 
 use crate::answer::one;
 use crate::carry::{Answering, Written};
@@ -42,9 +43,8 @@ pub struct Sandboxes {
     pub github_is_silent: bool,
     /// What each sandbox would lose.
     pub holds: BTreeMap<Vec<u8>, wire::PreviewDeleteSandboxResponse>,
-    /// What a device unpaired everywhere held, by its names on the list the
-    /// person's devices share.
-    pub to_replace: Vec<String>,
+    /// What a device unpaired everywhere held.
+    pub to_replace: Vec<What>,
     /// Why the next change is not made, once.
     pub refuses: Option<String>,
     /// Why this one, a sandbox itself, can't be woken: a shell, folder or
@@ -124,7 +124,7 @@ pub(crate) fn answer(
         request,
         Request::Sandboxes(_)
             | Request::ConnectSandboxProvider(_)
-            | Request::SignInForSandboxes(_)
+            | Request::SignInProgram(_)
             | Request::WantAwake(_)
             | Request::FindFiles(_)
             | Request::FindFile(_)
@@ -137,7 +137,7 @@ pub(crate) fn answer(
             | Request::SleepNow(_)
             | Request::DeleteSandbox(_)
             | Request::ShareFiles(_)
-            | Request::SetFile(_)
+            | Request::ForgetSharedFile(_)
             | Request::SetDeviceYours(_)
             | Request::RecoverMachine(_)
             | Request::DeleteMachine(_)
@@ -266,10 +266,10 @@ pub(crate) fn answer(
                 .boxed_local(),
             )
         }
-        Request::SignInForSandboxes(first) => {
-            use sign_in_for_sandboxes_request::Step;
+        Request::SignInProgram(first) => {
+            use sign_in_program_request::Step;
             let program = match &first.step {
-                Some(Step::Program(program)) => program.clone(),
+                Some(Step::Begin(begin)) => begin.program.clone(),
                 _ => String::new(),
             };
             let pages: VecDeque<_> = {
@@ -295,8 +295,11 @@ pub(crate) fn answer(
                         let over = page.is_none();
                         let state = Some(page.map_or(Card::Done(true), Card::Page));
                         let card = Some(wire::ProgramSignInCard { state });
-                        let said = wire::SignInForSandboxesResponse { card };
-                        let said = Response::SignInForSandboxes(Box::new(said));
+                        let said = wire::SignInProgramResponse {
+                            card,
+                            sign_in: None,
+                        };
+                        let said = Response::SignInProgram(Box::new(said));
                         Some((Ok(said), (pages, written, false, over)))
                     },
                 )
@@ -358,7 +361,7 @@ pub(crate) fn answer(
             one(async move { Ok(Response::FindFile(Box::new(found))) })
         }
         Request::ShareFiles(_) => done!(ShareFiles),
-        Request::SetFile(_) => done!(SetFile),
+        Request::ForgetSharedFile(_) => done!(ForgetSharedFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),
         Request::RecoverMachine(_) => done!(RecoverMachine),
         Request::DeleteMachine(_) => done!(DeleteMachine),

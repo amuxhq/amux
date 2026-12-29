@@ -111,4 +111,15 @@ impl Net {
         }
         Ok(())
     }
+
+    /// Whether the repository at `path` can be reached, which it cannot while
+    /// the site it is on is down.
+    pub fn repository_answers(&self, path: &str, answers: bool) -> std::io::Result<()> {
+        let there = self.origins().join(format!("{path}.git"));
+        let away = there.with_extension("away");
+        match answers {
+            true => std::fs::rename(away, there),
+            false => std::fs::rename(there, away),
+        }
+    }
 }

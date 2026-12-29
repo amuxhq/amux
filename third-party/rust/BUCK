@@ -10,13 +10,6 @@ third_party_git_fetch(
     visibility = [],
 )
 
-third_party_git_fetch(
-    name = "wt-39935cb5cbe2ad19.git",
-    repo = "https://github.com/jordanwebster/wt",
-    rev = "14d79e36e777107625af6365d425efd814ba4e55",
-    visibility = [],
-)
-
 alias(
     name = "accesskit",
     actual = ":accesskit-0.25",
@@ -863,6 +856,15 @@ third_party_rust_library(
                 ":x11rb-0.13",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":image-0.25",
+                ":log-0.4",
+                ":parking_lot-0.12",
+                ":percent-encoding-2",
+                ":x11rb-0.13",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":image-0.25",
@@ -898,41 +900,6 @@ third_party_rust_library(
                 ":windows-sys-0.59",
             ],
         ),
-    },
-    visibility = [],
-)
-
-third_party_http_archive(
-    name = "arrayvec-0.7.8.crate",
-    sha256 = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56",
-    size_bytes = 33260,
-    strip_prefix = "arrayvec-0.7.8",
-    urls = ["https://static.crates.io/crates/arrayvec/0.7.8/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "arrayvec-0.7",
-    srcs = [":arrayvec-0.7.8.crate"],
-    crate = "arrayvec",
-    crate_root = "arrayvec-0.7.8.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "arrayvec",
-        "CARGO_CRATE_NAME": "arrayvec",
-        "CARGO_MANIFEST_DIR": "arrayvec-0.7.8.crate",
-        "CARGO_PKG_AUTHORS": "bluss",
-        "CARGO_PKG_DESCRIPTION": "A vector with fixed capacity, backed by an array (it can be stored on the stack too). Implements fixed capacity ArrayVec and ArrayString.",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "arrayvec",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/bluss/arrayvec",
-        "CARGO_PKG_RUST_VERSION": "1.51",
-        "CARGO_PKG_VERSION": "0.7.8",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "7",
-        "CARGO_PKG_VERSION_PATCH": "8",
-        "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
 )
@@ -1406,6 +1373,9 @@ cargo.rust_binary(
         "ios-sim-arm64": dict(
             deps = [":pkg-config-0.3"],
         ),
+        "linux-arm64": dict(
+            deps = [":pkg-config-0.3"],
+        ),
         "linux-x86_64": dict(
             deps = [":pkg-config-0.3"],
         ),
@@ -1459,6 +1429,11 @@ third_party_buildscript_run(
             },
         ),
         "ios-sim-arm64": dict(
+            env = {
+                "CFLAGS": "-Wno-unused-command-line-argument",
+            },
+        ),
+        "linux-arm64": dict(
             env = {
                 "CFLAGS": "-Wno-unused-command-line-argument",
             },
@@ -1860,128 +1835,6 @@ third_party_rust_library(
         ":tap-1",
         ":wyz-0.5",
     ],
-)
-
-third_party_http_archive(
-    name = "blake3-1.8.7.crate",
-    sha256 = "6d9e454fc11f76977dc803893aff6304ed33d6a26efae8696573bea74baa27ae",
-    size_bytes = 209726,
-    strip_prefix = "blake3-1.8.7",
-    sub_targets = [
-        "c/blake3.c",
-        "c/blake3.h",
-        "c/blake3_avx2_x86-64_unix.S",
-        "c/blake3_avx512_x86-64_unix.S",
-        "c/blake3_dispatch.c",
-        "c/blake3_impl.h",
-        "c/blake3_neon.c",
-        "c/blake3_portable.c",
-        "c/blake3_sse2_x86-64_unix.S",
-        "c/blake3_sse41_x86-64_unix.S",
-    ],
-    urls = ["https://static.crates.io/crates/blake3/1.8.7/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "blake3-1",
-    srcs = [":blake3-1.8.7.crate"],
-    crate = "blake3",
-    crate_root = "blake3-1.8.7.crate/src/lib.rs",
-    edition = "2024",
-    env = {
-        "CARGO_BIN_NAME": "blake3",
-        "CARGO_CRATE_NAME": "blake3",
-        "CARGO_MANIFEST_DIR": "blake3-1.8.7.crate",
-        "CARGO_PKG_AUTHORS": "Jack O'Connor <oconnor663@gmail.com>:Samuel Neves",
-        "CARGO_PKG_DESCRIPTION": "the BLAKE3 hash function",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "blake3",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/BLAKE3-team/BLAKE3",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "1.8.7",
-        "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "8",
-        "CARGO_PKG_VERSION_PATCH": "7",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    platform = {
-        "linux-x86_64": dict(
-            rustc_flags = [
-                "--cfg=blake3_avx2_ffi",
-                "--cfg=blake3_avx512_ffi",
-                "--cfg=blake3_sse2_ffi",
-                "--cfg=blake3_sse41_ffi",
-            ],
-            deps = [
-                ":blake3-1-simd_x86_unix",
-                ":blake3-1-simd_x86_unix_avx512",
-                ":cpufeatures-0.3",
-            ],
-        ),
-        "macos-arm64": dict(
-            rustc_flags = ["--cfg=blake3_neon"],
-            deps = [":blake3-1-simd_neon-aarch64"],
-        ),
-    },
-    rustc_flags = ["-Copt-level=3"],
-    visibility = [],
-    deps = [
-        ":arrayvec-0.7",
-        ":cfg-if-1",
-        ":constant_time_eq-0.4",
-    ],
-)
-
-third_party_cxx_library(
-    name = "blake3-1-simd_neon-aarch64",
-    srcs = [
-        ":blake3-1.8.7.crate[c/blake3.c]",
-        ":blake3-1.8.7.crate[c/blake3_dispatch.c]",
-        ":blake3-1.8.7.crate[c/blake3_neon.c]",
-        ":blake3-1.8.7.crate[c/blake3_portable.c]",
-    ],
-    headers = [
-        ":blake3-1.8.7.crate[c/blake3.h]",
-        ":blake3-1.8.7.crate[c/blake3_impl.h]",
-    ],
-    visibility = [],
-)
-
-third_party_cxx_library(
-    name = "blake3-1-simd_x86_unix",
-    srcs = [
-        ":blake3-1.8.7.crate[c/blake3.c]",
-        ":blake3-1.8.7.crate[c/blake3_avx2_x86-64_unix.S]",
-        ":blake3-1.8.7.crate[c/blake3_dispatch.c]",
-        ":blake3-1.8.7.crate[c/blake3_portable.c]",
-        ":blake3-1.8.7.crate[c/blake3_sse2_x86-64_unix.S]",
-        ":blake3-1.8.7.crate[c/blake3_sse41_x86-64_unix.S]",
-    ],
-    headers = [
-        ":blake3-1.8.7.crate[c/blake3.h]",
-        ":blake3-1.8.7.crate[c/blake3_impl.h]",
-    ],
-    visibility = [],
-)
-
-third_party_cxx_library(
-    name = "blake3-1-simd_x86_unix_avx512",
-    srcs = [":blake3-1.8.7.crate[c/blake3_avx512_x86-64_unix.S]"],
-    headers = [
-        ":blake3-1.8.7.crate[c/blake3.h]",
-        ":blake3-1.8.7.crate[c/blake3_impl.h]",
-    ],
-    compiler_flags = [
-        "-mavx512f",
-        "-mavx512vl",
-    ],
-    visibility = [],
 )
 
 third_party_http_archive(
@@ -2441,6 +2294,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -3383,42 +3239,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "constant_time_eq-0.4.2.crate",
-    sha256 = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b",
-    size_bytes = 25831,
-    strip_prefix = "constant_time_eq-0.4.2",
-    urls = ["https://static.crates.io/crates/constant_time_eq/0.4.2/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "constant_time_eq-0.4",
-    srcs = [":constant_time_eq-0.4.2.crate"],
-    crate = "constant_time_eq",
-    crate_root = "constant_time_eq-0.4.2.crate/src/lib.rs",
-    edition = "2024",
-    env = {
-        "CARGO_BIN_NAME": "constant_time_eq",
-        "CARGO_CRATE_NAME": "constant_time_eq",
-        "CARGO_MANIFEST_DIR": "constant_time_eq-0.4.2.crate",
-        "CARGO_PKG_AUTHORS": "Cesar Eduardo Barros <cesarb@cesarb.eti.br>",
-        "CARGO_PKG_DESCRIPTION": "Compares two equal-sized byte strings in constant time.",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "constant_time_eq",
-        "CARGO_PKG_README": "README",
-        "CARGO_PKG_REPOSITORY": "https://github.com/cesarb/constant_time_eq",
-        "CARGO_PKG_RUST_VERSION": "1.85.0",
-        "CARGO_PKG_VERSION": "0.4.2",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "4",
-        "CARGO_PKG_VERSION_PATCH": "2",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = ["std"],
-    visibility = [],
-)
-
-third_party_http_archive(
     name = "convert_case-0.10.0.crate",
     sha256 = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9",
     size_bytes = 24083,
@@ -3565,6 +3385,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "macos-arm64": dict(
@@ -3726,6 +3549,14 @@ third_party_rust_library(
             ],
         ),
         "ios-sim-arm64": dict(
+            deps = [
+                ":mio-1",
+                ":rustix-1",
+                ":signal-hook-0.3",
+                ":signal-hook-mio-0.2",
+            ],
+        ),
+        "linux-arm64": dict(
             deps = [
                 ":mio-1",
                 ":rustix-1",
@@ -5929,6 +5760,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":rustix-1"],
         ),
+        "linux-arm64": dict(
+            deps = [":rustix-1"],
+        ),
         "linux-x86_64": dict(
             deps = [":rustix-1"],
         ),
@@ -5991,6 +5825,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -6046,6 +5883,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -6108,6 +5948,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -6165,6 +6008,12 @@ third_party_rust_library(
         ":color_quant-1",
         ":weezl-0.1",
     ],
+)
+
+alias(
+    name = "glob",
+    actual = ":glob-0.3",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(
@@ -7974,6 +7823,10 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            features = ["link-local"],
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             features = ["link-local"],
             deps = [":libc-0.2"],
@@ -8861,6 +8714,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -9324,6 +9180,12 @@ third_party_rust_library(
         "no_std",
     ],
     platform = {
+        "linux-arm64": dict(
+            features = [
+                "elf",
+                "errno",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "elf",
@@ -9373,6 +9235,17 @@ third_party_rust_library(
         "system",
     ],
     platform = {
+        "linux-arm64": dict(
+            features = [
+                "auxvec",
+                "elf",
+                "errno",
+                "if_ether",
+                "net",
+                "netlink",
+                "xdp",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "auxvec",
@@ -9834,6 +9707,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -10058,6 +9934,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -12432,6 +12311,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -14744,6 +14626,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -15360,6 +15245,9 @@ third_party_rust_library(
             deps = [":rustix-0.38"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":rustix-0.38"],
+        ),
+        "linux-arm64": dict(
             deps = [":rustix-0.38"],
         ),
         "linux-x86_64": dict(
@@ -16175,6 +16063,9 @@ third_party_rust_library(
             },
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":linux-raw-sys-0.4"],
+        ),
         "linux-x86_64": dict(
             deps = [":linux-raw-sys-0.4"],
         ),
@@ -16338,6 +16229,13 @@ third_party_rust_library(
             },
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+            deps = [":linux-raw-sys-0.12"],
+        ),
         "linux-x86_64": dict(
             features = [
                 "event",
@@ -16402,6 +16300,12 @@ cargo.rust_binary(
                 "net",
             ],
         ),
+        "linux-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "event",
@@ -16445,6 +16349,12 @@ third_party_buildscript_run(
             ],
         ),
         "ios-sim-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+        ),
+        "linux-arm64": dict(
             features = [
                 "event",
                 "net",
@@ -17454,6 +17364,12 @@ third_party_rust_library(
                 ":libc-0.2",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":cfg-if-1",
+                ":libc-0.2",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":cfg-if-1",
@@ -18131,6 +18047,9 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     platform = {
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -18198,6 +18117,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -18971,6 +18893,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":rustix-1"],
         ),
+        "linux-arm64": dict(
+            deps = [":rustix-1"],
+        ),
         "linux-x86_64": dict(
             deps = [":rustix-1"],
         ),
@@ -19456,6 +19381,12 @@ third_party_rust_library(
                 ":num_threads-0.1",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":libc-0.2",
+                ":num_threads-0.1",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":libc-0.2",
@@ -19721,6 +19652,12 @@ third_party_rust_library(
                 ":signal-hook-registry-1",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":libc-0.2",
+                ":signal-hook-registry-1",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":libc-0.2",
@@ -19938,6 +19875,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -23734,47 +23674,6 @@ third_party_rust_library(
     visibility = [],
 )
 
-alias(
-    name = "wt",
-    actual = ":wt-0.6",
-    visibility = ["PUBLIC"],
-)
-
-third_party_rust_library(
-    name = "wt-0.6",
-    srcs = [":wt-39935cb5cbe2ad19.git"],
-    crate = "wt",
-    crate_root = "wt-39935cb5cbe2ad19/src/lib.rs",
-    edition = "2024",
-    env = {
-        "CARGO_BIN_NAME": "wt",
-        "CARGO_CRATE_NAME": "wt",
-        "CARGO_MANIFEST_DIR": "wt-39935cb5cbe2ad19",
-        "CARGO_PKG_AUTHORS": "",
-        "CARGO_PKG_DESCRIPTION": "Parameterised Git worktrees with lifecycle hooks and leases",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "wt",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.6.3",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "6",
-        "CARGO_PKG_VERSION_PATCH": "3",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":blake3-1",
-        ":clap-4",
-        ":libc-0.2",
-        ":serde-1",
-        ":serde_json-1",
-        ":thiserror-2",
-        ":toml-0.9",
-    ],
-)
-
 third_party_http_archive(
     name = "wyz-0.5.1.crate",
     sha256 = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed",
@@ -24826,6 +24725,9 @@ third_party_rust_library(
             deps = [":zstd-sys-2-zstd"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":zstd-sys-2-zstd"],
+        ),
+        "linux-arm64": dict(
             deps = [":zstd-sys-2-zstd"],
         ),
         "linux-x86_64": dict(

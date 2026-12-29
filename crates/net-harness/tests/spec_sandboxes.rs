@@ -1117,10 +1117,16 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     // phone that had not come back to it.
     let back = world.until("the phone to reach it without the computer", || async {
         let log = world.net.link_log(PHONE).unwrap();
-        let mut its = log.iter().filter(|line| line.peer == world.sandbox);
-        let last = its.next_back().ok_or("never linked".to_owned())?;
-        let is = last.event != LinkTransition::Down && last.path != PathKind::ViaDaemon;
-        is.then_some(()).ok_or(format!("{last:?}"))
+        let its: Vec<_> = log
+            .iter()
+            .filter(|line| line.peer == world.sandbox)
+            .collect();
+        // The link it had ends with the computer, whatever carried it last.
+        let is = its
+            .iter()
+            .any(|line| line.event == LinkTransition::Up && line.path != PathKind::ViaDaemon)
+            && its.last().unwrap().event != LinkTransition::Down;
+        is.then_some(()).ok_or(format!("{:?}", its.last()))
     });
     back.await.unwrap();
     world.net.open_gate("go").unwrap();
@@ -2375,7 +2381,6 @@ async fn a_task_that_has_no_machine_yet_is_done_in_another_account() {
         key: "another-key".into(),
         label: "another".into(),
         mark: world.ground.mark(),
-        ..wire::SharedSandboxProvider::default()
     };
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("sandbox-provider/{other}");

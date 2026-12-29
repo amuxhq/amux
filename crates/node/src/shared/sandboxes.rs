@@ -421,7 +421,6 @@ mod tests {
         assert_eq!(newest, [is(boat), is(boat)]);
         let last = SharedRepository {
             sandbox_provider_id: mac.as_bytes().to_vec(),
-            ..Default::default()
         };
         let last = say((format!("{REPOSITORY}{SHOP}"), last.encode_to_vec()));
         assert_eq!(last, [is(mac), is(boat)]);

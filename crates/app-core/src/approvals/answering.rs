@@ -282,6 +282,7 @@ impl Answering {
                 (!allows).then(|| KeyView {
                     lines: Vec::new(),
                     warning: None,
+                    script: None,
                     slots: Vec::new(),
                     tick: None,
                 }),

@@ -11,7 +11,7 @@ const KEYS: usize = 24;
 
 pub(super) fn lines(
     leader: char,
-    sandboxes: bool,
+    [sandboxes, secrets]: [bool; 2],
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -92,9 +92,25 @@ pub(super) fn lines(
     .map(|(key, words)| (key.to_owned(), words))
     .collect();
     // Said only where there are any.
-    let theirs = "sandboxes: what they run on, their repositories and sign-ins";
-    if sandboxes && let Some(at) = rows.iter().position(|(key, _)| key == ",") {
-        rows.insert(at, (app_term::SANDBOXES_KEY.to_string(), theirs));
+    let pages = [
+        (
+            sandboxes,
+            app_term::SANDBOXES_KEY,
+            "sandboxes",
+            "sandboxes: what they run on, their repositories and sign-ins",
+        ),
+        (
+            secrets,
+            app_term::SECRETS_KEY,
+            "secrets",
+            "secrets: the keys and passwords agents may ask for",
+        ),
+    ];
+    let pages: Vec<_> = pages.into_iter().filter(|(there, ..)| *there).collect();
+    for (_, key, _, words) in &pages {
+        if let Some(at) = rows.iter().position(|(key, _)| key == ",") {
+            rows.insert(at, (key.to_string(), words));
+        }
     }
     // The leader's chords, by their whole keys.
     let chords: [(&str, &str); 12] = [
@@ -119,9 +135,8 @@ pub(super) fn lines(
             .iter()
             .map(|(key, words)| (format!("{leader} {key}"), *words)),
     );
-    if sandboxes {
-        let key = format!("{leader} {}", app_term::SANDBOXES_KEY);
-        rows.insert(rows.len() - 1, (key, "sandboxes"));
+    for (_, key, name, _) in &pages {
+        rows.insert(rows.len() - 1, (format!("{leader} {key}"), name));
     }
     let mut lines = vec![
         Line::from(Span::styled("  Keys", theme.emphasis())),

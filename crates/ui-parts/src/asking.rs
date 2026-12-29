@@ -108,7 +108,7 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         }
         ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t Use",
         ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t Update",
-        ChoiceOutcome::AllowKey => "Allow",
+        ChoiceOutcome::AllowKey { label } => label,
         ChoiceOutcome::AllowKeyToRead => "Allow Only Reading",
         ChoiceOutcome::SendWithKey => "Send",
         ChoiceOutcome::RunWithKey => "Run",

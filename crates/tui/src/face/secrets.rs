@@ -27,7 +27,10 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
     let names = rows.chain(page.opens.iter().map(|it| &it.name));
     let widest = names.map(|name| str_width(name)).max().unwrap_or(0);
     let column = MARGIN + widest.min(doc.width / 3) + 3;
-    doc.blank();
+    match page.secrets.is_empty() {
+        true => doc.blank(),
+        false => doc.heading("Saved"),
+    };
     for one in &page.secrets {
         secret(doc, one, column);
     }
@@ -39,12 +42,13 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
         doc.para(said, MARGIN, theme.faint());
     }
     if !page.opens.is_empty() {
-        doc.heading("Can open secrets");
+        doc.heading("Can open them");
         for one in &page.opens {
             let name = (one.name.as_str(), theme.text());
             // A terminal guards none, so it lets no other device in.
             named(doc, name, column, (&one.line, theme.muted()), |_| {});
         }
+        doc.para(&page.opens_about, MARGIN, theme.faint());
     }
     if !page.lost.is_empty() {
         doc.heading("Can’t be opened");
@@ -64,7 +68,7 @@ pub(super) fn page(doc: &mut Doc, page: &SecretsPage) {
 fn secret(doc: &mut Doc, it: &SecretRow, column: usize) {
     let theme = doc.theme;
     let name = (it.name.as_str(), theme.text());
-    named(doc, name, column, (&it.line, theme.muted()), |doc| {
+    named(doc, name, column, (&it.said(), theme.muted()), |doc| {
         for one in &it.does {
             let words = verb(one);
             doc.offer(words.trim_end_matches('…'), &one.act);

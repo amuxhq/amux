@@ -1,4 +1,4 @@
-//! The keys and passwords agents may ask for, in the settings window.
+//! The keys and passwords agents may ask for, on their page.
 
 use app_core::secrets::{SecretLine, SecretsAct, SecretsPage};
 use app_core::{Act, FieldId, Page};
@@ -16,9 +16,10 @@ pub const SCENES: &[Scene] = &[
     after_removing_two,
     another_may_be_let_in,
     none_can_be_added,
+    a_linux_computer,
 ];
 
-/// The settings of a Mac whose person has an iPhone too, down at the secrets.
+/// Their page, on a Mac whose person has an iPhone too.
 fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
     kept_where(true, change)
 }
@@ -36,7 +37,7 @@ fn kept_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
         ..DeskConfig::default()
     };
     let mut window = Window::at_with(w, mac, config);
-    window.go(DeskIntent::OpenPage(Page::Settings));
+    window.go(DeskIntent::OpenPage(Page::Secrets));
     window
 }
 
@@ -52,7 +53,7 @@ fn types(window: &mut Window, line: SecretLine, text: &str) {
 
 fn page(window: &Window) -> &SecretsPage {
     let page = window.app.screen().pages.secrets.as_ref();
-    page.expect("the settings are open")
+    page.expect("their page is open")
 }
 
 fn there(screens: &Screens) {
@@ -93,6 +94,22 @@ fn another_may_be_let_in(screens: &Screens) {
     let phone = phone.device.clone();
     does(&mut window, SecretsAct::AskToLetIn(phone));
     window.show(screens, "secrets.let-in-asks");
+}
+
+/// Nobody has said yet whose the Linux computer beside the Mac is.
+fn a_linux_computer(screens: &Screens) {
+    let mut w = World::new(1);
+    let (mac, atlas) = (w.machine(MAC), w.machine("atlas"));
+    w.pair(mac, atlas);
+    mac.sign_in("ada@example.com");
+    mac.secrets(|at| at.in_use(&[mac.as_opener()]));
+    mac.sandboxes(|at| at.on = true);
+    w.nobody_said_whose(mac, atlas);
+    let config = DeskConfig {
+        guards_secrets: true,
+        ..DeskConfig::default()
+    };
+    Window::at_with(w, mac, config).show(screens, "secrets.is-it-yours");
 }
 
 /// A PC whose person has no other device yet.

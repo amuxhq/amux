@@ -331,7 +331,7 @@ impl Shape for Phone {
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),
-            News::OpenFiles(of) => {
+            News::OpenFiles(of, _) => {
                 let root = PhonePage::DeviceFiles(of, Tool::Folder(String::new()));
                 place.open(body, root);
             }

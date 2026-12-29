@@ -242,6 +242,11 @@ pub enum Effect {
         profile: ProfileId,
         own: Vec<u8>,
     },
+    /// Say again to the daemon that is told what this app guards what opens now
+    /// and what the person shows for it: both change in the system's settings.
+    SayWhatOpens {
+        profile: ProfileId,
+    },
     /// Let the device `to` open every secret this one, `own`, can, once the
     /// person allows `why`. The driver does this, and says how it went with
     /// [`HostNews::LetIn`].

@@ -219,6 +219,14 @@ impl<I: Send + 'static> Driver<I> {
                     before.abort();
                 }
             }
+            Output::Effect(Effect::SayWhatOpens { profile }) => {
+                let inner = self.inner.clone();
+                self.runtime.spawn_blocking(move || {
+                    if let Some(vaults) = &inner.vaults {
+                        vaults.say_what_opens(&profile);
+                    }
+                });
+            }
             Output::Effect(Effect::LetIn {
                 profile,
                 own,

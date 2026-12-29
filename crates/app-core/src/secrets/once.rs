@@ -2,26 +2,95 @@
 //! `amux` run as a command.
 
 use prost::Message as _;
-use wire::shared_secret::About;
 use wire::{SavedSecret, SecretDevice, SubscribeSecretsResponse as Said};
 
-/// What a secret says of itself. One this version can't read says nothing,
-/// and can still be deleted.
-pub fn about(saved: &SavedSecret) -> About {
-    let about = saved.secret.as_ref().map(|it| it.about.as_slice());
-    About::decode(about.unwrap_or_default()).unwrap_or_default()
+/// What a secret says of itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub name: String,
+    pub description: String,
+    pub websites: Vec<String>,
 }
 
-/// What tells one from another beside its name: the websites it is for, and
-/// what its key can do.
-pub fn beside_its_name(about: &About) -> String {
-    let websites = match about.websites.is_empty() {
-        true => super::words::COMMANDS.to_owned(),
-        false => about.websites.join(", "),
+/// One this version can't read says nothing, and can still be deleted.
+pub fn about(saved: &SavedSecret) -> About {
+    let secret = saved.secret.as_ref();
+    let bound = secret.and_then(|it| wire::shared_secret::About::decode(&*it.about).ok());
+    let (Some(secret), Some(bound)) = (secret, bound) else {
+        return About::default();
     };
-    match about.description.is_empty() {
-        true => websites,
-        false => format!("{websites} · {}", about.description),
+    About {
+        name: bound.name,
+        description: secret.description.clone(),
+        websites: bound.websites,
+    }
+}
+
+/// What tells one from another beside its name: what its key can do, and the
+/// websites it is for.
+pub fn beside_its_name(about: &About) -> String {
+    let websites = about.websites.join(", ");
+    match (about.description.is_empty(), about.websites.is_empty()) {
+        (true, true) => "Used by commands".to_owned(),
+        (true, false) => websites,
+        (false, true) => format!("{} · used by commands", about.description),
+        (false, false) => format!("{} · {websites}", about.description),
+    }
+}
+
+/// Said where the person's list of them isn't.
+pub const NOT_SHARED: &str = "Your list of secrets isn’t shared with this computer. Say that it’s \
+     yours, in amux on another of your devices, to have it here.";
+
+/// What a command in a terminal says while it waits to be given the secrets
+/// `names`: which devices can allow it, where the list is here to tell.
+pub fn waits(said: &Said, names: &[&str]) -> String {
+    let on = |which: &str, more: &str| {
+        format!("Waiting for you to allow this on {which}.{more} ⌃C to cancel")
+    };
+    let one_of = "one of your devices";
+    if said.not_shared || !said.listed.is_empty() {
+        return on(one_of, "");
+    }
+    let called = |name: &str| {
+        let mut secrets = said.secrets.iter();
+        secrets.find(|saved| about(saved).name.eq_ignore_ascii_case(name))
+    };
+    let missing = names.iter().find(|name| called(name).is_none());
+    if let Some(name) = missing {
+        let more = format!(" No secret is called {name}, so paste the key on the card.");
+        return on(one_of, &more);
+    }
+    let opens = |device: &&SecretDevice| {
+        let mut all = names.iter().filter_map(|name| called(name));
+        all.all(|saved| opened_by(said, saved).any(|it| it.host_id == device.host_id))
+    };
+    let devices: Vec<_> = said
+        .devices
+        .iter()
+        .filter(opens)
+        .map(|it| &*it.name)
+        .collect();
+    if devices.is_empty() {
+        let which = crate::devices::pairing::listed(
+            &names.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>(),
+        );
+        let more = format!(" None of them can open {which}, so paste the key on the card.");
+        return on(one_of, &more);
+    }
+    // "Ada’s iPhone" says whose it is.
+    let says_whose = devices
+        .iter()
+        .any(|name| name.contains("’s ") || name.contains("'s "));
+    let your = if says_whose { "" } else { "your " };
+    on(&format!("{your}{}", either(&devices)), "")
+}
+
+/// "iPhone", "iPhone or studio", "iPhone, nova or studio".
+pub(crate) fn either(names: &[&str]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} or {last}", first.join(", ")),
+        all => all.concat(),
     }
 }
 
@@ -82,6 +151,45 @@ pub fn websites(text: &str) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_waits_names_the_devices_that_can_allow_it() {
+        let saved = |name: &str, vault: u8| {
+            let mut saved = locked_to(&[vault]).remove(0);
+            let about = wire::shared_secret::About {
+                name: name.to_owned(),
+                ..Default::default()
+            };
+            saved.secret.as_mut().unwrap().about = about.encode_to_vec();
+            saved
+        };
+        let mut said = Said {
+            secrets: vec![saved("Fly", 1), saved("Sentry", 2), saved("Old", 3)],
+            devices: vec![device(1, "MacBook Pro", &[1, 2]), device(2, "iPhone", &[1])],
+            ..Said::default()
+        };
+        let on = |said: &Said, names: &[&str]| {
+            let waits = waits(said, names);
+            let on = waits.strip_prefix("Waiting for you to allow this on ");
+            let on = on.unwrap().strip_suffix(" ⌃C to cancel").unwrap();
+            on.to_owned()
+        };
+        assert_eq!(on(&said, &["fly"]), "your MacBook Pro or iPhone.");
+        assert_eq!(on(&said, &["Fly", "Sentry"]), "your MacBook Pro.");
+        assert_eq!(
+            on(&said, &["Old"]),
+            "one of your devices. None of them can open Old, so paste the key on the card."
+        );
+        assert_eq!(
+            on(&said, &["Fly", "Flyy"]),
+            "one of your devices. No secret is called Flyy, so paste the key on the card."
+        );
+        said.devices[1].name = "Ada’s iPhone".to_owned();
+        said.devices.remove(0);
+        assert_eq!(on(&said, &["Fly"]), "Ada’s iPhone.");
+        said.not_shared = true;
+        assert_eq!(on(&said, &["Flyy"]), "one of your devices.");
+    }
 
     fn device(id: u8, name: &str, opens: &[u8]) -> SecretDevice {
         SecretDevice {

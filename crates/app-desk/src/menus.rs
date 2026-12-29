@@ -241,7 +241,10 @@ impl Place {
         };
         let sandboxes =
             (body.accounts.current()).is_some_and(|id| app_core::sandboxes::offered(id, told));
-        let no_list = (self.rail == Rail::Sandboxes).then_some(Why::NothingInFront);
+        let secrets =
+            (body.accounts.current()).is_some_and(|id| app_core::secrets::offered(id, told));
+        let alone = matches!(self.rail, Rail::Sandboxes | Rail::Secrets);
+        let no_list = alone.then_some(Why::NothingInFront);
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
             fleet.agent_menu(chat, told)
@@ -296,6 +299,10 @@ impl Place {
             usage: unless(off.clone(), DeskIntent::OpenPage(Page::Usage)),
             sandboxes: match sandboxes {
                 true => unless(off.clone(), DeskIntent::OpenPage(Page::Sandboxes)),
+                false => Offer::Hidden,
+            },
+            secrets: match secrets {
+                true => unless(off.clone(), DeskIntent::OpenPage(Page::Secrets)),
                 false => Offer::Hidden,
             },
             settings: ready(DeskIntent::OpenPage(Page::Settings)),

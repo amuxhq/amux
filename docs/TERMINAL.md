@@ -264,6 +264,11 @@ whether to disconnect) takes the whole window: the keys begin in its field, or o
 where the first loses something for good, and a key's letters show as dots. What went wrong with a chat's own sandbox
 stands over its message box, and what is wrong with all of them over the list on home, each reached with Tab.
 
+### Secrets
+
+`v`, or the leader then `v` from a chat, opens the page about secrets where the daemon keeps them, as Settings does: the
+keys and passwords agents may ask for, and which devices open them.
+
 ### Hosts
 
 `h`, or the leader then `h` from a chat, opens the devices window over home: this device, every paired host whatever
@@ -727,6 +732,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `p` | Pin or unpin an agent with no parent |
 | `h` | Hosts |
 | `w` | Sandboxes, where the daemon runs them |
+| `v` | Secrets, where the daemon keeps them |
 | `u` | Usage |
 | `b` | Report a problem |
 | `,` | Settings |
@@ -849,6 +855,7 @@ clicked.
 | `<leader> n` | A new agent, starting from this chat's agent, folder and host |
 | `<leader> h` | Hosts |
 | `<leader> w` | Sandboxes |
+| `<leader> v` | Secrets |
 | `<leader> u` | Usage |
 | `<leader> b` | Report a problem |
 | `<leader> ,` | Settings |
@@ -876,7 +883,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux new <agent>` | Starts an agent (`claude`, `codex` or an ACP agent's id) in the current directory (`--cwd` for another), Claude as its host runs it. `--name`, `--model`, `--effort`, `--permission`, `--mode` and `--prompt` for its first prompt, the permission and mode each by the provider's own value; the model and effort come from `new_agent` otherwise and the permission and mode from the provider. `--mode plan` starts it planning, with `--permission` the one it goes back to; `--permission plan` (or OpenCode's `build`) is refused, saying to use `--mode`. Extra arguments for Claude go after `--`. `--worktree` starts it in a new worktree of the folder's repository, and `--sandbox` in a sandbox of the repository the folder's origin names, with `--on` for what it runs on where there are several; `--prompt` is required there, since nobody waits for one. `--branch` or `--pr` says what either starts from. A pull request someone outside wrote, or one amux can't tell of, is asked about first, and with nobody to answer is not started. |
 | `amux sandbox connect <where>` | Connects what sandboxes run on: `boat`, `sprites` or `e2b`, with a key made on the page it prints and read without showing it, or a paired server by its name |
 | `amux sandbox list` | How many sandboxes each repository has awake and asleep, and what they run on |
-| `amux secret add <name>` | Saves a key or a password an agent can ask to use, with `--description` and a `--website` for each it may be sent to. The key is typed without being shown or read from a pipe (`< file`, which a key needs that is over a thousand characters long, as macOS takes no longer line in a terminal, or has several lines and is no private key), and never taken as an argument. Refused until one of the person's devices can open secrets. |
+| `amux secret add <name>` | Saves a key or a password an agent can ask to use, with `--description` and a `--website` for each it may be sent to. One of that name there already has its key replaced and keeps the rest. The key is typed without being shown or read from a pipe (`< file`, which a key needs that is over a thousand characters long, as macOS takes no longer line in a terminal, or has several lines and is no private key), and never taken as an argument. Refused until one of the person's devices can open secrets. |
 | `amux secret run --env <VARIABLE>=<name> -- <command>` | Asks on every device of the person's, and becomes the program once one allows it, with the key in that variable. Refused below an agent's process: what the program prints isn't masked, and would be in the chat |
 | `amux secret list` | The secrets with their websites and descriptions, and which devices open each |
 | `amux secret rm <name>` | Deletes a secret by name or id, asking first unless `--force` |

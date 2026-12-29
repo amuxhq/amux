@@ -335,7 +335,6 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     wanted_free_gb: doing.wanted_free_gb,
                     awake: doing.awake,
                     base: base().to_owned(),
-                    ..SandboxesHeld::default()
                 })
             };
             match state.stage {

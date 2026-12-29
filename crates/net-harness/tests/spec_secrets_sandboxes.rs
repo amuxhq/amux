@@ -2,6 +2,7 @@
 //! one: it is told what each is called and is for, and no machine is given a
 //! key, locked or not.
 
+use futures_util::StreamExt as _;
 use net_harness::until;
 use provider_fakes::script::{Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
@@ -145,6 +146,56 @@ async fn an_agent_in_a_sandbox_asks_for_a_saved_secret_and_a_laptop_allows_it() 
         }
     }
     drop((laptop, runtime));
+    world.end().await;
+}
+
+/// A command that the person types in a sandbox's terminal is allowed from
+/// their laptop, though a sandbox has no secret, locked or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_in_a_sandboxs_terminal_is_allowed_from_a_laptop() {
+    let steps = vec![text("The shop is open."), Step::TurnEnd];
+    let world = World::new(&["desk", "laptop"], quick(), steps).await;
+    let laptop = App::open(&world.net, "laptop", &Pretend::new()).await;
+    laptop.save("Fly", PLANTED).await;
+    world.start("desk").await;
+    world.until_says("laptop", "The shop is open.").await;
+
+    let typed = "amux secret run --env TOKEN=fly -- sh -c 'echo ${#TOKEN} letters'";
+    let allows = async {
+        let asked = until("the laptop to be asked", || async {
+            let mut events = laptop.client.inventory().subscribe().await.unwrap();
+            // It is told of every host before anything else happens.
+            for _ in 0..1000 {
+                let event = events.next().await.ok_or("it ended")?.unwrap();
+                if let Some(wire::inventory_event::Of::Host(entry)) = event.of
+                    && entry.host_id() == world.sandbox.as_bytes()
+                {
+                    return entry.approvals.first().cloned().ok_or("nothing waits");
+                }
+            }
+            Err("the sandbox is not there")
+        });
+        let asked = asked.await.unwrap();
+        let key = laptop.opens("Fly").await.unwrap();
+        let given = wire::GivenSecret {
+            placeholder: "TOKEN".to_owned(),
+            name: "Fly".to_owned(),
+            key: key.into_bytes(),
+            ..wire::GivenSecret::default()
+        };
+        let allowed = wire::Allowed { given: vec![given] };
+        let answer = wire::AnswerApprovalRequest {
+            request_id: asked.request_id,
+            answer: Some(wire::answer_approval_request::Answer::Allowed(allowed)),
+        };
+        let there = laptop.client.carried_to(world.sandbox.as_bytes()).unwrap();
+        let origin = there.origin();
+        let mut there = ApprovalServiceClient::with_origin(there, origin);
+        there.answer_approval(answer).await.unwrap();
+    };
+    let (said, ()) = tokio::join!(world.on_machine(typed), allows);
+    assert_eq!(said, format!("{} letters\n", PLANTED.len()));
+    drop(laptop);
     world.end().await;
 }
 

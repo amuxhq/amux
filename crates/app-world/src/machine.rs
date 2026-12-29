@@ -242,6 +242,12 @@ impl Machine {
             host_id: self.host_id(),
             name: here.shell.name(),
             platform: here.shell.install.platform as i32,
+            person_shows: match here.shell.install.platform {
+                wire::Platform::Macos => wire::PersonShows::TouchId,
+                wire::Platform::Ios => wire::PersonShows::FaceId,
+                wire::Platform::Android => wire::PersonShows::Fingerprint,
+                _ => wire::PersonShows::Unspecified,
+            } as i32,
             ..Default::default()
         }
     }

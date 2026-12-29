@@ -43,6 +43,9 @@ pub const REPORT_KEY: char = 'b';
 /// The key that opens the page about sandboxes: the letter that, after
 /// Ctrl+S, says where a new agent runs.
 pub const SANDBOXES_KEY: char = 'w';
+/// The key that opens the page about secrets, as a vault is what they are in:
+/// `s` goes home and `k` moves up.
+pub const SECRETS_KEY: char = 'v';
 
 /// Where the person is.
 #[derive(Debug)]
@@ -545,6 +548,11 @@ impl Place {
         profile.is_some_and(|profile| app_core::sandboxes::offered(profile, told))
     }
 
+    fn has_secrets(body: &Body, told: &Told) -> bool {
+        let profile = body.accounts.current();
+        profile.is_some_and(|profile| app_core::secrets::offered(profile, told))
+    }
+
     /// What stands over the box or the list, and which of it has the keys.
     fn needs(&self, body: &Body, told: &Told) -> Needs {
         let Some(profile) = body.accounts.current() else {
@@ -560,11 +568,7 @@ impl Place {
                 let pane = body.pane(chat, told);
                 pane.as_ref().map(Needs::of_chat).unwrap_or_default()
             }
-            At::Home(_) => {
-                let at = body.profiles.get(profile);
-                let around = at.map(|at| at.sandboxes.around(profile, told));
-                Needs::of_notice(around.as_ref().and_then(|around| around.notices.first()))
-            }
+            At::Home(_) => Needs::of_notice(body.notices(told).first()),
             At::Page(..) => Needs::default(),
         };
         let last = needs.presses().len().checked_sub(1);
@@ -633,6 +637,7 @@ impl Place {
             SETTINGS_KEY => self.page(Page::Settings),
             USAGE_KEY => self.page(Page::Usage),
             SANDBOXES_KEY if Self::has_sandboxes(body, cx.told()) => self.page(Page::Sandboxes),
+            SECRETS_KEY if Self::has_secrets(body, cx.told()) => self.page(Page::Secrets),
             'd' => self.ended = true,
             'o' => self.overview(body, cx),
             'n' => {
@@ -843,6 +848,9 @@ impl Place {
             Code::Char(USAGE_KEY) => self.page(Page::Usage),
             Code::Char(SANDBOXES_KEY) if Self::has_sandboxes(body, cx.told()) => {
                 self.page(Page::Sandboxes);
+            }
+            Code::Char(SECRETS_KEY) if Self::has_secrets(body, cx.told()) => {
+                self.page(Page::Secrets);
             }
             Code::Tab if !self.needs(body, cx.told()).presses().is_empty() => {
                 self.needs = Some(0);

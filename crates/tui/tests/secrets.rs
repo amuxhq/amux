@@ -57,6 +57,23 @@ fn deleting_one_begins_on_the_way_out() {
     assert!(!seen.shows("Hetzner"), "{}", seen.text());
 }
 
+/// Nothing may draw it again until a key comes.
+#[test]
+fn the_field_a_sheet_opens_on_has_its_caret_the_first_time_it_is_drawn() {
+    let mut seen = seen();
+    seen.send(app_term::TermIntent::Go(app_term::Go::Page(
+        app_core::Page::Secrets,
+    )));
+    seen.draw();
+    let profile = seen.here.profile();
+    seen.send(app_core::Act::Secrets(
+        profile.into(),
+        app_core::secrets::SecretsAct::Add,
+    ));
+    let at = at_caret(&mut seen);
+    assert!(at.is_some(), "{}", seen.text());
+}
+
 /// An agent's request to run a script with a key, on a screen too short for
 /// all of it.
 fn runs_a_script(keyed: bool) -> (Seen, AgentKey) {

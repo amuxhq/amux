@@ -1724,9 +1724,10 @@ impl Face {
                 keys: Vec::new(),
             });
         }
+        let typed = self.walked_field();
         let fields = Fields {
             held: &self.fields,
-            walked: self.walked_field(),
+            walked: typed.clone(),
             idle: false,
         };
         let mut doc = doc::Doc::new(width, theme);
@@ -1841,6 +1842,12 @@ impl Face {
             .walk
             .filter(|_| !page.stops.is_empty())
             .map(|at| at.min(page.stops.len() - 1));
+        // A field just walked to is drawn again, with its caret.
+        let field = self.walked_field();
+        if field.is_some() && field != typed {
+            return self.draw_page(of, paint, area, footer, now_ms);
+        }
+        let page = self.page.as_mut().expect("made above");
         doc.mark(page.walk);
         let height = usize::from(area.height).saturating_sub(1);
         let furthest = doc.lines.len().saturating_sub(height);

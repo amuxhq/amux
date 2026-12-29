@@ -14,7 +14,7 @@ the same two commands, on its own schedule:
 | --- | --- | --- | --- |
 | The iPhone app | `just ios release`: build, sign, audit, validate, upload to App Store Connect | `just ios deploy <version>`: submit it for review, or give it to TestFlight's external testers | `ios-v<version>-b<build>` |
 | The Android app | `just android release`: audit, build and sign `.aab`, upload to Google Play internal testing | `just android deploy <version>`: promote the build to closed testing, open testing, or production | `android-v<version>-b<build>` |
-| `amux` and the Mac app | CI, twice a day: a [nightly](#nightly-builds), whole and tried by the machines that asked for it. By hand on the release Mac, for a fix that can't wait: `just amux release <version>` | `just amux deploy <version>`: make a nightly's files the stable release of the same version, sign the channel manifest and have amux.sh serve it, with the download links | `v<version>`; nightlies `nightly-v<version>` |
+| `amux` and the Mac app | CI, every four hours: a [nightly](#nightly-builds), whole and tried by the machines that asked for it. By hand on the release Mac, for a fix that can't wait: `just amux release <version>` | `just amux deploy <version>`: make a nightly's files the stable release of the same version, sign the channel manifest and have amux.sh serve it, with the download links | `v<version>`; nightlies `nightly-v<version>` |
 | The browser extension | `just browser release <version>`: raise the manifest's version, build, zip, and keep the zip as the tag's GitHub Release asset | `just browser deploy <version>`: upload that zip to the Chrome Web Store and submit it for review | `browser-v<version>` |
 
 CI runs the Linux gate on every push (`ci.yml`) and daily platform verification
@@ -835,7 +835,7 @@ at version 0.0.0 and the release writes its version into a copy's
 `Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`,
 before signing it, for the same reason.
 
-CI makes a release from main twice a day, a nightly, and stable takes one that
+CI makes a release from main every four hours, a nightly, and stable takes one that
 has been tried, file for file ([`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
 
 ```
@@ -990,7 +990,7 @@ that where the files are can change without a page or an old link breaking.
 ## Nightly builds
 
 A nightly is a release CI cuts by itself: [`nightly-release.yml`](../.github/workflows/nightly-release.yml)
-([CI](CI.md#nightly-builds)) runs twice daily on `main`, gates on the Linux
+([CI](CI.md#nightly-builds)) runs every four hours on `main`, gates on the Linux
 gate (`just premerge`) plus macOS build/sign/smoke check, tags
 `nightly-v<version>`, and signs `nightly.json` over it. Machines whose
 installation chose the nightly channel take it; nothing else does.

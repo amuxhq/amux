@@ -9,7 +9,7 @@ CI is GitHub Actions across four single-purpose workflows, backed by [`forge`](.
 | Workflow | File | When | What |
 | --- | --- | --- | --- |
 | CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main` and repo-branch pull requests | Single `Linux gate` job running `just premerge` directly on `nova` ([The Linux gate](#the-linux-gate)) |
-| Nightly release | [`nightly-release.yml`](../.github/workflows/nightly-release.yml) | Twice daily on `main` (04:00 and 16:00 UTC); by hand | Linux-gated nightly builds (`nightly-nova` on `nova`, `nightly-macos` on `xcode-27` + Hetzner S3) and prerelease publishing ([Nightly builds](#nightly-builds)) |
+| Nightly release | [`nightly-release.yml`](../.github/workflows/nightly-release.yml) | Every four hours on `main` (from 00:00 UTC); by hand | Linux-gated nightly builds (`nightly-nova` on `nova`, `nightly-macos` on `xcode-27` + Hetzner S3) and prerelease publishing ([Nightly builds](#nightly-builds)) |
 | Platform verify | [`verify.yml`](../.github/workflows/verify.yml) | Daily at 02:00 UTC on `main`; by hand before stable releases | Slim OS-seam `platform` tests + Apple apps + iPhone smoke journeys + Windows tests ([Platform verify](#platform-verify)) |
 | Deep checks | [`deep.yml`](../.github/workflows/deep.yml) | Every night at 01:00 UTC; by hand | Protocol models, ASan, TSan, fuzz smoke, and quarantine probe on `nova` at low priority ([Deep checks](#deep-checks)) |
 | iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | Full 28-story iPhone interaction journeys, simulator store suite, and accessibility audit on `xcode-27` + Hetzner S3 ([iOS captures](#ios-captures)) |
@@ -29,7 +29,7 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 
 ### Nightly builds
 
-[`nightly-release.yml`](../.github/workflows/nightly-release.yml) cuts `nightly-v<version>` twice daily on `main` (and on demand via `workflow_dispatch`):
+[`nightly-release.yml`](../.github/workflows/nightly-release.yml) cuts `nightly-v<version>` every four hours on `main` (and on demand via `workflow_dispatch`):
 
 1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`). `scripts/phone_nightly.py plan` then leaves out a phone app whose sources are those of the last one uploaded.
 2. **`linux`** runs `just premerge` on `nova`. Nightlies are gated by the Linux gate plus macOS compilation/signing/smoke check — daily macOS/Windows/iPhone test suites run in `verify.yml` and gate what becomes stable rather than holding up nightlies.

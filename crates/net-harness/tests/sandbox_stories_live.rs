@@ -13,3 +13,5 @@ mod spec_secrets_sandboxes;
 mod spec_set_up;
 mod spec_shared;
 mod spec_ten_steps;
+#[cfg(feature = "live")]
+mod spec_this_computer;

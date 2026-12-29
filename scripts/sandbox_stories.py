@@ -1,6 +1,6 @@
 """The sandbox stories on a real provider's machines (docs/SANDBOXES.md).
 
-    just live sandbox-stories pack <relay's certificate> <pack.tgz> [<shop>]
+    just live sandbox-stories pack [--arm] <relay's certificate> <pack.tgz> [<shop>]
     just live sandbox-stories run <file> <story>
 
 `pack` makes what each machine takes to run, to be served over HTTPS where
@@ -39,10 +39,10 @@ drain_secs = 5
 """
 
 
-def linux_program(target: str, to: Path) -> None:
+def linux_program(target: str, to: Path, built_as: str) -> None:
     subprocess.run(
         [BUCK2, "build", target, "--out", to]
-        + ["--target-platforms", "root//build/platforms:linux-testing-dev"],
+        + ["--target-platforms", f"root//build/platforms:{built_as}"],
         cwd=REPO,
         check=True,
     )
@@ -70,11 +70,18 @@ def shop(folder: Path) -> None:
         subprocess.run(["git", *git], cwd=folder, check=True)
 
 
-def pack(certificate: Path, to: Path, repository: Path | None) -> None:
+def pack(certificate: Path, to: Path, repository: Path | None, arm: bool) -> None:
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
-        linux_program("//crates/amux:amux", folder / "amux")
-        linux_program("//crates/provider-fakes:fake-provider", folder / "fake-provider")
+        fake = "//crates/provider-fakes:fake-provider"
+        if arm:
+            # Only what is released is linked for ARM Linux.
+            released = "//crates/amux:linux-release[binary]"
+            linux_program(released, folder / "amux", "linux-arm64-shipping-release")
+            linux_program(fake, folder / "fake-provider", "linux-arm64-testing-release")
+        else:
+            linux_program("//crates/amux:amux", folder / "amux", "linux-testing-dev")
+            linux_program(fake, folder / "fake-provider", "linux-testing-dev")
         shutil.copy(certificate, folder / "relay-ca.pem")
         (folder / "config.toml").write_text(CONFIG)
         if repository:
@@ -89,7 +96,7 @@ def pack(certificate: Path, to: Path, repository: Path | None) -> None:
 
 def run(real: Path, story: str) -> int:
     named = json.loads(real.read_text())
-    certificate = named["relay_ca"]
+    certificate = named.get("relay_ca")
     waits = sum(named.get("asleep_secs", [])) + named.get("works_secs", 0)
     command = subprocess.run(
         [BUCK2, "run", "//crates/net-harness:sandbox_stories_live", "--emit-shell"]
@@ -105,10 +112,11 @@ def run(real: Path, story: str) -> int:
     words = words[: words.index("python3")] + words[words.index("--") + 1 :]
     env = os.environ | {
         "AMUX_TEST_SANDBOXES": str(real.resolve()),
-        "AMUX_CLOUD_TLS_CA": certificate,
         # Whoever runs this has a name in theirs, which would go along.
         "GIT_CONFIG_GLOBAL": os.devnull,
     }
+    if certificate:
+        env["AMUX_CLOUD_TLS_CA"] = certificate
     within = STORY_SECS + waits
     ran = subprocess.run([*words, "--nocapture"], cwd=REPO, env=env, timeout=within, check=False)
     return ran.returncode
@@ -120,6 +128,7 @@ def main() -> int:
     )
     does = parser.add_subparsers(dest="does", required=True)
     packing = does.add_parser("pack")
+    packing.add_argument("--arm", action="store_true", help="for the machines of a Mac")
     packing.add_argument("certificate", type=Path)
     packing.add_argument("to", type=Path)
     packing.add_argument("shop", type=Path, nargs="?")
@@ -128,7 +137,7 @@ def main() -> int:
     running.add_argument("story")
     asked = parser.parse_args()
     if asked.does == "pack":
-        pack(asked.certificate, asked.to.resolve(), asked.shop)
+        pack(asked.certificate, asked.to.resolve(), asked.shop, asked.arm)
         return 0
     return run(asked.file, asked.story)
 

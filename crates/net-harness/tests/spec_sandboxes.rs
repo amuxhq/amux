@@ -1732,6 +1732,9 @@ async fn a_branch_that_is_not_there_is_said_once() {
         })
     })
     .await;
+    // Nothing was checked out, so there is nothing to lose.
+    let would_lose = world.preview_delete("desk").await;
+    assert_eq!(would_lose, wire::PreviewDeleteSandboxResponse::default());
     drop(desk);
     world.end().await;
 }
@@ -2682,6 +2685,54 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
         })
         .await
         .unwrap();
+    world.end().await;
+}
+
+/// A shell says what the page of a new agent would have asked about, and the
+/// folder is one whose files amux offers from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_started_from_a_shell_has_its_folder_known() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let sign_in = wire::SharedSignIn {
+        sign_in: Some(SignIn::Token("sk-ant-oat01-pretend".into())),
+        ..wire::SharedSignIn::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let kept = desk.shared().set("sign-in/claude", sign_in.encode_to_vec());
+    kept.unwrap();
+    drop(desk);
+    let shop = tempfile::tempdir().unwrap();
+    let origin = format!("https://{SHOP}.git");
+    for args in [&["init", "-q"][..], &["remote", "add", "origin", &origin]] {
+        let mut git = std::process::Command::new("git");
+        let ran = git.args(args).current_dir(&shop).status().unwrap();
+        assert!(ran.success());
+    }
+    std::fs::write(shop.path().join(".env"), "KEY=1\n").unwrap();
+    let started = tokio::process::Command::new(net_harness::Binaries::built().amux())
+        .arg("--config")
+        .arg(&world.net.host("desk").unwrap().config)
+        .args(["new", "claude", "--sandbox", "--prompt", "Open the shop."])
+        .current_dir(&shop)
+        .output();
+    let started = started.await.unwrap();
+    let words = String::from_utf8_lossy(&started.stdout);
+    let failed = String::from_utf8_lossy(&started.stderr);
+    assert!(started.status.success(), "{failed}");
+    assert!(words.contains("amux has no .env for shop."), "{words}");
+    let shop = os::fs::canonical(shop.path()).unwrap();
+    let desk = world.net.runtime("desk").unwrap();
+    world
+        .until("the folder to be known", || async {
+            let host = desk
+                .host_entry_of(desk.host())
+                .ok_or("no entry".to_owned())?;
+            let known = host.folders.iter().any(|at| Path::new(&at.path) == shop);
+            known.then_some(()).ok_or(format!("{:?}", host.folders))
+        })
+        .await
+        .unwrap();
+    drop(desk);
     world.end().await;
 }
 

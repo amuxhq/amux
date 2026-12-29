@@ -15,7 +15,9 @@ use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
 use wire::list_start_points_request::Of;
 use wire::start_from::At;
-use wire::{ErrorCode, SandboxProviderKind, StartFrom, SubscribeSandboxesResponse};
+use wire::{
+    CreateAgentRequest, ErrorCode, SandboxProviderKind, StartFrom, SubscribeSandboxesResponse,
+};
 
 use crate::pairing::{Typed, fleet_of};
 use crate::verbs::Create;
@@ -25,7 +27,7 @@ use crate::verbs::Create;
 const ASKING: Duration = Duration::from_secs(20);
 
 /// Everything about sandboxes now, and the devices beside them.
-async fn now(client: &Client) -> Result<(SubscribeSandboxesResponse, ui_state::FleetState)> {
+pub async fn now(client: &Client) -> Result<(SubscribeSandboxesResponse, ui_state::FleetState)> {
     let said = client.sandboxes().now().await.map_err(crate::refused)?;
     let said = said.context("this amux doesn't run sandboxes")?;
     let (hosts, agents) = crate::verbs::inventory(client).await?;
@@ -185,7 +187,8 @@ pub async fn start(
             wire::agents::name_or_id(&program)
         );
     }
-    let repository = repository(&create.folder()?).await?;
+    let folder = create.folder()?;
+    let repository = repository(&folder).await?;
     let settings = create.settings(client, host).await?;
     let (said, fleet) = now(client).await?;
     let names = once::provider_names(&said, Some(&fleet));
@@ -207,7 +210,10 @@ pub async fn start(
 
     let sandbox = Uuid::new_v4().as_bytes().to_vec();
     // Its folder is this checkout, which has files the sandbox may want.
-    let agent = create.request(settings);
+    let agent = CreateAgentRequest {
+        folder: folder.to_string_lossy().into_owned(),
+        ..create.request(settings)
+    };
     let id = agent.agent_id.clone();
     let task = wire::StartTaskRequest {
         sandbox_id: sandbox.clone(),
@@ -238,6 +244,9 @@ pub async fn start(
             "  This is the first sandbox for {shop}, so it's set up before {agent} starts on your \
              task. It takes a few minutes, once."
         );
+    }
+    if let Some(words) = once::has_no_env(&said, &repository) {
+        println!("  {words}");
     }
     Ok(())
 }

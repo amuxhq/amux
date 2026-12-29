@@ -11,7 +11,7 @@ use vm_core::Amounts;
 use wire::InventoryEvent;
 use wire::sandboxes_on_host::Standing;
 
-use super::{Options, choose, confirm, next};
+use super::{Options, agrees_to_all, choose, next};
 use crate::connect;
 
 pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
@@ -47,10 +47,9 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         if had.is_none() {
             bail!("sandboxes aren’t on here");
         }
-        confirm(
-            names(&config.root.join("sandboxes/store/machines")),
-            options.yes,
-        )?;
+        if !options.yes {
+            agrees_to_all(&config).await?;
+        }
         host.turn_off_sandboxes().await.map_err(crate::refused)?;
         println!("✓ Sandboxes are off, and everything they had on this Mac is gone.");
         return Ok(());
@@ -88,17 +87,6 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
     get_ready(&mut news, &me).await?;
     println!("✓ This Mac can run sandboxes. {}", super::START_ONE);
     Ok(())
-}
-
-/// The names of the sandboxes in the folder `machines`.
-fn names(machines: &Path) -> Result<Vec<String>> {
-    let entries = match std::fs::read_dir(machines) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries?,
-    };
-    entries
-        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-        .collect()
 }
 
 /// Says how far it is until a sandbox can start.

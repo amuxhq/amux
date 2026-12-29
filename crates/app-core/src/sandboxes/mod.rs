@@ -544,6 +544,21 @@ impl<'a> Known<'a> {
         Some(ui_state::shown_name(agent).to_owned())
     }
 
+    /// The sandboxes on `provider` that have work which isn't pushed, by their
+    /// chats, each with what it is as far as they said.
+    fn lost_with(self, provider: &[u8]) -> Vec<(String, String)> {
+        let there = self.said.sandboxes.iter();
+        there
+            .filter(|one| one.sandbox_provider_id == provider)
+            .filter_map(|one| {
+                let loses = words::unpushed_in_short(&one.unpushed)?;
+                let named = self.chat_name(&one.sandbox_id);
+                let repository = || words::repository(&one.repository).to_owned();
+                Some((named.unwrap_or_else(repository), loses))
+            })
+            .collect()
+    }
+
     /// The chat a sandbox is for: the oldest of its own.
     pub(crate) fn chat_of(self, sandbox: &[u8]) -> Option<ui_state::AgentKey> {
         let chats = self.chats_in(sandbox);

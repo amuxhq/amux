@@ -206,6 +206,9 @@ impl Maker for Sandboxed {
             .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
         if let Err(why) = &made {
             tracing::warn!(why, "the sandbox could not get ready");
+            // A clone that nothing was checked out of has all its files gone,
+            // and one on a copied disk is as setting it up left it.
+            self.notes_what_is_there();
             // Its agent ends with why, which its chat then says.
             self.at_step(SandboxStep::Ready, String::new());
         }

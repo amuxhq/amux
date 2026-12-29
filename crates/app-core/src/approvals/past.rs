@@ -25,13 +25,7 @@ struct Asked {
 
 impl Asked {
     fn new(wants: &Wants, secrets: &[WantedSecret]) -> Self {
-        let mut names: Vec<String> = Vec::new();
-        for secret in secrets {
-            let name = plain(secret.name.trim());
-            if !name.is_empty() && !names.contains(&name) {
-                names.push(name);
-            }
-        }
+        let mut names = called(secrets.iter().map(|secret| &*secret.name));
         if names.is_empty() {
             names.push(match wants {
                 Wants::Website(website) => Site::of(website).shown,
@@ -48,6 +42,19 @@ impl Asked {
             sent: plain(&sent),
         }
     }
+}
+
+/// What the keys of these `names` are called, each name once: several may be for
+/// one site and called by it.
+fn called<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut called: Vec<String> = Vec::new();
+    for name in names {
+        let name = plain(name.trim());
+        if !name.is_empty() && !called.contains(&name) {
+            called.push(name);
+        }
+    }
+    called
 }
 
 /// The whole request, with what stands for a key where one goes.
@@ -166,7 +173,7 @@ pub(crate) fn came(message: &AgentMessage, text: &str, reading: &[OpenWebsite]) 
         (ApprovalEnd::Allowed, Some(opened)) => {
             // The person's own names for the keys they gave.
             if !opened.secrets.is_empty() {
-                asked.names = opened.secrets.iter().map(|name| plain(name)).collect();
+                asked.names = called(opened.secrets.iter().map(String::as_str));
             }
             match reading.iter().any(|open| open.host == opened.host) {
                 true => KeyAnswered::Open,
@@ -199,4 +206,36 @@ pub(crate) fn came(message: &AgentMessage, text: &str, reading: &[OpenWebsite]) 
         sent: asked.sent,
         answer: answer.trim_end().to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_keys_of_one_name_are_said_once() {
+        let website = UseWebsite {
+            host: "httpbin.org".to_owned(),
+            ..UseWebsite::default()
+        };
+        let message = AgentMessage {
+            outcome: Some(Box::new(wire::ApprovalOutcome {
+                request: Some(wire::ApprovalRequest {
+                    wants: Some(Wants::Website(website)),
+                    ..Default::default()
+                }),
+                end: ApprovalEnd::Allowed as i32,
+                opened: Some(OpenWebsite {
+                    host: "httpbin.org".to_owned(),
+                    secrets: vec!["httpbin.org".to_owned(); 2],
+                }),
+            })),
+            ..AgentMessage::default()
+        };
+        let Some(RowKind::KeyAnswer { said, names, .. }) = came(&message, "", &[]) else {
+            panic!("it says what came of it");
+        };
+        assert_eq!(said, "You allowed httpbin.org");
+        assert_eq!(words::locked_again(&names), "httpbin.org is locked again");
+    }
 }

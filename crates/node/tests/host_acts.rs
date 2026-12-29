@@ -428,17 +428,15 @@ async fn act(host: &Host, who: Who, act: Act, target: uuid::Uuid) -> Result<(), 
 
 /// What an act its caller may make answers: the agent's own answer. The
 /// agents here are synthetic, with a journal but no spec, so a resume that
-/// gets past the permission check is answered that there is no spec to
-/// resume from.
+/// gets past the permission check is answered that the agent never started.
 fn allowed(act: Act, answer: Result<(), Status>) -> Result<(), String> {
     match (act, answer) {
         (Act::Resume, Err(status))
-            if status.code() == Code::NotFound
-                && status.message().contains("no spec to resume from") =>
+            if status.code() == Code::NotFound && status.message().contains("never started") =>
         {
             Ok(())
         }
-        (Act::Resume, other) => Err(format!("{other:?}, not 'no spec to resume from'")),
+        (Act::Resume, other) => Err(format!("{other:?}, not that it never started")),
         (_, Ok(())) => Ok(()),
         (_, Err(status)) => Err(format!("{status:?}")),
     }

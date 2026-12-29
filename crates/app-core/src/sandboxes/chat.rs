@@ -597,12 +597,16 @@ impl Lacks {
 }
 
 impl Known<'_> {
-    /// Only until a repository is set up: nobody can tell from here whether it
-    /// needs one, and later ones do without as the first did.
+    /// Whether a sandbox of the repository may lack a `.env`. Only until it is
+    /// set up: nobody can tell from here whether it needs one, and later ones do
+    /// without as the first did.
+    pub(super) fn may_lack_env(self, repository: &str) -> bool {
+        let held = self.repository(repository);
+        held.is_none_or(|it| it.sets_up_first && it.files.is_empty())
+    }
+
     fn lacks(self, profile: &ProfileId, sandbox: &SandboxStatus) -> Option<Lacks> {
         let address = &sandbox.repository;
-        let held = self.repository(address);
-        let is_first = held.is_none_or(|it| it.sets_up_first && it.files.is_empty());
         let here = self.fleet.and_then(|fleet| fleet.here());
         let mut folders = here.iter().flat_map(|here| &here.folders);
         let remote = |at: &wire::Folder| {
@@ -615,7 +619,7 @@ impl Known<'_> {
             repository: address.clone(),
             path: ".env".to_owned(),
         });
-        (is_first && !was_asked).then(|| Lacks {
+        (self.may_lack_env(address) && !was_asked).then(|| Lacks {
             said: words::has_no_env(words::repository(address)),
             add: Button {
                 label: "add it".to_owned(),

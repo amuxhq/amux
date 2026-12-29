@@ -33,6 +33,13 @@ name = "relay-load"
 path = "src/bin/relay_load.rs"
 required-features = ["perf"]
 
+# Links to a deployed relay with a real token (docs/CLOUD.md, "Checking a
+# relay").
+[[bin]]
+name = "relay-check"
+path = "src/bin/relay_check.rs"
+test = false
+
 # The performance workloads' topologies, written for `testnet serve` (the
 # phone's by `just ios perf`); needs no feature, so the ordinary tools build
 # carries it.
@@ -64,6 +71,7 @@ tls = { workspace = true }
 source-tree = { workspace = true }
 anyhow = { workspace = true }
 jiff = { workspace = true }
+link-layer = { workspace = true }
 node = { workspace = true, features = ["testing"] }
 provider-fakes = { workspace = true }
 quinn = { workspace = true }

@@ -8,6 +8,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
@@ -616,6 +617,99 @@ async fn a_kept_relay_credential_the_relay_refuses_is_replaced_by_a_fresh_one() 
     assert_eq!(net.relay().unwrap().connects().len(), 2);
     println!("the relay refused the kept relay-ada-1; relay-ada-2 opened the link");
 
+    net.shutdown().await.unwrap();
+}
+
+/// The account service goes down while the desk is connected, as it does when
+/// its server moves: the relay link needs nothing from it for the days its
+/// credential lasts, so it stays, and the refresh is made again until it is
+/// answered.
+#[tokio::test]
+async fn a_refresh_the_account_service_does_not_answer_leaves_the_link_up() {
+    let net = pro_desk(WEEK).await;
+    sign_in_desk(&net).await;
+    let relay = net.relay().unwrap();
+    let retry = Duration::from_millis(daemon_core::links::REFRESH_RETRY_MS);
+    relay.refuse_connects(true);
+
+    net.advance(HOUR).unwrap();
+    for refused in 1..=2 {
+        until("the refresh to be refused", || async {
+            let count = relay.refused_connects();
+            (count == refused)
+                .then_some(())
+                .ok_or_else(|| format!("refused {count} times"))
+        })
+        .await
+        .unwrap();
+        armed(&net, net.now_ms() + retry.as_millis() as i64).await;
+        assert_eq!(relay.links("ada").await.len(), 1);
+        assert!(info(&net, "desk").await.relay_connected().is_some());
+        if refused == 2 {
+            relay.refuse_connects(false);
+        }
+        net.advance(retry).unwrap();
+    }
+
+    assert_eq!(
+        presented(relay, 2).await,
+        ["relay-ada-1", "relay-ada-2"],
+        "one Hello and one Reauth: the link was never made again"
+    );
+    net.shutdown().await.unwrap();
+}
+
+/// The desk was away while its account moved to another relay, and the one
+/// its kept credential names is gone. That credential is good for days yet.
+#[tokio::test]
+async fn a_kept_relay_credential_whose_relay_is_gone_is_given_up_for_a_fresh_one() {
+    let gone = Arc::new(AtomicBool::new(false));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .unwrap();
+    let mut net = Net::start_with(
+        Topology::new()
+            .relay(&["ada"])
+            .host_decl(lan_host("desk", SCOPE)),
+        NetOptions {
+            clock: ClockMode::Driven,
+            edge: Some(Arc::new({
+                let gone = gone.clone();
+                move |_, edge| {
+                    if gone.load(Ordering::SeqCst) {
+                        edge.cloud.relay_tcp = Some(closed);
+                        // No dial to port 0 leaves the host.
+                        edge.cloud.relay_quic.as_mut().unwrap().addr.set_port(0);
+                    }
+                }
+            })),
+            ..NetOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    net.relay().unwrap().set_credential_ttl(WEEK);
+    sign_in_desk(&net).await;
+    net.stop_daemon("desk").await.unwrap();
+    let presented = net.relay().unwrap().presented();
+    gone.store(true, Ordering::SeqCst);
+    net.restart_daemon("desk").await.unwrap();
+
+    // Each pass ends whatever pause follows a failed dial.
+    until("the account service to be asked again", || async {
+        net.advance(Duration::from_secs(10)).unwrap();
+        let connects = net.relay().unwrap().connects().len();
+        (connects == 2)
+            .then_some(())
+            .ok_or_else(|| format!("asked {connects} times"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        net.relay().unwrap().presented(),
+        presented,
+        "nothing reached the relay after the desk came back"
+    );
     net.shutdown().await.unwrap();
 }
 

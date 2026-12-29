@@ -257,7 +257,7 @@
     },
     {
       "name": "fleet.delete-changes",
-      "shows": "Asking before an agent is deleted whose worktree has uncommitted changes and whose branch keeps its commits.",
+      "shows": "Asking before an agent is deleted whose worktree has uncommitted changes and an .env of its own, and whose branch keeps its commits.",
       "clients": ["desktop"],
       "why": "The terminal asks in the agent list, as fleet.delete shows, and the phone from its chat, as chat.delete shows."
     },

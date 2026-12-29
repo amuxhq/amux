@@ -223,14 +223,16 @@ impl NewAgent {
         let is_in = signed_in(words::GITHUB);
         let to_what = match &repository {
             None => Some(words::TO_LIST_CLONE_AND_PUSH.to_owned()),
-            Some(address) => (address.starts_with("github.com/")).then(|| {
-                words::to_clone(words::repository(address), known.gives_own(words::GITHUB))
-            }),
+            Some(address) => (address.starts_with("github.com/"))
+                .then(|| words::to_clone(words::repository(address))),
         };
         rows.extend(to_what.map(|to_what| {
             let line = match is_in {
                 true => words::REACHES_ALL.to_owned(),
-                false => to_what,
+                false => match known.gives_own(words::GITHUB) {
+                    Some(this) => format!("{to_what}, with {}’s sign-in", this.within),
+                    None => to_what,
+                },
             };
             let name = words::program(words::GITHUB);
             sign_in(words::GITHUB, Need::new(NeedOf::GitHub, name, line))

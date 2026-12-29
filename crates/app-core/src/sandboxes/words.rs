@@ -761,13 +761,8 @@ pub(crate) const REACHES_ALL: &str = "Signed in. Reaches all your repositories";
 pub(crate) const AGENTS_READ_THEM: &str = "Agents will be able to read them";
 pub(crate) const NONE_PICKED: &str = "None picked";
 
-/// `with`: this computer, whose own sign-in it is to be.
-pub(crate) fn to_clone(repository: &str, with: Option<wire::ThisComputer>) -> String {
-    let with = with.map(|this| format!(", with {}’s sign-in", this.within));
-    format!(
-        "To clone {repository} and push to it{}",
-        with.unwrap_or_default()
-    )
+pub(crate) fn to_clone(repository: &str) -> String {
+    format!("To clone {repository} and push to it")
 }
 
 pub(super) fn has_no_env(repository: &str) -> String {

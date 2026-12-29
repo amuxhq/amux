@@ -7,7 +7,7 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -38,6 +38,9 @@ use crate::account_service::OverHttps;
 use crate::driver::CoreLinks;
 
 const CLOUD_ROUTING_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many dials in a row the kept token's relay leaves unanswered before
+/// the account service is asked where to go instead.
+const UNANSWERED_BEFORE_ASKING: u32 = 3;
 /// How long a relay host found to drop UDP is dialled over TLS alone.
 pub const UDP_BLOCKED_MEMORY: Duration = Duration::from_millis(daemon_core::reach::UDP_BLOCKED_MS);
 
@@ -140,6 +143,8 @@ struct CloudConnectionContext {
     core: CoreLinks,
     /// An attempt ended in a way only signing in again mends.
     finished: AtomicBool,
+    /// Dials in a row that presented the kept token and reached no relay.
+    unanswered: AtomicU32,
 }
 
 impl CloudLink {
@@ -218,6 +223,7 @@ pub(crate) fn establish_cloud_link(
         transport,
         core,
         finished: AtomicBool::new(false),
+        unanswered: AtomicU32::new(0),
     });
     CloudLink {
         stop_tx,
@@ -332,35 +338,56 @@ fn now(clock: &dyn Clock) -> SystemTime {
 /// The kept token while it is valid, so a launch dials the relay without
 /// waiting on the account service; otherwise a fresh one, kept for the
 /// next launch.
+///
+/// A kept token names its relay for a week, so one whose relay does not
+/// answer is given up on: the account may have moved to another. If the
+/// account service does not answer either, the kept one is dialled again.
 async fn prepare_cloud_connection(
     ctx: &CloudConnectionContext,
 ) -> std::result::Result<Prepared, RelayOutcome> {
-    match load_token(&ctx.profile) {
-        Ok(Some(kept)) if kept.usable_at(now(ctx.clock.as_ref())) => {
-            tracing::info!("presenting the kept relay token");
-            return Ok(Prepared {
-                token: kept.connector_token(),
-                host: kept.host,
-                port: kept.port,
-                kept: true,
-            });
+    let kept = load_token(&ctx.profile)
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "the kept relay token could not be read");
+            None
+        })
+        .filter(|kept| kept.usable_at(now(ctx.clock.as_ref())));
+    let present = |kept: StoredToken| {
+        tracing::info!("presenting the kept relay token");
+        ctx.unanswered.fetch_add(1, Ordering::SeqCst);
+        Prepared {
+            token: kept.connector_token(),
+            host: kept.host,
+            port: kept.port,
+            kept: true,
         }
-        Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "the kept relay token could not be read"),
-    }
-    let token = fetch_and_keep(
+    };
+    let kept = match kept {
+        Some(kept) if ctx.unanswered.load(Ordering::SeqCst) < UNANSWERED_BEFORE_ASKING => {
+            return Ok(present(kept));
+        }
+        kept => kept,
+    };
+    ctx.unanswered.store(0, Ordering::SeqCst);
+    let fetched = fetch_and_keep(
         ctx.cloud_url.as_str(),
         &ctx.account,
         &ctx.profile,
         ctx.clock.as_ref(),
     )
-    .await
-    .map_err(|error| {
-        if matches!(error, CloudError::NotAuthenticated | CloudError::Auth(_)) {
-            tracing::warn!("the relay rejected this profile's credentials");
+    .await;
+    let token = match (fetched, kept) {
+        (Ok(token), _) => token,
+        (Err(CloudError::Connection(error)), Some(kept)) => {
+            tracing::info!(%error, "neither the relay nor the account service answers");
+            return Ok(present(kept));
         }
-        relay_outcome_from_fetch(error, &ctx.status)
-    })?;
+        (Err(error), _) => {
+            if matches!(error, CloudError::NotAuthenticated | CloudError::Auth(_)) {
+                tracing::warn!("the relay rejected this profile's credentials");
+            }
+            return Err(relay_outcome_from_fetch(error, &ctx.status));
+        }
+    };
     sync_account_in_background(&ctx.account);
     Ok(Prepared {
         token: token.connector_token(),
@@ -705,6 +732,7 @@ async fn run_cloud_connection_with_details(
         forget_kept(ctx);
     }
     established?;
+    ctx.unanswered.store(0, Ordering::SeqCst);
     ctx.core.report(Input::RelayLinked { attempt });
 
     let result = connector_task
@@ -867,7 +895,7 @@ impl LinkConnectorTokenRefresher for CloudLinkTokenRefresher {
         sync_account_in_background(&self.account);
 
         if token.host != self.current_host || token.port != self.current_port {
-            return Err(tonic::Status::unavailable(
+            return Err(tonic::Status::aborted(
                 "cloud routing endpoint changed during reauth",
             ));
         }

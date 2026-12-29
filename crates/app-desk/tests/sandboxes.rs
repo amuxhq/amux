@@ -1849,6 +1849,7 @@ fn a_setup_is_answered_in_every_other_way_too() {
 fn a_key_an_agent_added_is_offered_by_its_name() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_set_up);
     desk.sandbox_is(|at| shown::proposes_a_key(at, &agent.agent));
     let card = desk.card().expect("it is asked");
     let AskBody::SetUp {

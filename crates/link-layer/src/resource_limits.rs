@@ -156,6 +156,11 @@ impl HandshakeAdmission {
         }
     }
 
+    /// How many handshakes are running now.
+    pub fn running(&self) -> usize {
+        self.concurrency - self.slots.available_permits()
+    }
+
     /// How many Retries unvalidated Initials were answered with.
     pub fn retries_sent(&self) -> u64 {
         self.retries_sent.load(Ordering::Relaxed)

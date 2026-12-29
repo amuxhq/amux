@@ -864,6 +864,7 @@ impl Sandboxes {
             Sheet::ForgetSetUp(address) => {
                 sheet.title = format!("Forget How {} Is Set Up?", words::repository(address));
                 sheet.words.push(words::FORGETS.to_owned());
+                sheet.loses = true;
                 sheet
                     .buttons
                     .push(button("Forget It", SandboxesAct::Confirm));

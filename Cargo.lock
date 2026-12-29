@@ -4484,6 +4484,7 @@ dependencies = [
  "interpret",
  "jiff",
  "libc",
+ "link-layer",
  "net-harness",
  "node",
  "os",

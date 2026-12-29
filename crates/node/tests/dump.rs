@@ -537,6 +537,14 @@ async fn no_report_carries_a_word_and_an_agents_record_holds_what_its_interprete
     })
     .await
     .unwrap();
+    until("the later input's turn to end", || async {
+        let phase = runtime.agent(agent).await.unwrap().phase();
+        (phase == Phase::Idle)
+            .then_some(())
+            .ok_or_else(|| format!("phase {phase:?}"))
+    })
+    .await
+    .unwrap();
     until("the folder's git facts", || async {
         let row = runtime.agent(agent).await.unwrap();
         row.git()

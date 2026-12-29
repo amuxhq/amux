@@ -498,7 +498,9 @@ fn settled_in_a_workspace() -> (Window, AgentKey, String) {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
     mac.write("src/amux/src/scroll.rs", SCROLL);
+    mac.write("src/amux/.gitignore", ".env\n");
     repositories(mac, &["src/amux", "src/website"]);
+    mac.write("src/amux/.env", "PORT=3000\n");
     let mut window = Window::at(w, mac);
     let others = [
         (
@@ -576,6 +578,7 @@ fn deleting(screens: &Screens) {
         "# Scroll\n\nA row that grows above the reader moves the reader with it.\n",
     );
     mac.git(&folder, &["add", "SCROLL.md"]);
+    put(".env", "PORT=3001\n");
     window.fleet(FleetAct::Delete(agent));
     let Some(DeleteWarning::Goes(goes)) = window.delete_warning() else {
         panic!("it says what goes: {:?}", window.delete_warning());

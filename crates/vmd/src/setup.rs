@@ -785,13 +785,25 @@ fn free_network(routes: &str) -> Result<[u8; 2]> {
         .context("Every network sandboxes could have is in use on this computer.")
 }
 
-/// Attaches and mounts the pool, unless it is.
+/// Attaches and mounts the pool, unless it is, and has what is in it be as large
+/// as it is: growing it may have been cut off once the file had grown.
 pub fn mount_pool(root: &Path) -> Result<()> {
     let (pool, store) = (root.join("pool"), root.join("store"));
     let store = store.to_str().context("a path isn't text")?;
-    if !pool.exists() || command("mountpoint", &["-q", store]).is_ok() {
+    if !pool.exists() {
         return Ok(());
     }
+    if command("mountpoint", &["-q", store]).is_err() {
+        attach(&pool, store)?;
+    }
+    // What is there can be used all the same.
+    if let Err(error) = fill_pool(store) {
+        tracing::warn!("the pool may be smaller than its file: {error:#}");
+    }
+    Ok(())
+}
+
+fn attach(pool: &Path, store: &str) -> Result<()> {
     // Read and written past the computer's cache, which would hold
     // everything twice.
     let device = command(
@@ -810,6 +822,15 @@ pub fn mount_pool(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Has the filesystem at `store` be as large as the file it is in. It stays as
+/// it is where it is so already.
+fn fill_pool(store: &str) -> Result<()> {
+    let device = command("findmnt", &["-n", "-o", "SOURCE", store])?;
+    command("losetup", &["--set-capacity", device.trim()])?;
+    command("xfs_growfs", &[store])?;
+    Ok(())
+}
+
 /// How large the pool is; none where machines are on the computer's own disk.
 pub fn pool_size(root: &Path) -> Option<u64> {
     Some(root.join("pool").metadata().ok()?.len())
@@ -824,10 +845,7 @@ pub fn grow_pool(root: &Path, to: u64) -> Result<()> {
     );
     command("fallocate", &["-l", &to.to_string(), pool])?;
     File::open(pool)?.sync_all()?;
-    let device = command("findmnt", &["-n", "-o", "SOURCE", store])?;
-    command("losetup", &["--set-capacity", device.trim()])?;
-    command("xfs_growfs", &[store])?;
-    Ok(())
+    fill_pool(store)
 }
 
 /// Makes a pool of `bytes`, all of it taken from the computer now, as each part
@@ -852,6 +870,45 @@ pub fn make_pool(root: &Path, bytes: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cut off once its file had grown, a pool is as large as that however
+    /// the service finds it next: mounted still, or not.
+    #[test]
+    fn a_pool_cut_off_as_it_grew_is_filled_when_it_is_next_mounted() {
+        let root = a_folder_of_ours("pool-cut-off");
+        let (bin, ran) = (root.join("bin"), root.join("ran"));
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(root.join("pool"), "").unwrap();
+        for program in ["mountpoint", "losetup", "mount", "findmnt", "xfs_growfs"] {
+            let answers = match program {
+                "mountpoint" => format!("[ -e {}/mounted ]", root.display()),
+                "mount" => format!("touch {}/mounted", root.display()),
+                "xfs_growfs" => String::new(),
+                _ => "echo /dev/loop7".to_owned(),
+            };
+            let script = format!(
+                "#!/bin/sh\necho {program} \"$1\" >> {}\n{answers}\n",
+                ran.display()
+            );
+            fs::write(bin.join(program), script).unwrap();
+            set_mode(&bin.join(program), 0o755).unwrap();
+        }
+        let path = std::env::var("PATH").unwrap();
+        // SAFETY: each test has a process of its own, and this one no other
+        // thread yet that reads it.
+        unsafe { std::env::set_var("PATH", format!("{}:{path}", bin.display())) };
+        let store = root.join("store").display().to_string();
+        let fills = format!("findmnt -n\nlosetup --set-capacity\nxfs_growfs {store}\n");
+        for first in [
+            "mountpoint -q\nlosetup --find\nmount -t\n",
+            "mountpoint -q\n",
+        ] {
+            mount_pool(&root).unwrap();
+            assert_eq!(fs::read_to_string(&ran).unwrap(), format!("{first}{fills}"));
+            fs::remove_file(&ran).unwrap();
+        }
+        clear(&root).unwrap();
+    }
 
     /// One that can't be mounted isn't one with nothing on it.
     #[test]

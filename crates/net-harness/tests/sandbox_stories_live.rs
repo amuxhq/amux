@@ -5,6 +5,7 @@
 mod support;
 
 mod spec_agents_sandboxes;
+mod spec_key_requests;
 mod spec_own_computer;
 #[cfg(feature = "live")]
 mod spec_real_agents;

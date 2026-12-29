@@ -231,10 +231,50 @@ fn inside<'a>(machine: &Machine, folder: &'a Path) -> Result<&'a str> {
     inside.to_str().context("a path isn't text")
 }
 
+/// Whether the machine in `folder` has a process.
+fn is_alive(folder: &Path) -> bool {
+    File::open(folder.join("process"))
+        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
+}
+
+/// Ends that process, as pulling the plug would.
+fn end(folder: &Path) -> Result<()> {
+    let started = Instant::now();
+    while is_alive(folder) {
+        // It writes down which it is before it does anything else.
+        let pid = fs::read_to_string(folder.join("pid")).ok();
+        if let Some(pid) = pid.and_then(|pid| pid.trim().parse().ok())
+            && let Ok(process) = ProcessRef::open(pid)
+            && is_alive(folder)
+        {
+            let _ = process.kill();
+        }
+        if started.elapsed() > ENDS_WITHIN {
+            bail!("the machine's process does not end");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+/// Ends what still runs of the sandboxes in `root`, for an amux that stops for
+/// good and has nobody hold them after it. Their files stay, and they start
+/// from those.
+pub fn end_all(root: &Path) -> Result<()> {
+    let mut all = Ok(());
+    for entry in fs::read_dir(root.join("store/machines"))? {
+        let folder = entry?.path();
+        if is_alive(&folder) {
+            tracing::warn!(machine = %folder.display(), "ended where it was, not asleep in time");
+            all = all.and(end(&folder));
+        }
+    }
+    all
+}
+
 impl Host for Mac {
     fn is_alive(&self, machine: &Machine) -> bool {
-        File::open(machine.file("process"))
-            .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
+        is_alive(&machine.dir)
     }
 
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()> {
@@ -276,22 +316,7 @@ impl Host for Mac {
     }
 
     fn end(&self, machine: &Machine) -> Result<()> {
-        let started = Instant::now();
-        while self.is_alive(machine) {
-            // It writes down which it is before it does anything else.
-            let pid = fs::read_to_string(machine.file("pid")).ok();
-            if let Some(pid) = pid.and_then(|pid| pid.trim().parse().ok())
-                && let Ok(process) = ProcessRef::open(pid)
-                && self.is_alive(machine)
-            {
-                let _ = process.kill();
-            }
-            if started.elapsed() > ENDS_WITHIN {
-                bail!("the machine's process does not end");
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        Ok(())
+        end(&machine.dir)
     }
 
     fn state(&self, machine: &Machine) -> Result<Process> {
@@ -516,15 +541,16 @@ pub async fn hold(root: PathBuf, parts: Parts, changed: Arc<Notify>) {
     }
 }
 
-/// Returns once they are off.
+/// Returns once they are off, with nothing left of them. A disk that can't be
+/// read doesn't say that they are.
 async fn held(root: &Path, parts: &Parts) -> Result<()> {
-    if !root.join("config.json").exists() {
+    if !root.join("config.json").try_exists()? {
         return Ok(());
     }
-    let is_on = || root.join(vm_core::STATE).exists();
+    let is_on = root.join(vm_core::STATE).try_exists()?;
     let mut config = Config::read(root)?;
     // A newer amux may come with a newer image.
-    if parts.image != config.image && is_on() {
+    if parts.image != config.image && is_on {
         config.image.clone_from(&parts.image);
         config.write(root)?;
     }
@@ -540,11 +566,14 @@ async fn held(root: &Path, parts: &Parts) -> Result<()> {
         tokio::task::spawn_blocking(move || Service::open(&root, fingerprint()?, |_, _| Ok(mac)))
             .await??
     };
-    // Turned off, and cut off before they were gone.
-    if is_on() {
+    // Else they were turned off, and that was cut off before they were gone.
+    if is_on {
         let socket = listen_on(&socket(root)?, service.config().owner)?;
         tokio::select! {
-            answered = answer_on(socket, service.clone(), parts.version.clone()) => answered?,
+            answered = answer_on(socket, service.clone(), parts.version.clone()) => {
+                answered?;
+                bail!("nobody answers for them any more");
+            }
             () = is_over.notified() => {}
         }
     }

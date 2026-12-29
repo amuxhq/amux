@@ -169,8 +169,8 @@ impl ProfileRuntime {
         if let Some(why) = amounts.refused(&computer, 0) {
             return Err(wire_error(ErrorCode::InvalidArgument, &why));
         }
-        if let Some(turn_on) = paths.turn_on {
-            let turned_on = tokio::task::spawn_blocking(move || turn_on(amounts));
+        if let Some(own) = paths.own {
+            let turned_on = tokio::task::spawn_blocking(move || (own.turn_on)(amounts));
             let turned_on = turned_on.await.map_err(std::io::Error::other);
             turned_on
                 .and_then(|done| done)

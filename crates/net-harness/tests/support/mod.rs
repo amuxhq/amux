@@ -8,12 +8,12 @@ pub mod app;
 #[cfg(unix)] // out of scope on Windows: holding sandboxes
 pub mod ground;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use net_harness::pairing::{Pairer, Shown, YES};
 use net_harness::{HostDecl, Net, PATIENCE, until};
 use node::harness::LiveRoute;
-use node::{Edge, Relay, RelayCarrier};
+use node::{Edge, Push, PushCloud, PushFuture, PushSender, Relay, RelayCarrier};
 use provider_fakes::script::Step;
 use tonic::Status;
 use tonic::transport::Channel;
@@ -22,6 +22,50 @@ use wire::answer_ask_request::Answer;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{SessionEvent, ask_to_pair_request, inventory_event, session_event};
+
+/// What every daemon of this process logs from now on, with what only
+/// somebody who looks for a fault has it say. Asked for before the net starts,
+/// whose own reading of the links' log goes on.
+pub fn captured_log() -> Arc<Mutex<Vec<u8>>> {
+    use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
+    use tracing_subscriber::util::SubscriberInitExt as _;
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let writer = log.clone();
+    let lines = tracing_subscriber::fmt::layer()
+        .with_ansi(false)
+        .with_writer(move || Captured(writer.clone()))
+        .with_filter(tracing_subscriber::filter::LevelFilter::DEBUG);
+    tracing_subscriber::registry()
+        .with(lines)
+        .with(net_harness::link_log::layer())
+        .init();
+    log
+}
+
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What was sent to the person's phones, before it is sealed to them.
+#[derive(Default)]
+pub struct Pushes(pub Mutex<Vec<Push>>);
+
+impl PushSender for Pushes {
+    fn send<'a>(&'a self, push: &'a Push, _: Option<PushCloud>) -> PushFuture<'a> {
+        self.0.lock().unwrap().push(push.clone());
+        Box::pin(async { Ok(()) })
+    }
+}
 
 /// A host listening for direct links on loopback and on the net's
 /// discovery bus, in `scope`.

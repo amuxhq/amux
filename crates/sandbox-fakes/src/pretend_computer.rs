@@ -459,6 +459,44 @@ mod tests {
         assert_eq!(says(&*machines, &sleeps, &look(&still)).await, "runs");
     }
 
+    /// amux was updated to one with a newer image, on a computer with no
+    /// network. A machine that sleeps wakes, and a new one is made, with what
+    /// is there.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_newer_image_that_does_not_come_keeps_nobody_waiting() {
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
+        let machines = computer.machines();
+        let (name, id) = makes(&*machines, 1).await;
+        machines.stop(&id).await.unwrap();
+        comes_to(&*machines, &name, Power::Asleep).await;
+
+        for problem in ["", "There is no network."] {
+            computer.host().prepares(Some(wire::MachinesPreparing {
+                downloaded_percent: None,
+                problem: problem.to_owned(),
+            }));
+            computer.start();
+            let (mut calls, _) = crate::own_computer::calls(computer.socket().to_str().unwrap());
+            let ready = async {
+                loop {
+                    let told = calls.describe_machines(wire::DescribeMachinesRequest {});
+                    if told.await.unwrap().into_inner().preparing.is_none() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
+            let waited = tokio::time::timeout(Duration::from_secs(20), ready).await;
+            waited.expect("it is ready with what it has");
+            machines.start(&id, GB_8).await.unwrap();
+            comes_to(&*machines, &name, Power::Running).await;
+            machines.stop(&id).await.unwrap();
+            comes_to(&*machines, &name, Power::Asleep).await;
+        }
+        makes(&*machines, 2).await;
+    }
+
     fn gb(memory_gb: u32, disk_gb: u32) -> Amounts {
         Amounts { memory_gb, disk_gb }
     }

@@ -4,14 +4,19 @@
 //! or lies elsewhere on its disk holds a value from it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use net_harness::{Net, Topology, until};
+use fake_website::{Website, ok};
+use net_harness::{AgentDecl, Net, NetOptions, Topology, until};
 use node::reports::submit;
 use node::shared::devices::Sharing;
+use provider_fakes::script::Step;
 use support::*;
 use wire::sync_shared_response::News;
 use wire::{DumpFile, DumpRequest, SubmitReportRequest, SyncSharedRequest, UnpairRequest};
 
+use crate::spec_key_requests::{KEY, allows, asks_saved, near, until_waiting};
+use crate::spec_secrets::{App, Pretend};
 use crate::support;
 
 fn set(net: &Net, host: &str, name: &str, value: &str) {
@@ -254,8 +259,10 @@ pub(crate) fn files_under(dir: &Path, into: &mut Vec<PathBuf>) {
 
 /// Secrets that were set here, came from another device and were deleted
 /// again are in the shared list's own file and nowhere else on either
-/// machine: not in the core's recorded inputs or the store, which reports
-/// are made from, nor in a report of any kind.
+/// machine: not in the core's recorded inputs, the store or an agent's
+/// journal, which reports are made from, nor in a report of any kind. A key
+/// saved for agents is not even in the list, though one uses it. None is in
+/// what the daemons log or in what the phone is told.
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     const PLANTED: [&str; 4] = [
@@ -264,8 +271,15 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
         "PLANTED-env-file",
         "PLANTED-deleted",
     ];
+    let log = captured_log();
+    let pushes = Arc::new(Pushes::default());
+    let site = Website::new(|_| ok("", "All is well.")).await;
     let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
-    let net = Net::start(topology).await.unwrap();
+    let options = NetOptions {
+        push: Some(pushes.clone()),
+        ..near(&site)
+    };
+    let mut net = Net::start_with(topology, options).await.unwrap();
     both_yours(&net, "mac", "nova");
     set(&net, "mac", "sandbox-provider/one", PLANTED[0]);
     set(&net, "nova", "sign-in/claude", PLANTED[1]);
@@ -278,6 +292,51 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     drop(nova);
     until_holds(&net, "mac", "sign-in/github", None).await;
 
+    let app = App::open(&net, "mac", &Pretend::new()).await;
+    app.save("Example", KEY).await;
+    let phone = net.runtime("nova").unwrap();
+    phone.want_notifications(Some(vec![5; 32]));
+    let mac = net.runtime("mac").unwrap();
+    until("the mac to know whom to notify", || async {
+        let hosts = mac.read_store(|store| store.trusted_hosts().unwrap());
+        let hosts = hosts.await.unwrap();
+        let known = hosts.iter().any(|host| host.push_key.is_some());
+        known.then_some(()).ok_or("nobody wants them")
+    })
+    .await
+    .unwrap();
+    drop((phone, mac));
+    let steps = vec![
+        asks_saved("GET", &site.url("/graphs")),
+        text("I asked for it."),
+        Step::TurnEnd,
+        text("All is well."),
+        Step::TurnEnd,
+    ];
+    let lead = AgentDecl::new("lead", "mac")
+        .prompt("Why is it slow?")
+        .steps(steps);
+    let lead = net.spawn(lead).await.unwrap();
+    let lead = wire::AgentRef {
+        host_id: lead.host_id,
+        agent_id: lead.agent_id,
+    };
+    let asked = until_waiting(&net, "nova", &lead, 1).await;
+    allows(&net, "nova", &lead, &asked).await;
+    let mut chat = net.observe("nova", "lead", 50).await.unwrap();
+    chat.observe_until(|events| says(events, "All is well."), net_harness::PATIENCE)
+        .await
+        .unwrap();
+    drop(chat);
+    assert!(site.asked().iter().all(|sent| sent.contains(KEY)));
+    until("the phone to be told", || async {
+        let told = pushes.0.lock().unwrap().len();
+        (told > 0).then_some(()).ok_or("nothing yet")
+    })
+    .await
+    .unwrap();
+
+    let planted = |text: &str| text.contains("PLANTED") || text.contains(KEY);
     for host in ["mac", "nova"] {
         let runtime = net.runtime(host).unwrap();
         for (reason, check) in [("a person's", ""), ("a check's", "daemon.some-check")] {
@@ -313,7 +372,7 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     let mut files = Vec::new();
     files_under(net.root(), &mut files);
     let mut holding = std::collections::BTreeSet::new();
-    let (mut reports, mut lists) = (0, 0);
+    let (mut reports, mut lists, mut asks) = (0, 0, 0);
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         reports += usize::from(
@@ -322,7 +381,9 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
         );
         let bytes = std::fs::read(&path).unwrap();
         let bytes = zstd::stream::decode_all(bytes.as_slice()).unwrap_or(bytes);
-        if !String::from_utf8_lossy(&bytes).contains("PLANTED") {
+        let text = String::from_utf8_lossy(&bytes);
+        asks += usize::from(text.contains("/graphs"));
+        if !planted(&text) {
             continue;
         }
         match name.starts_with(node::shared::SHARED) {
@@ -339,5 +400,12 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
         lists >= 2,
         "the search found the lists themselves {lists} times"
     );
+    assert!(asks >= 2, "what the agent asked for is in {asks} files");
+    assert!(!planted(&format!("{:?}", pushes.0.lock().unwrap())));
+    let log = String::from_utf8_lossy(&log.lock().unwrap()).into_owned();
+    assert!(log.lines().count() > 20, "only this was logged: {log}");
+    let said: Vec<_> = log.lines().filter(|line| planted(line)).collect();
+    assert!(said.is_empty(), "{said:#?}");
+    drop(app);
     net.shutdown().await.unwrap();
 }

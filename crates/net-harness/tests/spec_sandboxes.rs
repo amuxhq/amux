@@ -12,7 +12,7 @@ use net_harness::{
 use node::held_here::{Account, Paths};
 use node::link_log::{LinkTransition, PathKind};
 use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
-use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
+use node::{Push, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step, TurnTokens};
 use provider_fakes::sign_in::{
@@ -114,7 +114,7 @@ fn paths(computer: &PretendComputer) -> Paths {
             groups: account.groups.clone(),
         },
         facts: Arc::new(move || facts.facts()),
-        turn_on: None,
+        own: None,
     }
 }
 
@@ -251,16 +251,6 @@ pub(crate) struct World {
     pub(crate) account: Uuid,
     pub(crate) sandbox: Uuid,
     pub(crate) agent: Uuid,
-}
-
-#[derive(Default)]
-struct Pushes(Mutex<Vec<Push>>);
-
-impl PushSender for Pushes {
-    fn send<'a>(&'a self, push: &'a Push, _: Option<PushCloud>) -> PushFuture<'a> {
-        self.0.lock().unwrap().push(push.clone());
-        Box::pin(async { Ok(()) })
-    }
 }
 
 /// Ends the provider's machines however a story ends: the devices hold the

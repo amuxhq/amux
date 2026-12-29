@@ -517,8 +517,9 @@ and it goes with its chat.
 - **Settle** the chat when you're done with it. Its sandbox stays asleep, and
   writing to it later wakes it with everything where it was.
 - **Delete** the chat to delete its sandbox. amux looks for work that exists
-  nowhere else first, such as commits that aren't pushed and changed files, and
-  lists it before you confirm. Once deleted, it can't be brought back.
+  nowhere else first, and lists it before you confirm: commits that aren't
+  pushed, changed files, and files an agent left outside Git, such as a report in
+  the home folder. Once deleted, it can't be brought back.
 
 From a shell, `amux sandbox list` shows them all:
 
@@ -536,8 +537,8 @@ used may only say that it's asleep.
 ### Settled ones go by themselves
 
 A sandbox goes 28 days after you settle its last chat, once everything in it is
-pushed. amux wakes it and asks first. If commits or changed files exist only
-there, or it can't be reached, it stays until you delete it. Writing to it
+pushed. amux wakes it and asks first. If commits, changed files or files outside
+Git exist only there, or it can't be reached, it stays until you delete it. Writing to it
 starts the 28 days over.
 
 ### See what a repository has

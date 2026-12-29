@@ -173,39 +173,103 @@ fn tree_of(folder: &Path) -> Option<PathBuf> {
     os::fs::canonical(tree).ok()
 }
 
-/// The repositories in `folder`, down to `depth` folders below it. One in
-/// another's checkout is that one's business.
-fn clones(folder: &Path, depth: usize, found: &mut BTreeSet<PathBuf>) {
+/// Whether what is at `path` is programs', which can be had again: they keep
+/// what they install and download there, clones among it.
+fn is_programs(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default();
+    let is_gos = || name == "go" && path.join("pkg/mod").is_dir();
+    name.to_string_lossy().starts_with('.') || name == "node_modules" || is_gos()
+}
+
+/// Finds the repositories in `folder`, down to `depth` folders below it, and
+/// what lies beside them in none. A folder with no repository in it is one
+/// such thing, whatever it has. One in another's checkout is that one's
+/// business. Answers whether there was any.
+fn look_through(folder: &Path, depth: usize, found: &mut Looked) -> bool {
     if let Some(tree) = tree_of(folder) {
-        found.insert(tree);
-        return;
+        found.trees.insert(tree);
+        return true;
     }
     let Some(below) = depth.checked_sub(1) else {
-        return;
+        return false;
     };
+    let mut any = false;
+    let mut beside = Vec::new();
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        // Programs keep clones of what they install in their own folders.
-        let hidden = name.to_string_lossy().starts_with('.') || name == "node_modules";
-        if !hidden && entry.file_type().is_ok_and(|of| of.is_dir()) {
-            clones(&entry.path(), below, found);
+        let (path, of) = (entry.path(), entry.file_type());
+        // What a link leads to is not lost by losing the link.
+        if is_programs(&path) || of.as_ref().is_ok_and(|of| of.is_symlink()) {
+            continue;
         }
+        if of.is_ok_and(|of| of.is_dir()) {
+            if look_through(&path, below, found) {
+                any = true;
+                continue;
+            }
+            if std::fs::read_dir(&path).is_ok_and(|mut inside| inside.next().is_none()) {
+                continue;
+            }
+        }
+        beside.push(path);
     }
+    if any || depth == DEPTH {
+        found.outside_git.extend(beside);
+    }
+    any
 }
 
 /// How far down a person's or an agent's own clone is looked for.
 const DEPTH: usize = 3;
+/// How many of the files outside Git are named.
+const NAMED: usize = 3;
 
-/// Every working tree on the machine that may hold work: those of `folders`,
-/// where its chats work, of `known`, where earlier ones did, and whatever was
-/// cloned where the repository is or in the home folder.
-pub fn trees(folders: &[PathBuf], known: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+/// Where on the machine there may be work.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Looked {
+    pub trees: BTreeSet<PathBuf>,
+    /// Files and folders in no working tree.
+    pub outside_git: BTreeSet<PathBuf>,
+}
+
+/// Where things are put: where the repository is, and the home folder.
+fn kept_in() -> impl Iterator<Item = PathBuf> {
+    std::iter::once(work_folder()).chain(std::env::home_dir())
+}
+
+/// Everything on the machine that may hold work: the working trees of
+/// `folders`, where its chats work, and of `known`, where earlier ones did,
+/// and whatever is where the repository is or in the home folder.
+pub fn look_for_work(folders: &[PathBuf], known: &BTreeSet<PathBuf>) -> Looked {
     let at_work = folders.iter().chain(known);
-    let mut trees: BTreeSet<PathBuf> = at_work.filter_map(|folder| tree_of(folder)).collect();
-    for folder in std::iter::once(work_folder()).chain(std::env::home_dir()) {
-        clones(&folder, DEPTH, &mut trees);
+    let mut found = Looked {
+        trees: at_work.filter_map(|folder| tree_of(folder)).collect(),
+        ..Looked::default()
+    };
+    for folder in kept_in() {
+        look_through(&folder, DEPTH, &mut found);
     }
-    trees
+    found
+}
+
+/// `outside_git` but for what was there `before` there was an agent, which the
+/// machine came with or setting it up made.
+pub fn outside_git(
+    outside_git: &BTreeSet<PathBuf>,
+    before: &BTreeSet<PathBuf>,
+) -> Vec<UnpushedWork> {
+    let of = |folder: PathBuf| {
+        let mut names = outside_git
+            .difference(before)
+            .filter_map(|path| Some(path.strip_prefix(&folder).ok()?.display().to_string()));
+        let first: Vec<String> = names.by_ref().take(NAMED).collect();
+        (!first.is_empty()).then(|| UnpushedWork {
+            folder: folder.display().to_string(),
+            outside_git: (first.len() + names.count()) as u32,
+            first_outside_git: first,
+            ..UnpushedWork::default()
+        })
+    };
+    kept_in().filter_map(of).collect()
 }
 
 /// What `trees`, and the working trees Git made beside them, have that no
@@ -384,11 +448,43 @@ mod tests {
         let branches: Vec<usize> = found.iter().map(|work| work.branches.len()).collect();
         assert_eq!(branches, [1, 0]);
 
-        let mut there = BTreeSet::new();
-        clones(&home, DEPTH, &mut there);
-        assert_eq!(there, BTreeSet::from([aside, shop.clone()]));
+        let mut there = Looked::default();
+        look_through(&home, DEPTH, &mut there);
+        assert_eq!(there.trees, BTreeSet::from([aside, shop.clone()]));
+        assert_eq!(there.outside_git, BTreeSet::new());
         // Its folder went, and the rest of the checkout is there.
         assert_eq!(tree_of(&shop.join("gone/too")), Some(shop));
+    }
+
+    /// What nobody can have again is named, by the folder it came in where
+    /// that has nothing of Git's. Links, empty folders and what programs keep
+    /// are not work.
+    #[test]
+    fn what_lies_outside_every_repository_is_found() {
+        let home = tempfile::tempdir().unwrap();
+        let home = os::fs::canonical(home.path()).unwrap();
+        origin(&home.join("code"));
+        for file in [
+            "report.md",
+            "code/notes.md",
+            "site/pages/index.html",
+            "secret/.env",
+            ".cache/x",
+            "node_modules/x",
+            "go/pkg/mod/x",
+        ] {
+            let file = home.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        }
+        std::fs::create_dir(home.join("empty")).unwrap();
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
+        std::os::unix::fs::symlink(home.join("report.md"), home.join("link")).unwrap();
+        let mut found = Looked::default();
+        look_through(&home, DEPTH, &mut found);
+        let there = ["code/notes.md", "report.md", "secret", "site"].map(|name| home.join(name));
+        assert_eq!(found.outside_git, BTreeSet::from(there));
+        assert_eq!(found.trees, BTreeSet::from([home.join("code/origin")]));
     }
 
     /// A commit made on no branch is as lost with the machine as any, and

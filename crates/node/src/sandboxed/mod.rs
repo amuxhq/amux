@@ -27,6 +27,7 @@ use prost::Message as _;
 pub use sandbox_core::device::TOO_OLD;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
+use sandbox_guest::checkout::Looked;
 use sandbox_guest::disk::{disk, places};
 use sandbox_guest::told::{keep, kept};
 use sandbox_guest::{checkout, clean, clock, connections, instructions, memory, scripts, sign_ins};
@@ -138,6 +139,8 @@ fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
 
 /// In the root, where on the machine there may be work.
 const TREES: &str = "trees";
+/// In the root, what lay outside Git before the sandbox had an agent.
+const BEFORE: &str = "there-before";
 /// In the root, from just before the sandbox's last chat is deleted. With a
 /// chat there it says nothing: that deletion was cut off, or failed.
 const IS_OVER: &str = "over";
@@ -189,6 +192,14 @@ fn in_a_message(news: &News) -> String {
 
 /// `unpushed` as a person reads it.
 fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
+    let outside_git = |work: &wire::UnpushedWork| {
+        let mut names = work.first_outside_git.join(", ");
+        let more = work.outside_git as usize - work.first_outside_git.len();
+        if more > 0 {
+            names.push_str(&format!(" and {more} more"));
+        }
+        (work.outside_git > 0).then(|| format!("files outside Git ({names})"))
+    };
     let of = |n: u32, one: &str, several: &str| match n {
         0 => None,
         1 => Some(format!("1 {one}")),
@@ -204,10 +215,20 @@ fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
         .into_iter()
         .flatten()
         .chain((!work.unknown.is_empty()).then(|| "what Git could not read".to_owned()))
+        .chain(outside_git(work))
         .collect();
         format!("{} in {}", parts.join(", "), work.folder)
     });
     each.collect::<Vec<_>>().join("; ")
+}
+
+/// The paths noted in `file` of the root.
+fn noted(root: &Path, file: &str) -> std::io::Result<BTreeSet<PathBuf>> {
+    match std::fs::read(root.join(file)) {
+        Ok(paths) => Ok(serde_json::from_slice(&paths)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// What goes on in it that the store does not say.
@@ -267,11 +288,7 @@ impl Sandboxed {
         let part = setup::kept(root)?;
         let mut state = SandboxState::default();
         setup::says(&part, &mut state);
-        let trees = match std::fs::read(root.join(TREES)) {
-            Ok(trees) => serde_json::from_slice(&trees)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
-            Err(error) => return Err(error),
-        };
+        let trees = noted(root, TREES)?;
         Ok(kept(root)?.map(|config| {
             Arc::new(Self {
                 root: root.to_owned(),
@@ -396,8 +413,8 @@ impl Sandboxed {
         let rows = rows.iter().map(|row| (&row.agent, row.parent.as_ref()));
         if !is_last(rows, &own, agent) {
             // Before its row goes, and where it worked with that.
-            let trees = self.trees(runtime).await;
-            trees.map_err(failed("keeping where it worked"))?;
+            let looked = self.looks_for_work(runtime).await;
+            looked.map_err(failed("keeping where it worked"))?;
             return Ok(false);
         }
         self.find_unpushed(runtime).await;
@@ -409,7 +426,8 @@ impl Sandboxed {
             ErrorCode::FailedPrecondition,
             format!(
                 "it is the sandbox's last chat, and the sandbox goes with it. What is nowhere else \
-                 would be lost: {}. Push it first, or delete it with --discard-changes.",
+                 would be lost: {}. Push it or put it elsewhere first, or delete it with \
+                 --discard-changes.",
                 in_words(&unpushed)
             ),
         ))
@@ -851,8 +869,17 @@ impl Sandboxed {
 
     /// Looks for what would be lost with the machine, for whoever watches.
     pub(crate) async fn find_unpushed(&self, runtime: &ProfileRuntime) {
-        let found = match self.trees(runtime).await {
-            Ok(trees) => blocking(move || Ok(checkout::unpushed(&trees))).await,
+        let root = self.root.clone();
+        let found = match self.looks_for_work(runtime).await {
+            Ok(Looked { trees, outside_git }) => {
+                blocking(move || {
+                    let mut found = checkout::unpushed(&trees);
+                    let before = noted(&root, BEFORE)?;
+                    found.extend(checkout::outside_git(&outside_git, &before));
+                    Ok(found)
+                })
+                .await
+            }
             Err(error) => Err(error),
         };
         // Not known is not nothing.
@@ -871,7 +898,7 @@ impl Sandboxed {
 
     /// Where on the machine there may be work. A chat's folder is kept after
     /// the chat: deleting it leaves the folder as it is.
-    async fn trees(&self, runtime: &ProfileRuntime) -> std::io::Result<BTreeSet<PathBuf>> {
+    async fn looks_for_work(&self, runtime: &ProfileRuntime) -> std::io::Result<Looked> {
         let own = runtime.host().as_bytes().to_vec();
         let agents = runtime.read_store(|store| store.agents()).await;
         let agents = agents.map_err(std::io::Error::other)?;
@@ -884,14 +911,25 @@ impl Sandboxed {
         let (kept, file) = (self.trees.clone(), self.root.join(TREES));
         blocking(move || {
             let mut kept = kept.lock().unwrap();
-            let trees = checkout::trees(&folders, &kept);
-            if *kept != trees {
-                os::fs::write_durably(&file, &serde_json::to_vec(&trees)?)?;
-                kept.clone_from(&trees);
+            let found = checkout::look_for_work(&folders, &kept);
+            if *kept != found.trees {
+                os::fs::write_durably(&file, &serde_json::to_vec(&found.trees)?)?;
+                kept.clone_from(&found.trees);
             }
-            Ok(trees)
+            Ok(found)
         })
         .await
+    }
+
+    /// Notes what lies outside Git before there is an agent to have made it.
+    /// What is not noted counts as the agent's.
+    fn notes_what_is_there(&self) {
+        let there = checkout::look_for_work(&[], &BTreeSet::new()).outside_git;
+        let noted = serde_json::to_vec(&there).map_err(std::io::Error::other);
+        let noted = noted.and_then(|noted| os::fs::write_durably(&self.root.join(BEFORE), &noted));
+        if let Err(error) = noted {
+            tracing::warn!(%error, "what the machine came with is not noted");
+        }
     }
 
     fn at_step(&self, step: SandboxStep, said: String) {
@@ -1009,6 +1047,31 @@ mod tests {
     use wire::{SharedValue, Stamp};
 
     use super::*;
+
+    #[test]
+    fn what_would_be_lost_is_said_folder_by_folder() {
+        let shop = wire::UnpushedWork {
+            folder: "/work/shop".into(),
+            changed_files: 1,
+            stashes: 2,
+            ..Default::default()
+        };
+        let home = |outside_git| wire::UnpushedWork {
+            folder: "/root".into(),
+            outside_git,
+            first_outside_git: vec!["notes.md".into(), "report.md".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            in_words(&[shop, home(2)]),
+            "1 changed file, 2 stashes in /work/shop; files outside Git (notes.md, report.md) in \
+             /root"
+        );
+        assert_eq!(
+            in_words(&[home(5)]),
+            "files outside Git (notes.md, report.md and 3 more) in /root"
+        );
+    }
 
     /// Deleting a subagent never ends the sandbox, nor does one keep it.
     #[test]

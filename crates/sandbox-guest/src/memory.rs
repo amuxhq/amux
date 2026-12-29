@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use os::process::ProcessRef;
+use wire::agents::PROVIDERS;
 
 const MB: u64 = 1 << 20;
 /// How little may be left, in memory or else in swap. What must stay is what the running programs are
@@ -23,8 +24,6 @@ const FILLED_IN_A_SECOND: u64 = 6 << 30;
 const LOOKS: [Duration; 2] = [Duration::from_millis(50), Duration::from_secs(1)];
 /// What ending a program must free for it to go before a larger one.
 const WORTH_IT: u64 = 50 * MB;
-/// Without these there is no chat to say anything in.
-const SPARED: [&str; 3] = ["amux", "claude", "codex"];
 /// How long one that was ended has to be gone.
 const GONE_WITHIN: Duration = Duration::from_secs(5);
 
@@ -100,11 +99,16 @@ struct Program {
     is_kept: bool,
 }
 
+/// Whether there would be no chat to say anything in without `program`.
+fn is_spared(program: &str) -> bool {
+    program == "amux" || PROVIDERS.iter().any(|one| one.command == program)
+}
+
 /// Which of `programs` is ended for memory.
 fn first(programs: &[Program]) -> Option<&Program> {
     let may_go = |one: &&Program| {
-        let spared = |name: &String| SPARED.contains(&&**name);
-        !one.is_kept && one.pid != 1 && one.bytes > 0 && !one.names.iter().any(spared)
+        let is_spared = one.names.iter().any(|name| is_spared(name));
+        !one.is_kept && one.pid != 1 && one.bytes > 0 && !is_spared
     };
     let programs = || programs.iter().filter(may_go);
     // An agent's programs come before a container's by their score, but a
@@ -190,6 +194,9 @@ mod tests {
         let mut all = vec![
             program("claude", 900, 1150),
             program("amux", 80, 1004),
+            program("opencode", 800, 1140),
+            program("grok", 700, 1130),
+            program("agy", 600, 1120),
             Program {
                 is_kept: true,
                 ..program("dockerd", 600, 900)

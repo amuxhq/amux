@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use net_harness::submission;
+#[cfg(feature = "live")]
 use node::HostId;
 use node::shared::sandboxes::{Sandbox, set_up};
 use prost::Message as _;
@@ -17,7 +18,9 @@ use sandbox_core::provider::{CopyRef, MachineRef, Power};
 use sandbox_core::setup;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
-use support::ground::{Ground, Real};
+use support::ground::Ground;
+#[cfg(feature = "live")]
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::shared_file_name::Name;
@@ -737,6 +740,22 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.world.end().await;
 }
 
+/// The provider has yet to answer the device when the agent has proposed and
+/// its sandbox sleeps again. Its person is asked all the same, and nothing is
+/// woken for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_is_heard_whatever_its_device_waits_for() {
+    let mut story = Story::new(&[]).await;
+    story.folders().rules().answers_after(Duration::MAX);
+    let steps = [proposes(WORKS), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.world.until_power(Power::Asleep).await;
+    story.folders().rules().answers_after(Duration::ZERO);
+    story.until_asked(0, 1).await;
+    assert_eq!(story.power_of(0).await, Power::Asleep);
+    story.world.end().await;
+}
+
 /// A script was saved and no copy made of it yet, so the task runs it itself.
 /// Its agent proposes a change that turns out not to work: new sandboxes go
 /// on starting from what there was.
@@ -974,23 +993,30 @@ async fn a_copy_is_made_wherever_its_device_was_stopped() {
     for number in 1..=2 {
         story.until_asked(0, number).await;
         story.answer(0, number, SetUpAnswer::Use).await;
-        let until = tokio::time::Instant::now() + Duration::from_secs(75);
         loop {
+            let desk = story.world.net.runtime("desk").unwrap();
+            let mut changes = desk.shared().changes();
+            drop(desk);
             let run = story.known().run.unwrap();
-            assert!(tokio::time::Instant::now() < until, "it stopped at {run:?}");
             if seen.insert(format!("{run:?}")) {
                 story.shut_and_open().await;
+                continue;
             }
             if run.standing() != wire::SetUpStanding::Working && run.tells.is_none()
                 || run.standing() == wire::SetUpStanding::Ready
             {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            let moves = tokio::time::timeout(story.world.ground.patience(), changes.changed());
+            let moved = moves
+                .await
+                .unwrap_or_else(|_| panic!("it stopped at {run:?}"));
+            moved.unwrap();
         }
     }
-    // A step may be over before it is looked at.
-    assert!(seen.len() >= 4, "it was stopped at most steps: {seen:#?}");
+    // A step between may be over before it is read, but not how each of the
+    // two begins and ends.
+    assert!(seen.len() >= 4, "{seen:#?}");
     story.until_copied("").await;
     let agent = story.tasks[0].1;
     let desk = story.world.net.runtime("desk").unwrap();
@@ -1149,12 +1175,14 @@ async fn a_copy_that_is_gone_is_made_again() {
 /// Everywhere on the disk of a real machine that has what is on standard
 /// input in it, but for amux's own folder of what a sandbox was given, and
 /// what a clean machine's script left running.
+#[cfg(feature = "live")]
 const LOOKS: &str = r#"what=$(cat)
 grep -rlIaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$what" / 2>/dev/null | head
 ps -eo args | grep -c '[s]leep 5432' || true"#;
 
 /// Makes a machine from the shop's copy, past amux, and answers what is on it
 /// of `secret`.
+#[cfg(feature = "live")]
 async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) -> String {
     use sandbox_core::provider::{CopyRef, From, MachineName, Power};
     let provider = world.ground.provider();
@@ -1200,6 +1228,7 @@ fn share_file(world: &World, address: &str, path: &str, contents: &str) {
 
 /// How long all the story's machines have been up, looked at every few
 /// seconds: what a provider asks money for.
+#[cfg(feature = "live")]
 fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
     const LOOK: Duration = Duration::from_secs(5);
     let provider = world.ground.provider();
@@ -1222,6 +1251,7 @@ fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
 
 /// What Claude's own record on the machine of `sandbox` has it do, say last
 /// and use.
+#[cfg(feature = "live")]
 async fn did(world: &World, sandbox: Uuid) -> String {
     const ADDS_UP: &str = r#"python3 - <<'PY'
 import glob, json, os
@@ -1271,11 +1301,11 @@ for made in /work/*/.git; do git --git-dir "$made" log -1 --format='last commit 
 /// By hand alone, as it spends its owner's plan: a real Claude is given each
 /// of the tasks in a sandbox of its own, one after the other. Whatever setup
 /// one proposes is said yes to, and the next starts once that was tried.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_sets_a_repository_up() {
-    let Some(real) = Real::with_real_agents().filter(|real| !real.tasks.is_empty()) else {
-        return;
-    };
+    let real = Real::with_real_agents().expect("a provider, for real agents");
+    assert!(!real.tasks.is_empty(), "it is given no task");
     let mut story = Story::new(&[]).await;
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");

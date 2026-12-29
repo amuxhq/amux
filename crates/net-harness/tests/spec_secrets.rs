@@ -577,7 +577,7 @@ async fn a_device_that_can_guard_saves_only_to_what_it_opens() {
 /// vault over.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
-    let net = start(&["mac", "colleague"]).await;
+    let mut net = start(&["mac", "colleague"]).await;
     let mac = App::open(&net, "mac", &Pretend::new()).await;
     mac.save("Stripe", PLANTED).await;
     let theirs = App::open(&net, "colleague", &Pretend::new()).await;
@@ -588,9 +588,6 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
     let mut link = edge(&net, "colleague").peer(to).await.unwrap();
     let said = link.peer.sync_shared(wire::SyncSharedRequest::default());
     let mut said = said.await.unwrap().into_inner();
-    let heard = tokio::time::timeout(Duration::from_millis(300), said.message()).await;
-    assert!(heard.is_err(), "{heard:?}");
-
     let refused = theirs.lets_in(&mac).await.unwrap_err();
     let NotDone::Rpc(refused) = refused else {
         panic!("{refused:?}")
@@ -598,6 +595,11 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
     let denied = Some(wire::ErrorCode::PermissionDenied);
     assert_eq!(refused.code(), denied, "{refused:?}");
     assert_eq!(mac.guard.vaults().unwrap().len(), 1);
+
+    // Nothing until it ends.
+    net.kill_daemon("mac").await.unwrap();
+    let heard = said.message().await;
+    assert!(!matches!(heard, Ok(Some(_))), "{heard:?}");
     net.shutdown().await.unwrap();
 }
 

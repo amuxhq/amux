@@ -457,9 +457,11 @@ async fn an_agent_in_a_sandbox_starts_subagents_there_and_no_sandbox() {
 }
 
 /// Starts the shop's app, which does not run without its `.env`, and has a
-/// subagent do the same in a worktree of its own.
+/// subagent do the same in a worktree of its own. There it is on another port,
+/// as two can't be on one.
 fn runs_the_app() -> Vec<Step> {
-    let app = ". ./.env && echo \"open on $PORT\" > open.txt";
+    let app = "[ -f .git ] && echo PORT=8413 > .env; \
+               . ./.env && echo \"open on $PORT\" > open.txt";
     let painter = json!({
         "agent": "claude", "task": "Start the app.", "name": "painter",
         "workspace": "new_worktree",
@@ -475,7 +477,8 @@ fn runs_the_app() -> Vec<Step> {
 }
 
 /// A worktree starts with the files its project needs and Git does not have,
-/// from the main checkout of the machine it is made on: here a device's.
+/// from the main checkout of the machine it is made on: here a device's. What
+/// its agent makes of them is in no other.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_starts_in_a_new_worktree_on_a_device() {
     let mut desk = net_harness::HostDecl {
@@ -512,8 +515,21 @@ async fn an_app_starts_in_a_new_worktree_on_a_device() {
         Ok::<_, String>((row, said.ok_or("nothing is in it")?))
     });
     let (painter, said) = painted.await.unwrap();
-    assert_eq!(said, "open on 8412\n");
-    assert_ne!(std::path::Path::new(&painter.folder), shop);
+    assert_eq!(said, "open on 8413\n");
+    let painted = std::path::Path::new(&painter.folder);
+    assert_ne!(painted, shop);
+    let env = |folder: &std::path::Path| std::fs::read_to_string(folder.join(".env")).unwrap();
+    assert_eq!(
+        (&*env(painted), &*env(&shop)),
+        ("PORT=8413\n", "PORT=8412\n")
+    );
+    let open = std::fs::read_to_string(shop.join("open.txt")).unwrap();
+    assert_eq!(open, "open on 8412\n", "the person's own goes on");
+    let changed = std::process::Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&shop)
+        .output();
+    assert_eq!(String::from_utf8_lossy(&changed.unwrap().stdout), "");
     assert_eq!(painter.worktree.unwrap().copied, [".env"]);
     drop(runtime);
     net.shutdown().await.unwrap();
@@ -535,10 +551,14 @@ async fn an_app_starts_in_a_new_worktree_in_a_sandbox() {
     assert_eq!(painter.agent.host, scout.agent.host);
     assert_ne!(painter.folder, scout.folder);
     assert_eq!(painter.worktree.unwrap().copied, [".env"]);
-    let look = format!("cat '{}/open.txt' 2>&1 || true", painter.folder);
+    let look = format!(
+        "{IN_SHOP} && cat '{}/open.txt' .env 2>&1 || true",
+        painter.folder
+    );
     let opened = world.until("the app in the worktree", || async {
         let said = world.on_machine(&look).await;
-        (said == "open on 8412\n").then_some(()).ok_or(said)
+        let wanted = "open on 8413\nPORT=8412\n";
+        (said == wanted).then_some(()).ok_or(said)
     });
     opened.await.unwrap();
     world.end().await;

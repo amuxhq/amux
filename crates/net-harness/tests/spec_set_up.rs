@@ -1157,6 +1157,46 @@ async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
     story.world.end().await;
 }
 
+/// The setup script writes some of a shared `.env` to the disk, so that is on
+/// the copy. Its person stops sharing it, and the next copy is made on a new
+/// machine and has nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_no_longer_shared_is_in_no_copy_made_since() {
+    let files = [(".agents/setup", "cat .env >> node_modules || true\n")];
+    let mut story = Story::new(&files).await;
+    share_file(
+        &story.world,
+        SHOP,
+        ".env",
+        &format!("STRIPE_KEY={SECRET}\n"),
+    );
+    story.start(opens()).await;
+    story.until_task_opens(0).await;
+    let old = story.until_copied("").await;
+    let folders = story.folders();
+    let has = |copy: &str| having(&folders.folder(&MachineRef(copy.to_owned())), SECRET);
+    assert_eq!(has(&old).len(), 1);
+
+    let forget = wire::ForgetSharedFileRequest {
+        name: Some(wire::SharedFileName {
+            name: Some(Name::File(wire::RepositoryFile {
+                repository: SHOP.to_owned(),
+                path: ".env".to_owned(),
+            })),
+        }),
+    };
+    let mut service = story.world.service("desk").await;
+    service.forget_shared_file(forget).await.unwrap();
+    let newer = [("menu.txt", "coffee\n")];
+    story.world.net.repository("acme/shop", &newer).unwrap();
+    story.days_go_by();
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    let next = story.until_copied(&old).await;
+    assert_eq!(has(&next), Vec::<PathBuf>::new());
+    story.world.end().await;
+}
+
 /// A copy could not be brought up to date: new sandboxes go on starting from
 /// it, and the next one is made on a new machine.
 #[tokio::test(flavor = "multi_thread")]

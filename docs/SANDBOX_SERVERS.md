@@ -160,6 +160,11 @@ through the server's amux to it. Disk only grows. `vmd` can't turn itself off,
 as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
 from root's copy. That removes `state.json` first and all of the above after it.
 
+`amux uninstall --delete-data` does the same first, while there is an amux to
+ask. It says how many sandboxes go and which have work nobody else has, by the
+question every device asks before it deletes one, so those asleep are woken for
+it. It leaves what an administrator set up and says how they turn it off.
+
 When they are off, whoever turned them off, the server marks its sandboxes
 deleted on the shared list and forgets their machines, which went too. The
 other devices drop their chats as for any deleted sandbox.

@@ -14,7 +14,7 @@ use wire::{
     SetUpSandboxServerRequest, SetUpServerOutcome, TurnOffSandboxServerRequest,
 };
 
-use crate::spec_sandboxes::{AMOUNTS, OPENED, PHONE, SERVER, World, until_said};
+use crate::spec_sandboxes::{AMOUNTS, IN_SHOP, OPENED, PHONE, SERVER, World, until_said};
 use crate::support;
 
 type HostService = wire::host_service_client::HostServiceClient<client::Conn>;
@@ -287,5 +287,47 @@ async fn stopping_amux_puts_its_sandboxes_to_sleep_first() {
     assert_eq!(world.machines().await[0].power, Power::Asleep);
     world.net.restart_daemon(SERVER).await.unwrap();
     world.until_says(PHONE, OPENED).await;
+    world.end().await;
+}
+
+/// `amux uninstall --delete-data` there. It says which sandbox has work that is
+/// nowhere else, though that one sleeps, and has none of them left before amux
+/// goes: no machine, no file, no service, and no chat on the person's phone.
+#[tokio::test(flavor = "multi_thread")]
+async fn uninstalling_amux_says_what_its_sandboxes_hold_and_leaves_nothing_of_them() {
+    let server = PretendServer::new();
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let world = World::beside(&server, steps).await;
+    server.turn_on(AMOUNTS);
+    is_theirs(&world).await;
+    world.start(PHONE).await;
+    world.until_says(SERVER, OPENED).await;
+    let work = format!("{IN_SHOP} && echo 12.40 > till.txt");
+    world.on_machine(&work).await;
+    world.until_power(Power::Asleep).await;
+
+    let person = world.net.person(SERVER).await.unwrap();
+    let me = host_id(&world.net, SERVER);
+    let going = person.sandboxes().would_lose(me.as_bytes()).await.unwrap();
+    let mut inventory = world.net.observe_inventory(SERVER).await.unwrap();
+    let agents = |events: &[wire::InventoryEvent]| net_harness::observe::inventory_agents(events);
+    let has_it = |events: &[wire::InventoryEvent]| !agents(events).is_empty();
+    let events = inventory
+        .observe_until(has_it, net_harness::PATIENCE)
+        .await
+        .unwrap();
+    let agents = agents(events);
+    assert_eq!(
+        app_core::sandboxes::once::go_with_amux(false, &going, &agents),
+        [
+            "This computer has 1 sandbox. It and its chats go too.",
+            "Work in it isn’t pushed: open-the-shop.",
+        ]
+    );
+    let here = person.host(me.as_bytes());
+    here.turn_off_sandboxes().await.unwrap();
+    world.until_nowhere().await;
+    assert!(!server.holds_any(), "its service");
+    assert_eq!(std::fs::read_dir(server.root()).unwrap().count(), 0);
     world.end().await;
 }

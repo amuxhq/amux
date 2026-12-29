@@ -462,6 +462,42 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
     lines.collect()
 }
 
+/// What goes with `count` sandboxes on this computer as amux does. Work in
+/// those called `lost` isn't pushed, and `unseen` couldn't be asked.
+pub(super) fn go_with_amux(
+    on_mac: bool,
+    count: usize,
+    lost: &[&str],
+    unseen: &[&str],
+) -> Vec<String> {
+    let here = match on_mac {
+        true => "This Mac",
+        false => "This computer",
+    };
+    let mut lines = vec![match count {
+        0 => return Vec::new(),
+        1 => format!("{here} has 1 sandbox. It and its chats go too."),
+        count => format!("{here} has {count} sandboxes. They and their chats go too."),
+    }];
+    if !lost.is_empty() {
+        let which = match count {
+            1 => "it".to_owned(),
+            _ => format!("{} of them", lost.len()),
+        };
+        lines.push(format!(
+            "Work in {which} isn’t pushed: {}.",
+            lost.join(", ")
+        ));
+    }
+    if !unseen.is_empty() {
+        lines.push(format!(
+            "amux couldn’t look inside {}, so there may be work that isn’t pushed.",
+            unseen.join(", ")
+        ));
+    }
+    lines
+}
+
 pub(crate) const NOTHING_UNPUSHED: &str = "Everything in it is pushed.";
 pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:";
 pub(crate) const CANNOT_LOOK: &str =
@@ -588,6 +624,27 @@ mod tests {
         ] {
             assert!(!kind.is_key(&text), "{kind:?} took {text:?}");
         }
+    }
+
+    #[test]
+    fn uninstalling_says_which_sandboxes_go_with_work_nobody_else_has() {
+        let two = ["Upgrade to Next 17", "Tax rules for Norway"];
+        assert_eq!(
+            go_with_amux(true, 7, &two, &[]),
+            [
+                "This Mac has 7 sandboxes. They and their chats go too.",
+                "Work in 2 of them isn’t pushed: Upgrade to Next 17, Tax rules for Norway.",
+            ]
+        );
+        assert_eq!(
+            go_with_amux(false, 1, &[], &["Resize the photos"]),
+            [
+                "This computer has 1 sandbox. It and its chats go too.",
+                "amux couldn’t look inside Resize the photos, so there may be work that isn’t \
+                 pushed.",
+            ]
+        );
+        assert!(go_with_amux(true, 0, &[], &[]).is_empty());
     }
 
     #[test]

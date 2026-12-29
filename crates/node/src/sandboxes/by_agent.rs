@@ -182,7 +182,7 @@ impl ProfileRuntime {
 
     fn too_many(&self, up: impl Iterator<Item = HostId>, wakes: bool) -> wire::Error {
         let names: Vec<String> = up
-            .filter_map(|id| Some(self.shared_sandbox(id)?.chat?.name))
+            .filter_map(|id| Some(self.shared_sandbox(id)?.said.chat?.name))
             .collect();
         let then = match wakes {
             true => "send this again",
@@ -213,7 +213,9 @@ impl ProfileRuntime {
 
     /// Whether writing to the sandbox would start it.
     pub(super) fn sleeps(&self, unit: &Unit) -> bool {
-        let told = self.shared_sandbox(unit.id).is_some_and(|it| it.told);
+        let told = self
+            .shared_sandbox(unit.id)
+            .is_some_and(|it| it.machine.told);
         let up = matches!(
             unit.standing().borrow().power,
             SandboxPower::Starting | SandboxPower::Awake
@@ -223,7 +225,9 @@ impl ProfileRuntime {
 
     /// How the sandbox stands, for how many are awake.
     fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> Is {
-        let told = self.shared_sandbox(unit.id).is_some_and(|it| it.told);
+        let told = self
+            .shared_sandbox(unit.id)
+            .is_some_and(|it| it.machine.told);
         let standing = unit.standing().borrow().clone();
         if standing.is_hopeless() {
             return Is::Asleep;

@@ -50,6 +50,9 @@ impl SharedError {
     }
 }
 
+/// Names, each with what it is to hold, or none to delete it.
+pub(crate) type Changes = Vec<(String, Option<Vec<u8>>)>;
+
 /// The list, and who is told when it changes.
 pub struct Shared {
     own: HostId,
@@ -77,36 +80,78 @@ impl Shared {
 
     /// Makes `name` hold `value` on every device; whether that changed it.
     pub fn set(&self, name: &str, value: Vec<u8>) -> Result<bool, SharedError> {
-        self.change(name, |_| Some(value))
+        self.change(name, |_| Some(Some(value)))
     }
 
-    /// Sets `name` to what `change` makes of the value it has, with no other
-    /// change between the two.
-    pub(crate) fn revise(
+    /// Has `change` at the message `name` holds, or at an empty one, with no
+    /// other change between reading it and writing it; whether that changed
+    /// it. One that is left as it was is not written.
+    pub(crate) fn revise<M>(
         &self,
         name: &str,
-        change: impl FnOnce(Option<&[u8]>) -> Vec<u8>,
+        change: impl FnOnce(&mut M, &List),
+    ) -> Result<bool, SharedError>
+    where
+        M: prost::Message + Default + Clone + PartialEq,
+    {
+        self.change(name, |list| {
+            let held = list.get(name).and_then(|held| M::decode(held).ok());
+            let before = held.unwrap_or_default();
+            let mut after = before.clone();
+            change(&mut after, list);
+            (after != before).then(|| Some(after.encode_to_vec()))
+        })
+    }
+
+    /// Makes `name` hold `value`, or deletes it with none, where the list is
+    /// still as `when` says.
+    pub(crate) fn set_when(
+        &self,
+        name: &str,
+        value: Option<Vec<u8>>,
+        when: impl FnOnce(&List) -> bool,
     ) -> Result<bool, SharedError> {
-        self.change(name, |list| Some(change(list.get(name))))
+        self.change(name, |list| when(list).then_some(value))
     }
 
     /// Deletes `name` on every device; whether there was anything to delete.
     pub fn delete(&self, name: &str) -> Result<bool, SharedError> {
-        self.change(name, |_| None)
+        self.change(name, |_| Some(None))
     }
 
+    /// `value` answers what `name` is to hold, a deletion, or nothing to leave
+    /// it as it is.
     fn change(
         &self,
         name: &str,
-        value: impl FnOnce(&List) -> Option<Vec<u8>>,
+        value: impl FnOnce(&List) -> Option<Option<Vec<u8>>>,
+    ) -> Result<bool, SharedError> {
+        self.change_all(|list| {
+            let value = value(list).map(|value| (name.to_owned(), value));
+            value.into_iter().collect()
+        })
+    }
+
+    /// Has each of these names hold its value, or deletes it, as one change;
+    /// whether that changed any. What `changes` reads is not changed before
+    /// they are.
+    pub(crate) fn change_all(
+        &self,
+        changes: impl FnOnce(&List) -> Changes,
     ) -> Result<bool, SharedError> {
         let taken = {
             let mut file = self.file.lock().unwrap();
             let now = self.clock.now_ms();
-            let value = value(file.list());
-            match file.list().change(name, value, now, *self.own.as_bytes())? {
-                Some(entry) => file.take(vec![(name.to_owned(), entry)])?,
-                None => return Ok(false),
+            let mut entries = Vec::new();
+            for (name, value) in changes(file.list()) {
+                let entry = file
+                    .list()
+                    .change(&name, value, now, *self.own.as_bytes())?;
+                entries.extend(entry.map(|entry| (name, entry)));
+            }
+            match entries.is_empty() {
+                true => return Ok(false),
+                false => file.take(entries)?,
             }
         };
         self.told(&taken);

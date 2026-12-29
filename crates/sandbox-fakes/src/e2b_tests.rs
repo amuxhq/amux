@@ -233,7 +233,7 @@ impl StandIn {
             }
         };
         let made = MachineName(key.to_owned());
-        let made = self.machines.create(&made, &from, size).await;
+        let made = self.machines.create(&made, &from, size, "").await;
         let id = made.map_err(refused)?.id;
         let kept = Kept {
             metadata: asked["metadata"].clone(),
@@ -434,7 +434,7 @@ async fn e2bs_adapter_does_what_a_provider_must() {
     // The first is told to wait, for longer than a test would.
     good.check().await.unwrap();
     let (name, size) = (MachineName("amux-early".into()), good.facts().default_size);
-    let early = good.create(&name, &From::Base, size).await;
+    let early = good.create(&name, &From::Base, size, "").await;
     assert!(
         matches!(
             &early,

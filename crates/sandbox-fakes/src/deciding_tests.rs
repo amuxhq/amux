@@ -143,6 +143,7 @@ impl World {
                     name: asked.name,
                     from: asked.from,
                     size: asked.size,
+                    repository: String::new(),
                 })?;
             }
             Do::Start(id, size) => {
@@ -900,6 +901,7 @@ fn does_tasks(count: usize, rules: &mut Rules, meanwhile: impl Fn(Ms, &mut Rules
                     name: asked.name.clone(),
                     from: asked.from.clone(),
                     size: asked.size,
+                    repository: String::new(),
                 }),
                 Do::Tell { id, .. } => Some(Call::Run { id: id.clone() }),
                 other => panic!("{other:?}"),

@@ -395,10 +395,6 @@ impl Host for PretendHost {
         })
     }
 
-    fn address(&self, machine: &Machine) -> String {
-        format!("10.213.0.{}", machine.number)
-    }
-
     fn is_alive(&self, machine: &Machine) -> bool {
         self.process(machine).is_some()
     }

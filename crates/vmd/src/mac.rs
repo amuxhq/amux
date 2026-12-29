@@ -45,7 +45,6 @@ pub use inside::Inside;
 /// The network every machine on a Mac believes it is on. No two meet, so
 /// each has the same address in it.
 const NETWORK: [u8; 2] = [10, 213];
-const ADDRESS: &str = "10.213.0.2";
 /// Saving a large machine to a busy disk takes a while.
 const PATIENCE: Duration = Duration::from_secs(120);
 /// From a process starting to its socket answering.
@@ -193,10 +192,6 @@ fn inside<'a>(machine: &Machine, folder: &'a Path) -> Result<&'a str> {
 }
 
 impl Host for Mac {
-    fn address(&self, _: &Machine) -> String {
-        ADDRESS.to_owned()
-    }
-
     fn is_alive(&self, machine: &Machine) -> bool {
         File::open(machine.file("process"))
             .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))

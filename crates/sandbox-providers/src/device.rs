@@ -14,8 +14,8 @@ use tonic::{Code, Status};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
-    HoldMachineRequest, ListMachinesRequest, MachineCopy, MachinePower, MachineSize,
-    RunInMachineRequest, SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
+    HoldMachineRequest, ListMachinesRequest, MachineCopy, MachinePower, RunInMachineRequest,
+    SandboxSize, SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
 };
 
 use crate::SandboxProvider;
@@ -51,8 +51,8 @@ where
     pub fn new(to: T, base: Option<String>) -> Self {
         Device {
             calls: wire::machine_service_client(to),
-            base,
             idle: IDLE,
+            base,
             sizes: (vec![2, 4, 8], 8),
         }
     }
@@ -71,10 +71,10 @@ fn error(status: Status) -> ProviderError {
     }
 }
 
-fn size(size: Size) -> Option<MachineSize> {
-    Some(MachineSize {
+fn size(size: Size) -> Option<SandboxSize> {
+    Some(SandboxSize {
         cpus: size.cpus,
-        memory_mib: size.memory_gb * 1024,
+        memory_gb: size.memory_gb,
     })
 }
 
@@ -98,6 +98,7 @@ fn machine(told: wire::Machine) -> Machine {
         },
         made_at: u64::try_from(told.made_at_ms).ok(),
         asleep_since: None,
+        repository: told.repository,
         ran_out: told.ran_out_of_memory,
     }
 }
@@ -135,8 +136,10 @@ where
     async fn check(&self) -> Result<Account, ProviderError> {
         let mut calls = self.calls.clone();
         let told = calls.describe_machines(DescribeMachinesRequest {}).await;
+        told.map_err(error)?;
+        // It is called what the person calls that device.
         Ok(Account {
-            label: told.map_err(error)?.into_inner().computer_name,
+            label: String::new(),
         })
     }
 
@@ -155,6 +158,7 @@ where
         name: &MachineName,
         from: &From,
         asked: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let request = CreateMachineRequest {
             name: name.0.clone(),
@@ -163,6 +167,7 @@ where
                 From::Base => None,
                 From::Copy(copy) => Some(copy.0.clone()),
             },
+            repository: repository.to_owned(),
         };
         let mut calls = self.calls.clone();
         let made = calls.create_machine(request).await;

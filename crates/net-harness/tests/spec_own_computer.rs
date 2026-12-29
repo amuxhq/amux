@@ -71,13 +71,12 @@ async fn is_theirs(world: &World) {
     phone.say_yours(computer, true).unwrap();
     let listed = world.until("the computer to be a place for sandboxes", || async {
         let name = format!("sandbox-provider/{computer}");
-        let listed = phone.shared().read(|list| {
-            let held = list.get(&name)?;
-            wire::SharedSandboxProvider::decode(held).ok()
-        });
-        listed.map(|held| held.label).ok_or("not yet")
+        let listed = phone
+            .shared()
+            .read(|list| wire::SharedSandboxProvider::decode(list.get(&name)?).ok());
+        listed.map(|held| held.kind()).ok_or("not yet")
     });
-    assert_eq!(listed.await.unwrap(), COMPUTER);
+    assert_eq!(listed.await.unwrap(), wire::SandboxProviderKind::Device);
 }
 
 /// Starts the task, and waits until the phone says that it waits for the
@@ -356,7 +355,10 @@ impl AtWork {
             memory_gb: 8,
         };
         let machines = computer.machines();
-        let other = machines.create(&other, &From::Base, size).await.unwrap();
+        let other = machines
+            .create(&other, &From::Base, size, "")
+            .await
+            .unwrap();
         let at_work = Self {
             computer,
             world,

@@ -57,6 +57,9 @@ pub struct Made {
     pub number: u16,
     /// The copy it started from, or none for the plain image.
     pub copy: Option<String>,
+    /// The repository it is for, for whoever finds it and knows nothing of it.
+    #[serde(default)]
+    pub repository: String,
     /// As it was asked for, so that asking again can be told from asking
     /// for something else.
     pub asked: Size,
@@ -93,8 +96,6 @@ pub trait Host: Send + Sync {
     fn own_size(&self, file: &Path) -> io::Result<u64> {
         os::fs::own_size(file)
     }
-    /// Where the machine is on its network.
-    fn address(&self, machine: &Machine) -> String;
     /// Whether the machine's process, or anything it left, is alive.
     fn is_alive(&self, machine: &Machine) -> bool;
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()>;
@@ -207,10 +208,6 @@ impl Machine {
     /// What the system inside is known by, for as long as the machine lives.
     pub fn id(&self) -> String {
         hex(&Sha256::digest(self.name.as_bytes())[..16])
-    }
-
-    pub fn address(&self) -> String {
-        self.host.address(self)
     }
 
     /// Makes a machine whole or not at all, from the disk and kernel in the
@@ -694,6 +691,7 @@ mod tests {
         let mut made = Made {
             number: 0,
             copy: None,
+            repository: String::new(),
             asked: size(8192),
             size: size(4096),
             at_ms: 0,

@@ -1671,7 +1671,7 @@ async fn deletes_everything(day: &mut Day) -> Step {
     let desk = day.world.net.runtime(DESK).map_err(words)?;
     let all: Vec<(Uuid, String)> = desk.shared().read(|list| {
         node::shared::sandboxes::sandboxes(list)
-            .map(|(id, one)| (id, one.chat.map(|chat| chat.name).unwrap_or_default()))
+            .map(|(id, one)| (id, one.said.chat.map(|chat| chat.name).unwrap_or_default()))
             .collect()
     });
     drop(desk);

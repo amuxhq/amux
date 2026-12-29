@@ -181,6 +181,7 @@ mod tests {
                     said: String::new(),
                     made_at: None,
                     asleep_since: None,
+                    repository: String::new(),
                     ran_out: false,
                 })
                 .collect(),
@@ -215,6 +216,7 @@ mod tests {
             said: String::new(),
             made_at: Some(made_at),
             asleep_since,
+            repository: String::new(),
             ran_out: false,
         }
     }

@@ -224,7 +224,8 @@ impl Walk<'_> {
         self.say(
             "a good key says whose account it opens",
             match label {
-                Ok(label) if !label.is_empty() => Ok(()),
+                // A device is no account: its person has a name for it.
+                Ok(label) if !label.is_empty() || facts.links_with.is_some() => Ok(()),
                 other => Err(format!("{other:?}")),
             },
         )?;
@@ -256,7 +257,7 @@ impl Walk<'_> {
     /// Asked for once, twice, and as something else.
     async fn made(&mut self, name: &MachineName) -> Result<MachineRef, Over> {
         let (provider, size) = (self.provider, self.provider.facts().default_size);
-        let create = || provider.create(name, &From::Base, size);
+        let create = || provider.create(name, &From::Base, size, "");
         let made = self.patient(create).await;
         self.say(
             "a machine is made under the name asked for",
@@ -281,7 +282,7 @@ impl Walk<'_> {
             .into_iter()
             .find(|other| *other != size);
         if let Some(other) = other {
-            let _ = provider.create(name, &From::Base, other).await;
+            let _ = provider.create(name, &From::Base, other, "").await;
         }
         let found = self.find(name).await;
         self.say(
@@ -581,7 +582,7 @@ impl Walk<'_> {
     async fn copies(&mut self, name: &MachineName, id: &MachineRef) -> Result<(), Over> {
         let (provider, size) = (self.provider, self.provider.facts().default_size);
         let none = From::Copy(CopyRef("amux-test-no-such-copy".into()));
-        let from_none = provider.create(&self.name(3), &none, size).await;
+        let from_none = provider.create(&self.name(3), &none, size, "").await;
         let _ = self.say(
             "one from a copy that is not there is not made",
             match from_none {
@@ -628,7 +629,9 @@ impl Walk<'_> {
         );
         let second = self.name(2);
         let from = From::Copy(saved.id.clone());
-        let made = self.patient(|| provider.create(&second, &from, size)).await;
+        let made = self
+            .patient(|| provider.create(&second, &from, size, ""))
+            .await;
         let up = self
             .comes_to(&second, &[Power::Starting], Power::Running)
             .await;
@@ -672,7 +675,9 @@ impl Walk<'_> {
         self.say("it is listed no more", gone)?;
         let third = self.name(4);
         let from = From::Copy(brought_on.id.clone());
-        let made = self.patient(|| provider.create(&third, &from, size)).await;
+        let made = self
+            .patient(|| provider.create(&third, &from, size, ""))
+            .await;
         let up = self
             .comes_to(&third, &[Power::Starting], Power::Running)
             .await;

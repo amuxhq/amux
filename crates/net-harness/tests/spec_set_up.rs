@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use net_harness::submission;
 use node::HostId;
-use node::shared::sandboxes::set_up;
+use node::shared::sandboxes::{Sandbox, set_up};
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::{CopyRef, MachineRef, Power};
@@ -21,8 +21,8 @@ use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
 use wire::{
-    SandboxPurpose, SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript,
-    SharedSandbox, SharedSetUp, SharedSetUpScript,
+    SandboxPurpose, SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript, SharedSetUp,
+    SharedSetUpScript,
 };
 
 use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
@@ -241,7 +241,7 @@ impl Story {
         ended.await.unwrap()
     }
 
-    fn sandboxes(&self) -> Vec<(Uuid, SharedSandbox)> {
+    fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
         let runtime = self.world.net.runtime("desk").unwrap();
         runtime
             .shared()
@@ -293,8 +293,8 @@ impl Story {
     }
 }
 
-fn is_for_copy(sandbox: &SharedSandbox) -> bool {
-    sandbox.purpose() == SandboxPurpose::Copy
+fn is_for_copy(sandbox: &Sandbox) -> bool {
+    sandbox.started.purpose() == SandboxPurpose::Copy
 }
 
 /// Files under `folder` that have `text` in them.
@@ -335,7 +335,7 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
     assert_eq!(proposal.agent_id, story.tasks[0].1.as_bytes());
     assert_eq!(proposal.summary, "It gets the shop ready.");
     assert_eq!(proposal.script.unwrap().setup.trim(), WORKS);
-    assert_eq!(asked.proposal_replaces, None);
+    assert_eq!(story.saved(), None);
     let told = story.in_task(0, TOLD).await;
     assert!(told.contains("isn't set up yet. Do that first"), "{told}");
 
@@ -554,8 +554,6 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     assert_eq!(story.in_task(0, "cat node_modules").await, "ready\n");
     let copy = story.until_copied("").await;
     let asked = story.until_asked(0, 1).await;
-    let replaces = asked.proposal_replaces.unwrap();
-    assert_eq!(replaces.setup.trim(), WORKS);
     assert_eq!(asked.outside_author.as_deref(), Some("pat-dev"));
     story.answer(0, 1, SetUpAnswer::Use).await;
     story.world.until_says("desk", "A pity.").await;
@@ -621,7 +619,8 @@ async fn what_cannot_be_set_up_says_why() {
     story.world.end().await;
 }
 
-/// A script with a secret of the person's in it is not proposed at all. What
+/// A script with a secret of the person's in it is not proposed at all, and
+/// neither is one longer than a person's devices keep. What
 /// they share reaches every sandbox and is on no disk that is kept: not on the
 /// clean machine's, and not on that of a machine that was made from a copy
 /// itself.
@@ -646,6 +645,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     drop(desk);
     let steps = [
         proposes(&format!("export KEY={SECRET}")),
+        proposes(&format!("# {}", "x".repeat(16 * 1024))),
         proposes(WORKS),
         says_and_ends(OPENED),
     ];
@@ -965,7 +965,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     let name = MachineName::new(&real.mark, &[9; 16], Uuid::new_v4().as_fields().0);
     let size = provider.facts().default_size;
     let made = world.until("a machine of the copy", || async {
-        provider.create(&name, &from, size).await
+        provider.create(&name, &from, size, "").await
     });
     let made = made.await.unwrap();
     let up = world.until("it to run", || async {

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use prost::Message as _;
 use sandbox_core::chores::{Copies, Known, Loose, copies, loose, stale};
 use sandbox_core::device::{Ms, WHOSE};
 use sandbox_core::provider::{
@@ -13,14 +14,16 @@ use sandbox_core::provider::{
 };
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
-use wire::{ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox};
+use wire::{
+    ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox, SharedSandboxMachine,
+};
 
 use super::{Runtime, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, deleted, entries, sandboxes};
+use crate::shared::sandboxes::{MACHINE, SANDBOX, deleted, entries, sandboxes};
 
 /// How long after it starts a device looks, once it has heard from the
 /// others, and how long until it looks again.
@@ -34,12 +37,21 @@ const AGAIN: Duration = Duration::from_secs(2);
 /// The longest a sandbox woken for its disk's sake is waited for.
 const WAKES_WITHIN: Duration = Duration::from_secs(10 * 60);
 
-/// How long after it was last changed a sandbox for a sign-in is nobody's: a
+/// How long after it was started a sandbox for a sign-in is nobody's: a
 /// good while longer than one may take.
 const LEFT_AFTER: i64 = 60 * 60 * 1000;
 
 /// The machines nobody knows, by the account they are in.
-pub(super) type Strangers = BTreeMap<Vec<u8>, Vec<MachineName>>;
+pub(super) type Strangers = BTreeMap<Vec<u8>, Vec<Stranger>>;
+
+/// A machine nobody knows, by what amux wrote of it as it was made and by when
+/// that was: what is on it could say anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub name: MachineName,
+    pub repository: String,
+    pub made_at: Option<Ms>,
+}
 
 /// Looks now and again until the task is aborted.
 pub(super) async fn keep_up(runtime: Runtime) {
@@ -71,7 +83,7 @@ fn left_behind(list: &List, now_ms: i64) -> Vec<HostId> {
     };
     sandboxes(list)
         .filter(|(id, sandbox)| {
-            sandbox.purpose() == SandboxPurpose::SignIn && since(id) + LEFT_AFTER <= now_ms
+            sandbox.started.purpose() == SandboxPurpose::SignIn && since(id) + LEFT_AFTER <= now_ms
         })
         .map(|(id, _)| id)
         .collect()
@@ -137,8 +149,12 @@ impl ProfileRuntime {
                 }
             }
             if !unknown.is_empty() {
-                let names = unknown.into_iter().map(|machine| machine.name);
-                strangers.insert(account, names.collect());
+                let found = unknown.into_iter().map(|machine| Stranger {
+                    name: machine.name,
+                    repository: machine.repository,
+                    made_at: machine.made_at,
+                });
+                strangers.insert(account, found.collect());
             }
             let touch_every = provider.facts().touch_every;
             let in_use = self.copies_in_use();
@@ -171,14 +187,15 @@ impl ProfileRuntime {
 
     /// The machines none of the person's devices knows, by the account each
     /// is in, as last looked.
-    pub fn strange_machines(&self) -> BTreeMap<Vec<u8>, Vec<MachineName>> {
+    pub fn strange_machines(&self) -> BTreeMap<Vec<u8>, Vec<Stranger>> {
         self.sandboxes.strangers.borrow().clone()
     }
 
     fn known_sandboxes(&self) -> BTreeMap<[u8; 16], Known> {
         self.shared().read(|list| {
             let kept = entries(list).map(|(id, sandbox)| {
-                let name = sandbox.machine.map(|machine| MachineName(machine.name));
+                let machine = sandbox.machine.machine;
+                let name = machine.map(|machine| MachineName(machine.name));
                 (*id.as_bytes(), Known::Kept(name))
             });
             // Last, as one whose machine is still there is in both.
@@ -212,10 +229,10 @@ impl ProfileRuntime {
 
     fn no_stranger(&self, account: &[u8], name: &str) {
         self.sandboxes.strangers.send_modify(|strangers| {
-            if let Some(names) = strangers.get_mut(account) {
-                names.retain(|held| held.0 != name);
+            if let Some(found) = strangers.get_mut(account) {
+                found.retain(|held| held.name.0 != name);
             }
-            strangers.retain(|_, names| !names.is_empty());
+            strangers.retain(|_, found| !found.is_empty());
         });
     }
 
@@ -231,7 +248,9 @@ impl ProfileRuntime {
         Ok(())
     }
 
-    /// Takes a machine nobody knows up as the sandbox it says it is.
+    /// Takes a machine nobody knows up as the sandbox it was made for. It is
+    /// believed in one thing: the key it answers under. An agent there could
+    /// have it say anything else.
     pub(crate) async fn recover_unknown_machine(
         self: &Arc<Self>,
         account: &[u8],
@@ -251,12 +270,18 @@ impl ProfileRuntime {
         }
         let said = tokio::time::timeout(SAYS_WITHIN, asks_whose(&*provider, &machine)).await;
         let said = in_time(said).map_err(|error| refused(&error))?;
-        let held = crate::sandboxed::of_whom(&said.stdout)
+        let pubkey = crate::sandboxed::key_said(&said.stdout)
             .filter(|_| said.exit_code == 0)
             .ok_or_else(|| cannot("nothing was ever started on that machine"))?;
         let size = provider.facts().default_size;
-        let sandbox = SharedSandbox {
+        let started = SharedSandbox {
             sandbox_provider_id: account.to_vec(),
+            repository: machine.repository,
+            purpose: SandboxPurpose::Chat as i32,
+            pubkey,
+            ..SharedSandbox::default()
+        };
+        let runs_on = SharedSandboxMachine {
             machine: Some(SandboxMachine {
                 name: machine.name.0,
                 size: Some(SandboxSize {
@@ -267,9 +292,15 @@ impl ProfileRuntime {
                 ..SandboxMachine::default()
             }),
             told: true,
-            ..held
+            ..SharedSandboxMachine::default()
         };
-        self.keep_sandbox(id, &sandbox)?;
+        let kept = [
+            (format!("{MACHINE}{id}"), Some(runs_on.encode_to_vec())),
+            (format!("{SANDBOX}{id}"), Some(started.encode_to_vec())),
+        ];
+        self.shared()
+            .change_all(|_| kept.into())
+            .map_err(|error| error.to_wire())?;
         self.no_stranger(account, name);
         // It is up. It is told of this device, says what it has, and sleeps.
         let runtime = self.me();
@@ -333,8 +364,6 @@ async fn asks_whose(
 
 #[cfg(test)]
 mod tests {
-    use prost::Message as _;
-
     use super::*;
 
     /// Nobody would see one, and it may be running.

@@ -32,8 +32,13 @@ const SECRETS: [&str; 4] = ["sign-in/", PROVIDER, FILE, SECRET];
 
 /// What the person said of `host`, when they have.
 pub fn standing(list: &List, host: HostId) -> Option<Standing> {
-    let said = SharedStanding::decode(list.get(&standing_name(host))?).ok()?;
-    Some(said.standing()).filter(|said| *said != Standing::Unspecified)
+    let said = SharedStanding::decode(list.get(&standing_name(host))?);
+    Some(match said.map(|said| said.standing()) {
+        // A newer amux said something this one doesn't know: it is given
+        // nothing until somebody says so here.
+        Err(_) | Ok(Standing::Unspecified) => Standing::NotYours,
+        Ok(said) => said,
+    })
 }
 
 pub(super) fn standing_value(standing: Standing) -> Vec<u8> {
@@ -185,6 +190,16 @@ mod tests {
         set(&mut list, "sign-in/github", None, 3);
         set(&mut list, "repository/shop", Some(b"size"), 3);
         assert_eq!(devices(&list).len(), 1);
+        assert!(still_to_replace(&list, PHONE).is_empty());
+
+        // As a newer amux may write it.
+        let unknown = SharedStanding { standing: 99 }.encode_to_vec();
+        set(&mut list, &standing_name(PHONE), Some(&unknown), 5);
+        assert!(devices(&list).is_empty());
+        assert_eq!(
+            sharing(standing(&list, PHONE), true, wire::Platform::Ios),
+            Sharing::NotShared
+        );
         assert!(still_to_replace(&list, PHONE).is_empty());
 
         let removed = standing_value(Standing::Removed);

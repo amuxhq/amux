@@ -158,9 +158,9 @@ pub struct Told {
     pub name: String,
     pub power: Power,
     pub size: Size,
-    pub address: String,
     pub problem: String,
     pub made_at_ms: i64,
+    pub repository: String,
     pub held_mib: u64,
     pub disk_bytes: u64,
     pub ran_out: bool,
@@ -239,9 +239,9 @@ impl Held {
     }
 
     fn told(&self) -> Told {
-        let (size, made_at_ms) = {
+        let (size, made_at_ms, repository) = {
             let made = lock(&self.made);
-            (made.size, made.at_ms)
+            (made.size, made.at_ms, made.repository.clone())
         };
         let (held_mib, disk_bytes) = {
             let found = lock(&self.found);
@@ -255,9 +255,9 @@ impl Held {
             name: self.machine.name.clone(),
             power: self.power(),
             size,
-            address: self.machine.address(),
             problem,
             made_at_ms,
+            repository,
             held_mib,
             disk_bytes,
             ran_out,
@@ -326,7 +326,7 @@ impl Service {
     }
 
     /// One may have all that sandboxes have between them.
-    pub fn largest(&self) -> Size {
+    fn largest(&self) -> Size {
         let cpus = std::thread::available_parallelism().map_or(1, |cpus| cpus.get() as u32);
         Size {
             cpus: cpus.min(MOST_CPUS),
@@ -487,7 +487,13 @@ impl Service {
         Ok(())
     }
 
-    pub fn create(self: &Arc<Self>, name: &str, copy: Option<&str>, asked: Size) -> Done<Told> {
+    pub fn create(
+        self: &Arc<Self>,
+        name: &str,
+        copy: Option<&str>,
+        repository: &str,
+        asked: Size,
+    ) -> Done<Told> {
         check_name(name)?;
         let from = {
             let ready = lock(&self.ready);
@@ -535,6 +541,7 @@ impl Service {
         let made = Made {
             number,
             copy: copy.map(str::to_owned),
+            repository: repository.to_owned(),
             asked,
             size,
             at_ms: SystemTime::now()

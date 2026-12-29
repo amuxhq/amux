@@ -596,7 +596,7 @@ impl Dev {
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
-            server: (away && !model.planted(Plant::AsksWhileAway)).then_some(Held::Offline),
+            computer: (away && !model.planted(Plant::AsksWhileAway)).then_some(Held::Offline),
             // What it says of being busy is for moving a time limit, which is
             // left out. So is an account with no place for one more, or that
             // begins to pay, another size, and a disk that is being kept.
@@ -1116,6 +1116,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         let unmet = (!s.seen.deleted_unmet).then(|| Listed {
@@ -1125,6 +1126,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         Listing {

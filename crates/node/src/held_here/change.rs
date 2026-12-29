@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tonic::Status;
 use vm_core::{Amounts, Stage, State};
-use wire::machine_service_client::MachineServiceClient;
+use wire::machine_admin_service_client::MachineAdminServiceClient;
 use wire::{
     ErrorCode, MachineLimits, SetMachineLimitsRequest, SleepMachinesRequest, TurnOffMachinesRequest,
 };
@@ -14,7 +14,7 @@ use wire::{
 use super::{Paths, service, state};
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::{SANDBOX, entries};
+use crate::shared::sandboxes::entries;
 
 fn not(why: &str) -> wire::Error {
     wire_error(ErrorCode::FailedPrecondition, why)
@@ -36,8 +36,8 @@ pub(crate) async fn sleep_all(paths: &Paths) {
         return;
     }
     let asleep = async {
-        let mut machines = wire::machine_service_client(service(&paths.socket).await?);
-        machines.sleep_machines(SleepMachinesRequest {}).await
+        let mut root = wire::machine_admin_service_client(service(&paths.socket).await?);
+        root.sleep_machines(SleepMachinesRequest {}).await
     };
     match tokio::time::timeout(ASLEEP_WITHIN, asleep).await {
         Ok(Ok(_)) => {}
@@ -54,7 +54,7 @@ impl ProfileRuntime {
         (
             Paths,
             State,
-            MachineServiceClient<tonic::transport::Channel>,
+            MachineAdminServiceClient<tonic::transport::Channel>,
         ),
         wire::Error,
     > {
@@ -70,7 +70,7 @@ impl ProfileRuntime {
             ));
         }
         let channel = service(&paths.socket).await.map_err(said)?;
-        Ok((paths, state, wire::machine_service_client(channel)))
+        Ok((paths, state, wire::machine_admin_service_client(channel)))
     }
 
     pub(crate) async fn change_here(&self, to: Amounts) -> Result<(), wire::Error> {
@@ -110,7 +110,7 @@ impl ProfileRuntime {
     pub(crate) fn holds_sandbox(&self, id: &[u8]) -> bool {
         let sandbox = crate::HostId::from_slice(id).ok();
         let sandbox = sandbox.and_then(|id| self.shared_sandbox(id));
-        sandbox.is_some_and(|sandbox| sandbox.sandbox_provider_id == self.host().as_bytes())
+        sandbox.is_some_and(|sandbox| sandbox.started.sandbox_provider_id == self.host().as_bytes())
     }
 
     /// Forgets every sandbox that was on this computer, on every device: their
@@ -119,15 +119,14 @@ impl ProfileRuntime {
         let mine = self.host();
         let gone: Vec<_> = self.shared().read(|list| {
             entries(list)
-                .filter(|(_, sandbox)| sandbox.sandbox_provider_id == mine.as_bytes())
+                .filter(|(_, sandbox)| sandbox.started.sandbox_provider_id == mine.as_bytes())
                 .map(|(id, _)| id)
                 .collect()
         });
         for id in gone {
             let forgotten = self.mark_deleted(id).and_then(|()| {
-                let name = format!("{SANDBOX}{id}");
-                let deleted = self.shared().delete(&name);
-                deleted.map(drop).map_err(|error| error.to_wire())
+                let forgotten = self.forget_sandbox(id);
+                forgotten.map_err(|error| error.to_wire())
             });
             if let Err(error) = forgotten {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox that went is still listed");

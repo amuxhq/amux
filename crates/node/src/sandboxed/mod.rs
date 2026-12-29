@@ -24,16 +24,16 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
+use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
-use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
+use sandbox_guest::{programs, scripts};
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use wire::{
     ErrorCode, ErrorReason, ListedSecret, SandboxConfig, SandboxState, SandboxStep, SetUpKept,
-    sandbox_config,
 };
 
 use crate::runtime::ProfileRuntime;
@@ -58,8 +58,6 @@ const LOOK: Duration = Duration::from_secs(1);
 /// Longer than this from one look to the next, in milliseconds, and the
 /// machine stood still between them.
 const STOOD_STILL: u64 = 5_000;
-/// A disk with less left than this is nearly full.
-const ROOM: u64 = 1 << 30;
 /// How long the command that stops the machine has. A provider may take a
 /// minute to stop one.
 const STOP_WITHIN: Duration = Duration::from_secs(150);
@@ -243,6 +241,21 @@ fn is_last<'a>(
     chats(rows, own).eq([agent])
 }
 
+/// `news` as the agents here read it.
+fn in_a_message(news: &News) -> String {
+    match news {
+        News::SetUpFailed(said) => format!(
+            "This sandbox's setup failed, and you are working without it:\n\n{said}\n\nCarry on. \
+             Set up what your work needs yourself, and if `{}` is what is wrong, put that right.",
+            scripts::SET_UP
+        ),
+        News::NearlyFull => "This sandbox's disk is nearly full: less than 1 GB is left. Delete \
+             what you don't need, such as build output, caches and unused Docker images, before \
+             you write more."
+            .to_owned(),
+    }
+}
+
 /// `unpushed` as a person reads it.
 fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
     let of = |n: u32, one: &str, several: &str| match n {
@@ -274,6 +287,8 @@ struct Now {
     using: usize,
     used_at: Option<u64>,
     looked_at: Option<u64>,
+    /// What the agents at work here were told of it.
+    told: news::Told,
 }
 
 pub(crate) struct Sandboxed {
@@ -653,7 +668,7 @@ impl Sandboxed {
         }
     }
 
-    async fn look(&self, runtime: &Arc<ProfileRuntime>) {
+    async fn look(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) {
         self.dials_after_standing_still(runtime);
         let Some(going_on) = self.going_on(runtime).await else {
             return;
@@ -679,6 +694,7 @@ impl Sandboxed {
             });
             act
         };
+        self.tells_agents(runtime, free).await;
         // Settling leads to stopping, and each that fails to rousing.
         while let Some(doing) = act {
             act = match doing {
@@ -712,6 +728,49 @@ impl Sandboxed {
                     None
                 }
             };
+        }
+    }
+
+    /// Tells the agents at work here what they can't see of the sandbox. What
+    /// nobody is at work to hear waits for whoever is next.
+    async fn tells_agents(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>, free: Option<u64>) {
+        let news = {
+            let state = self.state.borrow();
+            let failed = (state.step() == SandboxStep::Failed).then_some(&*state.said);
+            self.now.lock().unwrap().told.next(failed, free)
+        };
+        let Some(news) = news else { return };
+        let own = runtime.host();
+        let rows = runtime.read_store(|store| store.agents()).await;
+        let mut rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+        rows.retain(|row| {
+            row.agent.host == own.as_bytes()
+                && row.native.is_none()
+                && row.lifecycle == wire::Lifecycle::Live as i32
+                && row.status.phase() == wire::Phase::Working
+        });
+        if rows.is_empty() {
+            return;
+        }
+        self.now.lock().unwrap().told.told(&news);
+        for row in rows {
+            let (Ok(awake), Ok(agent)) =
+                (self.enter(), crate::changes::named_agent(&row.agent.agent))
+            else {
+                continue;
+            };
+            let body = wire::envelope::Body::Message(wire::MessageBody {
+                text: in_a_message(&news),
+                attachments: Vec::new(),
+            });
+            let runtime = runtime.clone();
+            tokio::spawn(async move {
+                let id = uuid::Uuid::new_v4().as_bytes().to_vec();
+                if let Err(error) = runtime.tell_agent(agent, id, body).await {
+                    tracing::warn!(%error, "an agent was not told of its sandbox");
+                }
+                drop(awake);
+            });
         }
     }
 

@@ -541,6 +541,28 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     story.world.end().await;
 }
 
+/// The shop's own script fails where the task runs it. Its agent starts all the
+/// same, and hears of it in the middle of its work.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_hears_that_the_setup_of_its_own_sandbox_failed() {
+    let files = [(".agents/setup", "echo no such tool; exit 3\n")];
+    let mut story = Story::new(&files).await;
+    let hears = Step::WaitFor {
+        path: ".git/heard".into(),
+    };
+    story
+        .start([vec![hears], says_and_ends(OPENED)].concat())
+        .await;
+    story
+        .world
+        .until_says("desk", "This sandbox's setup failed")
+        .await;
+    story.world.until_says("desk", "no such tool").await;
+    story.in_task(0, "touch .git/heard").await;
+    story.until_task_opens(0).await;
+    story.world.end().await;
+}
+
 /// An agent finds that the shop cannot be set up, and writes no script. That
 /// is said of the shop for as long as its chat is there, and asks nothing.
 #[tokio::test(flavor = "multi_thread")]

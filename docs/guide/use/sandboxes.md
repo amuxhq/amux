@@ -367,11 +367,11 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
 | This sandbox ran out of memory and started again | Your own server ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
-| This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
+| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. Otherwise ask it to delete what it doesn't need. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. What boat itself says is under it. |
 | This sandbox started but didn't answer, so amux stopped it | amux tried for 15 minutes. Choose **Try Again**. |
-| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same: ask it to look. |
+| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. |
 | boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
 | Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

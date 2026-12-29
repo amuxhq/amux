@@ -286,6 +286,12 @@ change to it is part of the agent's ordinary work, and counts once merged.
 Otherwise Git leaves both files out in every sandbox's checkout, so they are in
 nobody's change by accident.
 
+**The agents at work are told what they can't see** (`sandbox-core`'s `news`):
+that the setup of the sandbox they are in failed, with the end of what it
+printed, and that its disk has less than 1 GB left. Each is a message from amux,
+sent once, and the second again only after there was twice that much room. With
+nobody at work it waits, since a message begins a turn.
+
 **One device makes a copy,** the one the person said yes on, unlike everything
 else about sandboxes. Its steps are long, and each decides the next, so two
 devices at it would do everything twice. It keeps its progress in the shared

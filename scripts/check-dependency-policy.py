@@ -41,7 +41,7 @@ CORES_ALLOWED_LOCAL = {
     "secret-core": {"wire"},
     "secret-lock": set(),
     "shared-values": set(),
-    "sign-ins": set(),
+    "sign-ins": {"wire"},
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
     # work on its text, which a native calls off the core's lock. How much of

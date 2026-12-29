@@ -972,7 +972,7 @@ The allowed sets encode the layering above:
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `secret-core` | at most `wire` | the request it judges is the one kept on an agent's row, and read there by whoever allows it |
 | `secret-lock` | nothing in the workspace | `client` locks and opens secrets with it for every app and command, and no daemon ever does |
-| `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
+| `sign-ins` | `wire` | it reads the one form a shared sign-in has; the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `secret-core`, `sign-ins`, `terminal`, `tls`, `wire` | the agent core's driver with each provider's host inside it, what makes the web requests and runs the commands that take a person's key, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |

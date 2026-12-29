@@ -556,6 +556,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
     }
 
     fn hand_messages(state: &mut State<FORGET>, emit: &mut Emit) {
+        // A prompt's row is drawn as the provider reflects it, and is its
+        // turn's first: a message handed over sooner would be drawn above it.
+        if !state.shared.awaiting_reflection().is_empty() {
+            return;
+        }
         for envelope in state.shared.messages_to_hand() {
             Self::hand_message(&mut state.shared, emit, &envelope);
         }

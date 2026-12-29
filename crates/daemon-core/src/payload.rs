@@ -166,8 +166,7 @@ pub enum ClientRequest {
         bytes: Vec<u8>,
     },
     GetBlob(#[serde(with = "codec::message")] wire::GetBlobRequest),
-    /// A write to one of this host's agents' reviews, under the reviews
-    /// experiment.
+    /// A write to one of this host's agents' reviews.
     Review(Box<crate::reviews::Write>),
     /// Keep this machine's client's unsent draft of the agent.
     UpdateDraft {

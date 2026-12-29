@@ -25,7 +25,7 @@ use wire::{Attachment, ByteKey, PromptInput};
 
 use crate::ReviewChip;
 use crate::act::Gone;
-use crate::kit::{Memo, Ms, Outcome, Words};
+use crate::kit::{ChatId, Memo, Ms, Outcome, Told, Words};
 use crate::message::{Message, MessageAct, NotAttached};
 pub use crate::{ClientCommand, Lands, Underway};
 
@@ -123,7 +123,21 @@ pub enum Notice {
     NotRestarted(String),
 }
 
+/// The newest turn there is, by its number; zero before the first.
+fn newest_turn(state: &ui_state::SessionState) -> u64 {
+    let mut turns = state.transcript().turns();
+    turns.next_back().map_or(0, |turn| turn.record.id)
+}
+
 impl Composer {
+    /// Its agent's `program` was signed in from here.
+    pub(crate) fn signed_in(&mut self, chat: &ChatId, program: &str, told: &Told) {
+        let state = told.session(chat).map(|session| session.state());
+        if let Some(state) = state.filter(|state| state.agent().provider == program) {
+            self.signed_in_after = Some(newest_turn(state));
+        }
+    }
+
     /// Bytes of an attachment currently held in the composer draft or in a
     /// waiting parcel for a starting agent, by hash.
     pub fn blob(&self, hash: &[u8]) -> Option<std::sync::Arc<[u8]>> {
@@ -166,6 +180,8 @@ pub struct Composer {
     /// it is there, after the files they carry.
     parcels: Vec<Parcel>,
     restarting: Option<Restarting>,
+    /// Its agent was signed in from here since this turn, the newest then.
+    signed_in_after: Option<u64>,
     commanding: Option<Commanding>,
     /// Waiting messages being taken back, with what they say.
     withdrawing: Vec<Withdrawing>,

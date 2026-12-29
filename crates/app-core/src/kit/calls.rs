@@ -96,6 +96,8 @@ macro_rules! with_calls {
             Change Profile SecretService delete_secret DeleteSecret(wire::DeleteSecretRequest) -> wire::DeleteSecretResponse;
 
             Converse Host HostService sign_in_program SignInProgram(wire::SignInProgramRequest) -> wire::SignInProgramResponse;
+            Ask Host HostService check_programs CheckPrograms(wire::CheckProgramsRequest) -> wire::CheckProgramsResponse;
+            Listen Host HostService update_program UpdateProgram(wire::UpdateProgramRequest) -> wire::UpdateProgramResponse;
             Listen Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
             Ask Host HostService get_catalogue GetCatalogue(wire::GetCatalogueRequest) -> wire::GetCatalogueResponse;
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;

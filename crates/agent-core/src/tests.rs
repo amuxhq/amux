@@ -834,6 +834,7 @@ fn a_lifecycle_exit_decided_mid_turn_is_a_violation() {
         turn_running: true,
         deadline_passed: false,
         suspension_due: false,
+        told_to_rest: false,
         waits_without_daemon: false,
         housekeeping_settled: false,
     });
@@ -1022,6 +1023,24 @@ fn a_turn_cancels_the_timer_and_its_end_arms_it_afresh() {
     assert!(!closes(&out) && run.agent.exiting().is_none(), "{out:?}");
 }
 
+/// Its sign-in is another now: an idle agent suspends at once, to start its
+/// provider with it, whether or not it suspends by itself. A turn goes on.
+#[test]
+fn an_idle_agent_told_to_rest_suspends_and_a_working_one_goes_on() {
+    let mut run = Run::start(&spec(false, None));
+    run.on(Input::DaemonDials { connection: DAEMON });
+    run.fact(json!({"type": "ready"}));
+    run.prompt("p1", "hello");
+    run.reflect("p1");
+    let out = run.frame(ctl_frame::Of::Rest(wire::Rest {}));
+    assert!(!closes(&out) && run.agent.exiting().is_none(), "{out:?}");
+    run.turn_end();
+    let out = run.frame(ctl_frame::Of::Rest(wire::Rest {}));
+    assert!(closes(&out), "{out:?}");
+    assert!(dumps(&out).is_empty(), "{:?}", dumps(&out));
+    assert_eq!(provider_exits(&mut run), Some(ExitCause::Suspended));
+}
+
 /// A background job, the turn the provider owes for its end, a wake-up
 /// and a grant for the session each keep the agent from suspending.
 #[test]
@@ -1131,6 +1150,7 @@ fn a_suspension_armed_while_busy_or_decided_early_is_a_violation() {
         turn_running: false,
         deadline_passed: false,
         suspension_due: false,
+        told_to_rest: false,
         waits_without_daemon: false,
         housekeeping_settled: true,
     });
@@ -1283,6 +1303,7 @@ fn a_suspension_armed_or_decided_before_housekeeping_settles_is_a_violation() {
         turn_running: false,
         deadline_passed: false,
         suspension_due: true,
+        told_to_rest: false,
         waits_without_daemon: false,
         housekeeping_settled: false,
     });

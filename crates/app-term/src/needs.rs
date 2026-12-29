@@ -30,7 +30,8 @@ impl Needs {
         }
     }
 
-    /// What a chat says of its sandbox, else of the keys its agent uses.
+    /// What a chat says of its sandbox, else that its agent is signed out,
+    /// else of the keys its agent uses.
     pub(crate) fn of_chat(chat: &ChatPane) -> Self {
         let used = chat.keys_in_use.as_ref().map(|it| {
             let doing = it.doing.iter().map(|said| format!("Sending {said}"));
@@ -49,7 +50,8 @@ impl Needs {
                 ..Notice::default()
             }
         });
-        Self::of_notice(chat.sandbox.as_ref().or(used.as_ref()))
+        let sandbox = chat.sandbox.as_ref();
+        Self::of_notice(sandbox.or(chat.composer.sign_in.as_ref()).or(used.as_ref()))
     }
 
     pub fn is_empty(&self) -> bool {

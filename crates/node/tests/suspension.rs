@@ -134,11 +134,11 @@ async fn a_daemon_on_its_way_out_records_no_exit_and_the_next_start_decides() {
     daemon.shutdown().await.unwrap();
 }
 
-/// Switching the experiment off stops new suspensions only: a row left
+/// Switching suspension off stops new suspensions only: a row left
 /// suspended is still left alone by the sweep, resumed by a message as its
 /// first input, and marked exited as stopped when the person closes it.
 #[tokio::test(flavor = "multi_thread")]
-async fn with_the_experiment_off_a_suspended_row_is_still_woken_and_closed() {
+async fn with_suspension_off_a_suspended_row_is_still_woken_and_closed() {
     let install = Install::new();
     let napper = SyntheticAgent::new(&install, "napper", SEGMENTS);
     napper.write_spec();

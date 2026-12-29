@@ -520,12 +520,12 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
 - **An ask this build cannot read** (one a newer amux added): `Can't answer this here` and why; ctrl+x stops
   the turn.
 
-When the agent's account needs signing in again, a notice above the composer says so with the provider's message,
-where to do it in its host's words (`Run claude and sign in with /login on desk`; an agent's backticked
-commands drawn as code) and `Signed in elsewhere? Send a message to try
-again.` It is not an ask and takes nothing over: nothing here can sign in, so the composer keeps sending, a send
-is the retry, and the provider's next good answer clears the notice ([INTERPRETERS.md](INTERPRETERS.md) says
-when a running provider sees a credential signed in elsewhere).
+When the agent's account needs signing in again, a card above the composer says so (`Claude isn’t signed in on
+desk.`) with the account and `[Sign In]`, which Tab reaches. It runs the tool's own sign-in on that computer; the page
+opens here, and the sheet takes the code it ends with. An agent amux can't sign in has its own words for how instead,
+its commands drawn as code. The card is not an ask and takes nothing over: the composer keeps sending, a send is the
+retry, and the provider's next good answer clears it ([INTERPRETERS.md](INTERPRETERS.md) says when a running
+provider sees a credential signed in elsewhere).
 
 After an answer the box shows one sending line; if the connection dropped before a reply, `r` resends and `d`
 discards. Answered, an ask becomes a step in the feed: `Answered 2 questions` with each question and `→ the

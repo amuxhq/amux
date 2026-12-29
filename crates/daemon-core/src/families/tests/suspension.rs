@@ -311,10 +311,10 @@ fn a_wake_for_an_agent_the_daemon_is_ending_is_refused_at_once() {
     assert_eq!(refusal_of(&out, first), None, "the first wake still waits");
 }
 
-/// Switched off or on, the start's sweep finds a suspended agent's
-/// directory unlocked, as it is, and leaves its row as it was.
+/// The start's sweep finds a suspended agent's directory unlocked, as it is,
+/// and leaves its row as it was.
 #[test]
-fn the_sweep_leaves_a_suspended_row_alone_with_the_experiment_on_or_off() {
+fn the_sweep_leaves_a_suspended_row_alone() {
     for mut rig in [suspension_rig(true), {
         let mut rig = rig();
         rig.daemon.families.swept = false;
@@ -916,7 +916,7 @@ fn a_resume_after_a_suspension_keeps_the_run_and_any_other_starts_a_new_one() {
 /// A restart caught a close after its filing was stored and before the
 /// suspension it met was finished: the row is live, closed and
 /// suspended. The start marks it exited as stopped, so nothing resumes
-/// it and undoes the close, with the experiment on or off.
+/// it and undoes the close.
 #[test]
 fn a_closed_row_left_suspended_is_marked_stopped_at_start() {
     for mut rig in [suspension_rig(true), suspension_rig(false), {

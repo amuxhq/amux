@@ -34,7 +34,7 @@ pub struct Sandboxes {
     pub keys: BTreeSet<String>,
     /// What each program's sign-in shows, step by step: the next once
     /// something is typed.
-    pub sign_ins: BTreeMap<String, Vec<wire::ProgramSignInPage>>,
+    pub sign_ins: BTreeMap<String, Vec<Card>>,
     pub files: BTreeMap<String, wire::FindFilesResponse>,
     /// What is in each text kept for sandboxes; one that is not here is not
     /// written yet.
@@ -130,6 +130,8 @@ pub(crate) fn answer(
         Request::Sandboxes(_)
             | Request::ConnectSandboxProvider(_)
             | Request::SignInProgram(_)
+            | Request::CheckPrograms(_)
+            | Request::UpdateProgram(_)
             | Request::WantAwake(_)
             | Request::FindFiles(_)
             | Request::FindFile(_)
@@ -172,7 +174,11 @@ pub(crate) fn answer(
         request,
         Request::SetUpSandboxes(_) | Request::ChangeSandboxes(_) | Request::TurnOffSandboxes(_)
     );
-    if !on && !of_a_computer {
+    let of_a_program = matches!(
+        request,
+        Request::SignInProgram(_) | Request::CheckPrograms(_) | Request::UpdateProgram(_)
+    );
+    if !on && !of_a_computer && !of_a_program {
         return Ok(one(async { Err(no_such_service()) }));
     }
     macro_rules! done {
@@ -299,10 +305,9 @@ pub(crate) fn answer(
                         if !first {
                             said(&written).await;
                         }
-                        let page = pages.pop_front();
-                        let over = page.is_none();
-                        let state = Some(page.map_or(Card::Done(true), Card::Page));
-                        let card = Some(wire::ProgramSignInCard { state });
+                        let card = pages.pop_front().unwrap_or(Card::Done(true));
+                        let over = !matches!(card, Card::Page(_));
+                        let card = Some(wire::ProgramSignInCard { state: Some(card) });
                         let said = wire::SignInProgramResponse {
                             card,
                             sign_in: None,
@@ -314,6 +319,10 @@ pub(crate) fn answer(
                 .boxed_local(),
             )
         }
+        // What it finds is on the device's entry, as a test says it there.
+        Request::CheckPrograms(_) => one(async { Ok(Response::CheckPrograms(Box::default())) }),
+        // It goes on until the app stops listening.
+        Request::UpdateProgram(_) => Box::pin(futures_util::stream::pending()),
         Request::FindFiles(find) => {
             let found = kept.borrow().files.get(&find.repository).cloned();
             let found = Response::FindFiles(Box::new(found.unwrap_or_default()));

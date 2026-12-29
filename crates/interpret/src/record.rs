@@ -350,6 +350,7 @@ impl Run {
             },
             Event::DaemonLost => json!({ "event": "daemon_lost" }),
             Event::StopRequested => json!({ "event": "stop" }),
+            Event::SignedIn => json!({ "event": "signed_in" }),
             Event::Exiting(end) => json!({
                 "event": "exiting",
                 "cause": end.cause,

@@ -647,7 +647,7 @@ impl Engine {
                 .agent
                 .signed_in_at
                 .as_ref()
-                .is_some_and(|path| !path.exists())
+                .is_some_and(|path| !in_home(path).exists())
     }
 
     async fn signed_out_error(&mut self, id: &Value) {
@@ -1540,4 +1540,12 @@ fn capitalized(word: &str) -> String {
 /// are different ids.
 fn key(id: &Value) -> String {
     id.to_string()
+}
+
+/// A path that starts with `~/`, in the home the agent runs in.
+fn in_home(path: &std::path::Path) -> std::path::PathBuf {
+    match (path.strip_prefix("~"), os::paths::home_dir()) {
+        (Ok(below), Some(home)) => home.join(below),
+        _ => path.to_owned(),
+    }
 }

@@ -471,6 +471,7 @@ impl Values {
                 },
                 "daemon_lost" => Event::DaemonLost,
                 "stop" => Event::StopRequested,
+                "signed_in" => Event::SignedIn,
                 "exiting" => Event::Exiting(IncarnationEnd {
                     cause: recorded["cause"].as_i64().unwrap_or_default() as i32,
                     detail: recorded["detail"]

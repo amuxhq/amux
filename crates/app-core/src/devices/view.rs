@@ -4,7 +4,7 @@ use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
 use crate::kit::Given;
-use crate::{Act, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
+use crate::{Act, Button, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
 
 /// The device list of the profile in front, with what is being done to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -69,8 +69,8 @@ pub struct DeviceRow {
     pub last_error: Option<String>,
     /// Where it was found nearby; what pairing dials.
     pub addresses: Vec<String>,
-    /// The coding tools it has that said whether they are signed in; with
-    /// none there, the ones to install.
+    /// The coding tools it has that said whether they are signed in, and `gh`;
+    /// with none of the tools there, the ones to install.
     pub tools: Vec<DeviceTool>,
     /// Opens its page.
     pub open: Offer,
@@ -90,27 +90,18 @@ pub struct DeviceRow {
     pub remove: Offer,
 }
 
-/// A coding tool on a device.
+/// A program on a device: a coding tool, or `gh`. Drawn as given.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DeviceTool {
-    /// Which program it is: "claude", "codex".
-    pub provider: String,
+    /// Which it is: "claude", "codex", "github".
+    pub program: String,
     pub name: String,
-    pub state: DeviceToolState,
-}
-
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
-pub enum DeviceToolState {
-    SignedIn,
-    /// With the command that signs in to it there; empty where amux knows
-    /// none.
-    SignedOut {
-        command: String,
-    },
-    /// Where its makers say how to get it.
-    NotInstalled {
-        url: String,
-    },
+    /// How it stands there; code is between backticks.
+    pub line: String,
+    pub signed_in: bool,
+    pub buttons: Vec<Button>,
+    /// What is rarely wanted.
+    pub menu: Vec<Button>,
 }
 
 /// A pairing this device has on screen.

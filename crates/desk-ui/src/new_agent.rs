@@ -343,6 +343,7 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         NeedOf::Computer(of) => device_tile(ui_parts::devices::icon(*of), TILE),
         NeedOf::Cloud => device_tile(icons::CLOUD, TILE),
         NeedOf::Agent(agent) => provider_tile(agent, &it.name, TILE),
+        NeedOf::Key => device_tile(icons::KEY, TILE),
         NeedOf::Repository => device_tile(icons::GIT_BRANCH, TILE),
         NeedOf::Files => device_tile(icons::FILE_TEXT, TILE),
         NeedOf::Personal => device_tile(icons::USER, TILE),

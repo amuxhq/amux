@@ -421,14 +421,6 @@ pub(super) fn draw(
     let mut bottom = Lines::default();
     let composer = &pane.composer;
     let mode = composer.mode.clone();
-    if let Some(sign_in) = &composer.sign_in
-        && !matches!(mode, Composer::Native { .. } | Composer::Ended)
-    {
-        for line in words::sign_in_notice(&host, sign_in, width, theme) {
-            bottom.push(line);
-        }
-        bottom.push(Line::default());
-    }
     if pane.start.is_some() {
         for line in words::start_unknown_notice(&host, width, theme) {
             bottom.push(line);

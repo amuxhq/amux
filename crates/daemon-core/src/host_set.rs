@@ -74,6 +74,10 @@ type Experimental = wire::experimental::Map;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct OfSandboxes(#[serde(with = "codec::message")] wire::SandboxesOnHost);
 
+/// What a trusted host said of its `gh`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct ItsGitHub(#[serde(with = "codec::message")] wire::GitHubOnHost);
+
 /// What commands in a trusted host's terminals wait to be allowed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Waiting(#[serde(with = "codec::messages")] Vec<wire::ApprovalRequest>);
@@ -105,6 +109,8 @@ pub struct HostSet {
     experimental: BTreeMap<HostId, Experimental>,
     #[serde(default)]
     sandboxes_on: BTreeMap<HostId, OfSandboxes>,
+    #[serde(default)]
+    github: BTreeMap<HostId, ItsGitHub>,
     #[serde(default)]
     approvals: BTreeMap<HostId, Waiting>,
     /// The set as last published, by host id.
@@ -404,6 +410,18 @@ impl Daemon {
         }
     }
 
+    /// What a trusted host said of GitHub's program there.
+    pub(crate) fn github_said(&mut self, host: HostId, said: Option<wire::GitHubOnHost>) {
+        let said = said.map(ItsGitHub);
+        let before = match said.clone() {
+            Some(said) => self.host_set.github.insert(host, said),
+            None => self.host_set.github.remove(&host),
+        };
+        if before != said {
+            self.touched.host_set = true;
+        }
+    }
+
     /// What a trusted host said waits to be allowed in its terminals.
     pub(crate) fn approvals_said(&mut self, host: HostId, said: Vec<wire::ApprovalRequest>) {
         let said = (!said.is_empty()).then_some(Waiting(said));
@@ -529,6 +547,7 @@ impl Daemon {
                         .sandboxes_on
                         .get(&host)
                         .map(|said| said.0.clone()),
+                    github: self.host_set.github.get(&host).map(|said| said.0.clone()),
                     approvals: self
                         .host_set
                         .approvals

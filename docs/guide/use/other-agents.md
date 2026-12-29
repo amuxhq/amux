@@ -19,14 +19,19 @@ Grok. It can also run any other agent that speaks the Agent Client Protocol
 
 A device offers one of these once the agent is installed there, so that
 amux finds its program on the `PATH` it starts agents with. amux never
-installs an agent for you. Sign in to each agent its own way before you start
-one, for example with `opencode auth login` or `grok login`. An agent started before you signed
-in waits and says it isn't signed in. Whatever you send it waits too. Sign in,
-then send it a message, and it starts and answers everything in order.
+installs an agent on your devices for you. In a [sandbox](sandboxes.md) it does,
+once you start one there.
+
+Sign in to Antigravity or Grok from amux: in
+[**Devices**](../get-started/add-another-computer.md#sign-in-its-coding-tools),
+or where New Agent or a chat says you aren't signed in. OpenCode has its own
+command, `opencode auth login`, to run on the device. An agent started before you
+signed in waits, and so does whatever you send it. Sign in, then send it a
+message, and it starts and answers everything in order.
 
 New Agent, in the terminal and in the Mac and iPhone apps, lists every agent
 the chosen device offers, by name, your own among them. An agent that isn't
-signed in there says so, with what to do. Antigravity, OpenCode and Grok list
+signed in there says so, with **Sign In** beside it. Antigravity, OpenCode and Grok list
 their models there as soon as the device has asked them, which it does when
 amux starts, without leaving a conversation in the agent's own history. For an
 agent you added yourself, amux learns its models from your first conversation

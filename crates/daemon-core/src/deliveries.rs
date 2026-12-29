@@ -10,11 +10,10 @@
 //! decides, from its own. It answers that a row is stale when the parent is
 //! gone, has exited (resuming an exited agent begins a new run, which is
 //! waiting for nothing from the old one), or is in a run the row's
-//! incarnation is not of, and the row is dropped. Under the suspension
-//! experiment a run carries on across the resumes that follow a suspension
-//! or a restart, so a report for any incarnation of it counts; without it,
-//! only the current incarnation's. The one thing this host judges is its
-//! own trust: a row for a parent on a host it is no longer paired with is
+//! incarnation is not of, and the row is dropped. A run carries on across
+//! the resumes that follow a suspension or a restart, so a report for any
+//! incarnation of it counts. The one thing this host judges is its own
+//! trust: a row for a parent on a host it is no longer paired with is
 //! dropped. A parent that is only out of reach keeps its rows waiting, and
 //! once one of its rows finds it unreachable the rest of its rows wait for
 //! the next pass rather than each waiting out a full patience. A pass that
@@ -821,7 +820,7 @@ impl Daemon {
 
     /// Whether a child's report for the recipient's `incarnation` is for
     /// its current run: the incarnation the run began at or a later one,
-    /// as the suspension experiment keeps it, else exactly the current one.
+    /// or exactly the current one where no start is kept.
     pub(crate) fn of_current_run(
         &self,
         row: &store::AgentRow,
@@ -1740,20 +1739,6 @@ mod tests {
         assert_eq!(violations(&out), vec![crate::REPORT_HANDED_TWICE]);
     }
 
-    /// A daemon with a fresh in-memory store.
-    fn suspension_daemon(dir: &tempfile::TempDir) -> Daemon {
-        let store = Sqlite::open_in_memory(OWN).expect("a store opens");
-        Daemon::new(
-            store,
-            StartOptions {
-                generation: 1,
-                agents: dir.path().to_path_buf(),
-                budget: crate::StepBudget::UNLIMITED,
-                ..StartOptions::default()
-            },
-        )
-    }
-
     fn resumed(out: &[Output], agent: AgentId) -> bool {
         out.iter().any(|output| {
             matches!(
@@ -1767,31 +1752,25 @@ mod tests {
     }
 
     #[test]
-    fn a_childs_report_resumes_a_suspended_parent_with_the_experiment_on_or_off() {
-        for on in [true, false] {
-            let dir = tempfile::tempdir().expect("a temporary directory");
-            let mut daemon = if on {
-                suspension_daemon(&dir)
-            } else {
-                daemon(&dir)
-            };
-            let mut parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
-            parent.incarnation = 1;
-            parent.exit_cause = wire::ExitCause::Suspended as i32;
-            daemon.store.put_agent(&parent).unwrap();
-            let key = daemon.own_key(PARENT);
-            owe_report(&mut daemon, key);
-            let out = step(&mut daemon, Input::Swept);
-            assert!(resumed(&out, PARENT), "{out:?}");
-            assert_eq!(violations(&out), Vec::<crate::Check>::new());
-        }
+    fn a_childs_report_resumes_a_suspended_parent() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let mut daemon = daemon(&dir);
+        let mut parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
+        parent.incarnation = 1;
+        parent.exit_cause = wire::ExitCause::Suspended as i32;
+        daemon.store.put_agent(&parent).unwrap();
+        let key = daemon.own_key(PARENT);
+        owe_report(&mut daemon, key);
+        let out = step(&mut daemon, Input::Swept);
+        assert!(resumed(&out, PARENT), "{out:?}");
+        assert_eq!(violations(&out), Vec::<crate::Check>::new());
     }
 
     #[test]
     fn a_report_for_an_earlier_incarnation_of_the_parents_run_is_taken_and_one_from_before_is_stale()
      {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let mut daemon = suspension_daemon(&dir);
+        let mut daemon = daemon(&dir);
         let mut parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
         parent.incarnation = 3;
         daemon.store.put_agent(&parent).unwrap();
@@ -2005,7 +1984,7 @@ mod tests {
     #[test]
     fn a_report_refused_as_exiting_waits_for_the_exit_and_resumes_a_parent_that_suspended() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let mut daemon = suspension_daemon(&dir);
+        let mut daemon = daemon(&dir);
         let mut parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
         parent.incarnation = 1;
         daemon.store.put_agent(&parent).unwrap();
@@ -2060,7 +2039,7 @@ mod tests {
     #[test]
     fn a_report_waiting_out_a_suspension_the_person_stopped_resumes_nothing() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let mut daemon = suspension_daemon(&dir);
+        let mut daemon = daemon(&dir);
         let mut parent = AgentRow::new(daemon.own_key(PARENT), 1, "/src");
         parent.incarnation = 1;
         daemon.store.put_agent(&parent).unwrap();

@@ -86,42 +86,6 @@ const TASK: u8 = 1;
 /// Set on what the sandbox writes by itself.
 const OWN: u8 = 0x80;
 
-/// A mistake put in on purpose, which the checker must find.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Plant {
-    /// A device deletes machines of sandboxes it never heard of.
-    DeletesUnfamiliar,
-    /// The sandbox takes a message once it has begun to sleep.
-    AcceptsAtRest,
-    /// The sandbox writes while its record says that it ended cleanly.
-    WritesWhileMarked,
-    /// A sandbox that is woken leaves the record of a clean end as it is.
-    KeepsMarkAwake,
-    /// It goes to sleep without recording that it ended cleanly.
-    SleepsUnmarked,
-    /// A deletion is kept in the sandbox's entry alone, which a device that
-    /// has not heard of it writes again.
-    DeletesInPlace,
-    /// A device that has not got the sandbox's work makes its machine too.
-    AnybodyMakes,
-    /// The machine's name is picked as it is asked for, and kept only once
-    /// the provider has answered.
-    NamesTooLate,
-    /// A lost machine is made again, empty.
-    ForgetsItWasThere,
-    /// What a device tells the sandbox replaces what others told it.
-    TellsOverNewer,
-    /// A device that restarts takes what it finds in the list as known.
-    ForgetsNews,
-    /// Machines of deleted sandboxes are left for the device that deleted.
-    LeavesDeleted,
-    /// A device wakes a sandbox it last heard of as at work, however often
-    /// that brought nothing new.
-    WakesForNothing,
-    /// A device asks a computer that is away.
-    AsksWhileAway,
-}
-
 /// The kind of provider the sandbox is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -167,7 +131,6 @@ pub struct SandboxLife {
     /// It begins with the sandbox asleep after its first turn, both devices
     /// holding its chat, and not with its first start.
     pub asleep: bool,
-    pub plant: Option<Plant>,
     pub facts: Facts,
 }
 
@@ -217,11 +180,6 @@ impl Kept {
             deleted,
         }
     }
-}
-
-/// The name [`Plant::NamesTooLate`] gives the machine that is made next.
-fn late_name(made: u8) -> u8 {
-    made.wrapping_add(100)
 }
 
 /// The name of a machine of the sandbox's.
@@ -512,8 +470,6 @@ pub enum Action {
     ComesBack,
     /// A long while passes.
     Later,
-    /// Something writes in a sandbox that has settled: planted.
-    Strays(u8),
 }
 
 /// Not now: whatever the reason, the same is done about it.
@@ -574,43 +530,30 @@ impl Dev {
     }
 
     /// What it asks itself what is next with, as `model` has it.
-    fn asks(
-        &self,
-        kept: &Kept,
-        deleted: bool,
-        model: &SandboxLife,
-        away: bool,
-        now: Ms,
-    ) -> (Entry, Seen) {
+    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, away: bool) -> (Entry, Seen) {
         let left_at_work = self.link.is_none() && at_work(&self.copy.chat);
-        let heard = match model.planted(Plant::WakesForNothing) {
-            true => (now, 0),
-            false => (self.copy.generation, self.copy.chat.len() as u64),
-        };
-        let anybody = model.planted(Plant::AnybodyMakes);
-        let mut entry = kept.entry(deleted, model);
-        entry.told |= anybody;
+        let heard = (self.copy.generation, self.copy.chat.len() as u64);
         let seen = Seen {
-            wanted: self.wants() || anybody && self.task,
+            wanted: self.wants(),
             at_work: left_at_work.then_some(heard),
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
-            computer: (away && !model.planted(Plant::AsksWhileAway)).then_some(Held::Offline),
+            computer: away.then_some(Held::Offline),
             // What it says of being busy is for moving a time limit, which is
             // left out. So is an account with no place for one more, or that
             // begins to pay, another size, and a disk that is being kept.
             ..Seen::default()
         };
-        (entry, seen)
+        (kept.entry(deleted, model), seen)
     }
 
     /// Looks whether what a sandbox is told has changed. It may have since
     /// this device was last on, so the first look counts as a change.
-    fn look_for_news(&mut self, model: &SandboxLife) {
+    fn look_for_news(&mut self) {
         let has = removed(&self.list, 1);
         let had = self.noticed.replace(has);
-        if had.map_or(!model.planted(Plant::ForgetsNews), |had| had != has) {
+        if had != Some(has) {
             self.device.has_news();
         }
     }
@@ -708,6 +651,15 @@ impl Vm {
         self.daemon = Some(Daemon::default());
     }
 
+    /// Lets the sandbox write again, once its record no longer says that it
+    /// ended.
+    fn rouse(&mut self) {
+        if let Some(record) = &mut self.disk.record {
+            record.clean = false;
+        }
+        self.settled = false;
+    }
+
     fn generation(&self) -> u64 {
         self.disk.record.map_or(0, |record| record.counter)
     }
@@ -751,7 +703,7 @@ type Waited = BTreeMap<(u8, Option<bool>), Ms>;
 impl SandboxLife {
     /// A sandbox on a provider of `kind` that nothing happens to: the bounds
     /// others are made from.
-    pub fn quiet(kind: Kind) -> Self {
+    fn quiet(kind: Kind) -> Self {
         let size = Size {
             cpus: 4,
             memory_gb: 8,
@@ -773,7 +725,6 @@ impl SandboxLife {
             laters: 0,
             alone: false,
             asleep: false,
-            plant: None,
             facts: Facts {
                 deadline: None,
                 sleeps_itself: (kind == Kind::Forgets).then(|| "sleep".into()),
@@ -953,10 +904,6 @@ impl SandboxLife {
         }
     }
 
-    fn planted(&self, plant: Plant) -> bool {
-        self.plant == Some(plant)
-    }
-
     fn ways(&self) -> Ways {
         Ways {
             idle: self.facts.idle,
@@ -975,8 +922,8 @@ impl SandboxLife {
         let Some((kept, deleted)) = dev.knows().filter(|_| dev.on && dev.flight.is_none()) else {
             return;
         };
-        dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self, s.away, s.now);
+        dev.look_for_news();
+        let (entry, seen) = dev.asks(&kept, deleted, self, s.away);
         let mut asked = dev.device.clone();
         if !matches!(
             asked.next(&entry, &seen, Some(&self.facts), s.now),
@@ -997,8 +944,8 @@ impl SandboxLife {
         let Some((kept, deleted)) = dev.knows() else {
             return Acted::Nothing;
         };
-        dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self, away, now);
+        dev.look_for_news();
+        let (entry, seen) = dev.asks(&kept, deleted, self, away);
         let mut next = dev.device.next(&entry, &seen, Some(&self.facts), now);
         if let Next::Wait(until) = next
             && hurried
@@ -1036,18 +983,7 @@ impl SandboxLife {
                 // At once: what it says is no older when the device next
                 // acts on it than if the answer had taken its time.
                 let listing = self.listing(s);
-                let dev = &mut s.devices[at];
-                if self.planted(Plant::ForgetsItWasThere)
-                    && entry
-                        .asked
-                        .is_some_and(|asked| listing.machine(&asked.name).is_none())
-                {
-                    dev.keep(at, now, |kept| {
-                        kept.asked = kept.asked.map(|(name, _)| (name, false));
-                    });
-                }
                 let listed = Done::Listed(listing);
-                let entry = dev.entry(self);
                 s.devices[at].device.did(&entry, &self.facts, listed, now);
                 return Acted::Did;
             }
@@ -1071,7 +1007,6 @@ impl SandboxLife {
         let Some(call) = s.devices[at].flight.take() else {
             return false;
         };
-        let late_name = late_name(s.counts.made);
         let answer = match fault {
             None if s.away => Err(busy()),
             None => self.provider(s, &call),
@@ -1090,10 +1025,6 @@ impl SandboxLife {
         if answer.is_ok() && matches!(call.what, Do::Tell { .. }) {
             dev.keep(at, now, |kept| kept.told = true);
             dev.task = false;
-        }
-        if answer.is_ok() && matches!(call.what, Do::Create(_)) && self.planted(Plant::NamesTooLate)
-        {
-            dev.keep(at, now, |kept| kept.asked = Some((late_name, true)));
         }
         if dev.knows().is_none() {
             // Deleted elsewhere meanwhile: it is looked after no more.
@@ -1143,12 +1074,9 @@ impl SandboxLife {
         };
         match &call.what {
             Do::Create(asked) => {
-                let name = match self.planted(Plant::NamesTooLate) {
-                    true => late_name(s.counts.made),
-                    false => (0..=u8::MAX)
-                        .find(|random| machine_name(*random) == asked.name)
-                        .expect("the model named it"),
-                };
+                let name = (0..=u8::MAX)
+                    .find(|random| machine_name(*random) == asked.name)
+                    .expect("the model named it");
                 if s.vms.iter().any(|vm| vm.name == name) {
                     s.seen.just.found_by_name = true;
                     return Ok(Done::Done);
@@ -1237,10 +1165,7 @@ impl SandboxLife {
         let daemon = vm.daemon.as_mut().expect("it was just started");
         let roused = daemon.rest.told();
         if roused.map_err(|_| busy())?.is_some() {
-            self.rouse(vm);
-        }
-        if self.planted(Plant::TellsOverNewer) {
-            vm.disk.list = given.values.clone();
+            vm.rouse();
         }
         for (name, entry) in given.values.entries() {
             vm.disk.list.take(name.to_owned(), entry.clone());
@@ -1259,21 +1184,10 @@ impl SandboxLife {
         Ok(())
     }
 
-    /// Lets the sandbox write again, once its record no longer says that it
-    /// ended.
-    fn rouse(&self, vm: &mut Vm) {
-        if let Some(record) = &mut vm.disk.record
-            && !self.planted(Plant::KeepsMarkAwake)
-        {
-            record.clean = false;
-        }
-        vm.settled = false;
-    }
-
     fn does(&self, vm: &mut Vm, act: Option<Act>) {
         match act {
             None | Some(Act::StayAwake) => {}
-            Some(Act::Rouse) => self.rouse(vm),
+            Some(Act::Rouse) => vm.rouse(),
             Some(act @ (Act::Settle | Act::Stop)) => {
                 let daemon = vm.daemon.as_mut().expect("its own daemon decided it");
                 daemon.doing = match act {
@@ -1338,9 +1252,7 @@ impl SandboxLife {
         let act = daemon.rest.settled(true, &ways);
         vm.synced = vm.disk.chat.len() as u8;
         vm.settled = true;
-        if let Some(record) = &mut vm.disk.record
-            && !self.planted(Plant::SleepsUnmarked)
-        {
+        if let Some(record) = &mut vm.disk.record {
             record.clean = true;
         }
         self.does(vm, act);
@@ -1500,7 +1412,7 @@ impl SandboxLife {
         } = s;
         let vm = &mut vms[at];
         let resting = vm.daemon.as_ref().is_some_and(|on| on.rest.resting());
-        if resting && !(vm.settled && self.planted(Plant::AcceptsAtRest)) {
+        if resting {
             seen.just.refused_at_rest = true;
             let link = devices[device].link.as_mut().expect("it has one");
             return !std::mem::replace(&mut link.resting, true);
@@ -1558,14 +1470,7 @@ impl SandboxLife {
             None => deleted(list).then_some(Known::Deleted),
         };
         let known = known.map(|known| (SANDBOX, known)).into_iter().collect();
-        let loose = chores::loose(&self.listing(s), MARK, &known, 0);
-        let mut goes = loose.deleted;
-        if self.planted(Plant::DeletesUnfamiliar) {
-            goes.extend(loose.unknown);
-        }
-        if self.planted(Plant::LeavesDeleted) {
-            goes.clear();
-        }
+        let goes = chores::loose(&self.listing(s), MARK, &known, 0).deleted;
         for machine in &goes {
             let what = Do::Delete(machine.id.clone());
             let _ = self.provider(s, &Call { what, given: None });
@@ -1808,7 +1713,7 @@ impl SandboxLife {
             }
             let of = |s: &State, waited: Option<&Waited>| {
                 let mut hasher = DefaultHasher::new();
-                (self.kind, self.plant, s, waited).hash(&mut hasher);
+                (self.kind, s, waited).hash(&mut hasher);
                 hasher.finish()
             };
             let mut way = vec![of(s, None)];
@@ -1855,11 +1760,7 @@ impl Machine for SandboxLife {
         if !self.asleep {
             return state;
         }
-        let whole = Self {
-            plant: None,
-            ..self.clone()
-        };
-        let mut states = whole.way_alone(&state);
+        let mut states = self.way_alone(&state);
         let mut last = states.pop().expect("it was somewhere");
         last.devices.iter_mut().for_each(|dev| dev.device.try_now());
         last
@@ -2004,9 +1905,6 @@ impl Machine for SandboxLife {
                 if vm.daemon.is_some() && n.crashes < self.crashes {
                     out.push(Action::Crashes(id));
                 }
-                if self.planted(Plant::WritesWhileMarked) {
-                    out.push(Action::Strays(id));
-                }
             }
             if vm.power == Power::Running && n.limits < self.limits {
                 out.push(Action::ReachesLimit(id));
@@ -2047,10 +1945,7 @@ impl Machine for SandboxLife {
             Action::Delete(at) => {
                 let now = s.now;
                 let dev = &mut s.devices[at];
-                match self.planted(Plant::DeletesInPlace) {
-                    true => dev.change(at, ENTRY, None, now),
-                    false => dev.change(at, DELETED, Some(Vec::new()), now),
-                }
+                dev.change(at, DELETED, Some(Vec::new()), now);
                 (dev.to_send, dev.typing, dev.task) = (None, false, false);
                 s.seen.deleted = true;
                 s.seen.deleted_on = Some(at);
@@ -2205,17 +2100,6 @@ impl Machine for SandboxLife {
                 s.counts.laters += 1;
                 s.now += LATER;
                 true
-            }
-            Action::Strays(id) => {
-                let at = vm(s, id)?;
-                let State { vms, devices, .. } = s;
-                let vm = &mut vms[at];
-                let last = vm.disk.chat.last().copied().unwrap_or(0);
-                let strays = vm.settled && vm.runs() && vm.daemon.is_some() && last != u8::MAX;
-                if strays {
-                    vm.write(u8::MAX, devices);
-                }
-                strays
             }
         };
         // Any wait may be over by the next step, as when the person asks again.

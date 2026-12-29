@@ -80,6 +80,8 @@ pub(crate) struct Standing {
     pub ran_out: bool,
     /// It takes calls.
     pub up: bool,
+    /// It has yet to hear what changed of what it is given.
+    pub is_to_hear: bool,
 }
 
 impl Standing {
@@ -540,9 +542,55 @@ impl ProfileRuntime {
 /// sandbox. The runtime is not held meanwhile: it may be waited for all day.
 pub(crate) async fn awake(runtime: &Runtime, host: HostId) -> Result<Option<Want>, wire::Error> {
     match runtime.upgrade().and_then(|me| me.sandboxes.get(host)) {
-        Some(unit) => held_awake(unit.want(), unit).await,
+        Some(unit) => {
+            let want = held_awake(unit.want(), unit.clone()).await?;
+            has_its_sign_in(runtime, &unit).await;
+            Ok(want)
+        }
         None => Ok(None),
     }
+}
+
+/// Waits until a sandbox whose agent is signed out has the sign-ins there are:
+/// a person who has just signed in sends their message at once.
+async fn has_its_sign_in(runtime: &Runtime, unit: &Arc<Unit>) {
+    if signed_out(runtime, unit).await.is_empty() {
+        return;
+    }
+    // How it stands may be as of before the sign-in.
+    let nth = unit.want().nth;
+    let mut heard = unit.heard_asking.subscribe();
+    let _ = heard.wait_for(|heard| *heard >= nth).await;
+    let mut standing = unit.standing();
+    let _ = standing.wait_for(|now| !now.up || !now.is_to_hear).await;
+}
+
+/// Wakes a sandbox whose agent has said nothing yet for want of the sign-in
+/// there is now: its first message waits there.
+async fn wakes_waiting(runtime: Runtime, unit: Arc<Unit>) {
+    let rows = signed_out(&runtime, &unit).await;
+    if rows.iter().any(|row| row.status.line.is_none()) {
+        drop(awake(&runtime, unit.id).await);
+    }
+}
+
+/// The sandbox's agents whose last turn was stopped by their having no
+/// sign-in, or that opened no session for want of one.
+async fn signed_out(runtime: &Runtime, unit: &Unit) -> Vec<store::AgentRow> {
+    let Some(me) = runtime.upgrade() else {
+        return Vec::new();
+    };
+    let of = unit.id.as_bytes().to_vec();
+    let rows = me.read_store(|store| store.agents()).await;
+    let mut rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+    rows.retain(|row| row.agent.host == of && is_signed_out(&row.status));
+    rows
+}
+
+fn is_signed_out(status: &wire::AgentStatus) -> bool {
+    let of = status.notice.as_ref().and_then(|notice| notice.of.as_ref());
+    matches!(of, Some(wire::notice::Of::Blocked(blocked))
+        if matches!(blocked.why, Some(wire::blocked_notice::Why::SignedOut(_))))
 }
 
 /// [`awake`], for a message of an agent's: refused where that would have too

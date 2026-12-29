@@ -341,6 +341,13 @@ impl Machine {
         self.said_again();
     }
 
+    /// Has the device say this of `gh`.
+    pub fn says_of_github(&self, said: wire::GitHubOnHost) {
+        self.here().shell.github.replace(Some(said));
+        self.here().shell.moved.set(true);
+        self.said_again();
+    }
+
     fn said_again(&self) {
         self.place.with(|inside| inside.say_entries());
         self.place.work();

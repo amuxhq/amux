@@ -184,6 +184,13 @@ pub enum News {
         profile: ProfileId,
         provider: Vec<u8>,
     },
+    /// A program was signed in from here, just now: on that device, or for
+    /// every sandbox.
+    SignedIn {
+        profile: ProfileId,
+        device: Option<Vec<u8>>,
+        program: String,
+    },
     /// Files were shared with a repository's sandboxes from here, just now,
     /// in words.
     FilesShared(String),
@@ -535,6 +542,21 @@ impl Body {
             News::SandboxesConnected { profile, provider } => {
                 if let Some(at) = self.profiles.get_mut(profile) {
                     at.new_agent.connected(provider.clone());
+                }
+            }
+            News::SignedIn {
+                profile,
+                device,
+                program,
+            } => {
+                for (id, chat) in &mut self.chats {
+                    let there = match device {
+                        Some(device) => id.agent.host == *device,
+                        None => in_sandbox(id, cx.told()),
+                    };
+                    if id.profile == *profile && there {
+                        chat.composer.signed_in(id, program, cx.told());
+                    }
                 }
             }
             News::Deleted(id) => {
@@ -1150,12 +1172,13 @@ impl Body {
             // on its way back.
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
+        let profile = self.profiles.get(&id.profile)?;
         let offline = (chat.around.offline.clone()).filter(|_| chat.around.gone.is_none());
-        let sandbox = (self.profiles.get(&id.profile))
-            .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
-            .filter(|_| offline.is_none())
-            .map(|at| at.sandboxes.between(id, chat.waking.held(), told))
-            .unwrap_or_default();
+        let waits_for_it = chat.around.gone.is_none() && offline.is_none();
+        let sandbox = match waits_for_it && in_sandbox(id, told) {
+            true => profile.sandboxes.between(id, chat.waking.held(), told),
+            false => Default::default(),
+        };
         if let Some(computer) = offline {
             use crate::ChatProblem::{Exited, ExitedAway, HostAway};
             let (host, away) = (Some(computer), crate::AwayReason::Offline);
@@ -1172,7 +1195,9 @@ impl Body {
             (Some(ActivityNotice::StartingSandbox { .. }), _) | (_, None) => sandbox.line,
             (_, at_work) => at_work,
         };
-        let mut composer = chat.composer.view(id, &chat.around, told)?;
+        let mut composer = chat
+            .composer
+            .view(id, &chat.around, &profile.sandboxes, told)?;
         let asks = match chat.around.gone {
             None => chat.asks.view(id, self.questions, told),
             // Nobody is left to answer.
@@ -1190,7 +1215,7 @@ impl Body {
             parts: Box::new(ChatParts {
                 feed,
                 ruler: chat.feed.ruler(id, told)?,
-                agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
+                agent: profile.fleet.agent(id, told)?,
                 gone: chat.around.gone,
                 sandbox: sandbox.notice,
                 sandbox_wait,

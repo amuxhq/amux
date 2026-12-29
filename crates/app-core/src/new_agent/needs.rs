@@ -51,6 +51,8 @@ pub enum NeedOf {
     Cloud,
     /// An agent, by its program.
     Agent(String),
+    /// An API key for it that this device has.
+    Key,
     Repository,
     Files,
     /// What the person tells every agent, and their skills.
@@ -133,7 +135,7 @@ impl NewAgent {
         let mut rows = self.missing(profile, sandboxes, known, told);
         // Those of its first are found while the page is up.
         let Some(files) = &self.files else {
-            rows.retain(|row| row.state != NeedState::Done);
+            rows.retain(|row| row.state != NeedState::Done || row.button.is_some());
             return (!rows.is_empty()).then_some(NeedsCard { title: None, rows });
         };
         let ready = ready(&rows);
@@ -161,7 +163,10 @@ impl NewAgent {
             Some(true) => row,
             works => {
                 let act = SandboxesAct::SignIn(program.to_owned());
-                let row = row.opens(sandboxes.button(profile, "Sign In", act));
+                let row = match words::signs_in(program) {
+                    true => row.opens(sandboxes.button(profile, "Sign In", act)),
+                    false => row,
+                };
                 match works {
                     None => row,
                     Some(_) => Need {
@@ -173,13 +178,24 @@ impl NewAgent {
             }
         };
         let signed_in = |program: &str| Self::signed_in(known, program) == Some(true);
-        rows.extend(self.page.agent.as_ref().map(|agent| {
+        let agent = self.page.agent.as_ref();
+        let key = agent.filter(|agent| !signed_in(&agent.id));
+        let key = key.and_then(|agent| Some((agent, known.key_here(&agent.id)?)));
+        let needs_one = |id: &str| signed_in(id) || !words::works_signed_out(id);
+        rows.extend(agent.filter(|agent| needs_one(&agent.id)).map(|agent| {
             let line = match signed_in(&agent.id) {
                 true => words::SIGNED_IN,
                 false => words::A_SIGN_IN_OF_THEIR_OWN,
             };
             let row = Need::new(NeedOf::Agent(agent.id.clone()), &agent.name, line);
             sign_in(&agent.id, row)
+        }));
+        rows.extend(key.map(|(agent, variable)| {
+            let share = SandboxesAct::ShareKey(agent.id.clone());
+            Need {
+                button: Some(sandboxes.button(profile, words::USE_KEY, share)),
+                ..Need::new(NeedOf::Key, variable, words::KEY_FOUND)
+            }
         }));
         let on_github = repository
             .as_deref()

@@ -104,6 +104,8 @@ pub struct Launch {
     pub accounts: crate::shared::providers::Accounts,
     /// Where GitHub's API is.
     pub github_api: String,
+    /// Where the programs' newest versions are asked for.
+    pub sites: crate::programs::Sites,
     /// Where this machine keeps sandboxes, or would. None where it can't be
     /// a place for any, and by default: finding out runs `sudo`.
     pub held_here: Option<crate::held_here::Paths>,
@@ -197,6 +199,7 @@ impl Default for Launch {
             agents: Vec::new(),
             accounts: Default::default(),
             github_api: crate::start_points::API.to_owned(),
+            sites: Default::default(),
             held_here: None,
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -556,13 +559,16 @@ pub struct ProfileRuntime {
     pub(crate) sandboxes: crate::sandboxes::Sandboxes,
     /// The commands in this host's terminals that wait for their person.
     pub(crate) commands: crate::approvals::commands::Commands,
+    pub(crate) programs: crate::programs::Programs,
+    /// The sign-ins people elsewhere are at.
+    pub(crate) signings: crate::signings::Signings,
     /// Every profile's runtime in this daemon, this one among them.
     pub(crate) together: Arc<Together>,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
     /// The terminals of this host's workspaces, from the first call that
-    /// needs them (the terminals experiment's).
+    /// needs them.
     terminals: std::sync::OnceLock<Arc<crate::terminals::Terminals>>,
     /// What the shell keeps of replication; the core keeps the rest.
     pub(crate) replicas: Mutex<crate::replicas::Replicas>,
@@ -935,6 +941,8 @@ impl ProfileRuntime {
             sandboxed,
             sandboxes: crate::sandboxes::Sandboxes::new(),
             commands: Default::default(),
+            programs: Default::default(),
+            signings: Default::default(),
             together,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
@@ -993,9 +1001,8 @@ impl ProfileRuntime {
         self.edge.get().cloned()
     }
 
-    /// Tells the core the daemon is on its way out: under the suspension
-    /// experiment it records no more exits, and the next start's sweep
-    /// decides each agent that ends meanwhile.
+    /// Tells the core the daemon is on its way out: it records no more exits,
+    /// and the next start's sweep decides each agent that ends meanwhile.
     pub async fn stopping(&self) {
         self.driver().feed(daemon_core::Input::Stopping).await;
     }
@@ -1704,6 +1711,12 @@ impl ProfileRuntime {
         }
         self.refresh_own_at_start();
         if self.launch().ask_providers_at_start {
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                if let Some(me) = me.upgrade() {
+                    me.look_at_github().await;
+                }
+            });
             let reading = self.start_reading_limits();
             self.background.lock().unwrap().push(reading);
         }

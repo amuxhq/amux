@@ -165,7 +165,7 @@ pub async fn start(
     let program = create.agent.provider().to_owned();
     if !runs_in_sandboxes(&program) {
         bail!(
-            "sandboxes run Claude and Codex, not {}",
+            "sandboxes don’t run {}, only the agents amux knows",
             wire::agents::name_or_id(&program)
         );
     }

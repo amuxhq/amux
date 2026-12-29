@@ -54,6 +54,8 @@ pub(crate) struct Shell {
     /// What it says of a provider in place of its own account of it, or
     /// beside those it has.
     providers: RefCell<BTreeMap<String, wire::ProviderOnHost>>,
+    /// What it says of `gh`, where a test says it looked.
+    pub(crate) github: RefCell<Option<wire::GitHubOnHost>>,
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
@@ -111,6 +113,7 @@ impl Shell {
             install,
             outside: RefCell::default(),
             providers: RefCell::default(),
+            github: RefCell::default(),
             moved: Cell::new(true),
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
@@ -223,6 +226,7 @@ impl Shell {
         wire::HostEntry {
             generation,
             providers: self.providers(&launch),
+            github: self.github.borrow().clone(),
             folders: self.folders(&launch.repositories, recent),
             experimental: wire::experimental::Map::new(),
             sandboxes: self.sandboxes.borrow().computer.clone(),

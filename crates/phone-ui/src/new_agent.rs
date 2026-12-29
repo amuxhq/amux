@@ -236,6 +236,7 @@ fn need(look: &Look, it: &Need) -> El<Do> {
             NeedOf::Computer(of) => ui_parts::devices::icon(of),
             NeedOf::Cloud => icons::CLOUD,
             NeedOf::Agent(_) => icons::SANDBOX,
+            NeedOf::Key => icons::KEY,
             NeedOf::Repository => icons::GIT_BRANCH,
             // A phone has no instructions to copy.
             NeedOf::Files | NeedOf::Personal => icons::FILE_TEXT,

@@ -130,8 +130,9 @@ first two.
 Click the devices button on the rail at the left to see this Mac, the devices
 you've paired and how this Mac reaches each one. Click a device for its
 details: its coding tools and whether they're signed in, when you paired it, when
-it was last connected, and its addresses. A tool that isn't signed in comes with
-the command to run there.
+it was last connected, and its addresses. You can
+[sign a tool in](../get-started/add-another-computer.md#sign-in-its-coding-tools)
+on any of them from here, and update one that has a newer version out.
 
 **Ready to pair** lists devices running amux that you haven't paired yet. A dot
 on the devices button says a new one has turned up, and goes once you've

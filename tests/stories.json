@@ -351,6 +351,26 @@
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone says so in the system's own alert."
     },
     {
+      "name": "hosts.tools",
+      "shows": "The coding tools of a paired computer nobody sits at: one signed in, one with a newer version out, others to sign in from here, and one with a command to run there.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "hosts.sign-in",
+      "shows": "Signing a paired computer's program in from here, on a page that may end with a code to paste.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "hosts.sign-in-code",
+      "shows": "The same where the page asks for a code.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "hosts.sign-in-locked",
+      "shows": "The same on a Mac whose keychain is locked: to unlock it, then try again.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "hosts.empty",
       "shows": "Hosts with no other machine paired or found.",
       "clients": ["phone", "terminal", "desktop"]
@@ -1121,6 +1141,12 @@
       "why": "The phone's and the desktop app's storybooks do not draw a host offering ACP agents yet."
     },
     {
+      "name": "new-agent.signed-out",
+      "shows": "The agent picked is signed out on the paired computer picked: over the message, with Sign In.",
+      "clients": ["phone", "desktop"],
+      "why": "The terminal's is new-agent.agents, which has one signed out."
+    },
+    {
       "name": "new-agent.large-text",
       "shows": "New Agent at the largest accessibility text size: every field's value under its label, and the last row clear of the Start bar.",
       "clients": ["phone"],
@@ -1298,8 +1324,8 @@
     },
     {
       "name": "chat.signed-out",
-      "shows": "The provider refused its sign-in: in the composer's place, how to sign in on its host.",
-      "clients": ["phone", "terminal"]
+      "shows": "The provider refused its sign-in: over the composer, that it did, with Sign In.",
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.overview",

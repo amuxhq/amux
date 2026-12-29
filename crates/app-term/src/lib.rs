@@ -243,6 +243,8 @@ impl Shape for Term {
             // A new agent runs on it by the body's doing.
             News::SandboxesConnected { .. } => {}
             News::FilesShared(words) => place.say(Notice::Done(words), cx.now),
+            // The chats it was missed in are told by the body.
+            News::SignedIn { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // A chat of an account no longer in front goes back to the list.

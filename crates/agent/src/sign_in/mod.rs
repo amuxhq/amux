@@ -1,17 +1,24 @@
-//! `amux internal sign-in`: what a sandbox may have of Claude's, Codex's or
-//! GitHub's sign-in, from the program itself.
+//! `amux internal sign-in`: signing a program in, by the program itself.
+//!
+//! Either this computer's, which keeps the sign-in where the program does and
+//! amux never sees it, or one for sandboxes, made apart from this computer's
+//! and handed to the daemon.
 //!
 //! Each vendor's own program does the signing in, so the person only ever
 //! meets the vendor's page, and amux never makes the exchange. The daemon
 //! starts this helper and speaks with it on its standard streams: out come
 //! [`SignInProgramResponse`]s, framed as on an agent's control socket, the
-//! last with the sign-in or why there is none; in go the person's answers, a
-//! line each. The end of its input is the person giving up.
+//! last with how it ended; in go the person's answers, a line each. The end of
+//! its input is the person giving up.
 
+mod antigravity;
 mod claude;
 mod codex;
 mod github;
+mod grok;
+mod terminal;
 
+use sign_ins::screen::is_locked_out;
 use tokio::io::{AsyncBufReadExt as _, BufReader, Lines, Stdin, Stdout};
 use wire::program_sign_in_card::State;
 use wire::shared_sign_in::SignIn;
@@ -26,9 +33,13 @@ pub enum From {
     New,
     /// This computer's, and a new one where it has none.
     Either,
+    /// This computer's own, made anew and left where the program keeps it.
+    Here,
 }
 
-pub fn main(program: &str, command: &str, from: From) -> i32 {
+/// `in_front`: the person is at this computer, so the program may open its
+/// page here.
+pub fn main(program: &str, command: &str, from: From, in_front: bool) -> i32 {
     let _family = crate::Family::contain_self();
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -47,9 +58,11 @@ pub fn main(program: &str, command: &str, from: From) -> i32 {
         };
         let command = crate::program::find(command, &Default::default());
         let signed_in = match program {
-            sign_ins::CLAUDE => claude::sign_in(&command, from, &mut person).await,
+            sign_ins::CLAUDE => claude::sign_in(&command, from, in_front, &mut person).await,
             sign_ins::CODEX => codex::sign_in(&command, from, &mut person).await,
             sign_ins::GITHUB => github::sign_in(&command, from, &mut person).await,
+            sign_ins::ANTIGRAVITY => antigravity::sign_in(&command, from, &mut person).await,
+            sign_ins::GROK => grok::sign_in(&command, from, &mut person).await,
             other => Err(format!("amux does not know how to sign {other} in")),
         };
         person.told(signed_in).await
@@ -64,6 +77,10 @@ pub fn main(program: &str, command: &str, from: From) -> i32 {
         }
     }
 }
+
+/// What came of it, for sandboxes; none where this computer keeps it. Or why
+/// nothing did.
+type SignedIn = Result<Option<SharedSignIn>, String>;
 
 /// The person signing in, over the daemon.
 struct Person {
@@ -86,9 +103,10 @@ impl Person {
             .map_err(|error| format!("showing a card: {error}"))
     }
 
-    async fn told(&mut self, signed_in: Result<SharedSignIn, String>) -> Result<(), String> {
+    async fn told(&mut self, signed_in: SignedIn) -> Result<(), String> {
         match signed_in {
-            Ok(sign_in) => self.say(State::Done(true), Some(sign_in)).await,
+            Ok(sign_in) => self.say(State::Done(true), sign_in).await,
+            Err(why) if is_locked_out(&why) => self.say(State::Locked(true), None).await,
             Err(why) => self.say(State::Failed(why), None).await,
         }
     }
@@ -125,6 +143,20 @@ fn lasting(sign_in: SignIn) -> SharedSignIn {
         sign_in: Some(sign_in),
         ..Default::default()
     }
+}
+
+/// The sign-in a program wrote, in the first of `files` there is.
+fn written(name: &str, files: impl IntoIterator<Item = std::path::PathBuf>) -> SignedIn {
+    let pass = files.into_iter().find_map(|file| std::fs::read(file).ok());
+    match pass {
+        Some(pass) => Ok(Some(lasting(SignIn::Pass(pass)))),
+        None => Err(format!("{name} signed in and left no sign-in.")),
+    }
+}
+
+/// A folder that is gone with what a program kept there.
+fn folder(name: &str) -> Result<tempfile::TempDir, String> {
+    tempfile::tempdir().map_err(|error| format!("a folder for {name}: {error}"))
 }
 
 fn now_ms() -> i64 {

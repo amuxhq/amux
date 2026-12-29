@@ -4,7 +4,7 @@ use super::connect::Connecting;
 use super::device::{Choosing, Done};
 use super::files::RepositoryFiles;
 use super::personal::{Importing, Personal};
-use super::signing::Signing;
+use super::signing::{For, Signing};
 use super::text::Writing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
 use crate::accounts::Standing;
@@ -50,12 +50,15 @@ impl Sandboxes {
             SandboxesAct::Copied(text) => self.connecting(|it| it.copied(&text, cx)),
             SandboxesAct::Disconnect(id) => self.sheet = Some(Sheet::Disconnect(id.0)),
             SandboxesAct::SignIn(program) => {
-                let here = cx.told().fleet_so_far(profile)?.here()?.host_id().to_vec();
-                let signing = Signing::begin(profile, &here, program, cx);
-                self.sheet = Some(Sheet::SignIn(Box::new(signing)));
+                self.begin_sign_in(profile, program, For::Sandboxes, cx);
+            }
+            SandboxesAct::ShareKey(program) => {
+                self.begin_sign_in(profile, program, For::SandboxesWithKey, cx);
+            }
+            SandboxesAct::SignInOn { device, program } => {
+                self.begin_sign_in(profile, program, For::Device(device.0), cx);
             }
             SandboxesAct::OpenSignInPage => self.signing(|it| it.open_page(cx)),
-            SandboxesAct::CopyCode => self.signing(|it| it.copy_code(cx)),
             SandboxesAct::AnswerTyped(edit) => self.signing(|it| it.typed(edit)),
             SandboxesAct::SendAnswer => self.signing(|it| it.send(cx)),
             SandboxesAct::SetSize { repository, size } => {
@@ -239,8 +242,7 @@ impl Sandboxes {
             }
             SandboxesAct::TurnOffOnDevice(host) => self.sheet = Some(Sheet::TurnOff(host.0)),
             SandboxesAct::CopyCommand => {
-                let known = Known::of(profile, cx.told());
-                let command = self.sheet(profile, known, None)?.command?;
+                let command = self.sheet(profile, cx.told())?.command?;
                 cx.effect(Effect::Copy(command));
                 if let Some(Sheet::Device(it)) = &mut self.sheet {
                     it.copied = true;
@@ -318,6 +320,12 @@ impl Sandboxes {
             && it.waits()
         {
             act(it);
+        }
+    }
+
+    fn begin_sign_in(&mut self, profile: &ProfileId, program: String, to: For, cx: &mut Cx<'_>) {
+        if let Some(signing) = Signing::begin(profile, program, to, cx) {
+            self.sheet = Some(Sheet::SignIn(Box::new(signing)));
         }
     }
 
@@ -470,7 +478,12 @@ impl Sandboxes {
                 }
             }
             Some(Sheet::SignIn(signing)) => {
-                if signing.settle(cx) {
+                if signing.settle(profile, cx) {
+                    news.push(News::SignedIn {
+                        profile: profile.clone(),
+                        device: signing.device().map(<[u8]>::to_vec),
+                        program: signing.program.clone(),
+                    });
                     self.sheet = None;
                 }
             }

@@ -62,6 +62,7 @@ pub enum Entry {
     Request {
         bytes: Vec<u8>,
     },
+    SignedIn,
 }
 
 impl Entry {
@@ -103,6 +104,7 @@ impl Entry {
             },
             Event::DaemonLost => Entry::DaemonLost,
             Event::StopRequested => Entry::Stop,
+            Event::SignedIn => Entry::SignedIn,
             Event::Exiting(exiting) => Entry::Exiting {
                 cause: exiting.cause,
                 detail: exiting.detail.clone(),
@@ -143,6 +145,7 @@ impl Entry {
             Entry::ProviderExit { code, signal } => Event::ProviderExit { code, signal },
             Entry::DaemonLost => Event::DaemonLost,
             Entry::Stop => Event::StopRequested,
+            Entry::SignedIn => Event::SignedIn,
             Entry::Exiting {
                 cause,
                 detail,
@@ -249,6 +252,7 @@ mod tests {
             },
             Event::DaemonLost,
             Event::StopRequested,
+            Event::SignedIn,
             Event::Exiting(wire::IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,

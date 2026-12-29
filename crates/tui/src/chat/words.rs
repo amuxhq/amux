@@ -53,79 +53,6 @@ pub(crate) fn native_box(
     framed(body, theme.hairline(), &ROUNDED, controls, width, theme).0
 }
 
-/// The notice for an agent whose account needs signing in: who, the
-/// account and what went wrong, how to sign in, and that sending tries
-/// again. Nothing here can sign in for you, so there are no choices; the
-/// provider's next good answer takes the notice away.
-pub(crate) fn sign_in_notice(
-    host: &str,
-    sign_in: &app_core::SignInView,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
-    // The notice's words line up with the composer's text below it.
-    const INDENT: usize = 4;
-    let inner = width.saturating_sub(INDENT + 2).max(1);
-    let who = &sign_in.provider_name;
-    let steps = sign_in_steps(who, &sign_in.hint);
-    let indented = || Line::from(" ".repeat(INDENT));
-    let mut lines = Vec::new();
-    let mut head = Line::from(vec![
-        Span::raw(" ".repeat(INDENT - 2)),
-        Span::styled("● ", theme.attention()),
-    ]);
-    push(
-        &mut head,
-        format!("{who} needs you to sign in"),
-        theme.text(),
-        width,
-    );
-    lines.push(head);
-    let what = match sign_in.state {
-        wire::SignInState::Failed => "Sign-in failed",
-        _ => "Signed out",
-    };
-    let mut status = indented();
-    push(&mut status, what, theme.muted(), width);
-    if !sign_in.account.is_empty() {
-        push(
-            &mut status,
-            format!(" · {}", sign_in.account),
-            theme.muted(),
-            width,
-        );
-    }
-    lines.push(status);
-    for part in text::wrap(&sign_in.message, inner) {
-        if part.is_empty() {
-            continue;
-        }
-        let mut line = indented();
-        push(&mut line, part, theme.faint(), width);
-        lines.push(line);
-    }
-    let mut how = indented();
-    for (words, code) in steps {
-        push(
-            &mut how,
-            words,
-            if code { theme.code() } else { theme.text() },
-            width,
-        );
-    }
-    push(&mut how, format!(" on {host}."), theme.text(), width);
-    lines.push(how);
-    let mut retry = indented();
-    push(
-        &mut retry,
-        "Signed in elsewhere? Send a message to try again.",
-        theme.muted(),
-        width,
-    );
-    lines.push(retry);
-    lines
-}
-
 /// The answer to an agent's start was lost.
 pub(crate) const START_UNKNOWN: &str = "It isn’t known whether the agent started";
 
@@ -149,22 +76,6 @@ pub(crate) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Ve
         line
     });
     std::iter::once(head).chain(detail).collect()
-}
-
-/// How to sign in, in the provider's words as its host gives them, said on
-/// the agent's host: its closing stop gives way to where. What the words
-/// mark as code (`opencode auth login`) is drawn as code. Without any,
-/// amux can only say to sign in.
-fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
-    let hint = hint.trim().trim_end_matches('.');
-    if hint.is_empty() {
-        return vec![(format!("Sign in to {who}"), false)];
-    }
-    hint.split('`')
-        .enumerate()
-        .filter(|(_, part)| !part.is_empty())
-        .map(|(at, part)| (part.to_owned(), at % 2 == 1))
-        .collect()
 }
 
 /// Why the composer cannot send while the link to the agent's host is

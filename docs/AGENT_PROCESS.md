@@ -220,6 +220,8 @@ log as it starts (`os::process::gives_way`).
 | `Draining` after the daemon was lost | An ask is open (phase needs you) | A drain deadline is armed; when it passes, `exit` with `ORPHANED` |
 | `Running`, the agent has a parent | A turn ends with nothing running, nothing queued, no accepted agent message still unconsumed, no child it asked for still unsettled, the last report of every child incarnation it made or was told is live already taken, and no provider subagent of its own running | The turn end is marked `last`; `exit` with `FINISHED` (the one-shot rule) |
 | `Running`, the agent has no parent and its spec carries the suspension delay | It has been idle for the delay without a break (see below) | `exit` with `SUSPENDED` |
+| `Running`, idle, with nothing its provider holds | `Rest` arrives: its provider was signed out and has another sign-in now, which one that runs may never look for | `exit` with `SUSPENDED`, whatever its housekeeping; the next message starts the provider afresh |
+| `Running`, anything else | `Rest` arrives | The interpreter hears of the sign-in; an ACP agent whose first message waits for a session asks for it again |
 | `Running`, the agent has a parent and sits idle | A child it asked for is settled as never made, and nothing else is waited for: a later daemon's `children` frame leaves out a spawn its predecessor never answered, or a refusal arrives after a turn cut short has ended | `exit` with `FINISHED`; no turn end was marked `last`, so the daemon reports the exit to the parent |
 | Any | The interpreter asks to exit (`Effect::Exit`) | `exit` with `ENDED_UNEXPECTEDLY` and the interpreter's words |
 | Any | A write to the directory fails (in practice, a full disk): a journal frame, a blob, or the provider's own state in `private/` that the next incarnation resumes from (the provider's session or thread id) | `exit` with `DIRECTORY_FAILED` and the failed write as the detail; if even that cannot be written, the provider is killed. The cause is then not in the journal either, so the row says `ENDED_UNEXPECTEDLY` (or `ENDED_WHILE_AWAY`) |
@@ -325,8 +327,8 @@ pending, every child's last report taken, no provider subagent running
 (Claude's or Codex's own, which would die with the provider), and
 nothing the interpreter says the provider holds (`Interpreter::holds`:
 background jobs, a turn the provider owes for a job that ended between
-turns, a scheduled wake-up, or a rule or directory amux granted for the
-session, none of which survive a kill and resume; a permission mode set for
+turns, a scheduled wake-up, a first message waiting for a sign-in, or a rule or
+directory amux granted for the session, none of which survive a kill and resume; a permission mode set for
 the session, as approving a plan does, is not one, since the snapshot
 records it and the resume starts in it). The stretch starts the moment the
 agent is idle, which is the end of its last turn (a person's, another

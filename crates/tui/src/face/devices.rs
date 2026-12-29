@@ -91,15 +91,16 @@ pub(super) fn draw(
         .unwrap_or(0)
         + MARGIN
         + 5;
+    let opened = |row: &DeviceRow| view.open.as_ref() == Some(&row.host);
     let placed = |place: DevicePlace| view.rows.iter().filter(move |row| row.place == place);
     doc.blank();
     for row in placed(DevicePlace::ThisDevice).chain(placed(DevicePlace::Paired)) {
-        device(doc, row, column, now_ms);
+        device(doc, row, opened(row), column, now_ms);
     }
     if placed(DevicePlace::Ready).next().is_some() {
         doc.heading("Ready to pair");
         for row in placed(DevicePlace::Ready) {
-            device(doc, row, column, now_ms);
+            device(doc, row, opened(row), column, now_ms);
         }
     }
     doc.heading("Add over SSH");
@@ -131,7 +132,7 @@ pub(super) fn draw(
     if placed(DevicePlace::Ignored).next().is_some() {
         doc.heading("Ignored");
         for row in placed(DevicePlace::Ignored) {
-            device(doc, row, column, now_ms);
+            device(doc, row, opened(row), column, now_ms);
         }
     }
     doc.blank()
@@ -304,7 +305,7 @@ pub(super) fn draw(
     }
 }
 
-fn device(doc: &mut Doc, row: &DeviceRow, column: usize, now_ms: i64) {
+fn device(doc: &mut Doc, row: &DeviceRow, open: bool, column: usize, now_ms: i64) {
     let theme = doc.theme;
     let ink = match row.place {
         DevicePlace::Ignored => theme.faint(),
@@ -322,6 +323,23 @@ fn device(doc: &mut Doc, row: &DeviceRow, column: usize, now_ms: i64) {
         .offer("restore", &row.restore)
         .careful("unpair", &row.unpair)
         .careful("remove", &row.remove);
+    if row.tools.is_empty() {
+        return;
+    }
+    // Looking at them has the device look too, so it waits for being asked.
+    if !open {
+        doc.offer("tools", &row.open);
+        return;
+    }
+    for tool in &row.tools {
+        doc.line()
+            .put(format!("  {}", tool.name), theme.muted())
+            .pad_to(column);
+        super::sandboxes::coded(doc, &tool.line);
+        for does in tool.buttons.iter().chain(&tool.menu) {
+            doc.offer(&super::sandboxes::verb(does), &does.act);
+        }
+    }
 }
 
 fn add_choices(doc: &mut Doc, profile: &ByteKey, choices: &AddChoices, fields: &super::Fields<'_>) {

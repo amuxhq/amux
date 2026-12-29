@@ -323,6 +323,23 @@ impl HostService for Fleet {
         Err(Status::unimplemented("no tool asks it"))
     }
 
+    async fn check_programs(
+        &self,
+        _: Request<wire::CheckProgramsRequest>,
+    ) -> Result<Response<wire::CheckProgramsResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
+    type UpdateProgramStream =
+        futures_util::stream::Empty<Result<wire::UpdateProgramResponse, Status>>;
+
+    async fn update_program(
+        &self,
+        _: Request<wire::UpdateProgramRequest>,
+    ) -> Result<Response<Self::UpdateProgramStream>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
     type TakeVaultsStream = futures_util::stream::Empty<Result<wire::TakeVaultsResponse, Status>>;
 
     async fn take_vaults(

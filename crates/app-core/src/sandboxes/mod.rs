@@ -45,6 +45,7 @@ pub(crate) use proposal::proposed;
 use sandbox_core::device::Trouble;
 pub use sandbox_core::settings::keys;
 use signing::Signing;
+pub(crate) use signing::{SignedOut, sign_in_act};
 use text::Writing;
 pub use text::{KeyPlace, SharedText, keys_in};
 use ui_state::FleetState;
@@ -96,10 +97,18 @@ pub enum SandboxesAct {
     Copied(String),
     /// Asks first.
     Disconnect(ByteKey),
-    /// Signs `claude`, `codex` or `github` in for every sandbox.
+    /// Signs a program in for every sandbox: an agent's, by its provider's
+    /// id, or `github`.
     SignIn(String),
+    /// Gives every sandbox the API key this device has for that agent.
+    ShareKey(String),
+    /// Signs a program in on one device, which keeps the sign-in.
+    SignInOn {
+        device: ByteKey,
+        program: String,
+    },
+    /// Opens the page again, its code copied where it asks for one.
     OpenSignInPage,
-    CopyCode,
     AnswerTyped(Edit),
     SendAnswer,
     SetSize {
@@ -355,6 +364,13 @@ impl<'a> Known<'a> {
     pub(crate) fn repository(self, address: &str) -> Option<&'a wire::SandboxRepositoryStatus> {
         let mut repositories = self.said.repositories.iter();
         repositories.find(|one| one.address == address)
+    }
+
+    /// The variable this device has an API key for `program` in.
+    pub(crate) fn key_here(self, program: &str) -> Option<&'a str> {
+        let mut keys = self.said.keys_here.iter();
+        let found = keys.find(|keys| keys.program == program)?;
+        found.variables.first().map(String::as_str)
     }
 
     /// What sets up new sandboxes of the repository, where a person said yes to

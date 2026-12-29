@@ -145,7 +145,7 @@ fn enter_goes_to_what_is_needed_first_and_only_another_does_it() {
     term.code(Code::Enter);
     assert_eq!(term.keys(), &Keys::Sheet);
     let title = &sheet(&term).unwrap().title;
-    assert_eq!(title, "Sign In to Claude for Sandboxes");
+    assert_eq!(title, "Sign In to Claude");
     // No letter of a code is taken as one of amux's.
     term.press('q');
     term.ctrl('a');

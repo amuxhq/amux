@@ -191,6 +191,9 @@ pub struct Holds {
     /// ending this one ends the conversation (an ACP agent that offers
     /// neither to resume nor to load a session).
     pub unresumable: bool,
+    /// The first message waits for it to open its conversation, which it does
+    /// once its person has signed in.
+    pub opening: bool,
 }
 
 impl Holds {
@@ -271,6 +274,10 @@ pub enum Event {
     /// provider's own way, as the interrupt input does, before the agent
     /// exits. A kill reaches no interpreter.
     StopRequested,
+    /// The provider's program was signed in to since it said it is not. One
+    /// that opens no session without a sign-in is asked for it again, so what
+    /// waits for the session goes by itself.
+    SignedIn,
     /// The agent process is ending this incarnation for `cause` (a drain,
     /// a stop, the one-shot rule): the final boundary, open asks closed.
     /// The provider's own exit that follows is not reported.

@@ -281,7 +281,11 @@ fn signed_in(look: &Look, it: &SignInRow) -> El<Do> {
         look,
         lead,
         two(look, &it.name, &it.line, ink),
-        vec![small(look, &it.sign_in, &it.name, INK)],
+        [Some(&it.sign_in), it.use_key.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|does| small(look, does, &it.name, INK))
+            .collect(),
     )
 }
 
@@ -295,6 +299,17 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
             small(look, &it.delete, &it.name, REMOVED),
         ],
     )
+}
+
+/// Words with code between backticks.
+pub fn with_code(look: &Look, said: &str) -> El<Do> {
+    let mut code = true;
+    let parts = said.split('`').map(|part| {
+        code = !code;
+        let set = if code { look.small_mono } else { look.detail };
+        span(part.to_owned(), set, MUTED)
+    });
+    rich(parts.collect::<Vec<_>>())
 }
 
 /// What is said, with what can be done about it under it. The one to press
@@ -317,7 +332,7 @@ fn said(look: &Look, notice: &Notice) -> El<Do> {
         ))
         .selects(),
         maybe(notice.detail.as_ref(), |detail| {
-            words(span(detail.clone(), look.detail, MUTED)).selects()
+            with_code(look, detail).selects()
         }),
         does,
     ])

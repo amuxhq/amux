@@ -286,7 +286,9 @@ it and answers from its copy, so the caller's call is never passed on.
 | `ListStartPoints` | a stream of whole answers: the default branch, other branches and open pull requests | Where new work in a repository can start. For a new worktree it names a folder and is asked of that folder's host; for a sandbox it names the repository and is asked of the host the client is attached to, which needs no other device on. A host with a checkout answers at once with what git knows, then again with what GitHub says or why it says nothing; each answer replaces the one before, and the stream ends with the last. Refused to an agent |
 | `SetUpSandboxes`, `ChangeSandboxes`, `TurnOffSandboxes` | to the first, how it went with root; nothing to the others | Has the host hold sandboxes for its person, with how much memory and disk, or no more ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)) |
 | `TakeVaults` | a stream, as the two devices agree | Lets the host in to the vaults the person's secrets are locked to, while amux is open on both ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
-| `SignInProgram` | a stream of cards: a page to open, a code, a box to paste into | Signs an agent's program or GitHub in, on the host that is asked or for every sandbox, as the first message says; later ones are what the person typed. A person's act, refused to an agent |
+| `SignInProgram` | a stream of cards: a page to open, a code, a box to paste into | Signs an agent's program or GitHub in, on the host that is asked or for every sandbox, as the first message says; later ones are what the person typed. Where the person is at another device the sign-in outlives the call, and asking again goes on with it. A person's act, refused to an agent |
+| `CheckPrograms` | nothing | Reads again whether each coding tool and `gh` is signed in and, at most once a day, whether a newer version is out. Asked as a person looks at them; what it finds is on the host's entry |
+| `UpdateProgram` | a stream: lines it wrote, then done or why not | Has a program update itself by its own command. A person's act, refused to an agent |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 
@@ -1389,8 +1391,8 @@ are the agent's own, written in its journal as the last step's
 `FINISHED` (a child's one-shot exit), `STOPPED` (a stop: its turn cancelled the
 provider's own way, then the exit), `PROVIDER_EXITED`,
 `DAEMON_LOST`, `ORPHANED`, `COULD_NOT_START`, `DIRECTORY_FAILED` and
-`SUSPENDED` (an idle agent without a parent stopped its provider, under the
-`suspension` experiment; the next message resumes it). A suspended agent's
+`SUSPENDED` (an idle agent without a parent stopped its provider after
+`agent.suspend_after`; the next message resumes it). A suspended agent's
 row stays live, with `SUSPENDED` on it and phase idle, so every build reads
 it as an idle agent; only its own host knows it has no process. The
 daemon copies that onto the row when it ingests the step, reads the journal

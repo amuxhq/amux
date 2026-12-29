@@ -2,6 +2,7 @@
   tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                                [Home]
 
 
+
     Mention the store reset too.                                                                     hh:mm
 
 
@@ -22,13 +23,12 @@
     Failed after <t> ›
     Invalid API key · Please run /login
 
-  ● Claude needs you to sign in
-    Sign-in failed · fake@example.com
-    Run claude and sign in with /login on desk.
-    Signed in elsewhere? Send a message to try again.
+  Claude isn’t signed in on desk.
+    fake@example.com
+    [Sign In]
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message tour                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  shift+tab permission                                                                           ctrl+a more
+  tab choose   shift+tab permission                                                              ctrl+a more

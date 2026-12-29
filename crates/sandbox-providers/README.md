@@ -5,8 +5,9 @@ plain request for each call, with nothing retried, waited for or remembered.
 It knows nothing of chats or repositories. What to call and when is
 [`sandbox-core`](../sandbox-core/README.md)'s.
 
-What boat and a person's own computer each do, how to check an adapter on a real
-account and how to add one are in [sandboxes](../../docs/SANDBOXES.md).
+What boat, Sprites, E2B and a person's own computer each do, how to check an
+adapter on a real account and how to add one are in
+[sandboxes](../../docs/SANDBOXES.md).
 
 `sandbox_fakes::checks::check` makes the same checks of every provider: the
 pretend one, an adapter before a stub of its HTTP API, and the real one. It

@@ -397,6 +397,8 @@ impl Shape for Desk {
             News::FilesShared(_) => {}
             News::OpenSandboxes => place.show(Rail::Sandboxes),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
+            // The box they are written in says so itself.
+            News::WriteTo { .. } => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
                 place.open(body, chat, cx.told());

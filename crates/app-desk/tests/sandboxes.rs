@@ -1192,76 +1192,313 @@ fn a_chat_says_nothing_of_a_sandbox_that_sleeps() {
     }
 }
 
+/// Everything a sandbox tells its person, word for word. The chat has it from
+/// here in every app.
 #[test]
-fn what_is_wrong_says_so_once_with_what_to_do() {
+fn what_a_sandbox_tells_its_person() {
+    use SandboxTrouble as Of;
+    type Is = fn(&mut SandboxStatus);
     let mut desk = desk();
     desk.in_chat();
-    use SandboxTrouble as Of;
-    for (trouble, title, buttons) in [
-        (
-            Of::SignIn,
-            "amux can’t use your boat account any more.",
-            &["Reconnect"][..],
-        ),
-        (
-            Of::Plan,
-            "boat won’t start another sandbox.",
-            &["Open Billing", "Try Now"],
-        ),
-        (
-            Of::Busy,
-            "boat is slow to start sandboxes right now. amux keeps trying.",
-            &["Check Status", "Try Now"],
-        ),
-        (
-            Of::StartsUsed,
-            "You’ve used all the starts your boat plan includes for now.",
-            &["Open Billing", "Try Now"],
-        ),
-        (
-            Of::NeedsPro,
-            "Sandboxes on boat need amux Pro. They’re still in your boat account.",
-            &["See Pro"],
-        ),
-        (
-            Of::TooManyAwake,
-            "Starts when another sandbox sleeps.",
-            &["Sleep “brisk-otter”"],
-        ),
-        (
-            Of::Gone,
-            "boat no longer has this sandbox.",
-            &["Start a New Agent"],
-        ),
-        (Of::Refused, "boat won’t start this sandbox.", &[]),
-        (
-            Of::OutOfMemory,
-            "This sandbox ran out of memory at 8 GB.",
-            &["Use a Bigger Machine", "Not Now"],
-        ),
-        (
-            Of::EndedForMemory,
-            "This sandbox ran out of memory and started again.",
-            &["Use a Bigger Machine"],
-        ),
-        (
-            Of::DiskNearlyFull,
-            "This sandbox is nearly out of room.",
-            &["Not Now"],
-        ),
-        (
-            Of::NeverAnswered,
-            "This sandbox started but didn’t answer, so amux stopped it.",
-            &["Try Again"],
-        ),
-        (Of::SetUpFailed, "shop isn’t fully set up.", &["Not Now"]),
-    ] {
-        let says = desk.sandbox_in_trouble(trouble);
-        assert_eq!(says.title, title, "{trouble:?}");
-        assert_eq!(labels(&says.buttons), buttons, "{trouble:?}");
-    }
+    let here = desk.laptop.host_id();
+    desk.laptop.says_of_sandboxes(Some(shown::held(|_| {})));
+    let fly = wire::SandboxProviderStatus {
+        provider_id: b"fly".to_vec(),
+        kind: wire::SandboxProviderKind::Sprites as i32,
+        ..boat()
+    };
+    desk.says(|at| {
+        let mac = wire::SandboxProviderStatus {
+            sizes: boat().sizes,
+            ..shown::runs_on(here.clone(), "laptop")
+        };
+        at.said.providers.extend([mac, fly]);
+    });
+    let tells = |desk: &mut Desk, on: &[u8], is: Is| {
+        desk.sandbox_is(|at| {
+            at.provider_id = on.to_vec();
+            is(at);
+        });
+        let says = desk.chat_says().expect("it says so");
+        let says = says.dated(|_| "14:53".to_owned());
+        let buttons = says.buttons.into_iter().map(|it| it.label);
+        let buttons: Vec<String> = buttons.collect();
+        (says.title, says.detail.unwrap_or_default(), buttons)
+    };
+    let mut says = |on: &[u8], is: Is, title: &str, detail: &str, buttons: &[&str]| {
+        let told = tells(&mut desk, on, is);
+        let buttons = buttons.iter().map(|it| (*it).to_owned()).collect();
+        assert_eq!(told, (title.to_owned(), detail.to_owned(), buttons));
+    };
+
+    // On the person's own computer.
+    says(
+        &here,
+        |at| {
+            at.trouble = Of::TooManyAwake as i32;
+            at.is_unmade = true;
+        },
+        "This Mac is short of memory. This starts when another sandbox sleeps.",
+        "",
+        &["Run It in the Cloud", "Sleep “brisk-otter”"],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::TooManyAwake as i32,
+        "This Mac is short of memory. This starts when another sandbox sleeps.",
+        "",
+        &["Sleep “brisk-otter”"],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::Paused as i32,
+        "Paused until this Mac has memory.",
+        "It goes on by itself, where it was.",
+        &[],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::EndedForMemory as i32,
+        "This sandbox ran out of memory and started again.",
+        "Its files are here. What was running isn’t.",
+        &["Use a Bigger Machine"],
+    );
+
+    // At a provider.
+    says(
+        b"boat",
+        |at| at.trouble = Of::SignIn as i32,
+        "Reconnect boat. Its key ended.",
+        "",
+        &["Reconnect"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::StartsUsed as i32;
+            at.starts_from_ms = Some(53_000);
+        },
+        "You’ve used all the starts your boat plan includes for now.",
+        "This can start from 14:53.",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::Refused as i32;
+            at.size = Some(wire::SandboxSize {
+                cpus: 8,
+                memory_gb: 16,
+            });
+            at.plan = Some(wire::SandboxPlan {
+                dollars: Some(20),
+                ..Default::default()
+            });
+        },
+        "boat’s $20 plan doesn’t have 16 GB machines.",
+        "",
+        &["Use 8 GB Instead", "Open Billing"],
+    );
+    says(
+        b"fly",
+        |at| {
+            at.trouble = Of::Refused as i32;
+            at.plan = Some(wire::SandboxPlan {
+                holds: Some(3),
+                ..Default::default()
+            });
+        },
+        "Fly’s Free plan holds 3 sandboxes, counting the one amux prepares.",
+        "Its Developer plan has no monthly fee and holds more.",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"fly",
+        |at| at.trouble = Of::NeedsPro as i32,
+        "amux Pro has ended. Sandboxes on Fly Sprites need it.",
+        "They’re still in your Fly account.",
+        &["Get Pro"],
+    );
+    says(
+        b"boat",
+        |at| at.power = SandboxPower::Gone as i32,
+        "boat no longer has this sandbox. What wasn’t pushed is gone.",
+        "",
+        &["Start a New Agent"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Plan as i32,
+        "boat won’t start another sandbox.",
+        "",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Busy as i32,
+        "boat is slow to start sandboxes right now. amux keeps trying.",
+        "",
+        &["Check Status", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Refused as i32,
+        "boat won’t start this sandbox.",
+        "",
+        &[],
+    );
+
+    // In any of them.
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::SetUpFailed as i32;
+            at.said = "pnpm install ended with an error.".to_owned();
+        },
+        "shop’s setup failed. The agent is working without it.",
+        "pnpm install ended with an error.",
+        &["Ask the Agent to Fix It"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::DiskNearlyFull as i32;
+            at.nearly_full = Some(wire::DiskUse {
+                used_gb: 18,
+                total_gb: 20,
+            });
+        },
+        "This sandbox is nearly out of room (18 of 20 GB).",
+        "",
+        &["Ask the Agent to Clear Space"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::OutOfMemory as i32,
+        "This sandbox ran out of memory at 8 GB.",
+        "It restarts with 16 GB. Its files stay.",
+        &["Use a Bigger Machine", "Not Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::NeverAnswered as i32,
+        "This sandbox started but didn’t answer, so amux stopped it.",
+        "",
+        &["Try Again"],
+    );
+
     desk.sandbox_is(|_| {});
     assert_eq!(desk.chat_says(), None);
+}
+
+/// One that waits for memory on the person's computer runs at a provider
+/// instead: the one they have, or the one they connect for it.
+#[test]
+fn one_that_waits_for_memory_runs_in_the_cloud_instead() {
+    let waits = |desk: &mut Desk| {
+        let here = desk.laptop.host_id();
+        desk.laptop.says_of_sandboxes(Some(shown::held(|_| {})));
+        desk.says(|at| {
+            let mac = shown::runs_on(here.clone(), "laptop");
+            at.said.providers.push(mac);
+        });
+        desk.sandbox_is(|at| {
+            at.provider_id = here;
+            at.trouble = SandboxTrouble::TooManyAwake as i32;
+            at.is_unmade = true;
+        });
+        let says = desk.chat_says().expect("it says so");
+        desk.choose(&says.buttons, "Run It in the Cloud");
+    };
+    let moved = |desk: &Desk| {
+        let asked = desk.asked().into_iter();
+        let mut moved = asked.filter_map(|asked| match asked {
+            Request::RunElsewhere(run) => Some((run.sandbox_id, run.provider_id)),
+            _ => None,
+        });
+        moved.next()
+    };
+    let mut has_one = desk();
+    let agent = has_one.in_chat();
+    waits(&mut has_one);
+    assert_eq!(moved(&has_one), Some((agent.host, b"boat".to_vec())));
+
+    let mut has_none = desk();
+    let agent = has_none.in_chat();
+    has_none.says(|at| {
+        at.said.providers.clear();
+        at.keys.insert(key());
+    });
+    waits(&mut has_none);
+    let sheet = has_none.sheet().clone();
+    assert_eq!(sheet.title, "Where should sandboxes run?");
+    let titles: Vec<_> = sheet.providers.iter().map(|it| &*it.title).collect();
+    assert_eq!(titles, ["In the Cloud"]);
+    assert_eq!(moved(&has_none), None);
+    has_none.does(SandboxesAct::Connect(ProviderKind::Boat));
+    has_none.does(SandboxesAct::Copied(key()));
+    let connected = key().into_bytes();
+    assert_eq!(moved(&has_none), Some((agent.host, connected)));
+}
+
+/// Its agent is asked in the box, after what the person wrote there, and the
+/// chat says no more of it.
+#[test]
+fn an_agent_is_asked_to_put_right_what_is_wrong_with_its_sandbox() {
+    for (trouble, button, asks) in [
+        (
+            SandboxTrouble::SetUpFailed,
+            "Ask the Agent to Fix It",
+            "The setup of shop failed in this sandbox. Find out why and fix it.",
+        ),
+        (
+            SandboxTrouble::DiskNearlyFull,
+            "Ask the Agent to Clear Space",
+            "This sandbox is nearly out of room. Delete what you don’t need here.",
+        ),
+    ] {
+        let mut desk = desk();
+        let agent = desk.in_chat();
+        let field = FieldId::Message(desk.laptop.chat(&agent));
+        desk.app.type_into(&field, "Then go on.");
+        let says = desk.sandbox_in_trouble(trouble);
+        desk.choose(&says.buttons, button);
+        let written = desk.app.written(&field).text;
+        assert_eq!(written, format!("Then go on.\n\n{asks}"));
+        assert_eq!(desk.chat_says(), None);
+    }
+}
+
+/// Where its agent had pushed a branch, the next begins there.
+#[test]
+fn a_lost_sandbox_is_begun_again_from_the_branch_it_pushed() {
+    let mut desk = desk();
+    let url = format!("https://{SHOP}.git");
+    desk.sandbox.repo("shop");
+    for args in [
+        &["checkout", "--quiet", "-b", "fix-totals"][..],
+        &["remote", "add", "origin", &url],
+        &["update-ref", "refs/remotes/origin/fix-totals", "HEAD"],
+    ] {
+        desk.sandbox.git("shop", args);
+    }
+    let agent = desk.sandbox.agent_in("brisk-otter", "~/shop");
+    desk.w.settle();
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    desk.sandbox_is(|at| at.power = SandboxPower::Gone as i32);
+    let gone = desk.chat_says().expect("it says so").buttons;
+    desk.choose(&gone, "Start from Its Branch");
+    assert_eq!(desk.its_sandbox().repository.as_deref(), Some("shop"));
+    desk.write("go on");
+    desk.start();
+    let Some(Request::StartTask(task)) = desk.asked().pop() else {
+        panic!("it is started");
+    };
+    let from = task.start_from.and_then(|from| from.at);
+    assert_eq!(
+        from,
+        Some(wire::start_from::At::Branch("fix-totals".into()))
+    );
 }
 
 #[test]
@@ -1318,7 +1555,10 @@ fn each_button_of_a_trouble_does_what_it_says() {
             memory_gb: 16,
         });
         at.said = "large requires a higher plan".into();
-        at.plan = Some(wire::SandboxPlan { dollars: Some(20) });
+        at.plan = Some(wire::SandboxPlan {
+            dollars: Some(20),
+            ..Default::default()
+        });
     });
     let refused = desk.chat_says().expect("it says so");
     assert_eq!(
@@ -1846,7 +2086,7 @@ fn a_sandbox_whose_account_is_disconnected_names_it_and_offers_it_again() {
         at.trouble = SandboxTrouble::SignIn as i32;
     });
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "amux can’t use your boat account any more.");
+    assert_eq!(says.title, "Reconnect boat. Its key ended.");
     assert_eq!(says.buttons[0].label, "Reconnect");
     let mut rows = desk.app.screen().agents.iter();
     let row = rows.find(|row| row.row.card.agent == agent).unwrap();
@@ -2473,7 +2713,10 @@ fn an_answer_that_finds_the_agent_not_back_yet_does_not_say_it_has_exited() {
 
 /// A server of theirs, `atlas`, that says this of itself.
 fn with_server(says: wire::SandboxServer) -> (Desk, Machine) {
-    let mut desk = desk();
+    beside_a_server(desk(), says)
+}
+
+fn beside_a_server(mut desk: Desk, says: wire::SandboxServer) -> (Desk, Machine) {
     let atlas = desk.w.server("atlas");
     desk.w.pair(desk.laptop, atlas);
     atlas.sandboxes(|at| at.sudo = "open sesame".to_owned());
@@ -2870,7 +3113,7 @@ fn a_computer_says_what_it_is_short_of() {
         memory.0,
         "atlas is short of memory. This starts when another sandbox sleeps."
     );
-    assert_eq!(memory.2, ["Sleep “brisk-otter”", "Raise the Limit"]);
+    assert_eq!(memory.2, ["Sleep “brisk-otter”"]);
     let paused = says(&mut desk, &on_atlas, SandboxTrouble::Paused);
     assert_eq!(paused.0, "Paused until atlas has memory.");
     assert_eq!(paused.1, "It goes on by itself, where it was.");
@@ -3194,6 +3437,48 @@ fn a_message_to_a_sandbox_that_cannot_wake_does_not_wait() {
         at.trouble = SandboxTrouble::SignIn as i32;
     });
     desk.w.until_held(&held);
+}
+
+/// Nothing is sent to a computer that is offline, as to any other agent's: the
+/// words stay in the box, and no chat can start there.
+#[test]
+fn nothing_is_sent_to_a_sandbox_whose_computer_is_offline() {
+    let asleep = desk_with(true, all_well);
+    let (mut desk, atlas) = beside_a_server(asleep, shown::held(|_| {}));
+    desk.runs_on(atlas);
+    let agent = desk.in_chat();
+    let is = |desk: &mut Desk, trouble: SandboxTrouble| {
+        desk.says(|it| it.said.providers.last_mut().unwrap().trouble = trouble as i32);
+        desk.sandbox_is(|at| {
+            at.provider_id = atlas.host_id();
+            at.power = SandboxPower::Asleep as i32;
+        });
+    };
+    is(&mut desk, SandboxTrouble::ServerOffline);
+    let field = FieldId::Message(desk.laptop.chat(&agent));
+    desk.app.type_into(&field, "go on");
+    desk.w.settle();
+    assert_eq!(desk.boxed_and_sent(&agent), boxed("go on"));
+    let chat = &desk.app.screen().chats[&desk.laptop.chat(&agent)];
+    assert!(matches!(chat.composer.send, Offer::Disabled(_)));
+    let away = Some(app_core::ComposerWait::HostAway {
+        host: Some("atlas".to_owned()),
+        away: app_core::AwayReason::Offline,
+    });
+    assert_eq!(chat.composer.wait, away);
+    assert_eq!(chat.sandbox, None, "it is said as of any other agent");
+
+    desk.new_sandbox();
+    desk.write("fix the totals");
+    desk.new_does(NewAgentAct::RunOn(atlas.host_id().into()));
+    let start = desk.new_page().start.clone();
+    assert_eq!(start, Offer::Disabled(Why::OutOfReach));
+
+    // Asleep, it takes one that waits.
+    is(&mut desk, SandboxTrouble::Unspecified);
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    desk.sends(&agent, " now");
+    assert_eq!(desk.boxed_and_sent(&agent), sent("go on now"));
 }
 
 // --- a tool opened in a sandbox that is not up --------------------------------------

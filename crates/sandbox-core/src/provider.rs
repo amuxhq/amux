@@ -238,7 +238,8 @@ pub enum ProviderError {
     /// have, say. That says nothing of anything else it is asked for.
     Refused {
         said: String,
-        /// The plan that has no machine of this size, where that is why.
+        /// The plan that has no machine of this size, or holds no more of
+        /// them, where that is why.
         plan: Option<Plan>,
     },
     /// It answered properly, and there is no such machine.
@@ -250,6 +251,9 @@ pub enum ProviderError {
 pub struct Plan {
     /// Its price a month, where it has one and the provider says.
     pub dollars: Option<u32>,
+    /// How many machines it holds, asleep or not, where it was refused for
+    /// that.
+    pub holds: Option<u32>,
 }
 
 impl ProviderError {

@@ -461,25 +461,26 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | It says | What to do |
 |---|---|
 | Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
-| amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
+| Reconnect boat. Its key ended | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
 | boat's $20 plan doesn't have 16 GB machines | Choose the smaller size it offers, or **Open Billing** for a larger plan. Only this sandbox waits. |
+| Fly's Free plan holds 3 sandboxes | Asleep or awake, and one of them is the one amux prepares for a repository. Delete one you no longer need, or choose **Open Billing** for a plan that holds more, then **Try Now**. |
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. |
-| Your server is short of memory | It has no room for another sandbox now. Wait, choose **Sleep**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
-| Paused until your server has memory | Nothing. The sandbox goes on by itself, where it was. |
-| Your server's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
+| Your computer is short of memory | It has no room for another sandbox now. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. One that hasn't started yet can go elsewhere: **Run It in the Cloud** uses the provider you have, or has you connect one. |
+| Paused until your computer has memory | Nothing. The sandbox goes on by itself, where it was. |
+| Your computer's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
 | Sandboxes use all the disk they may | Delete one you no longer need, or choose **Raise the Limit**. |
 | Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
-| Your server is offline | Turn it on. The sandbox starts when it's back. |
+| Your computer is offline | Turn it on. As with any agent there, nothing is sent until it's back, and what you wrote stays in the box. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
-| This sandbox ran out of memory and started again | Your own server ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
-| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. Otherwise ask it to delete what it doesn't need. |
+| This sandbox ran out of memory and started again | It used more than its size, and your computer stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
+| This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. **Ask the Agent to Clear Space** writes that in the box for you to send. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. What boat itself says is under it. |
 | This sandbox started but didn't answer, so amux stopped it | amux tried for 15 minutes. Choose **Try Again**. |
-| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. |
-| boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
-| Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |
+| The repository's setup failed | It failed in this sandbox, or its packages did not install. Your agent works all the same, and is told what failed. **Ask the Agent to Fix It** writes that in the box for you to send. |
+| boat no longer has this sandbox | The machine is gone, with what wasn't pushed. You can still read the chat. **Start from Its Branch** begins a new agent where the last one pushed. |
+| amux Pro has ended | Your sandboxes are still in your boat account, and work again once you have Pro. |

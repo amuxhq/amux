@@ -147,6 +147,12 @@ message UnpushedBranch {
 }
 
 // What a sandbox says of itself.
+// How full a sandbox's own disk is.
+message DiskUse {
+  uint32 used_gb = 1;
+  uint32 total_gb = 2;
+}
+
 message SandboxState {
   SandboxStep step = 1;
   string said = 2;
@@ -158,7 +164,8 @@ message SandboxState {
   repeated UnpushedWork unpushed = 5;
   // Something ran out of memory here since it started.
   bool out_of_memory = 6;
-  bool disk_nearly_full = 7;
+  // Absent while there is room.
+  optional DiskUse nearly_full = 7;
   // Its last chat was deleted, so there is nothing left to keep it for:
   // whoever hears deletes it.
   bool over = 8;

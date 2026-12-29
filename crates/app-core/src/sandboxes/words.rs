@@ -124,7 +124,6 @@ impl ProviderKind {
 pub(super) const KEY_IS_SHARED: &str = "Your devices share the key. Sandboxes never get it.";
 pub(super) const READS_EVERYTHING: &str =
     "An agent can read everything in its sandbox, your sign-ins and shared files included.";
-pub(super) const CARRY_ON: &str = "Agents that are working carry on. New ones can’t start.";
 pub(crate) const WHERE: &str = "Where should sandboxes run?";
 pub(crate) const THEY_GO_ON: &str =
     "They go on with your devices off. The company charges you for the machines.";
@@ -237,7 +236,7 @@ pub(super) fn key_refused(said: &str) -> String {
 }
 
 pub(super) fn key_ended(provider: &str) -> String {
-    format!("amux can’t use your {provider} account any more.")
+    format!("Reconnect {provider}. Its key ended.")
 }
 
 pub(super) fn plan_refuses(provider: &str) -> String {
@@ -316,7 +315,7 @@ pub(super) fn slow(provider: &str) -> String {
 }
 
 pub(super) fn server_offline(server: &str) -> String {
-    format!("{server} is offline. This starts when it’s back.")
+    format!("{server} is offline.")
 }
 
 pub(super) fn server_unready(server: &str) -> String {
@@ -382,6 +381,11 @@ pub(super) fn plan_lacks(
     size: &wire::SandboxSize,
 ) -> String {
     let gb = size.memory_gb;
+    if let Some(count) = plan.holds {
+        return format!(
+            "{provider}’s Free plan holds {count} sandboxes, counting the one amux prepares."
+        );
+    }
     match plan.dollars {
         Some(dollars) => format!("{provider}’s ${dollars} plan doesn’t have {gb} GB machines."),
         None => format!("Your {provider} plan doesn’t have {gb} GB machines."),
@@ -403,13 +407,31 @@ pub(super) fn gone(provider: &str) -> String {
     format!("{provider} no longer has this sandbox.")
 }
 
+/// Said once Pro ends: whoever never had it hears of it as they connect.
 pub(super) fn needs_pro(provider: &str) -> String {
-    format!("Sandboxes on {provider} need amux Pro. They’re still in your {provider} account.")
+    format!("amux Pro has ended. Sandboxes on {provider} need it.")
+}
+
+pub(super) fn still_there(company: &str) -> String {
+    format!("They’re still in your {company} account.")
+}
+
+pub(super) fn lost(provider: &str) -> String {
+    format!("{} What wasn’t pushed is gone.", gone(provider))
 }
 
 pub(super) fn not_set_up(repository: &str) -> String {
-    format!("{repository} isn’t fully set up.")
+    format!("{repository}’s setup failed. The agent is working without it.")
 }
+
+/// What the agent is asked, in its person's words. It was told what failed as
+/// it happened.
+pub(super) fn fix_the_setup(repository: &str) -> String {
+    format!("The setup of {repository} failed in this sandbox. Find out why and fix it.")
+}
+
+pub(super) const CLEAR_SPACE: &str =
+    "This sandbox is nearly out of room. Delete what you don’t need here.";
 
 /// `on` is each provider that keeps a copy with the setup done.
 pub(super) fn starts_ready(on: &[String]) -> String {
@@ -478,7 +500,16 @@ pub(super) fn bigger(to: &SandboxSize, repository: &str, resizes: bool) -> Strin
     }
 }
 
-pub(super) const NEARLY_FULL: &str = "This sandbox is nearly out of room.";
+pub(super) const NO_FEE_AND_MORE: &str = "Its Developer plan has no monthly fee and holds more.";
+
+pub(super) fn nearly_full(disk: Option<&wire::DiskUse>) -> String {
+    match disk {
+        Some(wire::DiskUse { used_gb, total_gb }) => {
+            format!("This sandbox is nearly out of room ({used_gb} of {total_gb} GB).")
+        }
+        None => "This sandbox is nearly out of room.".to_owned(),
+    }
+}
 
 pub(crate) fn signed_out(program_id: &str) -> String {
     format!("Sandboxes are signed out of {}.", program(program_id))
@@ -692,22 +723,6 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.".to_owned(),
-        url: None,
-    }
-}
-
-/// It is still locked there, unlike the rest.
-pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
-    let at = match about.websites.first() {
-        Some(website) => format!("make a new key at {website}"),
-        None => "make a new one where it came from".to_owned(),
-    };
-    Held {
-        name: about.name,
-        detail: format!(
-            "Still locked behind that device’s face, finger or passcode. If somebody may know \
-             the passcode, {at} and replace it in Secrets."
-        ),
         url: None,
     }
 }

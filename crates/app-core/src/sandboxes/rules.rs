@@ -161,6 +161,33 @@ impl Sandboxes {
                 let trouble = known.sandbox(&sandbox.0)?.trouble;
                 self.not_now.insert((sandbox.0, trouble));
             }
+            SandboxesAct::AskAgent(sandbox) => {
+                let known = Known::of(profile, cx.told())?;
+                let held = known.sandbox(&sandbox.0)?;
+                let text = match held.trouble() {
+                    SandboxTrouble::SetUpFailed => {
+                        words::fix_the_setup(words::repository(&held.repository))
+                    }
+                    SandboxTrouble::DiskNearlyFull => words::CLEAR_SPACE.to_owned(),
+                    _ => return None,
+                };
+                let agent = known.chat_of(&sandbox.0)?;
+                self.not_now.insert((sandbox.0, held.trouble));
+                let chat = ChatId {
+                    profile: profile.clone(),
+                    agent,
+                };
+                return Some(News::WriteTo { chat, text });
+            }
+            SandboxesAct::RunInCloud(sandbox) => {
+                match Known::of(profile, cx.told())?.cloud_that_works() {
+                    Some(provider) => self.run_elsewhere(profile, sandbox.0, provider, cx),
+                    None => {
+                        self.moves = Some(sandbox.0);
+                        self.sheet = Some(Sheet::Where);
+                    }
+                }
+            }
             SandboxesAct::StartAnother(sandbox) => {
                 let known = Known::of(profile, cx.told())?;
                 let agent = known.chat_of(&sandbox.0)?;
@@ -242,6 +269,22 @@ impl Sandboxes {
             SandboxesAct::PutAwayTrouble => drop(self.troubles.pop_front()),
         }
         None
+    }
+
+    fn run_elsewhere(
+        &mut self,
+        profile: &ProfileId,
+        sandbox_id: Vec<u8>,
+        provider_id: Vec<u8>,
+        cx: &mut Cx<'_>,
+    ) {
+        let act = SandboxesAct::RunInCloud(wire::ByteKey(sandbox_id.clone()));
+        let run = wire::RunElsewhereRequest {
+            sandbox_id,
+            provider_id,
+        };
+        let sent = Sent::Elsewhere(cx.profile(profile).change(run));
+        self.goes(act, "The sandbox still waits where it is.".to_owned(), sent);
     }
 
     fn connecting(&mut self, act: impl FnOnce(&mut Connecting)) {
@@ -395,10 +438,13 @@ impl Sandboxes {
             Some(Sheet::Connect(connecting)) => {
                 if let Some(provider) = connecting.settle(profile, cx) {
                     self.sheet = None;
-                    news.push(News::SandboxesConnected {
-                        profile: profile.clone(),
-                        provider,
-                    });
+                    match self.moves.take() {
+                        Some(sandbox) => self.run_elsewhere(profile, sandbox, provider, cx),
+                        None => news.push(News::SandboxesConnected {
+                            profile: profile.clone(),
+                            provider,
+                        }),
+                    }
                 }
             }
             Some(Sheet::SignIn(signing)) => {
@@ -439,6 +485,9 @@ impl Sandboxes {
                 }
             }
             _ => {}
+        }
+        if self.sheet.is_none() {
+            self.moves = None;
         }
         if let Some(known) = Known::of(profile, cx.told()) {
             self.level(known.said);

@@ -149,6 +149,9 @@ pub struct Around {
     /// Something stands where the field would be, such as a question.
     pub covered: bool,
     pub gone: Option<Gone>,
+    /// The computer of the person's its sandbox is on, by name, while that is
+    /// offline: asleep like that, it is woken by nothing.
+    pub offline: Option<String>,
     pub comments: Option<Comments>,
 }
 

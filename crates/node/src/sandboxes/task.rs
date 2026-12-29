@@ -319,16 +319,29 @@ impl ProfileRuntime {
                 .collect();
             (known, usual_provider(list, Some(address)))
         });
+        let is_on = |id: Vec<u8>| {
+            let account = self.shared().read(|list| {
+                let mut all = connected(list);
+                Some(all.find(|(at, _)| at.as_bytes() == &*id)?.1)
+            });
+            match account.is_some_and(|account| self.is_offline(&account)) {
+                true => Err(wire_error(
+                    ErrorCode::Unavailable,
+                    format!("{} is offline", self.runs_on(&id)),
+                )),
+                false => Ok(id),
+            }
+        };
         if !named.is_empty() {
             return match known.contains(&named) {
-                true => Ok(named),
+                true => is_on(named),
                 false => Err(wire_error(
                     ErrorCode::FailedPrecondition,
                     "where this sandbox was to run is no longer connected",
                 )),
             };
         }
-        usual.ok_or_else(|| match known.is_empty() {
+        let usual = usual.ok_or_else(|| match known.is_empty() {
             true => none_connected(),
             false => {
                 let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
@@ -340,7 +353,8 @@ impl ProfileRuntime {
                     ),
                 )
             }
-        })
+        })?;
+        is_on(usual)
     }
 
     fn remember_provider(&self, address: &str, provider_id: Vec<u8>) -> Result<(), wire::Error> {

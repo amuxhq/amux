@@ -401,7 +401,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.request(sever("desk", "laptop"), None)?;
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.open_chat(&pane, "keeper")?;
-    journey.wait_terms(&pane, &[first, "desk away · not current"])?;
+    journey.wait_terms(&pane, &[first, "desk is offline"])?;
     journey.type_text(&pane, DRAFT)?;
     journey.wait_terms(&pane, &[DRAFT, "can’t send until its device is back"])?;
     journey.frame(&pane, "cached-offline")?;
@@ -424,7 +424,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.request(restore("desk", "laptop"), None)?;
     journey.wait(
         &pane,
-        |frame| frame.contains(second) && !frame.contains("not current") && frame.contains(DRAFT),
+        |frame| frame.contains(second) && !frame.contains("is offline") && frame.contains(DRAFT),
         "the reconciled chat with the draft kept",
     )?;
     let desk = journey.chat("desk", "keeper", Some("desk-after-restore"))?;
@@ -526,7 +526,7 @@ fn leave_and_recover(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         |frame| {
-            !frame.contains("not current")
+            !frame.contains("is offline")
                 && frame.contains(third)
                 && frame.contains("Message keeper")
         },
@@ -1059,7 +1059,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         |frame| {
-            !frame.contains("not current")
+            !frame.contains("is offline")
                 && frame.contains(unsent)
                 && !frame.contains("can’t send until")
         },
@@ -1546,7 +1546,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.open_chat(&pane, "backups")?;
     journey.request(sever("cabin", "laptop"), None)?;
-    journey.wait_terms(&pane, &["cabin away"])?;
+    journey.wait_terms(&pane, &["cabin is offline"])?;
     // Enter with the cabin away sends nothing: the words stay in the
     // composer, whose top edge says why.
     journey.type_text(&pane, BACKUP)?;
@@ -1555,7 +1555,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             BACKUP,
-            "cabin is out of reach",
+            "cabin is offline",
             "can’t send until its device is back",
         ],
     )?;
@@ -1569,7 +1569,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
         &pane,
         |frame| {
             frame.contains(BACKUP)
-                && !frame.contains("cabin away")
+                && !frame.contains("cabin is offline")
                 && !frame.contains("can’t send until")
         },
         "the composer live again with the draft",
@@ -1595,7 +1595,7 @@ fn send_while_away(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "sent")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is out of reach, and the cabin never received it"
+        "with the cabin away, Enter sent nothing: the prompt stayed in the composer, whose top edge said the cabin is offline, and the cabin never received it"
             .to_owned(),
         "with the cabin back, the prompt was still in the composer and nothing had sent it".to_owned(),
         format!(
@@ -1631,7 +1631,7 @@ fn send_may_not_have_arrived(journey: &mut TerminalJourney) -> Proved {
     )?;
     std::thread::sleep(Duration::from_secs(2));
     journey.request(sever("cabin", "laptop"), None)?;
-    journey.wait_terms_for(&pane, &["cabin away"], Duration::from_secs(5))?;
+    journey.wait_terms_for(&pane, &["cabin is offline"], Duration::from_secs(5))?;
     std::thread::sleep(Duration::from_secs(1));
     // The link returns with the agent still frozen. The laptop sends the
     // prompt once more, and gives up on an answer after 30 seconds. It is
@@ -1639,7 +1639,7 @@ fn send_may_not_have_arrived(journey: &mut TerminalJourney) -> Proved {
     journey.request(restore("cabin", "laptop"), None)?;
     journey.wait_for(
         &pane,
-        |frame| spaced(frame, MAYBE, "may not have arrived") && !frame.contains("cabin away"),
+        |frame| spaced(frame, MAYBE, "may not have arrived") && !frame.contains("cabin is offline"),
         "may not have arrived",
         Duration::from_secs(45),
     )?;

@@ -18,6 +18,7 @@ use wire::{
 
 use super::chores::Strangers;
 use super::setup::{not_set_up, sets_up_first};
+use super::unmade::is_unmade;
 use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
@@ -53,7 +54,7 @@ fn trouble(
         () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
-        () if said.disk_nearly_full => own(SandboxTrouble::DiskNearlyFull),
+        () if said.nearly_full.is_some() => own(SandboxTrouble::DiskNearlyFull),
         () if step == SandboxStep::Failed => (SandboxTrouble::SetUpFailed, said.said.clone()),
         () => own(SandboxTrouble::Unspecified),
     }
@@ -176,6 +177,7 @@ impl ProfileRuntime {
                 path: added.path,
             });
         let proposal_adds = proposal_adds.collect();
+        let is_unmade = is_unmade(&sandbox);
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -201,8 +203,11 @@ impl ProfileRuntime {
             starts_from_ms: standing.starts_from,
             plan: standing.plan.map(|plan| wire::SandboxPlan {
                 dollars: plan.dollars,
+                holds: plan.holds,
             }),
             starting_since_ms: standing.starting_since,
+            is_unmade,
+            nearly_full: said.nearly_full,
             ..SandboxStatus::default()
         }
     }
@@ -395,14 +400,14 @@ mod tests {
         let mut said = wire::SandboxState {
             said: "npm: Killed".into(),
             out_of_memory: true,
-            disk_nearly_full: true,
+            nearly_full: Some(wire::DiskUse::default()),
             ..wire::SandboxState::default()
         };
         let of = |said: &_| trouble(&Standing::default(), SandboxStep::Failed, said).0;
         assert_eq!(of(&said), SandboxTrouble::OutOfMemory);
         said.out_of_memory = false;
         assert_eq!(of(&said), SandboxTrouble::DiskNearlyFull);
-        said.disk_nearly_full = false;
+        said.nearly_full = None;
         assert_eq!(of(&said), SandboxTrouble::SetUpFailed);
     }
 }

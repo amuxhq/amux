@@ -216,7 +216,10 @@ impl NewAgent {
         else {
             return;
         };
-        let sandbox = Known::of(profile, told).and_then(|known| known.sandbox(&agent.host));
+        let known = Known::of(profile, told);
+        let sandbox = known.and_then(|known| known.sandbox(&agent.host));
+        let gone = sandbox.filter(|at| at.power() == wire::SandboxPower::Gone);
+        let branch = gone.and_then(|at| known?.pushed_branch(&at.sandbox_id));
         match sandbox {
             Some(sandbox) => {
                 self.page.place = RunsIn::NewSandbox;
@@ -233,7 +236,9 @@ impl NewAgent {
                 self.page.repository = None;
             }
         }
-        self.page.from = super::StartPoint::Usual;
+        self.page.from = branch.map_or(super::StartPoint::Usual, |name| {
+            super::StartPoint::Branch(name.to_owned())
+        });
         self.page.agent = Some(Agent {
             id: row.provider.clone(),
             name: wire::agents::name_or_id(&row.provider).to_owned(),

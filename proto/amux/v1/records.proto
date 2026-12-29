@@ -650,6 +650,8 @@ message Git {
   optional ChangeTotals on_branch = 4;
   // The working tree the agent's directory is in.
   optional Checkout checkout = 5;
+  // Origin has a branch of this name too.
+  bool pushed = 6;
 }
 
 // A working tree of a Git repository on one host. Two checkouts are of the

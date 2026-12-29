@@ -543,7 +543,12 @@ pub fn chat_memory(theme: Theme) -> Shown {
 }
 
 pub fn chat_waits(theme: Theme) -> Shown {
-    trouble(theme, SandboxTrouble::TooManyAwake)
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let said = shown::waits_for_memory(&mut seen.w, seen.here, sandbox.host_id());
+    seen.here.sandboxes(|at| at.said.sandboxes = said);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
 }
 
 pub fn chat_getting_ready(theme: Theme) -> Shown {

@@ -296,13 +296,14 @@ fn in_its_chat(screens: &Screens) {
     at.in_chat();
     at.in_trouble(SandboxTrouble::OutOfMemory);
     at.show(screens, "sandboxes.chat-memory");
-    at.in_trouble(SandboxTrouble::TooManyAwake);
-    at.show(screens, "sandboxes.chat-waits");
     at.in_trouble(SandboxTrouble::NeverAnswered);
     at.show(screens, "sandboxes.chat-never-answered");
     at.in_trouble(SandboxTrouble::NeedsPro);
     at.show(screens, "sandboxes.chat-pro");
     let (of, sandbox) = (at.p.phone, at.sandbox.host_id());
+    let said = shown::waits_for_memory(&mut at.p.w, of, sandbox.clone());
+    at.says(|at| at.said.sandboxes = said);
+    at.show(screens, "sandboxes.chat-waits");
     let said = shown::waits_for_a_server(&mut at.p.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");

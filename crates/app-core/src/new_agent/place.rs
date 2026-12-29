@@ -346,6 +346,9 @@ impl NewAgent {
         let provider = self.provider(profile, told).ok_or(Why::NoProvider)?;
         let trouble = known.provider(&provider).map(|at| at.trouble());
         let trouble = trouble.and_then(words::known);
+        if trouble == Some(Trouble::ServerOffline) {
+            return Err(Why::OutOfReach);
+        }
         // What passes by itself holds nothing up: the chat says it waits.
         if trouble.is_some_and(Trouble::only_the_person_can_fix_it) {
             return Err(Why::ProviderInTrouble);
@@ -559,6 +562,7 @@ impl NewAgent {
             .map(|row| {
                 let connected = known.provider(&row.provider.0).is_some();
                 let first = row.button.as_ref().filter(|_| !connected);
+                let is_off = connected && known.is_offline(&row.provider.0);
                 SandboxPlace {
                     mark: row.computer.map_or(PlaceMark::Cloud, PlaceMark::Computer),
                     name: row.name,
@@ -568,6 +572,7 @@ impl NewAgent {
                     pick: match first.map(|button| &button.act) {
                         // It can't be set up from here now.
                         Some(Offer::Disabled(why)) => Offer::Disabled(why.clone()),
+                        _ if is_off => Offer::Disabled(Why::OutOfReach),
                         _ => Offer::Ready(act(profile, NewAgentAct::RunOn(row.provider))),
                     },
                 }

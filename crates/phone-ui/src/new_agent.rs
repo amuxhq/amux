@@ -8,6 +8,7 @@ mod start_from;
 use app_core::kit::Offer as Offered;
 use app_core::new_agent::{
     AgentChoice, Need, NeedOf, NeedState, NeedsCard, NewAgentAct, NewAgentView, Offered as Told,
+    RunsIn,
 };
 use app_core::{Act, FieldId, NewAgentPick, SettingsView};
 use app_phone::PhoneScreen;
@@ -374,7 +375,8 @@ fn picked(
     let permission = settings.permissions.iter().find(|it| it.current);
     let mode = settings.modes.iter().find(|it| it.current);
     let mode = mode.or(settings.modes.first());
-    let warns = permission.is_some_and(|it| it.never_asks);
+    // In a sandbox it is what amux chose, and reaches nothing outside.
+    let warns = permission.is_some_and(|it| it.never_asks) && view.place != RunsIn::NewSandbox;
     let rows = [
         ("Model", model.map(|it| it.display_name.clone()), models),
         (

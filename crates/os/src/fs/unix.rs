@@ -245,7 +245,7 @@ fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path holds a NUL"))
 }
 
-pub(super) fn free_space(path: &Path) -> io::Result<u64> {
+pub(super) fn disk_space(path: &Path) -> io::Result<super::DiskSpace> {
     let path = c_path(path)?;
     let mut told = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: the path ends in a zero, and `told` is read only once filled.
@@ -257,8 +257,12 @@ pub(super) fn free_space(path: &Path) -> io::Result<u64> {
     };
     // Each is as wide as the system has it.
     #[allow(clippy::unnecessary_cast)]
-    let (blocks, size) = (told.f_bavail as u64, told.f_frsize as u64);
-    Ok(blocks.saturating_mul(size))
+    let of = |blocks| (blocks as u64).saturating_mul(told.f_frsize as u64);
+    #[allow(clippy::unnecessary_cast)]
+    Ok(super::DiskSpace {
+        free: of(told.f_bavail),
+        total: of(told.f_blocks),
+    })
 }
 
 #[cfg(target_os = "linux")]

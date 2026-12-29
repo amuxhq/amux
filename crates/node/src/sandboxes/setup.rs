@@ -34,7 +34,6 @@ use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
-use crate::shared::devices::devices;
 use crate::shared::files::inside;
 use crate::shared::sandboxes::{
     ANSWERED, PROPOSAL, SCRIPT, SetUpAt, answered, has_no, is_older, no_name, proposal, proposals,

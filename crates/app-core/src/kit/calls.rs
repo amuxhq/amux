@@ -79,6 +79,7 @@ macro_rules! with_calls {
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
             Change Profile SandboxService answer_set_up AnswerSetUp(wire::AnswerSetUpRequest) -> wire::AnswerSetUpResponse;
             Change Profile SandboxService set_repository_size SetRepositorySize(wire::SetRepositorySizeRequest) -> wire::SetRepositorySizeResponse;
+            Change Profile SandboxService run_elsewhere RunElsewhere(wire::RunElsewhereRequest) -> wire::RunElsewhereResponse;
             Change Profile SandboxService use_bigger_machine UseBiggerMachine(wire::UseBiggerMachineRequest) -> wire::UseBiggerMachineResponse;
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;

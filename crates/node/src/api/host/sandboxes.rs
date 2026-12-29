@@ -23,12 +23,13 @@ use wire::{
     ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
     PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
     ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
-    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
-    SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
-    SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
+    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, RunElsewhereRequest,
+    RunElsewhereResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse,
+    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
+    SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
+    SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
+    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -241,6 +242,20 @@ impl SandboxService for Sandboxes {
         let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
         runtime.use_bigger_machine(host).map_err(status)?;
         Ok(Response::new(UseBiggerMachineResponse {}))
+    }
+
+    async fn run_elsewhere(
+        &self,
+        request: Request<RunElsewhereRequest>,
+    ) -> Result<Response<RunElsewhereResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let RunElsewhereRequest {
+            sandbox_id,
+            provider_id,
+        } = request.into_inner();
+        let host = named_host(&sandbox_id).map_err(status)?;
+        runtime.run_elsewhere(host, provider_id).map_err(status)?;
+        Ok(Response::new(RunElsewhereResponse {}))
     }
 
     async fn sleep_now(

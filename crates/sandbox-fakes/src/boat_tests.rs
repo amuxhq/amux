@@ -309,7 +309,13 @@ async fn a_machine_too_large_for_a_boat_plan_is_refused_alone() {
         started
     };
     let refused = |dollars| {
-        let (said, plan) = ("No.".to_owned(), Some(Plan { dollars }));
+        let (said, plan) = (
+            "No.".to_owned(),
+            Some(Plan {
+                dollars,
+                holds: None,
+            }),
+        );
         Err(ProviderError::Refused { said, plan })
     };
     let paid = json!({"sandboxPlanKey": "box_20", "sandboxPlanDollars": 20});

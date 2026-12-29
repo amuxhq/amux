@@ -32,7 +32,7 @@ use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
-use crate::sandboxes::chat::{Waking, in_sandbox};
+use crate::sandboxes::chat::{Waking, in_sandbox, offline};
 use crate::sandboxes::{Sandboxes, SandboxesAct};
 use crate::secrets::Secrets;
 use crate::seen::Seen;
@@ -171,6 +171,11 @@ pub enum News {
     },
     /// Somebody asked to start another agent like this one.
     NewAgentLike(ChatId),
+    /// Words for the box of a chat, after what is in it.
+    WriteTo {
+        chat: ChatId,
+        text: String,
+    },
     /// Somebody asked for the page about sandboxes.
     OpenSandboxes,
     /// An account was connected for sandboxes from here, just
@@ -519,6 +524,10 @@ impl Body {
                 let on = NewAgentAct::OnDevice(ByteKey(host.clone()));
                 self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
             }
+            News::WriteTo { chat, text } => {
+                let after = MessageAct::After(text.clone());
+                self.act(Act::Composer(chat.clone(), ComposerAct::Write(after)), cx);
+            }
             News::NewAgentLike(chat) => {
                 let like = NewAgentAct::Like(chat.agent.clone());
                 self.act(Act::NewAgent(ByteKey(chat.profile.clone()), like), cx);
@@ -862,6 +871,7 @@ impl Body {
                 chat.previews.settle(id, &self.proxies, cx);
                 chat.around.covered = chat.asks.covers(id, cx.told());
                 chat.around.comments = chat.review.comments();
+                chat.around.offline = offline(id, cx.told());
                 for one in chat.composer.settle(id, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
                 }
@@ -1140,10 +1150,20 @@ impl Body {
             // on its way back.
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
+        let offline = (chat.around.offline.clone()).filter(|_| chat.around.gone.is_none());
         let sandbox = (self.profiles.get(&id.profile))
             .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
+            .filter(|_| offline.is_none())
             .map(|at| at.sandboxes.between(id, chat.waking.held(), told))
             .unwrap_or_default();
+        if let Some(computer) = offline {
+            use crate::ChatProblem::{Exited, ExitedAway, HostAway};
+            let (host, away) = (Some(computer), crate::AwayReason::Offline);
+            feed.problem = Some(match feed.problem.take() {
+                Some(Exited(exit) | ExitedAway { exit, .. }) => ExitedAway { exit, host, away },
+                _ => HostAway { host, away },
+            });
+        }
         let sandbox_wait = (self.profiles.get(&id.profile))
             .filter(|_| chat.around.gone.is_none())
             .and_then(|at| at.sandboxes.instead_of_tools(id, chat.waking.tools(), told));

@@ -39,6 +39,7 @@ use files::RepositoryFiles;
 use personal::{Importing, Personal};
 pub use personal::{PersonalPage, PersonalRow, SkillRow};
 pub(crate) use proposal::proposed;
+use sandbox_core::device::Trouble;
 pub use sandbox_core::settings::keys;
 pub use server::CanRun;
 use server::Choosing;
@@ -143,7 +144,13 @@ pub enum SandboxesAct {
     TryAgain(ByteKey),
     /// Says no more of what is wrong with it, here.
     NotNow(ByteKey),
-    /// Another agent in the place of one whose sandbox is gone.
+    /// Puts what is wrong with it to its agent, in the box.
+    AskAgent(ByteKey),
+    /// Has one that waits on the person's own computer run at a provider: the
+    /// one they have, or one they connect first.
+    RunInCloud(ByteKey),
+    /// Another agent in the place of one whose sandbox is gone, from the
+    /// branch it pushed.
     StartAnother(ByteKey),
     /// Puts to sleep the one longest idle at this provider.
     SleepOne(ByteKey),
@@ -207,6 +214,8 @@ pub struct Sandboxes {
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
     troubles: VecDeque<(String, String)>,
+    /// The sandbox that is to run on what is being connected.
+    moves: Option<Vec<u8>>,
     /// What the person has seen and put aside, by sandbox.
     not_now: BTreeSet<(Vec<u8>, i32)>,
     /// A key that was copied is taken from the clipboard as the person comes
@@ -278,6 +287,7 @@ sent!(
     RemoveText(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
+    Elsewhere(wire::RunElsewhereResponse),
     Recover(wire::RecoverMachineResponse),
     DeleteMachine(wire::DeleteMachineResponse),
     Yours(wire::SetDeviceYoursResponse),
@@ -312,6 +322,12 @@ impl<'a> Known<'a> {
 
     pub(crate) fn provider(self, id: &[u8]) -> Option<&'a wire::SandboxProviderStatus> {
         self.said.providers.iter().find(|one| one.provider_id == id)
+    }
+
+    /// Whether it is a computer of the person's that is offline.
+    pub(crate) fn is_offline(self, id: &[u8]) -> bool {
+        let at = self.provider(id);
+        at.is_some_and(|at| at.trouble() == wire::SandboxTrouble::ServerOffline)
     }
 
     /// Those that are somebody else's, who charges for them.
@@ -420,6 +436,26 @@ impl<'a> Known<'a> {
         let of = roots.filter(|agent| agent.host_id == sandbox);
         of.min_by_key(|agent| agent.created_at_ms)
             .map(ui_state::agent_key)
+    }
+
+    /// The branch the sandbox's agent pushed, as it last said.
+    pub(crate) fn pushed_branch(self, sandbox: &[u8]) -> Option<&'a str> {
+        let agent = self.fleet?.agent(&self.chat_of(sandbox)?)?;
+        let git = agent.status().git.as_ref()?;
+        let is_own = git.branch != git.base_branch;
+        git.branch.as_deref().filter(|_| git.pushed && is_own)
+    }
+
+    /// A company sandboxes start at now: the one used last, where it is one.
+    fn cloud_that_works(self) -> Option<Vec<u8>> {
+        let works = |at: &&wire::SandboxProviderStatus| {
+            let trouble = words::known(at.trouble());
+            !trouble.is_some_and(Trouble::only_the_person_can_fix_it)
+        };
+        let usual = &self.said.usual_provider_id;
+        let last = self.companies().filter(works);
+        let last = last.max_by_key(|at| at.provider_id == *usual)?;
+        Some(last.provider_id.clone())
     }
 
     /// The sandbox awake at this provider that has been idle longest.

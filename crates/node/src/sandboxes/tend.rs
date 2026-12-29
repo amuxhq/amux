@@ -64,7 +64,12 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         };
         let line = &me.sandboxes;
         let line = |does: &dyn Fn(&mut Places<_>)| line.in_line(&sandbox.provider_id, does);
-        account_id.get_or_insert_with(|| sandbox.provider_id.clone());
+        let account_was = account_id.replace(sandbox.provider_id.clone());
+        if let Some(was) = account_was.filter(|was| *was != sandbox.provider_id) {
+            // It is to run elsewhere, where nothing is known against it.
+            me.sandboxes.in_line(&was, |line| line.leaves(unit.id));
+            device = Device::default();
+        }
         let given = (me.given_to(&sandbox), me.may_have_a_token(&sandbox));
         // The first look too: what changed just before this device was last
         // stopped, a removed phone say, may not have been passed on.

@@ -157,6 +157,7 @@ impl Boat {
             said: refused.text("message").to_owned(),
             plan: Some(Plan {
                 dollars: dollars.map(|it| it as u32),
+                holds: None,
             }),
         }
     }

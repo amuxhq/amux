@@ -1,6 +1,7 @@
 //! The sandboxes every app's storybook shows: boat is connected, and has
 //! sandboxes of two repositories.
 
+use ui_state::AgentKey;
 use wire::sandbox_server::Standing;
 use wire::shared_file_name::Name;
 use wire::to_replace::What;
@@ -11,7 +12,7 @@ use wire::{
 
 use super::Sandboxes;
 use crate::secrets::{VAULT, secret};
-use crate::{Machine, World};
+use crate::{Machine, Step, World};
 
 pub const SHOP: &str = "github.com/acme/shop";
 pub const SITE: &str = "github.com/acme/website";
@@ -525,7 +526,7 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
     let mut sandboxes = Vec::new();
     for (name, address, title, trouble) in agents {
         let provider = name.trim_end_matches(".local").to_lowercase();
-        let sandbox = with_a_chat(w, of, name, address, title);
+        let (sandbox, _) = with_a_chat(w, of, name, address, title);
         let from = (trouble == SandboxTrouble::StartsUsed).then_some(starts_from);
         sandboxes.push(SandboxStatus {
             provider_id: provider.into_bytes(),
@@ -544,7 +545,13 @@ pub fn cannot_start(w: &mut World, of: Machine, now: i64) {
 }
 
 /// A sandbox of `of`, with one agent at work in it.
-fn with_a_chat(w: &mut World, of: Machine, name: &str, address: &str, title: &str) -> Machine {
+fn with_a_chat(
+    w: &mut World,
+    of: Machine,
+    name: &str,
+    address: &str,
+    title: &str,
+) -> (Machine, AgentKey) {
     let sandbox = w.machine(name);
     w.pair(of, sandbox);
     let folder = format!("work/{}", address.rsplit('/').next().unwrap_or(address));
@@ -560,7 +567,7 @@ fn with_a_chat(w: &mut World, of: Machine, name: &str, address: &str, title: &st
     });
     sandbox.agent_titles(&agent, title);
     sandbox.say(&agent, title);
-    sandbox
+    (sandbox, agent)
 }
 
 /// The message such a start is for.
@@ -613,7 +620,7 @@ pub fn held_here(w: &mut World, here: Machine) {
     let mac = here.host_id();
     let named = [("Upgrade to Next 17", 1, 0), ("Tax rules for Norway", 3, 2)];
     let named = named.map(|(title, commits, changed_files)| {
-        let sandbox = with_a_chat(w, here, title, SHOP, title);
+        let (sandbox, _) = with_a_chat(w, here, title, SHOP, title);
         SandboxStatus {
             unpushed: vec![wire::UnpushedWork {
                 folder: "/work/shop".to_owned(),
@@ -739,6 +746,32 @@ pub fn waits_for_a_server(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Sandb
         trouble,
         ..one(sandbox)
     }
+}
+
+/// A task that starts on a computer of the person's once another sandbox there
+/// sleeps: what is said of it, and of the one that does nothing.
+pub fn waits_for_memory(w: &mut World, of: Machine, sandbox: Vec<u8>) -> Vec<SandboxStatus> {
+    let atlas = w.server("atlas");
+    w.pair(of, atlas);
+    atlas.says_of_sandboxes(Some(held(|_| {})));
+    of.sandboxes(|at| {
+        let runs = runs_on(atlas.host_id(), "atlas");
+        at.said.providers.push(runs);
+    });
+    let (idle, agent) = with_a_chat(w, of, "photos", SHOP, "Resize the product photos");
+    idle.agent_does(&agent, &[Step::TurnEnd]);
+    let there = |sandbox| SandboxStatus {
+        provider_id: atlas.host_id(),
+        ..one(sandbox)
+    };
+    let waits = SandboxStatus {
+        power: SandboxPower::Starting as i32,
+        trouble: SandboxTrouble::TooManyAwake as i32,
+        is_unmade: true,
+        ..there(sandbox)
+    };
+    w.settle();
+    vec![waits, there(idle.host_id())]
 }
 
 /// A server of each kind, paired with `of`: ready, getting ready, one that

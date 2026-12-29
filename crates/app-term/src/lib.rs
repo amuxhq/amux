@@ -200,6 +200,8 @@ impl Shape for Term {
             }
             News::Composer(chat, ComposerNews::TakeKeys) => place.composer_keys(&chat),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
+            // The box they are written in says so itself.
+            News::WriteTo { .. } => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             // Its chat opens for whoever waits for it on the page; anyone
             // gone elsewhere stays there.

@@ -666,6 +666,13 @@ impl Sandboxes {
             Sheet::Where => {
                 sheet.title = words::WHERE.to_owned();
                 sheet.providers = self.providers(profile, known?);
+                if self.moves.is_some() {
+                    // It waits on a computer already.
+                    let is_cloud = |row: &ProviderRow| row.computer.is_none();
+                    sheet
+                        .providers
+                        .retain(|group| group.rows.iter().all(is_cloud));
+                }
                 for group in &mut sheet.providers {
                     // What there is to do with one is on their page.
                     group.rows.iter_mut().for_each(|row| row.menu.clear());

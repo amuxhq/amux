@@ -41,6 +41,7 @@ fn to_wire(cwd: &Path, facts: git_facts::GitFacts) -> wire::Git {
         base_branch: facts.base_branch,
         uncommitted: totals(facts.uncommitted),
         on_branch: totals(facts.on_branch),
+        pushed: facts.pushed,
     }
 }
 
@@ -93,6 +94,7 @@ mod tests {
         assert_eq!(row.base_branch.as_deref(), Some("main"));
         assert_eq!(row.uncommitted, totals(1, 1, 0));
         assert_eq!(row.on_branch, row.uncommitted, "no upstream");
+        assert!(!row.pushed);
 
         let remote = tempfile::tempdir().unwrap();
         git(remote.path(), &["init", "-q", "--bare", "-b", "main"]);
@@ -109,5 +111,6 @@ mod tests {
         assert_eq!(row.branch.as_deref(), Some("main"));
         assert_eq!(row.uncommitted, totals(1, 1, 0));
         assert_eq!(row.on_branch, totals(2, 3, 0), "the unpushed commit counts");
+        assert!(row.pushed);
     }
 }

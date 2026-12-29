@@ -7,8 +7,8 @@ use crate::asks::{AsksAct, AsksView};
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::message::{Chip, MessageAct};
 use crate::{
-    Act, CommandMatch, ComposerWait, LimitReached, Offer, QueuedRow, ReviewChip, SentPrompt,
-    SignInView, Underway, Why,
+    Act, AwayReason, CommandMatch, ComposerWait, LimitReached, Offer, QueuedRow, ReviewChip,
+    SentPrompt, SignInView, Underway, Why,
 };
 
 /// How many commands are offered at once.
@@ -235,7 +235,15 @@ impl Composer {
         let fleet = told.fleet_so_far(&chat.profile)?;
         let host = state.host().map(|host| fleet.device_name(host));
         Some(ComposerView {
-            wait: crate::composer_wait(&mode, reach, host.as_deref()).filter(|_| here),
+            wait: match &around.offline {
+                // A person knows the computer, and not what it goes by itself.
+                Some(computer) => Some(ComposerWait::HostAway {
+                    host: Some(computer.clone()),
+                    away: AwayReason::Offline,
+                }),
+                None => crate::composer_wait(&mode, reach, host.as_deref()),
+            }
+            .filter(|_| here),
             activity: shown.activity,
             sign_in: crate::sign_in(state),
             limit: crate::limit_reached(state),

@@ -50,6 +50,8 @@ service SandboxService {
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
   rpc UseBiggerMachine(UseBiggerMachineRequest) returns (UseBiggerMachineResponse);
+  // Has a sandbox that has no machine yet start at another provider.
+  rpc RunElsewhere(RunElsewhereRequest) returns (RunElsewhereResponse);
   rpc SleepNow(SleepNowRequest) returns (SleepNowResponse);
   // What deleting a sandbox would lose. Wakes it to ask.
   rpc PreviewDeleteSandbox(PreviewDeleteSandboxRequest) returns (PreviewDeleteSandboxResponse);
@@ -316,6 +318,10 @@ message SandboxStatus {
   // The plan that has no machine of its size, where it was refused for that.
   optional SandboxPlan plan = 21;
   repeated AddedNames proposal_adds = 22;
+  // No machine was made for it yet, so it may still run elsewhere.
+  bool is_unmade = 23;
+  // Of its own disk, while that is nearly full.
+  optional DiskUse nearly_full = 24;
 }
 
 // What a proposed setup adds to a file later sandboxes get, as it is in the
@@ -330,6 +336,8 @@ message AddedNames {
 message SandboxPlan {
   // Its price a month in dollars, where the provider says one.
   optional uint32 dollars = 1;
+  // How many sandboxes it holds, asleep or not, where it was refused for that.
+  optional uint32 holds = 2;
 }
 
 message UnknownMachine {
@@ -488,6 +496,12 @@ message UseBiggerMachineRequest {
 }
 
 message UseBiggerMachineResponse {}
+
+message RunElsewhereRequest {
+  bytes sandbox_id = 1;
+  bytes provider_id = 2;
+}
+message RunElsewhereResponse {}
 
 message SleepNowRequest {
   bytes sandbox_id = 1;

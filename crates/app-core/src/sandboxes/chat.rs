@@ -56,6 +56,15 @@ pub(crate) fn in_sandbox(chat: &ChatId, told: &Told) -> bool {
     }
 }
 
+/// The computer the chat's sandbox is on, by its name, while that is offline:
+/// nothing is sent there, as to any other agent's.
+pub(crate) fn offline(chat: &ChatId, told: &Told) -> Option<String> {
+    let known = Known::of(&chat.profile, told)?;
+    let sandbox = known.sandbox(&chat.agent.host)?;
+    (known.is_offline(&sandbox.provider_id) && sandbox.power() != SandboxPower::Awake)
+        .then(|| known.provider_name(&sandbox.provider_id))
+}
+
 impl Waking {
     pub(crate) fn held(&self) -> &Held {
         &self.held
@@ -137,6 +146,7 @@ impl Waking {
     fn holds(&self, chat: &ChatId, told: &Told) -> bool {
         let said = self.said.as_ref();
         self.up(chat, told) == Some(false)
+            && offline(chat, told).is_none()
             && !self.unknown
             && !said.is_some_and(|said| words::is_hopeless(said.trouble()))
     }
@@ -292,8 +302,7 @@ impl Known<'_> {
         Some(match wrong.trouble {
             SandboxTrouble::SignIn => {
                 let again = kind.map(|kind| button("Reconnect", SandboxesAct::Connect(kind)));
-                let detail = Some(words::CARRY_ON.to_owned());
-                notice(words::key_ended(&name), detail, again.into_iter().collect())
+                notice(words::key_ended(&name), None, again.into_iter().collect())
             }
             SandboxTrouble::Plan => {
                 let billing = go("Open Billing", self.billing(id));
@@ -340,10 +349,11 @@ impl Known<'_> {
             SandboxTrouble::NeedsPro => {
                 let pro = AccountsAct::GetPro(ByteKey(profile.clone()));
                 let see = Button {
-                    label: "See Pro".to_owned(),
+                    label: "Get Pro".to_owned(),
                     act: Offer::Ready(Act::Accounts(pro)),
                 };
-                notice(words::needs_pro(&name), None, vec![see])
+                let there = cloud.map(|cloud| words::still_there(cloud.company));
+                notice(words::needs_pro(&name), there, vec![see])
             }
             _ => return None,
         })
@@ -362,9 +372,10 @@ impl Known<'_> {
     fn waits_for_a_place(
         self,
         profile: &ProfileId,
-        provider: &[u8],
+        sandbox: &SandboxStatus,
         sandboxes: &Sandboxes,
     ) -> Notice {
+        let provider = &*sandbox.provider_id;
         let id = || ByteKey(provider.to_vec());
         let button = |label: &str, act| sandboxes.button(profile, label, act);
         let notice = |title: String, detail: Option<String>, buttons| Notice {
@@ -404,7 +415,12 @@ impl Known<'_> {
             None => words::WAITS_FOR_ANOTHER.to_owned(),
         };
         let none = idle.is_none().then(|| words::NONE_IDLE.to_owned());
-        notice(title, none, sleep.into_iter().chain(raise).collect())
+        // One with files of its own stays where they are.
+        let elsewhere = (held.is_some() && sandbox.is_unmade).then(|| {
+            let run = SandboxesAct::RunInCloud(ByteKey(sandbox.sandbox_id.clone()));
+            button("Run It in the Cloud", run)
+        });
+        notice(title, none, elsewhere.into_iter().chain(sleep).collect())
     }
 
     /// What the chat of `sandbox` says of it, if there is anything.
@@ -433,9 +449,7 @@ impl Known<'_> {
                 };
                 self.of_provider(profile, &sandbox.provider_id, wrong, sandboxes)?
             }
-            SandboxTrouble::TooManyAwake => {
-                self.waits_for_a_place(profile, &sandbox.provider_id, sandboxes)
-            }
+            SandboxTrouble::TooManyAwake => self.waits_for_a_place(profile, sandbox, sandboxes),
             SandboxTrouble::Paused => Notice {
                 title: words::paused(&self.computer(&sandbox.provider_id, false)),
                 detail: Some(words::GOES_ON.to_owned()),
@@ -443,9 +457,12 @@ impl Known<'_> {
                 ..Notice::default()
             },
             SandboxTrouble::Gone => Notice {
-                title: words::gone(&self.computer(&sandbox.provider_id, true)),
+                title: words::lost(&self.computer(&sandbox.provider_id, true)),
                 buttons: vec![button(
-                    "Start a New Agent",
+                    match self.pushed_branch(&sandbox.sandbox_id) {
+                        Some(_) => "Start from Its Branch",
+                        None => "Start a New Agent",
+                    },
                     SandboxesAct::StartAnother(id()),
                 )],
                 ..Notice::default()
@@ -453,7 +470,10 @@ impl Known<'_> {
             SandboxTrouble::SetUpFailed => Notice {
                 title: words::not_set_up(repository),
                 detail: said,
-                buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
+                buttons: vec![button(
+                    "Ask the Agent to Fix It",
+                    SandboxesAct::AskAgent(id()),
+                )],
                 ..Notice::default()
             },
             SandboxTrouble::OutOfMemory => {
@@ -484,7 +504,10 @@ impl Known<'_> {
             }
             // Mostly for its size, which the provider's own words say.
             SandboxTrouble::Refused => {
-                let smaller = self.smaller_size(sandbox).map(|size| {
+                let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
+                let holds = plan.and_then(|(plan, _)| plan.holds);
+                let smaller = self.smaller_size(sandbox).filter(|_| holds.is_none());
+                let smaller = smaller.map(|size| {
                     let set = SandboxesAct::SetSize {
                         repository: sandbox.repository.clone(),
                         size: size.into(),
@@ -492,11 +515,20 @@ impl Known<'_> {
                     button(&words::smaller(size), set)
                 });
                 let name = self.provider_name(&sandbox.provider_id);
-                let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
                 let billing = plan.and_then(|_| self.billing(&sandbox.provider_id));
                 let billing =
                     billing.map(|page| button("Open Billing", SandboxesAct::GoTo(page.to_owned())));
+                // The next is had once they pay for more, or another goes.
+                let again = holds.map(|_| button("Try Now", SandboxesAct::TryAgain(id())));
+                let cloud = self
+                    .kind(&sandbox.provider_id)
+                    .and_then(ProviderKind::cloud);
                 let (title, detail) = match plan {
+                    Some((plan, size)) if holds.is_some() => {
+                        let company = cloud.map_or(&*name, |cloud| cloud.company);
+                        let more = words::NO_FEE_AND_MORE.to_owned();
+                        (words::plan_lacks(company, plan, size), Some(more))
+                    }
                     Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
                     None => (
                         words::refused(&name),
@@ -506,7 +538,7 @@ impl Known<'_> {
                 Notice {
                     title,
                     detail,
-                    buttons: smaller.into_iter().chain(billing).collect(),
+                    buttons: smaller.into_iter().chain(billing).chain(again).collect(),
                     ..Notice::default()
                 }
             }
@@ -516,8 +548,11 @@ impl Known<'_> {
                 ..Notice::default()
             },
             SandboxTrouble::DiskNearlyFull => Notice {
-                title: words::NEARLY_FULL.to_owned(),
-                buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
+                title: words::nearly_full(sandbox.nearly_full.as_ref()),
+                buttons: vec![button(
+                    "Ask the Agent to Clear Space",
+                    SandboxesAct::AskAgent(id()),
+                )],
                 ..Notice::default()
             },
             _ => return None,

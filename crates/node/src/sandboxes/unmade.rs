@@ -170,6 +170,32 @@ impl ProfileRuntime {
         row.ok_or_else(|| wire_error(ErrorCode::NotFound, "there is no such agent"))
     }
 
+    /// Has a sandbox that has no machine yet start at the provider
+    /// `provider_id` instead.
+    pub(crate) fn run_elsewhere(
+        &self,
+        id: HostId,
+        provider_id: Vec<u8>,
+    ) -> Result<(), wire::Error> {
+        let cannot = |said: &str| wire_error(ErrorCode::FailedPrecondition, said);
+        let unit = self.sandbox_unit(id)?;
+        let is_made = "it has a machine, and its files are there";
+        if !self.shared_sandbox(id).is_some_and(|held| is_unmade(&held)) {
+            return Err(cannot(is_made));
+        }
+        let provider_id = self.provider_for(provider_id, "")?;
+        let moved = self.change_sandbox(&unit, |sandbox| {
+            // Made in the meantime, it stays where it is.
+            if is_unmade(sandbox) {
+                sandbox.provider_id = provider_id;
+                sandbox.machine = None;
+            }
+        });
+        moved.map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+        unit.ring.notify_one();
+        Ok(())
+    }
+
     /// Files the chat of the sandbox `id` in the list: the device that is to
     /// start it reads there whether it still is, and one that links to it tells
     /// it, where it is there.

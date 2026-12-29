@@ -144,6 +144,7 @@ pub(crate) fn answer(
             | Request::AnswerSetUp(_)
             | Request::SetRepositorySize(_)
             | Request::UseBiggerMachine(_)
+            | Request::RunElsewhere(_)
             | Request::SleepNow(_)
             | Request::DeleteSandbox(_)
             | Request::ShareFiles(_)
@@ -360,6 +361,7 @@ pub(crate) fn answer(
             done!(SetRepositorySize)
         }
         Request::UseBiggerMachine(_) => done!(UseBiggerMachine),
+        Request::RunElsewhere(_) => done!(RunElsewhere),
         Request::SleepNow(_) => done!(SleepNow),
         Request::DeleteSandbox(_) => done!(DeleteSandbox),
         Request::FindFile(find) => {

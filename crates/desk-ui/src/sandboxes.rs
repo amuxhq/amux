@@ -299,19 +299,20 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
         let tone = if notice.waits { Tone::Quiet } else { tone };
         small_button(&it.label, tone, offer(&it.act))
     });
-    // The one to press first is at the end, as in every sheet.
-    let does: Vec<_> = does.collect::<Vec<_>>().into_iter().rev().collect();
-    let none = does.is_empty();
+    let does: Vec<_> = does.collect();
+    let count = does.len();
     let kids = [
         column([mark(icon, 15.0, ink)]).pads([1.0, 0.0, 0.0, 0.0]),
         words_of,
-        row(does).gap(6.0),
     ];
-    by_hand(kids, move |room| {
+    by_hand(kids.into_iter().chain(does), move |room| {
         const ICON: f32 = 15.0;
         const APART: f32 = 9.0;
         let said = ICON + APART;
-        let wide = room.natural(2);
+        let buttons = 2..2 + count;
+        let wides: Vec<f32> = buttons.clone().map(|at| room.natural(at)).collect();
+        let wide = wides.iter().map(|wide| wide + 6.0).sum::<f32>() - 6.0;
+        let none = count == 0;
         let beside = room.width - said - wide - 14.0;
         let fits = none || beside >= 230.0;
         let width = match (none, fits) {
@@ -322,7 +323,6 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
         room.put(0, rect(0.0, 0.0, ICON, ICON + 1.0));
         if none {
             room.put(1, rect(said, 0.0, width, tall));
-            room.put(2, rect(said, tall, 0.0, 0.0));
             return tall;
         }
         let does = 24.0;
@@ -331,11 +331,20 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
             room.put(1, rect(said, ((all - tall) / 2.0).round(), width, tall));
             room.put(0, rect(0.0, ((all - tall) / 2.0).round(), ICON, ICON + 1.0));
             let y = ((all - does) / 2.0).round();
-            room.put(2, rect(room.width - wide, y, wide, does));
+            // The one to press first is at the end, as in every sheet.
+            let mut end = room.width;
+            for (at, wide) in buttons.zip(wides) {
+                room.put(at, rect(end - wide, y, wide, does));
+                end -= wide + 6.0;
+            }
             return all;
         }
         room.put(1, rect(said, 0.0, width, tall));
-        room.put(2, rect(said, tall + 8.0, wide.min(width), does));
+        let mut start = said;
+        for (at, wide) in buttons.zip(wides) {
+            room.put(at, rect(start, tall + 8.0, wide, does));
+            start += wide + 6.0;
+        }
         tall + 8.0 + does
     })
     .pad_xy(12.0, 10.0)

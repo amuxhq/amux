@@ -276,7 +276,7 @@ fn kept_unsent(drawn: &Drawn, text: &str) -> bool {
 /// The header says "<host> · out of reach" instead while the chat is detached
 /// from a machine still listed as reachable.
 fn out_of_reach(drawn: &Drawn, host: &str) -> bool {
-    composer_says(drawn) == format!("{host} is out of reach · your draft is kept")
+    composer_says(drawn) == format!("{host} is offline · your draft is kept")
         && titled(drawn, &format!("{host} · away"))
 }
 

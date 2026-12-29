@@ -404,7 +404,10 @@ impl Walk<'_> {
     /// What tells one boot from the next: the kernel's own id, or the pretend
     /// machine's.
     async fn boot(&self, id: &MachineRef) -> Result<String, String> {
-        let ask = "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\"";
+        // A pretend machine says which it is on itself: on Linux it would
+        // otherwise be the one of the computer that runs this.
+        let ask = "[ -n \"${AMUX_TEST_BOOT_ID:-}\" ] && echo \"$AMUX_TEST_BOOT_ID\" || \
+                   cat /proc/sys/kernel/random/boot_id";
         self.says(id, ask).await
     }
 

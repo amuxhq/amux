@@ -1402,20 +1402,18 @@ impl ::prost::Name for OpenWebsite {
         "type.googleapis.com/amux.v1.OpenWebsite".into()
     }
 }
-/// What came of a request, as its host tells the agent that made it. Only the
-/// host writes one.
+/// What came of a request, as the agent's own process tells the agent. It is on
+/// the message's item in the chat (`AgentMessage.outcome`), whose text says it in
+/// words, and never sent.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApprovalOutcome {
-    /// In words, for the agent: with the website's answer where it was allowed.
-    #[prost(string, tag = "1")]
-    pub text: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
+    #[prost(message, optional, tag = "1")]
     pub request: ::core::option::Option<ApprovalRequest>,
-    #[prost(enumeration = "ApprovalEnd", tag = "3")]
+    #[prost(enumeration = "ApprovalEnd", tag = "2")]
     pub end: i32,
     /// What allowing it opened for reading. It stays open until the turn this
     /// reaches the agent in has ended, or its person stops it before that.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub opened: ::core::option::Option<OpenWebsite>,
 }
 impl ::prost::Name for ApprovalOutcome {
@@ -1715,8 +1713,7 @@ impl ::prost::Name for AgentRef {
     }
 }
 /// What travels to an agent from another agent, a person or a child: a
-/// message, a child's report to its parent, or what came of something it asked
-/// its person to allow. `from` is set by the daemon
+/// message, or a child's report to its parent. `from` is set by the daemon
 /// from the caller's identity; the recipient's daemon dedupes by id against
 /// the recipient's items.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1727,7 +1724,7 @@ pub struct Envelope {
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
-    #[prost(oneof = "envelope::Body", tags = "4, 5, 6")]
+    #[prost(oneof = "envelope::Body", tags = "4, 5")]
     pub body: ::core::option::Option<envelope::Body>,
 }
 /// Nested message and enum types in `Envelope`.
@@ -1738,8 +1735,6 @@ pub mod envelope {
         Message(super::MessageBody),
         #[prost(message, tag = "5")]
         Report(super::ChildReport),
-        #[prost(message, tag = "6")]
-        Outcome(::prost::alloc::boxed::Box<super::ApprovalOutcome>),
     }
 }
 impl ::prost::Name for Envelope {
@@ -34585,24 +34580,17 @@ impl ::prost::Name for AgentAsk {
         "type.googleapis.com/amux.v1.AgentAsk".into()
     }
 }
+/// One of `request` and `task` is there.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SpawnAsk {
-    /// The host a `request` is made on, by id; empty, the agent's own host.
+    #[prost(message, optional, tag = "1")]
+    pub request: ::core::option::Option<CreateAgentRequest>,
+    /// The host `request` is made on, by id; empty, the agent's own host.
     #[prost(bytes = "vec", tag = "2")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(oneof = "spawn_ask::Of", tags = "1, 3")]
-    pub of: ::core::option::Option<spawn_ask::Of>,
-}
-/// Nested message and enum types in `SpawnAsk`.
-pub mod spawn_ask {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "1")]
-        Request(super::CreateAgentRequest),
-        /// In a sandbox of its own, which the agent's own host starts.
-        #[prost(message, tag = "3")]
-        Task(super::StartTaskRequest),
-    }
+    /// In a sandbox of its own, which the agent's own host starts.
+    #[prost(message, optional, tag = "3")]
+    pub task: ::core::option::Option<StartTaskRequest>,
 }
 impl ::prost::Name for SpawnAsk {
     const NAME: &'static str = "SpawnAsk";

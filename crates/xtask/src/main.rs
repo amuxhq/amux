@@ -230,7 +230,6 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     config.boxed(".amux.v1.Snapshot.capabilities");
     // Few messages are what came of a request to the person, and every frame
     // and item is as large as the largest.
-    config.boxed(".amux.v1.Envelope.body.outcome");
     config.boxed(".amux.v1.AgentMessage.outcome");
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.

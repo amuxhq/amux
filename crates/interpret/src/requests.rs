@@ -18,7 +18,7 @@ use wire::{
     envelope, request_news, sender,
 };
 
-use crate::shared::{OpenAsk, Shared};
+use crate::shared::{OpenAsk, Shared, agent_message_body};
 use crate::{Effect, Emit, serde_pb};
 
 /// What the agent's process does with the person's keys. It alone has them.
@@ -122,6 +122,10 @@ pub(crate) struct Requests {
     /// What the end of the agent's process cut off, which the next one tells
     /// the model first.
     cut_off: Vec<Request>,
+    /// What came of requests, for the message each is told in until its row is
+    /// drawn. The message's id is the request's.
+    #[serde(default, with = "serde_pb::msgs")]
+    over: Vec<ApprovalOutcome>,
     /// What the test kind says in place of all this.
     #[cfg(any(test, feature = "testkind"))]
     #[serde(with = "serde_pb::msg")]
@@ -172,7 +176,8 @@ impl Requests {
         self.uses
             .keep_waiting(|id| open.iter().any(|open| open == id));
         let cut_off = std::mem::take(&mut self.cut_off);
-        let told = cut_off.into_iter().map(|Request(it)| {
+        let mut told = Vec::new();
+        for Request(it) in cut_off {
             let verb = match it.wants {
                 Some(Wants::Run(_)) => "running",
                 _ => "making",
@@ -183,9 +188,9 @@ impl Requests {
                  it again.",
                 in_words(&it)
             );
-            outcome(it, ApprovalEnd::CutOff, text, None)
-        });
-        told.collect()
+            told.push(self.over(it, ApprovalEnd::CutOff, text, None));
+        }
+        told
     }
 
     fn cut_off_all(&mut self) {
@@ -348,7 +353,49 @@ impl Requests {
             host: site.to_owned(),
             secrets: given.map(|given| given.name.clone()).collect(),
         });
-        Some(outcome(request, end, text, opened))
+        Some(self.over(request, end, text, opened))
+    }
+
+    /// The one thing a stopped agent is told, for all that `waited`.
+    fn told_of_stop(&mut self, waited: Vec<(RequestId, Request)>) -> Option<Envelope> {
+        let all: Vec<_> = waited.iter().map(|(_, Request(it))| in_words(it)).collect();
+        let (_, Request(first)) = waited.into_iter().next()?;
+        let text = format!(
+            "Your person stopped what you were waiting for: request {}. Don't ask for it again. \
+             Finish with what you have.",
+            all.join("; request ")
+        );
+        Some(self.over(first, ApprovalEnd::Stopped, text, None))
+    }
+
+    /// `request` is over: what amux tells the model of it.
+    fn over(
+        &mut self,
+        request: ApprovalRequest,
+        end: ApprovalEnd,
+        text: String,
+        opened: Option<OpenWebsite>,
+    ) -> Envelope {
+        let id = request.request_id.clone();
+        self.over.push(ApprovalOutcome {
+            request: Some(request),
+            end: end.into(),
+            opened,
+        });
+        Envelope {
+            id,
+            from: Some(wire::Sender {
+                value: Some(sender::Value::Agent(wire::AgentSender {
+                    agent: None,
+                    name: "amux".into(),
+                })),
+            }),
+            to: None,
+            body: Some(envelope::Body::Message(wire::MessageBody {
+                text,
+                ..Default::default()
+            })),
+        }
     }
 
     /// The requests whose commands run, which are stopping from now on.
@@ -423,7 +470,7 @@ impl<A: OpenAsk> Shared<A> {
         self.accept(emit, id, false);
         // A subagent ended its turn to wait, and its parent waits for it: it
         // has to finish. Anyone else stopped is left alone.
-        let told = self.has_parent.then(|| told_of_stop(waited));
+        let told = self.has_parent.then(|| self.requests.told_of_stop(waited));
         told.flatten().into_iter().collect()
     }
 
@@ -447,7 +494,10 @@ impl<A: OpenAsk> Shared<A> {
                     "Your person said no to request {}. Don't ask for it again unless they say so.",
                     in_words(&request)
                 );
-                told.push(outcome(request, ApprovalEnd::Refused, text, None));
+                told.push(
+                    self.requests
+                        .over(request, ApprovalEnd::Refused, text, None),
+                );
                 Ok(Vec::new())
             }
         });
@@ -487,6 +537,28 @@ impl<A: OpenAsk> Shared<A> {
         self.requests.shown = said;
     }
 
+    #[cfg(any(test, feature = "testkind"))]
+    pub(crate) fn tells_outcome(&mut self, outcome: ApprovalOutcome, text: String) -> Envelope {
+        let end = outcome.end();
+        let request = outcome.request.unwrap_or_default();
+        self.requests.over(request, end, text, outcome.opened)
+    }
+
+    /// The body of the item `envelope` becomes, which is drawn now.
+    pub(crate) fn message_body(&mut self, envelope: &Envelope) -> wire::AgentMessage {
+        let mut body = agent_message_body(envelope);
+        let mut over = self.requests.over.iter();
+        let at = over.position(|it| {
+            let request = it.request.as_ref();
+            request.is_some_and(|request| request.request_id == envelope.id)
+        });
+        if let Some(at) = at {
+            body.kind = wire::EnvelopeKind::Outcome.into();
+            body.outcome = Some(Box::new(self.requests.over.remove(at)));
+        }
+        body
+    }
+
     /// The answers whose keys the agent may still use. The agent's process
     /// keeps no other.
     pub fn keys_in_use(&self) -> Vec<RequestId> {
@@ -496,43 +568,6 @@ impl<A: OpenAsk> Shared<A> {
     /// The agent's requests that are not over.
     pub fn open_requests(&self) -> OpenRequests {
         self.requests.open()
-    }
-}
-
-/// The one thing a stopped agent is told, for all that `waited`.
-fn told_of_stop(waited: Vec<(RequestId, Request)>) -> Option<Envelope> {
-    let all: Vec<_> = waited.iter().map(|(_, Request(it))| in_words(it)).collect();
-    let (_, Request(first)) = waited.into_iter().next()?;
-    let text = format!(
-        "Your person stopped what you were waiting for: request {}. Don't ask for it again. Finish \
-         with what you have.",
-        all.join("; request ")
-    );
-    Some(outcome(first, ApprovalEnd::Stopped, text, None))
-}
-
-/// What came of `request`, as amux tells the model.
-fn outcome(
-    request: ApprovalRequest,
-    end: ApprovalEnd,
-    text: String,
-    opened: Option<OpenWebsite>,
-) -> Envelope {
-    Envelope {
-        id: request.request_id.clone(),
-        from: Some(wire::Sender {
-            value: Some(sender::Value::Agent(wire::AgentSender {
-                agent: None,
-                name: "amux".into(),
-            })),
-        }),
-        to: None,
-        body: Some(envelope::Body::Outcome(Box::new(ApprovalOutcome {
-            text,
-            request: Some(request),
-            end: end.into(),
-            opened,
-        }))),
     }
 }
 

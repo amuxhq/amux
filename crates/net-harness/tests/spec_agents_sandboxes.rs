@@ -189,8 +189,8 @@ async fn starts_now(world: &World, name: &str) -> wire::StartTaskResponse {
         ..wire::StartTaskRequest::default()
     };
     let ask = wire::SpawnAsk {
-        of: Some(wire::spawn_ask::Of::Task(task)),
-        host_id: Vec::new(),
+        task: Some(task),
+        ..wire::SpawnAsk::default()
     };
     let lead = world.net.agent_dir("lead").unwrap();
     match agent_dir::agent_sock::spawn(&lead, ask).await {

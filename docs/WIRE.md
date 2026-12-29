@@ -912,7 +912,6 @@ message Envelope {
   oneof body {
     MessageBody message = 4;    // text, attachments
     ChildReport report = 5;
-    ApprovalOutcome outcome = 6; // text, request, end, opened
   }
 }
 
@@ -956,12 +955,13 @@ the child incarnation it is from (`from_incarnation`). Its end is one of two:
   and its own words), which the parent's interpreter words for its provider,
   and it is always the incarnation's last report.
 
-An `ApprovalOutcome` is the daemon's own as well: what came of a request that
-takes a key, in words for the agent, with the request as its person was asked,
-how it ended (`ALLOWED`, `REFUSED`, `STOPPED`, or `CUT_OFF` where the daemon
-stopped while it was making it), and what allowing it opened for reading. That
-stays open until the turn in which the outcome reaches the agent has ended,
-unless the person stops it before.
+What came of a request that takes a key reaches the agent the same way, but
+no daemon carries it: the agent's own process makes the request, and writes
+the message itself. Its item has an `ApprovalOutcome` beside the words: the
+request as its person was asked, how it ended (`ALLOWED`, `REFUSED`,
+`STOPPED`, or `CUT_OFF` where the process ended while it was making it), and
+what allowing it opened for reading. That stays open until the turn in which
+the outcome reaches the agent has ended, unless the person stops it before.
 
 Each child incarnation ends with exactly one last report, but for one that
 waits for its person, whose last report is that of the incarnation that goes
@@ -979,7 +979,7 @@ transcript, whose `EnvelopeKind` says what its body was: `MESSAGE`, `FINISHED`
 for a turn report, `WAITS` for that of a child that waits for its person,
 `STOPPED` for that of a turn stopped or interrupted, `FAILED` for that of a turn
 that failed and for an exit report, and `OUTCOME` for what came of a request, whose
-item holds the outcome without its text, which is the item's.
+item holds the outcome; its words are the item's text.
 
 ## Inputs
 

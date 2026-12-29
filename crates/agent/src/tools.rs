@@ -49,7 +49,7 @@ use wire::{
     Agent, AgentRef, Attachment, CreateAgentRequest, ExitCause, Filing, HostEntry, Lifecycle,
     PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest, SendMessageRequest,
     SetFilingRequest, SpawnAsk, StartTaskRequest, SubscribeInventoryRequest, attachment,
-    inventory_event, spawn_ask,
+    inventory_event,
 };
 
 use crate::dir;
@@ -690,8 +690,7 @@ impl Server {
         let mut start = self.start_of(arguments).await?;
         start.agent().top_level = true;
         let ask = start.clone().ask();
-        let of = ask.of.expect("a start asks for something");
-        let (made, _) = create(&self.dir, &ask.host_id, of).await;
+        let (made, _) = create(&self.dir, ask).await;
         Ok(made_words(made, &start)?.to_string())
     }
 
@@ -956,13 +955,16 @@ impl Start {
     }
 
     fn ask(self) -> SpawnAsk {
-        let (host_id, of) = match self {
-            Self::On { host, request } => (host, spawn_ask::Of::Request(*request)),
-            Self::InSandbox(task) => (Vec::new(), spawn_ask::Of::Task(*task)),
-        };
-        SpawnAsk {
-            of: Some(of),
-            host_id,
+        match self {
+            Self::On { host, request } => SpawnAsk {
+                request: Some(*request),
+                host_id: host,
+                task: None,
+            },
+            Self::InSandbox(task) => SpawnAsk {
+                task: Some(*task),
+                ..Default::default()
+            },
         }
     }
 
@@ -1137,26 +1139,27 @@ fn status(arguments: &Value) -> Answer {
 /// the caller, this agent, from the call. The answer is the tool server's, in
 /// the words the model reads; beside it, what the agent's core is to hear of
 /// a child.
-pub(crate) async fn create(dir: &Path, host_id: &[u8], of: spawn_ask::Of) -> (Spawned, Spawn) {
-    let to = if host_id.is_empty() {
+pub(crate) async fn create(dir: &Path, asked: SpawnAsk) -> (Spawned, Spawn) {
+    let to = if asked.host_id.is_empty() {
         To::Here
     } else {
-        match host_of(host_id) {
+        match host_of(&asked.host_id) {
             Ok(host) => To::Host(host),
             Err(Refusal(why)) => return (Spawned::Refused(why), Spawn::Refused),
         }
     };
     let made = once(dir, to, "the new agent".to_owned(), |mut stubs| {
-        let of = of.clone();
+        let SpawnAsk { request, task, .. } = asked.clone();
         async move {
-            match of {
-                spawn_ask::Of::Request(request) => {
-                    let made = stubs.agents.create_agent(request).await?;
-                    Ok(made.map(|made| (made.agent.clone(), Spawned::Created(Box::new(made)))))
-                }
-                spawn_ask::Of::Task(task) => {
+            match task {
+                Some(task) => {
                     let made = stubs.sandboxes.start_task(task).await?;
                     Ok(made.map(|made| (made.agent.clone(), Spawned::Started(Box::new(made)))))
+                }
+                None => {
+                    let request = request.unwrap_or_default();
+                    let made = stubs.agents.create_agent(request).await?;
+                    Ok(made.map(|made| (made.agent.clone(), Spawned::Created(Box::new(made)))))
                 }
             }
         }

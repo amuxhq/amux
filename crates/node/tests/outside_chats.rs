@@ -549,7 +549,7 @@ async fn a_repository_the_person_adds_is_asked_about() {
 
 /// A chat setup brings in shows the turns it had, under its own title and
 /// last used when it was, and its agent sleeps as soon as they are drawn,
-/// with the suspension experiment off. Nothing in it is news. Written to,
+/// with suspension off. Nothing in it is news. Written to,
 /// it wakes and carries on below them, and the original's bytes never
 /// change.
 #[tokio::test(flavor = "multi_thread")]

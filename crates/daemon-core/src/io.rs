@@ -235,9 +235,9 @@ pub enum Input {
     },
     /// This host's generation, raised as it runs and on the drive already.
     Generation(u64),
-    /// The daemon has been asked to stop (a signal, a client, its
-    /// supervisor handing over): under the suspension experiment it records
-    /// no more exits, and the next start's sweep decides each one.
+    /// The daemon has been asked to stop (a signal, a client, its supervisor
+    /// handing over): it records no more exits, and the next start's sweep
+    /// decides each one.
     Stopping,
     /// The interpreter's verdict on a message the core wrote to the agent,
     /// by the message's envelope id; none when the connection it was

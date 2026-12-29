@@ -131,11 +131,11 @@ impl Daemon {
     }
 
     /// Leaves the gone process's row live with no process: cause suspended,
-    /// phase idle, since a provider's exit can leave it starting, and
-    /// caught up, since nothing more comes until it is resumed. The
-    /// provider subagents its process ran and its journal never ended (a
-    /// reboot killed it first) end now, with the cause its row would have
-    /// taken without the experiment: none runs without its host's process.
+    /// phase idle, since a provider's exit can leave it starting, and caught
+    /// up, since nothing more comes until it is resumed. The provider
+    /// subagents its process ran and its journal never ended (a reboot killed
+    /// it first) end now, with the cause its row would have were it not
+    /// suspended: none runs without its host's process.
     pub(super) fn mark_suspended(
         &mut self,
         agent: AgentId,
@@ -274,10 +274,9 @@ impl Daemon {
     }
 
     /// What the gone process leaves its row as. A row its journal left
-    /// suspended stays so, with the experiment on or not. After a restart
-    /// of the machine, under the experiment, an agent whose journal gives
-    /// no cause ended with the machine: idle, it is suspended; in a turn,
-    /// it is continued.
+    /// suspended stays so. After a restart of the machine, an agent whose
+    /// journal gives no cause ended with the machine: idle, it is suspended;
+    /// in a turn, it is continued.
     pub(super) fn gone(&self, ended: &Ended, process: &Process, row: Option<&AgentRow>) -> Gone {
         let live = row.filter(|row| row.lifecycle == Lifecycle::Live as i32);
         let restarted = *ended == Ended::Away && self.options.rebooted;

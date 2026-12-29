@@ -26,7 +26,6 @@ use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 use vm_core::{Amounts, Stage, State};
-use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::host_service_client::HostServiceClient;
 use wire::program_sign_in_card::State as Card;

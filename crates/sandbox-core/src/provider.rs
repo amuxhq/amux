@@ -104,11 +104,20 @@ pub struct Machine {
     /// a provider that says so.
     pub made_at: Option<Ms>,
     pub asleep_since: Option<Ms>,
+    /// What it takes of a computer that says so.
+    pub takes: Option<Takes>,
     /// The repository it is for, as was written there when it was made. Empty
     /// where nothing was.
     pub repository: String,
     /// Its computer ended it for want of memory since it last slept.
     pub ran_out: bool,
+}
+
+/// What a machine really has of its computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Takes {
+    pub memory_mib: u64,
+    pub disk_bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

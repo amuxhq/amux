@@ -266,7 +266,9 @@ If you'd rather it went straight to your task, say so in your message.
 Now and then an agent needs something that isn't in the setup, and asks to add
 it. You see only what changes. New sandboxes use it from then on, and the ones
 you have stay as they are. **Sandboxes** says which chat changed the setup, and
-shows the script under **View Script**.
+shows the script under **View Setup Script** in the repository's menu. There
+too, **Build a Clean Copy** runs it again on a new machine for later sandboxes
+to start from, and **Forget This Setup…** has the next agent work it out anew.
 
 Once you accept a setup, one that another chat proposed before it is no longer
 offered: accepting it would undo the newer one.
@@ -337,7 +339,7 @@ On E2B only new ones can be bigger.
 
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
 don't run without them. On **Sandboxes**, find the repository and choose
-**Share Files**, tick the ones its sandboxes should have, and choose
+**Add a File…** in its menu, tick the ones its sandboxes should have, and choose
 **Share**. All its sandboxes get them. You're shown the same list before a
 repository's first sandbox.
 
@@ -444,9 +446,29 @@ yours. **Sandboxes** asks you about each one.
 **Settle** the chat when you're done with it. Its sandbox stays asleep, and
 writing to it later wakes it with everything where it was.
 
+A sandbox goes by itself 28 days after you settle its last chat, once
+everything in it is pushed. If commits or changed files exist only there, it
+stays until you delete it. Writing to it starts the 28 days over. On a computer
+of yours that is short of disk, the ones you settled longest ago go sooner, and
+again only if everything in them is pushed.
+
 **Delete** the chat to delete its sandbox. amux looks for work that exists
 nowhere else first, such as commits that aren't pushed and changed files, and
 lists it before you confirm. Once deleted, it can't be brought back.
+
+**See them all.** On **Sandboxes**, choose a repository to see which of its
+sandboxes are awake, asleep and settled, how much room they take on your
+computer, and when a settled one goes. **Delete…** beside one deletes it. Under
+**Prepared** is the disk its next sandbox starts from; **Build a Clean One**
+starts that over.
+
+**Disconnect a provider** from the menu in its row. The sandboxes there stay in
+your account with it, and you may go on paying for them. **Delete Them First…**
+deletes them before you go.
+
+If **Sandboxes** says that a provider has sandboxes none of your devices knows,
+an amux you no longer have made them. **Recover** takes one up again with its
+chat, and **Delete…** deletes it.
 
 ## If you lose a phone
 

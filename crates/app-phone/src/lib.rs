@@ -110,7 +110,7 @@ pub enum PhonePage {
     /// What sandboxes run on and share, over the Agents tab.
     Sandboxes,
     /// What every agent in one is told, and their skills, over that.
-    Personal,
+    OverSandboxes,
     /// The keys and passwords agents may ask for, over the Agents tab.
     Secrets,
     Usage,
@@ -132,7 +132,7 @@ impl PhonePage {
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
             | PhonePage::Sandboxes
-            | PhonePage::Personal
+            | PhonePage::OverSandboxes
             | PhonePage::Secrets
             | PhonePage::Usage
             | PhonePage::UsageAccount
@@ -263,9 +263,14 @@ impl Shape for Phone {
                 body.act(act, cx);
                 place.open(body, PhonePage::UsageAccount);
             }
-            PhoneIntent::Act(act @ Act::Sandboxes(_, SandboxesAct::OpenPersonal)) => {
+            PhoneIntent::Act(
+                act @ Act::Sandboxes(
+                    _,
+                    SandboxesAct::OpenPersonal | SandboxesAct::OpenRepository(_),
+                ),
+            ) => {
                 body.act(act, cx);
-                place.open(body, PhonePage::Personal);
+                place.open(body, PhonePage::OverSandboxes);
             }
             PhoneIntent::Act(act) => body.act(act, cx),
             PhoneIntent::Tab(tab) => {
@@ -376,7 +381,7 @@ impl Shape for Phone {
         if let Some(chat) = card {
             body.act(Act::Card(chat, CardAct::Close), cx);
         }
-        let closed = [place.account_left(body), place.personal_left(body)];
+        let closed = [place.account_left(body), place.over_sandboxes_left(body)];
         let left = closed.iter().any(Option::is_some);
         for close in closed.into_iter().flatten() {
             body.act(close, cx);

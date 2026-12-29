@@ -228,6 +228,9 @@ pub fn all() -> Vec<Story> {
         // Sandboxes.
         story("sandboxes.notice", sandboxes::notice),
         whole("sandboxes.page", sandboxes::page),
+        story("sandboxes.repository", sandboxes::repository),
+        story("sandboxes.forget-set-up", sandboxes::forget_set_up),
+        story("sandboxes.delete-all", sandboxes::delete_all),
         story("sandboxes.none", sandboxes::none),
         story("sandboxes.left-over", sandboxes::left_over),
         story("sandboxes.disconnect", sandboxes::disconnect),

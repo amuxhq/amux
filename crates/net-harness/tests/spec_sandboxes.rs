@@ -10,7 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
-use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
+use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step, TurnTokens};
@@ -1765,6 +1765,54 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
     world.end().await;
 }
 
+/// Four weeks after its chat is settled a sandbox goes by itself, once it has
+/// said that everything in it is pushed; with work that isn't, it stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_settled_long_ago_goes_once_everything_in_it_is_pushed() {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    if world.ground.is_real() {
+        return world.end().await;
+    }
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    world.preview_delete("desk").await;
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .await;
+    let desk = world.net.person("desk").await.unwrap();
+    let chat = desk.agent(&world.chat());
+    chat.set_filing(wire::Filing::Closed).await.unwrap();
+    world
+        .until("it to be settled", || async {
+            let at = world.shared("desk").and_then(|it| it.filed.settled_at_ms);
+            at.ok_or("not yet")
+        })
+        .await
+        .unwrap();
+    world.until_power(Power::Asleep).await;
+
+    world.passes(28 * DAY).await;
+    // It is asked, and has something nobody else has.
+    world.until_power(Power::Running).await;
+    world.until_power(Power::Asleep).await;
+    let runtime = world.net.runtime("desk").unwrap();
+    assert!(
+        !runtime
+            .shared()
+            .read(|list| is_deleted(list, world.sandbox))
+    );
+    drop(runtime);
+
+    world.preview_delete("desk").await;
+    world.on_machine(&format!("{IN_SHOP} && rm till.txt")).await;
+    world.until_power(Power::Asleep).await;
+    world.passes(8 * DAY).await;
+    world.until_nowhere().await;
+    drop(desk);
+    world.end().await;
+}
+
 /// Each device keeps what a sandbox's agents used. It answers with it while the
 /// sandbox sleeps, without waking it, and once it is gone.
 #[tokio::test(flavor = "multi_thread")]
@@ -2360,7 +2408,6 @@ async fn a_task_that_has_no_machine_yet_is_done_in_another_account() {
         key: "another-key".into(),
         label: "another".into(),
         mark: world.ground.mark(),
-        ..wire::SharedSandboxProvider::default()
     };
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("sandbox-provider/{other}");

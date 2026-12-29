@@ -494,6 +494,21 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.repository",
+      "shows": "One repository's sandboxes: awake, asleep and settled, one of which stays for work that isn't pushed, and what the next one starts from.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.forget-set-up",
+      "shows": "Asking before how a repository is set up is forgotten.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.delete-all",
+      "shows": "Asking before every sandbox at a provider is deleted, with the work one of them has that isn't pushed.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.none",
       "shows": "The same with nothing connected yet: what a sandbox is, and what it can run on.",
       "clients": ["phone", "terminal", "desktop"]

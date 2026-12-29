@@ -38,9 +38,16 @@ fn their_page_is_over_the_agents_and_shares_no_files_of_a_phone() {
         p.go(PhoneIntent::Open(PhonePage::Sandboxes));
         assert_eq!(p.stack(), [PhonePage::Sandboxes]);
         let page = p.app.screen().pages.sandboxes.as_ref().unwrap();
-        let buttons = page.repositories.iter().flat_map(|it| &it.buttons);
-        let buttons: Vec<_> = buttons.map(|it| it.label.as_str()).collect();
-        assert_eq!(buttons, ["View Script"]);
+        let buttons = page.repositories.iter().flat_map(|it| &it.menu);
+        let buttons: Vec<_> = buttons.map(|it| it.button.label.as_str()).collect();
+        assert_eq!(
+            buttons,
+            [
+                "View Setup Script",
+                "Build a Clean Copy",
+                "Forget This Setup…"
+            ]
+        );
         p.back();
         assert_eq!(p.stack(), []);
         assert!(p.app.screen().pages.sandboxes.is_none());
@@ -58,7 +65,7 @@ fn what_every_agent_is_told_is_written_on_a_phone_too() {
         let page = |p: &Pocket| p.app.screen().pages.sandboxes.clone().unwrap();
         let edit = page(&p).personal.edit;
         p.app.press(&edit.act);
-        assert_eq!(p.stack(), [PhonePage::Sandboxes, PhonePage::Personal]);
+        assert_eq!(p.stack(), [PhonePage::Sandboxes, PhonePage::OverSandboxes]);
         p.w.settle();
         let personal = page(&p).personal_page.unwrap();
         assert_eq!(personal.import, None);

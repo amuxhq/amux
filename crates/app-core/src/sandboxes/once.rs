@@ -91,6 +91,12 @@ fn chat_name<'a>(sandbox: &'a wire::SandboxStatus, agents: &'a [wire::Agent]) ->
     )
 }
 
+/// How a sandbox stands, as a list of them says it: "awake, needs you",
+/// "asleep 3 weeks, 1 commit not pushed".
+pub fn stands(said: &Said, fleet: Option<&FleetState>, sandbox: &wire::SandboxStatus) -> String {
+    Known { said, fleet }.stands_in_words(sandbox, &jiff::Zoned::now())
+}
+
 /// A repository's sandboxes on one provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counted {

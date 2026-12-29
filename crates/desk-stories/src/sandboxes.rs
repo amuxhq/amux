@@ -151,6 +151,7 @@ impl Boxed {
 
 pub const SCENES: &[Scene] = &[
     the_page,
+    of_one_repository,
     nothing_connected,
     left_over,
     connecting,
@@ -192,13 +193,36 @@ fn the_page(screens: &Screens) {
     at.show(screens, "sandboxes.disconnect");
 }
 
+/// Shop's sandboxes, by how they stand; then forgetting how they are set up,
+/// and deleting all of them at a provider before it is disconnected.
+fn of_one_repository(screens: &Screens) {
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let mac = w.machine(MAC);
+    mac.sign_in(ADA);
+    shown::sandboxes_of_shop(&mut w, mac, mac);
+    let mut at = Boxed {
+        window: Window::at(w, mac),
+        mac,
+        sandbox: mac,
+    };
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.does(SandboxesAct::OpenRepository(SHOP.to_owned()));
+    at.show(screens, "sandboxes.repository");
+    at.does(SandboxesAct::ForgetSetUp(SHOP.to_owned()));
+    at.show(screens, "sandboxes.forget-set-up");
+    at.does(SandboxesAct::PutAwaySheet);
+    at.does(SandboxesAct::DeleteAllAt(ByteKey(mac.host_id())));
+    at.show(screens, "sandboxes.delete-all");
+}
+
 fn nothing_connected(screens: &Screens) {
     let mut at = boxed(|at| at.on = true);
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.none");
 }
 
-/// A device nobody has said is theirs, and machines from another setup.
+/// A device nobody has said is theirs, and machines none of them knows.
 fn left_over(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
     let studio = at.window.w.machine("studio");

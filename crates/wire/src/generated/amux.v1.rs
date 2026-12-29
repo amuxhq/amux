@@ -23656,7 +23656,7 @@ pub struct SandboxStatus {
     pub deletes_at_ms: ::core::option::Option<i64>,
     /// What would be lost with it, as it said last, which may be long ago.
     #[prost(message, repeated, tag = "18")]
-    pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
+    pub unpushed: ::prost::alloc::vec::Vec<UnpushedCount>,
     /// Since when it is awake with nothing to do; absent while it works or
     /// sleeps.
     #[prost(int64, optional, tag = "19")]

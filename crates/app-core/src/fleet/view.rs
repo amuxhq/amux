@@ -116,7 +116,7 @@ pub struct SandboxGoes {
 }
 
 impl SandboxGoes {
-    fn of(going: &SandboxGoing) -> Self {
+    pub(crate) fn of(going: &SandboxGoing) -> Self {
         let said = |words: &str| Self {
             checking: false,
             words: words.to_owned(),
@@ -125,7 +125,7 @@ impl SandboxGoes {
         match going {
             SandboxGoing::Looking(_) => Self {
                 checking: true,
-                ..said("Checking for work that isn’t pushed…")
+                ..said(words::CHECKING)
             },
             SandboxGoing::Holds(work) => match words::unpushed(work) {
                 lines if lines.is_empty() => said(words::NOTHING_UNPUSHED),

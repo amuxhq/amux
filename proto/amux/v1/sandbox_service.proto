@@ -321,7 +321,7 @@ message SandboxStatus {
   // When it goes by itself; absent while it is kept.
   optional int64 deletes_at_ms = 17;
   // What would be lost with it, as it said last, which may be long ago.
-  repeated UnpushedWork unpushed = 18;
+  repeated UnpushedCount unpushed = 18;
   // Since when it is awake with nothing to do; absent while it works or
   // sleeps.
   optional int64 idle_since_ms = 19;

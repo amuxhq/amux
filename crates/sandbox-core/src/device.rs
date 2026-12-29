@@ -1224,6 +1224,7 @@ mod tests {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: String::new(),
             ran_out: true,
         };
@@ -1286,6 +1287,7 @@ mod tests {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            takes: None,
             repository: String::new(),
             ran_out: false,
         };

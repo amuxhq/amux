@@ -500,6 +500,30 @@ impl Machine {
         AgentKey { host, agent }
     }
 
+    /// Each of these, in a sandbox that sleeps, came to rest then, and its
+    /// person settled it then or didn't: this daemon starts again over a store
+    /// that has them so.
+    pub fn were_last_at_work(&self, agents: &[(AgentKey, i64, bool)]) {
+        let lost = self.with(|inside| {
+            inside.restart_over(self.at, |store| {
+                for mut row in store.agents().expect("the store reads") {
+                    let mut rested = agents.iter();
+                    let of = rested.find(|(agent, ..)| row.agent.agent == agent.agent);
+                    let Some((_, at_ms, is_settled)) = of else {
+                        continue;
+                    };
+                    row.status.phase_since_ms = *at_ms;
+                    if *is_settled {
+                        (row.filing, row.filed_at_ms) = (wire::Filing::Closed as i32, *at_ms);
+                    }
+                    store.put_agent(&row).expect("the store writes");
+                }
+            })
+        });
+        drop(lost);
+        self.place.settle();
+    }
+
     /// Somebody at this device unpairs it from the other.
     pub fn unpair(&self, other: Machine) {
         let request = wire::UnpairRequest {

@@ -389,7 +389,11 @@ themselves goes through `SaveSharedFile`, with `ReadSharedFile` and
 `ForgetSharedFile` beside it: a repository's file, the one text they tell every
 agent (`instructions`), or a file of a skill (`skill/<name>//<path>`). All
 three are the same value, a `SharedFile`, and `SubscribeSandboxes` tells of
-each without what is in it.
+each without what is in it. `FindPersonal` reads the instructions and skills the
+agents on the device itself have, and `ImportPersonal` copies those the person
+picked. The lines an agent adds to a file travel with what it proposes
+(`SetUpProposal.adds`) between the person's own devices; a client is told their
+names (`SandboxStatus.proposal_adds`).
 
 **The secrets a person saves for their agents** (`secret/<id>`) go through
 `SecretService`, which only a person at the device they are attached to
@@ -437,7 +441,8 @@ key: an agent can read all its sandbox holds.
 (`set-up-answered/<sandbox>`), since when new sandboxes start ready because of it
 (`set-up-ready/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
-(`set-up-no/<address>//<hash>`), and the copy made with it at each provider,
+(`set-up-no/<address>//<hash>`, or `//<path>//<setting>` for what an agent
+added to a file), and the copy made with it at each provider,
 with how far the next one there is (`set-up/<address>//<provider>`). Each is a value of its own,
 so an answer on one device and progress on another never write over each other.
 An agent proposes with `ProposeSetUp`, which its sandbox says of itself

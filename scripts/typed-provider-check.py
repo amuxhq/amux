@@ -149,6 +149,12 @@ EXEMPTIONS = [
     ),
     Exemption(
         "crates/interpret/src/acp/mod.rs",
+        "sent_by",
+        r":\s*Value\s*=\s*serde_json::from_slice\(&tool\.input_json\)",
+        "an ACP call's input is whatever the tool was given, read for the amux tool it names and its arguments",
+    ),
+    Exemption(
+        "crates/interpret/src/acp/mod.rs",
         "command_of",
         r".",
         "each ACP agent names an execute call's command field its own way, in input the tool was given",

@@ -71,6 +71,8 @@ macro_rules! with_calls {
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
             Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
             Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
+            Ask Profile SandboxService find_personal FindPersonal(wire::FindPersonalRequest) -> wire::FindPersonalResponse;
+            Ask Profile SandboxService read_shared_file ReadSharedFile(wire::ReadSharedFileRequest) -> wire::ReadSharedFileResponse;
             Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
             Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
             Change Profile SandboxService read_provider_usage ReadProviderUsage(wire::ReadProviderUsageRequest) -> wire::ReadProviderUsageResponse;
@@ -81,6 +83,8 @@ macro_rules! with_calls {
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
             Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
+            Change Profile SandboxService save_shared_file SaveSharedFile(wire::SaveSharedFileRequest) -> wire::SaveSharedFileResponse;
+            Change Profile SandboxService import_personal ImportPersonal(wire::ImportPersonalRequest) -> wire::ImportPersonalResponse;
             Change Profile SandboxService forget_shared_file ForgetSharedFile(wire::ForgetSharedFileRequest) -> wire::ForgetSharedFileResponse;
             Change Profile SandboxService recover_unknown_machine RecoverUnknownMachine(wire::RecoverUnknownMachineRequest) -> wire::RecoverUnknownMachineResponse;
             Change Profile SandboxService delete_unknown_machine DeleteUnknownMachine(wire::DeleteUnknownMachineRequest) -> wire::DeleteUnknownMachineResponse;

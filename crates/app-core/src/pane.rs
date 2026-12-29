@@ -387,11 +387,17 @@ impl<F> Screen<F> {
         let sandboxes = agents.zip(self.pages.sandboxes_around.sheet.as_ref());
         let sandboxes =
             sandboxes.and_then(|(agents, sheet)| Sandboxes::field(&agents.profile, sheet));
+        let personal = self.pages.sandboxes.as_ref();
+        let personal = personal.and_then(|page| page.personal_page.as_ref()?.instructions.clone());
+        let personal = agents.zip(personal);
+        let personal = personal
+            .map(|(agents, told)| (FieldId::SandboxInstructions(agents.profile.clone()), told));
         let secrets = self.pages.secrets.iter().flat_map(Secrets::fields);
         let fields = fields
             .chain(reply)
             .chain(ssh)
             .chain(sandboxes)
+            .chain(personal)
             .chain(secrets);
         fields.chain(setup).chain(report).collect()
     }

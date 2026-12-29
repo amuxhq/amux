@@ -31,6 +31,8 @@ pub struct Written {
     pub called: String,
     /// What is written is not shown.
     pub secret: bool,
+    /// The keys in it are dots, but on the line the person is on.
+    pub hides_keys: bool,
     /// It takes a number.
     pub number_wanted: bool,
 }
@@ -45,6 +47,7 @@ impl Written {
             hint: hint.to_owned(),
             called: hint.to_owned(),
             secret: false,
+            hides_keys: false,
             number_wanted: false,
         }
     }

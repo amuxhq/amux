@@ -69,6 +69,11 @@ service SandboxService {
   rpc SaveSharedFile(SaveSharedFileRequest) returns (SaveSharedFileResponse);
   // Takes one away, or a whole skill.
   rpc ForgetSharedFile(ForgetSharedFileRequest) returns (ForgetSharedFileResponse);
+  // What the agents on this device are told and their skills, to copy.
+  rpc FindPersonal(FindPersonalRequest) returns (FindPersonalResponse);
+  // Copies what is named of them into what every sandbox gets: all, or none
+  // and why. The files on this device stay as they are.
+  rpc ImportPersonal(ImportPersonalRequest) returns (ImportPersonalResponse);
   // Takes up a machine none of this person's devices knows.
   rpc RecoverUnknownMachine(RecoverUnknownMachineRequest) returns (RecoverUnknownMachineResponse);
   // Deletes a machine none of this person's devices knows.
@@ -282,7 +287,7 @@ message SandboxStatus {
   string said = 8;
   SandboxSize size = 9;
   // A setup its agent proposes, while nobody has answered. It would replace its
-  // repository's `set_up`.
+  // repository's `set_up`. What it adds to files is in `proposal_adds`.
   SetUpProposal proposal = 10;
   // Who wrote the pull request it starts from, where they cannot push to the
   // repository; empty where nobody could say.
@@ -305,6 +310,15 @@ message SandboxStatus {
   optional int64 idle_since_ms = 19;
   // The plan that has no machine of its size, where it was refused for that.
   optional SandboxPlan plan = 20;
+  repeated AddedNames proposal_adds = 21;
+}
+
+// What a proposed setup adds to a file later sandboxes get, as it is in the
+// sandbox. The values stay between the person's devices.
+message AddedNames {
+  string path = 1;
+  // `STRIPE_KEY`, `PORT`.
+  repeated string names = 2;
 }
 
 // What a person pays a provider for.
@@ -578,6 +592,41 @@ message ForgetSharedFileRequest {
 }
 
 message ForgetSharedFileResponse {}
+
+message FindPersonalRequest {}
+
+message FindPersonalResponse {
+  // Each once, where several agents have the same.
+  repeated FoundText texts = 1;
+  repeated FoundSkill skills = 2;
+}
+
+// What an agent on this device is told.
+message FoundText {
+  // Inside the person's home folder: `.claude/CLAUDE.md`.
+  string path = 1;
+  string contents = 2;
+  // Why it cannot be copied, for its person to read; empty where it can.
+  string refused_because = 3;
+}
+
+message FoundSkill {
+  string name = 1;
+  // In its own words, from its `SKILL.md`.
+  string description = 2;
+  // All its files together.
+  uint64 bytes = 3;
+  // As on `FoundText`.
+  string refused_because = 4;
+}
+
+message ImportPersonalRequest {
+  // The `path` of the text to have; empty leaves the instructions as they are.
+  string text = 1;
+  repeated string skills = 2;
+}
+
+message ImportPersonalResponse {}
 
 message RecoverUnknownMachineRequest {
   bytes sandbox_provider_id = 1;

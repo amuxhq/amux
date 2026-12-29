@@ -45,7 +45,7 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
             screen?.writes(in: fields.map {
                 DrawnPageField(
                     number: $0.number, field: $0.field, given: $0.given, hint: $0.hint, called: $0.called,
-                    secret: $0.secret, numeric: $0.numberWanted)
+                    secret: $0.secret, hidesKeys: $0.hidesKeys, numeric: $0.numberWanted)
             })
         }
     }

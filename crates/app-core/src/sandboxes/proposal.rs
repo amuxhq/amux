@@ -14,7 +14,7 @@ use super::{Known, words};
 use crate::asks::ask::Answer;
 use crate::feed::rows::{FileChangeView, FilePatch, FileRow, counts};
 use crate::kit::{ChatId, Told};
-use crate::{AskBody, AskCard, CardState, Choice, ChoiceOutcome};
+use crate::{AskBody, AskCard, CardState, Choice, ChoiceOutcome, FileAdds};
 
 /// How many lines of a script are shown on each side of a change to it.
 const AROUND: usize = 1;
@@ -28,11 +28,19 @@ pub(crate) fn proposed(known: Known<'_>) -> BTreeMap<AgentKey, SetUpProposed> {
         };
         let proposed = SetUpProposed {
             repository: words::repository(&one.repository).to_owned(),
-            changes: known.script_of(&one.repository).is_some(),
+            changes: changes(known, one),
         };
         Some((agent, proposed))
     };
     known.said.sandboxes.iter().filter_map(of).collect()
+}
+
+/// It is of a repository that starts some way already, or only adds to a file
+/// it has.
+fn changes(known: Known<'_>, one: &SandboxStatus) -> bool {
+    let has_script = |proposal: &wire::SetUpProposal| proposal.script.is_some();
+    let has_script = one.proposal.as_ref().is_some_and(has_script);
+    known.script_of(&one.repository).is_some() || !has_script && !one.proposal_adds.is_empty()
 }
 
 /// The sandbox whose newest proposal is this chat's agent's, unanswered.
@@ -68,8 +76,12 @@ pub(crate) fn card(
 ) -> Option<AskCard> {
     let sandbox = of(chat, told)?;
     let proposal = sandbox.proposal.as_ref()?;
-    let replaces = Known::of(&chat.profile, told)?.script_of(&sandbox.repository);
-    let script = proposal.script.as_ref()?;
+    if proposal.script.is_none() && sandbox.proposal_adds.is_empty() {
+        return None;
+    }
+    let known = Known::of(&chat.profile, told)?;
+    let replaces = known.script_of(&sandbox.repository);
+    let script = proposal.script.clone().unwrap_or_default();
     let fleet = told.fleet_so_far(&chat.profile);
     let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
     let file = |path: &str, new: &str, old: Option<&str>| {
@@ -106,7 +118,11 @@ pub(crate) fn card(
         [one] => one.file.take(),
         _ => None,
     };
-    let changes = replaces.is_some();
+    let changes = changes(known, sandbox);
+    let repository = words::repository(&sandbox.repository);
+    let here = fleet.and_then(|fleet| fleet.here());
+    let this = here.and_then(|host| host.platform().this());
+    let has_script = proposal.script.is_some();
     let choice = |outcome, answer| Choice::new(outcome, Answer::SetUp(answer));
     let key = key(proposal.number);
     Some(AskCard {
@@ -117,33 +133,40 @@ pub(crate) fn card(
         position: 1,
         count: 1,
         body: AskBody::SetUp {
-            repository: words::repository(&sandbox.repository).to_owned(),
+            title: words::proposes(repository, changes),
+            about: words::comes_of_it(repository, this.filter(|_| !changes)),
+            repository: repository.to_owned(),
             changes,
             summary: proposal.summary.clone(),
             added: only.as_ref().map_or(0, |file| file.added),
             removed: only.as_ref().map_or(0, |file| file.removed),
             path: only.map(|file| file.path).unwrap_or_default(),
             patch,
+            adds: (sandbox.proposal_adds.iter())
+                .map(|added| FileAdds {
+                    path: added.path.clone(),
+                    said: inline_runs(&words::adds(&added.names)),
+                })
+                .collect(),
             warning: sandbox
                 .outside_author
                 .as_deref()
                 .map(|author| inline_runs(&words::from_a_strangers_pull_request(author)))
                 .unwrap_or_default(),
         },
-        choices: vec![
-            Choice {
+        choices: [
+            Some(Choice {
                 primary: true,
-                ..choice(ChoiceOutcome::UseSetUp { changes }, SetUpAnswer::Use)
-            },
-            choice(
-                ChoiceOutcome::UseSetUpAndOpenPullRequest { changes },
-                SetUpAnswer::Use,
-            ),
-            choice(
-                ChoiceOutcome::DontUseSetUp { changes },
-                SetUpAnswer::DontUse,
-            ),
-        ],
+                ..choice(ChoiceOutcome::UseSetUp, SetUpAnswer::Use)
+            }),
+            // A script can go in the repository, and what is added to a file
+            // stays out of it.
+            has_script.then(|| choice(ChoiceOutcome::UseSetUpAndOpenPullRequest, SetUpAnswer::Use)),
+            Some(choice(ChoiceOutcome::DontUseSetUp, SetUpAnswer::DontUse)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
         reply_instead: true,
         stops_turn: false,
         default_to_no: false,

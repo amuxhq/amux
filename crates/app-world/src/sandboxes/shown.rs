@@ -2,6 +2,7 @@
 //! sandboxes of two repositories.
 
 use wire::sandboxes_on_host::Standing;
+use wire::shared_file_name::Name;
 use wire::to_replace::What;
 use wire::{
     SandboxPower, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal,
@@ -80,7 +81,102 @@ pub fn proposes_a_change(sandbox: &mut SandboxStatus, agent: &[u8]) {
     });
 }
 
+/// `agent` in this sandbox added a key that later sandboxes need.
+pub fn proposes_a_key(sandbox: &mut SandboxStatus, agent: &[u8]) {
+    let summary = "Checkout pays with Stripe now, and new sandboxes don’t have its key.";
+    sandbox.proposal = Some(SetUpProposal {
+        number: 1,
+        agent_id: agent.to_vec(),
+        summary: summary.to_owned(),
+        ..SetUpProposal::default()
+    });
+    sandbox.proposal_adds = vec![wire::AddedNames {
+        path: ".env".to_owned(),
+        names: vec!["STRIPE_KEY".to_owned()],
+    }];
+}
+
+/// What the person tells every agent.
+pub const TOLD: &str = "# How I work\n\n\
+     Keep answers short. Say what you changed and what you did not check.\n\n\
+     - Run the tests of what you touched, not all of them.\n\
+     - Never force-push.\n\
+     - Commits say why, in a sentence.\n";
+
+/// The shop's own `.env`, with keys that open nothing.
+pub const ENV: &str = "# Ask Ada before changing these\n\
+     PORT=3000\n\
+     RAILS_ENV=development\n\
+     DATABASE_URL=postgres://shop:kfw83nx02@localhost/shop\n\
+     STRIPE_KEY=sk_test_4eC39HqLyjWDarjtT1zdp7dc\n\
+     RESEND_API_KEY=re_8XyQ2vLmN4pRsTuV\n\
+     FEATURE_NEW_CART=true\n";
+
+/// So long ago, by the clock on the wall, which says when a file was changed.
+fn ago(hours: i64) -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| now.as_millis() as i64) - hours * 60 * 60 * 1000
+}
+
 impl Sandboxes {
+    /// The person has instructions and skills in amux.
+    pub fn told(&mut self) {
+        let skill = |name: &str, description: &str, scripts| wire::SharedSkill {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            files: scripts + 1,
+            scripts,
+        };
+        self.said.personal = Some(wire::PersonalStatus {
+            has_instructions: true,
+            changed_at_ms: ago(30),
+            skills: vec![
+                skill("handoff", "Sums up a chat for the next one", 0),
+                skill("release", "Cuts a release and says what is in it", 2),
+                skill("review", "Reviews a branch before it is merged", 1),
+            ],
+        });
+        let instructions = Name::Instructions(wire::Instructions {});
+        self.texts.push((instructions, TOLD.to_owned()));
+        let release = Name::Skill(wire::SkillFile {
+            skill: "release".to_owned(),
+            path: "SKILL.md".to_owned(),
+        });
+        let text = "---\nname: release\ndescription: Cuts a release and says what is in it\n---\n\n\
+                    Run `scripts/check` first. It must say nothing.\n";
+        self.texts.push((release, text.to_owned()));
+    }
+
+    /// The agents of the device in hand are told two different things, and
+    /// have skills, one of them too large.
+    pub fn to_import(&mut self) {
+        let text = |path: &str, contents: &str| wire::FoundText {
+            path: path.to_owned(),
+            contents: contents.to_owned(),
+            refused_because: String::new(),
+        };
+        let skill = |name: &str, description: &str, refused: &str| wire::FoundSkill {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            bytes: 2_000,
+            refused_because: refused.to_owned(),
+        };
+        self.personal = wire::FindPersonalResponse {
+            texts: vec![
+                text(".claude/CLAUDE.md", TOLD),
+                text(
+                    ".codex/AGENTS.md",
+                    "# For Codex\n\nAsk before you install.\n",
+                ),
+            ],
+            skills: vec![
+                skill("handoff", "Sums up a chat for the next one", ""),
+                skill("release", "Cuts a release and says what is in it", ""),
+                skill("screenshots", "", "It is larger than 1 MB"),
+            ],
+        };
+    }
+
     /// Boat is connected, every program is signed in, and both repositories
     /// are set up.
     pub fn all_well(&mut self) {
@@ -143,12 +239,18 @@ impl Sandboxes {
         self.all_well();
         self.said.sign_ins[1].works = false;
         let settings = "config/settings.json".to_owned();
-        let file = |path: &str, in_git| wire::SharedFileStatus {
+        let file = |path: &str, in_git, hours| wire::SharedFileStatus {
             path: path.to_owned(),
             in_git,
-            ..wire::SharedFileStatus::default()
+            changed_at_ms: ago(hours),
+            from_agent: !in_git,
         };
-        self.said.repositories[0].files = vec![file(".env", false), file(&settings, true)];
+        self.said.repositories[0].files = vec![file(".env", false, 2), file(&settings, true, 30)];
+        let env = Name::File(wire::RepositoryFile {
+            repository: SHOP.to_owned(),
+            path: ".env".to_owned(),
+        });
+        self.texts.push((env, ENV.to_owned()));
         let site = &mut self.said.repositories[1];
         (site.at, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();

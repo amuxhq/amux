@@ -1122,10 +1122,9 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
             repository,
             changes: false,
         } => format!("wants to set up sandboxes for {repository}"),
-        Said::SetUpProposed {
-            repository,
-            changes: true,
-        } => format!("wants to change {repository}’s setup"),
+        Said::SetUpProposed { changes: true, .. } => {
+            "wants to change how sandboxes start".to_owned()
+        }
         Said::KeyWanted { key, new: true, .. } => format!("needs {}", wire::one_key(key)),
         Said::KeyWanted {
             key,

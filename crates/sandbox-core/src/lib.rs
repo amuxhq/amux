@@ -11,6 +11,7 @@ pub mod limit;
 pub mod news;
 pub mod provider;
 pub mod rest;
+pub mod settings;
 pub mod setup;
 pub mod slots;
 pub mod tell;

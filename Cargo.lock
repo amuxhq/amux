@@ -5194,6 +5194,7 @@ dependencies = [
  "agent-dir",
  "os",
  "prost",
+ "sandbox-core",
  "serde_json",
  "sha2",
  "sign-ins",

@@ -462,6 +462,70 @@ impl Doc {
         self.spot(from, to, Click::Field(id))
     }
 
+    /// A field of many lines, each cut where the page ends and gone on with
+    /// under it, with `hidden` parts of it as dots.
+    pub(crate) fn text(
+        &mut self,
+        id: FieldId,
+        editor: &Editor,
+        focused: bool,
+        hidden: &[std::ops::Range<usize>],
+    ) -> &mut Self {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        let theme = self.theme;
+        let ink = match focused {
+            true => theme.attention(),
+            false => theme.muted(),
+        };
+        let (words, caret) = (editor.text(), editor.at());
+        let room = self.width.saturating_sub(2 * MARGIN + 2).max(8);
+        let first = self.lines.len();
+        let (mut row, mut wide) = (String::new(), 0);
+        let mut at_caret = first;
+        let begin = |doc: &mut Self| {
+            doc.line().put("▎ ", ink);
+        };
+        begin(self);
+        let flush = |doc: &mut Self, row: &mut String| {
+            doc.put(std::mem::take(row), theme.code());
+        };
+        for (at, sign) in words.grapheme_indices(true).chain([(words.len(), "")]) {
+            let shown = match hidden.iter().any(|part| part.contains(&at)) {
+                true => "•",
+                false if sign == "\t" => "    ",
+                false => sign,
+            };
+            let takes = text::str_width(shown);
+            if sign != "\n" && wide + takes > room {
+                flush(self, &mut row);
+                begin(self);
+                wide = 0;
+            }
+            if at == caret {
+                at_caret = self.lines.len() - 1;
+                if focused {
+                    self.caret = Some((at_caret, MARGIN + 2 + wide));
+                }
+            }
+            if sign == "\n" {
+                flush(self, &mut row);
+                begin(self);
+                wide = 0;
+                continue;
+            }
+            row.push_str(shown);
+            wide += takes;
+        }
+        flush(self, &mut row);
+        self.stops
+            .push((at_caret, None, Stop::Field(id.clone(), None)));
+        for line in first..self.lines.len() {
+            self.spots
+                .push((line, (MARGIN, self.width), Click::Field(id.clone())));
+        }
+        self
+    }
+
     /// Words pressed where a line holds several, so the one walked to is
     /// told apart.
     pub(crate) fn button(&mut self, words: &str, style: Style, intent: TermIntent) -> &mut Self {

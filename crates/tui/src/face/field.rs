@@ -125,6 +125,16 @@ impl Editor {
         self.cursor == self.text.len()
     }
 
+    /// The line the caret is on, in bytes.
+    pub fn line(&self) -> std::ops::Range<usize> {
+        self.line_start(self.cursor)..self.line_end(self.cursor)
+    }
+
+    /// The caret, in bytes.
+    pub fn at(&self) -> usize {
+        self.cursor
+    }
+
     /// Whether the caret is on the last line: Down there leaves the field.
     pub fn on_last_line(&self) -> bool {
         self.line_end(self.cursor) == self.text.len()

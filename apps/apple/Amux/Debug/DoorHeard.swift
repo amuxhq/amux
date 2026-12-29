@@ -108,7 +108,16 @@ enum DoorHeard {
         if !(node is UIView), let said = said(node, in: window) {
             found.append(One(node: node, window: window, said: said))
         }
+        let first = found.count
         for child in children(of: node) { read(child, in: window, into: &found, seen: &seen) }
+        if node is UINavigationBar { found[first...] = topDown(found[first...]) }
+    }
+
+    /// What a bar holds, its buttons before the large title under them: the
+    /// system lists the two in either order.
+    private static func topDown(_ bar: ArraySlice<One>) -> ArraySlice<One> {
+        guard let row = bar.map({ $0.said.frame.y + $0.said.frame.height }).min() else { return bar }
+        return bar.filter { $0.said.frame.y < row } + bar.filter { $0.said.frame.y >= row }
     }
 
     /// The elements something lists, or the views it holds: VoiceOver looks no
@@ -116,10 +125,7 @@ enum DoorHeard {
     private static func children(of node: NSObject) -> [NSObject] {
         if let listed = node.accessibilityElements as? [NSObject] { return listed }
         guard let view = node as? UIView else { return [] }
-        // A bar lists nothing until the system has met a reader, and holds its
-        // large title before the buttons that stand over it.
-        let views = view is UINavigationBar
-            ? view.subviews.sorted { $0.frame.minY < $1.frame.minY } : view.subviews
+        let views = view.subviews
         // A page's bar is drawn over it, and read before it.
         return views.last(where: isModal).map { [$0] }
             ?? views.filter { $0 is UINavigationBar } + views.filter { !($0 is UINavigationBar) }

@@ -81,7 +81,15 @@
       devShells = forAllSystems (pkgs: {
         # NoCC on macOS for the reason given in nix/toolchain.nix.
         default = (if pkgs.stdenv.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell) {
-          packages = import ./nix/toolchain.nix { inherit pkgs; };
+          packages = import ./nix/toolchain.nix { inherit pkgs; }
+            # What the sanitizers name a report's functions with. They fall
+            # back to addr2line, which with many tests at once takes long
+            # enough to run out the tests' own time limits. Here and not in
+            # nix/toolchain.nix, which keys every Linux action.
+            ++ pkgs.lib.optional pkgs.stdenv.isLinux (pkgs.runCommand "llvm-symbolizer" { } ''
+              mkdir -p $out/bin
+              ln -s ${pkgs.llvmPackages.llvm}/bin/llvm-symbolizer $out/bin/
+            '');
           # scripts/buck-tools.py finds the pinned tools here rather than
           # downloading them.
           AMUX_TOOLS_CACHE = (import ./nix/build-tools.nix { inherit pkgs; }).cache;

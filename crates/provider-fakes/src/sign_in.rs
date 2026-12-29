@@ -324,6 +324,7 @@ fn codex(vendor: &Vendor) -> i32 {
                     held.map(|_| json!({ "type": "chatgpt", "planType": "pro", "email": "a@b.c" }));
                 json!({ "account": account, "requiresOpenaiAuth": true })
             }
+            "model/list" | "skills/list" => json!({ "data": [], "nextCursor": null }),
             "account/login/start" => {
                 then = Some("account/login/completed");
                 json!({

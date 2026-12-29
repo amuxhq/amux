@@ -10,7 +10,6 @@ use app_core::{
 };
 use ui_format::{ProsePart, Segment};
 use ui_state::{Refusal, RefusalReason};
-use wire::SignInState;
 
 use crate::around;
 use crate::said::{capital, chip_words};

@@ -9,7 +9,7 @@ use wire::sign_in_program_request::{Begin, Step};
 use wire::{ByteKey, HostEntry, ProgramSignInPage, SignInFor, SignInProgramRequest as Say};
 
 use super::view::SheetField;
-use super::{SandboxButton, SandboxSheet, Sandboxes, SandboxesAct, words};
+use super::{SandboxButton, SandboxNotice, SandboxSheet, Sandboxes, SandboxesAct, words};
 use crate::kit::{Cx, Edit, Effect, Failure, Field, ProfileId, Talking};
 use crate::{Offer, Why};
 
@@ -331,17 +331,6 @@ pub(crate) fn sign_in_act(program: &str, on: &HostEntry) -> Option<SandboxesAct>
     }
 }
 
-/// An agent that is signed out, said where the person would write to it or
-/// start one.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct SignInNotice {
-    pub title: String,
-    /// Code is between backticks; empty where the title says it all.
-    pub detail: String,
-    /// Where amux can sign it in.
-    pub button: Option<SandboxButton>,
-}
-
 /// An agent of the program `program`, called `name`, that is signed out on
 /// the device `on`.
 pub(crate) struct SignedOut<'a> {
@@ -359,7 +348,8 @@ pub(crate) struct SignedOut<'a> {
 }
 
 impl SignedOut<'_> {
-    pub(crate) fn notice(self, sandboxes: &Sandboxes) -> SignInNotice {
+    /// Said where the person would write to it or start one.
+    pub(crate) fn notice(self, sandboxes: &Sandboxes) -> SandboxNotice {
         let Self {
             profile,
             program,
@@ -384,13 +374,15 @@ impl SignedOut<'_> {
             steps => steps.to_owned(),
         };
         let steps = format!("{steps}, then {then}.");
-        let steps = Some(steps.as_str()).filter(|_| button.is_none());
+        let steps = button.is_none().then_some(steps.as_str());
         let lines = said.iter().copied().chain(steps);
         let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
-        SignInNotice {
+        SandboxNotice {
             title,
-            detail: lines.join("\n"),
-            button,
+            detail: Some(lines.join("\n")).filter(|detail| !detail.is_empty()),
+            waits: false,
+            starts_from_ms: None,
+            buttons: button.into_iter().collect(),
         }
     }
 }

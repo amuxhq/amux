@@ -6,7 +6,7 @@ use app_core::network::{NetworkView, Sight};
 use app_core::{ByteKey, DeviceLine, DevicePlace};
 use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
-use gui::el::{El, Item, Offer, column, mark, maybe, nothing, rich, row, words};
+use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::marks::provider_mark;
@@ -19,7 +19,7 @@ use crate::does::Do;
 use crate::look::*;
 use crate::network::unseen;
 use crate::rows::*;
-use crate::sandboxes::{acts, small};
+use crate::sandboxes::{acts, small, with_code};
 use crate::{FromApp, HERE};
 
 pub fn devices(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {
@@ -331,15 +331,9 @@ fn tool(look: &Look, it: &DeviceTool) -> El<Do> {
     let icon = provider_mark(&it.program, look.grown(20.0), INK);
     // GitHub's `gh` is the only one here with no agent.
     let icon = icon.unwrap_or_else(|| mark(icons::GIT_BRANCH, look.grown(20.0), MUTED));
-    let mut code = true;
-    let line = it.line.split('`').map(|part| {
-        code = !code;
-        let set = if code { look.small_mono } else { look.detail };
-        span(part.to_owned(), set, MUTED)
-    });
     let said = [
         words(span(it.name.clone(), look.body, INK)),
-        rich(line.collect::<Vec<_>>()).selects(),
+        with_code(look, &it.line).selects(),
     ];
     let does = it
         .buttons

@@ -305,6 +305,17 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
 
 /// What is said, with what can be done about it under it. The one to press
 /// is at the end, as on every sheet.
+/// Words with code between backticks.
+pub fn with_code(look: &Look, said: &str) -> El<Do> {
+    let mut code = true;
+    let parts = said.split('`').map(|part| {
+        code = !code;
+        let set = if code { look.small_mono } else { look.detail };
+        span(part.to_owned(), set, MUTED)
+    });
+    rich(parts.collect::<Vec<_>>())
+}
+
 fn said(look: &Look, notice: &SandboxNotice) -> El<Do> {
     let does = notice.buttons.iter().enumerate().rev().map(|(at, it)| {
         let first = at == 0 && !notice.waits;
@@ -323,7 +334,7 @@ fn said(look: &Look, notice: &SandboxNotice) -> El<Do> {
         ))
         .selects(),
         maybe(notice.detail.as_ref(), |detail| {
-            words(span(detail.clone(), look.detail, MUTED)).selects()
+            with_code(look, detail).selects()
         }),
         does,
     ])

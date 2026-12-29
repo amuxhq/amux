@@ -6,7 +6,6 @@ use app_core::composer::{CommandOffer, ComposerAct, SendOrStop};
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
 use app_core::review::ReviewShown;
-use app_core::sandboxes::SignInNotice;
 use app_core::{Act, ChatPane, Lands, ReviewChip, Why};
 use app_desk::PickerView;
 use gui::color::Shade;
@@ -19,9 +18,10 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{Controls, Tone, cross_button, dismiss, icon_button, small_button, typed_in};
+use crate::controls::{Controls, cross_button, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
+use crate::sandboxes::notice_card;
 use crate::theme::*;
 use crate::words::composer::not_done;
 use crate::words::fleet::called;
@@ -111,7 +111,7 @@ pub fn composer(
         }
         None => nothing(),
     };
-    let sign_in = maybe(view.sign_in.as_ref(), sign_in);
+    let sign_in = maybe(view.sign_in.as_ref(), notice_card);
     column([notice, sign_in, waiting(chat, device), writes]).gap(8.0)
 }
 
@@ -139,33 +139,6 @@ pub fn coded(said: &str) -> impl Iterator<Item = Span> {
         let set = if code { SMALL_CODE } else { SMALL };
         span(part.to_owned(), set, SECONDARY)
     })
-}
-
-fn sign_in(view: &SignInNotice) -> El<Do> {
-    let detail = maybe(Some(&view.detail).filter(|it| !it.is_empty()), |detail| {
-        with_code(detail).selects()
-    });
-    let title = words(span(view.title.clone(), BODY.weight(MEDIUM), TEXT)).selects();
-    let button = maybe(view.button.as_ref(), |it| {
-        small_button(&it.label, Tone::Primary, offer(&it.act)).stiff()
-    });
-    let level = if view.detail.is_empty() {
-        Align::Middle
-    } else {
-        Align::Start
-    };
-    row([
-        mark(icons::CIRCLE_ALERT, 15.0, CAUTION)
-            .pads([1.0, 0.0, 0.0, 0.0])
-            .level(level),
-        column([title, detail]).gap(3.0).grow(),
-        button,
-    ])
-    .gap(10.0)
-    .pad_xy(14.0, 11.0)
-    .fill(RAISED)
-    .border(1.0, LINE)
-    .round(PANEL)
 }
 
 /// Messages the agent has not taken yet: those queued behind its turn, then

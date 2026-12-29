@@ -6,7 +6,7 @@ use crate::act::Gone;
 use crate::asks::{AsksAct, AsksView};
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::message::{Chip, MessageAct};
-use crate::sandboxes::{Sandboxes, SignInNotice, SignedOut};
+use crate::sandboxes::{SandboxNotice, Sandboxes, SignedOut};
 use crate::{
     Act, CommandMatch, ComposerWait, LimitReached, Offer, QueuedRow, ReviewChip, SentPrompt,
     Underway, Why,
@@ -25,7 +25,7 @@ pub struct ComposerView {
     /// the chat reconnecting or catching up.
     pub wait: Option<ComposerWait>,
     pub activity: Option<ui_state::Activity>,
-    pub sign_in: Option<SignInNotice>,
+    pub sign_in: Option<SandboxNotice>,
     /// The usage limit that stopped the last turn. The composer still
     /// sends.
     pub limit: Option<LimitReached>,
@@ -162,7 +162,7 @@ impl Composer {
         state: &SessionState,
         sandboxes: &Sandboxes,
         told: &Told,
-    ) -> Option<SignInNotice> {
+    ) -> Option<SandboxNotice> {
         if !self.takes_words(chat, told) {
             return None;
         }

@@ -18,6 +18,7 @@ use gui::geom::rect;
 use gui::text::span;
 use gui::window::Key;
 
+use crate::composer::with_code;
 use crate::controls::{
     Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
 };
@@ -302,9 +303,7 @@ pub fn notice_card(notice: &SandboxNotice) -> El<Do> {
     // where there is not.
     let words_of = column([
         words(span(notice.title.clone(), BODY.weight(MEDIUM), TEXT)).selects(),
-        maybe(notice.detail.as_ref(), |detail| {
-            words(span(detail.clone(), SMALL, SECONDARY)).selects()
-        }),
+        maybe(notice.detail.as_ref(), |detail| with_code(detail).selects()),
     ])
     .gap(2.0);
     let does = notice.buttons.iter().enumerate().map(|(at, it)| {

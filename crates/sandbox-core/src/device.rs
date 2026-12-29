@@ -597,6 +597,12 @@ impl Device {
         self.owes = true;
     }
 
+    /// Whether it is about to be told what it has not heard. Not once telling
+    /// it has failed: nobody waits for that.
+    pub fn is_to_hear(&self) -> bool {
+        self.owes && self.untold_since.is_none() && self.trouble.is_none() && self.wait == 0
+    }
+
     /// The person asked for it again, or changed something at the provider:
     /// what waited is tried now, and what stood in the way may no longer.
     pub fn try_now(&mut self) {

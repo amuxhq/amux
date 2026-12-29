@@ -131,7 +131,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         }
         let standing = match is_deleted {
             true => Standing::deleted(),
-            false => device.stands(&seen, facts.is_some(), now).into(),
+            false => Standing {
+                is_to_hear: facts.is_some() && device.is_to_hear(),
+                ..device.stands(&seen, facts.is_some(), now).into()
+            },
         };
         // One with no chat makes a copy or signs a program in, whose own page
         // says what stops it.
@@ -341,6 +344,7 @@ impl std::convert::From<Stands> for Standing {
             starting_since: stands.starting_since.map(|since| since as i64),
             ran_out: stands.ran_out,
             up: stands.at == At::Awake,
+            is_to_hear: false,
         }
     }
 }

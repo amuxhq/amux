@@ -1093,10 +1093,10 @@ impl Body {
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
         let profile = self.profiles.get(&id.profile)?;
-        let sandbox = Some(profile)
-            .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
-            .map(|at| at.sandboxes.between(id, chat.waking.held(), told))
-            .unwrap_or_default();
+        let sandbox = match chat.around.gone.is_none() && in_sandbox(id, told) {
+            true => profile.sandboxes.between(id, chat.waking.held(), told),
+            false => Default::default(),
+        };
         let sandbox_wait = (self.profiles.get(&id.profile))
             .filter(|_| chat.around.gone.is_none())
             .and_then(|at| at.sandboxes.instead_of_tools(id, chat.waking.tools(), told));

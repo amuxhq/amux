@@ -242,7 +242,9 @@ that failed is tried once more behind the chat, which then says why.
 **A new sign-in reaches a running agent.** A provider reads its sign-in as it
 starts. When what a sandbox is given changes, the daemon there tells each
 signed-out agent to rest: an idle one suspends at once, and its next message
-starts the provider with the new sign-in.
+starts the provider with the new sign-in. A person sends that message as soon
+as they have signed in, so a device holds one for a signed-out agent until the
+sandbox has heard what changed, unless telling it fails.
 
 **Signing in from a phone.** A phone runs no programs, so it makes a sandbox
 that has no chat, isn't listed and gets no sign-ins, has the

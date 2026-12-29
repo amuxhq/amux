@@ -63,16 +63,8 @@ impl Needs {
                 },
             }
         });
-        let signed_out = chat.composer.sign_in.as_ref();
-        let signed_out = signed_out.map(|it| SandboxNotice {
-            title: it.title.clone(),
-            detail: Some(it.detail.clone()).filter(|detail| !detail.is_empty()),
-            waits: false,
-            starts_from_ms: None,
-            buttons: it.button.iter().cloned().collect(),
-        });
         let sandbox = chat.sandbox.as_ref();
-        Self::of_notice(sandbox.or(signed_out.as_ref()).or(used.as_ref()))
+        Self::of_notice(sandbox.or(chat.composer.sign_in.as_ref()).or(used.as_ref()))
     }
 
     pub fn is_empty(&self) -> bool {

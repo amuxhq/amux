@@ -74,6 +74,7 @@ impl Net {
             // meanwhile would.
             if let Some(path) = script.acp.signed_in_at.as_mut()
                 && path.is_relative()
+                && !path.starts_with("~")
             {
                 *path = self.gates().join(&*path);
             }

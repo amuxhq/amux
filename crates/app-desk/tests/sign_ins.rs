@@ -187,7 +187,7 @@ fn a_chat_whose_agent_is_signed_out_signs_its_computer_in() {
     desk.w.settle();
     let says = desk.composer().sign_in.expect("it says so");
     assert_eq!(says.title, "Claude isn’t signed in on atlas.");
-    desk.choose(&[says.button.expect("it can be mended here")], "Sign In");
+    desk.choose(&says.buttons, "Sign In");
     let sheet = desk.sheet().expect("it is the same sheet");
     assert_eq!(sheet.title, "Sign In to Claude on atlas");
     let code = FieldId::SandboxCode(ByteKey(desk.laptop.profile()));

@@ -489,14 +489,7 @@ impl NewAgent {
             hint: descriptor.map_or("", |at| &at.sign_in_hint),
             then: "start it",
         };
-        let notice = out.notice(sandboxes);
-        Some(SandboxNotice {
-            title: notice.title,
-            detail: Some(notice.detail).filter(|detail| !detail.is_empty()),
-            waits: false,
-            starts_from_ms: None,
-            buttons: notice.button.into_iter().collect(),
-        })
+        Some(out.notice(sandboxes))
     }
 
     pub(super) fn turn_file(&mut self, path: String, on: bool) {

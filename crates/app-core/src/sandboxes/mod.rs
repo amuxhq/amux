@@ -35,7 +35,6 @@ use files::RepositoryFiles;
 pub(crate) use proposal::proposed;
 use server::Choosing;
 pub(crate) use server::{may_yet_say, set_up_on, stay_on};
-pub use signing::SignInNotice;
 use signing::Signing;
 pub(crate) use signing::{SignedOut, sign_in_act};
 use ui_state::FleetState;

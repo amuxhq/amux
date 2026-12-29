@@ -2376,14 +2376,21 @@ async fn another_agent_in_a_sandbox_goes_on_once_its_person_signed_in() {
     let kept = (desk.shared()).set("sign-in/antigravity", sign_in.encode_to_vec());
     kept.unwrap();
     drop(desk);
-    let given = format!("cat ~/{ANTIGRAVITY_AUTH} || true");
-    let given = world.until("the sandbox to have it", || async {
-        let held = world.on_machine(&given).await;
-        (held == "google's").then_some(()).ok_or(held)
-    });
-    given.await.unwrap();
-    world.send("desk", "Go on.").await.unwrap();
+    let prompt = wire::PromptInput {
+        text: "Go on.".into(),
+        ..wire::PromptInput::default()
+    };
+    let prompt = wire::AcpInput {
+        of: Some(wire::acp_input::Of::Prompt(prompt)),
+    };
+    let input = wire::Input::new(Uuid::new_v4().as_bytes().to_vec(), prompt);
+    let person = world.net.person("desk").await.unwrap();
+    let sent = person.agent(&world.chat()).send_input(input).await.unwrap();
+    let taken = matches!(sent.of, Some(wire::send_input_response::Of::Accepted(_)));
+    assert!(taken, "{sent:?}");
     world.until_says("desk", "Reply 2.").await;
+    let held = world.on_machine(&format!("cat ~/{ANTIGRAVITY_AUTH}")).await;
+    assert_eq!(held, "google's");
     world.end().await;
 }
 

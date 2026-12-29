@@ -77,6 +77,8 @@ pub(crate) struct Standing {
     pub ran_out: bool,
     /// It takes calls.
     pub up: bool,
+    /// It has yet to hear what changed of what it is given.
+    pub is_to_hear: bool,
 }
 
 impl Standing {
@@ -458,9 +460,42 @@ impl ProfileRuntime {
 /// sandbox. The runtime is not held meanwhile: it may be waited for all day.
 pub(crate) async fn awake(runtime: &Runtime, host: HostId) -> Result<Option<Want>, wire::Error> {
     match runtime.upgrade().and_then(|me| me.sandboxes.get(host)) {
-        Some(unit) => held_awake(unit.want(), unit).await,
+        Some(unit) => {
+            let want = held_awake(unit.want(), unit.clone()).await?;
+            has_its_sign_in(runtime, &unit).await;
+            Ok(want)
+        }
         None => Ok(None),
     }
+}
+
+/// Waits until a sandbox whose agent is signed out has the sign-ins there are:
+/// a person who has just signed in sends their message at once.
+async fn has_its_sign_in(runtime: &Runtime, unit: &Arc<Unit>) {
+    let Some(me) = runtime.upgrade() else { return };
+    let of = unit.id.as_bytes().to_vec();
+    let rows = me.read_store(|store| store.agents()).await;
+    let is_out = rows.is_ok_and(|rows| {
+        let mut rows = rows.unwrap_or_default().into_iter();
+        rows.any(|row| row.agent.host == of && is_signed_out(&row.status))
+    });
+    drop(me);
+    if !is_out {
+        return;
+    }
+    // How it stands may be as of before the sign-in.
+    let nth = unit.want().nth;
+    let mut heard = unit.heard_asking.subscribe();
+    let _ = heard.wait_for(|heard| *heard >= nth).await;
+    let mut standing = unit.standing();
+    let _ = standing.wait_for(|now| !now.up || !now.is_to_hear).await;
+}
+
+/// Whether the agent's last turn was stopped by its having no sign-in.
+fn is_signed_out(status: &wire::AgentStatus) -> bool {
+    let of = status.notice.as_ref().and_then(|notice| notice.of.as_ref());
+    matches!(of, Some(wire::notice::Of::Blocked(blocked))
+        if matches!(blocked.why, Some(wire::blocked_notice::Why::SignedOut(_))))
 }
 
 /// [`awake`], for a message of an agent's: refused where that would have too

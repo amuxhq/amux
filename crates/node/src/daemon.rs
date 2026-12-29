@@ -1110,7 +1110,20 @@ impl Daemon {
     /// Agents keep running; they wait out their grace for the next daemon.
     /// A failure before the flag leaves the installation dirty, the safe
     /// error.
-    pub async fn shutdown(mut self) -> io::Result<()> {
+    ///
+    /// The sandboxes on this device run on, for the daemon that takes this
+    /// one's place.
+    pub async fn shutdown(self) -> io::Result<()> {
+        self.stop(false).await
+    }
+
+    /// The same where none takes its place: nobody would look after the
+    /// sandboxes on this device, so they are put to sleep.
+    pub async fn stop_for_good(self) -> io::Result<()> {
+        self.stop(true).await
+    }
+
+    async fn stop(mut self, for_good: bool) -> io::Result<()> {
         // First: the system may be signalling the agents too, and an exit
         // recorded from here on would reach paired hosts before the links
         // close, and have them stop its children.
@@ -1165,6 +1178,13 @@ impl Daemon {
         stop_step("marking the installation clean");
         self.installation.generation.mark(true).await?;
         drop(hosted);
+        // Last, as it may take all the time there is. Nothing of this daemon
+        // is left that would wake one.
+        let sandboxes = self.installation.launch.lock().unwrap().own_server.take();
+        if for_good && let Some(places) = sandboxes {
+            stop_step("putting this device's sandboxes to sleep");
+            crate::own_server::sleep_all(&places).await;
+        }
         // Said while the lock is still held: whoever waits for the lock to
         // free reads a log that already ends here.
         tracing::info!("stopped cleanly");

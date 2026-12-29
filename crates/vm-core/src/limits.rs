@@ -48,7 +48,8 @@ pub struct Awake {
     pub asked: Option<Duration>,
     /// It was stopped to make room, and only just went on.
     pub just_went_on: bool,
-    /// A chat in it is open in front of its person.
+    /// A chat in it is open in front of its person. It may sleep all the same
+    /// once nothing goes on in it: that is quick to undo, and loses nothing.
     pub is_watched: bool,
     /// It is on its way to sleep, and gives all of it back.
     pub is_leaving: bool,
@@ -365,7 +366,7 @@ fn to_trim(awake: &[Awake]) -> Option<usize> {
 
 /// Whoever was not asked for longest, and of those what does least.
 fn to_ask(awake: &[Awake]) -> Option<usize> {
-    let may = |one: &Awake| one.since >= SETTLES && !one.is_watched && is_long_ago(one.asked);
+    let may = |one: &Awake| one.since >= SETTLES && is_long_ago(one.asked);
     pick(awake, may, |one| {
         let asked = one.asked.unwrap_or(Duration::MAX);
         (asked, std::cmp::Reverse(one.grows_mib), one.since)

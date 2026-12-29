@@ -178,6 +178,11 @@ through the server's amux to it. `vmd` can't turn itself off,
 as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
 from root's copy. That removes `state.json` first and all of the above after it.
 
+`amux uninstall --delete-data` does the same first, while there is an amux to
+ask. It says how many sandboxes go and which have work nobody else has, by the
+question every device asks before it deletes one, so those asleep are woken for
+it. It leaves what an administrator set up and says how they turn it off.
+
 When they are off, whoever turned them off, the server marks its sandboxes
 deleted on the shared list and forgets their machines, which went too. The
 other devices drop their chats as for any deleted sandbox.
@@ -242,9 +247,36 @@ moved on corrupts it.
 | --- | --- | --- |
 | The service is killed or updated | Kept | Kept |
 | Sleep and wake | Kept | Kept |
-| The server restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
+| The server restarts, with the machine asleep or put to sleep on the way down | Kept, if the kernel, Firecracker and processor are the same | Kept |
 | The server loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
 | Memory can't be saved or loaded | Start again | Kept |
+
+## When amux or the computer stops
+
+| What happens | Its sandboxes |
+| --- | --- |
+| amux is updated, started again by itself, or crashes | Run on |
+| Somebody stops amux | Are put to sleep, then amux ends |
+| The computer shuts down or restarts | Are put to sleep, as far as time allows |
+
+What an awake sandbox does is lost with the computer it is on, and nobody
+reaches it while amux there is stopped. So the last thing a daemon does that is
+stopped for good is to ask `vmd` to put all to sleep (`MachineService.SleepMachines`).
+Its supervisor tells it which of the two a stop is
+([Activation](SUPERVISOR.md#activation)). It waits 20 seconds at most, so that
+the supervisor doesn't end it first; `vmd` goes on with what is left. A machine
+that was stopped for want of memory sleeps on then, in whatever room the others
+leave.
+
+A server that goes down stops its units in the reverse of the order they are
+in. Each machine's unit is ordered before `amux-vmd.service`, so the service is
+stopped first, sees by `systemctl is-system-running` that this is no restart of
+its own, and has 60 seconds to put the machines to sleep. It ends their
+processes itself then, as `systemctl stop` would wait for the service to have
+ended.
+
+Put to sleep this way, a machine is saved as it stands, so a key in use at that
+moment is in its memory file, as with a full disk (below).
 
 ## Limits
 
@@ -285,7 +317,9 @@ One that was stopped is `paused` in its folder, and goes on by itself where it
 was. It waits a minute at least, so that nothing comes and goes, and goes before
 any new one. Never stopped are the last one awake, and one that somebody looks
 at: a device holds `MachineService.HoldVirtualMachine` open for as long as its
-person has a use for the sandbox.
+person has a use for the sandbox, or a chat in it open. An open chat neither
+wakes the sandbox nor keeps it awake: it may still be asked to sleep. A phone
+that is put away has none open.
 
 **Disk.** What machines, copies and images have on it counts, each block once,
 and nothing else on the server does. Beside that there is always room to save
@@ -313,6 +347,11 @@ reaches the internet and nothing else: not the network the server is on, not
 another machine, and of the server only what the next section says. Names are resolved by the server's own
 resolver, through an address on the machine's link.
 
+A laptop is taken to another network, and a firewall that starts again takes the
+rules of other programs away with its own. So each minute `vmd` looks at which
+resolver the server uses and at every rule that names its machines, and sets them
+again where either isn't as it left it.
+
 ## The line to the server's amux
 
 A sandbox here links to the amux on its server, and the person's devices reach
@@ -329,6 +368,10 @@ paired host does ([The link socket](PROTOCOL.md)).
 - A machine has four connections open at most; it needs one.
 - A sleeping machine's connections end. The sandbox closes its links before
   it sleeps, and dials again when it wakes.
+- One that is stopped to make room can't, so `vmd` ends its connections as it
+  stops it. The person's devices see the link go at once, look how it stands
+  and say that it is paused. A device linked to it over the relay sees that
+  only once its own link gives up, after half a minute.
 - When `vmd` or the server's amux restarts, the link ends and the sandbox
   dials again, after a second at first and then more slowly.
 

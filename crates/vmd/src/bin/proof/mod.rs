@@ -9,7 +9,8 @@ use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
     DescribeMachinesRequest, ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest,
-    SaveMachineCopyRequest, StartVirtualMachineRequest, StopVirtualMachineRequest,
+    SaveMachineCopyRequest, SleepMachinesRequest, StartVirtualMachineRequest,
+    StopVirtualMachineRequest,
 };
 
 /// Older than every release, so that none of them is kept in its place.
@@ -96,6 +97,10 @@ pub async fn main() -> Result<()> {
         ["create", name, memory_mib, copy] => create(name, memory_mib.parse()?, Some(copy)).await,
         ["start", name] => start(name).await,
         ["stop", name] => stop(name).await,
+        ["sleep-all"] => {
+            client().sleep_machines(SleepMachinesRequest {}).await?;
+            Ok(())
+        }
         ["delete", name] => delete(name).await,
         ["run", name, script] => {
             let started = Instant::now();

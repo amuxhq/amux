@@ -16,7 +16,7 @@ use sandbox_core::provider::{
 use sandbox_providers::SandboxProvider;
 
 pub use crate::programs::Inside;
-use crate::programs::{Programs, copy};
+use crate::programs::{Programs, copy, lock};
 use crate::rules::{Answer, Call, Effect, Rules, Traits};
 
 /// The command a machine puts itself to sleep with, and the one it keeps
@@ -115,10 +115,10 @@ impl Folders {
         if ended.swap(true, std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        if let Some(watching) = self.watching.lock().unwrap().take() {
+        if let Some(watching) = lock(&self.watching).take() {
             let _ = watching.join();
         }
-        let boots = self.shared.boots.lock().unwrap();
+        let boots = lock(&self.shared.boots);
         let machines = boots.keys().map(|id| self.shared.folder(id));
         self.shared.programs.end(machines);
     }

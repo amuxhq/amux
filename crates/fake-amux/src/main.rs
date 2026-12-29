@@ -30,6 +30,9 @@ pub const MANIFEST_ENV: &str = "FAKE_AMUX_MANIFEST";
 /// Set for a supervisor that keeps the machine awake.
 pub const KEEP_AWAKE_ENV: &str = "FAKE_AMUX_KEEP_AWAKE";
 
+/// Whether a supervisor signals its daemon after the word on its pipe.
+const SIGNALLED_TOO: bool = cfg!(unix);
+
 fn dir() -> PathBuf {
     PathBuf::from(std::env::var_os(DIR_ENV).expect("FAKE_AMUX_DIR is set"))
 }
@@ -44,6 +47,16 @@ fn event(what: &str) {
     let line = format!("{what} {} {}\n", node::version(), std::process::id());
     file.write_all(line.as_bytes())
         .expect("the events file takes a line");
+}
+
+/// Notes why the supervisor said it stops this, if it did.
+fn told(ending: node::Ending) -> bool {
+    match ending {
+        node::Ending::ForGood => event("told-for-good"),
+        node::Ending::Restart => event("told-restart"),
+        node::Ending::SupervisorGone => return false,
+    }
+    true
 }
 
 fn main() {
@@ -117,7 +130,7 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
         }
         let closed = async move {
             match pipe {
-                Some(pipe) => pipe.closed().await,
+                Some(pipe) => pipe.ends().await,
                 None => std::future::pending().await,
             }
         };
@@ -129,7 +142,11 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
         let mut listening = true;
         loop {
             tokio::select! {
-                () = &mut closed, if open => {
+                ending = &mut closed, if open => {
+                    if told(ending) && SIGNALLED_TOO {
+                        open = false;
+                        continue;
+                    }
                     if behaviour == "ignore-term" {
                         event("ignored-term");
                         open = false;
@@ -140,6 +157,12 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
                 }
                 stop = &mut stopped, if listening => {
                     stop.expect("the listener runs").expect("the stop handlers register");
+                    // It was said before the signal, and may be read after it.
+                    let word = tokio::time::timeout(Duration::from_secs(1), &mut closed);
+                    if open && let Ok(ending) = word.await {
+                        told(ending);
+                        open = false;
+                    }
                     if behaviour == "ignore-term" {
                         event("ignored-term");
                         listening = false;

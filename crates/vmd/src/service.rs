@@ -17,6 +17,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+use tokio::sync::futures::OwnedNotified;
 use vm_core::{Amounts, Ended, Process, Stage, State, Want};
 use wire::MachinesPreparing;
 
@@ -137,6 +139,8 @@ struct Held {
     settled: Condvar,
     /// One thread at a time takes steps.
     turn: Mutex<()>,
+    /// Told when its connections are to end.
+    cut: Arc<Notify>,
 }
 
 struct Work {
@@ -198,6 +202,7 @@ impl Held {
             found: Mutex::default(),
             settled: Condvar::new(),
             turn: Mutex::new(()),
+            cut: Arc::default(),
         })
     }
 
@@ -435,8 +440,6 @@ impl Service {
         let (service, held) = (self.clone(), held.clone());
         std::thread::spawn(move || {
             let done = first(&held).and_then(|()| service.drive(&held));
-            let is_up = done.is_ok() && lock(&held.work).want == Want::Awake;
-            let done = done.and_then(|()| if is_up { held.went_on() } else { Ok(()) });
             let mut work = lock(&held.work);
             work.under_way -= 1;
             work.counted = false;
@@ -475,7 +478,13 @@ impl Service {
                     Err(Failed::Gone) => Err(anyhow!("it is gone")),
                 }
             },
-        )
+        )?;
+        // Before anything else has its turn: stopped again to make room, it is
+        // to go on again.
+        if lock(&held.work).want == Want::Awake {
+            held.went_on()?;
+        }
+        Ok(())
     }
 
     pub fn create(self: &Arc<Self>, name: &str, copy: Option<&str>, asked: Size) -> Done<Told> {
@@ -536,8 +545,10 @@ impl Service {
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);
         held.is_let_in();
-        lock(&self.machines).insert(name.to_owned(), held.clone());
+        // On its way before anybody finds it: it would look asleep, and what
+        // is to run on it once it is up be refused.
         self.carry(&held, Want::Awake);
+        lock(&self.machines).insert(name.to_owned(), held.clone());
         Ok(held.told())
     }
 
@@ -592,6 +603,28 @@ impl Service {
         held.machine.is_to_go_on(false)?;
         self.carry(&held, Want::Asleep);
         Ok(())
+    }
+
+    /// Puts every machine to sleep, and waits until none is on its way there.
+    pub fn sleep_all(self: &Arc<Self>) {
+        // None is waited for to give back memory.
+        *lock(&self.short_at) = Some(Instant::now());
+        let machines: Vec<_> = lock(&self.machines).values().cloned().collect();
+        for held in &machines {
+            // Nor does one that was stopped for want of room go on in what the
+            // others leave.
+            if let Err(error) = held.machine.is_to_go_on(false) {
+                tracing::warn!(machine = held.machine.name, "{error:#}");
+            }
+            if lock(&held.work).want == Want::Awake || held.machine.is_alive() {
+                self.carry(held, Want::Asleep);
+            }
+        }
+        for held in &machines {
+            if held.settle() {
+                tracing::warn!(machine = held.machine.name, "it is still awake");
+            }
+        }
     }
 
     pub fn delete(&self, name: &str) -> Done<()> {
@@ -692,9 +725,13 @@ impl Service {
         Ok(())
     }
 
-    pub fn links_to(&self, name: &str) -> Option<PathBuf> {
+    /// Where the machine called `name` links to, and what is told when a
+    /// connection made from now on is to end.
+    pub fn links_to(&self, name: &str) -> Option<(PathBuf, OwnedNotified)> {
         let held = self.held(name).ok()?;
-        lock(&held.made).links_to.clone()
+        let cut = held.cut.clone().notified_owned();
+        let socket = lock(&held.made).links_to.clone()?;
+        Some((socket, cut))
     }
 
     pub fn hand_over(&self, path: &Path) -> std::io::Result<()> {

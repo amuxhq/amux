@@ -652,7 +652,7 @@ impl Net {
                         why,
                     })?;
                 }
-                None => self.take_down(name, true).await?,
+                None => self.take_down(name, Down::Restart).await?,
             }
         }
         // Agents of hosts that were down at the end have no daemon to

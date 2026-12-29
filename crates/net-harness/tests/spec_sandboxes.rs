@@ -1060,7 +1060,7 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     });
     told.await.unwrap();
     // With the server's amux gone, nothing else reaches it.
-    world.net.stop_daemon("server").await.unwrap();
+    world.net.kill_daemon("server").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
@@ -2521,8 +2521,8 @@ async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
     world.start("desk").await;
     world
         .until("the machine to be asked for", || async {
-            let shared = world.shared("desk");
-            let asked = shared.is_some_and(|shared| shared.machine.is_some());
+            // The desk writes down that it asks before it does.
+            let asked = folders.rules().went_wrong(Verb::Create);
             asked.then_some(()).ok_or("not yet")
         })
         .await

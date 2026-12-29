@@ -8,7 +8,8 @@ package amux.v1;
 // server's daemon passes the same calls on from the person's other devices.
 //
 // Each call is one plain request: nothing waits for a machine to reach a
-// state but RunInMachine, which waits for a wake that is under way. Errors
+// state but RunInMachine, which waits for a wake that is under way, and
+// SleepMachines. Errors
 // are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
 // another has to sleep first, FAILED_PRECONDITION where the person has to
 // change something, and UNAVAILABLE where asking again later is enough,
@@ -32,6 +33,10 @@ service MachineService {
   rpc StartVirtualMachine(StartVirtualMachineRequest) returns (StartVirtualMachineResponse);
   // Puts a machine to sleep, with its memory.
   rpc StopVirtualMachine(StopVirtualMachineRequest) returns (StopVirtualMachineResponse);
+  // Puts every machine to sleep, for a computer or an amux that is about to
+  // stop, and answers once none is on its way there. They are not waited for
+  // to give back memory first, so more of it is written.
+  rpc SleepMachines(SleepMachinesRequest) returns (SleepMachinesResponse);
   // Says that somebody looks at a machine for as long as the call is open: it
   // is not stopped to make room for others then, and of those that were it
   // goes on first. Nothing is answered.
@@ -173,6 +178,10 @@ message StopVirtualMachineRequest {
 }
 
 message StopVirtualMachineResponse {}
+
+message SleepMachinesRequest {}
+
+message SleepMachinesResponse {}
 
 message HoldVirtualMachineRequest {
   string name = 1;

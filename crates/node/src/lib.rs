@@ -82,7 +82,7 @@ pub mod usage;
 mod window;
 pub mod workspaces;
 
-pub use activation::{ActivationError, ActivationPipe, InheritedPipe, PIPE_ENV, PREPARED};
+pub use activation::{ActivationError, ActivationPipe, Ending, InheritedPipe, PIPE_ENV, PREPARED};
 pub use api::{At, Caller, CallingAgent, Owner, Surface};
 pub use blobs::BlobError;
 pub use crashes::{CRASH_DIR, CRASH_JSON, Crash, Frame, PANICS, Panicked, Program, Reason};

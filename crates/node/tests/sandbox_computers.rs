@@ -371,6 +371,7 @@ async fn a_computer_is_changed_and_turned_off_from_another_device() {
     for (id, on) in [(here, desk), (elsewhere, node::HostId::from_u128(9))] {
         let sandbox = wire::SharedSandbox {
             sandbox_provider_id: on.as_bytes().to_vec(),
+            purpose: wire::SandboxPurpose::Chat as i32,
             ..Default::default()
         };
         let sandbox = prost::Message::encode_to_vec(&sandbox);
@@ -435,6 +436,7 @@ async fn a_task_waits_for_its_computer_to_be_ready() {
     let machine = prost::Message::encode_to_vec(&machine);
     let started = wire::SharedSandbox {
         sandbox_provider_id: desk.as_bytes().to_vec(),
+        purpose: wire::SandboxPurpose::Chat as i32,
         ..Default::default()
     };
     let started = prost::Message::encode_to_vec(&started);

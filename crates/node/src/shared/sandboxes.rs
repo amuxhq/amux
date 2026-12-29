@@ -136,10 +136,8 @@ pub fn with_a_chat(list: &List) -> BTreeMap<HostId, Option<String>> {
 }
 
 fn is_passing(sandbox: &Sandbox) -> bool {
-    matches!(
-        sandbox.started.purpose(),
-        SandboxPurpose::Copy | SandboxPurpose::SignIn
-    )
+    // One for something this amux doesn't know of has no chat either.
+    sandbox.started.purpose() != SandboxPurpose::Chat
 }
 
 /// Every sandbox there may be a machine of, deleted or not: a deleted one is

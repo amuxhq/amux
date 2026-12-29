@@ -89,6 +89,13 @@ decoding as it meant:
 - New meaning goes in the per-kind body where it fits: bodies pass through a
   daemon byte for byte, and a new envelope field is lost at any older daemon.
 
+- A new fact about something that is there is a new name on the list the
+  person's devices share (`shared_values.proto`), never a field on a value that
+  more than one device rewrites: an older device that reads that value and
+  writes it back leaves out what it doesn't know. A device takes an unknown
+  standing for not the person's own, so that it is given nothing and controls
+  nothing, and a sandbox of an unknown purpose for one that has no chat.
+
 A host-to-host control message (`link.proto`'s `LinkMessage.body`) may be added
 only if a peer that predates it can ignore it and lose nothing it needs: a
 receiver drops a control message it does not know once the handshake is

@@ -692,6 +692,7 @@ impl WithEmpty {
         };
         let started = wire::SharedSandbox {
             sandbox_provider_id: self.account.as_bytes().to_vec(),
+            purpose: wire::SandboxPurpose::Chat as i32,
             ..Default::default()
         };
         for (of, value) in [

@@ -375,7 +375,7 @@ impl ProfileRuntime {
         let mut values = self.shared().read(|list| {
             sandbox_values(list, &sandbox.repository, purpose == SandboxPurpose::Copy)
         });
-        if purpose == SandboxPurpose::SignIn {
+        if !matches!(purpose, SandboxPurpose::Chat | SandboxPurpose::Copy) {
             let agents = [SIGN_IN, LISTED];
             values.retain(|value| !agents.iter().any(|of| value.name.starts_with(of)));
         }

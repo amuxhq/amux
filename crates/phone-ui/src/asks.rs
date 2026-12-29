@@ -54,7 +54,7 @@ pub fn note_wanted(required: bool) -> &'static str {
 fn answer(outcome: &ChoiceOutcome) -> String {
     match outcome {
         ChoiceOutcome::SendBack => "Send Back".to_owned(),
-        ChoiceOutcome::UseSetUp { changes: false } => "Use".to_owned(),
+        ChoiceOutcome::UseSetUp => "Use".to_owned(),
         other => says::answer(other),
     }
 }
@@ -188,6 +188,7 @@ impl Ask<'_> {
             AskBody::Access { .. } => icons::LOCK,
             AskBody::Key { .. } => icons::KEY,
             AskBody::Unknown => icons::CIRCLE_ALERT,
+            AskBody::SetUp { .. } => icons::SANDBOX,
             _ => icons::SHIELD,
         };
         let item = |name: &str, does| Item::new(name, offer(does));
@@ -280,10 +281,13 @@ impl Ask<'_> {
                 vec![named, lines, self.why(reason)]
             }
             AskBody::SetUp {
+                about,
                 summary,
                 path,
+                patch,
                 added,
                 removed,
+                adds,
                 warning,
                 ..
             } => {
@@ -299,7 +303,23 @@ impl Ask<'_> {
                     .gap(8.0)
                     .cross(Align::Start)
                 });
-                vec![named, self.edit(), self.why(summary), warning]
+                let rows = adds.iter().map(|file| {
+                    let said = column([
+                        words(span(file.path.clone(), look.mono, INK)),
+                        line(&look.parts, &file.said, look.detail, MUTED),
+                    ]);
+                    row([
+                        mark(icons::FILE_TEXT, look.grown(16.0), MUTED).stiff(),
+                        said.gap(2.0).grow(),
+                    ])
+                    .gap(10.0)
+                });
+                let adds = maybe((!adds.is_empty()).then_some(rows), |rows| {
+                    column(rows.collect::<Vec<_>>()).gap(10.0)
+                });
+                let about = words(span(about.clone(), look.detail, MUTED));
+                let edit = maybe((!patch.is_empty()).then_some(()), |()| self.edit());
+                vec![about, adds, named, edit, self.why(summary), warning]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
             AskBody::Tool { arguments, .. } => vec![self.given(arguments)],
@@ -398,7 +418,7 @@ impl Ask<'_> {
         let others = others.iter().map(|it| {
             let (said, detail) = scoped(&it.outcome);
             let icon = match it.outcome {
-                ChoiceOutcome::UseSetUpAndOpenPullRequest { .. } => icons::GIT_BRANCH,
+                ChoiceOutcome::UseSetUpAndOpenPullRequest => icons::GIT_BRANCH,
                 ChoiceOutcome::AllowKey
                 | ChoiceOutcome::AllowKeyToRead
                 | ChoiceOutcome::SendWithKey

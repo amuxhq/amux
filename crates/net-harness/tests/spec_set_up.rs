@@ -19,6 +19,7 @@ use sandbox_fakes::rules::{Fault, Verb};
 use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
+use wire::shared_file_name::Name;
 use wire::{
     SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript, SharedSandbox, SharedSetUp,
     SharedSetUpScript,
@@ -266,6 +267,42 @@ impl Story {
         String::from_utf8(ran.unwrap().stdout).unwrap()
     }
 
+    /// The person writes `text` in amux, for every sandbox.
+    async fn keeps(&self, name: Name, text: &str, executable: bool) {
+        let save = wire::SaveSharedFileRequest {
+            name: Some(wire::SharedFileName { name: Some(name) }),
+            contents: text.into(),
+            executable,
+        };
+        let mut service = self.world.service("desk").await;
+        service.save_shared_file(save).await.unwrap();
+    }
+
+    async fn power_of(&self, task: usize) -> Power {
+        let id = self.machine_of(task).await;
+        let mut machines = self.world.machines().await.into_iter();
+        machines.find(|machine| machine.id == id).unwrap().power
+    }
+
+    async fn until_asleep(&self, task: usize) {
+        let asleep = self.world.until("it to sleep", || async {
+            let power = self.power_of(task).await;
+            (power == Power::Asleep)
+                .then_some(())
+                .ok_or(format!("{power:?}"))
+        });
+        asleep.await.unwrap();
+    }
+
+    /// Once `script` prints `wanted` in a task's checkout.
+    async fn until_in_task(&self, task: usize, script: &str, wanted: &str) {
+        let printed = self.world.until("it to be there", || async {
+            let printed = self.in_task(task, script).await;
+            (printed == wanted).then_some(()).ok_or(printed)
+        });
+        printed.await.unwrap();
+    }
+
     async fn shut_and_open(&mut self) {
         self.world.net.stop_daemon("desk").await.unwrap();
         self.world.net.restart_daemon("desk").await.unwrap();
@@ -356,6 +393,139 @@ async fn a_new_sandbox_has_its_persons_env_with_what_resume_adds() {
     story.until_task_opens(1).await;
     let found = story.in_task(1, "cat .git/found").await;
     assert_eq!(found, "PORT=3000\nDATABASE_URL=here\n");
+    story.world.end().await;
+}
+
+/// A person changes a shared file in amux. A sandbox that is awake has it at
+/// once and one that sleeps as it wakes, but where the agent changed the file
+/// itself that stays. Taken away in amux, it goes everywhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_changed_in_amux_reaches_every_sandbox_that_did_not_change_it() {
+    const FIRST: &str = "PORT=3000\n";
+    const THEN: &str = "PORT=4000\n";
+    let mut story = Story::new(&[]).await;
+    story.saves(WORKS);
+    let env = || {
+        Name::File(wire::RepositoryFile {
+            repository: SHOP.to_owned(),
+            path: ".env".to_owned(),
+        })
+    };
+    story.keeps(env(), FIRST, false).await;
+    let again = |steps: Vec<Step>| [steps, says_and_ends("It is there.")].concat();
+    let waits = Step::WaitFor {
+        path: PathBuf::from(".git/go"),
+    };
+    let changes = runs("echo MINE=1 >> .env");
+    story.start(again([opens(), vec![waits]].concat())).await;
+    story.start(again(opens())).await;
+    story.start(again([changes, opens()].concat())).await;
+    for task in 0..3 {
+        story.until_task_opens(task).await;
+    }
+    story.is_of(0);
+    story.world.send("desk", "Wait for me.").await.unwrap();
+    story.until_asleep(1).await;
+    story.until_asleep(2).await;
+
+    story.keeps(env(), THEN, false).await;
+    story.until_in_task(0, "cat .env", THEN).await;
+    assert_eq!(story.power_of(1).await, Power::Asleep);
+    assert_eq!(story.in_task(1, "cat .env").await, FIRST);
+    for (task, has) in [(1, THEN), (2, "PORT=3000\nMINE=1\n")] {
+        story.is_of(task);
+        story.world.send("desk", "Look again.").await.unwrap();
+        story.world.until_says("desk", "It is there.").await;
+        assert_eq!(story.in_task(task, "cat .env").await, has);
+    }
+
+    let forget = wire::ForgetSharedFileRequest {
+        name: Some(wire::SharedFileName { name: Some(env()) }),
+    };
+    let mut service = story.world.service("desk").await;
+    service.forget_shared_file(forget).await.unwrap();
+    story
+        .until_in_task(0, "ls .env 2>&1 | grep -c '^.env$'", "0\n")
+        .await;
+    story.world.end().await;
+}
+
+/// An agent adds a key to the `.env` where it works and says that later
+/// sandboxes need it. The card has its name and never its value. A yes puts it
+/// in amux's copy as that is by then, so the next sandbox has both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_an_agent_adds_is_offered_by_its_name_and_is_in_the_next_sandbox() {
+    let mut story = Story::new(&[]).await;
+    story.saves(WORKS);
+    share_file(&story.world, SHOP, ".env", "PORT=3000\n");
+    let steps = [
+        runs(&format!("echo STRIPE_KEY={SECRET} >> .env")),
+        vec![asks("Checkout pays with Stripe now.")],
+        says_and_ends(OPENED),
+    ];
+    story.start(steps.concat()).await;
+    story.until_task_opens(0).await;
+    let asked = story.until_asked(0, 1).await;
+    let names = [wire::AddedNames {
+        path: ".env".to_owned(),
+        names: vec!["STRIPE_KEY".to_owned()],
+    }];
+    assert_eq!(asked.proposal_adds, names);
+    let proposal = asked.proposal.clone().unwrap();
+    assert_eq!((proposal.script, &proposal.adds[..]), (None, &[][..]));
+    let id = story.tasks[0].0;
+    let held = |story: &Story| {
+        let desk = story.world.net.runtime("desk").unwrap();
+        desk.shared()
+            .read(|list| node::shared::sandboxes::proposal(list, id))
+    };
+    assert!(!format!("{:?}", held(&story).unwrap()).contains(SECRET));
+
+    share_file(&story.world, SHOP, ".env", "PORT=4000\n");
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    assert_eq!(held(&story), None, "its lines are kept no longer than that");
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    let both = format!("PORT=4000\nSTRIPE_KEY={SECRET}\n");
+    assert_eq!(story.in_task(1, "cat .env").await, both);
+    let by_an_agent = story.until_is_said(1, "who changed it", |_, shop| {
+        shop.files.first().map(|file| file.from_agent)
+    });
+    assert!(by_an_agent.await);
+    assert_eq!(story.saved().as_deref(), Some(WORKS), "no script changed");
+    story.world.end().await;
+}
+
+/// What a person tells every agent is where Claude and Codex look for it, with
+/// what amux says of the machine after it, and a skill's script runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_in_a_sandbox_have_their_persons_instructions_and_skills() {
+    let mut story = Story::new(&[]).await;
+    let skill = |path: &str| {
+        Name::Skill(wire::SkillFile {
+            skill: "greet".to_owned(),
+            path: path.to_owned(),
+        })
+    };
+    let told = "---\ndescription: Greets\n---\nRun `scripts/greet`.\n";
+    let instructions = Name::Instructions(wire::Instructions {});
+    story.keeps(instructions, "Be brief.\n", false).await;
+    story.keeps(skill("SKILL.md"), told, false).await;
+    let script = "#!/bin/sh\necho Hello from a skill\n";
+    story.keeps(skill("scripts/greet"), script, true).await;
+    let greets = runs("~/.claude/skills/greet/scripts/greet > .git/greeted");
+    story.start([greets, opens()].concat()).await;
+    story.until_task_opens(0).await;
+    let greeted = story.in_task(0, "cat .git/greeted").await;
+    assert_eq!(greeted, "Hello from a skill\n");
+    for at in [".claude/CLAUDE.md", ".codex/AGENTS.md"] {
+        let text = story.in_task(0, &format!("cat ~/{at}")).await;
+        assert!(text.starts_with("Be brief.\n\n# This machine"), "{text}");
+    }
+    let shared = story
+        .in_task(0, "cat ~/.agents/skills/greet/SKILL.md")
+        .await;
+    assert_eq!(shared, told);
     story.world.end().await;
 }
 

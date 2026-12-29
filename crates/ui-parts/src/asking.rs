@@ -30,16 +30,7 @@ pub fn headline(body: &AskBody) -> String {
         AskBody::Form { server, .. } => return format!("{server} needs details"),
         AskBody::Link { server, .. } => return format!("{server} wants you to open a link"),
         AskBody::Access { .. } => "Wants more access",
-        AskBody::SetUp {
-            repository,
-            changes,
-            ..
-        } => {
-            return match changes {
-                true => format!("Wants to change {repository}’s setup"),
-                false => format!("Wants to set up sandboxes for {repository}"),
-            };
-        }
+        AskBody::SetUp { title, .. } => return title.clone(),
         AskBody::Key { title, .. } => return title.clone(),
         AskBody::Unknown => "Can’t answer this here",
     };
@@ -98,16 +89,9 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         ChoiceOutcome::OpenLink => "I’m done",
         ChoiceOutcome::GrantForTurn => "Grant for this turn",
         ChoiceOutcome::GrantForSession => "Grant for this session",
-        ChoiceOutcome::UseSetUp { changes: false } => "Use This Setup",
-        ChoiceOutcome::UseSetUp { changes: true } => "Update",
-        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: false } => {
-            "Use and Open a Pull Request"
-        }
-        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: true } => {
-            "Update and Open a Pull Request"
-        }
-        ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t Use",
-        ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t Update",
+        ChoiceOutcome::UseSetUp => "Use This Setup",
+        ChoiceOutcome::UseSetUpAndOpenPullRequest => "Use and Open a Pull Request",
+        ChoiceOutcome::DontUseSetUp => "Don’t Use",
         ChoiceOutcome::AllowKey => "Allow",
         ChoiceOutcome::AllowKeyToRead => "Allow Only Reading",
         ChoiceOutcome::SendWithKey => "Send",

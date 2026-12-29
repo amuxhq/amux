@@ -58,6 +58,13 @@ pub enum CardState {
     Dismissed,
 }
 
+/// A file later sandboxes get, and what is said of what goes into it.
+#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
+pub struct FileAdds {
+    pub path: String,
+    pub said: Vec<InlineRun>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
 pub enum AskBody {
     Command {
@@ -126,6 +133,9 @@ pub enum AskBody {
     /// on and for every new sandbox. amux asks it, and the agent works on
     /// meanwhile.
     SetUp {
+        /// What is asked, and what comes of a yes.
+        title: String,
+        about: String,
         /// As its person calls it: `shop`.
         repository: String,
         /// It changes the setup there is, and the files show only what
@@ -139,6 +149,9 @@ pub enum AskBody {
         added: u32,
         removed: u32,
         patch: Vec<FilePatch>,
+        /// What it adds to files Git does not have: names, and never values.
+        /// This may be all it proposes.
+        adds: Vec<FileAdds>,
         /// Said where a stranger wrote what the chat works on; else empty.
         warning: Vec<InlineRun>,
     },
@@ -275,18 +288,11 @@ pub enum ChoiceOutcome {
     OpenLink,
     GrantForTurn,
     GrantForSession,
-    /// New sandboxes are set up this way. With `changes`, instead of the way
-    /// they are now.
-    UseSetUp {
-        changes: bool,
-    },
+    /// New sandboxes are set up this way.
+    UseSetUp,
     /// The same, and the agent opens a pull request with it.
-    UseSetUpAndOpenPullRequest {
-        changes: bool,
-    },
-    DontUseSetUp {
-        changes: bool,
-    },
+    UseSetUpAndOpenPullRequest,
+    DontUseSetUp,
     /// The agent may read a website with the person's key, until it is done.
     AllowKey,
     /// The same, and nothing that waits to change something there is sent.
@@ -311,7 +317,7 @@ impl ChoiceOutcome {
             | Self::DenyAndStop
             | Self::Decline
             | Self::SendBack
-            | Self::DontUseSetUp { .. }
+            | Self::DontUseSetUp
             | Self::NotNow => true,
             Self::AllowOnce
             | Self::AllowAlways { .. }
@@ -323,8 +329,8 @@ impl ChoiceOutcome {
             | Self::OpenLink
             | Self::GrantForTurn
             | Self::GrantForSession
-            | Self::UseSetUp { .. }
-            | Self::UseSetUpAndOpenPullRequest { .. }
+            | Self::UseSetUp
+            | Self::UseSetUpAndOpenPullRequest
             | Self::AllowKey
             | Self::AllowKeyToRead
             | Self::SendWithKey

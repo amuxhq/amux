@@ -255,9 +255,11 @@ before their task. It is told to in its standing instructions
 (`node::sandboxed::instructions`), which never show in the chat. It writes
 `.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
 of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
-on without waiting. What it adds to a `.env` file belongs in `.agents/resume`:
-a kept disk has none of the person's shared files, and each new sandbox gets
-them as the person shared them, before that script runs and its agent starts. Only the first is told so: once anybody has proposed, said
+on without waiting. A plain setting it adds to a `.env` file belongs in
+`.agents/resume`: a kept disk has none of the person's shared files, and each new
+sandbox gets them as the person shared them, before that script runs and its
+agent starts. A key is [offered by its name](#files-instructions-and-skills)
+instead. Only the first is told so: once anybody has proposed, said
 yes or said no, later agents are not, and a subagent is told to skip it. An
 agent that finds it cannot be set up calls the tool with no script written, and
 its reason is said beside the repository.
@@ -335,6 +337,67 @@ fetch; a branch may differ from the checkout it was shared from.
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if
 they differ. If that happens on the default branch a new copy is made in the
 background, once a day at most; one that fails leaves the old copy in use.
+
+## Files, instructions and skills
+
+What a person gives every sandbox is a value of the shared list that amux owns
+and a person edits in amux, from any device: a file of a repository
+(`file/<address>//<path>`), the one text every agent is told (`instructions`),
+and the files of each skill (`skill/<name>//<path>`). amux never writes the
+files on a person's own computers. It doesn't follow them either: a change
+there would reach every sandbox without anybody having said so, and two
+computers with different ones would take turns.
+
+**A sandbox keeps up, and keeps what is its own.** It puts these in place
+before its first agent starts, and again each time it hears of them, awake or as
+it wakes. It remembers a hash of what it was given and of what it wrote. A file
+that is neither was changed there, by its agent or a person in a terminal, and
+stays. What the repository's own scripts do to a file (`.agents/resume` adding
+a setting) is not such a change: the file is put in place again and the script
+runs again. What is no longer shared is taken away, changed or not: a key its
+person took back should not live on in a sandbox. Worktrees in a sandbox keep the
+copy they started with.
+
+**A key an agent adds** is offered to later sandboxes by its name. The agent
+leaves the line in the `.env` file where it works, in a worktree too, and calls
+`propose_setup`. The sandbox compares every shared file and every `.env*` file
+that Git does not have with what it was given, and sends its person's devices
+the lines whose names amux's copy lacks (`SetUpProposal.adds`), but those that a
+script of the repository sets. Of a file amux has no copy of it leaves out empty
+lines and values that Git has too: most were begun as a copy of an example. A value that differs
+from amux's copy is not offered: which of the two is right is for the person to
+say. A client is told only the names (`SandboxStatus.proposal_adds`), and
+nothing prints the lines. A device takes a line only as `NAME=value`, for a path
+that is shared already or a `.env*` file. A yes adds them to amux's copy as it is
+by then, and a name it already has is left alone, so two devices may both say
+yes. The lines leave the shared list with the answer. The setup script need not
+have changed; without one the proposal is of the lines alone, and says nothing
+of whether the repository can be set up.
+
+**Instructions and skills go where each agent looks**
+(`sandbox_guest::personal`):
+
+| | Instructions | Skills |
+|---|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills` |
+| Codex | `~/.codex/AGENTS.md` | `~/.agents/skills` |
+| Antigravity | `~/.gemini/AGENTS.md` | `~/.agents/skills` |
+| Grok, OpenCode | Claude's | `~/.agents/skills` |
+
+What amux says of the machine follows the person's text in the same files. A
+skill comes with all its files, and those that may be run stay so. MCP servers,
+plugins and hooks are not copied: they hold sign-ins and the paths of one
+computer.
+
+`FindPersonal` reads what the agents on a computer are told and their skills,
+and `ImportPersonal` copies what the person picked of them, once. Of texts that
+differ the person picks one, since each was written for its agent and amux can't
+tell which holds.
+
+**Limits:** 64 KB a file; 1 MB for the files a repository shares together, and
+for the instructions and all skills together. All of it travels to each sandbox
+with what else it is told, so more would hold up every start. What is over is
+refused as it is saved, and an import names it.
 
 ## What an account needs besides
 

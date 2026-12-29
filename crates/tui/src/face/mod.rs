@@ -23,6 +23,7 @@ mod help;
 mod home;
 pub(crate) mod layout;
 mod pages;
+mod personal;
 mod report;
 mod review;
 mod sandboxes;
@@ -129,13 +130,20 @@ struct Held {
     editor: Editor,
     /// What the core last gave it, with what it told the core since.
     given: Given,
+    /// The person went somewhere in it, or wrote: until then the line its
+    /// caret stands on shows nothing that is hidden.
+    looks: bool,
 }
 
 impl Held {
     fn new(given: Given) -> Self {
         let mut editor = Editor::default();
         editor.give(&given.words);
-        Self { editor, given }
+        Self {
+            editor,
+            given,
+            looks: false,
+        }
     }
 
     /// Tells the core of what the editor has just changed.
@@ -257,6 +265,27 @@ impl Fields<'_> {
 
     pub(crate) fn secret(&self, doc: &mut doc::Doc, id: FieldId, enter: Option<TermIntent>) {
         self.draw(doc, id, "", enter, true);
+    }
+
+    /// A text of many lines; with `hides_keys`, its keys are dots but on the
+    /// line the person is on.
+    fn text(&self, doc: &mut doc::Doc, id: FieldId, hides_keys: bool) {
+        let Some(held) = self.held.get(&id) else {
+            return;
+        };
+        let focused = !self.idle && self.walked.as_ref() == Some(&id);
+        let hidden = match hides_keys {
+            true => app_core::sandboxes::keys(held.editor.text()),
+            false => Vec::new(),
+        };
+        let shows = (focused && held.looks).then(|| held.editor.line());
+        let hidden = hidden.into_iter();
+        let hidden = hidden.filter(|key| {
+            let on_line =
+                |line: &std::ops::Range<usize>| key.start < line.end && line.start < key.end;
+            !shows.as_ref().is_some_and(on_line)
+        });
+        doc.text(id, &held.editor, focused, &hidden.collect::<Vec<_>>());
     }
 
     fn draw(
@@ -440,6 +469,7 @@ impl Face {
                 Some(held) => {
                     held.editor.give(&given.words);
                     held.given = given;
+                    held.looks = false;
                 }
                 None => {
                     self.fields.insert(id, Held::new(given));
@@ -753,6 +783,32 @@ impl Face {
     /// Esc and what the page does not take are the core's.
     fn page_key(&mut self, event: KeyEvent, key: Key) -> Option<Vec<Out>> {
         let walked = self.walked();
+        if let Some(doc::Stop::Field(id @ FieldId::SandboxText(_), _)) = &walked {
+            // Return is a line of its own there, and the arrows go through it
+            // before they leave it.
+            let held = self.fields.get_mut(id)?;
+            let editor = &mut held.editor;
+            let within = match key.code {
+                Code::Enter => !key.ctrl && !key.alt,
+                Code::Up => !editor.on_first_line(),
+                Code::Down => !editor.on_last_line(),
+                _ => false,
+            };
+            held.looks = true;
+            if within {
+                let changed = match key.code {
+                    Code::Enter => {
+                        editor.insert_str("\n");
+                        true
+                    }
+                    _ => editor.key(event),
+                };
+                return Some(match changed {
+                    true => vec![held.typed(id)],
+                    false => Vec::new(),
+                });
+            }
+        }
         if let Some(doc::Stop::Field(id, enter)) = &walked {
             match key.code {
                 Code::Enter if !key.ctrl && !key.alt => {

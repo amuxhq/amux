@@ -217,6 +217,9 @@ pub enum FieldId {
     /// In one profile, by its id: the path of a file to share with a
     /// repository's sandboxes.
     SandboxFile(ByteKey),
+    /// In one profile, by its id: a text amux keeps for sandboxes, of many
+    /// lines.
+    SandboxText(ByteKey),
     /// In one profile, by its id: one line of a secret as it is written.
     Secret(ByteKey, SecretLine),
     /// In one profile, by its id: what a branch or a pull request to start
@@ -273,6 +276,9 @@ impl FieldId {
             }
             FieldId::SandboxFile(profile) => {
                 Act::Sandboxes(profile.clone(), SandboxesAct::FileTyped(edit))
+            }
+            FieldId::SandboxText(profile) => {
+                Act::Sandboxes(profile.clone(), SandboxesAct::TextTyped(edit))
             }
             FieldId::Secret(profile, line) => {
                 let line = *line;

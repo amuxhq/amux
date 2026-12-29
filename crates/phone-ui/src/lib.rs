@@ -94,6 +94,7 @@ mod new_agent;
 mod overview;
 mod pairing;
 mod paywall;
+mod personal;
 mod report;
 mod review;
 pub mod rows;
@@ -230,6 +231,9 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 | PhonePage::Settings => true,
                 PhonePage::Tool(_, tool) => !matches!(tool, Tool::Card | Tool::Files),
                 PhonePage::Sandboxes => pages.sandboxes.is_some(),
+                PhonePage::Personal => {
+                    (pages.sandboxes.as_ref()).is_some_and(|page| page.personal_page.is_some())
+                }
                 PhonePage::Secrets => pages.secrets.is_some(),
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
@@ -305,6 +309,11 @@ fn on_stack(
         PhonePage::Sandboxes => {
             let page = screen.pages.sandboxes.as_ref()?;
             Some((sandboxes::sandboxes(page, app), Vec::new()))
+        }
+        PhonePage::Personal => {
+            let page = screen.pages.sandboxes.as_ref()?;
+            let page = page.personal_page.as_ref()?;
+            Some((personal::personal(page, app), Vec::new()))
         }
         PhonePage::Secrets => {
             let page = screen.pages.secrets.as_ref()?;

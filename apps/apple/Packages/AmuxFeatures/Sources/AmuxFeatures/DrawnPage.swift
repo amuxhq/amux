@@ -128,16 +128,22 @@ public struct DrawnPageField {
     public let called: String
     /// What is written is not shown.
     public let secret: Bool
+    /// The keys in it are dots, but on the line the person is on.
+    public let hidesKeys: Bool
     /// It takes a number.
     public let numeric: Bool
 
-    public init(number: UInt64, field: FieldId, given: Given, hint: String, called: String, secret: Bool, numeric: Bool) {
+    public init(
+        number: UInt64, field: FieldId, given: Given, hint: String, called: String, secret: Bool, hidesKeys: Bool,
+        numeric: Bool
+    ) {
         self.number = number
         self.field = field
         self.given = given
         self.hint = hint
         self.called = called
         self.secret = secret
+        self.hidesKeys = hidesKeys
         self.numeric = numeric
     }
 }
@@ -255,6 +261,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     /// Words that run over several lines, or one line, for what is looked for
     /// by, a name and an answer on a form. UIKit hides a secret only there.
     private let words = UITextView()
+    private var hidden: HiddenKeys?
     private let line = UITextField()
     private var field: DrawnPageField
     private var core: CoreField?
@@ -279,6 +286,16 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         words.textContainer.lineFragmentPadding = 0
         words.alwaysBounceVertical = false
         words.delegate = self
+        if case .sandboxText = field.field {
+            // It is code: nothing is to correct it.
+            words.autocorrectionType = .no
+            words.autocapitalizationType = .none
+            words.smartQuotesType = .no
+            words.smartDashesType = .no
+            words.smartInsertDeleteType = .no
+            words.spellCheckingType = .no
+        }
+        if field.hidesKeys { hidden = HiddenKeys(in: words) }
         line.delegate = self
         line.isSecureTextEntry = field.secret
         field.keyboard(on: line)
@@ -305,11 +322,15 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     private var plain: [NSAttributedString.Key: Any] {
-        [.font: design.uiFont(.body, traits: traitCollection), .foregroundColor: design.ink.uiColor]
+        [.font: font, .foregroundColor: design.ink.uiColor]
+    }
+
+    private var font: UIFont {
+        if case .sandboxText = field.field { return design.uiFont(.monoSmall, traits: traitCollection) }
+        return design.uiFont(.body, traits: traitCollection)
     }
 
     private func dress() {
-        let font = design.uiFont(.body, traits: traitCollection)
         words.font = font
         words.textColor = design.ink.uiColor
         words.typingAttributes = plain
@@ -390,8 +411,15 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         show(field)
     }
 
-    func textViewDidBeginEditing(_ textView: UITextView) { focusChanged?(true) }
-    func textViewDidEndEditing(_ textView: UITextView) { focusChanged?(false) }
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        focusChanged?(true)
+        hidden?.level()
+    }
+    func textViewDidEndEditing(_ textView: UITextView) {
+        focusChanged?(false)
+        hidden?.level()
+    }
+    func textViewDidChangeSelection(_ textView: UITextView) { hidden?.level() }
     func textFieldDidBeginEditing(_ textField: UITextField) {
         focusChanged?(true)
         // Another address is written over the one that stands there. UIKit
@@ -447,6 +475,64 @@ extension DrawnPageField {
         }
         line.autocorrectionType = .no
         line.autocapitalizationType = .none
+    }
+}
+
+/// Has a text view draw a dot for each letter of the keys in it, but on the
+/// lines where the person is. What it holds, copies and counts stays the words.
+@MainActor
+private final class HiddenKeys: NSObject, @preconcurrency NSTextContentStorageDelegate {
+    private unowned let words: UITextView
+    private var text = ""
+    private var keys: [NSRange] = []
+    /// The lines where the person is, which show.
+    private var shows: NSRange?
+
+    init(in words: UITextView) {
+        self.words = words
+        super.init()
+        words.textLayoutManager?.textContentManager?.delegate = self
+    }
+
+    private var storage: NSTextContentStorage? {
+        words.textLayoutManager?.textContentManager as? NSTextContentStorage
+    }
+
+    /// Has the lines drawn anew that the person came to or left.
+    func level() {
+        let at = words.isFirstResponder ? words.selectedRange : nil
+        let now = at.map { (words.textStorage.string as NSString).lineRange(for: $0) }
+        guard now != shows else { return }
+        let all = NSRange(location: 0, length: words.textStorage.length)
+        let changed = [shows, now].compactMap { $0.map { NSIntersectionRange($0, all) } }
+        shows = now
+        storage?.performEditingTransaction {
+            for line in changed where line.length > 0 {
+                words.textStorage.edited(.editedAttributes, range: line, changeInLength: 0)
+            }
+        }
+    }
+
+    func textContentStorage(
+        _ textContentStorage: NSTextContentStorage, textParagraphWith range: NSRange
+    ) -> NSTextParagraph? {
+        guard let storage = textContentStorage.textStorage else { return nil }
+        if storage.string != text {
+            text = storage.string
+            keys = keysIn(text: text).map { NSRange(location: Int($0.start), length: Int($0.end - $0.start)) }
+        }
+        if let shows, NSIntersectionRange(shows, range).length > 0 { return nil }
+        let within = keys.map { NSIntersectionRange($0, range) }.filter { $0.length > 0 }
+        if within.isEmpty { return nil }
+        let line = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
+        for key in within {
+            // As long as what it stands for, so that each place in it is one
+            // in the words.
+            let dots = String(repeating: "•", count: key.length)
+            line.replaceCharacters(
+                in: NSRange(location: key.location - range.location, length: key.length), with: dots)
+        }
+        return NSTextParagraph(attributedString: line)
     }
 }
 

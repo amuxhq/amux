@@ -466,9 +466,11 @@ impl Handset<'_> {
                 field.written = !words.is_empty();
                 field.said = match (field.written, shown.secret) {
                     (true, true) => "•".repeat(words.chars().count()),
+                    (true, false) if shown.hides_keys => keys_as_dots(words),
                     (true, false) => words,
                     (false, _) => shown.hint,
                 };
+                field.code = shown.hides_keys;
                 field.keys = keys;
                 field.at = at;
                 field.look = Some(look);
@@ -490,11 +492,22 @@ impl Handset<'_> {
     }
 }
 
+/// `words` as before the person went anywhere in them.
+fn keys_as_dots(mut words: String) -> String {
+    for key in app_core::sandboxes::keys(&words).into_iter().rev() {
+        let dots = "•".repeat(words[key.clone()].chars().count());
+        words.replace_range(key, &dots);
+    }
+    words
+}
+
 /// A plain field, alone in a window of its own as large as the page's.
 #[derive(Default)]
 struct Field {
     said: String,
     written: bool,
+    /// Its letters are all as wide.
+    code: bool,
     /// It has the keyboard, and a caret.
     keys: bool,
     at: Rect,
@@ -513,7 +526,8 @@ impl App for Field {
     fn screen(&self, around: &Around) -> El<Do> {
         maybe(self.look.as_ref(), |look| {
             let ink = if self.written { INK } else { QUIET };
-            let said = words(span(self.said.clone(), look.body, ink));
+            let set = if self.code { look.mono } else { look.body };
+            let said = words(span(self.said.clone(), set, ink));
             let caret = column([]).fill(Shade::hex(0x0071C2, 0x3B90DF)).round(1.0);
             let (scale, tall, at) = (around.scale, self.tall.clone(), self.at);
             let (keys, written, line) = (self.keys, self.written, look.grown(20.0));

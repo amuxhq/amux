@@ -13,7 +13,9 @@
 //! `words` is every sentence, `rules` what a person does and what comes of
 //! it, `connect` and `signing` the two that take several steps, `server` the
 //! person's own servers, `files` the
-//! files a repository keeps to itself, `proposal` the setup an agent
+//! files a repository keeps to itself, `text` one of them or another shared
+//! text being changed, `personal` what the person tells every agent and their
+//! skills, `proposal` the setup an agent
 //! proposes for one, `chat` what is said in one sandbox's
 //! chat, `view` what is shown, and `once` what a command says.
 
@@ -21,10 +23,12 @@ pub(crate) mod chat;
 mod connect;
 pub(crate) mod files;
 pub mod once;
+pub(crate) mod personal;
 pub(crate) mod proposal;
 mod rules;
 mod server;
 mod signing;
+mod text;
 mod view;
 pub(crate) mod words;
 
@@ -32,14 +36,20 @@ use std::collections::{BTreeSet, VecDeque};
 
 use connect::Connecting;
 use files::RepositoryFiles;
+use personal::{Importing, Personal};
+pub use personal::{PersonalPage, PersonalRow, SkillRow};
 pub(crate) use proposal::proposed;
+pub use sandbox_core::settings::keys;
 use server::Choosing;
 pub(crate) use server::{may_yet_say, set_up_on, stay_on};
 use signing::Signing;
+use text::Writing;
+pub use text::{KeyPlace, SharedText, keys_in};
 use ui_state::FleetState;
 pub use view::{
     AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
-    SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
+    SandboxesAround, SandboxesPage, SetUpChanged, SharedFileRow, SheetText, SignInRow, SizeChoice,
+    UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
@@ -138,10 +148,24 @@ pub enum SandboxesAct {
     FileTyped(Edit),
     AddTyped,
     ShareFiles,
-    ForgetFile {
-        repository: String,
-        path: String,
+    /// Opens a text amux keeps for sandboxes to be changed.
+    EditText(SharedText),
+    TextTyped(Edit),
+    SaveText,
+    /// Asks first.
+    RemoveText(SharedText),
+    /// Opens the page about what every agent is told, and their skills.
+    OpenPersonal,
+    ClosePersonal,
+    /// Looks for what the computer in hand has of them, to copy.
+    FindPersonal,
+    /// The text to copy, by its place; empty for none.
+    PickText(String),
+    TurnSkill {
+        name: String,
+        on: bool,
     },
+    ImportPersonal,
     /// Goes to the chat a sandbox is for.
     OpenChat(ByteKey),
     UseBigger(ByteKey),
@@ -207,6 +231,8 @@ impl From<MachineSize> for wire::SandboxSize {
 #[derive(Debug, Default)]
 pub struct Sandboxes {
     sheet: Option<Sheet>,
+    /// The page about what every agent is told, while it is open.
+    personal: Option<Personal>,
     doing: Vec<Doing>,
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
@@ -230,6 +256,9 @@ enum Sheet {
     TurnOff(Vec<u8>),
     /// What this repository's new sandboxes are set up with.
     Script(String),
+    Text(Box<Writing>),
+    RemoveText(SharedText),
+    Import(Box<Importing>),
 }
 
 /// A sandbox that is wanted once more, for as long as it takes to come up.
@@ -269,7 +298,7 @@ sent!(
     Disconnect(wire::DisconnectSandboxProviderResponse),
     Size(wire::SetRepositorySizeResponse),
     ShareFiles(wire::ShareFilesResponse),
-    ForgetFile(wire::ForgetSharedFileResponse),
+    RemoveText(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
     Recover(wire::RecoverMachineResponse),

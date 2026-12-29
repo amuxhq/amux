@@ -514,6 +514,7 @@ impl std::convert::From<phone_ui::Written> for DrawnField {
             hint: written.hint,
             called: written.called,
             secret: written.secret,
+            hides_keys: written.hides_keys,
             number_wanted: written.number_wanted,
         }
     }

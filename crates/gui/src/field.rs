@@ -62,8 +62,13 @@ pub struct Field<A> {
     chips: Vec<(u64, String)>,
     caret: Option<CaretAway<A>>,
     secret: bool,
+    hides: Option<Hides>,
     hugs: bool,
 }
+
+/// Where in some words there is what is not to be seen, in order, each within
+/// one line.
+type Hides = fn(&str) -> Vec<Range<usize>>;
 
 /// What the app knows of the caret, and what tells it otherwise.
 type CaretAway<A> = (bool, Rc<dyn Fn(bool) -> A>);
@@ -104,6 +109,7 @@ pub fn field<A>(
         chips: Vec::new(),
         caret: None,
         secret: false,
+        hides: None,
         hugs: false,
     }
 }
@@ -163,6 +169,13 @@ impl<A: Clone + 'static> Field<A> {
         self
     }
 
+    /// Shows a dot for each letter of what `hides` finds, but on the lines
+    /// where the person is: those they write on or selected something of.
+    pub fn hides(mut self, hides: Hides) -> Self {
+        self.hides = Some(hides);
+        self
+    }
+
     /// Is only as wide as what is in it, so that words can stand at the end of
     /// a row, rather than taking what room there is.
     pub fn hugs(mut self) -> Self {
@@ -192,6 +205,12 @@ struct Shared {
     placed: Cell<Placed>,
     one_line: bool,
     secret: bool,
+    hides: Option<Hides>,
+    /// The person went somewhere in it since the keys came to it: where the
+    /// caret stands before that shows nothing.
+    looks: Cell<bool>,
+    /// What is hidden, and the words, caret and look that was found for.
+    hidden: RefCell<Option<((u64, u64, bool), Dotted)>>,
     /// Moves with the caret and with where it is on screen.
     place: Cell<u64>,
 }
@@ -208,31 +227,97 @@ struct Placed {
 
 const DOT: &str = "•";
 
-impl Shared {
-    /// A place in the words as it is in what is shown for them.
-    fn shown(&self, at: usize) -> usize {
-        match self.secret {
-            true => self.writing.borrow().words()[..at].chars().count() * DOT.len(),
-            false => at,
+/// The parts of some words that are shown as dots, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Dotted(Vec<Range<usize>>);
+
+impl Dotted {
+    fn dots(words: &str, part: Range<usize>) -> usize {
+        words[part].chars().count() * DOT.len()
+    }
+
+    fn words(&self, words: &str) -> String {
+        let mut shown = String::with_capacity(words.len());
+        let mut at = 0;
+        for part in &self.0 {
+            shown.push_str(&words[at..part.start]);
+            shown.push_str(&DOT.repeat(words[part.clone()].chars().count()));
+            at = part.end;
         }
+        shown.push_str(&words[at..]);
+        shown
+    }
+
+    /// A place in the words as it is in what is shown for them.
+    fn shown(&self, words: &str, at: usize) -> usize {
+        let before = self.0.iter().take_while(|part| part.start < at);
+        before.fold(at, |shown, part| {
+            let end = part.end.min(at);
+            shown + Self::dots(words, part.start..end) - (end - part.start)
+        })
+    }
+
+    fn meant(&self, words: &str, shown: usize) -> usize {
+        let (mut at, mut left) = (0, shown);
+        for part in &self.0 {
+            let plain = part.start - at;
+            if left < plain {
+                break;
+            }
+            left -= plain;
+            let dots = Self::dots(words, part.clone());
+            if left < dots {
+                let mut signs = words[part.clone()].char_indices();
+                let (sign, _) = signs.nth(left / DOT.len()).unwrap_or_default();
+                return part.start + sign;
+            }
+            left -= dots;
+            at = part.end;
+        }
+        // The words may be others than those laid out.
+        let at = (at + left).min(words.len());
+        let mut starts = (0..=at).rev();
+        starts.find(|at| words.is_char_boundary(*at)).unwrap_or(0)
+    }
+}
+
+impl Shared {
+    fn dotted(&self) -> Dotted {
+        let writing = self.writing.borrow();
+        let words = writing.words();
+        if self.secret {
+            return Dotted(vec![0..words.len()]);
+        }
+        let Some(hides) = self.hides else {
+            return Dotted::default();
+        };
+        let looks = self.looks.get();
+        let now = (writing.words_moved, writing.caret_moved, looks);
+        if let Some((then, dotted)) = &*self.hidden.borrow()
+            && *then == now
+        {
+            return dotted.clone();
+        }
+        let mut parts = hides(words);
+        if looks {
+            let selected = writing.selected();
+            let from = paragraph_around(words, selected.start).start;
+            let to = paragraph_around(words, selected.end).end;
+            parts.retain(|part| part.end < from || part.start > to);
+        }
+        let dotted = Dotted(parts);
+        *self.hidden.borrow_mut() = Some((now, dotted.clone()));
+        dotted
+    }
+
+    fn shown(&self, at: usize) -> usize {
+        let dotted = self.dotted();
+        dotted.shown(self.writing.borrow().words(), at)
     }
 
     fn meant(&self, caret: Caret) -> Caret {
-        let writing = self.writing.borrow();
-        let words = writing.words();
-        let at = match self.secret {
-            true => {
-                let mut signs = words.char_indices().map(|(at, _)| at);
-                signs.nth(caret.at / DOT.len()).unwrap_or(words.len())
-            }
-            // The words may be others than those laid out.
-            false => {
-                let at = caret.at.min(words.len());
-                (0..=at)
-                    .rfind(|at| words.is_char_boundary(*at))
-                    .unwrap_or(0)
-            }
-        };
+        let dotted = self.dotted();
+        let at = dotted.meant(self.writing.borrow().words(), caret.at);
         Caret { at, ..caret }
     }
 
@@ -302,11 +387,13 @@ impl Typing for Shared {
     }
 
     fn replace(&self, range: Option<Range<usize>>, with: &str) {
+        self.looks.set(true);
         let with = cleaned(with, self.one_line);
         self.writing.borrow_mut().typed(range, with);
     }
 
     fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>) {
+        self.looks.set(true);
         self.writing.borrow_mut().compose(range, with, selected);
     }
 
@@ -344,7 +431,7 @@ pub struct FieldKept<A> {
     shared: Rc<Shared>,
     said: Said<A>,
     /// Its words stand for these spans.
-    spans_of: Option<(u64, Look)>,
+    spans_of: Option<(u64, Look, Dotted)>,
     placeholder: Paragraphs,
     /// The size of each chip, in the order they were described.
     chips: Vec<Size>,
@@ -411,6 +498,9 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
                 placed: Cell::default(),
                 one_line: self.lines.1 == 1,
                 secret: self.secret,
+                hides: self.hides,
+                looks: Cell::new(false),
+                hidden: RefCell::default(),
                 place: Cell::new(0),
             }),
             said: self.said(),
@@ -439,13 +529,10 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
 }
 
 impl<A: Clone + 'static> FieldKept<A> {
-    /// Its words, or the dots that stand for them.
+    /// Its words, with the dots that stand for some of them.
     fn words_shown(&self) -> String {
-        let writing = self.shared.writing.borrow();
-        match self.shared.secret {
-            true => DOT.repeat(writing.words().chars().count()),
-            false => writing.words().to_owned(),
-        }
+        let dotted = self.shared.dotted();
+        dotted.words(self.shared.writing.borrow().words())
     }
 
     fn lines_for_ears(&self, id: Id, paragraphs: &Paragraphs, words: &str) -> Lines {
@@ -481,9 +568,12 @@ impl<A: Clone + 'static> FieldKept<A> {
     fn spans(&self) -> Vec<Vec<Span>> {
         let look = self.said.look;
         let writing = self.shared.writing.borrow();
-        if self.shared.secret {
-            let dots = DOT.repeat(writing.words().chars().count());
-            return vec![vec![span(dots, look.set, look.ink)]];
+        if self.shared.secret || self.shared.hides.is_some() {
+            let shown = self.words_shown();
+            let lines = shown.split('\n');
+            return lines
+                .map(|line| vec![span(line.to_owned(), look.set, look.ink)])
+                .collect();
         }
         let words = writing.words();
         let styled = self.said.styled.map_or(Vec::new(), |it| it(words));
@@ -550,12 +640,13 @@ impl<A: Clone + 'static> FieldKept<A> {
         let words = self.shared.writing.borrow().words_moved;
         let mut paragraphs = self.shared.paragraphs.borrow_mut();
         let one_line = self.shared.one_line;
-        if self.spans_of != Some((words, look)) {
+        let spans_of = Some((words, look, self.shared.dotted()));
+        if self.spans_of != spans_of {
             drop(paragraphs);
             let spans = self.spans();
             paragraphs = self.shared.paragraphs.borrow_mut();
             paragraphs.level(&mut shop.fonts, spans, width, look.leading);
-            self.spans_of = Some((words, look));
+            self.spans_of = spans_of;
         }
         let fits = match one_line {
             // Room for the caret after the last letter.
@@ -1106,12 +1197,10 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         let from = at.at() - placed.gone;
         let outer = brush.within(rect(at.x - 1.0, at.y, at.width + 2.0, at.height));
         let selected = writing.selected();
-        let shown = |range: Range<usize>| match shared.secret {
-            true => {
-                let count = |at: usize| writing.words()[..at].chars().count() * DOT.len();
-                count(range.start)..count(range.end)
-            }
-            false => range,
+        let dotted = shared.dotted();
+        let shown = |range: Range<usize>| {
+            let at = |at: usize| dotted.shown(writing.words(), at);
+            at(range.start)..at(range.end)
         };
         let composing = writing.composing();
         let sliver = look.set.size * 0.3;
@@ -1157,6 +1246,9 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
 
     fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<A> {
         let mut came = Came::default();
+        if matches!(input, Input::Down(_) | Input::Key(_) | Input::Access(_)) {
+            self.shared.looks.set(true);
+        }
         self.keep_drag();
         match input {
             Input::Down(press) => {
@@ -1223,6 +1315,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             window::Edit::Delete => shared.writing.borrow_mut().rub_out(0..0),
             window::Edit::Reveal => self.reveals = true,
             window::Edit::SelectAll => {
+                self.shared.looks.set(true);
                 let mut writing = shared.writing.borrow_mut();
                 let end = writing.words().len();
                 writing.select(0, end);
@@ -1248,6 +1341,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     }
 
     fn leave(&mut self) {
+        self.shared.looks.set(false);
         self.shared.writing.borrow_mut().finish();
         (self.drag, self.lands) = (None, None);
     }
@@ -1358,10 +1452,6 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
     }
 
     fn said(&self) -> String {
-        let writing = self.shared.writing.borrow();
-        match self.shared.secret {
-            true => DOT.repeat(writing.words().chars().count()),
-            false => writing.words().replace(HOLE, ""),
-        }
+        self.words_shown().replace(HOLE, "")
     }
 }

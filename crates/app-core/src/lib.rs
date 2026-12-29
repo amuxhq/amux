@@ -47,8 +47,8 @@ mod web_page;
 
 pub use act::{Act, Control, FieldId, Gone, NotTaken, Offer, Why};
 pub use asks::ask::{
-    Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
-    QuestionView, Scope, answer_input, ask_card, question_answer, reply_answer,
+    Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, FileAdds, OptionView,
+    QuestionResponse, QuestionView, Scope, answer_input, ask_card, question_answer, reply_answer,
 };
 pub use asks::draft::{
     AccessControls, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,

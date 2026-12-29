@@ -13,7 +13,7 @@ use app_core::asks::{AnswerOffer, AskField, AsksView, FormEntry, PickOffer, Ques
 use app_core::kit::ChatId;
 use app_core::{
     Act, AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldId, FieldProblem,
-    FileChangeView, FileRow, FormField, Offer, QuestionAnswerSummary, QuestionView,
+    FileAdds, FileChangeView, FileRow, FormField, Offer, QuestionAnswerSummary, QuestionView,
 };
 use app_term::TermIntent;
 use ratatui::style::Style;
@@ -325,17 +325,30 @@ impl At<'_> {
                 String::new()
             }
             AskBody::SetUp {
+                about,
                 summary,
                 path,
                 patch,
+                adds,
                 warning,
                 ..
             } => {
+                self.wrapped(about, theme.muted());
                 let warning: String = warning.iter().map(|run| &*run.text).collect();
                 if !warning.is_empty() {
                     self.wrapped(&warning, theme.warning());
                 }
-                self.edit(path, 1, None, summary, patch);
+                let of_a_file = |file: &FileAdds| {
+                    let said: String = file.said.iter().map(|run| &*run.text).collect();
+                    format!("{}: {said}", file.path)
+                };
+                for file in adds {
+                    self.wrapped(&of_a_file(file), theme.text());
+                }
+                match patch.is_empty() {
+                    true => self.wrapped(summary, theme.muted()),
+                    false => self.edit(path, 1, None, summary, patch),
+                }
                 String::new()
             }
             _ => String::new(),
@@ -1275,16 +1288,9 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         ChoiceOutcome::OpenLink => "I opened it".to_owned(),
         ChoiceOutcome::GrantForTurn => "Grant for this turn".to_owned(),
         ChoiceOutcome::GrantForSession => "Grant for this session".to_owned(),
-        ChoiceOutcome::UseSetUp { changes: false } => "Use this setup".to_owned(),
-        ChoiceOutcome::UseSetUp { changes: true } => "Update".to_owned(),
-        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: false } => {
-            "Use and open a pull request".to_owned()
-        }
-        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: true } => {
-            "Update and open a pull request".to_owned()
-        }
-        ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t use".to_owned(),
-        ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t update".to_owned(),
+        ChoiceOutcome::UseSetUp => "Use this setup".to_owned(),
+        ChoiceOutcome::UseSetUpAndOpenPullRequest => "Use and open a pull request".to_owned(),
+        ChoiceOutcome::DontUseSetUp => "Don’t use".to_owned(),
         ChoiceOutcome::AllowKey => "Allow".to_owned(),
         ChoiceOutcome::AllowKeyToRead => "Allow only reading".to_owned(),
         ChoiceOutcome::SendWithKey => "Send".to_owned(),
@@ -1331,9 +1337,9 @@ fn box_label(choice: &Choice) -> String {
         ChoiceOutcome::Submit => "Submit".to_owned(),
         ChoiceOutcome::Decline => "Decline".to_owned(),
         ChoiceOutcome::OpenLink => "Done".to_owned(),
-        ChoiceOutcome::UseSetUp { .. }
-        | ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
-        | ChoiceOutcome::DontUseSetUp { .. }
+        ChoiceOutcome::UseSetUp
+        | ChoiceOutcome::UseSetUpAndOpenPullRequest
+        | ChoiceOutcome::DontUseSetUp
         | ChoiceOutcome::AllowKey
         | ChoiceOutcome::AllowKeyToRead
         | ChoiceOutcome::SendWithKey
@@ -1394,16 +1400,7 @@ fn asking_verb(card: &AskCard) -> String {
         AskBody::Edit { .. } => "Wants to edit",
         AskBody::Plan { .. } => "Plan ready",
         AskBody::Access { .. } => "Wants access to",
-        AskBody::SetUp {
-            repository,
-            changes,
-            ..
-        } => {
-            return match changes {
-                true => format!("Wants to change {repository}’s setup"),
-                false => format!("Wants to set up sandboxes for {repository}"),
-            };
-        }
+        AskBody::SetUp { title, .. } => return title.clone(),
         _ => "Wants to use",
     };
     said.to_owned()

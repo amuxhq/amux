@@ -2,6 +2,7 @@
 
 use app_core::kit::{HostNews, Request};
 use app_core::new_agent::{NewAgentAct, RunsIn};
+use app_core::sandboxes::SandboxesAct;
 use app_core::{Act, FieldId};
 use app_phone::{PhoneCore, PhoneIntent, PhonePage};
 use app_world::Sandboxes;
@@ -43,6 +44,37 @@ fn their_page_is_over_the_agents_and_shares_no_files_of_a_phone() {
         p.back();
         assert_eq!(p.stack(), []);
         assert!(p.app.screen().pages.sandboxes.is_none());
+    });
+}
+
+/// It is a page over theirs, with nothing to copy from a phone, and a text on
+/// it is written there.
+#[test]
+fn what_every_agent_is_told_is_written_on_a_phone_too() {
+    on_each_phone(|mut p| {
+        p.phone.sandboxes(Sandboxes::told);
+        p = with_sandboxes(p);
+        p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+        let page = |p: &Pocket| p.app.screen().pages.sandboxes.clone().unwrap();
+        let edit = page(&p).personal.edit;
+        p.app.press(&edit.act);
+        assert_eq!(p.stack(), [PhonePage::Sandboxes, PhonePage::Personal]);
+        p.w.settle();
+        let personal = page(&p).personal_page.unwrap();
+        assert_eq!(personal.import, None);
+        p.app.press(&personal.edit.act);
+        p.w.settle();
+        let text = FieldId::SandboxText(p.profile());
+        p.app.write_over(&text, "Be brief.");
+        p.go(Act::Sandboxes(p.profile(), SandboxesAct::SaveText));
+        let saved = p.phone.of_sandboxes(|at| match at.asked.last() {
+            Some(Request::SaveSharedFile(saved)) => saved.contents.clone(),
+            other => panic!("it is kept: {other:?}"),
+        });
+        assert_eq!(saved, b"Be brief.");
+        p.back();
+        assert_eq!(p.stack(), [PhonePage::Sandboxes]);
+        assert_eq!(page(&p).personal_page, None);
     });
 }
 

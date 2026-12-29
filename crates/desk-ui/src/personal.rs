@@ -1,0 +1,136 @@
+//! What the person tells every agent in a sandbox, and their skills: the page
+//! about them, and a text that is kept for sandboxes, being changed.
+
+use app_core::kit::{Edit, KeysTarget};
+use app_core::sandboxes::{PersonalPage, PersonalRow, SandboxesAct, SheetText, SkillRow, keys};
+use app_core::{Act, ByteKey, FieldId};
+use app_desk::DeskScreen;
+use gui::code::code;
+use gui::el::{Align, El, Item, column, layers, mark, maybe, row, scroll, space, words};
+use gui::text::span;
+use gui::window::accesskit::Role;
+
+use crate::controls::{Controls, Tone, field_frame, small_button, typed_in};
+use crate::fields::lines_field;
+use crate::forms::{aside, card, group, heading, two_lines, wide_page};
+use crate::sandboxes::{listed, more_for};
+use crate::theme::*;
+use crate::tile::device_tile;
+use crate::words::offer;
+use crate::{Do, icons};
+
+const TILE: f32 = 28.0;
+/// The widest a line of the instructions is read at.
+const WIDEST: f32 = 680.0;
+/// The tallest the instructions are before they scroll.
+const TALLEST: f32 = 320.0;
+
+/// The line that stands for all of it among what every sandbox has.
+pub fn personal_row(it: &PersonalRow) -> El<Do> {
+    let edit = small_button(&it.edit.label, Tone::Quiet, offer(&it.edit.act));
+    listed(
+        device_tile(icons::USER, TILE),
+        two_lines(it.title.clone(), it.line.clone()),
+        [edit.name(format!("{} {}", it.edit.label, it.title))],
+    )
+}
+
+pub fn personal_page(it: &PersonalPage) -> El<Do> {
+    let back = row([
+        mark(icons::CHEVRON_LEFT, 12.0, SECONDARY).stiff(),
+        words(span(it.back.label.clone(), BODY, SECONDARY)).lines(1),
+    ])
+    .gap(4.0)
+    .pad_xy(6.0, 3.0)
+    .round(CONTROL)
+    .lights()
+    .name(format!("Back to {}", it.back.label))
+    .press(offer(&it.back.act));
+    let head = column([
+        row([back]).pads([0.0, 0.0, 6.0, -6.0]),
+        heading(it.title.clone()),
+        words(span(it.about.clone(), BODY, SECONDARY)),
+    ])
+    .gap(4.0);
+    let import = maybe(it.import.as_ref(), |import| {
+        small_button(&import.label, Tone::Quiet, offer(&import.act))
+    });
+    let title = row([
+        words(span(
+            it.instructions_title.clone(),
+            SMALL.weight(MEDIUM),
+            SECONDARY,
+        ))
+        .lines(1),
+        space(),
+        import,
+    ])
+    .pad_xy(2.0, 0.0);
+    let told = maybe(it.instructions.as_ref(), |told| {
+        let said = match told.trim_end() {
+            "" => words(span(it.no_instructions.clone(), BODY, TERTIARY)),
+            told => code(told.to_owned(), CODE, TEXT)
+                .leading(4.0)
+                .wraps()
+                .el("told"),
+        };
+        let said = scroll("told", column([said]).pad_xy(14.0, 12.0));
+        layers([said.fades(CARD).most_height(TALLEST)])
+            .fill(CARD)
+            .border(1.0, LINE)
+            .round(CARD_CORNER)
+            .clip()
+            .lights()
+            .role(Role::Button)
+            .name(format!("{} {}", it.edit.label, it.instructions_title))
+            .press(offer(&it.edit.act))
+    });
+    let skills = match it.skills.is_empty() {
+        false => group(&it.skills_title, it.skills.iter().map(skill), &it.foot),
+        true => column([group(
+            &it.skills_title,
+            [words(span(it.no_skills.clone(), BODY, TERTIARY)).pad_xy(14.0, 12.0)],
+            &it.foot,
+        )]),
+    };
+    let page = wide_page(
+        "personal",
+        WIDEST,
+        [head, column([title, told]).gap(8.0), skills],
+    );
+    column([page]).grow_down().grow()
+}
+
+fn skill(it: &SkillRow) -> El<Do> {
+    let does = [&it.edit, &it.remove].map(|one| Item::new(one.label.clone(), offer(&one.act)));
+    listed(
+        device_tile(icons::FILE_TEXT, TILE),
+        two_lines(it.name.clone(), it.line.clone()),
+        [more_for(&it.name, does.into())],
+    )
+    .id(&it.name)
+}
+
+/// The text of a sheet. What it hides shows on the line the person is on.
+pub fn text(desk: &DeskScreen, profile: &ByteKey, it: &SheetText) -> El<Do> {
+    let to = profile.clone();
+    let typed = move |edit: Edit| Act::Sandboxes(to.clone(), SandboxesAct::TextTyped(edit));
+    let field = lines_field(
+        ("sandbox text", it.given.field()),
+        &it.given,
+        SMALL_CODE,
+        typed,
+    );
+    let field = field.lines(4, 18);
+    let field = if it.hides_keys {
+        field.hides(keys)
+    } else {
+        field
+    };
+    let at = KeysTarget::Field(FieldId::SandboxText(profile.clone()));
+    let field = typed_in(field.el([]), at, desk.pages.keys.as_ref()).name(&*it.name);
+    let note = maybe(it.note.as_ref(), |note| {
+        words(span(note.clone(), SMALL, SECONDARY))
+    });
+    column([field_frame(layers([field]).pad_xy(12.0, 10.0)), note]).gap(8.0)
+}

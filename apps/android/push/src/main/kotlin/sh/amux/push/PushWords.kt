@@ -52,7 +52,7 @@ object PushWords {
         is Said.TerminalFinished -> terminal(said.command, said.exitCode, said.durationMs)
         is Said.SetUpProposed ->
             if (said.changes) {
-                "Wants to change ${said.repository}’s setup"
+                "Wants to change how sandboxes start"
             } else {
                 "Wants to set up sandboxes for ${said.repository}"
             }

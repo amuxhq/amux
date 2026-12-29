@@ -12,8 +12,8 @@ use app_core::kit::{ChatId, Effect, HostNews, Kind, Request};
 use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
 use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    MachineSize, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet, SandboxWait,
-    SandboxesAct, SandboxesPage,
+    MachineSize, PersonalPage, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet,
+    SandboxWait, SandboxesAct, SandboxesPage, SheetText,
 };
 use app_core::terminals::{TerminalState, TerminalsAct};
 use app_core::{
@@ -1251,16 +1251,17 @@ fn a_setup_is_answered_in_every_other_way_too() {
     desk.sandbox_is(|at| shown::proposes_a_change(at, &agent.agent));
     let card = desk.card().expect("it is asked");
     let AskBody::SetUp {
+        title,
         added,
         removed,
         patch,
-        changes,
         ..
     } = &card.card.body
     else {
         panic!("{:?}", card.card.body);
     };
-    assert_eq!((*added, *removed, *changes), (1, 0, true));
+    assert_eq!((*added, *removed), (1, 0));
+    assert_eq!(title, "Change how sandboxes for shop start?");
     assert_eq!(
         patch[0].hunks[0].lines.len(),
         3,
@@ -1281,6 +1282,31 @@ fn a_setup_is_answered_in_every_other_way_too() {
 
     let answers = [(1, SetUpAnswer::DontUse), (2, SetUpAnswer::Use)];
     assert_eq!(desk.answered(), answers);
+}
+
+/// Its value stays where it is: the card says whose it is, by its name.
+#[test]
+fn a_key_an_agent_added_is_offered_by_its_name() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| shown::proposes_a_key(at, &agent.agent));
+    let card = desk.card().expect("it is asked");
+    let AskBody::SetUp {
+        title, patch, adds, ..
+    } = &card.card.body
+    else {
+        panic!("{:?}", card.card.body);
+    };
+    assert_eq!(title, "Change how sandboxes for shop start?");
+    assert!(patch.is_empty(), "no script of it changes");
+    let said: String = adds[0].said.iter().map(|run| &*run.text).collect();
+    assert_eq!(
+        (&*adds[0].path, &*said),
+        (".env", "Adds STRIPE_KEY, as it is in this sandbox")
+    );
+    assert!(card.others.is_empty(), "a key goes in no pull request");
+    desk.press(&card.main.expect("yes is expected").press);
+    assert_eq!(desk.answered(), [(1, SetUpAnswer::Use)]);
 }
 
 #[test]
@@ -1857,6 +1883,7 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
         let file = |path: &str, in_git| wire::SharedFileStatus {
             path: path.into(),
             in_git,
+            from_agent: !in_git,
             ..Default::default()
         };
         at.said.repositories[0].files = vec![file(".env", false), file("app.json", true)];
@@ -1884,15 +1911,11 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let (memory_gb, cpus) = (16, 8);
     assert_eq!(size, Some(MachineSize { memory_gb, cpus }));
     assert_eq!(shop.files[0].path, ".env");
-    desk.press(&shop.files[0].remove.act);
-    let Some(Request::ForgetSharedFile(gone)) = desk.asked().pop() else {
-        panic!("the file is taken away");
-    };
-    let gone = gone.name.and_then(|name| name.name);
-    let Some(wire::shared_file_name::Name::File(gone)) = gone else {
-        panic!("it is a file of the repository");
-    };
-    assert_eq!(gone.path, ".env");
+    let by_whom = shop
+        .files
+        .iter()
+        .map(|it| it.changed.contains("by an agent"));
+    assert_eq!(by_whom.collect::<Vec<_>>(), [true, false]);
     let said = shop.files.iter().map(|it| it.said.is_some());
     assert_eq!(said.collect::<Vec<_>>(), [false, true], "one is in Git");
     let rows = page.sign_ins.iter();
@@ -1910,6 +1933,164 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     assert!(page.unknown.is_empty() && page.unknown_title.is_none());
     // What stopped is said wherever they are, once.
     assert_eq!(desk.notices(), ["Sandboxes are signed out of Codex."]);
+}
+
+impl Desk {
+    /// The text that is open to be changed.
+    fn text(&self) -> SheetText {
+        self.sheet().text.clone().expect("a text is open")
+    }
+
+    fn writes(&mut self, text: &str) {
+        let field = FieldId::SandboxText(self.profile());
+        self.app.write_over(&field, text);
+    }
+
+    fn personal(&mut self) -> PersonalPage {
+        let page = self.page().personal_page.clone();
+        page.expect("it is open")
+    }
+}
+
+#[test]
+fn a_file_is_changed_and_taken_away_in_amux() {
+    let mut desk = desk();
+    desk.says(|at| at.in_use());
+    let env = desk.page().repositories[0].files[0].clone();
+    assert_eq!(env.changed, "Changed 2 hours ago, by an agent");
+    desk.press(&env.edit.act);
+    let text = desk.text();
+    assert_eq!(&*text.given.words.text, shown::ENV);
+    assert!(text.hides_keys && text.note.is_some());
+    assert_eq!(desk.sheet().title, "shop’s .env");
+
+    // Nothing to keep is no change of the person's.
+    desk.press_in_sheet("Save");
+    assert!(desk.no_sheet() && desk.asked().is_empty());
+
+    desk.press(&env.edit.act);
+    desk.writes("PORT=4000\n");
+    desk.press_in_sheet("Save");
+    let Some(Request::SaveSharedFile(saved)) = desk.asked().pop() else {
+        panic!("it is kept");
+    };
+    assert_eq!(saved.contents, b"PORT=4000\n");
+    assert!(desk.no_sheet());
+
+    desk.press(&env.edit.act);
+    let remove = desk.sheet().aside.clone().expect("it can go");
+    desk.press(&remove.act);
+    assert_eq!(desk.sheet().title, "Remove shop’s .env?");
+    desk.press_in_sheet("Remove");
+    let Some(Request::ForgetSharedFile(gone)) = desk.asked().pop() else {
+        panic!("it is taken away");
+    };
+    assert_eq!(gone.name, saved.name);
+}
+
+#[test]
+fn a_text_that_could_not_be_kept_stays_as_it_was_typed() {
+    let mut desk = desk();
+    desk.says(|at| at.in_use());
+    let env = desk.page().repositories[0].files[0].clone();
+    desk.press(&env.edit.act);
+    desk.writes("PORT=4000\n");
+    desk.says(|at| at.refuses = Some("It is larger than 64 KB.".into()));
+    desk.press_in_sheet("Save");
+    let sheet = desk.sheet();
+    assert!(
+        sheet
+            .problem
+            .as_ref()
+            .is_some_and(|it| it.contains("64 KB"))
+    );
+    let written = desk.app.written(&FieldId::SandboxText(desk.profile())).text;
+    assert_eq!(written, "PORT=4000\n");
+}
+
+#[test]
+fn instructions_and_skills_have_a_page_of_their_own() {
+    let mut desk = desk();
+    desk.says(|at| at.told());
+    let row = desk.page().personal.clone();
+    assert_eq!(row.line, "AGENTS.md and 3 skills");
+    desk.press(&row.edit.act);
+    let page = desk.personal();
+    assert_eq!(page.instructions.as_deref(), Some(shown::TOLD));
+    let release = &page.skills[1];
+    assert_eq!(
+        (&*release.name, &*release.line),
+        (
+            "release",
+            "Cuts a release and says what is in it · 2 scripts"
+        )
+    );
+    desk.press(&release.edit.act);
+    assert!(desk.text().given.words.text.contains("scripts/check"));
+    assert!(!desk.text().hides_keys, "it holds none");
+    desk.press_in_sheet("Save");
+
+    desk.press(&release.remove.act);
+    desk.press_in_sheet("Remove");
+    let Some(Request::ForgetSharedFile(gone)) = desk.asked().pop() else {
+        panic!("the skill goes");
+    };
+    let all_of_it = wire::SkillFile {
+        skill: "release".into(),
+        path: String::new(),
+    };
+    let gone = gone.name.and_then(|it| it.name);
+    assert_eq!(gone, Some(wire::shared_file_name::Name::Skill(all_of_it)));
+
+    // Changed on another device, it is read again.
+    desk.says(|at| {
+        at.texts[0].1 = "Be brief.".into();
+        at.said
+            .personal
+            .as_mut()
+            .expect("it is there")
+            .changed_at_ms += 1;
+    });
+    assert_eq!(desk.personal().instructions.as_deref(), Some("Be brief."));
+    desk.press(&page.back.act);
+    assert_eq!(desk.page().personal_page, None);
+}
+
+#[test]
+fn what_is_on_this_computer_is_copied_as_the_person_picks_it() {
+    let mut desk = desk();
+    desk.says(|at| at.to_import());
+    let edit = desk.page().personal.edit.clone();
+    desk.press(&edit.act);
+    let import = desk.personal().import.expect("it has some");
+    desk.press(&import.act);
+    let sheet = desk.sheet().clone();
+    let texts = &sheet.amounts[0].choices;
+    let texts: Vec<(&str, bool)> = texts.iter().map(|it| (&*it.name, it.chosen)).collect();
+    assert_eq!(
+        texts,
+        [("CLAUDE.md", true), ("AGENTS.md", false), ("None", false)]
+    );
+    let ticks: Vec<(&str, bool)> = sheet.ticks.iter().map(|it| (&*it.path, it.on)).collect();
+    assert_eq!(
+        ticks,
+        [("handoff", true), ("release", true), ("screenshots", false)]
+    );
+    assert!(
+        matches!(sheet.ticks[2].turn, Offer::Disabled(_)),
+        "too large"
+    );
+    desk.press(&sheet.amounts[0].choices[1].pick);
+    desk.press(&sheet.ticks[0].turn);
+    desk.press_in_sheet("Import");
+    let Some(Request::ImportPersonal(copied)) = desk.asked().pop() else {
+        panic!("they are copied");
+    };
+    assert_eq!(
+        (&*copied.text, &copied.skills[..]),
+        (".codex/AGENTS.md", &["release".to_owned()][..])
+    );
+    assert!(desk.no_sheet());
 }
 
 #[test]

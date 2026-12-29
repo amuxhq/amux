@@ -2,8 +2,10 @@ use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
 use super::connect::Connecting;
 use super::files::RepositoryFiles;
+use super::personal::{Importing, Personal};
 use super::server::{Choosing, Done};
 use super::signing::Signing;
+use super::text::Writing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
 use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
@@ -87,24 +89,32 @@ impl Sandboxes {
                     }
                 }
             }
-            SandboxesAct::ForgetFile { repository, path } => {
-                let file = wire::RepositoryFile {
-                    repository: repository.clone(),
-                    path: path.clone(),
-                };
-                let forget = wire::ForgetSharedFileRequest {
-                    name: Some(wire::SharedFileName {
-                        name: Some(wire::shared_file_name::Name::File(file)),
-                    }),
-                };
-                let sent = Sent::ForgetFile(cx.profile(profile).change(forget));
-                let not_done = format!("{path} wasn’t removed.");
-                self.goes(
-                    SandboxesAct::ForgetFile { repository, path },
-                    not_done,
-                    sent,
-                );
+            SandboxesAct::EditText(of) => {
+                let writing = Writing::begin(profile, of, cx);
+                self.sheet = Some(Sheet::Text(Box::new(writing)));
             }
+            SandboxesAct::TextTyped(edit) => {
+                if let Some(Sheet::Text(it)) = &mut self.sheet {
+                    it.typed(edit);
+                }
+            }
+            SandboxesAct::SaveText => {
+                if let Some(Sheet::Text(it)) = &mut self.sheet
+                    && it.save(profile, cx)
+                {
+                    self.sheet = None;
+                }
+            }
+            SandboxesAct::RemoveText(of) => self.sheet = Some(Sheet::RemoveText(of)),
+            SandboxesAct::OpenPersonal => self.personal = Some(Personal::default()),
+            SandboxesAct::ClosePersonal => self.personal = None,
+            SandboxesAct::FindPersonal => {
+                let importing = Importing::find(profile, cx);
+                self.sheet = Some(Sheet::Import(Box::new(importing)));
+            }
+            SandboxesAct::PickText(text) => self.importing(|it| it.pick(text)),
+            SandboxesAct::TurnSkill { name, on } => self.importing(|it| it.turn(name, on)),
+            SandboxesAct::ImportPersonal => self.importing(|it| it.send(profile, cx)),
             SandboxesAct::OpenChat(sandbox) => {
                 let known = Known::of(profile, cx.told())?;
                 return known.chat_of(&sandbox.0).map(|agent| {
@@ -238,6 +248,12 @@ impl Sandboxes {
         }
     }
 
+    fn importing(&mut self, act: impl FnOnce(&mut Importing)) {
+        if let Some(Sheet::Import(it)) = &mut self.sheet {
+            act(it);
+        }
+    }
+
     fn connect(&mut self, profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) {
         let connecting = Connecting::begin(profile, to, cx);
         self.sheet = Some(Sheet::Connect(Box::new(connecting)));
@@ -315,17 +331,35 @@ impl Sandboxes {
                 let act = SandboxesAct::TurnOffServer(wire::ByteKey(host));
                 self.goes(act, not_done, sent);
             }
+            Some(Sheet::RemoveText(of)) => {
+                let sent = Sent::RemoveText(cx.profile(profile).change(of.forget()));
+                let not_done = format!("{} wasn’t removed.", of.called());
+                self.goes(SandboxesAct::RemoveText(of), not_done, sent);
+            }
             // Nothing else is a question.
             other => self.sheet = other,
         }
     }
 
-    /// `current` is whether this is the profile in front.
-    pub fn settle(&mut self, profile: &ProfileId, current: bool, cx: &mut Cx<'_>) -> Vec<News> {
+    /// `current` is whether this is the profile in front, and `shown` whether
+    /// the page is.
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        current: bool,
+        shown: bool,
+        cx: &mut Cx<'_>,
+    ) -> Vec<News> {
         if current {
             cx.follow(Follow::Sandboxes(profile.clone()));
         } else {
             self.sheet = None;
+        }
+        if !shown {
+            self.personal = None;
+        }
+        if let Some(personal) = &mut self.personal {
+            personal.settle(profile, cx);
         }
         let mut news = Vec::new();
         self.hear(&mut news, cx);
@@ -346,6 +380,16 @@ impl Sandboxes {
                 }
             }
             Some(Sheet::Files(files)) => files.settle(cx),
+            Some(Sheet::Text(it)) => {
+                if it.settle(cx) {
+                    self.sheet = None;
+                }
+            }
+            Some(Sheet::Import(it)) => {
+                if it.settle(cx) {
+                    self.sheet = None;
+                }
+            }
             Some(Sheet::Server(it)) => {
                 let host = it.host.clone();
                 match it.settle(profile, cx) {

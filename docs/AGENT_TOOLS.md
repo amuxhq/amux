@@ -634,14 +634,17 @@ its process group on Unix, which a stop doesn't reach.
 
 ### propose_setup
 
-Offered to every agent in a sandbox, unless its repository has its own
-`.agents/setup` in Git. It reads the `.agents/setup` and `.agents/resume` in the
+Offered to every agent in a sandbox. It reads the `.agents/setup` and `.agents/resume` in the
 agent's checkout and has the person asked whether new sandboxes should start
 from them, with the agent's `summary` of what the setup does and what won't
 work. It answers at once and the agent carries on: a yes is not something to
 wait for, and what comes of one that doesn't work arrives later as a message
-from amux. With no `.agents/setup` written the repository can't be set up, and
-the summary is why. It refuses a script with one of the sandbox's secrets in it.
+from amux. It also offers the keys the agent added to `.env` files where it
+works, by their names and without a script having changed: that is how a later
+sandbox gets one. With neither a script nor a key the repository can't be set up,
+and the summary is why. It refuses a script with one of the sandbox's secrets in
+it. Where the repository has its own `.agents/setup` in Git only keys are
+offered.
 See [sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
 
 ## What the interpreter makes of the calls

@@ -13,7 +13,8 @@ use app_core::fleet::{AgentQuestion, FleetAct, Walk};
 use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
-use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool, Why};
+use app_core::sandboxes::SandboxesAct;
+use app_core::{Act, Body, ByteKey, ChatPane, FieldId, Offer, Page, Tool, Why};
 
 use crate::flyover::{self, On};
 use crate::frame::{Answer, ChatAt, HelpOf, Keys, Leader, Notice, Selected, Steps, ToolAt};
@@ -446,6 +447,9 @@ impl Place {
         // Settings and usage have every key but Ctrl+C: they are screens of
         // their own, with no chat under them.
         if let At::Page(..) = self.at {
+            if key.is(Code::Esc) && Self::leaves_personal(body, cx) {
+                return;
+            }
             if key.is(Code::Esc) {
                 self.leave_page(body);
             }
@@ -537,6 +541,21 @@ impl Place {
         }
         let sheet = at.sandboxes.around(profile, told).sheet?;
         Some(sheet.put_away.act)
+    }
+
+    /// Goes back from what every agent is told to the page about sandboxes it
+    /// is over, where it is open.
+    fn leaves_personal(body: &mut Body, cx: &mut Cx<'_>) -> bool {
+        let Some(profile) = body.accounts.current().cloned() else {
+            return false;
+        };
+        let at = body.profiles.get(&profile);
+        let is_open = at.is_some_and(|at| at.sandboxes.personal_open());
+        if is_open {
+            let close = SandboxesAct::ClosePersonal;
+            body.act(Act::Sandboxes(ByteKey(profile), close), cx);
+        }
+        is_open
     }
 
     /// The daemon runs sandboxes, so there is a page about them.

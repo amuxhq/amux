@@ -388,7 +388,11 @@ themselves goes through `SaveSharedFile`, with `ReadSharedFile` and
 `ForgetSharedFile` beside it: a repository's file, the one text they tell every
 agent (`instructions`), or a file of a skill (`skill/<name>//<path>`). All
 three are the same value, a `SharedFile`, and `SubscribeSandboxes` tells of
-each without what is in it.
+each without what is in it. `FindPersonal` reads the instructions and skills the
+agents on the device itself have, and `ImportPersonal` copies those the person
+picked. The lines an agent adds to a file travel with what it proposes
+(`SetUpProposal.adds`) between the person's own devices; a client is told their
+names (`SandboxStatus.proposal_adds`).
 
 **The secrets a person saves for their agents** (`secret/<id>`) go through
 `SecretService`, which only a person at the device they are attached to

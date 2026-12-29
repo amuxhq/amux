@@ -123,7 +123,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::SettingUp => "Finish setting up first",
         Why::NothingInFront => "Nothing is open",
         Why::NowhereToGo => "There is nowhere to go",
-        Why::NoVault => "Save the first one on a Mac or a phone",
+        Why::NoVault => "Save the first one in the amux app on a Mac or a phone",
         Why::NoProvider => "Nothing is connected for sandboxes to run on",
         Why::NoRepository => "No repository is chosen",
         Why::NotPushed => "The branch isn’t pushed yet",

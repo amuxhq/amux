@@ -43,23 +43,34 @@ pub const NOT_SHARED: &str = "Your list of secrets isn’t shared with this comp
      yours, in amux on another of your devices, to have it here.";
 
 /// What a command in a terminal says while it waits to be given the secrets
-/// `names`: which devices can allow it, where the list is here to tell.
+/// `names`.
 pub fn waits(said: &Said, names: &[&str]) -> String {
-    let on = |which: &str, more: &str| {
-        format!("Waiting for you to allow this on {which}.{more} ⌃C to cancel")
+    let (which, then) = allowed_on(Some(said), names);
+    format!("Waiting for you to allow this in the amux app on {which}.{then} ⌃C to cancel")
+}
+
+/// The same of a command that waits, in an app that opens no secret.
+pub(crate) fn allow_it(said: Option<&Said>, names: &[&str]) -> String {
+    let (which, then) = allowed_on(said, names);
+    format!("Allow it in the amux app on {which}.{then}")
+}
+
+/// Which devices can allow a command the secrets `names`, where the list is
+/// here to tell, and what more there is to do on them.
+fn allowed_on(said: Option<&Said>, names: &[&str]) -> (String, String) {
+    let one_of = |then: String| ("one of your devices".to_owned(), then);
+    let Some(said) = said.filter(|it| !it.not_shared && it.listed.is_empty()) else {
+        return one_of(String::new());
     };
-    let one_of = "one of your devices";
-    if said.not_shared || !said.listed.is_empty() {
-        return on(one_of, "");
-    }
     let called = |name: &str| {
         let mut secrets = said.secrets.iter();
         secrets.find(|saved| about(saved).name.eq_ignore_ascii_case(name))
     };
     let missing = names.iter().find(|name| called(name).is_none());
     if let Some(name) = missing {
-        let more = format!(" No secret is called {name}, so paste the key on the card.");
-        return on(one_of, &more);
+        return one_of(format!(
+            " No secret is called {name}, so paste its key there."
+        ));
     }
     let opens = |device: &&SecretDevice| {
         let mut all = names.iter().filter_map(|name| called(name));
@@ -75,15 +86,21 @@ pub fn waits(said: &Said, names: &[&str]) -> String {
         let which = crate::devices::pairing::listed(
             &names.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>(),
         );
-        let more = format!(" None of them can open {which}, so paste the key on the card.");
-        return on(one_of, &more);
+        let key = if names.len() == 1 {
+            "its key"
+        } else {
+            "the keys"
+        };
+        return one_of(format!(
+            " None of them can open {which}, so paste {key} there."
+        ));
     }
     // "Ada’s iPhone" says whose it is.
     let says_whose = devices
         .iter()
         .any(|name| name.contains("’s ") || name.contains("'s "));
     let your = if says_whose { "" } else { "your " };
-    on(&format!("{your}{}", either(&devices)), "")
+    (format!("{your}{}", either(&devices)), String::new())
 }
 
 /// "iPhone", "iPhone or studio", "iPhone, nova or studio".
@@ -170,7 +187,7 @@ mod tests {
         };
         let on = |said: &Said, names: &[&str]| {
             let waits = waits(said, names);
-            let on = waits.strip_prefix("Waiting for you to allow this on ");
+            let on = waits.strip_prefix("Waiting for you to allow this in the amux app on ");
             let on = on.unwrap().strip_suffix(" ⌃C to cancel").unwrap();
             on.to_owned()
         };
@@ -178,15 +195,19 @@ mod tests {
         assert_eq!(on(&said, &["Fly", "Sentry"]), "your MacBook Pro.");
         assert_eq!(
             on(&said, &["Old"]),
-            "one of your devices. None of them can open Old, so paste the key on the card."
+            "one of your devices. None of them can open Old, so paste its key there."
         );
         assert_eq!(
             on(&said, &["Fly", "Flyy"]),
-            "one of your devices. No secret is called Flyy, so paste the key on the card."
+            "one of your devices. No secret is called Flyy, so paste its key there."
         );
         said.devices[1].name = "Ada’s iPhone".to_owned();
         said.devices.remove(0);
         assert_eq!(on(&said, &["Fly"]), "Ada’s iPhone.");
+        assert_eq!(
+            allow_it(Some(&said), &["Fly"]),
+            "Allow it in the amux app on Ada’s iPhone."
+        );
         said.not_shared = true;
         assert_eq!(on(&said, &["Flyy"]), "one of your devices.");
     }

@@ -36,8 +36,8 @@ pub async fn add(client: &Client, name: &str, description: String, sites: &[Stri
             bail!("{NOT_SHARED}");
         }
         bail!(
-            "none of your devices can open a secret yet. Save the first one in amux on a Mac, an \
-             iPhone or an Android phone"
+            "none of your devices can open a secret yet. Save the first one in the amux app on \
+             a Mac, an iPhone or an Android phone"
         );
     };
     let vault = VaultName::read(vault)?;

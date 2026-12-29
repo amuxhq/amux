@@ -30,6 +30,9 @@ const HELD: Duration = Duration::from_secs(15 * 60);
 /// always goes to sleep by its own hand.
 const UNUSED: Duration = Duration::from_secs(5 * 60);
 const IDLE: Duration = Duration::from_secs(2 * 60);
+/// A fork is one deeper than what it is of, and none is deeper than eight.
+/// The first copy is a machine of its own, and a sandbox is a fork of the last.
+const UPDATES: u32 = 6;
 
 const SLEEP: &str = "/.sprite/bin/sprite-env suspend";
 const STAY_AWAKE: &str = "/.sprite/bin/sprite-env keep-awake --for 15m";
@@ -191,6 +194,7 @@ impl Sprite {
             id: CopyRef(self.name.clone()),
             // A Sprite that is left alone stays.
             idle_since: None,
+            disk_bytes: None,
         })
     }
 
@@ -285,6 +289,8 @@ impl SandboxProvider for Sprites {
             default_size: SIZES[2],
             sizes: SIZES.into(),
             resizes: true,
+            base: Some(base::image().to_owned()),
+            updates: Some(UPDATES),
         }
     }
 
@@ -458,6 +464,7 @@ impl SandboxProvider for Sprites {
             id: CopyRef(id.0.clone()),
             name: name.clone(),
             idle_since: None,
+            disk_bytes: None,
         })
     }
 

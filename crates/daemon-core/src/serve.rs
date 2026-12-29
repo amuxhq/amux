@@ -925,6 +925,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         experimental: row.experimental.clone(),
         review: row.review.clone(),
         approvals: row.approvals.clone(),
+        worktree: row.worktree.clone(),
         parent_incarnation: row.parent_incarnation,
         started_by: row.started_by.as_ref().map(|agent| AgentRef {
             host_id: agent.host.clone(),
@@ -1087,6 +1088,7 @@ mod tests {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                yours: Some(true),
                 ..Default::default()
             })),
             ..Default::default()

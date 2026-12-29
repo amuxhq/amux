@@ -76,6 +76,24 @@ pub fn machine_model() -> io::Result<String> {
     imp::machine_model()
 }
 
+/// What macOS says of the memory of a Mac.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryLevel {
+    /// What it could give to programs, of all there is.
+    pub free_percent: u32,
+    /// It asks programs for some back.
+    pub is_warning: bool,
+    /// It is about to end some.
+    pub is_critical: bool,
+}
+
+/// Returns `Unsupported` anywhere but on a Mac.
+#[cfg(unix)]
+pub fn memory_level() -> io::Result<MemoryLevel> {
+    imp::memory_level()
+}
+
 /// The machine's total physical memory in bytes. Returns `Unsupported` on
 /// platforms that do not expose it.
 pub fn total_memory_bytes() -> io::Result<u64> {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use node::Launch;
-use node::shared::files::file_paths;
+use node::shared::files::files_of;
 use node::shared::providers::{Accounts, connected};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
@@ -18,9 +18,10 @@ use support::*;
 use tokio::sync::mpsc;
 use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
+use wire::shared_file_name::Name;
 use wire::{
     ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindFileRequest,
-    FindFilesRequest, SandboxProviderKind as Kind, SetFileRequest, ShareFilesRequest,
+    FindFilesRequest, SandboxProviderKind as Kind, ShareFilesRequest,
 };
 
 use crate::messaging::prompt;
@@ -190,9 +191,10 @@ fn git(at: &Path, args: &[&str]) {
     assert!(ran.status.success(), "{args:?}");
 }
 
-/// The files a checkout has and Git does not are offered by name, one for
-/// production not picked and none from an ignored folder of packages; those
-/// the person picks are kept for the repository's sandboxes.
+/// The files a new worktree of a checkout gets are offered by name, one for
+/// production not picked and none from an ignored folder of packages: its
+/// `.env` files, or what it lists. Those the person picks are kept for the
+/// repository's sandboxes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     let install = Install::new();
@@ -202,7 +204,7 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    // `.env.staging` would be offered, but for this having Git take it.
+    // `.env.staging` would be offered, but for Git not ignoring it.
     let ignored = ".env*\n!.env.example\n!.env.staging\nnode_modules/\n.dev.vars\n\
                    config/*.key\n!config/taken.key\nbig\n";
     write(".gitignore", ignored);
@@ -264,7 +266,6 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     .await
     .expect("the checkout found");
     let expected = [
-        (".dev.vars", true),
         (".env", true),
         (".env.production", false),
         ("config/master.key", false),
@@ -272,6 +273,17 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     ];
     assert_eq!(
         found,
+        expected.map(|(path, picked)| (path.to_owned(), picked))
+    );
+
+    write(".worktreeinclude", ".dev.vars\n.env.production\n");
+    let expected = [
+        (".dev.vars", true),
+        (".env.production", false),
+        ("config/master.key", false),
+    ];
+    assert_eq!(
+        find().await,
         expected.map(|(path, picked)| (path.to_owned(), picked))
     );
 
@@ -310,7 +322,19 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         assert!(said.message().contains(why), "{path}: {}", said.message());
     }
 
-    let kept = || runtime.shared().read(|list| file_paths(list, &repository));
+    let kept = || {
+        let files = runtime.shared().read(|list| files_of(list, &repository));
+        files.into_iter().map(|file| file.path).collect::<Vec<_>>()
+    };
+    let named = |repository: &str, path: &str| {
+        let file = wire::RepositoryFile {
+            repository: repository.to_owned(),
+            path: path.to_owned(),
+        };
+        Some(wire::SharedFileName {
+            name: Some(Name::File(file)),
+        })
+    };
     let share = |paths: &[&str]| ShareFilesRequest {
         repository: repository.clone(),
         paths: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -327,12 +351,9 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         .await
         .unwrap();
     assert_eq!(kept(), [".env", "web/.env.local"]);
-    let forget = SetFileRequest {
-        repository: repository.clone(),
-        path: ".env".into(),
-        contents: None,
-    };
-    service.set_file(forget).await.unwrap();
+    let name = named(&repository, ".env");
+    let forget = wire::ForgetSharedFileRequest { name };
+    service.forget_shared_file(forget).await.unwrap();
     assert_eq!(kept(), ["web/.env.local"]);
 
     // Its name would read as a file of `github.com/acme`.
@@ -345,10 +366,10 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
             .await
             .map(drop),
         service
-            .set_file(SetFileRequest {
-                repository: doubled,
-                path: ".env".into(),
-                contents: Some(b"A=1".to_vec()),
+            .save_shared_file(wire::SaveSharedFileRequest {
+                name: named(&doubled, ".env"),
+                contents: b"A=1".to_vec(),
+                executable: false,
             })
             .await
             .map(drop),
@@ -358,6 +379,73 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         assert_eq!(said.code(), tonic::Code::InvalidArgument);
         assert!(said.message().contains("//"), "{}", said.message());
     }
+    drop((service, runtime));
+    daemon.shutdown().await.unwrap();
+}
+
+/// What the person tells every agent is one text, and a skill a folder of
+/// files that goes as a whole. Both are told of without what is in them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_keeps_instructions_and_skills_for_every_sandbox() {
+    let install = Install::new();
+    let daemon = node::start(install.serving("boot-1", quiet_launch()), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let skill = |path: &str| {
+        Name::Skill(wire::SkillFile {
+            skill: "ship".into(),
+            path: path.into(),
+        })
+    };
+    let named = |name: Name| Some(wire::SharedFileName { name: Some(name) });
+    let told = "---\ndescription: Ship it\n---\n";
+    let files = [
+        (
+            Name::Instructions(wire::Instructions {}),
+            "Be brief.",
+            false,
+        ),
+        (skill("SKILL.md"), told, false),
+        (skill("scripts/check"), "#!/bin/sh", true),
+    ];
+    for (name, contents, executable) in files.clone() {
+        let save = wire::SaveSharedFileRequest {
+            name: named(name),
+            contents: contents.into(),
+            executable,
+        };
+        service.save_shared_file(save).await.unwrap();
+    }
+    for (name, contents, executable) in files {
+        let read = wire::ReadSharedFileRequest { name: named(name) };
+        let read = service.read_shared_file(read).await.unwrap().into_inner();
+        let expected = (contents.as_bytes(), executable);
+        assert_eq!((&*read.contents, read.executable), expected);
+    }
+    let personal = || runtime.shared().read(node::shared::files::personal);
+    let now = personal();
+    assert!(now.has_instructions && now.changed_at_ms > 0);
+    let ship = wire::SharedSkill {
+        name: "ship".into(),
+        description: "Ship it".into(),
+        files: 2,
+        scripts: 1,
+    };
+    assert_eq!(now.skills, [ship]);
+
+    let forget = wire::ForgetSharedFileRequest {
+        name: named(skill("")),
+    };
+    service.forget_shared_file(forget).await.unwrap();
+    let now = personal();
+    assert!(now.skills.is_empty() && now.has_instructions);
+    let gone = wire::ReadSharedFileRequest {
+        name: named(skill("SKILL.md")),
+    };
+    let gone = service.read_shared_file(gone).await.unwrap_err();
+    assert_eq!(gone.code(), tonic::Code::NotFound);
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }
@@ -487,6 +575,8 @@ impl SandboxProvider for Empty {
             default_size: size,
             sizes: vec![size],
             resizes: false,
+            base: None,
+            updates: None,
         }
     }
     async fn list(&self) -> Result<Listing, ProviderError> {

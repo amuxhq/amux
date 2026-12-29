@@ -128,8 +128,10 @@ name on the screen and none of the work.
 **Telling.** After every start the device runs `amux internal sandbox apply`
 on the machine through the provider, with the sandbox's `SandboxConfig` on
 standard input. The first time that hands it its key and its work; each time
-it says who controls the sandbox, what it may sign in with, and how it sleeps
-on this provider. `apply` starts the daemon if none runs. It refuses on a disk
+it says who controls the sandbox, what it may sign in with, how it sleeps
+on this provider, and the time zone its person is in, by the device's own. A
+server left in UTC says none, or a laptop and a server that take turns would
+move the sandbox's clock back and forth. `apply` starts the daemon if none runs. It refuses on a disk
 that is not this sandbox's: some providers answer commands before the disk is
 back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,
@@ -269,11 +271,17 @@ asks nothing. The agent's own machine changes nothing for others, so an agent
 misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
 
+**Forgetting starts over** (`ForgetSetUp`). The saved script, every no and the
+copies go, so the next sandbox's first agent is told to work it out. What
+agents proposed before then counts as answered: one that had proposed would
+otherwise keep every later one from trying, and a sandbox that wakes would
+bring its old proposal back.
+
 **A yes is tried before it is used.** It runs once, on a clean machine that no
 agent was ever on, with a clone of the default branch. If it works that disk
 is cleaned and kept, and the chat says that new sandboxes start ready. If it
 does not, what was saved before is used again, with its copy, and the agent is
-sent the end of the output as a message. What goes wrong before the script
+sent the end of the output as a message, and what kind of machine it was. What goes wrong before the script
 starts, a clone that fails or a shared file that cannot be written, says nothing
 of the script: that machine counts as lost, another is tried, up to three, and
 what was accepted stays. The disk of the agent that proposed it
@@ -292,13 +300,21 @@ printed, and that its disk has less than 1 GB left. Each is a message from amux,
 sent once, and the second again only after there was twice that much room. With
 nobody at work it waits, since a message begins a turn.
 
-**One device makes a copy,** the one the person said yes on, unlike everything
-else about sandboxes. Its steps are long, and each decides the next, so two
-devices at it would do everything twice. It keeps its progress in the shared
-list (`SharedSetUp.run`) and writes down which machine it is about to make
-before making it, so it carries on after a restart from any step. No task waits
-for it. Unpairing it leaves the making to whoever says yes, or updates the
-copy, next.
+**One copy at each provider.** The script is one for all, and what came of it is
+each provider's own (`set-up/<address>//<provider>`): the disk to start from, and
+how far the next one is. So a script that was accepted on ARM and does not work
+on x86-64 stays in use where it works. Where it doesn't, the first agent there is
+told of it and puts it right for both. Nobody is told twice of a copy that is
+only being brought up to date.
+
+**One device makes a copy at a time,** at first the one the person said yes on.
+Its steps are long, and each decides the next, so two devices at it would do
+everything twice. It keeps its progress in the shared list (`SharedSetUp.run`)
+and writes down which machine it is about to make before making it, so it
+carries on after a restart from any step. The machine finishes the script by
+itself. When the device can't be reached for 20 seconds, any other of the
+person's that is on takes the run over from the step it is at, a phone too as
+its app is opened. No task waits for it.
 
 **What amux put there is on no copy.** `amux internal sandbox clean` runs on
 the clean machine once the script worked: it stops the daemon for good and takes
@@ -325,8 +341,28 @@ fetch; a branch may differ from the checkout it was shared from.
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if
-they differ. If that happens on the default branch a new copy is made in the
-background, once a day at most; one that fails leaves the old copy in use.
+they differ. It also compares the commit its copy was made at with the default
+branch its own start fetched. Where that has moved on, the sandbox says so
+(`SandboxState.copy_is_old_for`), and the next copy is made in the background,
+once a day at most at each provider. Nothing is made by the clock alone: a
+repository nobody works on costs nothing.
+
+**A copy is made from the last one:** its disk, the default branch as it is now,
+and the script once more, which skips what is there. That takes as long as what
+changed. But a disk that is only added to keeps what no script installs any more,
+so `sandbox-core`'s `setup` has it begin again as a new machine does when:
+
+- the script is another, or the last making failed;
+- the provider's own image is newer, where the provider says which it is;
+- the last copy that began so is 30 days old, or has been brought on as often as
+  the provider allows;
+- a shared file or GitHub's sign-in was taken away since that one, as the script
+  may have written some of it to the disk;
+- the person asks for it (`BuildCleanCopy`).
+
+One that fails leaves the last copy in use. That one goes as soon as nothing
+needs it, or with an hourly round where the provider keeps it for a machine that
+began as it.
 
 ## What an account needs besides
 
@@ -363,9 +399,10 @@ special cases and names no provider.
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
-| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4, 8 GB and so on, up to all the memory they were given |
 | Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
+| Brought up to date | as often as wanted | 6 times: Fly makes none that is more than 8 deep | as often as wanted | as often as wanted |
 
 ### boat
 

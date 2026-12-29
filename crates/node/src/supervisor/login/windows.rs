@@ -333,7 +333,7 @@ mod tests {
             value_name(Path::new("c:/users/someone/appdata/local/amux/"), default),
             "amux"
         );
-        let worktree = value_name(Path::new(r"C:\src\amux\.wt\data"), default);
+        let worktree = value_name(Path::new(r"C:\src\amux\tree\data"), default);
         assert!(
             worktree.len() == "amux-".len() + 8
                 && worktree.starts_with("amux-")
@@ -341,7 +341,7 @@ mod tests {
             "{worktree}"
         );
         assert_eq!(
-            value_name(Path::new(r"c:\SRC\amux\.wt\data"), default),
+            value_name(Path::new(r"c:\SRC\amux\tree\data"), default),
             worktree
         );
         assert_ne!(

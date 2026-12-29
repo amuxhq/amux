@@ -1,23 +1,111 @@
 use std::time::Duration;
 
-/// The two things a person decides about sandboxes on their server.
+const MIB: u64 = 1 << 20;
+const GIB: u64 = 1 << 30;
+
+/// What there is for sandboxes: what their person allows them between them,
+/// and what the computer has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// What all awake machines may have between them.
+pub struct Room {
+    /// What all awake machines may have.
     pub memory_mib: u64,
-    /// What they may have on the disk.
+    /// What they could have beside everything else that runs there now: what
+    /// is free, and what they hold.
+    pub computer_mib: u64,
+    pub pressure: Pressure,
+    /// What they may have on the disk, asleep or not.
     pub disk_bytes: u64,
-    /// What of the filesystem the machines are kept on is not theirs, and
-    /// stays free.
-    pub leave_free: u64,
+    /// What they have on it. A block that two files share counts once.
+    pub held_bytes: u64,
+    /// What is free on it.
+    pub free_bytes: u64,
 }
 
-impl Limits {
-    /// What must be free with `awake_mib` awake: room to save all of them,
-    /// and one `part`th of the disk for them to go on writing to.
-    fn needs(self, awake_mib: u64, part: u64) -> u64 {
-        self.leave_free + self.disk_bytes / part + awake_mib * MIB
+/// What a computer's own system says of its memory. A Mac does. Linux says it
+/// by what is free, and holds machines to their limit itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pressure {
+    #[default]
+    None,
+    Warning,
+    Critical,
+}
+
+/// A machine that has memory now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Awake {
+    pub size_mib: u64,
+    /// What it has of the computer's memory.
+    pub held_mib: u64,
+    /// How much more that becomes in a second.
+    pub grows_mib: u64,
+    /// What it had as it last fell asleep.
+    pub slept_with_mib: Option<u64>,
+    pub since: Duration,
+    /// How long ago it last gave back what it only cached, and was asked to
+    /// sleep.
+    pub trimmed: Option<Duration>,
+    pub asked: Option<Duration>,
+    /// It was stopped to make room, and only just went on.
+    pub just_went_on: bool,
+    /// A chat in it is open in front of its person.
+    pub is_watched: bool,
+    /// It is on its way to sleep, and gives all of it back.
+    pub is_leaving: bool,
+}
+
+impl Awake {
+    /// One that is about to start.
+    pub fn starting(size_mib: u64, slept_with_mib: Option<u64>) -> Self {
+        Awake {
+            size_mib,
+            held_mib: 0,
+            grows_mib: 0,
+            slept_with_mib,
+            since: Duration::ZERO,
+            trimmed: None,
+            asked: None,
+            just_went_on: false,
+            is_watched: false,
+            is_leaving: false,
+        }
     }
+
+    /// What it is taken to have. One that only just started has yet to touch
+    /// what it is about to need.
+    fn counted(&self) -> u64 {
+        let held = if self.since < SETTLES {
+            self.held_mib
+                .max(self.slept_with_mib.unwrap_or(STARTS_WITH_MIB))
+        } else {
+            self.held_mib
+        };
+        held.min(self.size_mib)
+    }
+
+    fn can_grow(&self) -> u64 {
+        self.size_mib - self.counted()
+    }
+
+    /// What it is about to take, if it goes on growing.
+    fn may_take(&self) -> u64 {
+        let to = if self.since < SETTLES {
+            self.counted()
+        } else {
+            self.size_mib
+        };
+        to.saturating_sub(self.held_mib)
+    }
+}
+
+/// What these have, with whichever could still grow most at its full size.
+pub fn could_take<'a>(awake: impl IntoIterator<Item = &'a Awake>) -> u64 {
+    let (mut all, mut most) = (0, 0);
+    for one in awake {
+        all += one.counted();
+        most = most.max(one.can_grow());
+    }
+    all + most
 }
 
 /// A sleeping machine's memory file.
@@ -26,6 +114,8 @@ pub struct Asleep {
     pub since: Duration,
     /// What deleting the file gives back.
     pub bytes: u64,
+    /// It was stopped to make room, and is to go on where it was.
+    pub is_paused: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,131 +130,294 @@ pub enum Admission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Full {
     Memory,
-    /// Within the person's limit, but something else on the server uses the
+    /// Within the person's limit, but something else on the computer uses the
     /// memory now.
-    Server,
+    ComputersMemory,
     Disk,
+    /// Within the person's limit too: the computer itself is short.
+    ComputersDisk,
 }
 
-/// How long a machine sleeps before its programs are worth less than room
+/// How long a machine sleeps before what ran in it is worth less than room
 /// for another.
-pub const OLD_ENOUGH_TO_DROP: Duration = Duration::from_secs(24 * 60 * 60);
+const OLD_ENOUGH_TO_DROP: Duration = Duration::from_secs(60 * 60);
 
-/// What the server keeps for itself while machines run.
+/// How long a machine is taken to need what machines do need, and how long
+/// each step is given before it is taken again.
+const SETTLES: Duration = Duration::from_secs(60);
+/// What one that never slept has once its programs run.
+const STARTS_WITH_MIB: u64 = 2048;
+/// What a computer keeps for itself of its memory while machines run, and of
+/// its disk whatever the person allows.
 const SPARE_MIB: u64 = 512;
-const MIB: u64 = 1 << 20;
+const SPARE_BYTES: u64 = 5 * GIB;
+/// With less than this left, one that grows is stopped.
+const LAST_MIB: u64 = 1024;
+/// An idle machine has about this. Less is not worth asking for.
+const WORTH_TRIMMING_MIB: u64 = 1024;
+/// How much memory a machine can take in a second at most: a linker does.
+const FASTEST_MIB: u64 = 3 * 1024;
 
-/// Whether a machine of `size_mib` may start beside machines that have
-/// `awake_mib` between them.
-///
-/// Memory is counted at each machine's full size, touched or not, so that
-/// builds in all of them at once still fit, both in the person's limit and
-/// in `server_mib`: what all machines could have between them beside
-/// everything else that runs there now. Past that the kernel kills whatever
-/// is largest. Room is kept on the disk for
-/// the memory of every awake machine, so that each can always be saved.
-pub fn admit(
-    limits: Limits,
-    awake_mib: u64,
-    server_mib: u64,
-    asleep: &[Asleep],
-    free: u64,
-    size_mib: u64,
-) -> Admission {
-    let mib = awake_mib + size_mib;
-    if mib > limits.memory_mib {
-        return Admission::Wait(Full::Memory);
-    }
-    if mib + SPARE_MIB > server_mib {
-        return Admission::Wait(Full::Server);
-    }
-    let mut short = limits.needs(mib, 10).saturating_sub(free);
-    if short == 0 {
-        return Admission::Go;
-    }
-    let mut oldest: Vec<usize> = (0..asleep.len())
-        .filter(|&at| asleep[at].since >= OLD_ENOUGH_TO_DROP)
-        .collect();
-    oldest.sort_by_key(|&at| std::cmp::Reverse(asleep[at].since));
-    let mut drop = Vec::new();
-    for at in oldest {
-        drop.push(at);
-        short = short.saturating_sub(asleep[at].bytes);
-        if short == 0 {
-            return Admission::Drop(drop);
+impl Room {
+    /// What machines may have now, and which of the two that comes from.
+    fn memory(&self) -> (u64, Full) {
+        let computers = self.computer_mib.saturating_sub(SPARE_MIB);
+        if computers < self.memory_mib {
+            (computers, Full::ComputersMemory)
+        } else {
+            (self.memory_mib, Full::Memory)
         }
     }
-    Admission::Wait(Full::Disk)
+
+    /// What they may still write, and which of the two that comes from.
+    fn disk(&self) -> (u64, Full) {
+        let allowed = self.disk_bytes.saturating_sub(self.held_bytes);
+        let computers = self.free_bytes.saturating_sub(SPARE_BYTES);
+        if computers < allowed {
+            (computers, Full::ComputersDisk)
+        } else {
+            (allowed, Full::Disk)
+        }
+    }
+
+    /// What must be left on the disk beside `mib` of memory: room to save all
+    /// of it, and one `part`th of the disk to go on writing to.
+    fn keeps(&self, mib: u64, part: u64) -> u64 {
+        mib * MIB + self.disk_bytes / part
+    }
+
+    /// How much must be free on the disk before one of `size_mib` starts,
+    /// with none awake.
+    pub fn wants_free(&self, size_mib: u64) -> u64 {
+        self.keeps(size_mib, 10) + SPARE_BYTES
+    }
 }
 
-/// Whether every awake machine must sleep now, while there is still room to
-/// save them. Past this the disk would fail under all of them, whichever one
-/// filled it, and databases don't survive that.
-pub fn is_running_out(limits: Limits, awake_mib: u64, free: u64) -> bool {
-    free < limits.needs(awake_mib, 20)
+/// Whether `one` may start beside those that are `awake`.
+///
+/// What all of them have now, and the most any single one could still grow,
+/// must fit both in what the person allows and in what the computer has. So
+/// whichever works hardest can always reach its full size, and those that do
+/// little cost what they use. Several that grow at once can pass it: that is
+/// what [`relief`] is for. The disk keeps room for the same, so that all of
+/// them can always be saved.
+///
+/// Those that were stopped to make room go before any other that isn't its
+/// `turn`.
+pub fn admit(
+    room: &Room,
+    awake: &[Awake],
+    one: &Awake,
+    asleep: &[Asleep],
+    turn: bool,
+) -> Admission {
+    let mib = could_take(awake.iter().chain([one]));
+    let (memory, full) = room.memory();
+    let is_behind = !turn && asleep.iter().any(|file| file.is_paused);
+    if mib > memory || is_behind {
+        return Admission::Wait(full);
+    }
+    if room.pressure > Pressure::None {
+        return Admission::Wait(Full::ComputersMemory);
+    }
+    let Some((short, full)) = short_of_disk(room, awake, one) else {
+        return Admission::Go;
+    };
+    match drop_oldest(asleep, short) {
+        Some(files) => Admission::Drop(files),
+        None => Admission::Wait(full),
+    }
+}
+
+/// How much has to go from the disk before `one` fits beside those `awake`,
+/// and whether that is for the computer or for what the person allows.
+pub fn short_of_disk(room: &Room, awake: &[Awake], one: &Awake) -> Option<(u64, Full)> {
+    let mib = could_take(awake.iter().chain([one]));
+    let (disk, full) = room.disk();
+    let short = room.keeps(mib, 10).saturating_sub(disk);
+    (short > 0).then_some((short, full))
+}
+
+/// The memory files of those asleep longest that give back `short` bytes, if
+/// old ones do.
+fn drop_oldest(asleep: &[Asleep], short: u64) -> Option<Vec<usize>> {
+    let is_old = |file: &Asleep| !file.is_paused && file.since >= OLD_ENOUGH_TO_DROP;
+    let mut oldest: Vec<usize> = (0..asleep.len())
+        .filter(|&at| is_old(&asleep[at]))
+        .collect();
+    oldest.sort_by_key(|&at| std::cmp::Reverse(asleep[at].since));
+    let mut given = 0;
+    let mut files = Vec::new();
+    for at in oldest {
+        files.push(at);
+        given += asleep[at].bytes;
+        if given >= short {
+            return Some(files);
+        }
+    }
+    None
+}
+
+/// What to do about the disk with these `awake`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskRelief {
+    /// The memory files at these places go.
+    Drop(Vec<usize>),
+    /// Every awake machine must sleep now, while there is still room to save
+    /// them. Past this the disk would fail under all of them, whichever one
+    /// filled it, and databases don't survive that.
+    AllSleep,
+}
+
+pub fn disk_relief(room: &Room, awake: &[Awake], asleep: &[Asleep]) -> Option<DiskRelief> {
+    let short = room
+        .keeps(could_take(awake), 20)
+        .saturating_sub(room.disk().0);
+    if short == 0 || awake.is_empty() {
+        return None;
+    }
+    Some(drop_oldest(asleep, short).map_or(DiskRelief::AllSleep, DiskRelief::Drop))
+}
+
+/// How large the file is to be that machines are kept in where the computer's
+/// own filesystem can't clone, given what it has now and what is free in it:
+/// it takes from the computer only as they fill it. None while there is room
+/// for one more of `size_mib`.
+pub fn pool(room: &Room, now: u64, free_in_it: u64, awake: &[Awake], size_mib: u64) -> Option<u64> {
+    const STEP: u64 = 10 * GIB;
+    let one = Awake::starting(size_mib, None);
+    let wants = room.keeps(could_take(awake.iter().chain([&one])), 10);
+    let short = wants.max(now / 5).saturating_sub(free_in_it);
+    let computers = room.free_bytes.saturating_sub(free_in_it + SPARE_BYTES);
+    let to = (now + short.min(computers))
+        .next_multiple_of(STEP)
+        .min(now + computers)
+        .min(room.disk_bytes);
+    (short > 0 && to > now).then_some(to)
+}
+
+/// How large that file starts.
+pub fn first_pool(disk_bytes: u64) -> u64 {
+    disk_bytes.min(40 * GIB)
+}
+
+/// One step for when memory gets tight, for the machine at a place in the
+/// list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relief {
+    /// It gives back what it only cached.
+    Trim(usize),
+    /// It sleeps if nothing goes on in it.
+    AskToSleep(usize),
+    /// It is stopped where it is and saved, and goes on later by itself.
+    Pause(usize),
+}
+
+/// The step that does least harm, or none while all is well. A pause may be
+/// asked for at any time. The others are for once a second: what they give
+/// back takes a while to come.
+///
+/// `one_more` is what the next to start would be, and `waits` whether
+/// somebody waits for it.
+pub fn relief(room: &Room, awake: &[Awake], one_more: &Awake, waits: bool) -> Option<Relief> {
+    if let Some(at) = to_pause(room, awake) {
+        return Some(Relief::Pause(at));
+    }
+    let (memory, _) = room.memory();
+    let staying = || awake.iter().filter(|one| !one.is_leaving);
+    let trims = || to_trim(awake).map(Relief::Trim);
+    let asks = || to_ask(awake).map(Relief::AskToSleep);
+    if could_take(staying()) > memory || room.pressure > Pressure::None {
+        asks().or_else(trims)
+    } else if could_take(staying().chain([one_more])) > memory {
+        trims().or_else(|| waits.then(asks).flatten())
+    } else {
+        None
+    }
+}
+
+/// Whether to look again at once and not in a second: what is left could be
+/// gone by then.
+pub fn is_tight(room: &Room, awake: &[Awake]) -> bool {
+    let held: u64 = awake.iter().map(|one| one.held_mib).sum();
+    held + LAST_MIB + FASTEST_MIB > room.memory().0
+}
+
+fn is_long_ago(at: Option<Duration>) -> bool {
+    at.is_none_or(|at| at >= SETTLES)
+}
+
+/// Which place in the list `most` picks, of those that stay awake and `may`.
+fn pick<K: Ord>(
+    awake: &[Awake],
+    may: impl Fn(&Awake) -> bool,
+    most: impl Fn(&Awake) -> K,
+) -> Option<usize> {
+    (0..awake.len())
+        .filter(|&at| !awake[at].is_leaving && may(&awake[at]))
+        .max_by_key(|&at| most(&awake[at]))
+}
+
+fn to_trim(awake: &[Awake]) -> Option<usize> {
+    let may = |one: &Awake| is_long_ago(one.trimmed) && one.held_mib > WORTH_TRIMMING_MIB;
+    pick(awake, may, |one| one.held_mib)
+}
+
+/// Whoever was not asked for longest, and of those what does least.
+fn to_ask(awake: &[Awake]) -> Option<usize> {
+    let may = |one: &Awake| one.since >= SETTLES && !one.is_watched && is_long_ago(one.asked);
+    pick(awake, may, |one| {
+        let asked = one.asked.unwrap_or(Duration::MAX);
+        (asked, std::cmp::Reverse(one.grows_mib), one.since)
+    })
+}
+
+fn to_pause(room: &Room, awake: &[Awake]) -> Option<usize> {
+    let (memory, _) = room.memory();
+    let held: u64 = awake.iter().map(|one| one.held_mib).sum();
+    let left = memory.saturating_sub(held);
+    let is_critical = room.pressure == Pressure::Critical;
+    let staying: Vec<&Awake> = awake.iter().filter(|one| !one.is_leaving).collect();
+    if (left >= LAST_MIB && !is_critical) || staying.len() < 2 {
+        return None;
+    }
+    let is_waited_for = staying.len() < awake.len();
+    // One that grows alone was let in with room for all of it. What leaves
+    // gives back enough, unless the others are faster.
+    let takes = |one: &&Awake| match one.grows_mib {
+        0 => 0,
+        grows if is_waited_for => one.may_take().min(grows * 2),
+        _ => one.may_take(),
+    };
+    let is_needed =
+        held + staying.iter().map(takes).sum::<u64>() > memory || (is_critical && !is_waited_for);
+    let fastest = |one: &Awake| (one.grows_mib, one.held_mib);
+    is_needed
+        .then(|| pick(awake, |one| !one.is_watched && !one.just_went_on, fastest))
+        .flatten()
+}
+
+/// A machine that was stopped to make room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paused {
+    pub since: Duration,
+    /// As it is to start.
+    pub one: Awake,
+}
+
+/// Which of these goes on first, whether or not there is room for it yet:
+/// what its person looks at, and then whoever waited longest. None while each
+/// was only just stopped.
+pub fn next_to_go_on(paused: &[Paused]) -> Option<usize> {
+    (0..paused.len())
+        .filter(|&at| paused[at].since >= SETTLES)
+        .max_by_key(|&at| (paused[at].one.is_watched, paused[at].since))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "limits_tests.rs"]
+mod tests;
 
-    const GIB: u64 = 1 << 30;
-
-    const LIMITS: Limits = Limits {
-        memory_mib: 24 * 1024,
-        disk_bytes: 100 * GIB,
-        leave_free: 10 * GIB,
-    };
-    const PLENTY: u64 = 1024 * 1024;
-    const DAY: Duration = OLD_ENOUGH_TO_DROP;
-
-    fn asleep(days: u32, gib: u64) -> Asleep {
-        Asleep {
-            since: DAY * days,
-            bytes: gib * GIB,
-        }
-    }
-
-    #[test]
-    fn a_machine_that_would_pass_the_memory_limit_waits() {
-        let at = |awake| admit(LIMITS, awake, PLENTY, &[], 500 * GIB, 8192);
-        assert_eq!(at(16 * 1024), Admission::Go);
-        assert_eq!(at(16 * 1024 + 1), Admission::Wait(Full::Memory));
-    }
-
-    /// The limit would let it in, and other programs have taken the memory.
-    #[test]
-    fn a_machine_waits_for_memory_the_server_uses_itself() {
-        let at = |server| admit(LIMITS, 8192, server, &[], 500 * GIB, 8192);
-        assert_eq!(at(16 * 1024 + 512), Admission::Go);
-        assert_eq!(at(16 * 1024 + 511), Admission::Wait(Full::Server));
-    }
-
-    /// Two awake at 8 GB may each have to be saved, so both sizes are kept
-    /// free as well as what the person asked to leave.
-    #[test]
-    fn room_is_kept_to_save_every_awake_machine() {
-        let at = |free| admit(LIMITS, 8192, PLENTY, &[], free, 8192);
-        assert_eq!(at(36 * GIB), Admission::Go);
-        assert_eq!(at(36 * GIB - 1), Admission::Wait(Full::Disk));
-    }
-
-    /// Started with just enough room, they may write half the spare tenth
-    /// before they are put to sleep, and can all be saved then.
-    #[test]
-    fn a_filling_disk_puts_machines_to_sleep_while_they_can_be_saved() {
-        let full = |free| is_running_out(LIMITS, 16 * 1024, free);
-        assert!(!full(36 * GIB));
-        assert!(!full(31 * GIB));
-        assert!(full(31 * GIB - 1));
-    }
-
-    #[test]
-    fn the_longest_asleep_give_up_their_memory_first_and_recent_ones_never() {
-        let files = [asleep(2, 3), asleep(0, 9), asleep(5, 3), asleep(3, 3)];
-        let at = |free| admit(LIMITS, 0, PLENTY, &files, free, 8192);
-        assert_eq!(at(25 * GIB), Admission::Drop(vec![2]));
-        assert_eq!(at(23 * GIB), Admission::Drop(vec![2, 3]));
-        assert_eq!(at(18 * GIB), Admission::Wait(Full::Disk));
-    }
-}
+#[cfg(test)]
+#[path = "simulation.rs"]
+mod simulation;

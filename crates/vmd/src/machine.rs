@@ -8,7 +8,9 @@
 //!   kernel         what it boots, which its disk has the modules of
 //!   disk.before    the disk as it was before a wake that isn't over
 //!   tools          the disk amux and the agents are on, as it was at boot
-//!   memory/        what it slept with: memory, state, made-on, used
+//!   memory/        what it slept with: memory, state, made-on, used, and
+//!                  how many MiB it held
+//!   paused         it was stopped to make room, and goes on by itself
 //!   api, vsock     the running process's sockets
 //! ```
 
@@ -24,7 +26,7 @@ use os::fs::{exchange, sync_dir, write_durably};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use vm_core::{Answer, Memory, Process, Seen, Step, Want};
+use vm_core::{Answer, Memory, Pressure, Process, Seen, Step, Want};
 
 use crate::guest;
 use crate::image::hex;
@@ -83,9 +85,13 @@ pub trait Host: Send + Sync {
     fn clone_file(&self, from: &Path, to: &Path) -> io::Result<()> {
         os::fs::clone_file(from, to)
     }
-    /// What is free where the machines in `store` are.
-    fn free_disk(&self, store: &Path) -> io::Result<u64> {
-        os::fs::free_space(store)
+    /// What is free on the disk that `folder` is on.
+    fn free_disk(&self, folder: &Path) -> io::Result<u64> {
+        os::fs::free_space(folder)
+    }
+    /// What a file has on the disk that no other file shares.
+    fn own_size(&self, file: &Path) -> io::Result<u64> {
+        os::fs::own_size(file)
     }
     /// Where the machine is on its network.
     fn address(&self, machine: &Machine) -> String;
@@ -104,7 +110,8 @@ pub trait Host: Send + Sync {
     fn save(&self, machine: &Machine, folder: &Path) -> Result<()>;
     /// Does that backwards, and runs it.
     fn load(&self, machine: &Machine, folder: &Path) -> Result<()>;
-    /// What the machine has of the computer's memory now, in MiB.
+    /// What the machine has of the computer's memory now, in MiB: what is
+    /// written nowhere, and so what a sleep saves and gives back.
     fn held_mib(&self, machine: &Machine) -> Option<u64>;
     /// Readies `memory`, a clone of the file the machine was loaded from,
     /// for what `save` writes into it.
@@ -121,9 +128,18 @@ pub trait Host: Send + Sync {
     /// Gives a file to whom the machines' processes run as, and to nobody
     /// else.
     fn hand_over(&self, path: &Path) -> io::Result<()>;
-    /// What all machines could have between them now, in MiB: what is free,
-    /// and what they hold already.
-    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64>;
+    /// What is free of the computer's memory, in MiB, beside what the
+    /// machines hold, and what its system says of that.
+    fn free_memory(&self) -> Result<(u64, Pressure)>;
+    /// All the memory the computer has.
+    fn all_memory(&self) -> io::Result<u64> {
+        os::system::total_memory_bytes()
+    }
+    /// Has the computer's own system hold all machines to `mib` between them,
+    /// where it can.
+    fn hold_to(&self, _mib: u64) -> Result<()> {
+        Ok(())
+    }
     /// How many machines the kernel ended for want of memory, ever. Zero on a
     /// computer whose kernel doesn't say.
     fn ended_for_memory(&self) -> u64 {
@@ -270,16 +286,41 @@ impl Machine {
         }
     }
 
-    /// When it went to sleep and the bytes its memory takes, for one that
-    /// sleeps with its memory.
+    /// When it went to sleep and the bytes that go with its memory, for one
+    /// that sleeps with it.
     pub fn asleep_with(&self) -> Option<(SystemTime, u64)> {
-        use std::os::unix::fs::MetadataExt as _;
-
         if self.memory() != Memory::Ready || self.is_alive() {
             return None;
         }
-        let meta = fs::metadata(self.file("memory/memory")).ok()?;
-        Some((meta.modified().ok()?, meta.blocks() * 512))
+        let memory = self.file("memory/memory");
+        let since = fs::metadata(&memory).ok()?.modified().ok()?;
+        Some((since, self.host.own_size(&memory).ok()?))
+    }
+
+    /// What it held of the computer's memory as it last fell asleep, in MiB,
+    /// where it wakes with that.
+    pub fn slept_with(&self) -> Option<u64> {
+        let held = fs::read_to_string(self.file("memory/held")).ok()?;
+        held.parse().ok().filter(|_| self.memory() == Memory::Ready)
+    }
+
+    /// Since when it has waited to go on, for one that was stopped to make
+    /// room.
+    pub fn paused_since(&self) -> Option<SystemTime> {
+        fs::metadata(self.file("paused")).ok()?.modified().ok()
+    }
+
+    pub fn is_to_go_on(&self, by_itself: bool) -> io::Result<()> {
+        match by_itself {
+            true => write_durably(&self.file("paused"), b""),
+            false => clear(&self.file("paused")),
+        }
+    }
+
+    /// What its files have on the disk that no other has. One that several
+    /// share is counted in parts.
+    pub fn disk_bytes(&self) -> u64 {
+        bytes_in(&self.dir, &|file, _| self.host.own_size(file).unwrap_or(0))
     }
 
     pub fn process(&self) -> Result<Process> {
@@ -442,9 +483,13 @@ impl Machine {
                 tracing::warn!(machine = self.name, "its memory file: {error:#}");
             }
         }
+        let held = self.host.held_mib(self);
         if let Err(error) = self.host.save(self, &new) {
             clear(&new)?;
             return Err(error);
+        }
+        if let Some(held) = held {
+            fs::write(new.join("held"), held.to_string())?;
         }
         write_durably(&new.join("made-on"), shared.fingerprint.as_bytes())?;
         File::open(self.file("disk"))?.sync_all()?;
@@ -511,6 +556,24 @@ impl Falls {
         }
         at < GIVES_BACK_WITHIN && at < since + GIVES_BACK_EVERY
     }
+}
+
+/// What the files in `folder` come to by `size`, which is asked of each. One
+/// with several names counts for each of them by its share.
+pub fn bytes_in(folder: &Path, size: &dyn Fn(&Path, &fs::Metadata) -> u64) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    // One that goes meanwhile has nothing.
+    let all = entries.filter_map(|entry| {
+        let meta = entry.metadata().ok()?;
+        Some(match () {
+            () if meta.is_dir() => bytes_in(&entry.path(), size),
+            () if meta.is_file() => size(&entry.path(), &meta) / meta.nlink().max(1),
+            () => 0,
+        })
+    });
+    all.sum()
 }
 
 /// Removes a file or a folder, or nothing where there is none.

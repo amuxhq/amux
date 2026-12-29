@@ -1,29 +1,38 @@
-//! How a repository's setup becomes the disk new sandboxes start from.
+//! How a repository's setup becomes the disk new sandboxes start from, at one
+//! provider.
 //!
 //! An agent works out the script in its own chat, and its person says yes.
 //! Its disk can't be the one that is copied: it has the person's sign-ins and
-//! the agent's half-done work on it. So one device has a clean machine made
-//! that runs setup once, takes the person's things off its disk again and
-//! keeps that.
+//! the agent's half-done work on it. So a machine no agent is on runs setup
+//! once, has the person's things taken off its disk again, and that is kept.
+//!
+//! The next copy starts from the last where it can ([`Copy::is_brought_on`]):
+//! a script skips what is there, so what changed since costs seconds.
 //!
 //! What was decided is in the shared list ([`Run`]), and what is there is
-//! looked at ([`Seen`]); nothing else is remembered, so a device that
-//! restarts anywhere carries on.
+//! looked at ([`Seen`]); nothing else is remembered, so whichever device is on
+//! carries on.
 
 use serde::{Deserialize, Serialize};
 
 use crate::device::Ms;
 
-/// What is run on the clean machine for [`Next::Save`], before its disk is
+/// What is run on the machine for [`Next::Save`], before its disk is
 /// kept: it takes everything of the person's off it. Run again, it goes on
 /// where it was.
 pub const CLEAN: &str = "amux internal sandbox clean";
 
 /// How many machines of one run may be lost under it.
 pub const LOSSES: u32 = 3;
-/// How long after a copy was last tried to be made another is, for a
-/// repository whose packages have changed since.
+/// How long after a copy was last tried to be made another is, where the
+/// default branch has moved on.
 pub const REFRESH: Ms = 24 * 60 * 60_000;
+/// How long copies are made from copies. Whatever a script no longer installs
+/// stays on them until then.
+pub const CLEAN_WITHIN: Ms = 30 * 24 * 60 * 60_000;
+/// How long the device that makes a copy may be out of reach before another
+/// goes on with it.
+pub const AWAY: Ms = 20_000;
 
 /// A sandbox's id.
 pub type Id = [u8; 16];
@@ -39,7 +48,7 @@ pub enum Ended {
     Lost,
 }
 
-/// The clean machine.
+/// The machine that no agent is on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Clean {
     pub sandbox: Id,
@@ -56,11 +65,58 @@ pub struct Run {
     pub ended: Option<Ended>,
     /// Why it did not work.
     pub said: String,
-    /// A chat proposed the script, and is to be told if that does not work.
+    /// A chat is to be told if it does not work.
     pub tells: bool,
 }
 
-/// The clean machine, as this device sees it.
+/// What new sandboxes start from now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Copy {
+    /// A hash of the script that set it up.
+    pub script: String,
+    /// When the last one was made that came from no other, and how often that
+    /// was brought on since.
+    pub clean_at: Ms,
+    pub updates: u32,
+    /// What that one began as, where the provider says so.
+    pub base: Option<String>,
+}
+
+/// How things are as the next copy is begun.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Begun<'a> {
+    /// A hash of the script it is made with.
+    pub script: &'a str,
+    /// The last one tried here was not kept.
+    pub has_failed: bool,
+    /// What a new machine begins as here, where the provider says so.
+    pub base: Option<&'a str>,
+    /// How often a copy may be brought on here.
+    pub updates: Option<u32>,
+    /// When something the person shares was last taken away from sandboxes.
+    pub taken_away_at: Option<Ms>,
+    pub now: Ms,
+}
+
+impl Copy {
+    /// Whether the next copy is this one with the latest default branch and
+    /// its script run again. Else it is made on a new machine.
+    pub fn is_brought_on(&self, begun: &Begun<'_>) -> bool {
+        let is_newer = self
+            .base
+            .as_deref()
+            .zip(begun.base)
+            .is_some_and(|(was, is)| was != is);
+        self.script == begun.script
+            && !begun.has_failed
+            && !is_newer
+            && begun.updates.is_none_or(|most| self.updates < most)
+            && begun.taken_away_at.is_none_or(|at| at < self.clean_at)
+            && begun.now < self.clean_at + CLEAN_WITHIN
+    }
+}
+
+/// The machine, as this device sees it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Seen {
     /// It is not in the list yet.
@@ -165,10 +221,16 @@ impl Clean {
     }
 }
 
-/// Whether a copy is made, now that a task on the default branch had to run
-/// setup itself. The last one was tried to be made at `began_at`.
-pub fn is_refresh_due(run: Option<&Run>, began_at: Ms, now: Ms) -> bool {
-    run.is_none_or(|run| !run.is_under_way() && began_at + REFRESH <= now)
+/// Whether a copy is made for a sandbox that started from what the default
+/// branch has moved on from, or from no copy (`has_none`). The last one was
+/// tried to be made at `began_at`.
+pub fn is_due(run: Option<&Run>, began_at: Ms, has_none: bool, now: Ms) -> bool {
+    run.is_none_or(|run| match run.ended {
+        None => false,
+        // It is gone, or of another size than new machines have now.
+        Some(Ended::Ready) if has_none => true,
+        Some(_) => began_at + REFRESH <= now,
+    })
 }
 
 #[cfg(test)]
@@ -266,15 +328,140 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_made_afresh_once_a_day_and_one_at_a_time() {
-        assert!(is_refresh_due(None, 0, 5));
+    fn a_copy_is_made_once_a_day_at_most_and_one_at_a_time() {
+        assert!(is_due(None, 0, true, 5));
         let under_way = Run::default();
-        assert!(!is_refresh_due(Some(&under_way), 0, 9 * REFRESH));
-        let over = Run {
-            ended: Some(Ended::Failed),
+        assert!(!is_due(Some(&under_way), 0, true, 9 * REFRESH));
+        let over = |how| Run {
+            ended: Some(how),
             ..Run::default()
         };
-        assert!(!is_refresh_due(Some(&over), 10, REFRESH));
-        assert!(is_refresh_due(Some(&over), 10, REFRESH + 10));
+        for how in [Ended::Ready, Ended::Failed, Ended::Lost] {
+            assert!(!is_due(Some(&over(how)), 10, false, REFRESH), "{how:?}");
+            assert!(is_due(Some(&over(how)), 10, false, REFRESH + 10), "{how:?}");
+        }
+        // One that was made and is there no more says nothing against another.
+        assert!(is_due(Some(&over(Ended::Ready)), 10, true, 11));
+        assert!(!is_due(Some(&over(Ended::Failed)), 10, true, 11));
+    }
+
+    /// Every reason to begin anew is one by itself.
+    #[test]
+    fn a_copy_is_brought_on_unless_something_asks_for_a_clean_one() {
+        const DAY: Ms = REFRESH;
+        let copy = Copy {
+            script: "install".into(),
+            clean_at: 10 * DAY,
+            updates: 5,
+            base: Some("image 1".into()),
+        };
+        let usual = Begun {
+            script: "install",
+            has_failed: false,
+            base: Some("image 1"),
+            updates: Some(6),
+            taken_away_at: Some(9 * DAY),
+            now: 39 * DAY,
+        };
+        let table = [
+            ("the usual", usual.clone(), true),
+            (
+                "another script",
+                Begun {
+                    script: "install more",
+                    ..usual.clone()
+                },
+                false,
+            ),
+            (
+                "the last update failed",
+                Begun {
+                    has_failed: true,
+                    ..usual.clone()
+                },
+                false,
+            ),
+            (
+                "a newer image",
+                Begun {
+                    base: Some("image 2"),
+                    ..usual.clone()
+                },
+                false,
+            ),
+            (
+                "a provider that does not say what its machines begin as",
+                Begun {
+                    base: None,
+                    ..usual.clone()
+                },
+                true,
+            ),
+            (
+                "as deep as the provider goes",
+                Begun {
+                    updates: Some(5),
+                    ..usual.clone()
+                },
+                false,
+            ),
+            (
+                "a provider with no end to that",
+                Begun {
+                    updates: None,
+                    ..usual.clone()
+                },
+                true,
+            ),
+            (
+                "a file taken away since",
+                Begun {
+                    taken_away_at: Some(10 * DAY),
+                    ..usual.clone()
+                },
+                false,
+            ),
+            (
+                "a month old",
+                Begun {
+                    now: 40 * DAY,
+                    ..usual.clone()
+                },
+                false,
+            ),
+        ];
+        for (what, begun, is_brought_on) in table {
+            assert_eq!(copy.is_brought_on(&begun), is_brought_on, "{what}");
+        }
+    }
+
+    /// Used every day at a provider that takes six updates: a clean one is due
+    /// each week, and one a month where there is no such end.
+    #[test]
+    fn a_chain_of_copies_ends() {
+        let made = |updates: Option<u32>| {
+            let mut copy = Copy::default();
+            let mut clean = Vec::new();
+            for day in 1..=60 {
+                let now = day * REFRESH;
+                let begun = Begun {
+                    updates,
+                    now,
+                    ..Begun::default()
+                };
+                if day > 1 && copy.is_brought_on(&begun) {
+                    copy.updates += 1;
+                } else {
+                    clean.push(day);
+                    copy = Copy {
+                        clean_at: now,
+                        ..Copy::default()
+                    };
+                }
+            }
+            clean
+        };
+        assert_eq!(made(Some(6)), [1, 8, 15, 22, 29, 36, 43, 50, 57]);
+        assert_eq!(made(None), [1, 31]);
     }
 }

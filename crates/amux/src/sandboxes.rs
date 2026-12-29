@@ -131,23 +131,24 @@ fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
     }
     let suggested = before.unwrap_or_else(|| server.suggest());
     let ask = !options.yes && std::io::stdin().is_terminal();
-    let choose = |what, given: Option<u32>, suggested, free: u64| match given {
+    let choose = |what: String, given: Option<u32>, suggested| match given {
         Some(gb) => Ok(gb),
-        None if ask => choose(&format!("{what}, in GB ({free} free)"), suggested),
+        None if ask => choose(&what, suggested),
         None => Ok(suggested),
     };
     let amounts = Amounts {
         memory_gb: choose(
-            "Memory for sandboxes",
+            format!(
+                "Memory for all sandboxes together, in GB ({} in this server)",
+                server.all_memory_mib / 1024
+            ),
             options.memory,
             suggested.memory_gb,
-            server.free_memory_mib / 1024,
         )?,
         disk_gb: choose(
-            "Disk for sandboxes",
+            format!("Disk for them, in GB ({} free)", server.free_disk >> 30),
             options.disk,
             suggested.disk_gb,
-            server.free_disk >> 30,
         )?,
     };
     match amounts.refused(&server, before.map_or(0, |had| had.disk_gb)) {

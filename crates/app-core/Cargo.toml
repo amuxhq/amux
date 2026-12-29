@@ -12,6 +12,7 @@ attachments = { workspace = true }
 highlight = { workspace = true }
 jiff = { workspace = true }
 prost = { workspace = true }
+sandbox-core = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

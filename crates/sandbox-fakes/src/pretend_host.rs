@@ -6,6 +6,8 @@
 //! it: as the machine is held still, saved or ended. One that sleeps keeps its
 //! folder, where its programs stand still, and its memory file only names them:
 //! without that file it starts from what is in the archive.
+//!
+//! What a machine has of the memory and the disk is what a story says of it.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
@@ -14,13 +16,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
 use semver::Version;
 use tokio::sync::{Notify, watch};
-use vm_core::Process;
+use vm_core::{Pressure, Process};
 use vmd::guest::Own;
 use vmd::{Config, Done, First, Host, Machine, Parts};
 use wire::MachinesPreparing;
@@ -41,12 +44,51 @@ struct Shared {
     is_over: Notify,
 }
 
-/// What the computer has to give.
+/// What the computer has to give, with no machine on it.
 #[derive(Clone, Copy)]
 pub struct Has {
-    /// What machines could have between them.
+    pub all_memory_mib: u64,
     pub memory_mib: u64,
+    pub pressure: Pressure,
     pub free_disk: u64,
+}
+
+/// What an idle machine has.
+const IDLE_MIB: u64 = 1024;
+
+/// What a machine has.
+#[derive(Clone, Copy)]
+struct Uses {
+    memory_mib: u64,
+    /// How much more each second while it runs, up to its size.
+    grows_mib: u64,
+    since: Instant,
+    most_mib: u64,
+    disk: u64,
+}
+
+impl Default for Uses {
+    fn default() -> Self {
+        Uses {
+            memory_mib: IDLE_MIB,
+            grows_mib: 0,
+            since: Instant::now(),
+            most_mib: IDLE_MIB,
+            disk: 0,
+        }
+    }
+}
+
+impl Uses {
+    fn mib(&self, runs: bool) -> u64 {
+        let ran = if runs {
+            self.since.elapsed()
+        } else {
+            Duration::ZERO
+        };
+        let more = (self.grows_mib as f64 * ran.as_secs_f64()) as u64;
+        (self.memory_mib + more).min(self.most_mib)
+    }
 }
 
 #[derive(Default)]
@@ -60,6 +102,19 @@ struct One {
     /// The memory file its programs wait for, once it was saved.
     saved: Option<String>,
     line: Option<Line>,
+    uses: Uses,
+}
+
+impl One {
+    fn mib(&self) -> u64 {
+        self.uses.mib(self.process == Some(Process::Running))
+    }
+
+    fn becomes(&mut self, process: Process) {
+        self.uses.memory_mib = self.mib();
+        self.uses.since = Instant::now();
+        self.process = Some(process);
+    }
 }
 
 /// What answers for a machine that runs.
@@ -110,6 +165,21 @@ impl PretendHost {
 
     pub fn has(&self) -> MutexGuard<'_, Has> {
         self.0.has.lock().unwrap()
+    }
+
+    /// Has the machine called `name` have this much memory now, and
+    /// `grows_mib` more each second it runs.
+    pub fn has_memory(&self, name: &str, memory_mib: u64, grows_mib: u64) {
+        let mut machines = self.machines();
+        let uses = &mut machines.get_mut(name).expect("it was started").uses;
+        (uses.memory_mib, uses.grows_mib) = (memory_mib, grows_mib);
+        uses.since = Instant::now();
+    }
+
+    /// Has it have this much on the disk for itself.
+    pub fn has_disk(&self, name: &str, bytes: u64) {
+        let mut machines = self.machines();
+        machines.get_mut(name).expect("it was started").uses.disk = bytes;
     }
 
     /// How far getting its image is; none once it is ready.
@@ -302,7 +372,24 @@ impl Host for PretendHost {
     }
 
     fn free_disk(&self, _: &Path) -> io::Result<u64> {
-        Ok(self.has().free_disk)
+        let machines = self.machines();
+        let asleep = |one: &One| one.saved.as_ref().map_or(0, |_| one.mib() << 20);
+        let taken: u64 = machines
+            .values()
+            .map(|one| one.uses.disk + asleep(one))
+            .sum();
+        Ok(self.has().free_disk.saturating_sub(taken))
+    }
+
+    fn own_size(&self, file: &Path) -> io::Result<u64> {
+        let named = |up: usize| file.ancestors().nth(up)?.file_name()?.to_str();
+        let machines = self.machines();
+        let of = |name: Option<&str>| machines.get(name?);
+        Ok(match named(0) {
+            Some("disk") => of(named(1)).map_or(0, |one| one.uses.disk),
+            Some("memory") => of(named(2)).map_or(0, |one| one.mib() << 20),
+            _ => 0,
+        })
     }
 
     fn address(&self, machine: &Machine) -> String {
@@ -314,13 +401,18 @@ impl Host for PretendHost {
     }
 
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()> {
-        if let First::Empty = first {
+        let First::Boot(made) = first else {
             self.with(machine, |one| one.process = Some(Process::Empty));
             return Ok(());
-        }
+        };
         let folder = self.with(machine, |one| {
             (one.saved, one.is_frozen) = (None, false);
             one.boot += 1;
+            one.uses = Uses {
+                most_mib: made.size.memory_mib.into(),
+                disk: one.uses.disk,
+                ..Uses::default()
+            };
         });
         if folder.exists() {
             self.programs().erase(&folder)?;
@@ -361,7 +453,7 @@ impl Host for PretendHost {
             self.hold(&machine.name, &machine.file("disk"))?;
         }
         self.with(machine, |one| {
-            one.process = Some(match running {
+            one.becomes(match running {
                 true => Process::Running,
                 false => Process::Paused,
             });
@@ -395,8 +487,14 @@ impl Host for PretendHost {
         self.set_running(machine, true)
     }
 
-    fn held_mib(&self, _: &Machine) -> Option<u64> {
-        None
+    fn held_mib(&self, machine: &Machine) -> Option<u64> {
+        let machines = self.machines();
+        let one = machines.get(&machine.name)?;
+        one.process.map(|_| one.mib())
+    }
+
+    fn all_memory(&self) -> io::Result<u64> {
+        Ok(self.has().all_memory_mib << 20)
     }
 
     fn before_save(&self, _: &Machine, _: &Path) -> Result<()> {
@@ -427,8 +525,14 @@ impl Host for PretendHost {
         Ok(())
     }
 
-    fn free_memory_mib(&self, _: &[&Machine]) -> Result<u64> {
-        Ok(self.has().memory_mib)
+    fn free_memory(&self) -> Result<(u64, Pressure)> {
+        let held: u64 = {
+            let machines = self.machines();
+            let alive = machines.values().filter(|one| one.process.is_some());
+            alive.map(One::mib).sum()
+        };
+        let has = self.has();
+        Ok((has.memory_mib.saturating_sub(held), has.pressure))
     }
 
     fn image<'a>(

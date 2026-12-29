@@ -19,6 +19,7 @@ pub mod repository;
 mod rules;
 pub mod status;
 mod view;
+pub mod worktree;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 

@@ -28,10 +28,12 @@ use wire::{
 use crate::runtime::ProfileRuntime;
 
 mod change;
+mod facts;
 mod hand_over;
 mod set_up;
 
 pub(crate) use change::sleep_all;
+pub use facts::facts;
 pub use set_up::GRANTED;
 
 const GIB: u64 = 1 << 30;
@@ -81,12 +83,8 @@ impl std::fmt::Debug for Places {
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 impl Places {
-    /// This machine's, where it is a kind that can hold sandboxes at all, as
-    /// root's.
+    /// A server's, as root's.
     pub fn here(channel: &str) -> Option<Self> {
-        if !cfg!(target_os = "linux") {
-            return None;
-        }
         let account = Account::this()
             .inspect_err(|error| tracing::warn!(%error, "the account amux runs as is not known"));
         Some(Places {
@@ -189,62 +187,6 @@ impl Account {
     }
 }
 
-/// What this Mac has.
-#[cfg(target_os = "macos")]
-pub fn facts() -> Server {
-    let number = |name: &str| -> u64 {
-        let told = std::process::Command::new("sysctl")
-            .args(["-n", name])
-            .output();
-        let told = told.map(|told| String::from_utf8_lossy(&told.stdout).trim().parse());
-        told.ok().and_then(Result::ok).unwrap_or(0)
-    };
-    let all_memory_mib = os::system::total_memory_bytes().unwrap_or(0) >> 20;
-    let version = os::system::version().unwrap_or_default();
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|major| major.parse().ok());
-    Server {
-        mac: Some(vm_core::Mac {
-            is_apple_silicon: cfg!(target_arch = "aarch64"),
-            is_new_enough: major.unwrap_or(0) >= 15,
-        }),
-        is_x86_64: false,
-        is_container: false,
-        has_systemd: false,
-        has_cgroup_2: false,
-        runs_machines: number("kern.hv_support") == 1,
-        is_a_machine: false,
-        // What macOS itself goes by when it asks programs for memory back.
-        free_memory_mib: all_memory_mib * number("kern.memorystatus_level") / 100,
-        all_memory_mib,
-        free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
-        has_image: false,
-    }
-}
-
-/// What this machine has, by what anybody on it may read.
-#[cfg(not(target_os = "macos"))]
-pub fn facts() -> Server {
-    let read = |path| fs::read_to_string(path).unwrap_or_default();
-    let is = |path| Path::new(path).exists();
-    Server {
-        mac: None,
-        is_x86_64: cfg!(target_arch = "x86_64"),
-        is_container: is("/run/systemd/container") || is("/.dockerenv"),
-        has_systemd: is("/run/systemd/system"),
-        has_cgroup_2: is("/sys/fs/cgroup/cgroup.controllers"),
-        runs_machines: false,
-        is_a_machine: false,
-        free_memory_mib: 0,
-        all_memory_mib: 0,
-        free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
-        has_image: vm_core::image().is_some(),
-    }
-    .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
-}
-
 /// Whether somebody is setting sandboxes up in `root` now.
 pub fn at_work(root: &Path) -> bool {
     fs::File::open(root.join(vm_core::AT_WORK))
@@ -284,10 +226,22 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
         .map_err(|_| Status::unavailable("The server's sandboxes are starting."))
 }
 
+/// What new machines here begin as.
+fn base() -> &'static str {
+    let image = match cfg!(target_os = "macos") {
+        true => vm_core::mac_image(),
+        false => vm_core::image(),
+    };
+    image.unwrap_or_default()
+}
+
 /// What the root service says of itself, once it answers.
 #[derive(Clone, Debug, Default)]
 struct Doing {
+    used_memory_gb: u32,
     used_disk_gb: u32,
+    short_disk_gb: u32,
+    wanted_free_gb: u32,
     awake: u32,
     preparing: Option<wire::MachinesPreparing>,
     version: String,
@@ -301,11 +255,19 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
     let awake = all.machines.iter().filter(|machine| {
         !matches!(
             machine.power(),
-            MachinePower::Asleep | MachinePower::Broken | MachinePower::Unspecified
+            MachinePower::Asleep
+                | MachinePower::Paused
+                | MachinePower::Broken
+                | MachinePower::Unspecified
         )
     });
+    let nearly = |bytes: u64| ((bytes + GIB / 2) / GIB) as u32;
+    let at_least = |bytes: u64| bytes.div_ceil(GIB) as u32;
     Ok(Doing {
-        used_disk_gb: told.used_disk_bytes.div_ceil(GIB) as u32,
+        used_memory_gb: nearly(told.awake_memory_mib << 20),
+        used_disk_gb: nearly(told.used_disk_bytes),
+        short_disk_gb: at_least(told.short_disk_bytes),
+        wanted_free_gb: at_least(told.wanted_free_bytes),
         awake: awake.count() as u32,
         preparing: told.preparing,
         version: told.version,
@@ -368,8 +330,12 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     getting_ready: !is_ready,
                     downloaded_percent: preparing.downloaded_percent,
                     problem: preparing.problem,
+                    used_memory_gb: doing.used_memory_gb,
                     used_disk_gb: doing.used_disk_gb,
+                    short_disk_gb: doing.short_disk_gb,
+                    wanted_free_gb: doing.wanted_free_gb,
                     awake: doing.awake,
+                    base: base().to_owned(),
                 })
             };
             match state.stage {
@@ -518,7 +484,6 @@ mod tests {
             has_cgroup_2: true,
             runs_machines: true,
             is_a_machine: false,
-            free_memory_mib: 58 << 10,
             all_memory_mib: 62 << 10,
             free_disk: 314 * GIB,
             has_image: true,
@@ -550,7 +515,7 @@ mod tests {
         let offered = |failed: &str| {
             Standing::Offered(SandboxesOffered {
                 root: RootAccess::Password as i32,
-                memory_gb: 40,
+                memory_gb: 32,
                 disk_gb: 150,
                 failed: failed.to_owned(),
             })
@@ -595,8 +560,7 @@ mod tests {
         let ready = Doing {
             used_disk_gb: 23,
             awake: 2,
-            preparing: None,
-            version: String::new(),
+            ..Doing::default()
         };
         let told = held(Stage::On, Some(ready));
         assert_eq!(

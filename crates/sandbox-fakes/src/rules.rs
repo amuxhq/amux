@@ -457,6 +457,7 @@ impl Rules {
                         id: id.clone(),
                         name: name.clone(),
                         idle_since: None,
+                        disk_bytes: None,
                     })
                     .collect(),
             })),
@@ -585,6 +586,7 @@ impl Rules {
                     id: copy,
                     name: name.clone(),
                     idle_since: None,
+                    disk_bytes: None,
                 }))
             }
             Call::DeleteCopy { id } => {

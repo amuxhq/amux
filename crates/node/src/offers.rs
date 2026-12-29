@@ -341,6 +341,7 @@ impl Offers {
                 capabilities: AgentCapabilities::fixed(provider.kind),
                 // The core's, which lays them on the entry.
                 accounts: Vec::new(),
+                ..ProviderOnHost::default()
             }
         });
         let agents = launch.agents.iter().filter_map(|program| {
@@ -364,6 +365,7 @@ impl Offers {
                         .unwrap_or_else(|| AgentCapabilities::acp(false, false, false)),
                 ),
                 accounts: Vec::new(),
+                ..ProviderOnHost::default()
             })
         });
         own.chain(agents).collect()

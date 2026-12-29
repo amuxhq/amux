@@ -269,7 +269,7 @@ sent!(
     Disconnect(wire::DisconnectSandboxProviderResponse),
     Size(wire::SetRepositorySizeResponse),
     ShareFiles(wire::ShareFilesResponse),
-    SetFile(wire::SetFileResponse),
+    ForgetFile(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
     Recover(wire::RecoverMachineResponse),
@@ -359,6 +359,27 @@ impl<'a> Known<'a> {
             true => format!("{} ({})", kind.name(), at.label),
             false => kind.name().to_owned(),
         }
+    }
+
+    /// What the computer that is `provider` goes by, where it `starts` a
+    /// sentence or doesn't.
+    pub(crate) fn computer(self, provider: &[u8], starts: bool) -> String {
+        let here = self.fleet.and_then(FleetState::here);
+        let is_here = here.is_some_and(|here| {
+            here.host_id() == provider && here.platform() == wire::Platform::Macos
+        });
+        match (is_here, starts) {
+            (true, true) => "This Mac".to_owned(),
+            (true, false) => "this Mac".to_owned(),
+            _ => self.provider_name(provider),
+        }
+    }
+
+    /// The title of the chat a sandbox is for.
+    fn chat_name(self, sandbox: &[u8]) -> Option<String> {
+        let chat = self.chat_of(sandbox)?;
+        let agent = self.fleet?.agent(&chat)?;
+        Some(ui_state::shown_name(agent).to_owned())
     }
 
     /// The chat a sandbox is for: the oldest of its own.

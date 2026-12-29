@@ -316,8 +316,8 @@ pub const RESTART_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs
 const _: () = assert!(SETTINGS_POLL.as_millis() < RESTART_DEBOUNCE.as_millis());
 
 /// How long a restart to run the experiments switched on waits for the
-/// daemon's own work under way to settle (a workspace being made, a hook
-/// running) before it restarts anyway.
+/// daemon's own work under way to settle (a workspace being
+/// made) before it restarts anyway.
 pub const RESTART_SETTLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Why the daemon wants to restart: the experiments its settings switch on,
@@ -405,7 +405,7 @@ impl Installation {
         let workspaces = crate::workspaces::Workspaces::new(
             profile,
             self.data_dir.join(crate::workspaces::WORKTREES),
-            launch.wt_home.clone(),
+            self.clock.clone(),
         );
         let workspaces = Arc::new(match &sandboxed {
             Some(sandboxed) => workspaces.of_a_sandbox(sandboxed.clone()),

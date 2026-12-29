@@ -8,14 +8,16 @@
 use std::sync::Arc;
 
 use futures_util::StreamExt as _;
+use link_layer::trust::Role;
 use sandbox_guest::programs;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use wire::SignInProgramResponse;
 use wire::program_sign_in_card::State;
+use wire::{ErrorCode, SignInProgramResponse};
 
 use super::Sandboxed;
-use crate::grpc::EventStream;
+use crate::HostId;
+use crate::grpc::{EventStream, wire_error};
 use crate::runtime::ProfileRuntime;
 use crate::shared::sign_ins::{Answers, From, SIGN_IN_WITHIN, failed, is_last, state_of};
 
@@ -35,10 +37,29 @@ impl Signing {
     }
 }
 
+impl ProfileRuntime {
+    /// Signs `program` in here for every sandbox of the person's, as a sandbox
+    /// is asked to by the device `from`.
+    pub(crate) fn sign_in_for_controller(
+        &self,
+        from: HostId,
+        program: &str,
+        answers: Answers,
+    ) -> Result<EventStream<SignInProgramResponse>, wire::Error> {
+        match (self.sandboxed(), self.driver().role(from)) {
+            (Some(sandboxed), Some(Role::Controller)) => sandboxed.sign_in(self, program, answers),
+            _ => Err(wire_error(
+                ErrorCode::PermissionDenied,
+                "a program is signed in for sandboxes on the device in front of its person",
+            )),
+        }
+    }
+}
+
 impl Sandboxed {
     /// Signs `program` in, or goes on with that where it is under way. What
     /// the sandbox has of an earlier sign-in is no part of it.
-    pub(crate) fn sign_in(
+    fn sign_in(
         self: &Arc<Self>,
         runtime: &ProfileRuntime,
         program: &str,

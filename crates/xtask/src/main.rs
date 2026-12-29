@@ -230,7 +230,6 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     config.boxed(".amux.v1.Snapshot.capabilities");
     // Few messages are what came of a request to the person, and every frame
     // and item is as large as the largest.
-    config.boxed(".amux.v1.Envelope.body.outcome");
     config.boxed(".amux.v1.AgentMessage.outcome");
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.
@@ -241,14 +240,15 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.SharedSignIn",
         ".amux.v1.SharedSandboxProvider",
         ".amux.v1.SharedFile",
+        ".amux.v1.AddedToFile",
         ".amux.v1.SharedSecret",
         ".amux.v1.SealedVault",
         ".amux.v1.CloudToken",
         ".amux.v1.GivenSecret",
         ".amux.v1.ConnectSandboxProviderRequest",
-        ".amux.v1.SetFileRequest",
+        ".amux.v1.ReadSharedFileResponse",
+        ".amux.v1.SaveSharedFileRequest",
         ".amux.v1.SetUpSandboxServerRequest",
-        ".amux.v1.SignInForSandboxesRequest",
         ".amux.v1.SignInProgramRequest",
     ]);
     // Maps that appear in core checkpoints/rings encode in key order, so a
@@ -266,16 +266,18 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.RunCommand.env",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",
+        ".amux.v1.SharedSignIn.Variables.values",
         ".amux.v1.Snapshot.experimental",
     ]);
-    // prost derives neither for a message with a map or with one that has one,
-    // though a BTreeMap of strings and bytes is both; rows are compared and
-    // hashed.
+    // prost derives neither for a message with a map or a list of messages, or
+    // with one that has one, though all of them are both; rows are compared
+    // and hashed.
     for path in [
         "amux.v1.Agent",
         "amux.v1.AgentApprovals",
         "amux.v1.ApprovalRequest",
         "amux.v1.ApprovalRequest.wants",
+        "amux.v1.MadeWorktree",
         "amux.v1.RunCommand",
         "amux.v1.UseWebsite",
     ] {

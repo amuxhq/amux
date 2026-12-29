@@ -11,7 +11,7 @@ use std::{fs, io};
 use anyhow::{Context as _, Result, bail};
 use futures_util::future::BoxFuture;
 use semver::Version;
-use vm_core::Process;
+use vm_core::{Pressure, Process};
 
 use crate::image::{self, make_filesystem};
 use crate::machine::{First, Host, Machine};
@@ -138,13 +138,12 @@ impl Place {
         Some(Path::new("/proc").join(processes.lines().next()?))
     }
 
-    /// What its process has of the server's memory, in MiB.
+    /// What it has of the server's memory, in MiB. Pages it only read from
+    /// its memory file are not among that: the kernel takes them when it needs
+    /// them.
     pub fn holds_mib(self) -> Option<u64> {
-        let status = fs::read_to_string(self.process()?.join("status")).ok()?;
-        let held = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmRSS:"))?;
-        Some(held.split_whitespace().next()?.parse::<u64>().ok()? / 1024)
+        let stat = fs::read_to_string(self.group().join("memory.stat")).ok()?;
+        Some(number(&stat, "anon ")? >> 20)
     }
 
     /// Empties the parts of `memory`, a clone of the machine's last memory
@@ -269,20 +268,10 @@ fn given_back(maps: &str, size: u64) -> Vec<Range<u64>> {
     given
 }
 
-/// What all machines could have between them now, in MiB: what is free, and
-/// what they hold already. Pages they only read from their memory files count
-/// as free.
-pub fn memory_for_machines() -> Result<u64> {
-    let of = |text: &str, name: &str| -> Option<u64> {
-        let line = text.lines().find_map(|line| line.strip_prefix(name))?;
-        line.split_whitespace().next()?.parse().ok()
-    };
-    let free = of(&fs::read_to_string("/proc/meminfo")?, "MemAvailable:");
-    let free = free.context("how much memory is free")?;
-    // There is no such group until the first machine starts.
-    let held = fs::read_to_string(format!("/sys/fs/cgroup/{SLICE}/memory.stat"));
-    let held = held.ok().and_then(|held| of(&held, "anon ")).unwrap_or(0);
-    Ok(free / 1024 + (held >> 20))
+/// The number after `name` in one of the kernel's lists of them.
+fn number(list: &str, name: &str) -> Option<u64> {
+    let line = list.lines().find_map(|line| line.strip_prefix(name))?;
+    line.split_whitespace().next()?.parse().ok()
 }
 
 /// How many of a group's processes the kernel ended for want of memory, by the
@@ -500,10 +489,7 @@ impl Server {
         let machines = store.join("machines");
         set_mode(store, 0o711)?;
         set_mode(&machines, 0o711)?;
-        command(
-            "systemctl",
-            &["set-property", "--runtime", SLICE, "CPUWeight=20"],
-        )?;
+        set_of_slice(&["CPUWeight=20"])?;
         let mut net = Net::default();
         net.keep(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
@@ -601,8 +587,21 @@ impl Host for Server {
         net.keep(self.network)
     }
 
-    fn free_memory_mib(&self, _: &[&Machine]) -> Result<u64> {
-        memory_for_machines()
+    fn free_memory(&self) -> Result<(u64, Pressure)> {
+        let free = number(&fs::read_to_string("/proc/meminfo")?, "MemAvailable:");
+        let free = free.context("how much memory is free")?;
+        Ok((free / 1024, Pressure::None))
+    }
+
+    /// Past the first of these the kernel slows them down and takes what they
+    /// can do without, and past the second it ends one of them. Without that
+    /// it would choose among all that runs here.
+    fn hold_to(&self, mib: u64) -> Result<()> {
+        let (high, most) = (mib, mib + 1024);
+        set_of_slice(&[
+            &format!("MemoryHigh={high}M"),
+            &format!("MemoryMax={most}M"),
+        ])
     }
 
     fn image<'a>(
@@ -642,6 +641,13 @@ impl Host for Server {
     fn begin_turning_off(&self, _: &Path, account: &str) -> Result<()> {
         setup::begin_turning_off(account)
     }
+}
+
+/// Sets what all machines have together, until the server restarts.
+fn set_of_slice(properties: &[&str]) -> Result<()> {
+    let set = ["set-property", "--runtime", SLICE];
+    command("systemctl", &[&set[..], properties].concat())?;
+    Ok(())
 }
 
 fn text(path: &Path) -> Result<&str> {

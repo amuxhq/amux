@@ -8,13 +8,11 @@ use std::sync::{Arc, Weak};
 use futures_util::StreamExt as _;
 use link_layer::trust::Role;
 use tonic::service::RoutesBuilder;
-use tonic::{Request, Response, Status, Streaming};
+use tonic::{Request, Response, Status};
 use wire::sandbox_control_service_server::SandboxControlService;
-use wire::sign_in_program_request::Step;
 use wire::{
-    ErrorCode, HoldAwakeRequest, HoldAwakeResponse, SignInProgramRequest, SignInProgramResponse,
-    SleepRequest, SleepResponse, TellSetUpRequest, TellSetUpResponse, WatchSandboxRequest,
-    WatchSandboxResponse,
+    ErrorCode, HoldAwakeRequest, HoldAwakeResponse, SleepRequest, SleepResponse, TellSetUpRequest,
+    TellSetUpResponse, WatchSandboxRequest, WatchSandboxResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -61,7 +59,6 @@ fn sandboxed(runtime: &ProfileRuntime) -> Result<&Arc<Sandboxed>, Status> {
 impl SandboxControlService for Control {
     type WatchSandboxStream = EventStream<WatchSandboxResponse>;
     type HoldAwakeStream = EventStream<HoldAwakeResponse>;
-    type SignInProgramStream = EventStream<SignInProgramResponse>;
 
     async fn watch_sandbox(
         &self,
@@ -115,23 +112,5 @@ impl SandboxControlService for Control {
         let told = sandboxed.tell_set_up(&runtime, request.into_inner());
         told.await.map_err(status)?;
         Ok(Response::new(TellSetUpResponse {}))
-    }
-
-    async fn sign_in_program(
-        &self,
-        request: Request<Streaming<SignInProgramRequest>>,
-    ) -> Result<Response<Self::SignInProgramStream>, Status> {
-        let runtime = self.controlled(&request)?;
-        let mut asked = request.into_inner();
-        let Some(Step::Program(program)) = asked.message().await?.and_then(|asked| asked.step)
-        else {
-            return Err(super::sandboxes::first_names("program"));
-        };
-        let answers = super::sandboxes::typed(asked, |asked| match asked.step {
-            Some(Step::Typed(typed)) => Some(typed),
-            _ => None,
-        });
-        let steps = sandboxed(&runtime)?.sign_in(&runtime, &program, answers.boxed());
-        steps.map(Response::new).map_err(status)
     }
 }

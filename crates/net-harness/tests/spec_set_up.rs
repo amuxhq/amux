@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use net_harness::submission;
 use node::HostId;
+use node::shared::sandboxes::set_up;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::{CopyRef, MachineRef, Power};
@@ -20,8 +21,8 @@ use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
 use wire::{
-    SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript, SharedSandbox, SharedSetUp,
-    SharedSetUpScript,
+    SandboxPurpose, SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript,
+    SharedSandbox, SharedSetUp, SharedSetUpScript,
 };
 
 use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
@@ -82,8 +83,12 @@ struct Story {
 impl Story {
     /// A shop with `files` that nobody has set up.
     async fn new(files: &[(&str, &str)]) -> Self {
+        Self::on(&["desk"], files).await
+    }
+
+    async fn on(devices: &[&str], files: &[(&str, &str)]) -> Self {
         Self {
-            world: World::with(&["desk"], quick(), opens(), files).await,
+            world: World::with(devices, quick(), opens(), files).await,
             tasks: Vec::new(),
         }
     }
@@ -162,11 +167,27 @@ impl Story {
     }
 
     fn known(&self) -> SharedSetUp {
-        let runtime = self.world.net.runtime("desk").unwrap();
-        let known = runtime
-            .shared()
-            .read(|list| node::shared::sandboxes::set_up(list, SHOP));
+        self.known_on("desk")
+    }
+
+    fn known_on(&self, device: &str) -> SharedSetUp {
+        let runtime = self.world.net.runtime(device).unwrap();
+        let at = self.world.set_up_at(SHOP);
+        let known = runtime.shared().read(|list| set_up(list, &at));
         known.unwrap_or_default()
+    }
+
+    /// As if the last copy had begun two days before: one is made once a day
+    /// at most, and a start does not ask for what was fetched just now.
+    fn days_go_by(&self) {
+        let mut known = self.known();
+        known.run.as_mut().unwrap().began_at_ms -= 2 * 24 * 60 * 60_000;
+        let copy = MachineRef(known.copy.clone().unwrap().id);
+        let shop = self.folders().folder(&copy).join("work/shop");
+        let _ = std::fs::remove_file(shop.join(".git/amux-fetched"));
+        let desk = self.world.net.runtime("desk").unwrap();
+        let name = self.world.set_up_at(SHOP).name();
+        desk.shared().set(&name, known.encode_to_vec()).unwrap();
     }
 
     /// The script a person said yes to.
@@ -198,8 +219,8 @@ impl Story {
     async fn until_copied(&self, old: &str) -> String {
         let made = self.world.until("a copy to be made", || async {
             let known = self.known();
-            match &known.copies[..] {
-                [copy] if copy.id != old => Ok(copy.id.clone()),
+            match &known.copy {
+                Some(copy) if copy.id != old => Ok(copy.id.clone()),
                 _ => Err(format!("{known:?}")),
             }
         });
@@ -231,7 +252,7 @@ impl Story {
     async fn until_no_clean_machine(&self) {
         let gone = self.world.until("the clean machine to be gone", || async {
             let sandboxes = self.sandboxes();
-            let left = sandboxes.iter().filter(|(_, one)| one.for_copy).count();
+            let left = sandboxes.iter().filter(|(_, one)| is_for_copy(one)).count();
             let machines = self.world.machines().await.len();
             (left == 0 && machines == sandboxes.len())
                 .then_some(())
@@ -270,6 +291,10 @@ impl Story {
         self.world.net.stop_daemon("desk").await.unwrap();
         self.world.net.restart_daemon("desk").await.unwrap();
     }
+}
+
+fn is_for_copy(sandbox: &SharedSandbox) -> bool {
+    sandbox.purpose() == SandboxPurpose::Copy
 }
 
 /// Files under `folder` that have `text` in them.
@@ -503,7 +528,7 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.world.until_says("desk", "no such tool").await;
     story.until_asked(0, 2).await;
     let known = story.known();
-    assert_eq!((story.saved(), &known.copies[..]), (None, &[][..]));
+    assert_eq!((story.saved(), known.copy), (None, None));
     story.answer(0, 2, SetUpAnswer::Use).await;
     story.until_copied("").await;
     story.start(opens()).await;
@@ -535,8 +560,7 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     story.answer(0, 1, SetUpAnswer::Use).await;
     story.world.until_says("desk", "A pity.").await;
     assert_eq!(story.saved().as_deref(), Some(WORKS));
-    let copies = story.known().copies;
-    assert!(copies.len() == 1 && copies[0].id == copy, "{copies:?}");
+    assert_eq!(story.known().copy.unwrap().id, copy);
     story.until_no_clean_machine().await;
     story.world.end().await;
 }
@@ -613,7 +637,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
         share_file(&story.world, SHOP, path, contents);
     }
     let sign_in = wire::SharedSignIn {
-        secret: SIGN_IN.into(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(SIGN_IN.into())),
         ..wire::SharedSignIn::default()
     };
     let desk = story.world.net.runtime("desk").unwrap();
@@ -721,7 +745,9 @@ async fn a_file_the_branch_has_in_git_is_left_alone_and_said() {
     story.start(opens()).await;
     story.until_task_opens(0).await;
     let said = story.until_is_said(0, "which are in Git", |_, shop| {
-        (!shop.files_in_git.is_empty()).then(|| shop.files_in_git.clone())
+        let files = shop.files.iter().filter(|file| file.in_git);
+        let in_git: Vec<String> = files.map(|file| file.path.clone()).collect();
+        (!in_git.is_empty()).then_some(in_git)
     });
     assert_eq!(said.await, [path]);
     assert_eq!(story.in_task(0, &format!("cat {path}")).await, theirs);
@@ -755,7 +781,7 @@ async fn a_copy_is_made_wherever_its_device_was_stopped() {
             if seen.insert(format!("{run:?}")) {
                 story.shut_and_open().await;
             }
-            if run.standing() != wire::SetUpStanding::Working && !run.tells
+            if run.standing() != wire::SetUpStanding::Working && run.tells.is_none()
                 || run.standing() == wire::SetUpStanding::Ready
             {
                 break;
@@ -773,7 +799,7 @@ async fn a_copy_is_made_wherever_its_device_was_stopped() {
         store.last_n(&row.agent, 200).unwrap()
     });
     let items = items.await.unwrap();
-    let told = |item: &&store::Item| item.text.contains("did not work on a clean machine");
+    let told = |item: &&store::Item| item.text.contains("but it did not work on a clean");
     assert_eq!(items.iter().filter(told).count(), 1);
     drop(desk);
     assert_eq!(story.sandboxes().len(), 1);
@@ -781,8 +807,8 @@ async fn a_copy_is_made_wherever_its_device_was_stopped() {
 }
 
 /// A package was added since the copy was made. The next task sets that up on
-/// its own machine and starts, and one more copy is made behind it, for those
-/// after.
+/// its own machine and starts, and the copy is brought up to date behind it, for
+/// those after. Its person has one made that nothing older is on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
     let files = [
@@ -796,25 +822,111 @@ async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
 
     let changed = [("package-lock.json", "coffee\n")];
     story.world.net.repository("acme/shop", &changed).unwrap();
-    // A copy is made afresh once a day at most.
-    let days = 2 * 24 * 60 * 60_000;
-    let mut known = story.known();
-    known.copies[0].made_at_ms -= days;
-    known.run.as_mut().unwrap().began_at_ms -= days;
-    let desk = story.world.net.runtime("desk").unwrap();
-    let known = known.encode_to_vec();
-    desk.shared().set(&format!("set-up/{SHOP}"), known).unwrap();
-    drop(desk);
+    story.days_go_by();
     story.start(opens()).await;
     story.until_task_opens(1).await;
     let had = story.in_task(1, "cat node_modules").await;
     assert_eq!(had, "tea\ncoffee\n");
 
-    story.until_copied(&old).await;
+    let updated = story.until_copied(&old).await;
+    assert_eq!(story.known().copy.unwrap().updates, 1);
     story.start(opens()).await;
     story.until_task_opens(2).await;
-    assert_eq!(story.in_task(2, "cat node_modules").await, "coffee\n");
-    assert_eq!(story.sandboxes().len(), 3);
+    let had = story.in_task(2, "cat node_modules").await;
+    assert_eq!(had, "tea\ncoffee\n");
+
+    let asked = wire::BuildCleanCopyRequest {
+        repository: SHOP.into(),
+        provider_id: story.world.account.as_bytes().to_vec(),
+    };
+    let mut service = story.world.service("desk").await;
+    service.build_clean_copy(asked).await.unwrap();
+    let clean = story.until_copied(&updated).await;
+    let provider = story.world.ground.provider();
+    let one = story.world.until("the older copies to be gone", || async {
+        let copies = provider.list().await.unwrap().copies;
+        match &copies[..] {
+            [copy] if copy.id.0 == clean => Ok(()),
+            _ => Err(format!("{copies:?}")),
+        }
+    });
+    one.await.unwrap();
+    story.start(opens()).await;
+    story.until_task_opens(3).await;
+    assert_eq!(story.in_task(3, "cat node_modules").await, "coffee\n");
+    assert_eq!(story.sandboxes().len(), 4);
+    story.world.end().await;
+}
+
+/// A copy could not be brought up to date: new sandboxes go on starting from
+/// it, and the next one is made on a new machine.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_an_update_that_failed_the_next_copy_is_a_clean_one() {
+    let files = [
+        (".agents/setup", "cat package-lock.json >> node_modules\n"),
+        ("package-lock.json", "tea\n"),
+    ];
+    let mut story = Story::new(&files).await;
+    story.start(opens()).await;
+    story.until_task_opens(0).await;
+    let old = story.until_copied("").await;
+
+    let changed = [("package-lock.json", "coffee\n")];
+    story.world.net.repository("acme/shop", &changed).unwrap();
+    story.days_go_by();
+    let refuses = (Verb::SaveCopy, Fault::Refused);
+    story.folders().rules().go_wrong(refuses.0, refuses.1);
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    story.until_lost().await;
+    story.until_no_clean_machine().await;
+    assert_eq!(story.known().copy.unwrap().id, old);
+
+    story.days_go_by();
+    story.start(opens()).await;
+    story.until_task_opens(2).await;
+    let had = story.in_task(2, "cat node_modules").await;
+    assert_eq!(had, "tea\ncoffee\n");
+    story.until_copied(&old).await;
+    assert_eq!(story.known().copy.unwrap().updates, 0);
+    story.start(opens()).await;
+    story.until_task_opens(3).await;
+    assert_eq!(story.in_task(3, "cat node_modules").await, "coffee\n");
+    story.world.end().await;
+}
+
+/// Its person says yes and shuts the computer. The machine finishes, and their
+/// other computer keeps its disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_is_finished_by_whichever_device_is_on() {
+    let mut story = Story::on(&["desk", "laptop"], &[]).await;
+    let gate = tempfile::tempdir().unwrap();
+    let begun = gate.path().join("begun");
+    let goes_on = gate.path().join("goes-on");
+    let script = format!(
+        "touch {}; until [ -e {} ]; do sleep 0.1; done; {WORKS}",
+        begun.display(),
+        goes_on.display()
+    );
+    story
+        .start([proposes(&script), says_and_ends(OPENED)].concat())
+        .await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let runs = story.world.until("the script to run", || async {
+        begun.exists().then_some(()).ok_or("it does not yet")
+    });
+    runs.await.unwrap();
+    story.world.net.stop_daemon("desk").await.unwrap();
+    std::fs::write(&goes_on, "").unwrap();
+    let kept = story.world.until("the laptop to keep it", || async {
+        let known = story.known_on("laptop");
+        known.copy.clone().ok_or(format!("{known:?}"))
+    });
+    kept.await.unwrap();
+    assert_eq!(story.folders().rules().created.len(), 2);
+    story.world.net.restart_daemon("desk").await.unwrap();
+    story.until_copied("").await;
     story.world.end().await;
 }
 
@@ -846,7 +958,7 @@ ps -eo args | grep -c '[s]leep 5432' || true"#;
 async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) -> String {
     use sandbox_core::provider::{CopyRef, From, MachineName, Power};
     let provider = world.ground.provider();
-    let from = From::Copy(CopyRef(known.copies[0].id.clone()));
+    let from = From::Copy(CopyRef(known.copy.clone().unwrap().id));
     let Ground::Real(real) = &world.ground else {
         unreachable!("a pretend machine's disk is a folder to look in");
     };
@@ -879,6 +991,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
 fn share_file(world: &World, address: &str, path: &str, contents: &str) {
     let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
+        ..wire::SharedFile::default()
     };
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("file/{address}//{path}");
@@ -967,7 +1080,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
     let sign_in = wire::SharedSignIn {
-        secret: token.clone(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(token.clone())),
         ..wire::SharedSignIn::default()
     };
     let sign_in = sign_in.encode_to_vec();
@@ -1003,9 +1116,8 @@ async fn a_real_claude_sets_a_repository_up() {
         loop {
             let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
             let phase = row.await.unwrap().map(|row| row.status.phase());
-            let run = desk
-                .shared()
-                .read(|list| node::shared::sandboxes::set_up(list, &real.repository));
+            let place = story.world.set_up_at(&real.repository);
+            let run = desk.shared().read(|list| set_up(list, &place));
             known = run.unwrap_or_default();
             let run = known.run.clone().unwrap_or_default();
             let copying = known.run.is_some() && run.standing() == wire::SetUpStanding::Working;
@@ -1041,7 +1153,7 @@ async fn a_real_claude_sets_a_repository_up() {
                 continue;
             }
             // Its agent hears of one that does not work, and has another turn.
-            let telling = run.tells && run.standing() == wire::SetUpStanding::Failed;
+            let telling = run.tells.is_some() && run.standing() == wire::SetUpStanding::Failed;
             // One that asks its person about the task is done with the setup.
             let done = [Some(wire::Phase::Idle), Some(wire::Phase::NeedsYou)].contains(&phase);
             if done && !copying && !telling {
@@ -1058,12 +1170,12 @@ async fn a_real_claude_sets_a_repository_up() {
     }
     let up = *up.lock().unwrap();
     println!(
-        "\nits machines were up for {up:.0?} in all, copies: {:?}",
-        known.copies
+        "\nits machines were up for {up:.0?} in all, copy: {:?}",
+        known.copy
     );
     let secrets = [Some(&*token), is_ours.then_some(SECRET)];
     for secret in secrets.into_iter().flatten() {
-        if known.copies.is_empty() {
+        if known.copy.is_none() {
             break;
         }
         let found = looks_through_copy(&story.world, &known, secret).await;

@@ -7,8 +7,6 @@
 use serde::{Deserialize, Serialize};
 
 const GIB: u64 = 1 << 30;
-/// What one sandbox gets where there is enough.
-pub const SANDBOX_GB: u32 = 8;
 /// Less than this starts none.
 pub const LEAST_MEMORY_GB: u32 = 2;
 pub const LEAST_DISK_GB: u32 = 20;
@@ -34,7 +32,6 @@ pub struct Server {
     pub runs_machines: bool,
     /// It is one itself, on somebody else's computer more often than not.
     pub is_a_machine: bool,
-    pub free_memory_mib: u64,
     pub all_memory_mib: u64,
     pub free_disk: u64,
     /// This build of amux names a sandbox image to start machines from.
@@ -65,7 +62,6 @@ impl Server {
         Server {
             runs_machines: has("vmx") || has("svm"),
             is_a_machine: has("hypervisor"),
-            free_memory_mib: mib("MemAvailable:"),
             all_memory_mib: mib("MemTotal:"),
             ..self
         }
@@ -83,8 +79,8 @@ impl Server {
         Some(match () {
             () if system.is_some() => return system,
             () if offer.memory_gb < LEAST_MEMORY_GB => format!(
-                "It has {} GB of memory free, and one sandbox needs 3 GB",
-                self.free_memory_mib / 1024
+                "It has {} GB of memory, and sandboxes need 8 GB",
+                whole_gb(self.all_memory_mib)
             ),
             () if offer.disk_gb < LEAST_DISK_GB => format!(
                 "It has {} GB of disk free, and sandboxes need 40 GB",
@@ -127,22 +123,40 @@ impl Server {
         })
     }
 
-    /// What to offer someone turning this on, in whole sandboxes: three
-    /// quarters of the memory that is free, and half the free disk, from
-    /// 50 GB to 500 GB, with 20 GB left.
+    /// What to offer someone turning this on. It goes by what the computer
+    /// has: sandboxes take only what they use, and what is free now says
+    /// little about tomorrow. It never comes to more than half of the disk
+    /// that is free.
     pub fn suggest(&self) -> Amounts {
-        let memory_gb = (self.free_memory_mib / 4 * 3 / 1024) as u32;
-        let disk = (self.free_disk / 2)
-            .clamp(50 * GIB, 500 * GIB)
-            .min(self.free_disk.saturating_sub(20 * GIB));
+        let all = whole_gb(self.all_memory_mib);
+        let (memory_gb, disk_gb) = match all {
+            0..32 => (all * 3 / 8, 60),
+            32..64 => (all / 2, 100),
+            _ => (all / 2, 200),
+        };
+        let half = (self.free_disk / 2 / GIB) as u32 / 10 * 10;
         Amounts {
-            memory_gb: match memory_gb / SANDBOX_GB {
-                0 => memory_gb,
-                sandboxes => sandboxes * SANDBOX_GB,
-            },
-            disk_gb: (disk / GIB / 10 * 10) as u32,
+            memory_gb,
+            disk_gb: disk_gb.min(half),
         }
     }
+}
+
+/// The memory a computer was sold with. Its system says a little less, for
+/// what the hardware keeps.
+fn whole_gb(mib: u64) -> u32 {
+    (mib.div_ceil(1024) as u32).next_multiple_of(4)
+}
+
+/// The sizes one sandbox may have where sandboxes have `given_gb` between
+/// them, smallest first, and which of them is the usual one on a computer
+/// with `all_mib` of memory.
+pub fn sizes(given_gb: u32, all_mib: u64) -> (Vec<u32>, u32) {
+    let given = given_gb.max(LEAST_MEMORY_GB);
+    let doubles = (1..).map(|power| 1 << power).take_while(|gb| *gb < given);
+    let sizes = doubles.chain([given]).collect();
+    let usual = if whole_gb(all_mib) <= 16 { 4 } else { 8 };
+    (sizes, usual.min(given))
 }
 
 /// What a person allows all the sandboxes on a server.
@@ -154,8 +168,8 @@ pub struct Amounts {
 }
 
 impl Amounts {
-    /// Why a server doesn't give these, where sandboxes have `had_gb` of its
-    /// disk already.
+    /// Why a server doesn't give these, where sandboxes were given `had_gb` of
+    /// its disk before.
     pub fn refused(self, server: &Server, had_gb: u32) -> Option<String> {
         let all = (server.all_memory_mib / 1024) as u32;
         let free = (server.free_disk / GIB) as u32;
@@ -168,7 +182,7 @@ impl Amounts {
                 format!("Sandboxes need at least {LEAST_DISK_GB} GB of disk.")
             }
             () if self.memory_gb > all => format!("This {it} has {all} GB of memory."),
-            () if self.disk_gb >= free + had_gb => {
+            () if self.disk_gb > had_gb && self.disk_gb >= free + had_gb => {
                 format!("This {it} has {free} GB of disk free.")
             }
             () => return None,
@@ -248,7 +262,7 @@ mod tests {
     /// A rented server with room for five, as its files say it.
     fn server() -> Server {
         let processor = "processor\t: 0\nflags\t\t: fpu vme svm avx2\n";
-        let memory = "MemTotal:       65536000 kB\nMemFree: 1 kB\nMemAvailable:   60817408 kB\n";
+        let memory = "MemTotal:       65536000 kB\nMemFree: 1 kB\n";
         Server {
             mac: None,
             is_x86_64: true,
@@ -257,7 +271,6 @@ mod tests {
             has_cgroup_2: true,
             runs_machines: false,
             is_a_machine: false,
-            free_memory_mib: 0,
             all_memory_mib: 0,
             free_disk: 310 * GIB,
             has_image: true,
@@ -286,7 +299,7 @@ mod tests {
                 |at| (at.runs_machines, at.is_a_machine) = (false, true),
                 "The company you rent it from",
             ),
-            (|at| at.free_memory_mib = 2 * 1024, "2 GB of memory free"),
+            (|at| at.all_memory_mib = 3900, "4 GB of memory"),
             (|at| at.free_disk = 39 * GIB, "39 GB of disk free"),
             (|at| at.has_image = false, "no sandbox image"),
         ] {
@@ -343,26 +356,35 @@ mod tests {
         assert!(!read.runs_machines && read.is_a_machine);
     }
 
+    /// As each is sold, and as its system says it.
     #[test]
-    fn whole_sandboxes_are_offered_where_one_fits() {
-        for (free_memory_gb, free_disk_gb, memory_gb, disk_gb) in [
-            (58, 310, 40, 150),
-            (58, 140, 40, 70),
-            (11, 2000, 8, 500),
-            // Three quarters of ten is less than one: what there is, then.
-            (10, 75, 7, 50),
-            (6, 45, 4, 20),
-            (2, 10, 1, 0),
+    fn what_is_offered_goes_by_what_the_computer_has() {
+        for (all_mib, free_disk_gb, memory_gb, disk_gb) in [
+            (16 << 10, 412, 6, 60),
+            (15_700, 412, 6, 60),
+            (32 << 10, 412, 16, 100),
+            (62 << 10, 412, 32, 200),
+            (128 << 10, 2000, 64, 200),
+            (8 << 10, 100, 3, 50),
+            (32 << 10, 90, 16, 40),
         ] {
             let mut at = server();
-            at.free_memory_mib = free_memory_gb * 1024;
+            at.all_memory_mib = all_mib;
             at.free_disk = free_disk_gb * GIB;
             let offered = Amounts { memory_gb, disk_gb };
-            assert_eq!(at.suggest(), offered, "{free_memory_gb} and {free_disk_gb}");
-            if at.obstacle().is_none() {
-                assert_eq!(offered.refused(&at, 0), None, "what is offered is taken");
-            }
+            assert_eq!(at.suggest(), offered, "{all_mib} and {free_disk_gb}");
+            assert_eq!(at.obstacle(), None);
+            assert_eq!(offered.refused(&at, 0), None, "what is offered is taken");
         }
+    }
+
+    #[test]
+    fn one_sandbox_may_have_all_that_was_given() {
+        assert_eq!(sizes(6, 16 << 10), (vec![2, 4, 6], 4));
+        assert_eq!(sizes(16, 32 << 10), (vec![2, 4, 8, 16], 8));
+        assert_eq!(sizes(40, 62 << 10), (vec![2, 4, 8, 16, 32, 40], 8));
+        assert_eq!(sizes(3, 8 << 10), (vec![2, 3], 3));
+        assert_eq!(sizes(2, 64 << 10), (vec![2], 2));
     }
 
     #[test]

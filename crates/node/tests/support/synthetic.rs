@@ -546,7 +546,6 @@ async fn answer_input(
                         ),
                         text: match &envelope.body {
                             Some(wire::envelope::Body::Message(message)) => message.text.clone(),
-                            Some(wire::envelope::Body::Outcome(outcome)) => outcome.text.clone(),
                             Some(wire::envelope::Body::Report(wire::ChildReport {
                                 end: Some(wire::child_report::End::TurnEnded(turn)),
                                 ..

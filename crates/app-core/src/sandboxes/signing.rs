@@ -2,8 +2,8 @@
 //! code to give it, and sometimes with one to bring back.
 
 use wire::program_sign_in_card::State;
-use wire::sign_in_for_sandboxes_request::Step;
-use wire::{ProgramSignInPage, SignInForSandboxesRequest as Say};
+use wire::sign_in_program_request::{Begin, Step};
+use wire::{ProgramSignInPage, SignInFor, SignInProgramRequest as Say};
 
 use super::connect::ended;
 use crate::kit::{Cx, Edit, Effect, Field, ProfileId, Talking};
@@ -20,11 +20,20 @@ pub(super) struct Signing {
 }
 
 impl Signing {
-    pub(super) fn begin(profile: &ProfileId, program: String, cx: &mut Cx<'_>) -> Self {
-        let step = Some(Step::Program(program.clone()));
+    /// Asked of `here`, the device in front of the person.
+    pub(super) fn begin(
+        profile: &ProfileId,
+        here: &[u8],
+        program: String,
+        cx: &mut Cx<'_>,
+    ) -> Self {
+        let step = Some(Step::Begin(Begin {
+            program: program.clone(),
+            what_for: SignInFor::Sandboxes as i32,
+        }));
         Self {
             program,
-            talk: Some(cx.profile(profile).converse(Say { step })),
+            talk: Some(cx.host(profile, here).converse(Say { step })),
             page: None,
             answer: Field::default(),
             checking: false,

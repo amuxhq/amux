@@ -27,7 +27,7 @@ use prost::Message as _;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::sign_ins::{self, Places};
-use sandbox_guest::{programs, scripts};
+use sandbox_guest::{clock, programs, scripts};
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
@@ -92,6 +92,9 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
     // which only root may.
     if std::fs::read("/etc/machine-id").is_ok_and(|held| held.is_empty()) {
         let _ = std::process::Command::new("systemd-machine-id-setup").output();
+    }
+    if let Err(error) = clock::set_zone(&disk(), &config.time_zone) {
+        tracing::warn!(%error, zone = config.time_zone, "the time zone is not the person's");
     }
     let mut profiles = crate::profiles::list(root)?.into_iter();
     if !profiles.any(|profile| profile.id == id) {
@@ -180,6 +183,7 @@ pub fn whose(root: &Path) -> std::io::Result<Option<String>> {
     };
     let repository = held.repository.unwrap_or_default();
     let sandbox = wire::SharedSandbox {
+        purpose: wire::SandboxPurpose::Chat as i32,
         repository: repository.address,
         start_from: repository.start_from,
         pubkey: held.pubkey,
@@ -222,6 +226,15 @@ const TREES: &str = "trees";
 /// chat there it says nothing: that deletion was cut off, or failed.
 const IS_OVER: &str = "over";
 
+/// In the root, from when the computer this machine is on asks for its memory
+/// until the daemon next looks.
+const SLEEP_EARLY: &str = "sleep-early";
+
+/// Has the sandbox at `root` sleep now if nothing goes on in it.
+pub fn sleep_early(root: &Path) -> std::io::Result<()> {
+    std::fs::write(root.join(SLEEP_EARLY), "")
+}
+
 /// The chats of `own` among `rows`, each an agent and its parent. One started
 /// by another agent here is that chat's, not a chat.
 fn chats<'a>(
@@ -246,8 +259,10 @@ fn in_a_message(news: &News) -> String {
     match news {
         News::SetUpFailed(said) => format!(
             "This sandbox's setup failed, and you are working without it:\n\n{said}\n\nCarry on. \
-             Set up what your work needs yourself, and if `{}` is what is wrong, put that right.",
-            scripts::SET_UP
+             Set up what your work needs yourself, and if `{}` is what is wrong, put that right: \
+             this machine is {}, and it may have been written on another kind.",
+            scripts::SET_UP,
+            instructions::processor()
         ),
         News::NearlyFull => "This sandbox's disk is nearly full: less than 1 GB is left. Delete \
              what you don't need, such as build output, caches and unused Docker images, before \
@@ -675,8 +690,12 @@ impl Sandboxed {
         };
         let ways = self.ways();
         let free = os::fs::free_space(&self.root).ok();
+        let is_asked_early = std::fs::remove_file(self.root.join(SLEEP_EARLY)).is_ok();
         let mut act = {
             let mut now = self.now.lock().unwrap();
+            if is_asked_early {
+                now.rest.sleep_early();
+            }
             // Counted again under the lock a call enters by.
             let going_on = Work {
                 at_work: going_on.at_work || now.using > 0,
@@ -852,8 +871,10 @@ impl Sandboxed {
 
     /// Stops writing, and records that this run ended cleanly: a machine
     /// that loses its memory asleep then starts as after a clean shutdown.
-    async fn settle(&self, runtime: &Arc<ProfileRuntime>) -> bool {
+    async fn settle(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> bool {
         self.find_unpushed(runtime).await;
+        let sandboxed = self.clone();
+        let _ = tokio::task::spawn_blocking(move || sandboxed.looks_at_its_copy()).await;
         // Its provider saves the memory of a machine that sleeps. It is asked
         // again once no agent has a key any more.
         if runtime.drops_keys().await {

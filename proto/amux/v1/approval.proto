@@ -148,16 +148,15 @@ message OpenWebsite {
   repeated string secrets = 2;
 }
 
-// What came of a request, as its host tells the agent that made it. Only the
-// host writes one.
+// What came of a request, as the agent's own process tells the agent. It is on
+// the message's item in the chat (`AgentMessage.outcome`), whose text says it in
+// words, and never sent.
 message ApprovalOutcome {
-  // In words, for the agent: with the website's answer where it was allowed.
-  string text = 1;
-  ApprovalRequest request = 2;
-  ApprovalEnd end = 3;
+  ApprovalRequest request = 1;
+  ApprovalEnd end = 2;
   // What allowing it opened for reading. It stays open until the turn this
   // reaches the agent in has ended, or its person stops it before that.
-  optional OpenWebsite opened = 4;
+  optional OpenWebsite opened = 3;
 }
 
 enum ApprovalEnd {

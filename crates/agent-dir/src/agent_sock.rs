@@ -145,14 +145,15 @@ pub async fn write_answer<W: AsyncWrite + Unpin>(
 
 #[cfg(test)]
 mod tests {
-    use wire::{CreateAgentRequest, spawn_ask};
+    use wire::CreateAgentRequest;
 
     use super::*;
 
     fn of(request: CreateAgentRequest) -> SpawnAsk {
         SpawnAsk {
-            of: Some(spawn_ask::Of::Request(request)),
+            request: Some(request),
             host_id: vec![7; 16],
+            task: None,
         }
     }
 

@@ -13,7 +13,7 @@ use sandbox_core::provider::{
 };
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
-use wire::{ErrorCode, SandboxMachine, SandboxSize, SharedSandbox};
+use wire::{ErrorCode, SandboxMachine, SandboxPurpose, SandboxSize, SharedSandbox};
 
 use super::{Runtime, awake};
 use crate::HostId;
@@ -70,7 +70,9 @@ fn left_behind(list: &List, now_ms: i64) -> Vec<HostId> {
         entry.map_or(now_ms, |entry| entry.stamp.at_ms)
     };
     sandboxes(list)
-        .filter(|(id, sandbox)| sandbox.for_sign_in && since(id) + LEFT_AFTER <= now_ms)
+        .filter(|(id, sandbox)| {
+            sandbox.purpose() == SandboxPurpose::SignIn && since(id) + LEFT_AFTER <= now_ms
+        })
         .map(|(id, _)| id)
         .collect()
 }
@@ -340,9 +342,12 @@ mod tests {
     fn a_sandbox_left_from_a_sign_in_is_deleted_after_an_hour() {
         let mut list = List::default();
         let (task, signs_in) = (HostId::from_u128(1), HostId::from_u128(2));
-        for (id, for_sign_in) in [(task, false), (signs_in, true)] {
+        for (id, purpose) in [
+            (task, SandboxPurpose::Chat),
+            (signs_in, SandboxPurpose::SignIn),
+        ] {
             let sandbox = SharedSandbox {
-                for_sign_in,
+                purpose: purpose as i32,
                 ..SharedSandbox::default()
             };
             let name = format!("{SANDBOX}{id}");

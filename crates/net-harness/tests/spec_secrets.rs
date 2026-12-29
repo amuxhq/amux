@@ -581,9 +581,7 @@ async fn a_paired_device_that_is_not_theirs_is_told_nothing() {
 
     let to = host_id(&net, "mac");
     let mut link = edge(&net, "colleague").peer(to).await.unwrap();
-    let said = link
-        .peer
-        .follow_can_be_let_in(wire::FollowCanBeLetInRequest {});
+    let said = link.peer.sync_shared(wire::SyncSharedRequest::default());
     let mut said = said.await.unwrap().into_inner();
     let heard = tokio::time::timeout(Duration::from_millis(300), said.message()).await;
     assert!(heard.is_err(), "{heard:?}");

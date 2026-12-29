@@ -32,6 +32,9 @@ It needs Apple silicon and macOS 15.
 | Clones by | XFS or btrfs, else a pool | APFS |
 | Network | A link and `nft` rules | The engine opens each connection itself |
 | Address | One for each machine | The same for all, as no two meet |
+| What a machine holds | The `anon` of its cgroup | The footprint of its process |
+| When memory is short | The kernel holds all machines to what was given | Nothing does without root: macOS swaps and slows down |
+| What was given of the disk | Can't be made less than the pool | Goes both ways |
 | Memory that is free | Goes back when the machine sleeps | Goes back as Linux frees it |
 | Processor and image | x86-64 | ARM |
 | amux in new machines | The service's own | The release of the Mac's version for ARM Linux |
@@ -70,6 +73,18 @@ the Mac itself.
 
 Machines take processors a class below what a person starts themselves
 (`QOS_CLASS_UTILITY`), so an agent's build gives way to theirs.
+
+## Memory and disk
+
+The rules are [a server's](SANDBOX_SERVERS.md#limits). No kernel holds the
+machines to a limit here, so macOS's own word is listened to besides: while it
+says that memory is short no machine starts, and those doing nothing are asked to
+sleep; once it says that it is critical, one that somebody isn't looking at is
+stopped and saved. What the Mac could give is what macOS itself goes by when it
+asks programs for memory back (`kern.memorystatus_level`).
+
+A clone shares its blocks with what it was made from, so a file's size says
+little. What counts is what APFS says no other file has of it.
 
 ## Turning it off
 

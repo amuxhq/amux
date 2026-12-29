@@ -13,8 +13,8 @@ use link_layer::trust::{Role, Starter};
 use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
-    ErrorCode, Kind, SandboxConfig, SandboxRepository, SandboxStarter, SharedChat, SharedDevice,
-    SharedRepository, SharedSandbox, StartTaskRequest, StartTaskResponse,
+    ErrorCode, Kind, SandboxConfig, SandboxPurpose, SandboxRepository, SandboxStarter, SharedChat,
+    SharedDevice, SharedRepository, SharedSandbox, StartTaskRequest, StartTaskResponse,
 };
 
 use super::by_agent::none_connected;
@@ -166,6 +166,7 @@ impl ProfileRuntime {
             false => (by, None),
         };
         let sandbox = SharedSandbox {
+            purpose: SandboxPurpose::Chat as i32,
             chat: Some(chat),
             parent,
             started_by,

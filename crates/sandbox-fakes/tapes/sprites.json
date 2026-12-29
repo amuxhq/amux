@@ -4889,6 +4889,7 @@
     ],
     "gave": {
       "Ok": {
+        "disk_bytes": null,
         "id": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "name": "amux-test-1798273462-copy",
         "idle_since": null
@@ -5013,6 +5014,7 @@
       "Ok": {
         "copies": [
           {
+            "disk_bytes": null,
             "id": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "name": "amux-test-1798273462-copy",
             "idle_since": null
@@ -5818,6 +5820,7 @@
       "Ok": {
         "copies": [
           {
+            "disk_bytes": null,
             "id": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "name": "amux-test-1798273462-copy",
             "idle_since": null

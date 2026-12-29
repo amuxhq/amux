@@ -904,12 +904,13 @@ async fn starts_and_locks(day: &mut Day) -> Step {
         let from = Instant::now();
         loop {
             let phone = day.world.net.runtime(PHONE).map_err(words)?;
+            let at = day.world.set_up_at(&day.repository);
             let known = phone
                 .shared()
-                .read(|list| node::shared::sandboxes::set_up(list, &day.repository));
+                .read(|list| node::shared::sandboxes::set_up(list, &at));
             let known = known.unwrap_or_default();
             let run = known.run.clone().unwrap_or_default();
-            if !known.copies.is_empty() {
+            if known.copy.is_some() {
                 let took = from.elapsed().as_secs_f32();
                 day.record.sees(format!(
                     "new sandboxes start ready, {took:.0} s after the yes"
@@ -1610,8 +1611,8 @@ async fn removes_the_phone(day: &mut Day) -> Step {
     drop(desk);
     let from = Instant::now();
     day.record.sees(format!(
-        "the desk: the phone is unpaired, everywhere; to replace: {}",
-        unpaired.to_replace.join(", ")
+        "the desk: the phone is unpaired, everywhere; to replace: {:?}",
+        unpaired.to_replace
     ));
     day.looks_at(&chat);
     let mut refused = None;
@@ -1796,7 +1797,7 @@ async fn the_ten_steps_of_a_persons_day() {
     let phone = world.net.runtime(PHONE).unwrap();
     for (program, secret) in claude.into_iter().chain([github]) {
         let sign_in = wire::SharedSignIn {
-            secret,
+            sign_in: Some(wire::shared_sign_in::SignIn::Token(secret)),
             ..wire::SharedSignIn::default()
         };
         let name = format!("sign-in/{program}");

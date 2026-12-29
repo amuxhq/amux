@@ -51,6 +51,13 @@ pub trait SandboxProvider: Send + Sync {
     /// Answers once that is under way.
     async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError>;
 
+    /// Says that somebody looks at the machine, for as long as it is polled.
+    /// Only a computer that machines share the memory of makes anything of
+    /// that.
+    async fn watch(&self, _: &MachineName) {
+        std::future::pending().await
+    }
+
     /// Deletes a machine, in whatever state. One already gone is success, and
     /// so is one that has become a copy ([`Self::save_copy`]), which is left.
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError>;

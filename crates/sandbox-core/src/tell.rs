@@ -13,27 +13,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use crate::device::{Ms, Trouble};
 
-use crate::device::Ms;
-
-/// What only the person can put right.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Stop {
-    /// The provider takes the account's key no more.
-    Key,
-    /// The account's plan allows no more, or has to be paid.
-    Plan,
-    /// The provider won't have this one, at the size it is.
-    Refused,
-    NeverAnswered,
-    Gone,
-}
-
-impl Stop {
-    pub fn is_of_account(self) -> bool {
-        matches!(self, Self::Key | Self::Plan)
-    }
+/// Whether the person is told of it. amux Pro is not among them: without it
+/// nothing is sent.
+fn is_told(trouble: Trouble) -> bool {
+    trouble.is_hopeless() && trouble != Trouble::NeedsPro
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,9 +33,9 @@ pub enum Tell {
 #[derive(Clone, Debug)]
 pub struct Tells<T> {
     /// What stops each that was wanted as it was met, and since when.
-    stopped: BTreeMap<T, (Stop, Ms)>,
+    stopped: BTreeMap<T, (Trouble, Ms)>,
     /// Those told, by the sandbox where it is about one.
-    told: BTreeSet<(Stop, Option<T>)>,
+    told: BTreeSet<(Trouble, Option<T>)>,
     /// When the account's entry was last written, by the device that did.
     changed_at: Option<i64>,
 }
@@ -66,19 +51,27 @@ impl<T> Default for Tells<T> {
 }
 
 impl<T: Copy + Ord> Tells<T> {
-    /// `stop` is what stops `who` now, if anything of the kind does, and
-    /// `wanted` whether somebody wants it. `wait` is how long that has to
-    /// last. Answered with [`Tell::Now`], whoever asks tells it.
-    pub fn stands(&mut self, who: T, stop: Option<Stop>, wanted: bool, wait: Ms, now: Ms) -> Tell {
-        let met = self.stopped.get(&who).filter(|met| Some(met.0) == stop);
+    /// `trouble` is what is in the way of `who` now, and `wanted` whether
+    /// somebody wants it. `wait` is how long that has to last. Answered with
+    /// [`Tell::Now`], whoever asks tells it.
+    pub fn stands(
+        &mut self,
+        who: T,
+        trouble: Option<Trouble>,
+        wanted: bool,
+        wait: Ms,
+        now: Ms,
+    ) -> Tell {
+        let trouble = trouble.filter(|trouble| is_told(*trouble));
+        let met = self.stopped.get(&who).filter(|met| Some(met.0) == trouble);
         let since = met.map_or(now, |met| met.1);
-        let Some(stop) = stop.filter(|_| met.is_some() || wanted) else {
+        let Some(trouble) = trouble.filter(|_| met.is_some() || wanted) else {
             self.stopped.remove(&who);
             return Tell::Nothing;
         };
-        self.stopped.insert(who, (stop, since));
+        self.stopped.insert(who, (trouble, since));
         let at = since + wait;
-        let told = (stop, (!stop.is_of_account()).then_some(who));
+        let told = (trouble, (!trouble.is_the_accounts()).then_some(who));
         if self.told.contains(&told) {
             return Tell::Nothing;
         }
@@ -92,8 +85,9 @@ impl<T: Copy + Ord> Tells<T> {
     /// The provider started one, so its key and its plan are good. What it
     /// refused before is over, though another may not have asked since.
     pub fn started(&mut self) {
-        self.told.retain(|(stop, _)| !stop.is_of_account());
-        self.stopped.retain(|_, (stop, _)| !stop.is_of_account());
+        self.told.retain(|(trouble, _)| !trouble.is_the_accounts());
+        self.stopped
+            .retain(|_, (trouble, _)| !trouble.is_the_accounts());
     }
 
     /// `who` is up.
@@ -117,12 +111,12 @@ mod tests {
     const WAIT: Ms = 30_000;
 
     /// Somebody wants `who`, which `stop` stops.
-    fn wanted(tells: &mut Tells<u64>, who: u64, stop: Stop, now: Ms) -> Tell {
+    fn wanted(tells: &mut Tells<u64>, who: u64, stop: Trouble, now: Ms) -> Tell {
         tells.stands(who, Some(stop), true, WAIT, now)
     }
 
     /// The same, and nobody does.
-    fn left(tells: &mut Tells<u64>, who: u64, stop: Stop, now: Ms) -> Tell {
+    fn left(tells: &mut Tells<u64>, who: u64, stop: Trouble, now: Ms) -> Tell {
         tells.stands(who, Some(stop), false, WAIT, now)
     }
 
@@ -130,11 +124,11 @@ mod tests {
     fn a_trouble_is_told_once_after_the_wait_though_whoever_waited_was_refused() {
         let mut tells = Tells::default();
         for stop in [
-            Stop::Key,
-            Stop::Plan,
-            Stop::Refused,
-            Stop::NeverAnswered,
-            Stop::Gone,
+            Trouble::SignIn,
+            Trouble::Plan,
+            Trouble::Refused,
+            Trouble::NeverAnswered,
+            Trouble::Gone,
         ] {
             assert_eq!(wanted(&mut tells, 1, stop, 5_000), Tell::At(35_000));
             assert_eq!(left(&mut tells, 1, stop, 5_001), Tell::At(35_000));
@@ -148,18 +142,27 @@ mod tests {
     #[test]
     fn one_that_is_over_by_then_or_that_nobody_wanted_is_not_told() {
         let mut tells = Tells::default();
-        assert_eq!(left(&mut tells, 1, Stop::Key, 0), Tell::Nothing);
-        assert_eq!(left(&mut tells, 1, Stop::Key, WAIT), Tell::Nothing);
-        assert_eq!(wanted(&mut tells, 1, Stop::Key, 40_000), Tell::At(70_000));
+        for passes in [Trouble::NeedsPro, Trouble::Busy, Trouble::ServerOffline] {
+            assert_eq!(wanted(&mut tells, 1, passes, 0), Tell::Nothing);
+        }
+        assert_eq!(left(&mut tells, 1, Trouble::SignIn, 0), Tell::Nothing);
+        assert_eq!(left(&mut tells, 1, Trouble::SignIn, WAIT), Tell::Nothing);
+        assert_eq!(
+            wanted(&mut tells, 1, Trouble::SignIn, 40_000),
+            Tell::At(70_000)
+        );
         let over = tells.stands(1, None, true, WAIT, 60_000);
         assert_eq!(over, Tell::Nothing);
-        assert_eq!(left(&mut tells, 1, Stop::Key, 70_000), Tell::Nothing);
-        assert_eq!(wanted(&mut tells, 1, Stop::Key, 80_000), Tell::At(110_000));
+        assert_eq!(left(&mut tells, 1, Trouble::SignIn, 70_000), Tell::Nothing);
+        assert_eq!(
+            wanted(&mut tells, 1, Trouble::SignIn, 80_000),
+            Tell::At(110_000)
+        );
     }
 
     #[test]
     fn ten_stopped_by_their_account_are_told_once_by_the_first() {
-        for stop in [Stop::Key, Stop::Plan] {
+        for stop in [Trouble::SignIn, Trouble::Plan] {
             let mut tells = Tells::default();
             for who in 0..10 {
                 wanted(&mut tells, who, stop, who * 100);
@@ -175,7 +178,7 @@ mod tests {
 
     #[test]
     fn what_is_wrong_with_one_sandbox_is_told_of_each() {
-        for stop in [Stop::Refused, Stop::NeverAnswered, Stop::Gone] {
+        for stop in [Trouble::Refused, Trouble::NeverAnswered, Trouble::Gone] {
             let mut tells = Tells::default();
             for who in [1, 2] {
                 wanted(&mut tells, who, stop, 0);
@@ -187,7 +190,7 @@ mod tests {
     /// The device may still hold the old refusal: nobody has asked since.
     #[test]
     fn a_refusal_from_before_the_account_was_put_right_is_not_told_again() {
-        for stop in [Stop::Key, Stop::Plan] {
+        for stop in [Trouble::SignIn, Trouble::Plan] {
             for is_replaced in [true, false] {
                 let mut tells = Tells::default();
                 tells.account_is_of(7);
@@ -208,27 +211,30 @@ mod tests {
 
     #[test]
     fn it_is_told_again_once_it_was_put_right_and_came_back() {
-        fn told(tells: &mut Tells<u64>, stop: Stop, from: Ms) -> bool {
+        fn told(tells: &mut Tells<u64>, stop: Trouble, from: Ms) -> bool {
             tells.stands(1, None, true, WAIT, from);
             wanted(tells, 1, stop, from);
             left(tells, 1, stop, from + WAIT) == Tell::Now
         }
         let mut tells = Tells::default();
         tells.account_is_of(7);
-        assert!(told(&mut tells, Stop::Key, 0));
+        assert!(told(&mut tells, Trouble::SignIn, 0));
         // Its person asked for it again, and nothing had changed.
         tells.account_is_of(7);
-        assert!(!told(&mut tells, Stop::Key, 100_000));
+        assert!(!told(&mut tells, Trouble::SignIn, 100_000));
         tells.account_is_of(8);
-        assert!(told(&mut tells, Stop::Key, 200_000), "of another key");
+        assert!(told(&mut tells, Trouble::SignIn, 200_000), "of another key");
         tells.started();
-        assert!(told(&mut tells, Stop::Key, 300_000), "one had started");
+        assert!(
+            told(&mut tells, Trouble::SignIn, 300_000),
+            "one had started"
+        );
 
-        assert!(told(&mut tells, Stop::NeverAnswered, 400_000));
+        assert!(told(&mut tells, Trouble::NeverAnswered, 400_000));
         // It starts each time, and that is not what is wrong with it.
         tells.started();
-        assert!(!told(&mut tells, Stop::NeverAnswered, 500_000));
+        assert!(!told(&mut tells, Trouble::NeverAnswered, 500_000));
         tells.is_up(1);
-        assert!(told(&mut tells, Stop::NeverAnswered, 600_000));
+        assert!(told(&mut tells, Trouble::NeverAnswered, 600_000));
     }
 }

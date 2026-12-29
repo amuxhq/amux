@@ -112,7 +112,7 @@ impl Boxed {
         let page = self.window.app.screen().pages.new_agent.as_ref();
         let sandbox = page.and_then(|page| page.sandbox.as_ref());
         let sandbox = sandbox.expect("it runs in a sandbox");
-        let shop = (sandbox.repositories.iter()).find(|one| one.name == "shop");
+        let shop = (sandbox.choose.yours.iter()).find(|one| one.name == "shop");
         let pick = shop.expect("shop is offered").pick.clone();
         self.window.press(&pick);
         let field = FieldId::NewAgent(self.window.profile());
@@ -296,6 +296,9 @@ fn the_first(screens: &Screens) {
     at.show(screens, "sandboxes.new-first");
     at.says(|at| at.said.sign_ins[1].works = true);
     at.show(screens, "sandboxes.new-ready");
+    at.says(Sandboxes::to_choose);
+    at.new_does(NewAgentAct::ChoosingRepository(true));
+    at.show(screens, "sandboxes.choose-repository");
 }
 
 /// Which files its sandboxes are to get, one of them added by hand.

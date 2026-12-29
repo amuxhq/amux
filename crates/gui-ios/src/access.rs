@@ -214,7 +214,7 @@ impl ActionHandler for Acts {
     fn do_action(&mut self, mut request: ActionRequest) {
         request.action = other_way(request.action);
         if let Some(view) = self.0.load() {
-            view.tell(Input::Access(request));
+            view.acts(request);
         }
     }
 }

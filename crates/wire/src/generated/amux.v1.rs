@@ -11464,6 +11464,8 @@ pub struct UnpushedCount {
     /// Git could not say what is there, so there may be more.
     #[prost(bool, tag = "5")]
     pub is_unknown: bool,
+    #[prost(bool, tag = "6")]
+    pub has_files_outside_git: bool,
 }
 impl ::prost::Name for UnpushedCount {
     const NAME: &'static str = "UnpushedCount";
@@ -22277,13 +22279,20 @@ pub struct UnpushedWork {
     pub changed_files: u32,
     #[prost(uint32, tag = "3")]
     pub stashes: u32,
-    /// Commits on local branches that no remote has, by branch.
+    /// Commits that no remote has, by the local branch they are on. Each is
+    /// counted once: a branch merged into another is not among them.
     #[prost(message, repeated, tag = "4")]
     pub branches: ::prost::alloc::vec::Vec<UnpushedBranch>,
     /// Git could not say what is there, and why: there may be more than the
     /// rest of this says.
     #[prost(string, tag = "5")]
     pub unknown: ::prost::alloc::string::String,
+    /// Files and folders below this one that Git keeps nothing of, and that were
+    /// not there before the agent was: how many, and the first few by name.
+    #[prost(uint32, tag = "6")]
+    pub outside_git: u32,
+    #[prost(string, repeated, tag = "7")]
+    pub first_outside_git: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for UnpushedWork {
     const NAME: &'static str = "UnpushedWork";

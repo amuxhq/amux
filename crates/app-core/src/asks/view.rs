@@ -1,3 +1,6 @@
+use ui_state::Waiting;
+
+use super::rules::reaches_nobody;
 use super::{AnswerKey, AskField, Asks, AsksAct, Entered, Keys, Questions};
 use crate::approvals::{KeyView, asked};
 use crate::kit::{ChatId, Given, Shared, Told};
@@ -232,6 +235,8 @@ fn is_here(chat: &ChatId, told: &Told) -> bool {
 struct Offers<'a> {
     chat: &'a ChatId,
     card: &'a AskCard,
+    /// Why nothing of it can be answered now.
+    shut: Option<Why>,
 }
 
 impl Offers<'_> {
@@ -246,7 +251,7 @@ impl Offers<'_> {
             CardState::Dismissed => Offer::Hidden,
             CardState::Sending => Offer::Disabled(Why::Working),
             CardState::NotConfirmed => Offer::Disabled(Why::NotConfirmed),
-            CardState::Open | CardState::Rejected(_) => match not {
+            CardState::Open | CardState::Rejected(_) => match self.shut.clone().or(not) {
                 Some(why) => Offer::Disabled(why),
                 None => Offer::Ready(self.act(act)),
             },
@@ -275,7 +280,11 @@ impl Asks {
     pub fn view(&self, chat: &ChatId, way: Questions, told: &Told) -> Option<AsksView> {
         let card = self.card(chat, told)?;
         let spec = card.spec();
-        let of = Offers { chat, card: &card };
+        let of = Offers {
+            chat,
+            card: &card,
+            shut: reaches_nobody(chat, &card, told).then_some(Why::NotCurrent(Waiting::Detached)),
+        };
         // An ask that can only be read keeps nothing that was entered.
         let record;
         let entered = match &self.entered {

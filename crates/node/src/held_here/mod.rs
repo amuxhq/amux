@@ -63,12 +63,19 @@ pub struct Paths {
     pub account: Account,
     /// Finds out what the machine has now.
     pub facts: Arc<dyn Fn() -> Computer + Send + Sync>,
-    /// Turns sandboxes on where that takes no root, as on a Mac: whoever
-    /// starts the daemon holds them beside it.
-    pub turn_on: Option<TurnOn>,
+    /// Where that takes no root, as on a Mac: whoever starts the daemon holds
+    /// them beside it.
+    pub own: Option<Own>,
 }
 
-pub type TurnOn = Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>;
+/// What is done to sandboxes that nothing holds but this daemon.
+#[derive(Clone)]
+pub struct Own {
+    /// Turns them on.
+    pub turn_on: Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>,
+    /// Ends those that still run, as a power cut would.
+    pub end: Arc<dyn Fn() -> std::io::Result<()> + Send + Sync>,
+}
 
 impl std::fmt::Debug for Paths {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -95,12 +102,12 @@ impl Paths {
             look_every: LOOK_EVERY,
             account: account.ok()?,
             facts: Arc::new(facts),
-            turn_on: None,
+            own: None,
         })
     }
 
     /// Those of sandboxes that this daemon holds itself.
-    pub fn own(root: PathBuf, socket: PathBuf, turn_on: TurnOn) -> std::io::Result<Self> {
+    pub fn own(root: PathBuf, socket: PathBuf, own: Own) -> std::io::Result<Self> {
         Ok(Paths {
             root,
             socket,
@@ -109,7 +116,7 @@ impl Paths {
             look_every: LOOK_EVERY,
             account: Account::this()?,
             facts: Arc::new(facts),
-            turn_on: Some(turn_on),
+            own: Some(own),
         })
     }
 
@@ -351,7 +358,7 @@ impl ProfileRuntime {
         let (runtime, own) = (self.me(), self.held_here.clone());
         Some(tokio::spawn(async move {
             let account = paths.account.clone();
-            let root = match paths.turn_on {
+            let root = match paths.own {
                 Some(_) => Root::Free,
                 None => account.root(&paths.sudo).await,
             };

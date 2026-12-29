@@ -6,7 +6,7 @@
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, nothing, row, scroll, space, swiped, words};
-use gui::text::{Type, span};
+use gui::text::{Span, Type, span};
 use gui::window::accesskit::Role;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::{icons, middle};
@@ -267,6 +267,18 @@ pub fn header(look: &Look, said: &str) -> El<Do> {
     let set = look.detail.weight(SEMIBOLD);
     let said = words(span(said.to_owned(), set, MUTED)).role(Role::Heading);
     column([said]).pads([4.0, MARGIN, 0.0, inset])
+}
+
+/// Words with code between backticks.
+pub fn coded(look: &Look, said: &str, ink: Shade) -> Vec<Span> {
+    let parts = said.split('`').enumerate();
+    let set = |at: usize| match at % 2 {
+        1 => look.small_mono,
+        _ => look.detail,
+    };
+    parts
+        .map(|(at, part)| span(part.to_owned(), set(at), ink))
+        .collect()
 }
 
 /// A small word on a ground of its own at a row's end, to be pressed.

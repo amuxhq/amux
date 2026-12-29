@@ -383,6 +383,36 @@ impl Sandboxes {
         self.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
     }
 
+    /// Nothing but an account for them and a sign-in of Claude's, as on a phone
+    /// with no computer; and what is on their GitHub once that is signed in to.
+    pub fn alone(&mut self) {
+        self.first();
+        self.files.clear();
+        self.said.sign_ins.retain(|at| at.program == "claude");
+        self.to_choose();
+    }
+
+    pub fn signed_in_to_github(&mut self) {
+        self.said.sign_ins.push(signed_in("github"));
+    }
+
+    /// What their GitHub account opens.
+    pub fn to_choose(&mut self) {
+        let days = |days: i64| ago(24 * days);
+        self.on_github = [
+            (SHOP, ago(0)),
+            (SITE, days(3)),
+            ("github.com/ada/infra", days(75)),
+            ("github.com/ada/dotfiles", days(200)),
+        ]
+        .map(|(address, pushed)| wire::GitHubRepository {
+            address: address.to_owned(),
+            pushed_at_ms: Some(pushed),
+            is_private: true,
+        })
+        .into();
+    }
+
     /// There is a file to tick, and one that says why it is not ticked.
     pub fn to_share(&mut self) {
         self.all_well();
@@ -459,7 +489,7 @@ pub type Says = fn(&mut SandboxStatus, i64);
 /// What a chat says of its sandbox after a message to it, in the order of a
 /// story: its name, how long that is after the one before, and what its daemon
 /// says then of a start asked for at some time.
-pub const STARTS: [(&str, i64, Says); 7] = [
+pub const STARTS: [(&str, i64, Says); 8] = [
     ("sandboxes.chat-starting", 14_000, |_, _| {}),
     ("sandboxes.chat-getting", 24_000, |at, _| {
         at.step = SandboxStep::Cloning as i32;
@@ -481,6 +511,11 @@ pub const STARTS: [(&str, i64, Says); 7] = [
     ("sandboxes.chat-refused", 0, |at, _| {
         at.trouble = SandboxTrouble::Plan as i32;
         at.said = "Your account has run out of credit.".to_owned();
+    }),
+    // Of a repository no device here has.
+    ("sandboxes.chat-no-env", 0, |at, _| {
+        at.step = SandboxStep::SettingUp as i32;
+        at.repository = "github.com/ada/infra".to_owned();
     }),
 ];
 

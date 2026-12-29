@@ -761,13 +761,42 @@ pub(crate) const REACHES_ALL: &str = "Signed in. Reaches all your repositories";
 pub(crate) const AGENTS_READ_THEM: &str = "Agents will be able to read them";
 pub(crate) const NONE_PICKED: &str = "None picked";
 
-/// `with`: this computer, whose own sign-in it is to be.
-pub(crate) fn to_clone(repository: &str, with: Option<wire::ThisComputer>) -> String {
-    let with = with.map(|this| format!(", with {}’s sign-in", this.within));
-    format!(
-        "To clone {repository} and push to it{}",
-        with.unwrap_or_default()
-    )
+pub(crate) fn to_clone(repository: &str) -> String {
+    format!("To clone {repository} and push to it")
+}
+
+pub(super) fn has_no_env(repository: &str) -> String {
+    format!("amux has no `.env` for {repository}. If it needs one,")
+}
+
+pub(crate) const TO_LIST_CLONE_AND_PUSH: &str = "To list your repositories, clone and push";
+pub(crate) const AFTER_GITHUB: &str = "After you sign in to GitHub";
+pub(crate) const AGENT_WORKS_ON_IT: &str = "What the agent works on";
+pub(crate) const LOOKING_ON_GITHUB: &str = "Looking on GitHub…";
+pub(crate) const TO_LIST_THEM: &str = "Sign in to GitHub to list your repositories, or type one.";
+pub(crate) const GITHUB_ASKED_TOO_OFTEN: &str =
+    "GitHub was asked too often, and answers again within the hour. Type a repository meanwhile.";
+pub(crate) const GITHUB_IS_SILENT: &str = "GitHub doesn’t answer. Type a repository.";
+
+/// When a repository was last pushed to: "Pushed today", "Pushed on Friday",
+/// "Pushed in October".
+pub(crate) fn pushed(at_ms: i64, now: &jiff::Zoned) -> String {
+    let when = match days_since(at_ms, now) {
+        ..=0 => "today".to_owned(),
+        1 => "yesterday".to_owned(),
+        days => {
+            let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+            let at = at.to_zoned(now.time_zone().clone());
+            let how = match days {
+                2..7 => "on %A",
+                // This October or the last one.
+                7..300 => "in %B",
+                _ => "in %B %Y",
+            };
+            at.strftime(how).to_string()
+        }
+    };
+    format!("Pushed {when}")
 }
 
 pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
@@ -823,8 +852,15 @@ fn counted(count: u32, one: &str, many: &str) -> String {
 /// What deleting a sandbox would lose, a line for each thing nobody else
 /// has.
 pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
-    let several = work.len() > 1;
-    let lines = work.iter().flat_map(|at| {
+    let outside_git: u32 = work.iter().map(|at| at.outside_git).sum();
+    let mut names = work.iter().flat_map(|at| &at.first_outside_git);
+    let outside_git = names.next().map(|name| match outside_git {
+        ..=1 => format!("Files outside Git: {name}"),
+        all => format!("Files outside Git: {name} and {} more", all - 1),
+    });
+    let in_git = || work.iter().filter(|at| at.outside_git == 0);
+    let several = in_git().count() > 1;
+    let lines = in_git().flat_map(|at| {
         let folder = at.folder.rsplit('/').next().unwrap_or(&at.folder);
         let placed = move |line: String| match several && !folder.is_empty() {
             true => format!("{line} in {folder}"),
@@ -844,7 +880,7 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
         let lines = commits.chain(changed).chain(stashes).chain(unknown);
         lines.map(placed)
     });
-    lines.collect()
+    lines.chain(outside_git).collect()
 }
 
 /// The same in a line, for a list of several sandboxes.
@@ -861,6 +897,9 @@ pub(super) fn unpushed_in_short(work: &[wire::UnpushedCount]) -> Option<String> 
         .collect();
     if work.iter().any(|at| at.is_unknown) {
         parts.push("something Git couldn’t read".to_owned());
+    }
+    if work.iter().any(|at| at.has_files_outside_git) {
+        parts.push("files outside Git".to_owned());
     }
     (!parts.is_empty()).then(|| parts.join(", "))
 }
@@ -1237,6 +1276,29 @@ mod tests {
             ["1 commit on no branch", "Anything Git couldn’t read"]
         );
         assert!(unpushed(&[]).is_empty());
+
+        let outside = |folder: &str, names: &[&str], more| wire::UnpushedWork {
+            folder: folder.into(),
+            outside_git: names.len() as u32 + more,
+            first_outside_git: names.iter().map(|name| (*name).to_owned()).collect(),
+            ..Default::default()
+        };
+        let one = outside("/work", &["report.md"], 0);
+        let home = outside("/root", &["notes.md"], 1);
+        assert_eq!(
+            unpushed(std::slice::from_ref(&one)),
+            ["Files outside Git: report.md"]
+        );
+        // Those of one repository need not say where they are.
+        let shop = wire::UnpushedWork {
+            folder: "/work/shop".into(),
+            changed_files: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            unpushed(&[shop, one, home]),
+            ["1 changed file", "Files outside Git: report.md and 2 more"]
+        );
     }
 
     #[test]
@@ -1258,10 +1320,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            unpushed_in_short(&[work]).as_deref(),
+            unpushed_in_short(std::slice::from_ref(&work)).as_deref(),
             Some("4 commits, 2 changed files")
         );
         assert_eq!(unpushed_in_short(&[]), None);
+        let outside = wire::UnpushedCount {
+            has_files_outside_git: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            unpushed_in_short(&[work, outside]).as_deref(),
+            Some("4 commits, 2 changed files, files outside Git")
+        );
     }
 
     #[test]

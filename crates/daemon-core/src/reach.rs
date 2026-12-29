@@ -790,7 +790,12 @@ impl Daemon {
             }
             AttemptOutcome::Failed(error) => self.failed(host, error, out),
             AttemptOutcome::Revoked => {
-                let error = match self.peer_revoked(host) {
+                // A host is only dialled while it is unlinked. One whose own
+                // dial came through meanwhile, as when two that just paired
+                // dial each other at once, trusts this one: it refused
+                // before it had stored the pairing.
+                let is_revoked = !self.is_linked(host) && self.peer_revoked(host);
+                let error = match is_revoked {
                     true => crate::payload::TRUST_REVOKED,
                     false => "the host does not trust this machine yet",
                 };

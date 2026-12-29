@@ -25,7 +25,7 @@ use crate::notifications::NotificationsView;
 use crate::previews::{PageProblem, PreviewsView};
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewRows, ReviewShown};
-use crate::sandboxes::{SandboxWait, Sandboxes, SandboxesAround, SandboxesPage};
+use crate::sandboxes::{Lacks, SandboxWait, Sandboxes, SandboxesAround, SandboxesPage};
 use crate::secrets::{Secrets, SecretsPage};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
@@ -155,6 +155,9 @@ parts! {
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
         sandbox: Option<Notice>,
+        /// What could not be brought to that sandbox, while its agent works
+        /// where nothing is set up yet.
+        sandbox_lacks: Option<Lacks>,
         /// What a tool that has nothing to show yet says of that sandbox
         /// ([`ChatPane::instead_of`]).
         sandbox_wait: Option<SandboxWait>,

@@ -408,8 +408,9 @@ async fn route_to(runtime: &Weak<ProfileRuntime>, host: HostId) -> Option<Route>
 }
 
 /// Until a call to `host` takes a route other than `last`, or there is
-/// nobody left to call from. A link that replaces another leaves the host
-/// reading online throughout, but the host set is published anew for it.
+/// nobody left to call from. A link that takes another's place is up before
+/// that one ends, and leaves the host reading online. One that is not up yet
+/// is announced with the host coming online.
 async fn another_route(
     runtime: &Weak<ProfileRuntime>,
     host: HostId,

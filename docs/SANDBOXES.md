@@ -94,7 +94,9 @@ starts it there. One that has a machine stays with its files.
 **A computer that is offline refuses, as for any other agent there.** Nothing
 wakes a sandbox on it, so a message stays in the box, a tool waits for nothing
 and no new sandbox can be started there: `app-core` says so of a sandbox by the
-name of its computer, and the device refuses `StartTask`.
+name of its computer, and the device refuses `StartTask`. What its agent asks,
+a key among it, can't be answered there either. A setup it proposed can: that
+answer is kept in the shared list.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the
@@ -228,8 +230,8 @@ again.
 minutes: Linux keeps throwing out and reading back the pages programs run from,
 and ends nothing. So the sandbox's daemon (`sandbox_guest::memory`)
 watches, with its own pages locked in memory. With under 400 MB left, in memory
-and in swap, it ends the program Linux ranks first, but never amux, Claude,
-Codex or what the system protects, such as Docker. The command that program
+and in swap, it ends the program Linux ranks first, but never amux, the program
+of an agent, or what the system protects, such as Docker. The command that program
 belonged to fails and says "Killed", so the agent can run it with less, and
 the chat offers a bigger machine. It is an amount and not a share, since what
 must stay in memory to go on is much the same on 4 GB as on 16.
@@ -256,6 +258,13 @@ then says it is over, and the device that hears so marks the entry deleted. A
 device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
+
+What is nowhere else is what Git has that no remote does, each commit counted
+once, and what lies outside every repository in the home folder and in `/work`
+(`sandbox_guest::checkout`). A folder with no repository in it counts as one
+thing, by its name. Left out are hidden files, empty folders, links, what `npm`
+and Go download, and whatever was there before the agent: the sandbox notes that
+once its repository is set up, so a change to such a file is not noticed.
 
 And one goes by itself 28 days after its last chat was settled
 (`sandbox_core::chores::may_go`), or before that on a person's own computer

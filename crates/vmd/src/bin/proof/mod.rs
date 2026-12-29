@@ -1,4 +1,5 @@
 mod sleeps;
+mod soak;
 
 use std::io::Write as _;
 use std::time::Instant;
@@ -49,14 +50,22 @@ pub async fn main() -> Result<()> {
             Ok(())
         }
         ["mac", root, image, amux, inside] => {
-            let parts = vmd::mac::Parts {
-                amux: amux.into(),
-                version: VERSION,
-                inside: vmd::mac::Inside::File(inside.into()),
-                image: image.into(),
-            };
+            let parts = mac_parts(image, amux, inside);
             vmd::mac::hold(root.into(), parts, std::sync::Arc::default()).await;
             Ok(())
+        }
+        [
+            "mac-soak",
+            root,
+            image,
+            amux,
+            inside,
+            minutes,
+            ref seed @ ..,
+        ] => {
+            let seed = seed.first().map(|seed| seed.parse()).transpose()?;
+            let parts = mac_parts(image, amux, inside);
+            soak::soak(root.into(), parts, minutes.parse()?, seed).await
         }
         ["mac-on", root, image, memory_gb, disk_gb] => {
             let amounts = vm_core::Amounts {
@@ -124,6 +133,15 @@ pub async fn main() -> Result<()> {
         ["fills", memory_gb] => sleeps::fills(memory_gb.parse()?).await,
         ["many", count, memory_gb] => sleeps::many(count.parse()?, memory_gb.parse()?).await,
         _ => bail!("see docs/SANDBOX_COMPUTERS.md"),
+    }
+}
+
+fn mac_parts(image: &str, amux: &str, inside: &str) -> vmd::mac::Parts {
+    vmd::mac::Parts {
+        amux: amux.into(),
+        version: VERSION,
+        inside: vmd::mac::Inside::File(inside.into()),
+        image: image.into(),
     }
 }
 

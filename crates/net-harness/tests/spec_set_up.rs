@@ -29,7 +29,9 @@ use wire::{
     SharedSetUpScript,
 };
 
-use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
+use crate::spec_sandboxes::{OPENED, PHONE, SHOP, World, quick, until_said};
+use crate::spec_secrets::{App, Pretend};
+use crate::spec_shared::files_under;
 use crate::support;
 
 /// Each run leaves a line.
@@ -79,6 +81,7 @@ fn says_and_ends(said: &str) -> Vec<Step> {
 }
 
 struct Story {
+    device: &'static str,
     world: World,
     /// The tasks' sandboxes and agents.
     tasks: Vec<(Uuid, Uuid)>,
@@ -90,8 +93,10 @@ impl Story {
         Self::on(&["desk"], files).await
     }
 
-    async fn on(devices: &[&str], files: &[(&str, &str)]) -> Self {
+    /// The first of `devices` starts the tasks and is told of them.
+    async fn on(devices: &[&'static str], files: &[(&str, &str)]) -> Self {
         Self {
+            device: devices[0],
             world: World::with(devices, quick(), opens(), files).await,
             tasks: Vec::new(),
         }
@@ -118,7 +123,7 @@ impl Story {
             outside_author: outside_author.map(str::to_owned),
             ..self.world.task(&name, Some(first))
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.start_task(asked).await.unwrap();
     }
 
@@ -129,7 +134,7 @@ impl Story {
 
     async fn until_task_opens(&mut self, task: usize) {
         self.is_of(task);
-        self.world.until_says("desk", OPENED).await;
+        self.world.until_says(self.device, OPENED).await;
     }
 
     /// What the device says of a task's sandbox, and of the shop, once `is`
@@ -140,7 +145,7 @@ impl Story {
         what: &str,
         is: impl Fn(&SandboxStatus, &SandboxRepositoryStatus) -> Option<T>,
     ) -> T {
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         let asked = wire::SubscribeSandboxesRequest {};
         let said = service.subscribe_sandboxes(asked).await.unwrap();
         until_said(&mut said.into_inner(), what, |now| {
@@ -166,12 +171,12 @@ impl Story {
             number,
             answer: answer as i32,
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.answer_set_up(asked).await.unwrap();
     }
 
     fn known(&self) -> SharedSetUp {
-        self.known_on("desk")
+        self.known_on(self.device)
     }
 
     fn known_on(&self, device: &str) -> SharedSetUp {
@@ -189,14 +194,14 @@ impl Story {
         let copy = MachineRef(known.copy.clone().unwrap().id);
         let shop = self.folders().folder(&copy).join("work/shop");
         let _ = std::fs::remove_file(shop.join(".git/amux-fetched"));
-        let desk = self.world.net.runtime("desk").unwrap();
+        let desk = self.world.net.runtime(self.device).unwrap();
         let name = self.world.set_up_at(SHOP).name();
         desk.shared().set(&name, known.encode_to_vec()).unwrap();
     }
 
     /// The script a person said yes to.
     fn saved(&self) -> Option<String> {
-        let runtime = self.world.net.runtime("desk").unwrap();
+        let runtime = self.world.net.runtime(self.device).unwrap();
         let saved = runtime
             .shared()
             .read(|list| node::shared::sandboxes::script(list, SHOP));
@@ -213,7 +218,7 @@ impl Story {
             saved_at_ms: 1,
             ..SharedSetUpScript::default()
         };
-        let desk = self.world.net.runtime("desk").unwrap();
+        let desk = self.world.net.runtime(self.device).unwrap();
         let name = format!("set-up-script/{SHOP}");
         desk.shared().set(&name, saved.encode_to_vec()).unwrap();
     }
@@ -246,7 +251,7 @@ impl Story {
     }
 
     fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
-        let runtime = self.world.net.runtime("desk").unwrap();
+        let runtime = self.world.net.runtime(self.device).unwrap();
         runtime
             .shared()
             .read(|list| node::shared::sandboxes::sandboxes(list).collect())
@@ -298,7 +303,7 @@ impl Story {
             contents: text.into(),
             executable,
         };
-        let mut service = self.world.service("desk").await;
+        let mut service = self.world.service(self.device).await;
         service.save_shared_file(save).await.unwrap();
     }
 
@@ -328,8 +333,8 @@ impl Story {
     }
 
     async fn shut_and_open(&mut self) {
-        self.world.net.stop_daemon("desk").await.unwrap();
-        self.world.net.restart_daemon("desk").await.unwrap();
+        self.world.net.stop_daemon(self.device).await.unwrap();
+        self.world.net.restart_daemon(self.device).await.unwrap();
     }
 }
 
@@ -844,14 +849,25 @@ async fn what_cannot_be_set_up_says_why() {
 /// neither is one longer than a person's devices keep. What
 /// they share reaches every sandbox and is on no disk that is kept: not on the
 /// clean machine's, and not on that of a machine that was made from a copy
-/// itself.
+/// itself. What the sandboxes are opened with, and a key saved for agents, are
+/// not on a kept disk either. All that being used, none of it is in what
+/// their device keeps, logs or reports, but for the shared list.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     const KEY: &str = "0123456789abcdef0123456789abcdef";
     const SIGN_IN: &str = "gho_PretendPretend0123456789";
+    const PROVIDER: &str = "boat_PretendPretend0123456789";
+    const SAVED: &str = "whsec_PretendPretend0123456789";
+    // Its agent writes this one in a script, so the chat has it.
+    const WRITTEN: &str = "rk_live_PLANTEDplanted0123456789";
+    let log = captured_log();
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-    let files = [(".env", &*env), ("config/master.key", KEY)];
-    let ignored = "node_modules*\n.env\nconfig/master.key\n";
+    let files = [
+        (".env", &*env),
+        (".env.local", WRITTEN),
+        ("config/master.key", KEY),
+    ];
+    let ignored = "node_modules*\n.env*\nconfig/master.key\n";
     let mut story = Story::new(&[(".gitignore", ignored)]).await;
     for (path, contents) in files {
         share_file(&story.world, SHOP, path, contents);
@@ -863,9 +879,23 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     let desk = story.world.net.runtime("desk").unwrap();
     let sign_in = sign_in.encode_to_vec();
     desk.shared().set("sign-in/github", sign_in).unwrap();
+    let provider = format!("sandbox-provider/{}", story.world.account);
+    let opened = desk.shared().read(|list| {
+        let known = list.get(&provider).unwrap();
+        wire::SharedSandboxProvider::decode(known).unwrap()
+    });
+    let opened = wire::SharedSandboxProvider {
+        key: PROVIDER.into(),
+        ..opened
+    };
+    desk.shared()
+        .set(&provider, opened.encode_to_vec())
+        .unwrap();
     drop(desk);
+    let app = App::open(&story.world.net, "desk", &Pretend::new()).await;
+    app.save("Stripe", SAVED).await;
     let steps = [
-        proposes(&format!("export KEY={SECRET}")),
+        proposes(&format!("export KEY={WRITTEN}")),
         proposes(&format!("# {}", "x".repeat(16 * 1024))),
         proposes(WORKS),
         says_and_ends(OPENED),
@@ -877,7 +907,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     let copy = MachineRef(story.until_copied("").await);
     let has_none = |disk: &Path| {
         assert!(disk.join("work/shop/node_modules").exists());
-        for secret in [SECRET, KEY, SIGN_IN] {
+        for secret in [SECRET, WRITTEN, KEY, SIGN_IN, PROVIDER, SAVED] {
             assert_eq!(having(disk, secret), Vec::<PathBuf>::new());
         }
     };
@@ -896,6 +926,44 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     let ran = provider.run(&machine, setup::CLEAN, b"").await.unwrap();
     ran.worked("it was not cleaned").unwrap();
     has_none(&story.folders().folder(&machine));
+
+    let desk = story.world.net.runtime("desk").unwrap();
+    let asked = wire::DumpRequest {
+        reason: "a person's".to_owned(),
+        ..Default::default()
+    };
+    desk.dump(asked).await.unwrap();
+    drop((desk, app));
+    let mut kept = Vec::new();
+    files_under(story.world.net.root(), &mut kept);
+    // The machines themselves have what is shared with them.
+    let machines = story.folders().folder(&machine);
+    let machines = machines.parent().unwrap();
+    kept.retain(|path| !path.starts_with(machines));
+    let log = log.lock().unwrap().clone();
+    let read = kept.into_iter().filter_map(|path| {
+        // A running daemon's temporary files come and go.
+        let bytes = std::fs::read(&path).ok()?;
+        let bytes = zstd::stream::decode_all(&*bytes).unwrap_or(bytes);
+        Some((path, bytes))
+    });
+    let mut lists = 0;
+    for (path, bytes) in read.chain([(PathBuf::from("the log"), log)]) {
+        let has = |what: &str| {
+            let mut parts = bytes.windows(what.len());
+            parts.any(|part| part == what.as_bytes())
+        };
+        let name = path.file_name().unwrap().to_string_lossy();
+        if name.starts_with(node::shared::SHARED) {
+            lists += usize::from(has(PROVIDER) && has(SECRET) && has(SIGN_IN));
+            assert!(!has(SAVED), "a saved key is in {path:?} unlocked");
+            continue;
+        }
+        for secret in [SECRET, KEY, SIGN_IN, PROVIDER, SAVED] {
+            assert!(!has(secret), "{secret} is in {path:?}");
+        }
+    }
+    assert!(lists > 0, "the search did not find the list itself");
     story.world.end().await;
 }
 
@@ -1089,6 +1157,46 @@ async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
     story.world.end().await;
 }
 
+/// The setup script writes some of a shared `.env` to the disk, so that is on
+/// the copy. Its person stops sharing it, and the next copy is made on a new
+/// machine and has nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_no_longer_shared_is_in_no_copy_made_since() {
+    let files = [(".agents/setup", "cat .env >> node_modules || true\n")];
+    let mut story = Story::new(&files).await;
+    share_file(
+        &story.world,
+        SHOP,
+        ".env",
+        &format!("STRIPE_KEY={SECRET}\n"),
+    );
+    story.start(opens()).await;
+    story.until_task_opens(0).await;
+    let old = story.until_copied("").await;
+    let folders = story.folders();
+    let has = |copy: &str| having(&folders.folder(&MachineRef(copy.to_owned())), SECRET);
+    assert_eq!(has(&old).len(), 1);
+
+    let forget = wire::ForgetSharedFileRequest {
+        name: Some(wire::SharedFileName {
+            name: Some(Name::File(wire::RepositoryFile {
+                repository: SHOP.to_owned(),
+                path: ".env".to_owned(),
+            })),
+        }),
+    };
+    let mut service = story.world.service("desk").await;
+    service.forget_shared_file(forget).await.unwrap();
+    let newer = [("menu.txt", "coffee\n")];
+    story.world.net.repository("acme/shop", &newer).unwrap();
+    story.days_go_by();
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    let next = story.until_copied(&old).await;
+    assert_eq!(has(&next), Vec::<PathBuf>::new());
+    story.world.end().await;
+}
+
 /// A copy could not be brought up to date: new sandboxes go on starting from
 /// it, and the next one is made on a new machine.
 #[tokio::test(flavor = "multi_thread")]
@@ -1126,19 +1234,48 @@ async fn after_an_update_that_failed_the_next_copy_is_a_clean_one() {
     story.world.end().await;
 }
 
+/// A script that says at `begun` that it runs, and waits for `goes_on`.
+fn waits_to_work(begun: &Path, goes_on: &Path) -> String {
+    let (begun, goes_on) = (begun.display(), goes_on.display());
+    format!("touch {begun}; until [ -e {goes_on} ]; do sleep 0.1; done; {WORKS}")
+}
+
+/// With no computer at all, a phone has a repository worked on and set up. Its
+/// app is put away while the copy is made, and keeps it as it is opened next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_alone_has_a_repository_set_up() {
+    let mut story = Story::on(&[PHONE], &[]).await;
+    let gate = tempfile::tempdir().unwrap();
+    let (begun, goes_on) = (gate.path().join("begun"), gate.path().join("goes-on"));
+    let script = waits_to_work(&begun, &goes_on);
+    let steps = [proposes(&script), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.until_task_opens(0).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let runs = story.world.until("the script to run", || async {
+        begun.exists().then_some(()).ok_or("it does not yet")
+    });
+    runs.await.unwrap();
+    story.world.net.stop_daemon(PHONE).await.unwrap();
+    std::fs::write(&goes_on, "").unwrap();
+    story.world.net.restart_daemon(PHONE).await.unwrap();
+    story.until_copied("").await;
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
+    story.world.end().await;
+}
+
 /// Its person says yes and shuts the computer. The machine finishes, and their
 /// other computer keeps its disk.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_is_finished_by_whichever_device_is_on() {
     let mut story = Story::on(&["desk", "laptop"], &[]).await;
     let gate = tempfile::tempdir().unwrap();
-    let begun = gate.path().join("begun");
-    let goes_on = gate.path().join("goes-on");
-    let script = format!(
-        "touch {}; until [ -e {} ]; do sleep 0.1; done; {WORKS}",
-        begun.display(),
-        goes_on.display()
-    );
+    let (begun, goes_on) = (gate.path().join("begun"), gate.path().join("goes-on"));
+    let script = waits_to_work(&begun, &goes_on);
     story
         .start([proposes(&script), says_and_ends(OPENED)].concat())
         .await;

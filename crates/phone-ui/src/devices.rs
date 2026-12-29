@@ -127,19 +127,22 @@ fn present(row: &DeviceRow) -> bool {
 const IGNORE: &str = "Ignore";
 
 pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
-    pressed(look, row_of, now, offer(&row_of.open))
+    pressed(look, row_of, line_of(row_of, now), offer(&row_of.open))
 }
 
 /// A device nobody paired, where it has no page to go to: all of its row does
 /// what is at the end of it.
 pub fn nearby(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
-    pressed(look, row_of, now, at_hand(row_of).1)
+    let under = match row_of.line {
+        DeviceLine::Nearby => "On this Wi-Fi".to_owned(),
+        _ => line_of(row_of, now),
+    };
+    pressed(look, row_of, under, at_hand(row_of).1)
 }
 
-fn pressed(look: &Look, row_of: &DeviceRow, now: &Now, does: Offer<Do>) -> El<Do> {
+fn pressed(look: &Look, row_of: &DeviceRow, under: String, does: Offer<Do>) -> El<Do> {
     let here = present(row_of);
     let name = device(&row_of.name);
-    let under = line_of(row_of, now);
     let ink = if here { MUTED } else { FAINT };
     let lead = mark(glyph(row_of.platform), look.grown(LEAD), ink);
     let title = look.body.weight(ui_parts::look::SEMIBOLD);

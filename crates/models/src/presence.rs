@@ -279,7 +279,7 @@ pub struct State {
     untold: bool,
     /// The world has stopped changing.
     rested: bool,
-    /// The target refused this host as revoked.
+    /// The target refused this host as revoked, with no link up since.
     revoked: bool,
     used: Used,
     /// The relay refused the target for the plan, and since then no link
@@ -648,7 +648,8 @@ impl Machine for PresenceRouting {
             }
             Action::Revoked => {
                 next.used.revocations += 1;
-                next.revoked = true;
+                // From a target linked meanwhile it is out of date.
+                next.revoked |= next.direct.is_empty();
                 (vec![ended(&s.core, AttemptOutcome::Revoked)], Step::Revoked)
             }
             Action::Deadline => {

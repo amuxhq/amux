@@ -38,7 +38,7 @@ fn choices(term: &Term) -> Vec<String> {
     let flyover = term.frame().flyover.as_ref().expect("a flyover is open");
     let named = flyover.choices.iter().map(|choice| match &choice.what {
         What::Named { name, .. } | What::PullRequest { name, .. } => name.clone(),
-        What::Sandbox { name, .. } => name.clone(),
+        What::Under { name, .. } => name.clone(),
         other => format!("{other:?}"),
     });
     named.collect()
@@ -60,9 +60,7 @@ fn new_sandbox(term: &mut Term) {
         term.frame().flyover.as_ref().map(|at| at.of),
         Some(Setting::Repository)
     );
-    for letter in "shop".chars() {
-        term.press(letter);
-    }
+    term.type_words("shop");
     assert_eq!(choices(term), ["shop"]);
     term.code(Code::Enter);
 }

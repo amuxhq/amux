@@ -205,6 +205,34 @@ everything, is killed; `$VMD_KILL` is a script that does it, given the name of
 the unit it is on a Linux computer. `vmd-proof sleep-all` is what amux does as it is
 stopped.
 
+### Soaking the engine
+
+What only shows after hours, or when the Mac is busy, is looked for by hand:
+
+```sh
+just soak-mac 120          # for two hours
+just soak-mac 120 1798     # everything each machine did with that seed, again
+```
+
+Four sandboxes start from the published image, each with a database at work, a
+counter that runs and 100 MB of noise in memory. Each then does the next thing
+at random: write a file with every processor busy, fill up to half of its memory
+while it goes on, sleep and wake, keep a copy of itself, be deleted and made
+anew, from the copy or from the image. After a wake it must be the same boot,
+the counter must run on, the database and the noise must be whole, and every
+file must be what was written, first by what is in memory and then by the disk.
+
+It prints the seed first, then every step. Something wrong ends it, with the
+machine, the step, the seed and the last lines of each machine's console and
+engine. The seed gives each machine the same steps in the same order; when they
+meet those of the others is up to the Mac.
+
+The sandboxes are in `.wt/soak/machines`, apart from amux's own, may take 10 GB
+of memory and 80 GB of disk, and are deleted with the image as it ends, also
+after Ctrl-C. If it was killed, the next run deletes them first. The two variables
+above count here too: `AMUX_SANDBOX_IMAGE` saves the download. Run `just soak-mac`
+after a change to `mac-vm`, `vm-devices` or how `vmd` sleeps and wakes a machine.
+
 ## Rejected
 
 - **A fork of libkrun or microsandbox's.** Microsandbox's sleeps and wakes with

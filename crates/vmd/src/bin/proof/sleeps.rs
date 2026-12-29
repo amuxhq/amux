@@ -16,7 +16,7 @@ use super::{client, create, delete, power, run, start, stop};
 /// Starts what must survive: a counter and 100 MB of noise in memory, a
 /// database under load, and a ledger that notes each number only once
 /// Postgres has said it is safe.
-const BUSY: &str = r#"
+pub const BUSY: &str = r#"
 set -e
 cd /
 pg_ctlcluster 16 main start 2>/dev/null || true
@@ -43,10 +43,10 @@ until [ -s /run/ledger ] && [ -s /run/count ]; do sleep .1; done
 "#;
 
 /// The count, the ledger's last number, and which boot this is.
-const LOOK: &str = "cat /run/count /run/ledger /proc/sys/kernel/random/boot_id";
+pub const LOOK: &str = "cat /run/count /run/ledger /proc/sys/kernel/random/boot_id";
 
 /// Everything in memory and in the database is whole.
-const CHECK: &str = r#"
+pub const CHECK: &str = r#"
 set -e
 cd /
 md5sum < /run/noise | cmp - /run/noise.sum
@@ -65,21 +65,27 @@ async fn check(name: &str) -> Result<()> {
     Ok(())
 }
 
-struct Look {
-    count: u64,
-    ledger: u64,
-    boot: String,
+pub struct Look {
+    pub count: u64,
+    pub ledger: u64,
+    pub boot: String,
+}
+
+impl Look {
+    /// What `LOOK` said.
+    pub fn read(said: &str) -> Result<Look> {
+        let mut lines = said.lines();
+        let mut line = || lines.next().context("a line");
+        Ok(Look {
+            count: line()?.parse()?,
+            ledger: line()?.parse()?,
+            boot: line()?.to_owned(),
+        })
+    }
 }
 
 async fn look(name: &str) -> Result<Look> {
-    let said = again(|| run(name, LOOK)).await?;
-    let mut lines = said.lines();
-    let mut line = || lines.next().context("a line");
-    Ok(Look {
-        count: line()?.parse()?,
-        ledger: line()?.parse()?,
-        boot: line()?.to_owned(),
-    })
+    Look::read(&again(|| run(name, LOOK)).await?)
 }
 
 /// Asks until it is answered: the service is killed under these calls.
@@ -122,11 +128,11 @@ fn median(mut times: Vec<Duration>) -> (f64, f64) {
     (at(times.len() / 2), at(times.len() - 1))
 }
 
-async fn asleep(name: &str) -> Result<()> {
+pub async fn asleep(name: &str) -> Result<()> {
     reach(name, MachinePower::Asleep, || stop(name)).await
 }
 
-async fn awake(name: &str) -> Result<()> {
+pub async fn awake(name: &str) -> Result<()> {
     reach(name, MachinePower::Running, || start(name)).await
 }
 
@@ -335,7 +341,7 @@ async fn makes_room(name: &str, memory_gb: u32) -> Result<()> {
     delete(other).await
 }
 
-const BOOT: &str = "cat /proc/sys/kernel/random/boot_id";
+pub const BOOT: &str = "cat /proc/sys/kernel/random/boot_id";
 
 fn memory_file(name: &str) -> Result<std::fs::Metadata> {
     let machine = Path::new(vm_core::ROOT).join("store/machines").join(name);

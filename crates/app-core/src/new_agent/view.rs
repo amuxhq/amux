@@ -117,6 +117,10 @@ impl NewAgentView {
             let id = FieldId::StartFrom(profile.clone());
             fields.push((id, from.search.clone()));
         }
+        if let Some(sandbox) = self.sandbox.as_ref().filter(|at| at.choose.open) {
+            let id = FieldId::FindRepository(profile.clone());
+            fields.push((id, sandbox.choose.search.clone()));
+        }
         fields
     }
 }

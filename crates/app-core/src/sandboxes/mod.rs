@@ -35,6 +35,7 @@ pub(crate) mod words;
 
 use std::collections::{BTreeSet, VecDeque};
 
+pub use chat::Lacks;
 use connect::Connecting;
 pub use device::CanRun;
 use device::Choosing;

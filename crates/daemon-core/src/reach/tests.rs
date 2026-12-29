@@ -369,6 +369,18 @@ fn a_host_that_refuses_before_the_first_link_is_tried_again() {
     assert!(!daemon.revoked_by(DESK));
 }
 
+/// Two hosts that just paired dial each other at once, and one refuses the
+/// other's dial, not having stored the pairing yet. That is heard only after
+/// its own dial came through: it doesn't mean that it unpaired.
+#[test]
+fn a_refusal_heard_after_the_host_linked_does_not_unpair_it() {
+    let mut daemon = daemon(trusting());
+    let (attempt, _) = dial_of(&step(&mut daemon, Input::Dialling(Dialling::All)), DESK);
+    up(&mut daemon, 1, DESK, CarrierKind::Direct);
+    ended(&mut daemon, DESK, attempt, AttemptOutcome::Revoked);
+    assert!(!daemon.revoked_by(DESK));
+}
+
 /// A host whose handshake refused this one as no longer trusted is not
 /// dialled again: not when the pause after the refusal ends, nor when the
 /// local network finds it somewhere new. Only something that says it may

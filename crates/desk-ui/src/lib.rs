@@ -58,13 +58,14 @@ use app_desk::DeskScreen;
 pub use columns::{Columns, Widths};
 pub use devices::Nearby;
 pub use does::{Do, Folders, Message, keys_news};
-pub use launch::{ICON_FILE, Launch, launch};
+pub use launch::{Launch, launch};
 pub use menus::menus;
 pub use pictures::Still;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};
 pub use ui_parts::icons;
+pub use ui_parts::pictures::ICON_FILE;
 use ui_parts::{contents, lines, marks, middle, patch, pictures, prose};
 
 /// The chat in the middle of the window.

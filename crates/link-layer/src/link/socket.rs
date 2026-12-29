@@ -427,6 +427,12 @@ impl LinkSocket {
         self.lock().peers.release(peer);
     }
 
+    /// Whether `peer`'s last link went and nothing carries it; see
+    /// [`Peers::is_cut_off`].
+    pub fn is_cut_off(&self, peer: HostId) -> bool {
+        self.lock().peers.is_cut_off(peer)
+    }
+
     /// `peer`'s last link to this relay went; see [`Peers::let_go`].
     pub fn let_go(&self, peer: impl Into<HostKey>) {
         self.lock().peers.let_go(peer);
@@ -2625,6 +2631,29 @@ mod tests {
         let (moved, _) = receive(&socket).unwrap();
         assert!(socket.name(moved, desk), "named afresh where it came from");
         assert_eq!(socket.trusted_route(desk), Some(Path::Direct(new)));
+    }
+
+    /// A host that dialled through a daemon is linked: with the daemon gone,
+    /// what the closing connection still says goes out on the paths left.
+    #[test]
+    fn socket_keeps_a_linked_host_that_dialled_through_a_forwarder_now_gone() {
+        let (fake, socket, own) = fake_socket();
+        let phone = HostId::new_v4();
+        let daemon: SocketAddr = "192.0.2.60:5000".parse().unwrap();
+        let at: SocketAddr = "192.0.2.50:5000".parse().unwrap();
+        let via = socket.stand_in_at(daemon);
+        socket.add_forwarding(LinkId(5), via, PathKind::ViaDaemon);
+        fake.push(daemon, &encode_delivered(phone, &initial(1)));
+        let (stand_in, _) = receive(&socket).unwrap();
+        assert!(socket.linked(phone, stand_in));
+
+        socket.remove_forwarding(LinkId(5));
+        assert!(!socket.is_cut_off(phone));
+        socket.release(phone);
+        assert!(socket.is_cut_off(phone));
+        socket.send_on_all(phone, vec![Path::Direct(at)], false);
+        socket.try_send(&transmit(stand_in, QUIC)).unwrap();
+        assert_eq!(fake.take_sent(), vec![(at, encode_sent(own, QUIC))]);
     }
 
     /// A QUIC v1 Initial from the side whose connection id is `scid`.

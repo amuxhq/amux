@@ -24,9 +24,11 @@ use wire::HelloAck;
 use wire::link_message::Body;
 
 use crate::Daemon;
-use crate::ids::{ChannelId, HostId, LinkId, TimerId};
+use crate::ids::{ChannelId, HostId, JobId, LinkId, TimerId};
 use crate::io::{Job, Output};
-use crate::payload::{CarrierKind, ChannelError, LinkFrame, PeerAddress, PublicKey, Source};
+use crate::payload::{
+    CarrierKind, ChannelError, JobResult, LinkFrame, PeerAddress, PublicKey, Source,
+};
 use crate::presence::Route;
 use crate::trust::TrustChange;
 
@@ -38,6 +40,10 @@ pub const REFRESH_BEFORE_EXPIRY_MS: u64 = 5 * 60 * 1000;
 /// as fresh as their fetch: refreshing hourly bounds how long a lapse or a
 /// purchase goes unnoticed.
 pub const REFRESH_AFTER_MS: u64 = 60 * 60 * 1000;
+
+/// How long after a refresh the account service did not answer the next is
+/// made. The link stays up meanwhile on the credential it presented.
+pub const REFRESH_RETRY_MS: u64 = 5 * 60 * 1000;
 
 /// Every link that is up, by id, with its peer and the hosts the peer
 /// claims to reach, and the channels opened over them. The relay keeps one
@@ -263,11 +269,31 @@ impl Daemon {
     fn refresh(&mut self, link: LinkId, out: &mut Vec<Output>) {
         if self.routing.links.links.contains_key(&link) {
             let id = self.pending.mint();
+            self.pending.refresh = Some((id, link));
             out.push(Output::Job {
                 id,
                 op: Job::RefreshToken { link },
             });
         }
+    }
+
+    /// Whether `job` was the relay credential's refresh. One that failed is
+    /// made again while the link is up; one that did not is armed by the
+    /// fresh credential as the link presents it.
+    pub(crate) fn refresh_done(
+        &mut self,
+        job: JobId,
+        result: &JobResult,
+        out: &mut Vec<Output>,
+    ) -> bool {
+        let Some((_, link)) = self.pending.refresh.take_if(|(id, _)| *id == job) else {
+            return false;
+        };
+        if matches!(result, JobResult::Failed(_)) && self.routing.links.links.contains_key(&link) {
+            let at_ms = self.timers.now_ms.saturating_add(REFRESH_RETRY_MS);
+            self.arm(TimerId::Refresh(link), at_ms, out);
+        }
+        true
     }
 
     /// The link is gone, and with it every channel it carried: the driver
@@ -1165,6 +1191,24 @@ mod tests {
                 }]
             ),
             "{out:?}"
+        );
+
+        // One the account service did not answer is made again shortly.
+        let [Output::Job { id: job, .. }] = out.as_slice() else {
+            unreachable!()
+        };
+        assert_eq!(
+            step(
+                &mut daemon,
+                Input::JobDone {
+                    job: *job,
+                    result: JobResult::Failed("no answer".to_owned()),
+                }
+            ),
+            vec![Output::ArmTimer {
+                id: refresh,
+                at_ms: 1_000 + REFRESH_RETRY_MS
+            }],
         );
 
         // A link that went takes its refresh with it.

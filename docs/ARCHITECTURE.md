@@ -842,7 +842,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`secret-core`](../crates/secret-core/README.md) | What an agent may use a person's key for: which calls an answer covers and when that ends, what a web request does, and hiding a key in what comes back. |
 | [`secret-lock`](../crates/secret-lock/README.md) | The lock on the keys a person saves for their agents, and handing what opens them to another of their devices. |
 | [`sign-ins`](../crates/sign-ins/README.md) | What a sandbox may have of a program's sign-in: reading it, when it is renewed, and where it goes in the sandbox. |
-| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, for tests. |
+| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, and a pretend computer for `vmd` to hold such machines on, for tests. |
 
 **The UI library** — reaches the daemon only through `client`.
 

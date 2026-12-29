@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_dir::local_socket;
@@ -28,11 +28,11 @@ use wire::{
 use crate::runtime::ProfileRuntime;
 
 mod change;
+mod facts;
 mod hand_over;
-#[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-pub mod pretend;
 mod set_up;
 
+pub use facts::facts;
 pub use set_up::GRANTED;
 
 const GIB: u64 = 1 << 30;
@@ -45,8 +45,8 @@ const WHILE_UNDER_WAY: Duration = Duration::from_secs(1);
 const FACTS_FOR: Duration = Duration::from_secs(5 * 60);
 const SUDO_PATIENCE: Duration = Duration::from_secs(10);
 
-/// Where the parts of it are.
-#[derive(Clone, Debug)]
+/// This machine as a place for sandboxes, and where the parts of it are.
+#[derive(Clone)]
 pub struct Places {
     /// Where root keeps what sandboxes have, and says how they stand.
     pub root: PathBuf,
@@ -58,57 +58,71 @@ pub struct Places {
     pub channel: String,
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
-    /// Sandboxes here are this daemon's own to turn on.
-    pub own: Option<Own>,
-    /// A test's own server, in place of the machine it runs on.
-    #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-    pub pretend: Option<(std::sync::Arc<Mutex<Server>>, Account)>,
+    /// The account amux runs as.
+    pub account: Account,
+    /// Finds out what the machine has now.
+    pub facts: Arc<dyn Fn() -> Server + Send + Sync>,
+    /// Turns sandboxes on where that takes no root, as on a Mac: whoever
+    /// starts the daemon holds them beside it.
+    pub turn_on: Option<TurnOn>,
 }
 
-/// Sandboxes that no root is needed for, as on a Mac: whoever starts the
-/// daemon holds them beside it, and turns them on when it is asked.
-#[derive(Clone)]
-pub struct Own {
-    pub has_image: bool,
-    #[allow(clippy::type_complexity)]
-    pub turn_on: std::sync::Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>,
-}
+pub type TurnOn = Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>;
 
-impl std::fmt::Debug for Own {
+impl std::fmt::Debug for Places {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (f.debug_struct("Own").field("has_image", &self.has_image)).finish_non_exhaustive()
+        f.debug_struct("Places")
+            .field("root", &self.root)
+            .field("account", &self.account)
+            .finish_non_exhaustive()
     }
 }
 
+/// How often it looks for itself.
+const LOOK_EVERY: Duration = Duration::from_secs(15);
+
 impl Places {
-    /// This machine's, where it is a kind that can hold sandboxes at all.
+    /// A server's, as root's.
     pub fn here(channel: &str) -> Option<Self> {
-        cfg!(target_os = "linux").then(|| Places {
+        let account = Account::this()
+            .inspect_err(|error| tracing::warn!(%error, "the account amux runs as is not known"));
+        Some(Places {
             root: vm_core::ROOT.into(),
             socket: vm_core::SOCKET.into(),
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
-            look_every: Duration::from_secs(15),
-            own: None,
-            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-            pretend: None,
+            look_every: LOOK_EVERY,
+            account: account.ok()?,
+            facts: Arc::new(facts),
+            turn_on: None,
         })
     }
-}
 
-impl Places {
     /// Those of sandboxes that this daemon holds itself.
-    pub fn own(root: PathBuf, socket: PathBuf, own: Own) -> Self {
-        Places {
+    pub fn own(
+        root: PathBuf,
+        socket: PathBuf,
+        has_image: bool,
+        turn_on: TurnOn,
+    ) -> std::io::Result<Self> {
+        let facts = move || Server {
+            has_image,
+            ..facts()
+        };
+        Ok(Places {
             root,
             socket,
             sudo: String::new(),
             channel: String::new(),
-            look_every: Duration::from_secs(15),
-            own: Some(own),
-            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-            pretend: None,
-        }
+            look_every: LOOK_EVERY,
+            account: Account::this()?,
+            facts: Arc::new(facts),
+            turn_on: Some(turn_on),
+        })
+    }
+
+    fn look(&self) -> Server {
+        (self.facts)()
     }
 }
 
@@ -125,30 +139,6 @@ pub(crate) struct OwnServer {
     setting_up: tokio::sync::Mutex<()>,
 }
 
-impl Places {
-    fn look(&self) -> Server {
-        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-        if let Some((server, _)) = &self.pretend {
-            return server.lock().unwrap().clone();
-        }
-        match &self.own {
-            Some(own) => Server {
-                has_image: own.has_image,
-                ..facts()
-            },
-            None => facts(),
-        }
-    }
-
-    async fn account(&self) -> std::io::Result<Account> {
-        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-        if let Some((_, account)) = &self.pretend {
-            return Ok(account.clone());
-        }
-        Account::this().await
-    }
-}
-
 /// The account amux runs as.
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -158,19 +148,16 @@ pub struct Account {
 }
 
 impl Account {
-    pub async fn this() -> std::io::Result<Self> {
-        let id = async |asked: &str| {
-            let told = Command::new("id").arg(asked).output().await?;
+    pub fn this() -> std::io::Result<Self> {
+        let id = |asked: &str| {
+            let told = std::process::Command::new("id").arg(asked).output()?;
             std::io::Result::Ok(String::from_utf8_lossy(&told.stdout).trim().to_owned())
         };
+        let groups = id("-nG")?;
         Ok(Account {
-            uid: id("-u").await?.parse().map_err(std::io::Error::other)?,
-            name: id("-un").await?,
-            groups: id("-nG")
-                .await?
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect(),
+            uid: id("-u")?.parse().map_err(std::io::Error::other)?,
+            name: id("-un")?,
+            groups: groups.split_whitespace().map(str::to_owned).collect(),
         })
     }
 
@@ -197,62 +184,6 @@ impl Account {
             _ => Root::Password,
         }
     }
-}
-
-/// What this Mac has.
-#[cfg(target_os = "macos")]
-pub fn facts() -> Server {
-    let number = |name: &str| -> u64 {
-        let told = std::process::Command::new("sysctl")
-            .args(["-n", name])
-            .output();
-        let told = told.map(|told| String::from_utf8_lossy(&told.stdout).trim().parse());
-        told.ok().and_then(Result::ok).unwrap_or(0)
-    };
-    let all_memory_mib = os::system::total_memory_bytes().unwrap_or(0) >> 20;
-    let version = os::system::version().unwrap_or_default();
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|major| major.parse().ok());
-    Server {
-        mac: Some(vm_core::Mac {
-            is_apple_silicon: cfg!(target_arch = "aarch64"),
-            is_new_enough: major.unwrap_or(0) >= 15,
-        }),
-        is_x86_64: false,
-        is_container: false,
-        has_systemd: false,
-        has_cgroup_2: false,
-        runs_machines: number("kern.hv_support") == 1,
-        is_a_machine: false,
-        // What macOS itself goes by when it asks programs for memory back.
-        free_memory_mib: all_memory_mib * number("kern.memorystatus_level") / 100,
-        all_memory_mib,
-        free_disk: os::fs::free_space(Path::new("/System/Volumes/Data")).unwrap_or(0),
-        has_image: false,
-    }
-}
-
-/// What this machine has, by what anybody on it may read.
-#[cfg(not(target_os = "macos"))]
-pub fn facts() -> Server {
-    let read = |path| fs::read_to_string(path).unwrap_or_default();
-    let is = |path| Path::new(path).exists();
-    Server {
-        mac: None,
-        is_x86_64: cfg!(target_arch = "x86_64"),
-        is_container: is("/run/systemd/container") || is("/.dockerenv"),
-        has_systemd: is("/run/systemd/system"),
-        has_cgroup_2: is("/sys/fs/cgroup/cgroup.controllers"),
-        runs_machines: false,
-        is_a_machine: false,
-        free_memory_mib: 0,
-        all_memory_mib: 0,
-        free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
-        has_image: vm_core::image().is_some(),
-    }
-    .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
 }
 
 /// Whether somebody is setting sandboxes up in `root` now.
@@ -306,7 +237,10 @@ fn base() -> &'static str {
 /// What the root service says of itself, once it answers.
 #[derive(Clone, Debug, Default)]
 struct Doing {
+    used_memory_gb: u32,
     used_disk_gb: u32,
+    short_disk_gb: u32,
+    wanted_free_gb: u32,
     awake: u32,
     preparing: Option<wire::MachinesPreparing>,
     version: String,
@@ -320,11 +254,19 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
     let awake = all.machines.iter().filter(|machine| {
         !matches!(
             machine.power(),
-            MachinePower::Asleep | MachinePower::Broken | MachinePower::Unspecified
+            MachinePower::Asleep
+                | MachinePower::Paused
+                | MachinePower::Broken
+                | MachinePower::Unspecified
         )
     });
+    let nearly = |bytes: u64| ((bytes + GIB / 2) / GIB) as u32;
+    let at_least = |bytes: u64| bytes.div_ceil(GIB) as u32;
     Ok(Doing {
-        used_disk_gb: told.used_disk_bytes.div_ceil(GIB) as u32,
+        used_memory_gb: nearly(told.awake_memory_mib << 20),
+        used_disk_gb: nearly(told.used_disk_bytes),
+        short_disk_gb: at_least(told.short_disk_bytes),
+        wanted_free_gb: at_least(told.wanted_free_bytes),
         awake: awake.count() as u32,
         preparing: told.preparing,
         version: told.version,
@@ -387,7 +329,10 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     getting_ready: !is_ready,
                     downloaded_percent: preparing.downloaded_percent,
                     problem: preparing.problem,
+                    used_memory_gb: doing.used_memory_gb,
                     used_disk_gb: doing.used_disk_gb,
+                    short_disk_gb: doing.short_disk_gb,
+                    wanted_free_gb: doing.wanted_free_gb,
                     awake: doing.awake,
                     base: base().to_owned(),
                     ..SandboxesHeld::default()
@@ -415,14 +360,8 @@ impl ProfileRuntime {
         let places = self.launch().own_server?;
         let (runtime, own) = (self.me(), self.own_server.clone());
         Some(tokio::spawn(async move {
-            let account = match places.account().await {
-                Ok(account) => account,
-                Err(error) => {
-                    tracing::warn!(%error, "the account amux runs as is not known");
-                    return;
-                }
-            };
-            let root = match places.own {
+            let account = places.account.clone();
+            let root = match places.turn_on {
                 Some(_) => Root::Free,
                 None => account.root(&places.sudo).await,
             };
@@ -544,7 +483,6 @@ mod tests {
             has_cgroup_2: true,
             runs_machines: true,
             is_a_machine: false,
-            free_memory_mib: 58 << 10,
             all_memory_mib: 62 << 10,
             free_disk: 314 * GIB,
             has_image: true,
@@ -576,7 +514,7 @@ mod tests {
         let offered = |failed: &str| {
             Standing::Offered(SandboxesOffered {
                 root: RootAccess::Password as i32,
-                memory_gb: 40,
+                memory_gb: 32,
                 disk_gb: 150,
                 failed: failed.to_owned(),
             })
@@ -621,8 +559,7 @@ mod tests {
         let ready = Doing {
             used_disk_gb: 23,
             awake: 2,
-            preparing: None,
-            version: String::new(),
+            ..Doing::default()
         };
         let told = held(Stage::On, Some(ready));
         assert_eq!(

@@ -20,6 +20,8 @@ use crate::device::Ms;
 const LEFT: Ms = 60 * 60_000;
 /// How long a terminal keeps it up after it was last used.
 const TERMINAL_USED: Ms = 10 * 60_000;
+/// How long nothing has gone on where one that is asked to sleep early does.
+const EARLY: Duration = Duration::from_secs(60);
 /// How often a busy machine tells its provider it is still at work.
 const STAY_EVERY: Ms = 5 * 60_000;
 /// How many looks a machine that was stopped is given to go down before it
@@ -100,6 +102,8 @@ pub struct Rest {
     stayed_at: Option<Ms>,
     /// The person said to sleep now, and it has not since.
     hurried: bool,
+    /// Its computer is short of memory, and asks that it sleep if it can.
+    early: bool,
 }
 
 /// It is going to sleep, and is asked again once it has.
@@ -114,6 +118,10 @@ impl Rest {
 
     /// What to do now. Asked about every second.
     pub fn next(&mut self, work: &Work, ways: &Ways, now: Ms) -> Option<Act> {
+        let idle = match std::mem::take(&mut self.early) {
+            true => ways.idle.min(EARLY),
+            false => ways.idle,
+        };
         match &mut self.stage {
             Stage::Up if self.hurried && !work.at_work => {
                 self.stage = Stage::Settling;
@@ -137,7 +145,7 @@ impl Rest {
                     self.idle_since = Some(now);
                     return None;
                 }
-                (now - since >= ways.idle.as_millis() as Ms).then(|| {
+                (now - since >= idle.as_millis() as Ms).then(|| {
                     self.stage = Stage::Settling;
                     Act::Settle
                 })
@@ -154,6 +162,12 @@ impl Rest {
     /// soon as nothing is at work.
     pub fn sleep_now(&mut self) {
         self.hurried = true;
+    }
+
+    /// The computer it is on wants its memory: it sleeps now if nothing has
+    /// gone on for a minute, and is asked again if something has.
+    pub fn sleep_early(&mut self) {
+        self.early = true;
     }
 
     /// The daemon settled, or found something at work after all.
@@ -375,6 +389,30 @@ mod tests {
         rest.stopped(true);
         rest.told().unwrap();
         assert_ne!(rest.next(&asked, &ways, 3_000), Some(Act::Settle));
+    }
+
+    #[test]
+    fn asked_to_sleep_early_it_does_only_where_it_has_been_idle() {
+        let ways = Ways {
+            idle: Duration::from_secs(15 * 60),
+            ..ways(true)
+        };
+        let mut rest = Rest::default();
+        let working = Work {
+            at_work: true,
+            ..Work::default()
+        };
+        let idle = Work::default();
+        assert_eq!(rest.next(&idle, &ways, 0), None);
+        rest.sleep_early();
+        assert_eq!(rest.next(&idle, &ways, MINUTE - 1), None);
+        assert_eq!(rest.next(&idle, &ways, MINUTE), None, "it was asked once");
+        rest.sleep_early();
+        rest.next(&working, &ways, 2 * MINUTE);
+        assert!(!rest.resting());
+        rest.next(&idle, &ways, 3 * MINUTE);
+        rest.sleep_early();
+        assert_eq!(rest.next(&idle, &ways, 4 * MINUTE), Some(Act::Settle));
     }
 
     #[test]

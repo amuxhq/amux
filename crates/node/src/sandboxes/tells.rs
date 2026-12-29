@@ -41,6 +41,7 @@ impl ProfileRuntime {
             | Trouble::ServerOffline
             | Trouble::ServerGettingReady
             | Trouble::TooManyAwake
+            | Trouble::Paused
             | Trouble::StartsUsed
             | Trouble::Busy => return,
         };

@@ -114,6 +114,9 @@ pub enum Power {
     Running,
     Stopping,
     Asleep,
+    /// It was stopped in the middle of its work for want of memory, and goes
+    /// on by itself. Only a person's own computer does that.
+    Paused,
     /// It neither runs nor can be started, and the provider still lists it.
     Broken,
 }

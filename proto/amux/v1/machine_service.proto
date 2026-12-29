@@ -32,6 +32,10 @@ service MachineService {
   rpc StartVirtualMachine(StartVirtualMachineRequest) returns (StartVirtualMachineResponse);
   // Puts a machine to sleep, with its memory.
   rpc StopVirtualMachine(StopVirtualMachineRequest) returns (StopVirtualMachineResponse);
+  // Says that somebody looks at a machine for as long as the call is open: it
+  // is not stopped to make room for others then, and of those that were it
+  // goes on first. Nothing is answered.
+  rpc HoldVirtualMachine(HoldVirtualMachineRequest) returns (stream HoldVirtualMachineResponse);
   rpc DeleteVirtualMachine(DeleteVirtualMachineRequest) returns (DeleteVirtualMachineResponse);
   // Runs a script as root inside, and answers when it ends.
   rpc RunInMachine(RunInMachineRequest) returns (RunInMachineResponse);
@@ -53,6 +57,9 @@ enum MachinePower {
   MACHINE_POWER_ASLEEP = 4;
   // Its disk is gone.
   MACHINE_POWER_BROKEN = 5;
+  // It was stopped in the middle of its work to make room, and goes on where
+  // it was by itself.
+  MACHINE_POWER_PAUSED = 6;
 }
 
 message VirtualMachine {
@@ -67,6 +74,9 @@ message VirtualMachine {
   // The server ended it for want of memory since it last slept, so what ran in
   // it is gone.
   bool ran_out_of_memory = 7;
+  // What it has now of the server's memory, and of the disk for itself alone.
+  uint64 held_memory_mib = 8;
+  uint64 held_disk_bytes = 9;
 }
 
 message DescribeMachinesRequest {}
@@ -74,17 +84,22 @@ message DescribeMachinesRequest {}
 message DescribeMachinesResponse {
   string server_name = 1;
   MachineLimits limits = 2;
-  // What awake machines have between them, and what machines, copies and
-  // the image take on disk.
+  // What awake machines really hold between them, and what machines, copies
+  // and the image take on disk.
   uint64 awake_memory_mib = 3;
   uint64 used_disk_bytes = 4;
-  // The largest machine that fits here, which is what one gets when nobody
-  // chose.
+  // The largest a machine may be here.
   MachineSize largest = 5;
   // Set until a machine can start.
   optional MachinesPreparing preparing = 6;
   // The amux the service is.
   string version = 7;
+  // How much has to go from the disk before one more fits. Zero while one
+  // does.
+  uint64 short_disk_bytes = 8;
+  // How much is to be free on the disk by then, where the computer itself is
+  // short. Zero where they have what the person allows.
+  uint64 wanted_free_bytes = 9;
 }
 
 message MachinesPreparing {
@@ -158,6 +173,12 @@ message StopVirtualMachineRequest {
 }
 
 message StopVirtualMachineResponse {}
+
+message HoldVirtualMachineRequest {
+  string name = 1;
+}
+
+message HoldVirtualMachineResponse {}
 
 message DeleteVirtualMachineRequest {
   string name = 1;

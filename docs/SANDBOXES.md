@@ -399,7 +399,7 @@ special cases and names no provider.
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
-| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4, 8 GB and so on, up to all the memory they were given |
 | Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
 | Brought up to date | as often as wanted | 6 times: Fly makes none that is more than 8 deep | as often as wanted | as often as wanted |
@@ -564,7 +564,9 @@ something else.
 `spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
-other test. The same stories run on a provider's machines when asked to. The
+other test; those about a person's own server run on the service such a server
+has, whose machines are folders too (`spec_own_server` has more of them). The
+same stories run on a provider's machines when asked to. The
 daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
 that arrives late) and stay on the pretend provider. The two about a sandbox

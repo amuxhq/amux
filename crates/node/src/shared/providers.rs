@@ -10,6 +10,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use futures_util::{Stream, StreamExt as _};
@@ -21,6 +22,7 @@ use tonic::body::Body;
 use tonic::codegen::http;
 use tower::ServiceExt as _;
 use wire::connect_sandbox_provider_response::Event;
+use wire::sandbox_server::Standing as Holds;
 use wire::{
     DeviceStanding as Standing, ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider,
 };
@@ -37,9 +39,13 @@ use crate::runtime::ProfileRuntime;
 /// server by its own.
 pub const PROVIDER: &str = "sandbox-provider/";
 
-/// How an account is opened with its key; none for a kind that has none. A test opens pretend ones.
+/// How an account is opened with its key; none for a kind that has none. A
+/// test opens pretend ones, and has sandboxes on a server be idle sooner.
 #[derive(Clone)]
-pub struct Accounts(Arc<Open>);
+pub struct Accounts {
+    open: Arc<Open>,
+    idle_on_servers: Option<Duration>,
+}
 
 type Open = dyn Fn(Kind, &str) -> Option<Arc<dyn SandboxProvider>> + Send + Sync;
 
@@ -47,11 +53,21 @@ impl Accounts {
     pub fn new(
         open: impl Fn(Kind, &str) -> Option<Arc<dyn SandboxProvider>> + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(open))
+        Self {
+            open: Arc::new(open),
+            idle_on_servers: None,
+        }
+    }
+
+    pub fn idle_on_servers(self, after: Duration) -> Self {
+        Self {
+            idle_on_servers: Some(after),
+            ..self
+        }
     }
 
     pub fn open(&self, kind: Kind, key: &str) -> Option<Arc<dyn SandboxProvider>> {
-        (self.0)(kind, key)
+        (self.open)(kind, key)
     }
 }
 
@@ -190,20 +206,29 @@ impl ProfileRuntime {
     /// The machines `host` holds, asked for over the link to it, or here
     /// when it is this host.
     fn machines_on(self: &Arc<Self>, host: HostId) -> Arc<dyn SandboxProvider> {
-        let standing = self
+        let said = self
             .host_entry_of(host)
-            .and_then(|entry| entry.sandbox_server?.standing);
-        let base = match standing {
-            Some(wire::sandbox_server::Standing::Held(held)) => {
-                Some(held.base).filter(|base| !base.is_empty())
-            }
+            .and_then(|entry| entry.sandbox_server);
+        let most_mib = said
+            .as_ref()
+            .map_or(0, |said| u64::from(said.most_memory_gb) << 10);
+        let held = match said.and_then(|said| said.standing) {
+            Some(Holds::Held(held)) => Some(held),
             _ => None,
         };
+        let base = held.as_ref().map(|held| held.base.clone());
         let to = ToHost {
             runtime: Arc::downgrade(self),
             host,
         };
-        Arc::new(Server::new(to, base))
+        let mut server = Server::new(to, base.filter(|base| !base.is_empty()));
+        if let Some(idle) = self.launch().accounts.idle_on_servers {
+            server.idle = idle;
+        }
+        if let Some(held) = held {
+            server.sizes = vm_core::sizes(held.memory_gb, most_mib);
+        }
+        Arc::new(server)
     }
 
     /// Forgets the key of the account `id` on every device. What its machines

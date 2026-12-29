@@ -2,7 +2,7 @@
 //! says on its own entry, and the sheet that sets one up, changes what its
 //! sandboxes have, or turns them off.
 
-use vm_core::{Amounts, SANDBOX_GB, administrators_command};
+use vm_core::{Amounts, administrators_command};
 use wire::sandbox_server::Standing;
 use wire::{
     ByteKey, HostEntry, Platform, RootAccess, SandboxPower, SandboxServer, SetUpServerOutcome,
@@ -11,15 +11,14 @@ use wire::{
 use super::view::{Amount, SheetField};
 use super::{
     Known, ProviderKind, ProviderOffer, ProviderRow, SandboxButton, SandboxSheet, Sandboxes,
-    SandboxesAct, SizeChoice, words,
+    SandboxesAct, SizeChoice,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
 use crate::{Offer, Why};
 
-/// Set up for as many sandboxes as this at once, where there is the room.
-const SANDBOXES: [u32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64];
-/// For a server too small for one of the usual size.
-const LESS_MEMORY_GB: [u32; 4] = [2, 3, 4, 6];
+const MEMORY_GB: [u32; 17] = [
+    2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512,
+];
 const DISK_GB: [u32; 14] = [
     20, 30, 50, 70, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000,
 ];
@@ -117,13 +116,6 @@ pub(super) fn getting_ready(held: &wire::SandboxesHeld) -> Option<String> {
             ("", None) => "Getting ready".to_owned(),
             (problem, _) => format!("Trying again: {problem}"),
         })
-}
-
-fn at_once(memory_gb: u32) -> String {
-    match memory_gb / SANDBOX_GB {
-        0 | 1 => "One sandbox awake at a time".to_owned(),
-        count => format!("{} sandboxes awake at once", words::how_many(count)),
-    }
 }
 
 impl Choosing {
@@ -267,6 +259,22 @@ impl<'a> Known<'a> {
     /// How sandboxes are on a server, once they are.
     pub(super) fn held(self, host: &[u8]) -> Option<&'a wire::SandboxesHeld> {
         match said(self.fleet?.host(host)?)?.standing.as_ref()? {
+            Standing::Held(held) => Some(held),
+            _ => None,
+        }
+    }
+
+    /// The same for whichever computer they run on, this one too, which has
+    /// no sheet to change it with here.
+    pub(super) fn held_on(self, host: &[u8]) -> Option<&'a wire::SandboxesHeld> {
+        match self
+            .fleet?
+            .host(host)?
+            .sandbox_server
+            .as_ref()?
+            .standing
+            .as_ref()?
+        {
             Standing::Held(held) => Some(held),
             _ => None,
         }
@@ -447,40 +455,38 @@ impl Sandboxes {
             true => format!("Change {name}"),
             false => format!("Set Up {name}"),
         };
-        let awake = match held.map_or(0, |held| held.awake) {
-            0 => String::new(),
-            1 => ". One is awake now".to_owned(),
-            count => format!(". {} are awake now", words::how_many(count)),
-        };
-        let whole = SANDBOXES.map(|count| count * SANDBOX_GB);
-        let memory = LESS_MEMORY_GB.into_iter().chain(whole);
-        let less = said.most_memory_gb < 2 * SANDBOX_GB;
-        let least = if less { LESS_MEMORY_GB[0] } else { SANDBOX_GB };
-        let has = held.map_or(0, |held| held.disk_gb);
-        let disk_said = match held {
+        let memory_said = match held {
+            None => "Sandboxes take what they use, up to this between them".to_owned(),
+            Some(held) if held.awake == 0 => "None is awake now".to_owned(),
             Some(held) => format!(
-                "{} GB used. Another {} GB is free",
+                "{} GB in use by {} that {} awake",
+                held.used_memory_gb,
+                held.awake,
+                if held.awake == 1 { "is" } else { "are" }
+            ),
+        };
+        let disk_said = match held {
+            None => format!("As they fill. {} GB free", said.free_disk_gb),
+            Some(held) => format!(
+                "{} GB in use. {} GB free",
                 held.used_disk_gb, said.free_disk_gb
             ),
-            None => format!(
-                "{} GB free. Can grow later, but not shrink",
-                said.free_disk_gb
-            ),
         };
+        let used = held.map_or(0, |held| held.used_disk_gb);
         // Some is left for the server itself.
-        let most_disk = has + said.free_disk_gb.saturating_sub(10);
+        let most_disk = used + said.free_disk_gb.saturating_sub(10);
         sheet.amounts = vec![
             Amount {
                 name: "Memory".to_owned(),
-                said: format!("{}{awake}", at_once(to.memory_gb)),
-                choices: choices(memory, least, said.most_memory_gb, to.memory_gb, |gb| {
+                said: memory_said,
+                choices: choices(MEMORY_GB, 2, said.most_memory_gb, to.memory_gb, |gb| {
                     give(SandboxesAct::GiveMemory(gb))
                 }),
             },
             Amount {
                 name: "Disk".to_owned(),
                 said: disk_said,
-                choices: choices(DISK_GB, has.max(20), most_disk, to.disk_gb, |gb| {
+                choices: choices(DISK_GB, used.max(20), most_disk, to.disk_gb, |gb| {
                     give(SandboxesAct::GiveDisk(gb))
                 }),
             },

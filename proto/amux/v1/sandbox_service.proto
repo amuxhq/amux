@@ -119,6 +119,9 @@ enum SandboxTrouble {
   // Its server ended it for want of memory, and it started again: its files
   // are there, and what ran is not.
   SANDBOX_TROUBLE_ENDED_FOR_MEMORY = 15;
+  // The person's own computer is short of memory and stopped it where it was.
+  // It goes on by itself.
+  SANDBOX_TROUBLE_PAUSED = 16;
 }
 
 message SandboxProviderStatus {

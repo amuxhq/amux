@@ -560,6 +560,13 @@ pub fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     imp::clone_file(from, to)
 }
 
+/// What `path` alone takes on its disk: not what it shares with files it was
+/// cloned from or to, which deleting it would not give back.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn own_size(path: &Path) -> io::Result<u64> {
+    imp::own_size(path)
+}
+
 /// Copies the file or folder at `from` to `to`, and says whether anything
 /// was: what is at `to` already stays, and so does each part of a folder
 /// there. A link is copied as one, never followed, and what is no file,

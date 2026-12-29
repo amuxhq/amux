@@ -290,6 +290,107 @@ pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn own_size(path: &Path) -> io::Result<u64> {
+    #[repr(C, packed(4))]
+    struct Told {
+        length: u32,
+        private: u64,
+    }
+    let path = c_path(path)?;
+    let mut asked = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: 0,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: libc::ATTR_CMNEXT_PRIVATESIZE,
+    };
+    let mut told = Told {
+        length: 0,
+        private: 0,
+    };
+    // SAFETY: the path ends in a zero, and the other two are valid for the
+    // call, which is told how large the one it writes to is.
+    let rc = unsafe {
+        libc::getattrlist(
+            path.as_ptr(),
+            (&raw mut asked).cast(),
+            (&raw mut told).cast(),
+            size_of::<Told>(),
+            libc::FSOPT_ATTR_CMN_EXTENDED | libc::FSOPT_NOFOLLOW,
+        )
+    };
+    match rc {
+        0 => Ok(told.private),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn own_size(path: &Path) -> io::Result<u64> {
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::fs::MetadataExt as _;
+
+    // `linux/fiemap.h` and `linux/fs.h`, which libc has none of.
+    const FS_IOC_FIEMAP: u32 = 0xc020_660b;
+    const LAST: u32 = 1;
+    const SHARED: u32 = 0x2000;
+    const EXTENTS: usize = 512;
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Extent {
+        logical: u64,
+        physical: u64,
+        length: u64,
+        reserved: [u64; 2],
+        flags: u32,
+        more_reserved: [u32; 3],
+    }
+    #[repr(C)]
+    struct Map {
+        start: u64,
+        length: u64,
+        flags: u32,
+        mapped: u32,
+        count: u32,
+        reserved: u32,
+        extents: [Extent; EXTENTS],
+    }
+    let file = File::open(path)?;
+    let mut map = Map {
+        start: 0,
+        length: u64::MAX,
+        flags: 0,
+        mapped: 0,
+        count: EXTENTS as u32,
+        reserved: 0,
+        extents: [Extent::default(); EXTENTS],
+    };
+    let mut own = 0;
+    loop {
+        // SAFETY: the descriptor is open, and `map` has as many extents as it
+        // says.
+        let rc = unsafe { libc::ioctl(file.as_raw_fd(), FS_IOC_FIEMAP as _, &raw mut map) };
+        if rc != 0 {
+            let error = io::Error::last_os_error();
+            return match error.raw_os_error() {
+                // Its filesystem shares nothing between files.
+                Some(libc::EOPNOTSUPP | libc::ENOTTY) => Ok(file.metadata()?.blocks() * 512),
+                _ => Err(error),
+            };
+        }
+        let found = &map.extents[..map.mapped as usize];
+        let is_own = |extent: &&Extent| extent.flags & SHARED == 0;
+        own += found.iter().filter(is_own).map(|at| at.length).sum::<u64>();
+        match found.last() {
+            Some(last) if last.flags & LAST == 0 => map.start = last.logical + last.length,
+            _ => return Ok(own),
+        }
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn punch_hole(file: &File, bytes: std::ops::Range<u64>) -> io::Result<()> {
     use std::os::fd::AsRawFd as _;

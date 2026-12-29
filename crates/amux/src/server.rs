@@ -136,20 +136,20 @@ fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
         image: image.clone(),
     };
     tokio::spawn(vmd::mac::hold(root.clone(), parts, changed.clone()));
-    let own = node::own_server::Own {
-        has_image: image.is_some(),
-        turn_on: {
-            let root = root.clone();
-            Arc::new(move |amounts| {
-                let image = image.as_deref().unwrap_or_default();
-                vmd::mac::turn_on(&root, amounts, image).map_err(std::io::Error::other)?;
-                changed.notify_one();
-                Ok(())
-            })
-        },
+    let has_image = image.is_some();
+    let turn_on = {
+        let root = root.clone();
+        Arc::new(move |amounts| {
+            let image = image.as_deref().unwrap_or_default();
+            vmd::mac::turn_on(&root, amounts, image).map_err(std::io::Error::other)?;
+            changed.notify_one();
+            Ok(())
+        })
     };
     let socket = vmd::mac::socket(&root).ok()?;
-    Some(node::own_server::Places::own(root, socket, own))
+    node::own_server::Places::own(root, socket, has_image, turn_on)
+        .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
+        .ok()
 }
 
 /// How long a supervised daemon that asked its supervisor to restart it

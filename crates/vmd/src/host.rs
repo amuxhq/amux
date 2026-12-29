@@ -9,13 +9,15 @@ use std::{fs, io};
 
 use anyhow::{Context as _, Result, bail};
 use futures_util::future::BoxFuture;
+use semver::Version;
 use vm_core::Process;
 
-use crate::firecracker;
 use crate::image::{self, make_filesystem};
 use crate::machine::{First, Host, Machine};
+use crate::service::{Config, Done};
 use crate::setup::{self, set_mode};
-use crate::tools::{self, Architecture};
+use crate::update::{self, Parts};
+use crate::{firecracker, tools};
 
 /// The user Firecracker runs as, which owns nothing else.
 pub const VM_USER: &str = "amux-vm";
@@ -541,16 +543,14 @@ impl Host for Server {
         Box::pin(image::ready(images, name, downloaded))
     }
 
-    fn architecture(&self) -> &'static Architecture {
-        &tools::X86_64
-    }
-
-    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>> {
-        Box::pin(async { Ok(std::env::current_exe()?) })
-    }
-
-    fn make_tools(&self, _: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
-        make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
+    fn tools<'a>(&'a self, tools: &'a Path, _: &'a Path) -> BoxFuture<'a, Result<PathBuf>> {
+        Box::pin(async move {
+            let amux = std::env::current_exe()?;
+            let make = |from: &Path, disk: &Path, mib| {
+                make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
+            };
+            tools::ready(tools, &amux, &tools::X86_64, make).await
+        })
     }
 
     fn ended_for_memory(&self) -> u64 {
@@ -559,8 +559,13 @@ impl Host for Server {
         ended_in(&events.unwrap_or_default())
     }
 
-    fn takes_updates(&self) -> bool {
-        true
+    fn take_up<'a>(
+        &'a self,
+        version: &'a Version,
+        config: &'a Config,
+        parts: Parts,
+    ) -> BoxFuture<'a, Done<()>> {
+        Box::pin(update::take_up(version, config, parts))
     }
 
     fn begin_turning_off(&self, _: &Path, account: &str) -> Result<()> {

@@ -380,7 +380,7 @@ impl Service {
 
     /// What is free on the filesystem the machines are on.
     fn free(&self) -> Result<u64> {
-        Ok(os::fs::free_space(&self.store())?)
+        Ok(self.shared.host.free_disk(&self.store())?)
     }
 
     pub fn used(&self) -> Result<u64> {

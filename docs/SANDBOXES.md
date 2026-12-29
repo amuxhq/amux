@@ -527,7 +527,9 @@ something else.
 `spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
-other test. The same stories run on a provider's machines when asked to. The
+other test; those about a person's own server run on the service such a server
+has, whose machines are folders too (`spec_own_server` has more of them). The
+same stories run on a provider's machines when asked to. The
 daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
 that arrives late) and stay on the pretend provider. The two about a sandbox

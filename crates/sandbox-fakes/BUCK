@@ -7,6 +7,8 @@ amux_rust_library(
     deps = DEPS,
     test_deps = DEV_DEPS,
     test_srcs = native.glob(["tapes/**"]),
+    # What stands for `socat` in a pretend machine.
+    binaries = "fakes",
 )
 
 # Costs what its machines cost: the `live` label keeps it out of

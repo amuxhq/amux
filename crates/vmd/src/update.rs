@@ -7,17 +7,52 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::Context as _;
+use futures_util::stream::BoxStream;
 use futures_util::{Stream, StreamExt as _};
 use release::{Choice, Manifest, Release, Skip};
 use semver::Version;
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncWriteExt as _;
+use wire::UpdateMachineServiceRequest;
+use wire::update_machine_service_request::Part;
 
 use crate::machine::clear;
-use crate::service::{Done, Failed};
+use crate::service::{Config, Done, Failed};
+use crate::setup;
 
 /// The most amux may be, whatever a manifest says: it is tens of megabytes.
 const LARGEST: u64 = 512 << 20;
+
+/// A newer amux as it is handed over: its manifest, and then the program.
+pub type Parts = BoxStream<'static, Result<UpdateMachineServiceRequest, tonic::Status>>;
+
+/// Has the server's service, which is amux `running`, go on as the amux in
+/// `parts` if that is one to take.
+pub async fn take_up(running: &Version, config: &Config, mut parts: Parts) -> Done<()> {
+    let first = parts.next().await.transpose();
+    let first = first.context("nothing arrived")?;
+    let Some(Part::Manifest(manifest)) = first.and_then(|first| first.part) else {
+        return Err(Failed::Refused("The manifest comes first.".into()));
+    };
+    setup::check_programs(&config.account)?;
+    let channel = config.channel.clone();
+    let takes = Takes {
+        running: running.clone(),
+        rejected: rejected(&setup::rejected()),
+        keys: release::feed_keys("", &channel).unwrap_or_default(),
+        channel,
+    };
+    let release = takes.release(&manifest)?;
+    let program = parts.map(|part| {
+        part.map(|part| match part.part {
+            Some(Part::Program(bytes)) => bytes,
+            _ => Vec::new(),
+        })
+    });
+    copy(&release, program, &setup::newer()).await?;
+    tracing::info!(version = release.version, "going on as a newer amux");
+    Ok(setup::begin_updating()?)
+}
 
 /// What a release has to be for this service to run it.
 pub struct Takes {
@@ -89,7 +124,7 @@ pub async fn copy(
         release::verify_artifact(release, &release::sha256_hex(&hash.finalize()), size)
             .map_err(|error| Failed::Refused(format!("That release isn’t taken: {error}")))?;
         file.sync_all().await?;
-        crate::setup::set_mode(&arriving, 0o755)?;
+        setup::set_mode(&arriving, 0o755)?;
         Ok(fs::rename(&arriving, to)?)
     }
     .await;

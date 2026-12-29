@@ -101,7 +101,7 @@ async fn approvals(
 
 /// What `device` shows that `agent` asked for, once it has `waiting`
 /// requests.
-async fn until_waiting(
+pub(crate) async fn until_waiting(
     net: &Net,
     device: &str,
     agent: &AgentRef,
@@ -175,7 +175,7 @@ fn allowed(asked: &AgentApprovals) -> wire::AnswerApprovalRequest {
     }
 }
 
-async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApprovals) {
+pub(crate) async fn allows(net: &Net, device: &str, agent: &AgentRef, asked: &AgentApprovals) {
     let mut there = approvals(net, device, agent).await;
     there.answer_approval(allowed(asked)).await.unwrap();
 }

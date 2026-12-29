@@ -35,12 +35,14 @@ pub(crate) mod words;
 use std::collections::{BTreeSet, VecDeque};
 
 use connect::Connecting;
+pub use device::CanRun;
 use device::Choosing;
-pub(crate) use device::{may_yet_say, set_up_on, stay_on};
+pub(crate) use device::{can_run, may_yet_say, stay_on};
 use files::RepositoryFiles;
 use personal::{Importing, Personal};
 pub use personal::{PersonalPage, PersonalRow, SkillRow};
 pub(crate) use proposal::proposed;
+use sandbox_core::device::Trouble;
 pub use sandbox_core::settings::keys;
 use signing::Signing;
 pub(crate) use signing::{SignedOut, sign_in_act};
@@ -48,7 +50,7 @@ use text::Writing;
 pub use text::{KeyPlace, SharedText, keys_in};
 use ui_state::FleetState;
 pub use view::{
-    AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
+    AddsFile, Amount, FileTick, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet,
     SandboxesAround, SandboxesPage, SetUpChanged, SharedFileRow, SheetText, SignInRow, SizeChoice,
     UnknownRow,
 };
@@ -82,6 +84,8 @@ pub enum ProviderKind {
 pub enum SandboxesAct {
     /// Opens the page about them.
     Open,
+    /// Shows everything sandboxes could run on.
+    AddProvider,
     /// Connects an account, or again one whose key ended.
     Connect(ProviderKind),
     /// Opens the page a key is made on again.
@@ -154,7 +158,13 @@ pub enum SandboxesAct {
     TryAgain(ByteKey),
     /// Says no more of what is wrong with it, here.
     NotNow(ByteKey),
-    /// Another agent in the place of one whose sandbox is gone.
+    /// Puts what is wrong with it to its agent, in the box.
+    AskAgent(ByteKey),
+    /// Has one that waits on the person's own computer run at a provider: the
+    /// one they have, or one they connect first.
+    RunInCloud(ByteKey),
+    /// Another agent in the place of one whose sandbox is gone, from the
+    /// branch it pushed.
     StartAnother(ByteKey),
     /// Puts to sleep the one longest idle at this provider.
     SleepOne(ByteKey),
@@ -220,13 +230,22 @@ pub struct Sandboxes {
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
     troubles: VecDeque<(String, String)>,
+    /// The sandbox that is to run on what is being connected.
+    moves: Option<Vec<u8>>,
     /// What the person has seen and put aside, by sandbox.
     not_now: BTreeSet<(Vec<u8>, i32)>,
+    /// A key that was copied is taken from the clipboard as the person comes
+    /// back.
+    takes_copied: bool,
 }
 
 /// What is asked over whatever is on screen, one at a time.
 #[derive(Debug)]
 enum Sheet {
+    /// Everything they could run on.
+    Where,
+    /// What it takes before there is any use in an account there.
+    Pro(ProviderKind),
     Connect(Box<Connecting>),
     SignIn(Box<Signing>),
     Files(RepositoryFiles),
@@ -284,10 +303,12 @@ sent!(
     RemoveText(wire::ForgetSharedFileResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
+    Elsewhere(wire::RunElsewhereResponse),
     Recover(wire::RecoverUnknownMachineResponse),
     DeleteUnknownMachine(wire::DeleteUnknownMachineResponse),
     Yours(wire::SetDeviceYoursResponse),
     TurnOff(wire::TurnOffSandboxesResponse),
+    Personal(wire::ImportPersonalResponse),
 );
 
 /// Whether this daemon runs sandboxes at all.
@@ -322,6 +343,12 @@ impl<'a> Known<'a> {
             .find(|one| one.sandbox_provider_id == id)
     }
 
+    /// Whether it is a computer of the person's that is offline.
+    pub(crate) fn is_offline(self, id: &[u8]) -> bool {
+        let at = self.provider(id);
+        at.is_some_and(|at| at.trouble() == wire::SandboxTrouble::DeviceOffline)
+    }
+
     /// Those that are somebody else's, who charges for them.
     pub(crate) fn companies(self) -> impl Iterator<Item = &'a wire::SandboxProviderStatus> {
         let providers = self.said.providers.iter();
@@ -353,15 +380,9 @@ impl<'a> Known<'a> {
     }
 
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
-        use ProviderKind::{Boat, E2b, Sprites};
         match self.provider(id) {
             Some(at) => ProviderKind::of(at.kind()),
-            None => {
-                let called = self.was_called(id)?;
-                [Boat, Sprites, E2b]
-                    .into_iter()
-                    .find(|it| it.name() == called)
-            }
+            None => ProviderKind::of(wire::clouds::typed(self.was_called(id)?)?.kind),
         }
     }
 
@@ -377,11 +398,26 @@ impl<'a> Known<'a> {
         name.filter(|name| !name.is_empty())
     }
 
-    /// What a provider is called: the company, or the computer's own name;
-    /// with its account where two are with one company.
+    /// The words for the computer the person is at, where that is the
+    /// provider.
+    fn this(self, id: &[u8]) -> Option<wire::ThisComputer> {
+        let here = self.fleet?.here()?;
+        (here.host_id() == id).then(|| here.platform().this())?
+    }
+
+    /// What a provider is called where its name stands by itself: the
+    /// company, or the computer's own name; with its account where two are
+    /// with one company.
     pub(crate) fn provider_name(self, id: &[u8]) -> String {
+        if let Some(this) = self.this(id) {
+            return this.name.to_owned();
+        }
         let Some(at) = self.provider(id) else {
-            return self.was_called(id).unwrap_or("The provider").to_owned();
+            let host = self.fleet.and_then(|fleet| Some((fleet, fleet.host(id)?)));
+            return match host {
+                Some((fleet, host)) => fleet.device_name(host),
+                None => self.was_called(id).unwrap_or("The provider").to_owned(),
+            };
         };
         let Some(kind) = ProviderKind::of(at.kind()) else {
             return at.label.clone();
@@ -401,18 +437,23 @@ impl<'a> Known<'a> {
         }
     }
 
-    /// What the computer that is `provider` goes by, where it `starts` a
-    /// sentence or doesn't.
-    pub(crate) fn computer(self, provider: &[u8], starts: bool) -> String {
-        let here = self.fleet.and_then(FleetState::here);
-        let is_here = here.is_some_and(|here| {
-            here.host_id() == provider && here.platform() == wire::Platform::Macos
-        });
-        match (is_here, starts) {
-            (true, true) => "This Mac".to_owned(),
-            (true, false) => "this Mac".to_owned(),
-            _ => self.provider_name(provider),
+    /// The same in a sentence, which it `starts` or doesn't.
+    pub(crate) fn computer(self, id: &[u8], starts: bool) -> String {
+        match self.this(id) {
+            Some(this) if starts => this.starts.to_owned(),
+            Some(this) => this.within.to_owned(),
+            None => self.provider_name(id),
         }
+    }
+
+    /// The person's own computer each sandbox is on, of those on one.
+    pub(crate) fn run_on(self) -> std::collections::BTreeMap<Vec<u8>, Vec<u8>> {
+        let on = self.said.sandboxes.iter().filter(|one| {
+            let provider = self.provider(&one.sandbox_provider_id);
+            provider.is_some_and(|it| it.kind() == wire::SandboxProviderKind::Device)
+        });
+        on.map(|one| (one.sandbox_id.clone(), one.sandbox_provider_id.clone()))
+            .collect()
     }
 
     /// The title of the chat a sandbox is for.
@@ -438,6 +479,26 @@ impl<'a> Known<'a> {
         let since = chats.map(|at| (at.status().phase_since_ms, at.created_at_ms));
         let (since, made) = since.max()?;
         (since > made).then_some(since)
+    }
+
+    /// The branch the sandbox's agent pushed, as it last said.
+    pub(crate) fn pushed_branch(self, sandbox: &[u8]) -> Option<&'a str> {
+        let agent = self.fleet?.agent(&self.chat_of(sandbox)?)?;
+        let git = agent.status().git.as_ref()?;
+        let is_own = git.branch != git.base_branch;
+        git.branch.as_deref().filter(|_| git.pushed && is_own)
+    }
+
+    /// A company sandboxes start at now: the one used last, where it is one.
+    fn cloud_that_works(self) -> Option<Vec<u8>> {
+        let works = |at: &&wire::SandboxProviderStatus| {
+            let trouble = words::known(at.trouble());
+            !trouble.is_some_and(Trouble::only_the_person_can_fix_it)
+        };
+        let usual = &self.said.usual_sandbox_provider_id;
+        let last = self.companies().filter(works);
+        let last = last.max_by_key(|at| at.sandbox_provider_id == *usual)?;
+        Some(last.sandbox_provider_id.clone())
     }
 
     /// The sandbox awake at this provider that has been idle longest.

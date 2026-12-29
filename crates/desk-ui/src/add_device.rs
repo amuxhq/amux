@@ -20,6 +20,7 @@ use crate::forms::{
 };
 use crate::pairing::{asked_others, ticks_others, under_way};
 use crate::qr::qr;
+use crate::sandboxes::can_run;
 use crate::theme::*;
 use crate::tile::device_tile;
 use crate::words::{device, devices as said, offer};
@@ -287,14 +288,7 @@ pub fn adding_page(desk: &DeskScreen, adding: &AddingView, profile: &ByteKey) ->
             });
             column([
                 column([words(span(paired, BODY, TEXT)), taken, by_hand]).gap(8.0),
-                maybe(adding.sandboxes.as_ref(), |set_up| {
-                    let can = two_lines(
-                        format!("{} can run sandboxes too", device(&adding.name)),
-                        "Give an agent a machine of its own there",
-                    );
-                    let set_up = small_button(&set_up.label, Tone::Quiet, offer(&set_up.act));
-                    card([pictured(device_tile(icons::SANDBOX, 28.0), can, set_up)])
-                }),
+                maybe(adding.sandboxes.as_ref(), can_run),
                 button("Done", Tone::Primary, offer(&adding.put_away))
                     .key(Key::Enter)
                     .side(Align::Start),

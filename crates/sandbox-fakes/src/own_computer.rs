@@ -39,10 +39,10 @@ pub(crate) fn calls(
 /// Connects afresh for each call: a story deletes what it made from another
 /// runtime than it ran on.
 #[derive(Clone)]
-pub(crate) struct Socket(PathBuf);
+pub(crate) struct Socket(pub PathBuf);
 
 impl Socket {
-    async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
+    pub async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         let away = |error: tonic::transport::Error| Status::unavailable(format!("{error:?}"));
         let channel = Endpoint::from_static("http://computer")
             .connect_with_connector(tower::service_fn(move |_| {

@@ -464,13 +464,11 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
     shared
         .set("sign-in/codex", sign_in.encode_to_vec())
         .unwrap();
-    tokio::time::timeout(PATIENCE, async {
-        while mac.vendor.renewals() == 0 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    until("Codex to be asked", || async {
+        (mac.vendor.renewals() > 0).then_some(()).ok_or("not yet")
     })
     .await
-    .expect("Codex to be asked");
+    .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(mac.kept("codex").unwrap().sign_in, Some(shared_pass(&old)));
     mac.stop().await;

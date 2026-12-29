@@ -2905,6 +2905,9 @@ pub struct Git {
     /// The working tree the agent's directory is in.
     #[prost(message, optional, boxed, tag = "5")]
     pub checkout: ::core::option::Option<::prost::alloc::boxed::Box<Checkout>>,
+    /// Origin has a branch of this name too.
+    #[prost(bool, tag = "6")]
+    pub pushed: bool,
 }
 impl ::prost::Name for Git {
     const NAME: &'static str = "Git";
@@ -11316,7 +11319,8 @@ impl ::prost::Name for SetUpRun {
 }
 /// One sandbox, from the moment a person asks for it until they delete its
 /// chat. Its id is its host id. Only the device it was started on writes this,
-/// and writes it last: a device that has it has the rest as it began.
+/// and writes it last: a device that has it has the rest as it began. While it
+/// has no machine, a person may have it run elsewhere from another.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSandbox {
     #[prost(string, tag = "1")]
@@ -22309,6 +22313,24 @@ impl ::prost::Name for UnpushedBranch {
         "type.googleapis.com/amux.v1.UnpushedBranch".into()
     }
 }
+/// How full a sandbox's own disk is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskUse {
+    #[prost(uint32, tag = "1")]
+    pub used_gb: u32,
+    #[prost(uint32, tag = "2")]
+    pub total_gb: u32,
+}
+impl ::prost::Name for DiskUse {
+    const NAME: &'static str = "DiskUse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DiskUse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DiskUse".into()
+    }
+}
 /// What a sandbox says of itself.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxState {
@@ -22328,8 +22350,9 @@ pub struct SandboxState {
     /// Something ran out of memory here since it started.
     #[prost(bool, tag = "6")]
     pub out_of_memory: bool,
-    #[prost(bool, tag = "7")]
-    pub disk_nearly_full: bool,
+    /// Absent while there is room.
+    #[prost(message, optional, tag = "7")]
+    pub nearly_full: ::core::option::Option<DiskUse>,
     /// Its last chat was deleted, so there is nothing left to keep it for:
     /// whoever hears deletes it.
     #[prost(bool, tag = "8")]
@@ -23238,6 +23261,9 @@ pub struct SubscribeSandboxesResponse {
     /// sandboxes could have in place of a sign-in.
     #[prost(message, repeated, tag = "7")]
     pub keys_here: ::prost::alloc::vec::Vec<KeysHere>,
+    /// As on `SandboxRepositoryStatus`, for a repository that is not among them.
+    #[prost(bytes = "vec", tag = "8")]
+    pub usual_sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -23425,6 +23451,10 @@ pub struct SandboxRepositoryStatus {
     /// forgotten.
     #[prost(bool, tag = "9")]
     pub refused_script: bool,
+    /// The provider its next sandbox runs on where the person names none; empty
+    /// where that is theirs to say.
+    #[prost(bytes = "vec", tag = "10")]
+    pub usual_sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -23637,6 +23667,12 @@ pub struct SandboxStatus {
     pub plan: ::core::option::Option<SandboxPlan>,
     #[prost(message, repeated, tag = "21")]
     pub proposal_adds: ::prost::alloc::vec::Vec<AddedNames>,
+    /// No machine was made for it yet, so it may still run elsewhere.
+    #[prost(bool, tag = "22")]
+    pub is_unmade: bool,
+    /// Of its own disk, while that is nearly full.
+    #[prost(message, optional, tag = "23")]
+    pub nearly_full: ::core::option::Option<DiskUse>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -23674,6 +23710,9 @@ pub struct SandboxPlan {
     /// Its price a month in dollars, where the provider says one.
     #[prost(uint32, optional, tag = "1")]
     pub dollars: ::core::option::Option<u32>,
+    /// How many sandboxes it holds, asleep or not, where it was refused for that.
+    #[prost(uint32, optional, tag = "2")]
+    pub holds: ::core::option::Option<u32>,
 }
 impl ::prost::Name for SandboxPlan {
     const NAME: &'static str = "SandboxPlan";
@@ -24117,6 +24156,35 @@ impl ::prost::Name for UseBiggerMachineResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RunElsewhereRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for RunElsewhereRequest {
+    const NAME: &'static str = "RunElsewhereRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RunElsewhereRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RunElsewhereRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RunElsewhereResponse {}
+impl ::prost::Name for RunElsewhereResponse {
+    const NAME: &'static str = "RunElsewhereResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RunElsewhereResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RunElsewhereResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SleepNowRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
@@ -24224,12 +24292,8 @@ pub struct FindFilesResponse {
     /// Empty where this device has no checkout of the repository.
     #[prost(message, repeated, tag = "1")]
     pub files: ::prost::alloc::vec::Vec<FoundFile>,
-    /// That checkout says itself how to set the repository up, in
-    /// `.agents/setup`.
-    #[prost(bool, tag = "2")]
-    pub has_script: bool,
     /// Where that checkout is.
-    #[prost(string, tag = "3")]
+    #[prost(string, tag = "2")]
     pub root: ::prost::alloc::string::String,
 }
 impl ::prost::Name for FindFilesResponse {
@@ -25276,6 +25340,31 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "UseBiggerMachine"));
             self.inner.unary(req, path, codec).await
         }
+        /// Has a sandbox that has no machine yet start at another provider.
+        pub async fn run_elsewhere(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RunElsewhereRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RunElsewhereResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/RunElsewhere",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "RunElsewhere"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn sleep_now(
             &mut self,
             request: impl tonic::IntoRequest<super::SleepNowRequest>,
@@ -25757,6 +25846,14 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::UseBiggerMachineRequest>,
         ) -> std::result::Result<
             tonic::Response<super::UseBiggerMachineResponse>,
+            tonic::Status,
+        >;
+        /// Has a sandbox that has no machine yet start at another provider.
+        async fn run_elsewhere(
+            &self,
+            request: tonic::Request<super::RunElsewhereRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RunElsewhereResponse>,
             tonic::Status,
         >;
         async fn sleep_now(
@@ -26547,6 +26644,51 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = UseBiggerMachineSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/RunElsewhere" => {
+                    #[allow(non_camel_case_types)]
+                    struct RunElsewhereSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::RunElsewhereRequest>
+                    for RunElsewhereSvc<T> {
+                        type Response = super::RunElsewhereResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RunElsewhereRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::run_elsewhere(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RunElsewhereSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -30812,6 +30954,10 @@ pub struct Profile {
     /// in.
     #[prost(string, tag = "8")]
     pub account_subject: ::prost::alloc::string::String,
+    /// How many days of Pro its account can try free, as the service last said;
+    /// 0 where it can't, or nobody has signed in.
+    #[prost(uint32, tag = "9")]
+    pub trial_days: u32,
 }
 impl ::prost::Name for Profile {
     const NAME: &'static str = "Profile";

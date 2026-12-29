@@ -28,7 +28,7 @@ pub fn provider_names(said: &Said, fleet: Option<&FleetState>) -> Vec<String> {
     let known = Known { said, fleet };
     let providers = said.providers.iter();
     providers
-        .map(|at| known.provider_name(&at.sandbox_provider_id))
+        .map(|at| known.computer(&at.sandbox_provider_id, false))
         .collect()
 }
 
@@ -43,7 +43,7 @@ pub fn held_up(
 ) -> Option<String> {
     let known = Known { said, fleet };
     if let Some(provider) = sandbox_provider_id.and_then(|id| known.provider(id)) {
-        let name = known.provider_name(&provider.sandbox_provider_id);
+        let name = known.computer(&provider.sandbox_provider_id, true);
         match provider.trouble() {
             SandboxTrouble::SignIn => return Some(words::key_ended(&name)),
             SandboxTrouble::Plan => return Some(words::plan_refuses(&name)),
@@ -192,12 +192,7 @@ impl ProviderKind {
     /// The company a person names in a command; a computer goes by its own
     /// name.
     pub fn typed(word: &str) -> Option<Self> {
-        match word.to_ascii_lowercase().as_str() {
-            "boat" => Some(Self::Boat),
-            "sprites" => Some(Self::Sprites),
-            "e2b" => Some(Self::E2b),
-            _ => None,
-        }
+        Self::of(wire::clouds::typed(word)?.kind)
     }
 }
 

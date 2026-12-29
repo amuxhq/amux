@@ -9,11 +9,13 @@ use app_core::devices::DevicesAct;
 use app_core::files::FilesOf;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
 use app_core::kit::{ChatId, Effect, HostNews, Kind, Request};
-use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
+use app_core::new_agent::{
+    Need, NeedState, NeedsCard, NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint,
+};
 use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    MachineSize, PersonalPage, ProviderKind, SandboxSheet, SandboxWait, SandboxesAct,
-    SandboxesPage, SheetText,
+    FileTick, MachineSize, PersonalPage, ProviderKind, ProviderRow, SandboxSheet, SandboxWait,
+    SandboxesAct, SandboxesPage, SheetText,
 };
 use app_core::terminals::{TerminalState, TerminalsAct};
 use app_core::{
@@ -28,6 +30,7 @@ use wire::to_replace::What;
 use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
 
 const SHOP: &str = "github.com/acme/shop";
+const ADA: &str = "ada@example.com";
 
 /// A person on their laptop, and a machine that is one of their sandboxes.
 struct Desk {
@@ -72,6 +75,7 @@ fn all_well(at: &mut Sandboxes) {
     at.said.repositories = vec![wire::SandboxRepositoryStatus {
         address: SHOP.into(),
         at: vec![wire::RepositoryAtProvider {
+            sandbox_provider_id: b"boat".to_vec(),
             copy_made_at_ms: Some(0),
             ..wire::RepositoryAtProvider::default()
         }],
@@ -82,8 +86,21 @@ fn all_well(at: &mut Sandboxes) {
 /// The laptop has `shop` checked out, and `change` says what it says of
 /// sandboxes. One of them is asleep or awake with no agent yet.
 fn desk_with(asleep: bool, change: impl FnOnce(&mut Sandboxes)) -> Desk {
+    desk_on(World::machine, asleep, change)
+}
+
+/// The same on whatever computer `laptop` makes.
+fn desk_on(
+    laptop: fn(&mut World, &str) -> Machine,
+    asleep: bool,
+    change: impl FnOnce(&mut Sandboxes),
+) -> Desk {
     let mut w = World::new(1);
-    let (laptop, sandbox) = (w.machine("laptop"), w.machine("boat"));
+    w.at_account(ADA, |account| {
+        (account.pays, account.trial_days) = (true, Some(7));
+    });
+    let (laptop, sandbox) = (laptop(&mut w, "laptop"), w.machine("boat"));
+    laptop.sign_in(ADA);
     w.pair(laptop, sandbox);
     laptop.repo("shop");
     laptop.git(
@@ -176,6 +193,19 @@ impl Desk {
     fn its_sandbox(&self) -> &NewSandboxView {
         let sandbox = self.new_page().sandbox.as_ref();
         sandbox.expect("it runs in a sandbox")
+    }
+
+    /// What it needs before it can start, while something is missing or it is
+    /// its repository's first.
+    fn needs(&self) -> Option<NeedsCard> {
+        self.its_sandbox().needs.clone()
+    }
+
+    /// Of that, the row with this name.
+    fn need(&self, name: &str) -> Need {
+        let needs = self.needs().expect("it needs something");
+        let row = needs.rows.iter().find(|row| row.name == name).cloned();
+        row.unwrap_or_else(|| panic!("no {name:?} in {needs:?}"))
     }
 
     fn start(&mut self) {
@@ -278,6 +308,13 @@ impl Desk {
         page.expect("the page about sandboxes is open")
     }
 
+    /// The row of something sandboxes run on, or could.
+    fn runs(&mut self, name: &str) -> ProviderRow {
+        let mut rows = self.page().providers.iter().flat_map(|group| &group.rows);
+        let row = rows.find(|row| row.name == name).cloned();
+        row.unwrap_or_else(|| panic!("no {name} is listed"))
+    }
+
     fn sheet(&self) -> &SandboxSheet {
         let sheet = self.app.screen().pages.sandboxes_around.sheet.as_ref();
         sheet.expect("something is asked")
@@ -343,8 +380,8 @@ fn a_new_sandbox_is_asked_for_with_its_repository_and_opens_its_chat() {
     let mut desk = desk();
     let sandbox = desk.new_sandbox();
     assert_eq!(sandbox.repository.as_deref(), Some("shop"));
-    assert_eq!(sandbox.runs_on.as_deref(), Some("boat"));
-    assert_eq!(sandbox.first, None);
+    assert_eq!(sandbox.needs, None);
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on boat");
     assert_eq!(desk.new_page().notice, None);
     desk.write("fix the totals");
     desk.start();
@@ -780,20 +817,27 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     desk.new_sandbox();
     desk.write("fix the totals");
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NoProvider));
-    let asks = desk.its_sandbox().asks.clone();
-    assert_eq!(asks.as_deref(), Some("Where should sandboxes run?"));
-    let offers = desk.its_sandbox().offers.clone();
-    let named: Vec<(&str, &str)> = offers.iter().map(|at| (&*at.name, &*at.about)).collect();
-    assert_eq!(named[0], ("boat", "$20 a month covers about 550 hours"));
-    desk.press(&offers[0].connect.as_ref().unwrap().act);
+    let nowhere = desk.need("Where should sandboxes run?");
+    desk.choose(nowhere.button.as_slice(), "Choose…");
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Where should sandboxes run?");
+    let clouds = sheet.providers.last().expect("there are clouds");
+    let names: Vec<&str> = clouds.rows.iter().map(|at| &*at.name).collect();
+    assert_eq!(names, ["Fly Sprites", "E2B", "boat"]);
+    desk.choose(clouds.rows[2].button.as_slice(), "Connect");
     assert_eq!(desk.opened(), [KEY_PAGE]);
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Connect boat");
-    assert!(
-        sheet.words[0].contains("API Keys page"),
-        "{:?}",
-        sheet.words
+    assert_eq!(
+        sheet.words,
+        [
+            "Your browser is open. Copy a key from its API Keys page. One of the kind “ci” is \
+             enough. Choose the longest lifetime it offers. amux picks it up from there."
+        ]
     );
+    let note = sheet.note.expect("what surprises people is said before");
+    assert_eq!(note.title, "Worth knowing");
+    assert!(sheet.waits, "nothing is to be pressed here");
     // They go and make a key, and come back with something else first.
     let away = |desk: &mut Desk, copied: &str| {
         desk.app.host(HostNews::Active(false));
@@ -805,7 +849,8 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
         desk.does(SandboxesAct::Copied(copied.into()));
     };
     away(&mut desk, "fix the totals in the cart");
-    assert!(desk.sheet().working.is_none(), "that was no key");
+    let waits = Some("Waiting for you to copy the key");
+    assert_eq!(desk.sheet().working.as_deref(), waits, "that was no key");
     away(&mut desk, &format!("{}ff", key()));
     let refused = desk.sheet().problem.clone();
     assert_eq!(
@@ -845,32 +890,92 @@ fn a_key_never_shows_and_is_never_said_in_a_line_of_debug() {
 
 // --- the first of a repository ------------------------------------------------
 
+/// Everything the first one needs is on one card, met or not. Once it is all
+/// there the files close to a line, and can be opened again.
 #[test]
-fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
+fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
     let mut desk = desk_with(false, |at| {
         all_well(at);
         at.said.repositories.clear();
+        at.said.sign_ins.clear();
         at.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
+        at.to_import();
     });
-    let first = desk.new_sandbox().first.clone().expect("it is the first");
-    assert_eq!(first.title, "First sandbox for shop.");
-    assert_eq!(
-        first.words,
-        "Your agent sets shop up before it starts on your task. It takes a few minutes, once: \
-         later sandboxes start ready."
-    );
-    let ticks: Vec<(&str, bool)> = first.files.iter().map(|at| (&*at.path, at.on)).collect();
-    assert_eq!(ticks, [(".env", true), (".env.production", false)]);
-    assert!(
-        first.files[1]
-            .said
-            .as_ref()
-            .is_some_and(|it| it.contains("production"))
-    );
+    desk.new_sandbox();
     desk.write("fix the totals");
+    let stands = |desk: &Desk| {
+        let needs = desk.needs().expect("it is the first");
+        let rows = needs.rows.into_iter();
+        let rows = rows.map(|row| (row.name, row.line, row.state));
+        (needs.title.expect("it says so"), rows.collect::<Vec<_>>())
+    };
+    let row = |name: &str, line: &str, state| (name.to_owned(), line.to_owned(), state);
+    use NeedState::{Done, Open};
+    assert_eq!(
+        stands(&desk),
+        (
+            "Your first sandbox".to_owned(),
+            vec![
+                row("boat", "ada@acme.dev", Done),
+                row("Claude", "Sandboxes get a sign-in of their own", Open),
+                row("GitHub", "To clone shop and push to it", Open),
+                row(
+                    "Files Git doesn’t have",
+                    "Agents will be able to read them",
+                    Open
+                ),
+                row(
+                    "Your instructions and skills",
+                    "AGENTS.md and 2 skills, copied from this Mac",
+                    Done
+                ),
+            ]
+        )
+    );
+    assert!(desk.new_page().start.ready().is_none());
+    let ticks = |desk: &Desk| -> Vec<FileTick> {
+        let files = desk.need("Files Git doesn’t have").files;
+        files.expect("there are files to tick").ticks
+    };
+    let picked: Vec<_> = ticks(&desk)
+        .into_iter()
+        .map(|at| (at.path, at.on))
+        .collect();
+    let picked: Vec<_> = picked.iter().map(|(path, on)| (&**path, *on)).collect();
+    assert_eq!(picked, [(".env", true), (".env.production", false)]);
+    let why = ticks(&desk)[1].said.clone();
+    assert_eq!(why.as_deref(), Some("Looks like production"));
+
+    desk.says(|at| at.said.sign_ins = ["claude", "github"].map(|it| sign_in(it, true)).into());
+    let (title, rows) = stands(&desk);
+    assert_eq!(
+        title,
+        "Your first sandbox. The next one starts without this"
+    );
+    assert_eq!(
+        rows[1..4],
+        [
+            row("Claude", "Signed in", Done),
+            row("GitHub", "Signed in. Reaches all your repositories", Done),
+            row("Files Git doesn’t have", ".env", Done),
+        ]
+    );
+    let reopen = desk.need("Files Git doesn’t have").reopen;
+    desk.press(&reopen);
+    let production = ticks(&desk)[1].turn.clone();
+    desk.press(&production);
+    let env = ticks(&desk)[0].turn.clone();
+    desk.press(&env);
     desk.start();
     let asked = desk.asked();
-    assert_eq!(asked.len(), 2, "the files are shared and it is started");
+    assert_eq!(asked.len(), 3, "the files are shared and it is started");
+    let copied = asked.iter().find_map(|asked| match asked {
+        Request::ImportPersonal(copied) => Some(copied),
+        _ => None,
+    });
+    let copied = copied.expect("the instructions are copied");
+    assert_eq!(copied.text, ".claude/CLAUDE.md");
+    assert_eq!(copied.skills, ["handoff", "release"]);
     let share = asked.iter().find_map(|asked| match asked {
         Request::ShareFiles(share) => Some(share),
         _ => None,
@@ -878,8 +983,116 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
     let share = share.expect("the files are shared");
     assert_eq!(
         (&*share.repository, &*share.paths),
-        (SHOP, &[".env".to_owned()][..])
+        (SHOP, &[".env.production".to_owned()][..])
     );
+}
+
+/// The person's instructions and skills are left out where they say so.
+#[test]
+fn instructions_and_skills_can_be_left_out_of_the_first_sandbox() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.repositories.clear();
+        at.checkout(&[(".env", "")]);
+        at.to_import();
+    });
+    desk.new_sandbox();
+    desk.write("fix the totals");
+    let switch = |desk: &Desk| {
+        let row = desk.need("Your instructions and skills");
+        row.switch.expect("it can be left out")
+    };
+    let (on, turn) = (switch(&desk).on, switch(&desk).turn);
+    assert!(on);
+    desk.press(&turn);
+    assert!(!switch(&desk).on);
+    desk.start();
+    let asked = desk.asked();
+    let asked = |kind| asked.iter().any(|asked| asked.kind() == kind);
+    assert!(asked(Kind::StartTask) && !asked(Kind::ImportPersonal));
+}
+
+/// After a repository's first only what is missing is said, and only of the
+/// agent that is picked.
+#[test]
+fn a_later_sandbox_asks_only_for_what_is_missing() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.sign_ins.retain(|at| at.program != "codex");
+    });
+    desk.new_sandbox();
+    assert_eq!(desk.needs(), None);
+    desk.new_does(NewAgentAct::Agent("codex".into()));
+    let needs = desk.needs().expect("Codex is signed out");
+    let names: Vec<&str> = needs.rows.iter().map(|row| &*row.name).collect();
+    assert_eq!((needs.title, names), (None, vec!["Codex"]));
+    // A second repository's first says whose it is.
+    desk.says(|at| {
+        at.said.repositories[0].at.clear();
+        at.said.repositories[0].sets_up_first = true;
+        at.said.sandboxes = vec![shown::one(vec![7; 32])];
+        at.checkout(&[(".env", "")]);
+    });
+    let title = desk.needs().and_then(|needs| needs.title);
+    assert_eq!(title.as_deref(), Some("First sandbox for shop"));
+}
+
+/// One press takes a sandbox and where it runs. What the daemon says is
+/// usual is taken until the person picks another.
+#[test]
+fn where_a_sandbox_runs_is_picked_with_it() {
+    let mut desk = desk();
+    shown::computers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    let atlas = |desk: &Desk| {
+        let places = desk.new_page().sandbox_places.clone();
+        let places = places.expect("the daemon runs them");
+        let atlas = places.rows.iter().find(|at| at.name == "atlas").cloned();
+        (places, atlas.expect("atlas runs them"))
+    };
+    desk.page_of_new();
+    let (places, at) = atlas(&desk);
+    assert_eq!(places.title, "New Sandbox");
+    assert_eq!(places.more.name, "Add a Provider…");
+    assert!(places.rows.iter().all(|at| !at.chosen), "it is the folder");
+    desk.press(&at.pick);
+    assert_eq!(desk.new_page().place, RunsIn::NewSandbox);
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
+    assert!(atlas(&desk).1.chosen);
+
+    let mut desk = self::desk();
+    shown::computers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    let usual = atlas_id(&desk);
+    desk.says(|at| at.said.usual_sandbox_provider_id = usual);
+    desk.new_sandbox();
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
+}
+
+/// A cloud needs Pro, which is said before anything is made at a company; and
+/// it goes on to that by itself.
+#[test]
+fn connecting_a_cloud_begins_with_pro_for_who_has_none() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.providers.clear();
+    });
+    desk.w.at_account(ADA, |account| account.pays = false);
+    desk.w.settle();
+    desk.does(SandboxesAct::Connect(ProviderKind::Sprites));
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Connect Fly Sprites");
+    assert_eq!(
+        sheet.words,
+        ["Sandboxes in the cloud need amux Pro. Fly charges you for the machines, separately."]
+    );
+    assert_eq!(labels(&sheet.buttons), ["Try Pro Free for 7 Days"]);
+    assert_eq!(sheet.put_away.label, "Not Now");
+    assert_eq!(desk.opened(), Vec::<String>::new());
+    desk.w.at_account(ADA, |account| account.pays = true);
+    desk.w.settle();
+    assert_eq!(desk.opened().len(), 1, "the page the token is made on");
+    assert!(desk.sheet().field.is_some());
 }
 
 /// The files a project is likely to need are there to tick, one that opens
@@ -948,9 +1161,9 @@ fn a_program_sandboxes_are_not_signed_in_to_is_signed_in_first() {
         desk.new_page().start,
         Offer::Disabled(Why::ProviderInTrouble)
     );
-    let says = desk.new_page().notice.clone().expect("it says so");
-    assert_eq!(says.title, "Sandboxes aren’t signed in to Claude yet.");
-    desk.choose(&says.buttons, "Sign In");
+    let claude = desk.need("Claude");
+    assert_eq!(claude.line, "Sandboxes get a sign-in of their own");
+    desk.choose(claude.button.as_slice(), "Sign In");
     assert_eq!(desk.sheet().title, "Sign In to Claude");
     assert_eq!(desk.opened(), ["https://claude.ai/oauth"]);
     let code = FieldId::SandboxCode(desk.profile());
@@ -980,76 +1193,313 @@ fn a_chat_says_nothing_of_a_sandbox_that_sleeps() {
     }
 }
 
+/// Everything a sandbox tells its person, word for word. The chat has it from
+/// here in every app.
 #[test]
-fn what_is_wrong_says_so_once_with_what_to_do() {
+fn what_a_sandbox_tells_its_person() {
+    use SandboxTrouble as Of;
+    type Is = fn(&mut SandboxStatus);
     let mut desk = desk();
     desk.in_chat();
-    use SandboxTrouble as Of;
-    for (trouble, title, buttons) in [
-        (
-            Of::SignIn,
-            "amux can’t use your boat account any more.",
-            &["Reconnect"][..],
-        ),
-        (
-            Of::Plan,
-            "boat won’t start another sandbox.",
-            &["Open Billing", "Try Now"],
-        ),
-        (
-            Of::Busy,
-            "boat is slow to start sandboxes right now. amux keeps trying.",
-            &["Check Status", "Try Now"],
-        ),
-        (
-            Of::StartsUsed,
-            "You’ve used all the starts your boat plan includes for now.",
-            &["Open Billing", "Try Now"],
-        ),
-        (
-            Of::NeedsPro,
-            "Sandboxes on boat need amux Pro. They’re still in your boat account.",
-            &["See Pro"],
-        ),
-        (
-            Of::TooManyAwake,
-            "Starts when another sandbox sleeps.",
-            &["Sleep “brisk-otter”"],
-        ),
-        (
-            Of::Gone,
-            "boat no longer has this sandbox.",
-            &["Start a New Agent"],
-        ),
-        (Of::Refused, "boat won’t start this sandbox.", &[]),
-        (
-            Of::OutOfMemory,
-            "This sandbox ran out of memory at 8 GB.",
-            &["Use a Bigger Machine", "Not Now"],
-        ),
-        (
-            Of::EndedForMemory,
-            "This sandbox ran out of memory and started again.",
-            &["Use a Bigger Machine"],
-        ),
-        (
-            Of::DiskNearlyFull,
-            "This sandbox is nearly out of room.",
-            &["Not Now"],
-        ),
-        (
-            Of::NeverAnswered,
-            "This sandbox started but didn’t answer, so amux stopped it.",
-            &["Try Again"],
-        ),
-        (Of::SetUpFailed, "shop isn’t fully set up.", &["Not Now"]),
-    ] {
-        let says = desk.sandbox_in_trouble(trouble);
-        assert_eq!(says.title, title, "{trouble:?}");
-        assert_eq!(labels(&says.buttons), buttons, "{trouble:?}");
-    }
+    let here = desk.laptop.host_id();
+    desk.laptop.says_of_sandboxes(Some(shown::held(|_| {})));
+    let fly = wire::SandboxProviderStatus {
+        sandbox_provider_id: b"fly".to_vec(),
+        kind: wire::SandboxProviderKind::Sprites as i32,
+        ..boat()
+    };
+    desk.says(|at| {
+        let mac = wire::SandboxProviderStatus {
+            sizes: boat().sizes,
+            ..shown::runs_on(here.clone(), "laptop")
+        };
+        at.said.providers.extend([mac, fly]);
+    });
+    let tells = |desk: &mut Desk, on: &[u8], is: Is| {
+        desk.sandbox_is(|at| {
+            at.sandbox_provider_id = on.to_vec();
+            is(at);
+        });
+        let says = desk.chat_says().expect("it says so");
+        let says = says.dated(|_| "14:53".to_owned());
+        let buttons = says.buttons.into_iter().map(|it| it.label);
+        let buttons: Vec<String> = buttons.collect();
+        (says.title, says.detail.unwrap_or_default(), buttons)
+    };
+    let mut says = |on: &[u8], is: Is, title: &str, detail: &str, buttons: &[&str]| {
+        let told = tells(&mut desk, on, is);
+        let buttons = buttons.iter().map(|it| (*it).to_owned()).collect();
+        assert_eq!(told, (title.to_owned(), detail.to_owned(), buttons));
+    };
+
+    // On the person's own computer.
+    says(
+        &here,
+        |at| {
+            at.trouble = Of::TooManyAwake as i32;
+            at.is_unmade = true;
+        },
+        "This Mac is short of memory. This starts when another sandbox sleeps.",
+        "",
+        &["Run It in the Cloud", "Sleep “brisk-otter”"],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::TooManyAwake as i32,
+        "This Mac is short of memory. This starts when another sandbox sleeps.",
+        "",
+        &["Sleep “brisk-otter”"],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::Paused as i32,
+        "Paused until this Mac has memory.",
+        "It goes on by itself, where it was.",
+        &[],
+    );
+    says(
+        &here,
+        |at| at.trouble = Of::EndedForMemory as i32,
+        "This sandbox ran out of memory and started again.",
+        "Its files are here. What was running isn’t.",
+        &["Use a Bigger Machine"],
+    );
+
+    // At a provider.
+    says(
+        b"boat",
+        |at| at.trouble = Of::SignIn as i32,
+        "Reconnect boat. Its key ended.",
+        "",
+        &["Reconnect"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::StartsUsed as i32;
+            at.starts_from_ms = Some(53_000);
+        },
+        "You’ve used all the starts your boat plan includes for now.",
+        "This can start from 14:53.",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::Refused as i32;
+            at.size = Some(wire::SandboxSize {
+                cpus: 8,
+                memory_gb: 16,
+            });
+            at.plan = Some(wire::SandboxPlan {
+                dollars: Some(20),
+                ..Default::default()
+            });
+        },
+        "boat’s $20 plan doesn’t have 16 GB machines.",
+        "",
+        &["Use 8 GB Instead", "Open Billing"],
+    );
+    says(
+        b"fly",
+        |at| {
+            at.trouble = Of::Refused as i32;
+            at.plan = Some(wire::SandboxPlan {
+                holds: Some(3),
+                ..Default::default()
+            });
+        },
+        "Fly’s Free plan holds 3 sandboxes, counting the one amux prepares.",
+        "Its Developer plan has no monthly fee and holds more.",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"fly",
+        |at| at.trouble = Of::NeedsPro as i32,
+        "amux Pro has ended. Sandboxes on Fly Sprites need it.",
+        "They’re still in your Fly account.",
+        &["Get Pro"],
+    );
+    says(
+        b"boat",
+        |at| at.power = SandboxPower::Gone as i32,
+        "boat no longer has this sandbox. What wasn’t pushed is gone.",
+        "",
+        &["Start a New Agent"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Plan as i32,
+        "boat won’t start another sandbox.",
+        "",
+        &["Open Billing", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Busy as i32,
+        "boat is slow to start sandboxes right now. amux keeps trying.",
+        "",
+        &["Check Status", "Try Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::Refused as i32,
+        "boat won’t start this sandbox.",
+        "",
+        &[],
+    );
+
+    // In any of them.
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::SetUpFailed as i32;
+            at.said = "pnpm install ended with an error.".to_owned();
+        },
+        "shop’s setup failed. The agent is working without it.",
+        "pnpm install ended with an error.",
+        &["Ask the Agent to Fix It"],
+    );
+    says(
+        b"boat",
+        |at| {
+            at.trouble = Of::DiskNearlyFull as i32;
+            at.nearly_full = Some(wire::DiskUse {
+                used_gb: 18,
+                total_gb: 20,
+            });
+        },
+        "This sandbox is nearly out of room (18 of 20 GB).",
+        "",
+        &["Ask the Agent to Clear Space"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::OutOfMemory as i32,
+        "This sandbox ran out of memory at 8 GB.",
+        "It restarts with 16 GB. Its files stay.",
+        &["Use a Bigger Machine", "Not Now"],
+    );
+    says(
+        b"boat",
+        |at| at.trouble = Of::NeverAnswered as i32,
+        "This sandbox started but didn’t answer, so amux stopped it.",
+        "",
+        &["Try Again"],
+    );
+
     desk.sandbox_is(|_| {});
     assert_eq!(desk.chat_says(), None);
+}
+
+/// One that waits for memory on the person's computer runs at a provider
+/// instead: the one they have, or the one they connect for it.
+#[test]
+fn one_that_waits_for_memory_runs_in_the_cloud_instead() {
+    let waits = |desk: &mut Desk| {
+        let here = desk.laptop.host_id();
+        desk.laptop.says_of_sandboxes(Some(shown::held(|_| {})));
+        desk.says(|at| {
+            let mac = shown::runs_on(here.clone(), "laptop");
+            at.said.providers.push(mac);
+        });
+        desk.sandbox_is(|at| {
+            at.sandbox_provider_id = here;
+            at.trouble = SandboxTrouble::TooManyAwake as i32;
+            at.is_unmade = true;
+        });
+        let says = desk.chat_says().expect("it says so");
+        desk.choose(&says.buttons, "Run It in the Cloud");
+    };
+    let moved = |desk: &Desk| {
+        let asked = desk.asked().into_iter();
+        let mut moved = asked.filter_map(|asked| match asked {
+            Request::RunElsewhere(run) => Some((run.sandbox_id, run.sandbox_provider_id)),
+            _ => None,
+        });
+        moved.next()
+    };
+    let mut has_one = desk();
+    let agent = has_one.in_chat();
+    waits(&mut has_one);
+    assert_eq!(moved(&has_one), Some((agent.host, b"boat".to_vec())));
+
+    let mut has_none = desk();
+    let agent = has_none.in_chat();
+    has_none.says(|at| {
+        at.said.providers.clear();
+        at.keys.insert(key());
+    });
+    waits(&mut has_none);
+    let sheet = has_none.sheet().clone();
+    assert_eq!(sheet.title, "Where should sandboxes run?");
+    let titles: Vec<_> = sheet.providers.iter().map(|it| &*it.title).collect();
+    assert_eq!(titles, ["In the Cloud"]);
+    assert_eq!(moved(&has_none), None);
+    has_none.does(SandboxesAct::Connect(ProviderKind::Boat));
+    has_none.does(SandboxesAct::Copied(key()));
+    let connected = key().into_bytes();
+    assert_eq!(moved(&has_none), Some((agent.host, connected)));
+}
+
+/// Its agent is asked in the box, after what the person wrote there, and the
+/// chat says no more of it.
+#[test]
+fn an_agent_is_asked_to_put_right_what_is_wrong_with_its_sandbox() {
+    for (trouble, button, asks) in [
+        (
+            SandboxTrouble::SetUpFailed,
+            "Ask the Agent to Fix It",
+            "The setup of shop failed in this sandbox. Find out why and fix it.",
+        ),
+        (
+            SandboxTrouble::DiskNearlyFull,
+            "Ask the Agent to Clear Space",
+            "This sandbox is nearly out of room. Delete what you don’t need here.",
+        ),
+    ] {
+        let mut desk = desk();
+        let agent = desk.in_chat();
+        let field = FieldId::Message(desk.laptop.chat(&agent));
+        desk.app.type_into(&field, "Then go on.");
+        let says = desk.sandbox_in_trouble(trouble);
+        desk.choose(&says.buttons, button);
+        let written = desk.app.written(&field).text;
+        assert_eq!(written, format!("Then go on.\n\n{asks}"));
+        assert_eq!(desk.chat_says(), None);
+    }
+}
+
+/// Where its agent had pushed a branch, the next begins there.
+#[test]
+fn a_lost_sandbox_is_begun_again_from_the_branch_it_pushed() {
+    let mut desk = desk();
+    let url = format!("https://{SHOP}.git");
+    desk.sandbox.repo("shop");
+    for args in [
+        &["checkout", "--quiet", "-b", "fix-totals"][..],
+        &["remote", "add", "origin", &url],
+        &["update-ref", "refs/remotes/origin/fix-totals", "HEAD"],
+    ] {
+        desk.sandbox.git("shop", args);
+    }
+    let agent = desk.sandbox.agent_in("brisk-otter", "~/shop");
+    desk.w.settle();
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    desk.sandbox_is(|at| at.power = SandboxPower::Gone as i32);
+    let gone = desk.chat_says().expect("it says so").buttons;
+    desk.choose(&gone, "Start from Its Branch");
+    assert_eq!(desk.its_sandbox().repository.as_deref(), Some("shop"));
+    desk.write("go on");
+    desk.start();
+    let Some(Request::StartTask(task)) = desk.asked().pop() else {
+        panic!("it is started");
+    };
+    let from = task.start_from.and_then(|from| from.at);
+    assert_eq!(
+        from,
+        Some(wire::start_from::At::Branch("fix-totals".into()))
+    );
 }
 
 #[test]
@@ -1106,7 +1556,10 @@ fn each_button_of_a_trouble_does_what_it_says() {
             memory_gb: 16,
         });
         at.said = "large requires a higher plan".into();
-        at.plan = Some(wire::SandboxPlan { dollars: Some(20) });
+        at.plan = Some(wire::SandboxPlan {
+            dollars: Some(20),
+            ..Default::default()
+        });
     });
     let refused = desk.chat_says().expect("it says so");
     assert_eq!(
@@ -1416,7 +1869,7 @@ fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     let shop = desk.page().repositories[0].clone();
     assert_eq!(
         (shop.changed, shop.count.as_deref()),
-        (None, Some("1 awake"))
+        (None, Some("1 sandbox"))
     );
 
     desk.repository_is(|at| {
@@ -1640,7 +2093,7 @@ fn a_sandbox_whose_account_is_disconnected_names_it_and_offers_it_again() {
         at.trouble = SandboxTrouble::SignIn as i32;
     });
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "amux can’t use your boat account any more.");
+    assert_eq!(says.title, "Reconnect boat. Its key ended.");
     assert_eq!(says.buttons[0].label, "Reconnect");
     let mut rows = desk.app.screen().agents.iter();
     let row = rows.find(|row| row.row.card.agent == agent).unwrap();
@@ -1906,16 +2359,25 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     desk.sandbox_is(|_| {});
     let page = desk.page().clone();
     assert_eq!(page.about, None);
-    let boat = &page.providers[0];
-    assert_eq!((&*boat.name, &*boat.account), ("boat", "ada@acme.dev"));
-    let offers: Vec<&str> = page.offers.iter().map(|at| &*at.name).collect();
-    assert_eq!(&offers[..2], ["Fly Sprites", "E2B"]);
-    let shop = &page.repositories[0];
+    let [clouds] = &page.providers[..] else {
+        panic!("no computer of theirs says that it can");
+    };
+    assert_eq!(clouds.title, "In the Cloud");
+    let rows = clouds.rows.iter().map(|at| (&*at.name, &*at.line));
     assert_eq!(
-        (&*shop.name, &*shop.line),
-        ("shop", "Sandboxes start ready")
+        rows.collect::<Vec<_>>(),
+        [
+            (
+                "Fly Sprites",
+                "Pay for what you use. Quick to wake. In Virginia"
+            ),
+            ("E2B", "$100 of credit to start. Quick to wake"),
+            ("boat", "ada@acme.dev · 1 awake"),
+        ]
     );
-    assert_eq!(shop.count.as_deref(), Some("1 awake"));
+    let shop = &page.repositories[0];
+    assert_eq!((&*shop.name, &*shop.line), ("shop", "Starts ready on boat"));
+    assert_eq!(shop.count.as_deref(), Some("1 sandbox"));
     let sizes: Vec<(&str, bool)> = shop.sizes.iter().map(|at| (&*at.name, at.chosen)).collect();
     assert_eq!(sizes, [("8 GB, 4 CPUs", true), ("16 GB, 8 CPUs", false)]);
     desk.press(&shop.sizes[1].pick);
@@ -2171,8 +2633,8 @@ fn disconnecting_says_what_stays_and_asks_first() {
     let mut desk = desk();
     desk.in_chat();
     desk.sandbox_is(|_| {});
-    let boat = desk.page().providers[0].clone();
-    desk.press(&boat.button.as_ref().unwrap().act);
+    let boat = desk.runs("boat");
+    desk.choose(&boat.menu, "Disconnect…");
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Disconnect boat?");
     assert_eq!(
@@ -2245,9 +2707,11 @@ fn with_nothing_connected_the_page_says_what_a_sandbox_is() {
     let page = desk.page().clone();
     assert!(
         page.about
-            .is_some_and(|about| about.contains("with your devices off"))
+            .is_some_and(|about| about.contains("on your computer or in the cloud"))
     );
-    assert_eq!(page.providers.len(), 0);
+    let rows = page.providers.iter().flat_map(|group| &group.rows);
+    let buttons = rows.map(|row| row.button.as_ref().map(|it| &*it.label));
+    assert_eq!(buttons.collect::<Vec<_>>(), [Some("Connect"); 3]);
     let line = |at: usize| page.sign_ins[at].line.as_str();
     assert_eq!([line(0), line(1), line(2)], ["Not signed in"; 3]);
     assert!(
@@ -2317,7 +2781,10 @@ fn an_answer_that_finds_the_agent_not_back_yet_does_not_say_it_has_exited() {
 
 /// A computer of theirs, `atlas`, that says this of itself.
 fn with_computer(says: wire::SandboxesOnHost) -> (Desk, Machine) {
-    let mut desk = desk();
+    beside_a_computer(desk(), says)
+}
+
+fn beside_a_computer(mut desk: Desk, says: wire::SandboxesOnHost) -> (Desk, Machine) {
     let atlas = desk.w.server("atlas");
     desk.w.pair(desk.laptop, atlas);
     atlas.sandboxes(|at| at.sudo = "open sesame".to_owned());
@@ -2367,80 +2834,189 @@ impl Desk {
     }
 }
 
+/// What atlas goes by as something sandboxes run on.
+fn atlas_id(desk: &Desk) -> Vec<u8> {
+    let places = desk.laptop.of_sandboxes(|at| at.said.providers.clone());
+    let atlas = places.into_iter().find(|at| at.label == "atlas");
+    atlas.expect("atlas runs them").sandbox_provider_id
+}
+
 fn of_computer(computer: Machine) -> Vec<Request> {
     computer.of_sandboxes(|at| at.asked.clone())
+}
+
+/// Every row of the group with that title: its name, its line, and what there
+/// is to press.
+fn listed(page: &SandboxesPage, title: &str) -> Vec<(String, String, String)> {
+    let group = page.providers.iter().find(|group| group.title == title);
+    let rows = group.into_iter().flat_map(|group| &group.rows);
+    rows.map(|it| {
+        let does = it.button.iter().chain(&it.menu);
+        let does: Vec<&str> = does.map(|it| &*it.label).collect();
+        (it.name.clone(), it.line.clone(), does.join(", "))
+    })
+    .collect()
+}
+
+fn rows<const N: usize>(rows: [(&str, &str, &str); N]) -> Vec<(String, String, String)> {
+    let owned = |(name, line, does): (&str, &str, &str)| (name.into(), line.into(), does.into());
+    rows.map(owned).into()
 }
 
 #[test]
 fn each_computer_says_how_it_stands_and_what_there_is_to_do() {
     let mut desk = desk();
     shown::computers(&mut desk.w, desk.laptop);
+    let laptop = shown::offered("ada", wire::RootAccess::Free, "");
+    desk.laptop.says_of_sandboxes(Some(laptop));
     desk.w.settle();
     let page = desk.page().clone();
-    let rows = page.providers.iter().map(|it| {
-        let menu = labels(&it.menu).join(", ");
-        let button = it.button.as_ref().map_or("", |it| &*it.label);
-        let does = if menu.is_empty() { button } else { &menu };
-        (&*it.name, it.account.clone(), it.at_work, does.to_owned())
-    });
-    let change = "Change Memory or Disk…, Turn Off…".to_owned();
+    let change = "Change Memory or Disk…, Turn Off…";
     assert_eq!(
-        rows.collect::<Vec<_>>(),
-        [
-            ("boat", "ada@acme.dev".into(), false, "Disconnect".into()),
-            (
-                "atlas",
-                "40 GB of memory, 150 GB of disk".into(),
-                false,
-                change.clone()
-            ),
-            (
-                "vega",
-                "Getting ready · 40% downloaded".into(),
-                true,
-                change
-            ),
+        listed(&page, "On Your Devices"),
+        rows([
+            ("This Mac", "Free. Works while this Mac is awake", "Set Up"),
+            ("atlas", "9 of 40 GB in use · 2 awake", change),
             (
                 "lyra",
-                "Couldn’t be set up: the disk filled up while it was downloading".into(),
-                false,
-                "Try Again".into()
+                "Couldn’t be set up: the disk filled up while it was downloading",
+                "Try Again"
             ),
-        ]
-    );
-    let offers = page.offers.iter().map(|it| {
-        let connect = it.connect.as_ref().map_or("", |it| &*it.label);
-        (&*it.name, &*it.about, connect)
-    });
-    assert_eq!(
-        offers.collect::<Vec<_>>(),
-        [
-            ("nova", "Yours, nothing more to pay", "Set Up"),
-            ("Fly Sprites", "Pay for what you use", "Connect"),
-            ("E2B", "$100 of credit to start", "Connect"),
+            ("nova", "Free. Works while nova is on", "Set Up"),
+            ("vega", "Getting ready · 40% downloaded", change),
             (
                 "orion",
                 "Runs sandboxes for sam already, and can’t for two accounts",
                 ""
             ),
-            (
-                "pi",
-                "Can’t run sandboxes. It needs an x86-64 processor for now",
-                ""
-            ),
-        ]
+            ("pi", "It needs an x86-64 processor for now", ""),
+        ])
     );
     // Where a new agent runs, what can't isn't said at all.
-    let names = desk.new_sandbox().offers.clone();
-    let names: Vec<_> = names.into_iter().filter_map(|it| it.choose).collect();
+    desk.page_of_new();
+    let places = desk.new_page().sandbox_places.clone();
+    let places = places.expect("the daemon runs them").rows;
+    let names = places.iter().map(|at| (&*at.name, at.first.as_deref()));
     assert_eq!(
-        names,
+        names.collect::<Vec<_>>(),
         [
-            "Set Up lyra…",
-            "Set Up nova…",
-            "Connect Fly Sprites…",
-            "Connect E2B…"
+            ("This Mac", Some("Set Up")),
+            ("atlas", None),
+            ("lyra", Some("Try Again")),
+            ("nova", Some("Set Up")),
+            ("vega", None),
+            ("boat", None),
         ]
+    );
+}
+
+// --- the computer in front ------------------------------------------------------------
+
+/// The computer in front, which says this of itself, with nothing connected.
+fn at_a(computer: fn(&mut World, &str) -> Machine, says: Option<wire::SandboxesOnHost>) -> Desk {
+    let mut desk = desk_on(computer, false, |at| {
+        all_well(at);
+        at.said.providers.clear();
+        at.sudo = "open sesame".to_owned();
+    });
+    desk.laptop.says_of_sandboxes(says);
+    desk.w.settle();
+    desk
+}
+
+#[test]
+fn this_mac_is_set_up_without_a_password_and_goes_by_that_name() {
+    let says = shown::offered("ada", wire::RootAccess::Free, "");
+    let mut desk = at_a(World::machine, Some(says));
+    let mac = desk.runs("This Mac");
+    desk.choose(mac.button.as_slice(), "Set Up");
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Set Up This Mac");
+    assert_eq!(
+        sheet.words,
+        [
+            "Each sandbox is a Linux machine of its own on this Mac. It can’t reach your files, \
+             your other programs or your home network."
+        ]
+    );
+    assert_eq!(sheet.foot.as_deref(), Some("Downloads about 1 GB, once."));
+    assert!(sheet.field.is_none(), "nothing there runs as root");
+    desk.press_in_sheet("Set Up");
+    let asked = of_computer(desk.laptop);
+    assert_eq!(asked.last().map(Request::kind), Some(Kind::SetUpSandboxes));
+    assert!(desk.yours().is_empty(), "it was never anybody else's");
+
+    let id = desk.laptop.host_id();
+    let held = shown::held(|held| (held.used_disk_gb, held.disk_gb) = (38, 100));
+    desk.laptop.says_of_sandboxes(Some(held));
+    desk.says(|it| it.said.providers.push(shown::runs_on(id, "laptop")));
+    assert!(desk.no_sheet());
+    desk.in_chat();
+    let id = desk.laptop.host_id();
+    desk.sandbox_is(|at| at.sandbox_provider_id = id);
+    let agents = &desk.app.screen().agents;
+    assert_eq!(agents[0].row.card.host, "This Mac");
+
+    let mac = desk.runs("This Mac");
+    assert_eq!(mac.line, "9 of 40 GB in use · 2 awake");
+    desk.choose(&mac.menu, "Change Memory or Disk…");
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Sandboxes on This Mac");
+    assert!(sheet.words.is_empty() && sheet.foot.is_none());
+    let off = sheet.aside.expect("it can be turned off from there");
+    assert_eq!(off.label, "Turn Off…");
+    desk.press(&off.act);
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Turn Off Sandboxes on This Mac?");
+    assert_eq!(
+        sheet.words,
+        [
+            "This deletes its sandbox and its chats, and frees 38 GB. Work in it that isn’t \
+             pushed goes too."
+        ]
+    );
+}
+
+#[test]
+fn this_linux_computer_asks_for_the_password_there() {
+    let mut desk = at_a(World::server, Some(asks_a_password()));
+    let here = desk.runs("This Computer");
+    assert_eq!(here.line, "Free. Works while this computer is on");
+    desk.choose(here.button.as_slice(), "Set Up");
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Set Up This Computer");
+    assert_eq!(
+        sheet.words,
+        [
+            "Each sandbox is a machine of its own on this computer. It can’t reach your files or \
+             the network this computer is on."
+        ]
+    );
+    let field = sheet.field.expect("it asks for a password");
+    assert_eq!(field.label, "ada’s password on this computer");
+    desk.gives_password("open sesame");
+    let asked = of_computer(desk.laptop);
+    assert_eq!(asked.last().map(Request::kind), Some(Kind::SetUpSandboxes));
+}
+
+#[test]
+fn a_computer_that_cannot_run_them_stays_and_says_why() {
+    let old = shown::computer(
+        "ada",
+        wire::sandboxes_on_host::Standing::Cannot("It needs macOS 15 or later".into()),
+    );
+    let mut desk = at_a(World::machine, Some(old));
+    let mac = desk.runs("This Mac");
+    assert_eq!(
+        (&*mac.line, mac.cannot),
+        ("It needs macOS 15 or later", true)
+    );
+    assert!(mac.button.is_none());
+    let mut desk = at_a(World::windows, None);
+    let pc = desk.runs("This PC");
+    assert_eq!(
+        (&*pc.line, pc.cannot),
+        ("Windows can’t run sandboxes yet", true)
     );
 }
 
@@ -2491,7 +3067,7 @@ fn a_computer_is_set_up_with_its_password_and_the_new_agent_runs_there() {
     atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
     desk.runs_on(atlas);
     assert!(desk.no_sheet());
-    assert_eq!(desk.its_sandbox().runs_on.as_deref(), Some("atlas"));
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
     assert_eq!(desk.written(), "Round the totals");
 }
 
@@ -2562,7 +3138,7 @@ fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
     atlas.says_of_sandboxes(Some(theirs));
     desk.runs_on(atlas);
     assert!(desk.no_sheet());
-    let row = desk.page().providers.last().cloned().expect("it is listed");
+    let row = desk.runs("atlas");
     assert!(row.menu.is_empty() && row.button.is_none());
     assert_eq!(
         row.note.as_deref(),
@@ -2599,7 +3175,7 @@ fn a_computer_says_what_it_is_short_of() {
         memory.0,
         "atlas is short of memory. This starts when another sandbox sleeps."
     );
-    assert_eq!(memory.2, ["Sleep “brisk-otter”", "Raise the Limit"]);
+    assert_eq!(memory.2, ["Sleep “brisk-otter”"]);
     let paused = says(&mut desk, &on_atlas, SandboxTrouble::Paused);
     assert_eq!(paused.0, "Paused until atlas has memory.");
     assert_eq!(paused.1, "It goes on by itself, where it was.");
@@ -2643,7 +3219,7 @@ fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
     desk.says(|at| at.on_a_computer(atlas.host_id(), "atlas"));
     desk.does(SandboxesAct::ChangeOnDevice(host()));
     let sheet = desk.sheet().clone();
-    assert_eq!(sheet.title, "Change atlas");
+    assert_eq!(sheet.title, "Sandboxes on atlas");
     assert!(sheet.field.is_none());
     assert_eq!(
         desk.amounts(),
@@ -2680,8 +3256,26 @@ fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
     assert!(sheet.loses);
     assert_eq!(
         sheet.words,
-        ["This deletes its 3 sandboxes and their chats, with any work that isn’t pushed."]
+        [
+            "This deletes its 3 sandboxes and their chats, and frees 96 GB. Work in them that \
+             isn’t pushed goes too."
+        ]
     );
+    // Each that said it has some is named, by its chat where it is known.
+    desk.says(|at| {
+        at.said.sandboxes[1].unpushed = vec![wire::UnpushedWork {
+            changed_files: 2,
+            branches: vec![wire::UnpushedBranch {
+                name: "tax".into(),
+                commits: 3,
+            }],
+            ..Default::default()
+        }];
+    });
+    let sheet = desk.sheet().clone();
+    assert!(sheet.words[0].ends_with("Work in 1 of them isn’t pushed:"));
+    let loses = ("shop".to_owned(), "3 commits, 2 changed files".to_owned());
+    assert_eq!(sheet.losses, [loses]);
     desk.press_in_sheet("Turn Off");
     let asked = of_computer(atlas).pop().map(|asked| asked.kind());
     assert_eq!(asked, Some(Kind::TurnOffSandboxes));
@@ -2709,8 +3303,10 @@ fn a_task_waits_for_its_computer_to_get_ready() {
         at.trouble = SandboxTrouble::DeviceGettingReady as i32;
     });
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "Starts when atlas is ready. 40% downloaded.");
-    assert!(says.waits && says.buttons.is_empty() && says.detail.is_none());
+    assert_eq!(says.title, "Starts when atlas is ready.");
+    let meanwhile = Some("40% downloaded. You can close this window.");
+    assert_eq!(says.detail.as_deref(), meanwhile);
+    assert!(says.waits && says.buttons.is_empty());
     let line = |desk: &Desk| {
         let mut rows = desk.app.screen().agents.iter();
         let row = rows.find(|row| row.row.card.agent == agent);
@@ -2721,8 +3317,8 @@ fn a_task_waits_for_its_computer_to_get_ready() {
         starts_from_ms: None,
     };
     assert_eq!(line(&desk), waits);
-    let row = desk.page().providers.last().cloned().unwrap();
-    assert_eq!(row.account, "Getting ready · 40% downloaded");
+    let row = desk.runs("atlas");
+    assert_eq!(row.line, "Getting ready · 40% downloaded");
     assert_eq!(row.notice, None, "its line says so");
 
     // Nothing is being downloaded by now.
@@ -2730,7 +3326,8 @@ fn a_task_waits_for_its_computer_to_get_ready() {
     desk.w.settle();
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "Starts when atlas is ready.");
+    let meanwhile = Some("You can close this window.");
+    assert_eq!(says.detail.as_deref(), meanwhile);
 
     desk.sandbox_is(|at| at.sandbox_provider_id = atlas.host_id());
     assert_eq!(desk.chat_says(), None);
@@ -2742,10 +3339,8 @@ fn a_computer_out_of_reach_is_not_asked_for_anything() {
     let (mut desk, atlas) = with_computer(asks_a_password());
     desk.w.cut(desk.laptop, atlas);
     desk.w.settle();
-    let page = desk.page().clone();
-    let row = page.offers.iter().find(|it| it.name == "atlas");
-    let connect = row.and_then(|it| it.connect.clone());
-    let act = connect.expect("it still says what it can").act;
+    let set_up = desk.runs("atlas").button;
+    let act = set_up.expect("it still says what it can").act;
     assert_eq!(act, Offer::Disabled(Why::OutOfReach));
 }
 
@@ -2907,6 +3502,48 @@ fn a_message_to_a_sandbox_that_cannot_wake_does_not_wait() {
         at.trouble = SandboxTrouble::SignIn as i32;
     });
     desk.w.until_held(&held);
+}
+
+/// Nothing is sent to a computer that is offline, as to any other agent's: the
+/// words stay in the box, and no chat can start there.
+#[test]
+fn nothing_is_sent_to_a_sandbox_whose_computer_is_offline() {
+    let asleep = desk_with(true, all_well);
+    let (mut desk, atlas) = beside_a_computer(asleep, shown::held(|_| {}));
+    desk.runs_on(atlas);
+    let agent = desk.in_chat();
+    let is = |desk: &mut Desk, trouble: SandboxTrouble| {
+        desk.says(|it| it.said.providers.last_mut().unwrap().trouble = trouble as i32);
+        desk.sandbox_is(|at| {
+            at.sandbox_provider_id = atlas.host_id();
+            at.power = SandboxPower::Asleep as i32;
+        });
+    };
+    is(&mut desk, SandboxTrouble::DeviceOffline);
+    let field = FieldId::Message(desk.laptop.chat(&agent));
+    desk.app.type_into(&field, "go on");
+    desk.w.settle();
+    assert_eq!(desk.boxed_and_sent(&agent), boxed("go on"));
+    let chat = &desk.app.screen().chats[&desk.laptop.chat(&agent)];
+    assert!(matches!(chat.composer.send, Offer::Disabled(_)));
+    let away = Some(app_core::ComposerWait::HostAway {
+        host: Some("atlas".to_owned()),
+        away: app_core::AwayReason::Offline,
+    });
+    assert_eq!(chat.composer.wait, away);
+    assert_eq!(chat.sandbox, None, "it is said as of any other agent");
+
+    desk.new_sandbox();
+    desk.write("fix the totals");
+    desk.new_does(NewAgentAct::RunOn(atlas.host_id().into()));
+    let start = desk.new_page().start.clone();
+    assert_eq!(start, Offer::Disabled(Why::OutOfReach));
+
+    // Asleep, it takes one that waits.
+    is(&mut desk, SandboxTrouble::Unspecified);
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
+    desk.sends(&agent, " now");
+    assert_eq!(desk.boxed_and_sent(&agent), sent("go on now"));
 }
 
 // --- a tool opened in a sandbox that is not up --------------------------------------

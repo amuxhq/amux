@@ -3,7 +3,7 @@
 
 use gui::window::{Edit, MenuItem};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu,
@@ -156,6 +156,7 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                 ticked,
                 shortcut,
                 edit,
+                more,
                 ..
             } => {
                 let (key, flags) = match shortcut {
@@ -176,6 +177,10 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                     false => NSControlStateValueOff,
                 });
                 made.setToolTip(off.as_deref().map(NSString::from_str).as_deref());
+                // Not on the oldest systems the app runs on.
+                if made.respondsToSelector(sel!(setSubtitle:)) {
+                    made.setSubtitle(more.as_deref().map(NSString::from_str).as_deref());
+                }
                 into.addItem(&made);
             }
         }

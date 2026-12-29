@@ -1080,22 +1080,19 @@ async fn a_sandbox_on_ones_own_computer_needs_no_account() {
 /// from then on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
-    let long = [
+    let mut steps = vec![
+        text("On my way."),
+        Step::TurnEnd,
         text("The paint has to dry."),
-        Step::Pause { ms: 8_000 },
+        Step::WaitFor { path: "go".into() },
         text(OPENED),
         Step::TurnEnd,
     ];
-    let mut steps = vec![Step::Repeat {
-        times: 3,
-        steps: vec![text("Reply {pass}."), Step::TurnEnd],
-        played: 0,
-    }];
-    steps.extend(long);
     steps.extend(many_turns());
     let on = On::OwnComputer(Some(net_harness::TierDecl::Free));
     let mut world = World::on(on, &["computer", PHONE], quick(), steps, &[]).await;
-    is_reached_through_its_computer(&world).await;
+    world.start(PHONE).await;
+    world.until_says(PHONE, "On my way.").await;
     assert_eq!(world.shared(PHONE).unwrap().machine.cloud, None);
 
     world.send(PHONE, "Paint it.").await.unwrap();
@@ -1109,12 +1106,13 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     told.await.unwrap();
     // With the computer's amux gone, nothing else reaches it.
     world.net.kill_daemon("computer").await.unwrap();
+    world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
     world.net.restart_daemon("computer").await.unwrap();
     world.send(PHONE, "Again.").await.unwrap();
-    world.until_turns(PHONE, 5).await;
+    world.until_turns(PHONE, 3).await;
     world.end().await;
 }
 
@@ -2351,6 +2349,71 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     })
     .await;
     assert_eq!(folders.rules().created.len(), 1);
+    world.end().await;
+}
+
+/// One whose first machine was never made starts in another account when its
+/// person says so, with what it was asked. One that has a machine stays there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_has_no_machine_yet_is_done_in_another_account() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        return world.end().await;
+    };
+    let [small, usual, _] = *folders.facts().sizes else {
+        panic!("three sizes");
+    };
+    let other = Uuid::new_v4();
+    let account = wire::SharedSandboxProvider {
+        kind: wire::SandboxProviderKind::Boat as i32,
+        key: "another-key".into(),
+        label: "another".into(),
+        mark: world.ground.mark(),
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let name = format!("sandbox-provider/{other}");
+    desk.shared().set(&name, account.encode_to_vec()).unwrap();
+    folders.rules().allows_memory(small.memory_gb);
+    let mut service = world.service("desk").await;
+    let first = Some(net_harness::submission(
+        b"open-the-shop-01",
+        "Open the shop.",
+    ));
+    let task = wire::StartTaskRequest {
+        sandbox_provider_id: world.account.as_bytes().to_vec(),
+        ..world.task("open-the-shop", first)
+    };
+    service.start_task(task).await.unwrap();
+    let mut said = world.sandboxes("desk").await;
+    until_said(&mut said, "its account to refuse it", |now| {
+        let one = now.sandboxes.first()?;
+        let is_refused = one.trouble() == wire::SandboxTrouble::Refused;
+        is_refused.then(|| assert!(one.is_unmade))
+    })
+    .await;
+
+    folders.rules().allows_memory(usual.memory_gb);
+    let run = wire::RunElsewhereRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+        sandbox_provider_id: other.as_bytes().to_vec(),
+    };
+    service.run_elsewhere(run.clone()).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    let runs_on = |world: &World| world.shared("desk").unwrap().started.sandbox_provider_id;
+    assert_eq!(runs_on(&world), other.as_bytes());
+    // Beside one that makes a copy for the shop's next there.
+    let machines = world.machines().await;
+    let its = |machine: &&Machine| machine.name.sandbox() == Some(*world.sandbox.as_bytes());
+    assert_eq!(machines.iter().filter(its).count(), 1);
+
+    let back = wire::RunElsewhereRequest {
+        sandbox_provider_id: world.account.as_bytes().to_vec(),
+        ..run
+    };
+    let refused = service.run_elsewhere(back).await.unwrap_err();
+    assert!(refused.to_string().contains("its files"), "{refused}");
+    assert_eq!(runs_on(&world), other.as_bytes());
+    drop(desk);
     world.end().await;
 }
 

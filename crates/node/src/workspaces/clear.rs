@@ -49,7 +49,7 @@ const ASIDE: &str = "amux-cleared";
 /// look again later. `home` is the person's home folder.
 pub(super) fn set_aside(root: &Path, home: &Path) -> Result<(), String> {
     let aside = aside(root)?;
-    let listed = super::git(
+    let listed = git_facts::configured::git(
         root,
         &[
             "ls-files",

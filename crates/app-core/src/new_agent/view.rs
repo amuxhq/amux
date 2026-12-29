@@ -2,7 +2,7 @@ use wire::{AgentNameProblem, ByteKey};
 
 use super::folders::FoldersView;
 use super::offers::Offered;
-use super::place::{NewSandboxView, PlaceChoice, StartFromView};
+use super::place::{NewSandboxView, PlaceChoice, SandboxPlaces, StartFromView};
 use super::rules::{devices, plan_after, platform};
 use super::{Device, FoldersAct, Manner, NewAgent, NewAgentAct, RunsIn, WhyNot};
 use crate::kit::{Given, ProfileId, Shared, Told};
@@ -41,9 +41,12 @@ pub struct NewAgentView {
     /// The agent the person had picked, which its device no longer offers.
     pub gave_way: Option<String>,
     pub place: RunsIn,
-    /// Where it can run: with only its folder to run in there is nothing
-    /// to choose, and nothing here.
+    /// Where it runs, in words: "New Sandbox on this Mac".
+    pub runs_in: String,
+    /// Where it can run of its folder, and of its repository: with only the
+    /// folder to run in there is nothing to choose, and nothing here.
     pub places: Vec<PlaceChoice>,
+    pub sandbox_places: Option<SandboxPlaces>,
     /// Absent where it runs in the folder as it is.
     pub start_from: Option<StartFromView>,
     /// Absent unless it runs in one.
@@ -136,7 +139,8 @@ impl NewAgent {
         let folder = page.folder.as_ref();
         let place = self.place(profile, told);
         let mut places = self.place_choices(profile, told);
-        if places.len() == 1 {
+        let sandbox_places = self.sandbox_places(profile, sandboxes, told);
+        if places.len() == 1 && sandbox_places.is_none() {
             places.clear();
         }
         let start = match (
@@ -205,7 +209,9 @@ impl NewAgent {
             turn_picker,
             gave_way: page.gave_way.clone(),
             place,
+            runs_in: self.runs_in(profile, told),
             places,
+            sandbox_places,
             start_from: self.start_from_view(profile, told),
             sandbox: self.sandbox_view(profile, sandboxes, told),
             notice: self.notice(profile, sandboxes, told),

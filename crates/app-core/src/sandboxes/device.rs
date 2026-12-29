@@ -8,8 +8,7 @@ use wire::{ByteKey, HostEntry, Platform, RootAccess, RootAnswer, SandboxPower, S
 
 use super::view::{Amount, SheetField};
 use super::{
-    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct,
-    SizeChoice, words,
+    Known, ProviderKind, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
 use crate::{Button, Offer, Why};
@@ -59,10 +58,13 @@ enum Stage {
     Failed(String),
 }
 
-/// What a computer says of itself, while it can be asked about it.
+/// What a computer of the person's says of itself, this one among them.
 pub(super) fn said(host: &HostEntry) -> Option<&SandboxesOnHost> {
-    let is_computer = host.trusted().is_some() && !host.is_sandbox();
-    host.sandboxes.as_ref().filter(|_| is_computer)
+    host.sandboxes.as_ref().filter(|_| is_theirs(host))
+}
+
+fn is_theirs(host: &HostEntry) -> bool {
+    (host.here() || host.trusted().is_some()) && !host.is_sandbox()
 }
 
 /// Whether a computer just paired could still say that it can run them.
@@ -74,17 +76,32 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
     host.is_none_or(|host| host.platform() == Platform::Linux && host.sandboxes.is_none())
 }
 
-/// Turns them on there, where that can be done and nobody has.
-pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<Button> {
+/// That a computer just set up or added can run sandboxes, and the button that
+/// has it do so.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CanRun {
+    pub title: String,
+    pub detail: String,
+    pub set_up: Button,
+}
+
+/// None where that can't be done, or somebody has.
+pub(crate) fn can_run(profile: &ProfileId, host: &[u8], told: &Told) -> Option<CanRun> {
     let known = Known::of(profile, told)?;
     let host = known.fleet?.host(host)?;
     let can = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-    can.then(|| Button {
-        label: "Set Up".to_owned(),
-        act: super::ready(
-            profile,
-            SandboxesAct::SetUpOnDevice(ByteKey(host.host_id().to_vec())),
+    let set_up = SandboxesAct::SetUpOnDevice(ByteKey(host.host_id().to_vec()));
+    let there = if host.here() { "here" } else { "there" };
+    can.then(|| CanRun {
+        title: format!(
+            "{} can run sandboxes too",
+            known.computer(host.host_id(), true)
         ),
+        detail: format!("Give an agent a machine of its own {there}"),
+        set_up: Button {
+            label: "Set Up".to_owned(),
+            act: super::ready(profile, set_up),
+        },
     })
 }
 
@@ -262,20 +279,33 @@ impl<'a> Known<'a> {
         }
     }
 
-    /// The same for whichever computer they run on, this one too, which has
-    /// no sheet to change it with here.
-    pub(super) fn held_on(self, host: &[u8]) -> Option<&'a wire::SandboxesHeld> {
-        match self
-            .fleet?
-            .host(host)?
-            .sandboxes
-            .as_ref()?
-            .standing
-            .as_ref()?
-        {
-            Standing::Held(held) => Some(held),
-            _ => None,
-        }
+    /// Whatever a sandbox can be asked to run on, connected or about to be, in
+    /// the order it is listed: this computer and the person's others, and then
+    /// the companies.
+    pub(crate) fn places(self) -> Vec<Vec<u8>> {
+        let hosts = self.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let can = hosts.filter(|host| {
+            let standing = said(host).and_then(|said| said.standing.as_ref());
+            let can = matches!(standing, Some(Standing::Offered(_) | Standing::Held(_)));
+            can || self.provider(host.host_id()).is_some()
+        });
+        let mut computers: Vec<_> = can
+            .map(|host| {
+                (
+                    !host.here(),
+                    host.name().to_lowercase(),
+                    host.host_id().to_vec(),
+                )
+            })
+            .collect();
+        computers.sort();
+        let clouds = wire::clouds::CLOUDS.iter().flat_map(|cloud| {
+            let held = self.said.providers.iter();
+            held.filter(|at| at.kind() == cloud.kind)
+        });
+        (computers.into_iter().map(|(.., id)| id))
+            .chain(clouds.map(|at| at.sandbox_provider_id.clone()))
+            .collect()
     }
 
     /// How many sandboxes a provider has.
@@ -344,29 +374,118 @@ impl Sandboxes {
         }
     }
 
+    /// The person's own computers, this one first, and after the others those
+    /// that can't.
+    pub(super) fn computers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderRow> {
+        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let mut rows: Vec<_> = hosts
+            .filter(|host| is_theirs(host))
+            .filter_map(|host| Some((host.here(), self.computer(profile, known, host)?)))
+            .collect();
+        // One of theirs that is unpaired is known by its sandboxes still.
+        let gone = known.said.providers.iter().filter(|at| {
+            at.kind() == wire::SandboxProviderKind::Device
+                && !rows
+                    .iter()
+                    .any(|(_, row)| row.provider.0 == at.sandbox_provider_id)
+        });
+        let gone: Vec<_> = gone
+            .map(|at| {
+                let name = known.provider_name(&at.sandbox_provider_id);
+                let line = words::free(&name, Platform::Unspecified);
+                let row = ProviderRow {
+                    computer: Some(Platform::Linux),
+                    notice: known.provider_notice(profile, &at.sandbox_provider_id, self),
+                    ..ProviderRow::new(at.sandbox_provider_id.clone(), name, line)
+                };
+                (false, row)
+            })
+            .collect();
+        rows.extend(gone);
+        rows.sort_by_key(|(here, row)| (!here, row.cannot, row.name.to_lowercase()));
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// None for one that has not said yet whether it can.
+    fn computer(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        host: &HostEntry,
+    ) -> Option<ProviderRow> {
+        let id = || ByteKey(host.host_id().to_vec());
+        let listed = known.provider(host.host_id()).is_some();
+        let mut it = ProviderRow {
+            computer: Some(host.platform()),
+            notice: known.provider_notice(profile, host.host_id(), self),
+            ..ProviderRow::new(
+                host.host_id().to_vec(),
+                known.provider_name(host.host_id()),
+                words::free(&known.computer(host.host_id(), false), host.platform()),
+            )
+        };
+        let there = |label: &str, act| Some(self.there(profile, host, label, act));
+        match said(host).and_then(|said| said.standing.as_ref()) {
+            None if host.platform() == Platform::Windows => {
+                (it.line, it.cannot) = (words::NOT_ON_WINDOWS.to_owned(), true);
+            }
+            // It is one of them, and out of reach.
+            None if listed => {}
+            None => return None,
+            Some(Standing::Offered(at)) if at.failed.is_empty() => {
+                it.button = there("Set Up", SandboxesAct::SetUpOnDevice(id()));
+            }
+            Some(Standing::Offered(at)) => {
+                (it.line, it.failed) = (format!("Couldn’t be set up: {}", at.failed), true);
+                it.button = there("Try Again", SandboxesAct::SetUpOnDevice(id()));
+            }
+            Some(Standing::Cannot(why)) => (it.line, it.cannot) = (why.clone(), true),
+            Some(Standing::HeldFor(account)) => {
+                it.line =
+                    format!("Runs sandboxes for {account} already, and can’t for two accounts");
+                it.cannot = true;
+            }
+            // What it holds is shared once somebody says whose it is.
+            Some(Standing::Held(_)) if !listed && !host.here() => {
+                let yours = SandboxesAct::Yours {
+                    device: id(),
+                    yours: true,
+                };
+                it.line = "Runs sandboxes already".to_owned();
+                it.button = Some(self.button(profile, "It’s Mine", yours));
+            }
+            Some(Standing::Held(held)) => self.holds(profile, known, host, held, &mut it),
+        }
+        Some(it)
+    }
+
     /// How a computer that sandboxes run on stands, and what there is to do
     /// with it.
-    pub(super) fn device_row(&self, profile: &ProfileId, known: Known<'_>, it: &mut ProviderRow) {
-        it.account = ProviderKind::Device.about().to_owned();
-        let host = known.fleet.and_then(|fleet| fleet.host(&it.provider.0));
-        let (Some(host), Some(held)) = (host, known.held(&it.provider.0)) else {
-            return;
-        };
-        let ready = format!(
-            "{} GB of memory, {} GB of disk",
-            held.memory_gb, held.disk_gb
-        );
+    fn holds(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        host: &HostEntry,
+        held: &wire::SandboxesHeld,
+        it: &mut ProviderRow,
+    ) {
         let preparing = getting_ready(held).filter(|_| host.reachable());
         it.at_work = preparing.is_some();
         if it.at_work {
             // Its line says so.
             it.notice = None;
         }
-        it.account = preparing.unwrap_or(ready);
+        it.line = preparing.unwrap_or_else(|| {
+            let used = format!("{} of {} GB in use", held.used_memory_gb, held.memory_gb);
+            match held.awake {
+                0 => "None is awake now".to_owned(),
+                awake => format!("{used} · {awake} awake"),
+            }
+        });
         if held.by_administrator {
             it.note = Some(format!(
                 "Set up by an administrator of {}, who can change it or turn it off.",
-                it.name
+                known.computer(host.host_id(), false)
             ));
             return;
         }
@@ -379,66 +498,18 @@ impl Sandboxes {
         .into();
     }
 
-    /// The paired computers that aren't among what sandboxes run on: those that
-    /// could be, and those that can't, with why.
-    pub(super) fn devices(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderOffer> {
-        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
-        let others = hosts.filter(|host| known.provider(host.host_id()).is_none());
-        others
-            .filter_map(|host| {
-                let id = || ByteKey(host.host_id().to_vec());
-                let set_up =
-                    |label| self.there(profile, host, label, SandboxesAct::SetUpOnDevice(id()));
-                let (about, connect, failed) = match said(host)?.standing.as_ref()? {
-                    Standing::Offered(at) if at.failed.is_empty() => {
-                        let about = ProviderKind::Device.about().to_owned();
-                        (about, Some(set_up("Set Up")), false)
-                    }
-                    Standing::Offered(at) => {
-                        let about = format!("Couldn’t be set up: {}", at.failed);
-                        (about, Some(set_up("Try Again")), true)
-                    }
-                    Standing::Cannot(why) => (format!("Can’t run sandboxes. {why}"), None, false),
-                    Standing::HeldFor(account) => {
-                        let about = format!(
-                            "Runs sandboxes for {account} already, and can’t for two accounts"
-                        );
-                        (about, None, false)
-                    }
-                    // What it holds is shared once somebody says whose it is.
-                    Standing::Held(_) => {
-                        let yours = SandboxesAct::Yours {
-                            device: id(),
-                            yours: true,
-                        };
-                        let about = "Runs sandboxes already".to_owned();
-                        (about, Some(self.button(profile, "It’s Mine", yours)), false)
-                    }
-                };
-                let offered = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-                Some(ProviderOffer {
-                    kind: ProviderKind::Device,
-                    computer: Some(id()),
-                    name: host.name().to_owned(),
-                    about,
-                    connect,
-                    choose: offered.then(|| format!("Set Up {}…", host.name())),
-                    failed,
-                })
-            })
-            .collect()
-    }
-
     /// Fills the sheet that sets a computer up or changes it.
     pub(super) fn device_sheet(
         &self,
         profile: &ProfileId,
+        known: Known<'_>,
         it: &Choosing,
         host: &HostEntry,
         sheet: &mut SandboxSheet,
     ) -> Option<()> {
         let said = said(host)?;
-        let name = host.name();
+        let name = &*known.computer(host.host_id(), false);
+        let title = known.provider_name(host.host_id());
         let to = it.chosen(said)?;
         let button = |label: &str, act| self.button(profile, label, act);
         let give = |act| match it.waits() {
@@ -449,16 +520,20 @@ impl Sandboxes {
             Some(Standing::Held(held)) => Some(held),
             _ => None,
         };
-        if !it.changes {
-            sheet.words.push(format!(
-                "Each sandbox is a machine of its own on {name}. It can’t reach {name}’s files or \
-                 the network {name} is on."
-            ));
+        match it.changes {
+            true => {
+                sheet.title = format!("Sandboxes on {title}");
+                let off = SandboxesAct::TurnOffOnDevice(ByteKey(host.host_id().to_vec()));
+                sheet.aside = Some(self.there(profile, host, "Turn Off…", off));
+            }
+            false => {
+                sheet.title = format!("Set Up {title}");
+                let what = words::set_up_on(name, host.here(), host.platform());
+                sheet.words.push(what);
+                sheet.foot =
+                    (host.platform() == Platform::Macos).then(|| words::DOWNLOADS.to_owned());
+            }
         }
-        sheet.title = match it.changes {
-            true => format!("Change {name}"),
-            false => format!("Set Up {name}"),
-        };
         let memory_said = match held {
             None => "Sandboxes take what they use, up to this between them".to_owned(),
             Some(held) if held.awake == 0 => "None is awake now".to_owned(),
@@ -517,6 +592,7 @@ impl Sandboxes {
             given: it.password.given(),
             secret: true,
             note: Some("Asked once. amux doesn’t keep it.".to_owned()),
+            hint: None,
         });
         match &it.stage {
             Stage::Choosing => {}

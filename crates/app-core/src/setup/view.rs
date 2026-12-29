@@ -156,6 +156,8 @@ pub struct SetupRepositories {
     pub recent_chats: u32,
     /// Absent while there are none to bring in.
     pub bring_in: Option<SetupTick>,
+    /// This computer can run sandboxes, and doesn't.
+    pub sandboxes: Option<crate::sandboxes::CanRun>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -357,6 +359,10 @@ impl Run {
                     }),
                     recent_chats: recent,
                     bring_in: (recent > 0).then(|| tick(self.bring_in, SetupAct::BringIn)),
+                    sandboxes: told
+                        .fleet_so_far(profile)
+                        .and_then(|fleet| fleet.here())
+                        .and_then(|here| crate::sandboxes::can_run(profile, here.host_id(), told)),
                 })
             }
             SetupStep::FirstAgent => unreachable!("the first agent is home's card"),

@@ -102,6 +102,10 @@ impl World {
         self.add(name, &[], wire::Platform::Linux)
     }
 
+    pub fn windows(&mut self, name: &str) -> Machine {
+        self.add(name, &[], wire::Platform::Windows)
+    }
+
     fn add(
         &mut self,
         name: &str,

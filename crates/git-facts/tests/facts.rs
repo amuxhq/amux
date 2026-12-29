@@ -75,6 +75,7 @@ async fn a_clean_default_branch_has_nothing_uncommitted_or_on_the_branch() {
             base_branch: Some("main".into()),
             uncommitted: totals(0, 0, 0),
             on_branch: totals(0, 0, 0),
+            pushed: false,
             remote: None,
         })
     );

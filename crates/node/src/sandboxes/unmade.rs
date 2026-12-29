@@ -6,13 +6,14 @@
 use std::ops::ControlFlow;
 
 use daemon_core::serve::to_wire;
+use prost::Message as _;
 use store::AgentRow;
 use tonic::body::Body;
 use tonic::codegen::http;
 use tonic::{Request, Response, Status};
 use wire::{
     DeleteAgentRequest, DeleteAgentResponse, ErrorCode, Filing, PreviewDeleteRequest,
-    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandboxFiled,
+    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandbox, SharedSandboxFiled,
     SharedSandboxSaid,
 };
 
@@ -22,7 +23,7 @@ use crate::HostId;
 use crate::api::Caller;
 use crate::grpc::{status, wire_error};
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::{FILED, SAID, Sandbox, note_settled};
+use crate::shared::sandboxes::{FILED, MACHINE, SAID, SANDBOX, Sandbox, note_settled, sandbox};
 
 /// Whether no machine was heard of for it yet, so that nothing is lost with
 /// it and nobody answers for it.
@@ -188,6 +189,39 @@ impl ProfileRuntime {
         let row = self.read_store(move |store| store.agent_by_id(&agent));
         let row = row.await.ok().and_then(Result::ok).flatten();
         row.ok_or_else(|| wire_error(ErrorCode::NotFound, "there is no such agent"))
+    }
+
+    /// Has a sandbox that has no machine yet start at the provider
+    /// `sandbox_provider_id` instead.
+    pub(crate) fn run_elsewhere(
+        &self,
+        id: HostId,
+        sandbox_provider_id: Vec<u8>,
+    ) -> Result<(), wire::Error> {
+        let cannot = |said: &str| wire_error(ErrorCode::FailedPrecondition, said);
+        let unit = self.sandbox_unit(id)?;
+        let is_made = "it has a machine, and its files are there";
+        if !self.shared_sandbox(id).is_some_and(|held| is_unmade(&held)) {
+            return Err(cannot(is_made));
+        }
+        let sandbox_provider_id = self.provider_for(sandbox_provider_id, "")?;
+        let moved = self.shared().change_all(|list| {
+            // Made in the meantime, it stays where it is.
+            let Some(held) = sandbox(list, id).filter(is_unmade) else {
+                return Vec::new();
+            };
+            let started = SharedSandbox {
+                sandbox_provider_id,
+                ..held.started
+            };
+            vec![
+                (format!("{SANDBOX}{id}"), Some(started.encode_to_vec())),
+                (format!("{MACHINE}{id}"), None),
+            ]
+        });
+        moved.map_err(|error| error.to_wire())?;
+        unit.ring.notify_one();
+        Ok(())
     }
 
     /// Files the chat of the sandbox `id` in the list: the device that is to

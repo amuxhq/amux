@@ -7,6 +7,7 @@ use app_core::crashes::CrashesView;
 use app_core::devices::ReplaceView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone, SandboxGoes};
 use app_core::kit::{ChatId, Given, KeysTarget};
+use app_core::sandboxes::SandboxSheet;
 use app_core::secrets::{SecretSheet, SecretsPage};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
 use app_desk::{DeskScreen, Window};
@@ -35,14 +36,28 @@ pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>)> {
         let (away, shown) = report(desk, it, app);
         return Some((offer(away).ready().cloned(), shown));
     }
-    let (away, shown) = asks(desk, app.around.command)?;
+    let (away, shown) = match sandbox_sheet(desk) {
+        Some(sheet) => crate::sandboxes::asks(desk, sheet, app.now),
+        None => asks(desk, app.around.command)?,
+    };
     Some((offer(away).ready().cloned(), shown))
+}
+
+/// What is asked about sandboxes, once nothing is asked about an agent.
+fn sandbox_sheet(desk: &DeskScreen) -> Option<&SandboxSheet> {
+    let agents = desk.pages.agents.as_ref();
+    let sheet = desk.pages.sandboxes_around.sheet.as_ref();
+    sheet.filter(|_| agents.is_none_or(|it| it.question.is_none()))
 }
 
 /// Whether anything does over this window.
 pub fn is_covered(desk: &DeskScreen, which: Window, mac: bool) -> bool {
     match which {
-        Window::Main => desk.pages.report.is_some() || asks(desk, mac).is_some(),
+        Window::Main => {
+            desk.pages.report.is_some()
+                || sandbox_sheet(desk).is_some()
+                || asks(desk, mac).is_some()
+        }
         Window::Settings => settings::asked(desk, mac).is_some(),
     }
 }
@@ -60,9 +75,6 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     Some(match question {
         Some(question) => asked(desk, question),
-        None if let Some(sheet) = &desk.pages.sandboxes_around.sheet => {
-            crate::sandboxes::asks(desk, sheet)
-        }
         None if let Some((page, sheet)) = of_secrets(desk) => (
             &sheet.put_away.act,
             crate::secrets::asks(page, sheet, desk.pages.keys.as_ref()),

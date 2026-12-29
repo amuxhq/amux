@@ -4,7 +4,6 @@
 //! or lies elsewhere on its disk holds a value from it.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use net_harness::{Net, Topology, until};
 use node::reports::submit;
@@ -76,13 +75,19 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
         .await
         .unwrap()
         .into_inner();
-    let heard = tokio::time::timeout(Duration::from_millis(300), following.message()).await;
-    assert!(heard.is_err(), "{heard:?}");
-
+    set(&net, "mac", "sign-in/claude", "kept");
     say_yours(&net, "mac", "nova", true);
-    assert!(following.message().await.unwrap().is_some());
+    let first = loop {
+        let told = following.message().await.unwrap().unwrap().news;
+        if let Some(News::Value(told)) = told
+            && told.name == "sign-in/claude"
+        {
+            break told.value;
+        }
+    };
+    assert_eq!(first.as_deref(), Some(&b"kept"[..]));
     drop(following);
-    until_holds(&net, "nova", "sign-in/claude", Some("token")).await;
+    until_holds(&net, "nova", "sign-in/claude", Some("kept")).await;
     until_holds(&net, "mac", "file/shop//.env", Some("A=1")).await;
     set(&net, "nova", "sign-in/claude", "newer");
     until_holds(&net, "mac", "sign-in/claude", Some("newer")).await;

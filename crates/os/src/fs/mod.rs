@@ -468,7 +468,19 @@ impl FileId {
 
 /// How much more the disk `path` is on takes, in bytes.
 pub fn free_space(path: &Path) -> io::Result<u64> {
-    imp::free_space(path)
+    Ok(disk_space(path)?.free)
+}
+
+/// Of the disk a path is on, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskSpace {
+    /// What this account may still write.
+    pub free: u64,
+    pub total: u64,
+}
+
+pub fn disk_space(path: &Path) -> io::Result<DiskSpace> {
+    imp::disk_space(path)
 }
 
 /// Sets when the file or folder at `path` was last modified. Windows opens

@@ -28,6 +28,7 @@ mod seen;
 mod settings;
 mod setup;
 mod sidebar;
+mod sign_ins;
 mod support;
 mod tabs;
 mod terminals;

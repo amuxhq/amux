@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::process::{Command, Stdio};
 
-use sign_ins::{CLAUDE, CODEX};
+use sign_ins::{ANTIGRAVITY, CLAUDE, CODEX, GROK};
 use wire::SandboxConfig;
 use wire::sandbox_config::Work;
 
@@ -20,21 +20,32 @@ fn installer(program: &str) -> Option<&'static str> {
     match program {
         CLAUDE => Some(include_str!("install/claude.sh")),
         CODEX => Some(include_str!("install/codex.sh")),
+        ANTIGRAVITY => Some(include_str!("install/antigravity.sh")),
+        GROK => Some(include_str!("install/grok.sh")),
+        "opencode" => Some(include_str!("install/opencode.sh")),
         _ => None,
     }
 }
 
 /// The programs a sandbox told `config` is to have: its agent's, and each it
 /// has a sign-in for, as an agent may start another. A clean machine has
-/// them all, since others start from its disk.
+/// those its person uses, since others start from its disk: Claude and Codex,
+/// and the ones it is told.
 fn wanted(config: &SandboxConfig) -> BTreeSet<&str> {
     let signed_in = config.values.iter().filter(|value| value.value.is_some());
     let signed_in = signed_in.filter_map(|value| value.name.strip_prefix(SIGN_IN));
-    if let Some(Work::MakeCopy(_)) = config.work {
-        return BTreeSet::from([CLAUDE, CODEX]);
-    }
+    let of_copies: &[String] = match &config.work {
+        Some(Work::MakeCopy(copy)) => &copy.programs,
+        _ => &[],
+    };
+    let always: &[&str] = match &config.work {
+        Some(Work::MakeCopy(_)) => &[CLAUDE, CODEX],
+        _ => &[],
+    };
     signed_in
         .chain(of_agent(config))
+        .chain(of_copies.iter().map(String::as_str))
+        .chain(always.iter().copied())
         .filter(|program| installer(program).is_some())
         .collect()
 }
@@ -132,9 +143,16 @@ mod tests {
             of(&[github.clone(), codex], task("claude")),
             ["claude", "codex"]
         );
-        assert_eq!(of(&[signed_in("codex", false)], task("opencode")), [""; 0]);
-        let copy = Some(Work::MakeCopy(MakeCopyWork::default()));
-        assert_eq!(of(&[github], copy), ["claude", "codex"]);
+        assert_eq!(
+            of(&[signed_in("codex", false)], task("opencode")),
+            ["opencode"]
+        );
+        assert_eq!(of(&[], task("my-agent")), [""; 0]);
+        let copy = Some(Work::MakeCopy(MakeCopyWork {
+            programs: vec!["github".into(), "grok".into()],
+            ..Default::default()
+        }));
+        assert_eq!(of(&[github], copy), ["claude", "codex", "grok"]);
     }
 
     #[test]

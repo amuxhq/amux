@@ -288,7 +288,7 @@ fn a_paired_device_says_its_amux_its_account_its_coding_tools_and_when_it_paired
     assert_eq!(studio.last_error, None);
     assert!(studio.addresses.is_empty());
     let tools: Vec<&str> = studio.tools.iter().map(|tool| tool.name.as_str()).collect();
-    assert!(tools.contains(&"Claude"), "{tools:?}");
+    assert!(tools.contains(&"Claude Code"), "{tools:?}");
 }
 
 #[test]

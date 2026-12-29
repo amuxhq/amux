@@ -87,7 +87,9 @@ incarnation rather than falling back to a new session, so an agent's session nev
 
 ## Sign-in
 
-amux never signs a person in to an agent. What it knows of sign-in comes from the agent:
+An agent's own command signs a person in, and amux runs that command for them where it can be driven
+(`Provider::signs_in` in [`wire::agents`](../crates/wire/src/agents.rs)): Antigravity's and Grok's, not OpenCode's,
+which is a menu in a terminal. What amux knows of whether it worked comes from the agent:
 
 - **At `initialize`**, where a built-in shows it (Grok lists the `cached_token` auth method only while signed in).
 - **From a refused session**: a session refused `AUTH_REQUIRED` does not end the agent. It waits, idle and signed
@@ -98,8 +100,8 @@ amux never signs a person in to an agent. What it knows of sign-in comes from th
 The words a person sees for how to sign in, carried as the descriptor's `sign_in_hint`, are the agent's own where
 an auth method's description names a command to run ("Run `opencode auth login` in the terminal"). Where none does
 (Antigravity's "Log in with your Google account", Grok's "Cached token from ~/.grok/auth.json"), a built-in's hint in
-the registry says what to run instead, each checked against the program's own help: "Run `grok login`.", and
-"Run agy and sign in when it asks.", since `agy` has no sign-in command. An agent a person added keeps its first
+the registry says what to run instead, each checked against the program's own help: "Run `grok login`." and
+"Run `agy login`.". An agent a person added keeps its first
 description. The host takes the
 sign-in its agents meet as its word on that agent and republishes its entry when a conversation disagrees with
 what the host last said, so New Agent marks the agent not signed in everywhere.

@@ -69,9 +69,17 @@ service HostService {
   rpc TakeVaults(stream TakeVaultsRequest) returns (stream TakeVaultsResponse);
   // Signs a program in with the person's answers, by the program's own
   // command. A person's act, refused to an agent. The sign-in outlives the
-  // call where a sandbox runs it: asked again for the same program, it answers
-  // with the card the sign-in is at. Opening a page closes a phone's links.
+  // call, but for one that is for sandboxes and runs on the device in front of
+  // its person: asked again for the same program, it answers with the card
+  // the sign-in is at. Opening a page closes a phone's links.
   rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
+  // Asked as a person looks at the host's coding tools: reads again whether
+  // each is signed in and, at most once a day, whether a newer version is
+  // out. The host's own entry says what it found.
+  rpc CheckPrograms(CheckProgramsRequest) returns (CheckProgramsResponse);
+  // Has a program update itself, by its own command. A person's act, refused
+  // to an agent. It goes on without the call.
+  rpc UpdateProgram(UpdateProgramRequest) returns (stream UpdateProgramResponse);
 }
 
 // The first says nothing, and the second has the vaults.
@@ -264,6 +272,9 @@ message SignInProgramRequest {
     // `claude`, `codex`, `github`, or an ACP agent's id.
     string program = 1;
     SignInFor what_for = 2;
+    // For sandboxes: the API key this host already has for the program
+    // (SubscribeSandboxesResponse.keys_here), and no sign-in.
+    bool with_key = 3;
   }
   oneof step {
     // The first message.
@@ -290,6 +301,9 @@ message ProgramSignInCard {
     bool done = 2;
     // It ended without a sign-in, in the program's words.
     string failed = 3;
+    // It ended because the host is a Mac whose keychain is locked, as it is
+    // until somebody signs in at it.
+    bool locked = 4;
   }
 }
 
@@ -301,4 +315,27 @@ message ProgramSignInPage {
   bool wants_answer = 3;
   // What was wrong with the last thing pasted, in the program's words.
   string said = 4;
+  // The program opened the page itself, on the device the person is at, and
+  // may hear from it with nothing pasted.
+  bool opened = 5;
+}
+
+message CheckProgramsRequest {}
+
+message CheckProgramsResponse {}
+
+message UpdateProgramRequest {
+  // As SignInProgramRequest names one.
+  string program = 1;
+}
+
+message UpdateProgramResponse {
+  oneof state {
+    // The last line it wrote.
+    string said = 1;
+    // It ended well, and the host's entry has the version it is at.
+    bool done = 2;
+    // Why it didn't, in the program's words.
+    string failed = 3;
+  }
 }

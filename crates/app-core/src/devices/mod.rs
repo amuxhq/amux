@@ -20,8 +20,8 @@ use code::Code;
 use ssh::Ssh;
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
-    CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
-    FoundThere, ListChange, Others, PairingStage, PairingView, ReplaceRow, ReplaceView, SshOffer,
+    CodeView, DeviceRow, DeviceTool, DevicesAround, DevicesProblem, DevicesView, FoundThere,
+    ListChange, Others, PairingStage, PairingView, ReplaceRow, ReplaceView, SshOffer,
     SshQuestionView, UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
@@ -31,9 +31,9 @@ use wire::{ByteKey, HostEntry, answer_ask_request};
 pub use crate::Reach;
 use crate::accounts::AccountsAct;
 use crate::body::News;
-use crate::kit::{Cx, Edit, Effect, Failure, Follow, Outcome, ProfileId, Told};
+use crate::kit::{Cx, Edit, Effect, Failure, Follow, Listening, Outcome, ProfileId, Told};
 use crate::sandboxes::words::{self, Held};
-use crate::sandboxes::{Known, ProviderKind};
+use crate::sandboxes::{Known, ProviderKind, SandboxButton, sign_in_act};
 use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
@@ -45,6 +45,15 @@ pub enum DevicesAct {
     AddDevice,
     /// Looks through a device's own files.
     Files(ByteKey),
+    /// Has a program there update itself.
+    Update {
+        device: ByteKey,
+        program: String,
+    },
+    /// Copies the command a person signs a program in with there.
+    CopyCommand(String),
+    /// Opens the page a program is had from.
+    Install(String),
     /// Opens New Agent to start one on this device.
     NewAgent(ByteKey),
     /// Asks a device on the list to pair, or opens the question it already
@@ -144,6 +153,9 @@ pub struct Devices {
     seeing: Option<Outcome<wire::DevicesSeenResponse>>,
     /// The new devices the daemon was told were looked at.
     told_seen: BTreeSet<Vec<u8>>,
+    /// The device in front is looking at its programs again.
+    checking: Option<crate::kit::Asked<wire::CheckProgramsResponse>>,
+    updates: Vec<Updating>,
 }
 
 #[derive(Debug)]
@@ -172,6 +184,43 @@ struct Changing {
     call: Call,
 }
 
+/// A program updating itself on some device.
+#[derive(Debug)]
+struct Updating {
+    device: Vec<u8>,
+    program: String,
+    going: Listening<wire::UpdateProgramResponse>,
+    /// Why it didn't.
+    failed: Option<String>,
+}
+
+impl Updating {
+    /// Whether there is nothing more to say of it.
+    fn settle(&mut self, cx: &mut Cx<'_>) -> bool {
+        use wire::update_program_response::State;
+        if self.failed.is_some() {
+            return false;
+        }
+        while let Some(said) = cx.next(&mut self.going) {
+            match said.state {
+                Some(State::Done(_)) => return true,
+                Some(State::Failed(why)) => self.failed = Some(why),
+                Some(State::Said(_)) | None => {}
+            }
+        }
+        match cx.ended(&self.going) {
+            // It goes on there without the call, and the device says which
+            // version it has then.
+            Some(Some(Failure::Unsure(_)) | None) => self.failed.is_none(),
+            Some(Some(why)) => {
+                self.failed.get_or_insert(why.to_string());
+                false
+            }
+            None => false,
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Call {
     Ignored(Outcome<wire::SetIgnoredResponse>),
@@ -196,8 +245,38 @@ impl Devices {
                     if !busy {
                         self.put_away_pairing(cx);
                     }
+                    let check = wire::CheckProgramsRequest {};
+                    self.checking = Some(cx.host(profile, &host.0).ask(check));
                     self.open = Some(host.0);
                 }
+            }
+            DevicesAct::Update { device, program } => {
+                let again = |it: &Updating| it.device == device.0 && it.program == program;
+                if self
+                    .updates
+                    .iter()
+                    .any(|it| again(it) && it.failed.is_none())
+                {
+                    return None;
+                }
+                self.updates.retain(|it| !again(it));
+                let update = wire::UpdateProgramRequest {
+                    program: program.clone(),
+                };
+                self.updates.push(Updating {
+                    going: cx.host(profile, &device.0).listen(update),
+                    device: device.0,
+                    program,
+                    failed: None,
+                });
+            }
+            DevicesAct::CopyCommand(program) => {
+                let known = wire::agents::provider(&program)?;
+                cx.effect(Effect::Copy(known.sign_in_command.to_owned()));
+            }
+            DevicesAct::Install(program) => {
+                let known = wire::agents::provider(&program)?;
+                cx.effect(Effect::OpenUrl(known.install_url.to_owned()));
             }
             DevicesAct::AddDevice => self.open = None,
             DevicesAct::Files(host) => {
@@ -435,6 +514,7 @@ impl Devices {
         cx.follow(Follow::PairingAsks);
         let mut news = self.asked.settle(profile, cx);
         self.settle_changes(cx);
+        self.updates.retain_mut(|it| !it.settle(cx));
         news.extend(self.ssh.settle(profile, shown, cx));
         if !shown {
             self.put_away_pairing(cx);
@@ -654,7 +734,7 @@ impl Devices {
                     .candidate()
                     .map(|candidate| candidate.addrs.clone())
                     .unwrap_or_default(),
-                tools: tools(entry),
+                tools: self.tools(profile, entry),
                 open: ready(DevicesAct::Open(key())),
                 files: can(runs_agents(entry), DevicesAct::Files(key())),
                 new_agent: can(
@@ -946,44 +1026,153 @@ fn starts_there(fleet: &ui_state::FleetState, host: &[u8]) -> bool {
         && entry.providers.iter().any(|provider| provider.installed)
 }
 
-/// The coding tools a device has that said whether they are signed in;
-/// with none there, the ones most people start with, to install.
-fn tools(entry: &HostEntry) -> Vec<DeviceTool> {
-    if !runs_agents(entry) {
-        return Vec::new();
+impl Devices {
+    /// The coding tools a device has that said whether they are signed in,
+    /// and `gh`; with none of the tools there, the ones most people start
+    /// with, to install.
+    fn tools(&self, profile: &ProfileId, entry: &HostEntry) -> Vec<DeviceTool> {
+        if !runs_agents(entry) {
+            return Vec::new();
+        }
+        let named = entry.providers.iter();
+        let named = named.filter(|provider| !provider.provider.is_empty());
+        let mut installed = named
+            .clone()
+            .filter(|provider| provider.installed)
+            .peekable();
+        if installed.peek().is_none() {
+            let had = named.filter(|provider| !provider.install_url.is_empty());
+            let install = had.map(|it| DeviceTool {
+                program: it.provider.clone(),
+                name: long_name(&it.provider, it.name()),
+                line: "Not installed".to_owned(),
+                signed_in: false,
+                buttons: vec![SandboxButton {
+                    label: "Install…".to_owned(),
+                    act: view::offer(DevicesAct::Install(it.provider.clone()), profile),
+                }],
+                menu: Vec::new(),
+            });
+            return install.collect();
+        }
+        let tools = installed.filter_map(|it| {
+            let account = it.accounts.iter().find(|account| account.current);
+            let account = account.and_then(|account| account.account.as_ref());
+            let account = account.map(|it| vec![it.email.as_str(), it.plan.as_str()]);
+            Some(Tool {
+                program: &it.provider,
+                name: long_name(&it.provider, it.name()),
+                signed_in: it.signed_in?,
+                account: account.unwrap_or_default(),
+                newest: &it.newest_version,
+            })
+        });
+        let github = entry.github.as_ref().filter(|it| it.installed);
+        let github = github.map(|it| Tool {
+            program: words::GITHUB,
+            name: words::program(words::GITHUB).to_owned(),
+            signed_in: it.signed_in,
+            account: vec![&it.account],
+            newest: &it.newest_version,
+        });
+        let mut all: Vec<_> = tools.chain(github).collect();
+        // Those that sign in with a press before those with a command to run.
+        all.sort_by_key(|tool| sign_in_act(tool.program, entry).is_none());
+        let all = all.into_iter();
+        all.map(|tool| self.tool(profile, entry, tool)).collect()
     }
-    let named = entry.providers.iter();
-    let named = named.filter(|provider| !provider.provider.is_empty());
-    let installed: Vec<_> = named
-        .clone()
-        .filter(|provider| provider.installed)
-        .collect();
-    let shown: Vec<_> = match installed.is_empty() {
-        true => named
-            .filter(|provider| !provider.install_url.is_empty())
-            .collect(),
-        false => installed
-            .into_iter()
-            .filter(|provider| provider.signed_in.is_some())
-            .collect(),
-    };
-    shown
-        .into_iter()
-        .map(|provider| DeviceTool {
-            provider: provider.provider.clone(),
-            name: provider.name().to_owned(),
-            state: match provider.signed_in {
-                _ if !provider.installed => DeviceToolState::NotInstalled {
-                    url: provider.install_url.clone(),
+
+    fn tool(&self, profile: &ProfileId, entry: &HostEntry, tool: Tool<'_>) -> DeviceTool {
+        let program = tool.program.to_owned();
+        let device = ByteKey(entry.host_id().to_vec());
+        let there = |act: Offer| match entry.reachable() {
+            true => act,
+            false => Offer::Disabled(Why::OutOfReach),
+        };
+        let button = |label: &str, act| SandboxButton {
+            label: label.to_owned(),
+            act: there(act),
+        };
+        let mut updates = self.updates.iter();
+        let updating = updates.find(|it| it.device == device.0 && it.program == program);
+        let going = updating.is_some_and(|it| it.failed.is_none());
+        let command = wire::agents::provider(&program).map(|known| known.sign_in_command);
+        let sign_in = sign_in_act(&program, entry);
+        let mut line = vec![match (tool.signed_in, &sign_in, command) {
+            (true, ..) => "Signed in".to_owned(),
+            (false, None, Some(command)) if !command.is_empty() => {
+                let there = if entry.here() { "here" } else { "there" };
+                format!("Not signed in. Run {there}: `{command}`")
+            }
+            (false, ..) => "Not signed in".to_owned(),
+        }];
+        if tool.signed_in {
+            let account = tool.account.iter().filter(|it| !it.is_empty());
+            line.extend(account.map(|it| (*it).to_owned()));
+        }
+        let mut buttons = Vec::new();
+        let update = DevicesAct::Update {
+            device: device.clone(),
+            program: program.clone(),
+        };
+        match updating.map(|it| &it.failed) {
+            Some(None) => line.push("Updating…".to_owned()),
+            Some(Some(why)) => line.push(format!("It wasn’t updated: {why}")),
+            None if !tool.newest.is_empty() => {
+                let newest = tool.newest.strip_suffix(".0").unwrap_or(tool.newest);
+                line.push(format!("{newest} is out"));
+            }
+            None => {}
+        }
+        if going || !tool.newest.is_empty() {
+            buttons.push(button(
+                "Update",
+                match going {
+                    true => Offer::Disabled(Why::Working),
+                    false => view::offer(update, profile),
                 },
-                Some(true) => DeviceToolState::SignedIn,
-                _ => DeviceToolState::SignedOut {
-                    command: wire::agents::provider(&provider.provider)
-                        .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
-                },
-            },
-        })
-        .collect()
+            ));
+        }
+        let mut menu = Vec::new();
+        let of = |act| Offer::Ready(Act::Sandboxes(ByteKey(profile.clone()), act));
+        match (tool.signed_in, sign_in) {
+            (true, Some(act)) => menu.push(button("Sign In Again", of(act))),
+            (false, Some(act)) => buttons.push(button("Sign In", of(act))),
+            (false, None) if command.is_some_and(|it| !it.is_empty()) => {
+                buttons.push(SandboxButton {
+                    label: "Copy".to_owned(),
+                    act: view::offer(DevicesAct::CopyCommand(program.clone()), profile),
+                });
+            }
+            _ => {}
+        }
+        DeviceTool {
+            program,
+            name: tool.name,
+            line: line.join(" · "),
+            signed_in: tool.signed_in,
+            buttons,
+            menu,
+        }
+    }
+}
+
+/// A program on a device, as its entry has it.
+struct Tool<'a> {
+    program: &'a str,
+    name: String,
+    signed_in: bool,
+    /// Whose sign-in it is, the parts of it that are known.
+    account: Vec<&'a str>,
+    newest: &'a str,
+}
+
+/// The program is Claude Code; the agent it runs is Claude.
+fn long_name(program: &str, name: &str) -> String {
+    match program == wire::agents::claude().id {
+        true => "Claude Code".to_owned(),
+        false => name.to_owned(),
+    }
 }
 
 /// Why a pairing came to nothing, from how its call failed.

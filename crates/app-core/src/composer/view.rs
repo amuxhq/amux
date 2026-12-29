@@ -1,14 +1,15 @@
 use ui_format::ProsePart;
-use ui_state::{Composer as Mode, InputId};
+use ui_state::{Composer as Mode, InputId, SessionState};
 
 use super::{Around, Composer, ComposerAct, Dictation, Notice, rules};
 use crate::act::Gone;
 use crate::asks::{AsksAct, AsksView};
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::message::{Chip, MessageAct};
+use crate::sandboxes::{Sandboxes, SignInNotice, SignedOut};
 use crate::{
     Act, CommandMatch, ComposerWait, LimitReached, Offer, QueuedRow, ReviewChip, SentPrompt,
-    SignInView, Underway, Why,
+    Underway, Why,
 };
 
 /// How many commands are offered at once.
@@ -24,7 +25,7 @@ pub struct ComposerView {
     /// the chat reconnecting or catching up.
     pub wait: Option<ComposerWait>,
     pub activity: Option<ui_state::Activity>,
-    pub sign_in: Option<SignInView>,
+    pub sign_in: Option<SignInNotice>,
     /// The usage limit that stopped the last turn. The composer still
     /// sends.
     pub limit: Option<LimitReached>,
@@ -153,6 +154,36 @@ impl UnderwayView {
 }
 
 impl Composer {
+    /// That its agent is signed out, until it was signed in from here: then
+    /// the message can be sent.
+    fn sign_in(
+        &self,
+        chat: &ChatId,
+        state: &SessionState,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<SignInNotice> {
+        if !self.takes_words(chat, told) {
+            return None;
+        }
+        let out = crate::sign_in(state)?;
+        if self.signed_in_after == Some(super::newest_turn(state)) {
+            return None;
+        }
+        let said = [out.account.as_str(), out.message.as_str()];
+        let out = SignedOut {
+            profile: &chat.profile,
+            program: &state.agent().provider,
+            name: &out.provider_name,
+            on: state.host(),
+            fleet: told.fleet_so_far(&chat.profile),
+            said: &said,
+            hint: &out.hint,
+            then: "send a message to try again",
+        };
+        Some(out.notice(sandboxes))
+    }
+
     /// What its keys do while the agent asks something beside it. With
     /// nothing written they are the ask's; with words in it only Tab is, and
     /// turns to the ask.
@@ -193,7 +224,13 @@ impl Composer {
     }
 
     /// Absent until the chat's own agent is known.
-    pub fn view(&self, chat: &ChatId, around: &Around, told: &Told) -> Option<ComposerView> {
+    pub fn view(
+        &self,
+        chat: &ChatId,
+        around: &Around,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<ComposerView> {
         let session = told.session(chat)?;
         let state = session.state();
         let of = |act: ComposerAct| Act::Composer(chat.clone(), act);
@@ -237,7 +274,7 @@ impl Composer {
         Some(ComposerView {
             wait: crate::composer_wait(&mode, reach, host.as_deref()).filter(|_| here),
             activity: shown.activity,
-            sign_in: crate::sign_in(state),
+            sign_in: self.sign_in(chat, state, sandboxes, told),
             limit: crate::limit_reached(state),
             field: writes.then(|| self.message.field().given()),
             chips: if writes {

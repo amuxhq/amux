@@ -1,9 +1,9 @@
-//! Reading what `claude setup-token` and `gh auth login` print. Both write
-//! for a person at a terminal and have no output for programs.
+//! Reading what programs print as a person signs in to them. They write for
+//! somebody at a terminal and have no output for programs.
 
-/// What `claude setup-token` has drawn so far.
+/// What a program has drawn so far.
 #[derive(Default)]
-pub struct ClaudeScreen {
+pub struct Screen {
     drawn: String,
     page: Option<String>,
     /// How much had been drawn when the last answer was typed.
@@ -13,10 +13,18 @@ pub struct ClaudeScreen {
 /// How much of what was drawn is kept.
 const MOST_KEPT: usize = 256 * 1024;
 
-/// How Claude Code begins what it says of a code it will not take.
+/// How a program begins what it says of a code it will not take.
 const REFUSALS: [&str; 3] = ["That ", "OAuth error", "Invalid code"];
 
-impl ClaudeScreen {
+/// What macOS and the programs say where a keychain takes nothing until
+/// somebody signs in at the Mac.
+const LOCKED: [&str; 3] = [
+    "keychain",
+    "user interaction is not allowed",
+    "errsecinteractionnotallowed",
+];
+
+impl Screen {
     pub fn draw(&mut self, bytes: &[u8]) {
         self.drawn.push_str(&String::from_utf8_lossy(bytes));
         if let Some(page) = self.link() {
@@ -44,13 +52,40 @@ impl ClaudeScreen {
     }
 
     /// The target of the last link drawn, which is whole however the line it
-    /// is on wraps.
+    /// is on wraps. A program that draws none writes the address, beside
+    /// shorter ones of its terms or its help.
     fn link(&self) -> Option<&str> {
-        self.drawn.rsplit("\x1b]8;").find_map(|link| {
+        let marked = self.drawn.rsplit("\x1b]8;").find_map(|link| {
             let (_, target) = link.split_once(';')?;
             let end = target.find(['\x07', '\x1b'])?;
             Some(&target[..end]).filter(|target| target.starts_with("https://"))
-        })
+        });
+        let written = || {
+            let starts = self.drawn.match_indices("https://");
+            let whole = starts.filter_map(|(at, _)| {
+                let address = &self.drawn[at..];
+                let ends = |c: char| c.is_whitespace() || c.is_control();
+                Some(&address[..address.find(ends)?])
+            });
+            whole.max_by_key(|address| address.len())
+        };
+        marked.or_else(written)
+    }
+
+    /// The code its page asks for, which stands alone on the line after the
+    /// one that says so.
+    pub fn code(&self) -> Option<String> {
+        let whole = &self.drawn[..self.drawn.rfind('\n')?];
+        let lines = lines(whole);
+        let is_code = |line: &&String| {
+            line.len() >= 4
+                && line.chars().any(|c| c.is_ascii_alphanumeric())
+                && (line.chars()).all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-')
+        };
+        let mut pairs = lines.iter().zip(lines.iter().skip(1));
+        let said = pairs
+            .find(|(said, code)| said.contains("code") && said.ends_with(':') && is_code(code));
+        said.map(|(_, code)| code.clone())
     }
 
     /// The token, once it is drawn to its end.
@@ -71,10 +106,20 @@ impl ClaudeScreen {
             .find(|line| REFUSALS.iter().any(|begins| line.starts_with(begins)))
     }
 
-    /// The last thing it said, for when it ends with nothing else to show.
+    /// What to say of its end where it did not sign in: that a keychain is
+    /// locked, wherever it said so, or the last thing it said.
     pub fn last_words(&self) -> Option<String> {
-        lines(&self.drawn).pop()
+        let mut lines = lines(&self.drawn);
+        let last = lines.pop();
+        let locked = lines.into_iter().find(|line| is_locked_out(line));
+        locked.or(last)
     }
+}
+
+/// Whether `words` are about a keychain that takes nothing now.
+pub fn is_locked_out(words: &str) -> bool {
+    let words = words.to_lowercase();
+    LOCKED.iter().any(|of| words.contains(of))
 }
 
 /// The lines of text in what a terminal was sent. A cursor moved along its
@@ -129,7 +174,7 @@ mod tests {
 
     #[test]
     fn claudes_page_is_read_from_its_real_screen() {
-        let mut screen = ClaudeScreen::default();
+        let mut screen = Screen::default();
         let (first, second) = CLAUDE.split_at(CLAUDE.find("XXXX").unwrap());
         screen.draw(first.as_bytes());
         assert_eq!(screen.page(), None, "half a link is not one");
@@ -144,7 +189,7 @@ mod tests {
 
     #[test]
     fn claudes_token_is_read_whole_and_its_refusal_as_a_sentence() {
-        let mut screen = ClaudeScreen::default();
+        let mut screen = Screen::default();
         screen.draw(CLAUDE.as_bytes());
         screen.answered();
         screen.draw(b"\x1b[2GThat\x1b[7Gdoesn't\x1b[15Glook like the full code.\r\n");
@@ -159,6 +204,27 @@ mod tests {
         assert_eq!(screen.token(), None, "more of it may be coming");
         screen.draw(b"\x1b[39m\r\n");
         assert_eq!(screen.token(), Some(token.as_str()));
+    }
+
+    /// Grok's words are those in its program, 1.0.122; no recording of a
+    /// sign-in was made.
+    #[test]
+    fn a_written_page_and_its_code_are_read_once_they_are_whole() {
+        let mut screen = Screen::default();
+        screen.draw(b"\r\nTo sign in, open this URL in your browser:\r\n\r\n  https://x.ai/dev");
+        assert_eq!((screen.page(), screen.code()), (None, None));
+        screen.draw(b"ice?user_code=WXYZ-4821\r\n\r\nConfirm this code in your browser:\r\n\r\n");
+        screen.draw(b"  \x1b[1mWXYZ-48");
+        assert_eq!(
+            screen.page(),
+            Some("https://x.ai/device?user_code=WXYZ-4821")
+        );
+        assert_eq!(screen.code(), None);
+        screen
+            .draw(b"21\x1b[0m\r\n\r\n\x1b[90mOnly continue with a code you requested.\x1b[0m\r\n");
+        assert_eq!(screen.code().as_deref(), Some("WXYZ-4821"));
+        screen.draw(b"Couldn't write to the macOS Keychain.\r\nNot signed in.\r\n");
+        assert!(is_locked_out(&screen.last_words().unwrap()));
     }
 
     #[test]

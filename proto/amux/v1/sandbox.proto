@@ -92,6 +92,9 @@ message SandboxRepository {
 message MakeCopyWork {
   // How, unless the repository says so itself.
   SetUpScript script = 1;
+  // The agents' programs its person signed sandboxes in to, so that those
+  // which start from the disk have them. The machine gets no such sign-in.
+  repeated string programs = 2;
 }
 
 // What came of that.

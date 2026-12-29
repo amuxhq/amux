@@ -345,6 +345,8 @@ impl Shape for Phone {
             News::Switched | News::SandboxesConnected { .. } => {}
             // It has no checkout to share files from.
             News::FilesShared(_) => {}
+            // The chats it was missed in are told by the body.
+            News::SignedIn { .. } => {}
         }
     }
 

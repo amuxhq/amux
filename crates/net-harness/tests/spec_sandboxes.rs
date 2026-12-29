@@ -11,9 +11,9 @@ use net_harness::{
 use node::own_server::pretend::PretendServer;
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
-use provider_fakes::script::{Ask, Question, Script, Step};
+use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step};
 use provider_fakes::sign_in::{
-    CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
+    DEVICE_CODE, NEW_GITHUB_TOKEN, PASTED_CODE, claude_token, codex_pass,
 };
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
 use sandbox_fakes::rules::{Fault, Traits, Verb};
@@ -44,6 +44,9 @@ pub(crate) const PHONE: &str = "phone";
 /// A server of the person's own.
 pub(crate) const SERVER: &str = "server";
 
+/// Where Antigravity keeps its sign-in, below its home.
+const ANTIGRAVITY_AUTH: &str = ".gemini/antigravity-cli/antigravity-oauth-token-unified";
+
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
 fn device(name: &str, steps: Vec<Step>) -> HostDecl {
@@ -53,6 +56,10 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
         router: Some(net_harness::RouterKind::Strict),
         script: Some(Script {
             steps,
+            acp: AcpAgent {
+                signed_in_at: Some(format!("~/{ANTIGRAVITY_AUTH}").into()),
+                ..AcpAgent::default()
+            },
             ..Script::default()
         }),
         ..HostDecl::default()
@@ -2330,6 +2337,56 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     world.end().await;
 }
 
+/// Antigravity runs in a sandbox as Claude does. Nobody signed sandboxes in to
+/// it, so its first message waits; once its person has, from the chat, the
+/// next goes on with both.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_agent_in_a_sandbox_goes_on_once_its_person_signed_in() {
+    let world = World::new(&["desk"], quick(), many_turns()).await;
+    world.net.fake_acp_as("desk", "agy").unwrap();
+    let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
+    let mut asked = world.task("open-the-shop", Some(first));
+    asked.agent.as_mut().unwrap().provider = "antigravity".into();
+    world.service("desk").await.start_task(asked).await.unwrap();
+    let status = || {
+        let runtime = world.net.runtime("desk").unwrap();
+        let agent = world.agent;
+        async move {
+            let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()));
+            row.await.unwrap().unwrap().map(|row| row.status)
+        }
+    };
+    let waits = world.until("the agent to be signed out", || async {
+        let status = status().await.ok_or("no chat")?;
+        let notice = status.notice.as_ref().and_then(|notice| notice.of.as_ref());
+        let signed_out = matches!(
+            notice,
+            Some(wire::notice::Of::Blocked(blocked))
+                if matches!(blocked.why, Some(wire::blocked_notice::Why::SignedOut(_)))
+        );
+        signed_out.then_some(()).ok_or(format!("{notice:?}"))
+    });
+    waits.await.unwrap();
+
+    let sign_in = wire::SharedSignIn {
+        sign_in: Some(SignIn::Pass(b"google's".to_vec())),
+        ..wire::SharedSignIn::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let kept = (desk.shared()).set("sign-in/antigravity", sign_in.encode_to_vec());
+    kept.unwrap();
+    drop(desk);
+    let given = format!("cat ~/{ANTIGRAVITY_AUTH} || true");
+    let given = world.until("the sandbox to have it", || async {
+        let held = world.on_machine(&given).await;
+        (held == "google's").then_some(()).ok_or(held)
+    });
+    given.await.unwrap();
+    world.send("desk", "Go on.").await.unwrap();
+    world.until_says("desk", "Reply 2.").await;
+    world.end().await;
+}
+
 /// A phone has no Git that says whose commits are, so in a sandbox it starts
 /// they are by the GitHub account its person's sandboxes are signed in with.
 /// Locked meanwhile, its app goes on until the sandbox has its task.
@@ -2518,6 +2575,7 @@ impl SigningIn {
         let step = Some(SignInStep::Begin(Begin {
             program: program.to_owned(),
             what_for: wire::SignInFor::Sandboxes as i32,
+            with_key: false,
         }));
         let first = wire::SignInProgramRequest { step };
         says.send(first).await.unwrap();
@@ -2623,7 +2681,7 @@ async fn a_phone_signs_programs_in_with_no_computer() {
 
     let mut claude = SigningIn::begin(&world, "claude").await;
     let page = claude.card().await;
-    claude.types(CLAUDE_CODE).await;
+    claude.types(PASTED_CODE).await;
     assert_eq!(claude.card_after(&page).await, Card::Done(true));
     assert_eq!(
         kept("claude").unwrap().sign_in,

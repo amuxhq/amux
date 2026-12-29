@@ -1,4 +1,5 @@
-//! Codex's pass, from Codex's own server.
+//! Codex's sign-in, from Codex's own server: this computer's, or a pass for
+//! sandboxes.
 //!
 //! Codex keeps two things: the pass, good for about ten days, and what gets
 //! the next one, which changes each time it is used. The second never leaves
@@ -15,25 +16,27 @@ use sign_ins::pass::{self, Pass};
 use wire::shared_sign_in::SignIn;
 use wire::{ProgramSignInPage, SharedSignIn};
 
-use super::{From, Person, lasting, now_ms};
+use super::{From, Person, SignedIn, folder, lasting, now_ms};
 use crate::catalogue::CodexProbe;
 
 /// How long Codex has to say what it holds, getting the next pass from
 /// OpenAI included.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-pub(super) async fn sign_in(
-    command: &Path,
-    from: From,
-    person: &mut Person,
-) -> Result<SharedSignIn, String> {
+pub(super) async fn sign_in(command: &Path, from: From, person: &mut Person) -> SignedIn {
+    if from == From::Here {
+        let mut codex = CodexProbe::start(command)?;
+        let signed_in = log_in(&mut codex, person).await;
+        codex.end().await;
+        return signed_in.map(|()| None);
+    }
     if from != From::New {
         let mut codex = CodexProbe::start(command)?;
         let held = tokio::time::timeout(PATIENCE, held(&mut codex)).await;
         codex.end().await;
         let held = held.unwrap_or_else(|_| Err("Codex took too long to answer.".to_owned()))?;
         match held {
-            Some(sign_in) => return Ok(sign_in),
+            Some(sign_in) => return Ok(Some(sign_in)),
             None if from == From::Held => return Err("Codex is signed out here.".to_owned()),
             None => {}
         }
@@ -41,11 +44,11 @@ pub(super) async fn sign_in(
     // A home of its own, so this machine's Codex is left as it is, and what
     // would get the next pass goes with the folder. It is not signed out
     // of: that would end the pass too.
-    let home = tempfile::tempdir().map_err(|error| format!("a folder for Codex: {error}"))?;
+    let home = folder("Codex")?;
     let mut codex = CodexProbe::start_in(command, Some(home.path()))?;
     let signed_in = new_pass(&mut codex, person).await;
     codex.end().await;
-    signed_in
+    signed_in.map(Some)
 }
 
 /// What this computer's Codex is signed in with, a pass past its half got
@@ -67,6 +70,12 @@ async fn held(codex: &mut CodexProbe) -> Result<Option<SharedSignIn>, String> {
 }
 
 async fn new_pass(codex: &mut CodexProbe, person: &mut Person) -> Result<SharedSignIn, String> {
+    log_in(codex, person).await?;
+    let status = status(codex).await?;
+    of(status)?.ok_or_else(|| "Codex signed in and gave no pass.".to_owned())
+}
+
+async fn log_in(codex: &mut CodexProbe, person: &mut Person) -> Result<(), String> {
     codex.initialize().await?;
     let start = ClientRequest::AccountLoginStart(AccountLoginStartParams {
         kind: "chatgptDeviceCode".into(),
@@ -81,11 +90,9 @@ async fn new_pass(codex: &mut CodexProbe, person: &mut Person) -> Result<SharedS
         })
         .await?;
     tokio::select! {
-        completed = completed(codex) => completed?,
-        why = person.gone() => return Err(why),
+        completed = completed(codex) => completed,
+        why = person.gone() => Err(why),
     }
-    let status = status(codex).await?;
-    of(status)?.ok_or_else(|| "Codex signed in and gave no pass.".to_owned())
 }
 
 /// Waits for the sign-in to end, which it does by itself when the person

@@ -104,6 +104,8 @@ pub struct Launch {
     pub accounts: crate::shared::providers::Accounts,
     /// Where GitHub's API is.
     pub github_api: String,
+    /// Where the programs' newest versions are asked for.
+    pub sites: crate::programs::Sites,
     /// Where this machine keeps sandboxes, or would. None where it can't be
     /// a place for any, and by default: finding out runs `sudo`.
     pub own_server: Option<crate::own_server::Places>,
@@ -200,6 +202,7 @@ impl Default for Launch {
             agents: Vec::new(),
             accounts: Default::default(),
             github_api: crate::start_points::API.to_owned(),
+            sites: Default::default(),
             own_server: None,
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
@@ -561,6 +564,9 @@ pub struct ProfileRuntime {
     pub(crate) sandboxes: crate::sandboxes::Sandboxes,
     /// The commands in this host's terminals that wait for their person.
     pub(crate) commands: crate::approvals::commands::Commands,
+    pub(crate) programs: crate::programs::Programs,
+    /// The sign-ins people elsewhere are at.
+    pub(crate) signings: crate::signings::Signings,
     /// Every profile's runtime in this daemon, this one among them.
     pub(crate) together: Arc<Together>,
     pub(crate) me: Weak<ProfileRuntime>,
@@ -940,6 +946,8 @@ impl ProfileRuntime {
             sandboxed,
             sandboxes: crate::sandboxes::Sandboxes::new(),
             commands: Default::default(),
+            programs: Default::default(),
+            signings: Default::default(),
             together,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
@@ -1743,6 +1751,12 @@ impl ProfileRuntime {
         }
         self.refresh_own_at_start();
         if self.launch().ask_providers_at_start {
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                if let Some(me) = me.upgrade() {
+                    me.look_at_github().await;
+                }
+            });
             let reading = self.start_reading_limits();
             self.background.lock().unwrap().push(reading);
         }

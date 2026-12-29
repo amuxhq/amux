@@ -67,21 +67,11 @@ pub fn stands(page: &NewAgentView, device: Option<&str>) -> Vec<String> {
         .device_gone
         .then(|| "The device it was to run on is no longer paired. Choose another.".to_owned());
     let agent = page.agents.iter().find(|agent| agent.chosen);
-    let agent = agent.zip(device).and_then(|(agent, device)| {
+    // One that is signed out is said beside its Sign In.
+    let agent = agent.filter(|it| it.signed_out.is_none() && it.offered == Offered::Unavailable);
+    let agent = agent.zip(device).map(|(agent, device)| {
         let name = &agent.name;
-        match &agent.signed_out {
-            Some(hint) => {
-                let steps = match hint.trim().trim_end_matches('.') {
-                    "" => "Sign it in there.".to_owned(),
-                    steps => format!("{steps} there."),
-                };
-                Some(format!("{name} isn’t signed in on {device}. {steps}"))
-            }
-            None if agent.offered == Offered::Unavailable => Some(format!(
-                "Couldn’t get {name}’s options from {device}. It’ll start with the defaults there."
-            )),
-            None => None,
-        }
+        format!("Couldn’t get {name}’s options from {device}. It’ll start with the defaults there.")
     });
     let name = page.name_problem;
     let name = name.map(|problem| format!("{}.", said::why_not(&Why::NotAName(problem))));

@@ -96,7 +96,7 @@ The models and permissions on offer are whatever that agent offers on the device
 you picked. The newest version of each model comes first; the older versions it
 still offers follow, marked "older", and typing finds any of them. Every agent
 also offers **Yolo**, which runs it without asking for permission. If an agent
-isn't signed in there, the picker says so, with what to do about it. Another
+isn't signed in there, the picker says so, and you can sign in from here. Another
 agent starts in its own mode unless you pick one with Shift+Tab. See
 [other agents](other-agents.md) to add one.
 

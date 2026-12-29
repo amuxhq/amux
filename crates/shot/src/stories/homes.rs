@@ -3,6 +3,7 @@
 
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
+use app_core::sandboxes::SandboxesAct;
 use app_core::{Act, ByteKey, FieldId};
 use app_world::{Machine, Sandboxes, Step, World, shown};
 use crossterm::event::KeyCode;
@@ -11,7 +12,7 @@ use ui_state::AgentKey;
 use wire::claude_ask::Body as Ask;
 
 use super::Shown;
-use super::world::{command, lonely, read, term, text, walk_home};
+use super::world::{ADA, command, lonely, read, term, text, walk_home};
 use crate::seen::Seen;
 
 /// A day's agents on three devices, one of them away: one asking, one at
@@ -171,6 +172,53 @@ pub fn hosts_empty(theme: Theme) -> Shown {
     let mut seen = lonely(theme);
     seen.press('h');
     seen.into()
+}
+
+/// The coding tools of a paired computer nobody sits at.
+fn tools(theme: Theme) -> (Seen, Machine) {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let atlas = w.machine("atlas");
+    w.pair(here, atlas);
+    shown::tools(atlas, ADA);
+    let mut seen = term(w, here, theme);
+    seen.press('h');
+    devices(&mut seen, DevicesAct::Open(ByteKey(atlas.host_id())));
+    (seen, atlas)
+}
+
+fn signs_in(theme: Theme, program: &str) -> Shown {
+    signs_in_on(tools(theme), program)
+}
+
+fn signs_in_on((mut seen, atlas): (Seen, Machine), program: &str) -> Shown {
+    let act = SandboxesAct::SignInOn {
+        device: ByteKey(atlas.host_id()),
+        program: program.to_owned(),
+    };
+    seen.send(Act::Sandboxes(ByteKey(seen.here.profile()), act));
+    seen.into()
+}
+
+pub fn hosts_tools(theme: Theme) -> Shown {
+    tools(theme).0.into()
+}
+
+pub fn hosts_sign_in(theme: Theme) -> Shown {
+    signs_in(theme, "claude")
+}
+
+pub fn hosts_sign_in_code(theme: Theme) -> Shown {
+    signs_in(theme, "codex")
+}
+
+pub fn hosts_sign_in_locked(theme: Theme) -> Shown {
+    let (seen, atlas) = tools(theme);
+    let locked = wire::program_sign_in_card::State::Locked(true);
+    atlas.sandboxes(|at| {
+        at.sign_ins.insert("claude".to_owned(), vec![locked]);
+    });
+    signs_in_on((seen, atlas), "claude")
 }
 
 // --- adding a machine over SSH ---------------------------------------------------

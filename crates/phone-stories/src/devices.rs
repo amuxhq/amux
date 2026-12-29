@@ -3,6 +3,8 @@
 
 use app_core::devices::{DeviceRow, DevicesAct, DevicesView, PairingStage};
 use app_core::kit::{HostNews, Kind, LocalNetwork};
+use app_core::new_agent::NewAgentAct;
+use app_core::sandboxes::SandboxesAct;
 use app_core::{Act, DeviceLine, DevicePlace, Offer, PairEnd};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, Tab};
 use app_test::TestApp;
@@ -24,6 +26,7 @@ pub const SCENES: &[Scene] = &[
     scanned,
     needs_account,
     unpairing_a_server,
+    coding_tools,
 ];
 
 fn open_devices(w: World, phone: Machine) -> Pocket {
@@ -56,6 +59,46 @@ fn stage(app: &TestApp<PhoneCore>) -> PairingStage {
         .expect("a pairing is on screen")
         .stage
         .clone()
+}
+
+/// The coding tools of a computer nobody sits at, signed in from the
+/// phone; and one whose keychain is locked.
+fn coding_tools(screens: &Screens) {
+    let mut w = World::new(1);
+    let phone = w.phone(PHONE);
+    let atlas = w.machine("atlas");
+    let studio = w.machine("Studio");
+    phone.sign_in(ADA);
+    w.pair(phone, atlas);
+    w.pair(phone, studio);
+    w.at_provider("claude", ADA, |account| account.plan = "Max".to_owned());
+    shown::tools(atlas, ADA);
+    let locked = wire::program_sign_in_card::State::Locked(true);
+    studio.sandboxes(|at| {
+        at.sign_ins.insert("claude".to_owned(), vec![locked]);
+    });
+    let mut p = open_devices(w, phone);
+    let open = row(&p.app, "atlas").open;
+    p.press(&open);
+    p.write(screens, "hosts.tools");
+    let profile = ByteKey(phone.profile());
+    let mut signs_in = |on: Machine, program: &str, name: &str| {
+        let act = SandboxesAct::SignInOn {
+            device: ByteKey(on.host_id()),
+            program: program.to_owned(),
+        };
+        p.go(Act::Sandboxes(profile.clone(), act));
+        p.write(screens, name);
+    };
+    signs_in(atlas, "codex", "hosts.sign-in-code");
+    signs_in(atlas, "claude", "hosts.sign-in");
+    signs_in(studio, "claude", "hosts.sign-in-locked");
+    p.go(Act::Sandboxes(profile.clone(), SandboxesAct::PutAwaySheet));
+    let new_agent = row(&p.app, "atlas").new_agent;
+    p.press(&new_agent);
+    let codex = NewAgentAct::Agent("codex".to_owned());
+    p.go(Act::NewAgent(profile, codex));
+    p.write(screens, "new-agent.signed-out");
 }
 
 fn hosts(screens: &Screens) {

@@ -35,6 +35,7 @@ use crate::shared::sandboxes::{
     ANSWERED, PROPOSAL, SCRIPT, SET_UP, answered, has_no, is_older, no_name, proposal, proposals,
     sandboxes, script, set_up, set_ups,
 };
+use crate::shared::sign_ins::SIGN_IN;
 
 /// How long before what failed is tried again.
 const AGAIN: Duration = Duration::from_secs(3);
@@ -477,8 +478,12 @@ impl ProfileRuntime {
             ..SharedSandbox::default()
         };
         let script = run.script.as_ref().and_then(|saved| saved.script.clone());
+        let programs = self.shared().read(|list| {
+            let signed_in = list.under(SIGN_IN).map(|(program, ..)| program.to_owned());
+            signed_in.collect()
+        });
         let task = SandboxConfig {
-            work: Some(Work::MakeCopy(MakeCopyWork { script })),
+            work: Some(Work::MakeCopy(MakeCopyWork { script, programs })),
             ..SandboxConfig::default()
         };
         self.make_sandbox(HostId::from_bytes(id), sandbox, task, None)

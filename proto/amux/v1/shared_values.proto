@@ -131,7 +131,8 @@ message SharedSignIn {
     string token = 1;
     string api_key = 2;
     // The program's own sign-in file, as a sandbox is to have it. Codex's is
-    // without what gets the next pass.
+    // without what gets the next pass. Antigravity's and Grok's are of a
+    // sign-in made for sandboxes, whole.
     bytes pass = 3;
     // What an ACP agent reads its keys from.
     Variables variables = 4;

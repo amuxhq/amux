@@ -8,8 +8,12 @@ use std::process::Command;
 
 use prost::Message as _;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use sign_ins::inside::{ANTIGRAVITY_SETTINGS, FILES};
 use wire::shared_sign_in::SignIn;
 use wire::{SharedSignIn, SharedValue};
+
+use crate::scripts::hex;
 
 pub(crate) const SIGN_IN: &str = "sign-in/";
 
@@ -34,25 +38,81 @@ impl Places {
         self.private.join("github-token")
     }
 
-    fn codex_auth(&self) -> PathBuf {
-        self.home.join(".codex/auth.json")
+    /// The hash of each file last put here, by its path from the home.
+    fn put(&self) -> PathBuf {
+        self.private.join("put")
     }
 }
 
 /// Makes this machine's sign-ins what `values` holds of them, and no others.
 /// Programs already running keep what they started with, but for Codex and
 /// Git, which look again. With no values at all, nothing is left of any.
-pub fn apply(places: &Places, values: &[SharedValue]) -> io::Result<()> {
+///
+/// A program's own file is written when what it was given changed, and taken
+/// away only where it was put here: what the program made of it since is
+/// newer, and one it signed in to by itself is nobody else's.
+///
+/// Whether a program has something else now than it was started with.
+pub fn apply(places: &Places, values: &[SharedValue]) -> io::Result<bool> {
     let mut inside = sign_ins::inside::inside(held(values));
     // Agents run as root here. Claude Code refuses root any launch that may
     // come to skip permissions, as every one of amux's may, unless it is told
     // that the machine is a sandbox.
     inside.variables.insert("IS_SANDBOX".into(), "1".into());
     os::fs::create_private_dir(&places.private)?;
+    let given = std::fs::read(places.given()).ok();
     agent_dir::given::write(&places.given(), &inside.variables)?;
+    let mut changed = given != std::fs::read(places.given()).ok();
     let token = inside.github_token.as_deref();
     put(&places.github_token(), token.map(str::as_bytes))?;
-    put(&places.codex_auth(), inside.codex_auth.as_deref())
+
+    let before: Option<Value> = std::fs::read(places.put())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let mut now = json!({});
+    for file in FILES {
+        let path = places.home.join(file);
+        let was = before.as_ref().and_then(|before| before[file].as_str());
+        let Some(contents) = inside.files.get(file) else {
+            if was.is_some() {
+                changed = true;
+                put(&path, None)?;
+            }
+            continue;
+        };
+        let hash = hex(Sha256::digest(contents));
+        if was != Some(&hash) || !path.exists() {
+            changed = true;
+            put(&path, Some(contents))?;
+        }
+        now[file] = json!(hash);
+    }
+    put(&places.put(), Some(now.to_string().as_bytes()))?;
+    let settings = places.home.join(ANTIGRAVITY_SETTINGS);
+    if !settings.exists() && !inside.antigravity_by_key {
+        return Ok(changed);
+    }
+    change_json(&settings, |state| {
+        if inside.antigravity_by_key {
+            state["modelProvider"] = json!("gemini");
+        } else if let Some(state) = state.as_object_mut() {
+            // Else it would look for a key, whatever it is signed in to.
+            state.remove("modelProvider");
+        }
+    })?;
+    Ok(changed)
+}
+
+/// Changes what the JSON file at `path` holds, an object, which it is made
+/// as where there is none.
+fn change_json(path: &Path, change: impl FnOnce(&mut Value)) -> io::Result<()> {
+    let mut state: Value = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error),
+    };
+    change(&mut state);
+    put(path, Some(state.to_string().as_bytes()))
 }
 
 fn held(values: &[SharedValue]) -> BTreeMap<String, SignIn> {
@@ -104,15 +164,11 @@ pub fn prepare(places: &Places, project: &Path) -> io::Result<()> {
     )?;
 
     let path = places.home.join(".claude.json");
-    let mut state: Value = match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => json!({}),
-        Err(error) => return Err(error),
-    };
-    state["hasCompletedOnboarding"] = json!(true);
-    let project = project.display().to_string();
-    state["projects"][project]["hasTrustDialogAccepted"] = json!(true);
-    os::fs::write_durably(&path, state.to_string().as_bytes())
+    change_json(&path, |state| {
+        state["hasCompletedOnboarding"] = json!(true);
+        let project = project.display().to_string();
+        state["projects"][project]["hasTrustDialogAccepted"] = json!(true);
+    })
 }
 
 /// Makes `values` all that `name` holds.
@@ -137,6 +193,8 @@ fn set_git(places: &Places, name: &str, values: &[&str]) -> io::Result<()> {
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use std::process::Stdio;
+
+    use wire::shared_sign_in::Variables;
 
     use super::*;
 
@@ -210,7 +268,8 @@ mod tests {
             ],
         )
         .unwrap();
-        assert!(places.codex_auth().exists());
+        let codex_auth = places.home.join(".codex/auth.json");
+        assert!(codex_auth.exists());
         assert!(!git(&["credential", "fill"]).contains("password"));
         apply(&places, &[]).unwrap();
         let given = std::fs::read_to_string(places.given()).unwrap();
@@ -226,7 +285,7 @@ mod tests {
                 "{file:?}"
             );
         }
-        assert!(!places.codex_auth().exists() && !places.github_token().exists());
+        assert!(!codex_auth.exists() && !places.github_token().exists());
         let state = std::fs::read(places.home.join(".claude.json")).unwrap();
         let state: Value = serde_json::from_slice(&state).unwrap();
         let expected = json!({
@@ -235,5 +294,59 @@ mod tests {
             "projects": { "/work/shop": { "hasTrustDialogAccepted": true } },
         });
         assert_eq!(state, expected);
+    }
+
+    /// What a program renewed is not undone by being told the same again, and
+    /// a sign-in made here is not taken away for being shared with nobody.
+    #[test]
+    fn a_programs_own_file_changes_only_with_what_is_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places {
+            home: dir.path().join("home"),
+            private: dir.path().join("private"),
+            git_settings: dir.path().join("gitconfig"),
+        };
+        let auth = places.home.join(".grok/auth.json");
+        let read = || std::fs::read_to_string(&auth).ok();
+        std::fs::create_dir_all(auth.parent().unwrap()).unwrap();
+        std::fs::write(&auth, "its own").unwrap();
+        apply(&places, &[]).unwrap();
+        assert_eq!(read().as_deref(), Some("its own"));
+
+        let shared = |pass: &str| [given("grok", SignIn::Pass(pass.into()))];
+        apply(&places, &shared("one")).unwrap();
+        assert_eq!(read().as_deref(), Some("one"));
+        std::fs::write(&auth, "one, renewed").unwrap();
+        assert!(!apply(&places, &shared("one")).unwrap());
+        assert_eq!(read().as_deref(), Some("one, renewed"));
+        assert!(apply(&places, &shared("two")).unwrap());
+        assert_eq!(read().as_deref(), Some("two"));
+        apply(&places, &[]).unwrap();
+        assert_eq!(read(), None);
+    }
+
+    /// Antigravity reads a key only when its settings say so.
+    #[test]
+    fn antigravity_is_told_to_use_a_key_and_not_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places {
+            home: dir.path().join("home"),
+            private: dir.path().join("private"),
+            git_settings: dir.path().join("gitconfig"),
+        };
+        let provider = || {
+            let bytes = std::fs::read(places.home.join(ANTIGRAVITY_SETTINGS)).ok()?;
+            let state: Value = serde_json::from_slice(&bytes).unwrap();
+            Some(state["modelProvider"].as_str()?.to_owned())
+        };
+        let key = SignIn::Variables(Variables {
+            values: [("GEMINI_API_KEY".to_owned(), "k".to_owned())].into(),
+        });
+        apply(&places, &[given("antigravity", SignIn::Pass(b"p".into()))]).unwrap();
+        assert_eq!(provider(), None);
+        apply(&places, &[given("antigravity", key)]).unwrap();
+        assert_eq!(provider().as_deref(), Some("gemini"));
+        apply(&places, &[given("antigravity", SignIn::Pass(b"p".into()))]).unwrap();
+        assert_eq!(provider(), None);
     }
 }

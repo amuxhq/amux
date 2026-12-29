@@ -208,7 +208,8 @@ pub struct AcpAgent {
     /// start would not (`initialize`, `session/new`, ...).
     pub unanswered: Option<String>,
     /// Signed out until this file exists, as an agent a person signs in to
-    /// meanwhile: each session it is asked to open checks again.
+    /// meanwhile: each session it is asked to open checks again. One that
+    /// starts with `~/` is in the home it runs in.
     pub signed_in_at: Option<PathBuf>,
 }
 

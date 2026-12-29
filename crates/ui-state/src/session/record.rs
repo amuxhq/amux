@@ -535,6 +535,7 @@ fn host(host: HostEntry) -> HostEntry {
         sandbox_server: None,
         approvals: Vec::new(),
         experimental: Default::default(),
+        github: None,
     }
 }
 

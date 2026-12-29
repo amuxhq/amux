@@ -125,6 +125,8 @@ pub struct SignInRow {
     /// It worked, and has stopped.
     pub stopped: bool,
     pub sign_in: SandboxButton,
+    /// Where this device has an API key for it.
+    pub use_key: Option<SandboxButton>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -305,6 +307,13 @@ impl Sandboxes {
             .map(|at| self.repository(profile, known, at))
             .collect();
         page.sign_ins = words::programs()
+            // One that has no sign-in of its own is there for its keys.
+            .filter(|program| {
+                let mut held = known.said.sign_ins.iter();
+                words::signs_in(program)
+                    || held.any(|at| at.program == *program)
+                    || known.key_here(program).is_some()
+            })
             .map(|program| self.sign_in(profile, known, program))
             .collect();
         page.yours = self.yours(profile, known);
@@ -469,6 +478,11 @@ impl Sandboxes {
             let fleet = known.fleet?;
             Some(fleet.device_name(fleet.host(&at.renewed_by_host_id)?))
         });
+        let label = if works { "Sign In Again" } else { "Sign In" };
+        let mut sign_in = self.button(profile, label, SandboxesAct::SignIn(program.to_owned()));
+        if !words::signs_in(program) {
+            sign_in.act = Offer::Hidden;
+        }
         SignInRow {
             program: program.to_owned(),
             agent: program != words::GITHUB,
@@ -481,11 +495,11 @@ impl Sandboxes {
             },
             works,
             stopped: at.is_some() && !works,
-            sign_in: self.button(
-                profile,
-                if works { "Sign In Again" } else { "Sign In" },
-                SandboxesAct::SignIn(program.to_owned()),
-            ),
+            sign_in,
+            use_key: known.key_here(program).map(|_| {
+                let share = SandboxesAct::ShareKey(program.to_owned());
+                self.button(profile, words::USE_KEY, share)
+            }),
         }
     }
 
@@ -557,16 +571,13 @@ impl Sandboxes {
         }
         SandboxesAround {
             offered: known.is_some(),
-            sheet: self.sheet(profile, known),
+            sheet: self.sheet(profile, told),
             notices,
         }
     }
 
-    pub(super) fn sheet(
-        &self,
-        profile: &ProfileId,
-        known: Option<Known<'_>>,
-    ) -> Option<SandboxSheet> {
+    pub(super) fn sheet(&self, profile: &ProfileId, told: &Told) -> Option<SandboxSheet> {
+        let known = Known::of(profile, told);
         let button = |label: &str, act| self.button(profile, label, act);
         let mut sheet = SandboxSheet {
             title: String::new(),
@@ -634,55 +645,8 @@ impl Sandboxes {
                 }
             }
             Sheet::SignIn(it) => {
-                let name = words::program(&it.program);
-                sheet.title = format!("Sign In to {name} for Sandboxes");
-                let own = "This is a sign-in of its own, so the one on your devices stays as it is. \
-                     Every sandbox gets it.";
-                sheet.words.push(own.to_owned());
-                match (&it.failed, &it.page) {
-                    (Some(words), _) => {
-                        sheet.problem = Some(words.clone());
-                        let again = SandboxesAct::SignIn(it.program.clone());
-                        sheet.buttons.push(button("Try Again", again));
-                    }
-                    (None, None) => sheet.working = Some("Starting the sign-in…".to_owned()),
-                    (None, Some(page)) => {
-                        let open = format!("Open {name}’s Page");
-                        let open = button(&open, SandboxesAct::OpenSignInPage);
-                        if !page.code.is_empty() {
-                            sheet.words.push(format!("Give {name}’s page this code."));
-                            sheet.code = Some(page.code.clone());
-                            sheet
-                                .buttons
-                                .push(button("Copy Code", SandboxesAct::CopyCode));
-                        }
-                        if page.wants_answer {
-                            let paste = "When its page shows a code, paste it here.";
-                            sheet.words.push(paste.to_owned());
-                            sheet.field = Some(SheetField {
-                                label: "Code".to_owned(),
-                                given: it.answer.given(),
-                                secret: false,
-                                note: None,
-                            });
-                        }
-                        let answered = !it.answer.words().text.trim().is_empty();
-                        if it.checking {
-                            sheet.working = Some("Checking the code…".to_owned());
-                        } else if answered && page.wants_answer {
-                            let send = button("Sign In", SandboxesAct::SendAnswer);
-                            sheet.buttons.insert(0, send);
-                        } else {
-                            sheet.working = Some(format!("Waiting for {name}…"));
-                        }
-                        // What is there to do first is what is drawn loudest.
-                        match answered {
-                            true => sheet.buttons.push(open),
-                            false => sheet.buttons.insert(0, open),
-                        }
-                        sheet.problem = Some(page.said.clone()).filter(|said| !said.is_empty());
-                    }
-                }
+                let fleet = told.fleet_so_far(profile);
+                self.sign_in_sheet(profile, it, fleet, &mut sheet);
             }
             Sheet::Files(files) => {
                 let name = words::repository(&files.repository);

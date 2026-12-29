@@ -49,14 +49,18 @@ fn first_message(
     if !prompt.attachments.is_empty() {
         return None;
     }
-    let provider = wire::agents::own_provider(&agent.provider)?;
-    let body = match provider.kind {
+    let kind = wire::agents::kind_of(&agent.provider);
+    let body = match kind {
         Kind::Claude => wire::ClaudeItem {
             kind: Some(wire::claude_item::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
-        _ => wire::CodexItem {
+        Kind::Codex => wire::CodexItem {
             kind: Some(wire::codex_item::Kind::Prompt(wire::Prompt::default())),
+        }
+        .encode_to_vec(),
+        _ => wire::AcpItem {
+            kind: Some(wire::acp_item::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
     };
@@ -66,7 +70,7 @@ fn first_message(
         revision: 1,
         input_id: first.input_id.clone(),
         text: prompt.text.clone(),
-        kind: provider.kind as i32,
+        kind: kind as i32,
         body,
         at_ms,
         from_person,

@@ -69,12 +69,27 @@ message HostEntry {
   // What commands in this host's terminals wait to be allowed, said on its own
   // entry, oldest first. One goes when it is answered or its command ends.
   repeated ApprovalRequest approvals = 10;
+  // GitHub's `gh` on this host, said on its own entry. It is a program a
+  // person signs in like an agent's, and no agent. Absent on a phone, and
+  // until the host has looked.
+  optional GitHubOnHost github = 11;
   // What experiments say about the host, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
   // ignores every other key. The map is promised; its entries are not.
   // Empty outside experiments.
   map<string, bytes> experimental = 1000;
+}
+
+message GitHubOnHost {
+  bool installed = 1;
+  bool signed_in = 2;
+  // The account's name at GitHub.
+  string account = 3;
+  string version = 4;
+  // As ProviderOnHost says it. Only where amux can put it there: `gh` has no
+  // command that updates it, and Homebrew has one.
+  string newest_version = 5;
 }
 
 // A person's own server, as a place for sandboxes.
@@ -291,7 +306,9 @@ message ProviderOnHost {
   // a reset is granted), else at most once a minute.
   repeated AccountOnHost accounts = 8;
   // A newer version of the program than the host has; empty where none is
-  // known of.
+  // known of. A host looks for one when it is asked to
+  // (HostService.CheckPrograms), and says nothing of one its own
+  // command would not install.
   string newest_version = 9;
 }
 
@@ -303,7 +320,7 @@ message ProviderDescriptor {
   string name = 1;
   // What a person does to sign in, in the provider's or amux's words
   // ("Run `opencode auth login` in the terminal"); empty when nothing is
-  // known. amux never signs in for a person.
+  // known. Where HostService.SignInProgram signs it in, it isn't needed.
   string sign_in_hint = 2;
   // The program's version as it gave it when the host asked; empty where it
   // gives none.

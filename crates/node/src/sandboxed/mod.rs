@@ -312,7 +312,6 @@ pub(crate) struct Sandboxed {
     chats: Arc<tokio::sync::RwLock<()>>,
     /// One start of its agent at a time.
     starting: tokio::sync::Mutex<()>,
-    signing: Mutex<Option<sign_in::Signing>>,
 }
 
 /// Something that keeps the sandbox up while it is held.
@@ -359,7 +358,6 @@ impl Sandboxed {
                 applying: tokio::sync::Mutex::new(()),
                 chats: Arc::default(),
                 starting: tokio::sync::Mutex::new(()),
-                signing: Mutex::default(),
             })
         }))
     }
@@ -555,15 +553,19 @@ impl Sandboxed {
             .await?;
         }
         let (sandboxed, given) = (self.clone(), config.clone());
-        blocking(move || {
-            sign_ins::apply(&places(&sandboxed.root), &given.values)?;
+        let changed = blocking(move || {
+            let changed = sign_ins::apply(&places(&sandboxed.root), &given.values)?;
             sandboxed
                 .put_files(&given)
                 .and_then(|()| sandboxed.instructs())
-                .map_err(std::io::Error::other)
+                .map_err(std::io::Error::other)?;
+            Ok(changed)
         })
         .await
         .map_err(failed("putting what it may use in place"))?;
+        if changed {
+            runtime.rest_signed_out(None).await;
+        }
         if let Some(edge) = runtime.edge()
             && let Some(cloud) = &config.cloud
         {

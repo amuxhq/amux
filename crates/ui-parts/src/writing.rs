@@ -6,7 +6,7 @@ use app_core::composer::{Notice, QueuedView, UnderwayView};
 use app_core::message::{NotAttached, NotAttachedWhy};
 use app_core::{
     AwayReason, ClientCommand, ComposerWait, ControlsSummary, PermissionChoice, SettingChange,
-    SignInView, Underway,
+    Underway,
 };
 use ui_format::{ProsePart, Segment};
 use ui_state::{Refusal, RefusalReason};
@@ -154,30 +154,6 @@ pub fn not_done(view: &NotDoneView) -> String {
         AskedOfAgent::Set(SettingChange::Effort(effort)) => set("effort", &format!(" to {effort}")),
         AskedOfAgent::Set(_) => set("setting", ""),
     }
-}
-
-/// The title of the notice that a provider is to be signed in to, and what
-/// it says under it: the account and what went wrong, how to sign in on the
-/// agent's device, and that sending tries again, since nothing here can sign
-/// it in.
-pub fn sign_in(view: &SignInView, device: &str) -> (String, String) {
-    let state = match view.state {
-        SignInState::Failed => "Sign-in failed",
-        _ => "Signed out",
-    };
-    let account = match view.account.as_str() {
-        "" => state.to_owned(),
-        account => format!("{state} · {account}"),
-    };
-    let steps = match view.hint.trim().trim_end_matches('.') {
-        "" => format!("Sign it in on {device}."),
-        steps => format!("{steps} on {device}."),
-    };
-    let again = "Signed in elsewhere? Send a message to try again.";
-    let lines = [&account, &view.message, &steps, again];
-    let lines: Vec<_> = lines.into_iter().filter(|line| !line.is_empty()).collect();
-    let title = format!("{} needs you to sign in", view.provider_name);
-    (title, lines.join("\n"))
 }
 
 /// A message on one line, its files by their names.

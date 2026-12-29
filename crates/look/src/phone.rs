@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use app_phone::{PhoneCore, PhonePlace, PhoneScreen};
+use app_phone::{PhoneCore, PhonePlace, PhoneScreen, Tab};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
@@ -150,9 +150,18 @@ impl Handset<'_> {
         }
     }
 
+    /// What is on show. An iPhone slides a device's page over the list.
+    fn place(&self, screen: &PhoneScreen) -> PhonePlace {
+        let top = phone_ui::on_top(screen);
+        let devices = screen.pages.devices.as_ref();
+        let open = devices.and_then(|devices| devices.open.clone());
+        let slides = self.look.system == System::Iphone && top == PhonePlace::Tab(Tab::Devices);
+        open.filter(|_| slides).map_or(top, PhonePlace::Device)
+    }
+
     fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
         self.with(around, |screen, app| {
-            phone_ui::page(screen, &phone_ui::on_top(screen), app)
+            phone_ui::page(screen, &self.place(screen), app)
         })
     }
 
@@ -214,7 +223,7 @@ impl Handset<'_> {
             web: phone_ui::WebNow::default(),
         };
         let screen = self.app.screen();
-        let bar = bar(screen, &phone_ui::on_top(screen), &phone);
+        let bar = bar(screen, &self.place(screen), &phone);
         [Some(bar.title), bar.under]
             .into_iter()
             .flatten()

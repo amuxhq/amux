@@ -129,12 +129,21 @@ when the server's other programs use less. On a server that allows less than
 
 Agents in a sandbox need sign-ins too. On the same page, sign in to:
 
-- **Claude** or **Codex**, whichever you want to run there
+- **Claude**, **Codex**, **Antigravity** or **Grok**, whichever you want to run
+  there
 - **GitHub**, to clone a private repository, to list its branches and pull
   requests, and to push. A public repository needs it only for pushing.
 
 These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
+
+An API key works too. If the device you're at has one in its environment, such as
+`ANTHROPIC_API_KEY` or `XAI_API_KEY`, the row offers **Use the API Key Here**, and
+sandboxes get that key instead of a sign-in. **OpenCode** needs nothing to
+start with its own free models, and uses the API keys it finds the same way.
+
+A sandbox has Claude Code and Codex from the start. It installs Antigravity,
+Grok or OpenCode when you start an agent with one.
 
 Commits made in a sandbox have the name and email Git has on the computer you
 start it from. From a phone, which has neither, they have your GitHub account's
@@ -296,7 +305,7 @@ have files shared for it.
 
 **An agent can read everything in its sandbox.** That includes:
 
-- the Claude, Codex and GitHub sign-ins you gave sandboxes. The GitHub one
+- the GitHub and coding agent sign-ins you gave sandboxes. The GitHub one
   reaches every repository you can reach, not just the one it's working on.
 - the files you shared for that repository
 
@@ -355,7 +364,7 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 
 | It says | What to do |
 |---|---|
-| Sandboxes are signed out of Claude, Codex or GitHub | Choose **Sign In**. It's once for all of them. |
+| Sandboxes are signed out of GitHub or a coding agent | Choose **Sign In**. It's once for all of them. |
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. Once you've changed something there, **Try Now** starts the sandbox without waiting for the next try. |
 | boat's $20 plan doesn't have 16 GB machines | Choose the smaller size it offers, or **Open Billing** for a larger plan. Only this sandbox waits. |

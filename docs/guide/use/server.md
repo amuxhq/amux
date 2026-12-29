@@ -29,8 +29,10 @@ the devices on its network can reach it, then run `amux pair` there, press
 **Pair** on it from your laptop, and compare the number on both.
 
 Your agents run Claude Code and Codex on the server itself, so install
-whichever you use there and sign in to it, with `claude` then `/login`, or
-`codex login`. amux uses what's on that device, the same as you would.
+whichever you use there. Then
+[sign in to it](../get-started/add-another-computer.md#sign-in-its-coding-tools)
+from your laptop or your phone: the page opens in front of you, and the server
+keeps the sign-in. amux uses what's on that device, the same as you would.
 
 You can tell the server which folders to offer when you start an agent there:
 

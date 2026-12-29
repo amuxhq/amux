@@ -41,18 +41,49 @@ pub struct Provider {
     pub sign_in_hint: &'static str,
     /// The command that does it, for a person to run on another device.
     pub sign_in_command: &'static str,
+    pub signs_in: SignsIn,
+    /// How sandboxes come by its sign-in.
+    pub in_sandboxes: SandboxSignIn,
+    /// The command of its own that updates it.
+    pub update: &'static str,
     /// Where a person installs it, the provider's own page; setup opens it
     /// when the program is not found. amux installs nothing itself. Empty
     /// for an ACP agent, which a host lists only once its program is found.
     pub install_url: &'static str,
     /// The provider's own page where a person ends the sign-in of a device
-    /// they lost, and what to do there. Empty for an ACP agent, whose
-    /// sign-ins amux does not hold.
+    /// they lost, and what to do there. Empty where amux knows of none.
     pub sign_out_url: &'static str,
     pub sign_out_hint: &'static str,
     /// What it is drawn in where a chart tells providers apart, as sRGB
     /// `0xRRGGBB`: at least 3:1 against a light and a dark card.
     pub colour: u32,
+}
+
+/// What a person meets when amux runs a program's own sign-in for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignsIn {
+    /// A page, and a code to give it.
+    Code,
+    /// A page, which may end with a code to bring back.
+    Page,
+    /// Questions only a terminal can ask: they run its command.
+    Terminal,
+}
+
+/// How sandboxes come by a program's sign-in. It turns on what the provider
+/// lets several machines do with one, which only trying it tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxSignIn {
+    /// All of them have the one made for them.
+    Shared,
+    /// All of them have it but for what gets the next one, which can be used
+    /// once: the computer it was made on does that.
+    Renewed,
+    /// Each signs in by itself, from its chat, and nothing is shared.
+    Each,
+    /// They have the API keys the program reads, where there are any, and it
+    /// works without.
+    Keys,
 }
 
 /// Claude Code's provider id.
@@ -71,6 +102,9 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &[],
         sign_in_hint: "Run claude and sign in with /login.",
         sign_in_command: "claude auth login",
+        signs_in: SignsIn::Page,
+        in_sandboxes: SandboxSignIn::Shared,
+        update: "update",
         install_url: "https://code.claude.com/docs/en/setup",
         sign_out_url: "https://claude.ai/settings/account",
         sign_out_hint: "Sign out everywhere on Claude’s page, then sign in again here.",
@@ -84,6 +118,9 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &[],
         sign_in_hint: "Run codex login.",
         sign_in_command: "codex login",
+        signs_in: SignsIn::Code,
+        in_sandboxes: SandboxSignIn::Renewed,
+        update: "update",
         install_url: "https://developers.openai.com/codex/cli",
         sign_out_url: "https://chatgpt.com/#settings/Security",
         sign_out_hint: "Sign out of all devices on ChatGPT’s page, then sign in again here.",
@@ -95,13 +132,14 @@ pub static PROVIDERS: [Provider; 5] = [
         name: "Antigravity",
         command: "agy",
         args: &["acp"],
-        // `agy --help` lists no sign-in command: the program asks for one
-        // when it starts signed out.
-        sign_in_hint: "Run agy and sign in when it asks.",
-        sign_in_command: "agy",
+        sign_in_hint: "Run `agy login`.",
+        sign_in_command: "agy login",
+        signs_in: SignsIn::Page,
+        in_sandboxes: SandboxSignIn::Shared,
+        update: "update",
         install_url: "",
-        sign_out_url: "",
-        sign_out_hint: "",
+        sign_out_url: "https://myaccount.google.com/connections",
+        sign_out_hint: "Remove Antigravity’s access on Google’s page, then sign in again here.",
         colour: 0x00A380,
     },
     Provider {
@@ -112,6 +150,9 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &["acp"],
         sign_in_hint: "Run `opencode auth login`.",
         sign_in_command: "opencode auth login",
+        signs_in: SignsIn::Terminal,
+        in_sandboxes: SandboxSignIn::Keys,
+        update: "upgrade",
         install_url: "",
         sign_out_url: "",
         sign_out_hint: "",
@@ -125,6 +166,9 @@ pub static PROVIDERS: [Provider; 5] = [
         args: &["agent", "stdio"],
         sign_in_hint: "Run `grok login`.",
         sign_in_command: "grok login",
+        signs_in: SignsIn::Code,
+        in_sandboxes: SandboxSignIn::Shared,
+        update: "update",
         install_url: "",
         sign_out_url: "",
         sign_out_hint: "",

@@ -230,16 +230,23 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
-**Programs.** A machine may come without Claude or Codex, so
+**Programs.** A machine may come without the agent its person wants, so
 `amux internal sandbox apply` installs what the sandbox is to have before it
-starts the daemon. Until the daemon links, every device shows the chat as
+starts the daemon: the agent it was started for, and every one its person signed
+sandboxes in to. The disk a repository's copies are kept on gets those too, and
+always Claude and Codex. Until the daemon links, every device shows the chat as
 starting. It looks again after each wake, as a provider may put its own
 version back, and a Codex of ours will not sign the person out. An install
 that failed is tried once more behind the chat, which then says why.
 
+**A new sign-in reaches a running agent.** A provider reads its sign-in as it
+starts. When what a sandbox is given changes, the daemon there tells each
+signed-out agent to rest: an idle one suspends at once, and its next message
+starts the provider with the new sign-in.
+
 **Signing in from a phone.** A phone runs no programs, so it makes a sandbox
-that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
-GitHub sign in there, and deletes it. To answer, the person opens a page in
+that has no chat, isn't listed and gets no sign-ins, has the
+program sign in there, and deletes it. To answer, the person opens a page in
 the browser, and a phone closes its links as they leave the app. So the
 sign-in belongs to the sandbox and not to the call: it stays up for it, for
 half an hour at most, and a device that asks again is given the card it is at.

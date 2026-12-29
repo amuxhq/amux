@@ -65,8 +65,11 @@ pub fn writes_in(
 pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
     let sign_in = maybe(view.sign_in.as_ref(), |view| {
-        let (title, detail) = writing::sign_in(view, device(chat));
-        note(look, title, &detail)
+        let said = note(look, view.title.clone(), &view.detail);
+        let does = maybe(view.button.as_ref(), |it| {
+            button(look, &it.label, Tone::First, offer(&it.act))
+        });
+        column([said, does]).gap(8.0)
     });
     let start = maybe(chat.start.as_ref(), |start| {
         let title = "It isn’t known whether the agent started".to_owned();
@@ -91,7 +94,8 @@ pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
 /// Something to know before writing, with code between backticks.
 fn note(look: &Look, title: String, detail: &str) -> El<Do> {
     let mut code = true;
-    let detail = detail.split('`').map(|part| {
+    let parts = detail.split('`').filter(|_| !detail.is_empty());
+    let detail = parts.map(|part| {
         code = !code;
         let set = if code { look.small_mono } else { look.detail };
         span(part.to_owned(), set, MUTED)
@@ -101,7 +105,10 @@ fn note(look: &Look, title: String, detail: &str) -> El<Do> {
         mark(icons::CIRCLE_ALERT, look.grown(20.0), ACCENT).stiff(),
         column([
             words(span(title, look.body.weight(SEMIBOLD), INK)),
-            rich(detail).selects(),
+            match detail.is_empty() {
+                true => nothing(),
+                false => rich(detail).selects(),
+            },
         ])
         .gap(3.0)
         .grow(),

@@ -1,14 +1,15 @@
 //! The Devices tab: what is paired, what could be, what was ignored, and a
 //! device's own page.
 
-use app_core::devices::{DeviceRow, DeviceToolState, DevicesView, UnpairQuestion};
+use app_core::devices::{DeviceRow, DeviceTool, DevicesView, UnpairQuestion};
 use app_core::network::{NetworkView, Sight};
 use app_core::{ByteKey, DeviceLine, DevicePlace};
 use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
-use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
+use gui::el::{El, Item, Offer, column, mark, maybe, nothing, rich, row, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
+use ui_parts::marks::provider_mark;
 use ui_parts::said::{Now, device, facts, offer};
 use ui_parts::{devices as said, icons};
 use wire::Platform;
@@ -18,6 +19,7 @@ use crate::does::Do;
 use crate::look::*;
 use crate::network::unseen;
 use crate::rows::*;
+use crate::sandboxes::{acts, small};
 use crate::{FromApp, HERE};
 
 pub fn devices(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {
@@ -307,10 +309,51 @@ fn about(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
         wide("Pair Again", pair_again),
         wide("Subscribe", subscribe),
         group(look, AFTER_LEAD, doing),
+        tools(look, &row_of.tools),
         group(look, PLAIN, known(look, row_of, app.now)),
         group(look, PLAIN, [last]),
     ];
     page(app, "device", parts)
+}
+
+/// The programs there, each with how it stands and what there is to do about
+/// that.
+fn tools(look: &Look, tools: &[DeviceTool]) -> El<Do> {
+    if tools.is_empty() {
+        return nothing();
+    }
+    let title = words(span("Coding tools", look.detail, MUTED));
+    let rows = group(look, AFTER_LEAD, tools.iter().map(|it| tool(look, it)));
+    column([margin([title]), rows]).gap(8.0)
+}
+
+fn tool(look: &Look, it: &DeviceTool) -> El<Do> {
+    let icon = provider_mark(&it.program, look.grown(20.0), INK);
+    // GitHub's `gh` is the only one here with no agent.
+    let icon = icon.unwrap_or_else(|| mark(icons::GIT_BRANCH, look.grown(20.0), MUTED));
+    let mut code = true;
+    let line = it.line.split('`').map(|part| {
+        code = !code;
+        let set = if code { look.small_mono } else { look.detail };
+        span(part.to_owned(), set, MUTED)
+    });
+    let said = [
+        words(span(it.name.clone(), look.body, INK)),
+        rich(line.collect::<Vec<_>>()).selects(),
+    ];
+    let does = it
+        .buttons
+        .iter()
+        .map(|does| small(look, does, &it.name, INK));
+    let shown = acts(look, icon, said, does.collect()).name(&*it.name);
+    match it.menu.is_empty() {
+        true => shown,
+        false => {
+            let menu = it.menu.iter();
+            let menu = menu.map(|it| Item::new(it.label.clone(), offer(&it.act)));
+            shown.held(HELD).menu(menu.collect())
+        }
+    }
 }
 
 /// What is known of a paired device.
@@ -330,14 +373,6 @@ fn known(look: &Look, row_of: &DeviceRow, now: &Now) -> Vec<El<Do>> {
         "amux account",
         row_of.signed_in.map(|it| signed(it).to_owned()),
     );
-    for tool in &row_of.tools {
-        let state = match tool.state {
-            DeviceToolState::SignedIn => signed(true),
-            DeviceToolState::SignedOut { .. } => signed(false),
-            DeviceToolState::NotInstalled { .. } => "Not installed",
-        };
-        add(&tool.name, Some(state.to_owned()));
-    }
     add(
         "Last try",
         row_of

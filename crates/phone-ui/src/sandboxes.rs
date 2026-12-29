@@ -89,7 +89,7 @@ fn side(look: &Look) -> f32 {
 }
 
 /// A button of the core's at the end of a row.
-fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
+pub fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
     let does = offer(&it.act);
     if does == Offer::Hidden {
         return nothing();
@@ -113,7 +113,7 @@ fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
 
 /// What something is called and how it stands, with what is done about it at
 /// the row's end, or under its words where they need the width.
-fn acts(look: &Look, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
+pub fn acts(look: &Look, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
     acts_in(look, PLAIN, lead, what, does)
 }
 
@@ -283,7 +283,11 @@ fn signed_in(look: &Look, it: &SignInRow) -> El<Do> {
         look,
         lead,
         two(look, &it.name, &it.line, ink),
-        vec![small(look, &it.sign_in, &it.name, INK)],
+        [Some(&it.sign_in), it.use_key.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|does| small(look, does, &it.name, INK))
+            .collect(),
     )
 }
 

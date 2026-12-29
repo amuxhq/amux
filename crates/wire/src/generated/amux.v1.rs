@@ -5391,6 +5391,11 @@ pub struct HostEntry {
     /// entry, oldest first. One goes when it is answered or its command ends.
     #[prost(message, repeated, tag = "10")]
     pub approvals: ::prost::alloc::vec::Vec<ApprovalRequest>,
+    /// GitHub's `gh` on this host, said on its own entry. It is a program a
+    /// person signs in like an agent's, and no agent. Absent on a phone, and
+    /// until the host has looked.
+    #[prost(message, optional, tag = "11")]
+    pub github: ::core::option::Option<GitHubOnHost>,
     /// What experiments say about the host, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -5424,6 +5429,32 @@ impl ::prost::Name for HostEntry {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.HostEntry".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GitHubOnHost {
+    #[prost(bool, tag = "1")]
+    pub installed: bool,
+    #[prost(bool, tag = "2")]
+    pub signed_in: bool,
+    /// The account's name at GitHub.
+    #[prost(string, tag = "3")]
+    pub account: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub version: ::prost::alloc::string::String,
+    /// As ProviderOnHost says it. Only where amux can put it there: `gh` has no
+    /// command that updates it, and Homebrew has one.
+    #[prost(string, tag = "5")]
+    pub newest_version: ::prost::alloc::string::String,
+}
+impl ::prost::Name for GitHubOnHost {
+    const NAME: &'static str = "GitHubOnHost";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GitHubOnHost".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GitHubOnHost".into()
     }
 }
 /// A person's own server, as a place for sandboxes.
@@ -5804,7 +5835,9 @@ pub struct ProviderOnHost {
     #[prost(message, repeated, tag = "8")]
     pub accounts: ::prost::alloc::vec::Vec<AccountOnHost>,
     /// A newer version of the program than the host has; empty where none is
-    /// known of.
+    /// known of. A host looks for one when it is asked to
+    /// (HostService.CheckPrograms), and says nothing of one its own
+    /// command would not install.
     #[prost(string, tag = "9")]
     pub newest_version: ::prost::alloc::string::String,
 }
@@ -5828,7 +5861,7 @@ pub struct ProviderDescriptor {
     pub name: ::prost::alloc::string::String,
     /// What a person does to sign in, in the provider's or amux's words
     /// ("Run `opencode auth login` in the terminal"); empty when nothing is
-    /// known. amux never signs in for a person.
+    /// known. Where HostService.SignInProgram signs it in, it isn't needed.
     #[prost(string, tag = "2")]
     pub sign_in_hint: ::prost::alloc::string::String,
     /// The program's version as it gave it when the host asked; empty where it
@@ -10645,7 +10678,8 @@ pub mod shared_sign_in {
         #[prost(string, tag = "2")]
         ApiKey(::prost::alloc::string::String),
         /// The program's own sign-in file, as a sandbox is to have it. Codex's is
-        /// without what gets the next pass.
+        /// without what gets the next pass. Antigravity's and Grok's are of a
+        /// sign-in made for sandboxes, whole.
         #[prost(bytes, tag = "3")]
         Pass(::prost::alloc::vec::Vec<u8>),
         /// What an ACP agent reads its keys from.
@@ -12694,6 +12728,10 @@ pub mod sign_in_program_request {
         pub program: ::prost::alloc::string::String,
         #[prost(enumeration = "super::SignInFor", tag = "2")]
         pub what_for: i32,
+        /// For sandboxes: the API key this host already has for the program
+        /// (SubscribeSandboxesResponse.keys_here), and no sign-in.
+        #[prost(bool, tag = "3")]
+        pub with_key: bool,
     }
     impl ::prost::Name for Begin {
         const NAME: &'static str = "Begin";
@@ -12749,7 +12787,7 @@ impl ::prost::Name for SignInProgramResponse {
 /// One step of signing a program in, as a card a person answers.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ProgramSignInCard {
-    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3")]
+    #[prost(oneof = "program_sign_in_card::State", tags = "1, 2, 3, 4")]
     pub state: ::core::option::Option<program_sign_in_card::State>,
 }
 /// Nested message and enum types in `ProgramSignInCard`.
@@ -12765,6 +12803,10 @@ pub mod program_sign_in_card {
         /// It ended without a sign-in, in the program's words.
         #[prost(string, tag = "3")]
         Failed(::prost::alloc::string::String),
+        /// It ended because the host is a Mac whose keychain is locked, as it is
+        /// until somebody signs in at it.
+        #[prost(bool, tag = "4")]
+        Locked(bool),
     }
 }
 impl ::prost::Name for ProgramSignInCard {
@@ -12790,6 +12832,10 @@ pub struct ProgramSignInPage {
     /// What was wrong with the last thing pasted, in the program's words.
     #[prost(string, tag = "4")]
     pub said: ::prost::alloc::string::String,
+    /// The program opened the page itself, on the device the person is at, and
+    /// may hear from it with nothing pasted.
+    #[prost(bool, tag = "5")]
+    pub opened: bool,
 }
 impl ::prost::Name for ProgramSignInPage {
     const NAME: &'static str = "ProgramSignInPage";
@@ -12799,6 +12845,76 @@ impl ::prost::Name for ProgramSignInPage {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ProgramSignInPage".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckProgramsRequest {}
+impl ::prost::Name for CheckProgramsRequest {
+    const NAME: &'static str = "CheckProgramsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.CheckProgramsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.CheckProgramsRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CheckProgramsResponse {}
+impl ::prost::Name for CheckProgramsResponse {
+    const NAME: &'static str = "CheckProgramsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.CheckProgramsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.CheckProgramsResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateProgramRequest {
+    /// As SignInProgramRequest names one.
+    #[prost(string, tag = "1")]
+    pub program: ::prost::alloc::string::String,
+}
+impl ::prost::Name for UpdateProgramRequest {
+    const NAME: &'static str = "UpdateProgramRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UpdateProgramRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UpdateProgramRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateProgramResponse {
+    #[prost(oneof = "update_program_response::State", tags = "1, 2, 3")]
+    pub state: ::core::option::Option<update_program_response::State>,
+}
+/// Nested message and enum types in `UpdateProgramResponse`.
+pub mod update_program_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum State {
+        /// The last line it wrote.
+        #[prost(string, tag = "1")]
+        Said(::prost::alloc::string::String),
+        /// It ended well, and the host's entry has the version it is at.
+        #[prost(bool, tag = "2")]
+        Done(bool),
+        /// Why it didn't, in the program's words.
+        #[prost(string, tag = "3")]
+        Failed(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for UpdateProgramResponse {
+    const NAME: &'static str = "UpdateProgramResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UpdateProgramResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UpdateProgramResponse".into()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -13292,8 +13408,9 @@ pub mod host_service_client {
         }
         /// Signs a program in with the person's answers, by the program's own
         /// command. A person's act, refused to an agent. The sign-in outlives the
-        /// call where a sandbox runs it: asked again for the same program, it answers
-        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        /// call, but for one that is for sandboxes and runs on the device in front of
+        /// its person: asked again for the same program, it answers with the card
+        /// the sign-in is at. Opening a page closes a phone's links.
         pub async fn sign_in_program(
             &mut self,
             request: impl tonic::IntoStreamingRequest<
@@ -13319,6 +13436,59 @@ pub mod host_service_client {
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.HostService", "SignInProgram"));
             self.inner.streaming(req, path, codec).await
+        }
+        /// Asked as a person looks at the host's coding tools: reads again whether
+        /// each is signed in and, at most once a day, whether a newer version is
+        /// out. The host's own entry says what it found.
+        pub async fn check_programs(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CheckProgramsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckProgramsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/CheckPrograms",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "CheckPrograms"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Has a program update itself, by its own command. A person's act, refused
+        /// to an agent. It goes on without the call.
+        pub async fn update_program(
+            &mut self,
+            request: impl tonic::IntoRequest<super::UpdateProgramRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::UpdateProgramResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/UpdateProgram",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "UpdateProgram"));
+            self.inner.server_streaming(req, path, codec).await
         }
     }
 }
@@ -13468,13 +13638,39 @@ pub mod host_service_server {
             + 'static;
         /// Signs a program in with the person's answers, by the program's own
         /// command. A person's act, refused to an agent. The sign-in outlives the
-        /// call where a sandbox runs it: asked again for the same program, it answers
-        /// with the card the sign-in is at. Opening a page closes a phone's links.
+        /// call, but for one that is for sandboxes and runs on the device in front of
+        /// its person: asked again for the same program, it answers with the card
+        /// the sign-in is at. Opening a page closes a phone's links.
         async fn sign_in_program(
             &self,
             request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,
         ) -> std::result::Result<
             tonic::Response<Self::SignInProgramStream>,
+            tonic::Status,
+        >;
+        /// Asked as a person looks at the host's coding tools: reads again whether
+        /// each is signed in and, at most once a day, whether a newer version is
+        /// out. The host's own entry says what it found.
+        async fn check_programs(
+            &self,
+            request: tonic::Request<super::CheckProgramsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CheckProgramsResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the UpdateProgram method.
+        type UpdateProgramStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::UpdateProgramResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Has a program update itself, by its own command. A person's act, refused
+        /// to an agent. It goes on without the call.
+        async fn update_program(
+            &self,
+            request: tonic::Request<super::UpdateProgramRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::UpdateProgramStream>,
             tonic::Status,
         >;
     }
@@ -14101,6 +14297,97 @@ pub mod host_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/CheckPrograms" => {
+                    #[allow(non_camel_case_types)]
+                    struct CheckProgramsSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::CheckProgramsRequest>
+                    for CheckProgramsSvc<T> {
+                        type Response = super::CheckProgramsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CheckProgramsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::check_programs(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CheckProgramsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/UpdateProgram" => {
+                    #[allow(non_camel_case_types)]
+                    struct UpdateProgramSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::ServerStreamingService<super::UpdateProgramRequest>
+                    for UpdateProgramSvc<T> {
+                        type Response = super::UpdateProgramResponse;
+                        type ResponseStream = T::UpdateProgramStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::UpdateProgramRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::update_program(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = UpdateProgramSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -21066,6 +21353,10 @@ pub struct MakeCopyWork {
     /// How, unless the repository says so itself.
     #[prost(message, optional, tag = "1")]
     pub script: ::core::option::Option<SetUpScript>,
+    /// The agents' programs its person signed sandboxes in to, so that those
+    /// which start from the disk have them. The machine gets no such sign-in.
+    #[prost(string, repeated, tag = "2")]
+    pub programs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for MakeCopyWork {
     const NAME: &'static str = "MakeCopyWork";
@@ -21959,6 +22250,10 @@ pub struct SubscribeSandboxesResponse {
     pub unknown_machines: ::prost::alloc::vec::Vec<UnknownMachine>,
     #[prost(message, optional, tag = "6")]
     pub personal: ::core::option::Option<PersonalStatus>,
+    /// The programs this host has an API key for in its environment, which
+    /// sandboxes could have in place of a sign-in.
+    #[prost(message, repeated, tag = "7")]
+    pub keys_here: ::prost::alloc::vec::Vec<KeysHere>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -21968,6 +22263,25 @@ impl ::prost::Name for SubscribeSandboxesResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SubscribeSandboxesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeysHere {
+    /// As ProgramSignInStatus names one.
+    #[prost(string, tag = "1")]
+    pub program: ::prost::alloc::string::String,
+    /// The variables the keys are in, never what they hold.
+    #[prost(string, repeated, tag = "2")]
+    pub variables: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for KeysHere {
+    const NAME: &'static str = "KeysHere";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.KeysHere".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.KeysHere".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -34951,7 +35265,7 @@ impl ::prost::Name for EffectiveConfig {
 pub struct CtlFrame {
     #[prost(
         oneof = "ctl_frame::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
     )]
     pub of: ::core::option::Option<ctl_frame::Of>,
 }
@@ -35027,6 +35341,9 @@ pub mod ctl_frame {
         /// its id.
         #[prost(message, tag = "16")]
         DropKeys(super::DropKeys),
+        /// Daemon to agent: what its provider was started with has changed.
+        #[prost(message, tag = "17")]
+        Rest(super::Rest),
     }
 }
 impl ::prost::Name for CtlFrame {
@@ -35054,6 +35371,21 @@ impl ::prost::Name for StopRequests {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.StopRequests".into()
+    }
+}
+/// The provider reads the sign-in it is given as it starts, and has another now.
+/// An idle agent whose provider holds nothing suspends at once, so that the
+/// next message starts the provider with it. Any other goes on as it is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Rest {}
+impl ::prost::Name for Rest {
+    const NAME: &'static str = "Rest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Rest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Rest".into()
     }
 }
 /// The machine is to sleep, and its memory may be saved with it. The agent can

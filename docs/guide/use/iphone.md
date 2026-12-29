@@ -65,7 +65,7 @@ it works: **This Folder** is your checkout itself, and **New Worktree** gives th
 agent its own copy of the repository, so it can work without touching your
 checkout. **Start From** picks the branch or pull request a new worktree starts
 from. The device says which agents are signed in there,
-and the app tells you before you start one that isn't. The agent's
+and the app offers to sign in one that isn't. The agent's
 chat opens as soon as you start it, with the keyboard up for your first message.
 
 ## Chats

@@ -254,7 +254,10 @@ fn signed_in(it: &SignInRow) -> El<Do> {
         true => provider_tile(&it.program, &it.name, TILE),
         false => device_tile(icons::GIT_BRANCH, TILE),
     };
-    listed(tile, said.gap(2.0), [sign_in])
+    let use_key = maybe(it.use_key.as_ref(), |does| {
+        quiet(does).name(format!("{} for {}", does.label, it.name))
+    });
+    listed(tile, said.gap(2.0), [use_key, sign_in])
 }
 
 fn unknown(it: &UnknownRow) -> El<Do> {
@@ -390,7 +393,13 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
     let away = &it.put_away;
     let plain = |said: &String| words(span(said.clone(), BODY, SECONDARY)).selects();
     let shown_code = maybe(it.code.as_ref(), |code| {
-        words(span(code.clone(), CODE.sized(20.0), TEXT)).selects()
+        // Read across to another window, a character at a time.
+        let code = words(span(code.clone(), CODE.sized(26.0).weight(MEDIUM), TEXT));
+        column([code.lines_stand(Align::Middle).selects()])
+            .pad_xy(12.0, 14.0)
+            .fill(INSET)
+            .border(1.0, LINE)
+            .round(CONTROL)
     });
     let ticks = it.ticks.iter().map(|it| {
         let said = it.said.as_deref().unwrap_or_default();

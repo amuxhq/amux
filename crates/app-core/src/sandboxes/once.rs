@@ -54,6 +54,7 @@ pub fn held_up(
     match said.sign_ins.iter().find(|at| at.program == program) {
         Some(at) if at.works => None,
         Some(_) => Some(words::signed_out(program)),
+        None if words::works_signed_out(program) => None,
         None => Some(words::not_signed_in(program)),
     }
 }

@@ -206,6 +206,10 @@ pub fn all() -> Vec<Story> {
         story("fleet.finish-setup", homes::finish_setup),
         // Devices.
         story("hosts.list", homes::hosts),
+        story("hosts.tools", homes::hosts_tools),
+        story("hosts.sign-in", homes::hosts_sign_in),
+        story("hosts.sign-in-code", homes::hosts_sign_in_code),
+        story("hosts.sign-in-locked", homes::hosts_sign_in_locked),
         story("hosts.empty", homes::hosts_empty),
         // Adding a machine over SSH.
         story("add.machine", homes::add_machine),

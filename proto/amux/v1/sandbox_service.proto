@@ -78,6 +78,16 @@ message SubscribeSandboxesResponse {
   repeated SandboxStatus sandboxes = 4;
   repeated UnknownMachine unknown_machines = 5;
   PersonalStatus personal = 6;
+  // The programs this host has an API key for in its environment, which
+  // sandboxes could have in place of a sign-in.
+  repeated KeysHere keys_here = 7;
+}
+
+message KeysHere {
+  // As ProgramSignInStatus names one.
+  string program = 1;
+  // The variables the keys are in, never what they hold.
+  repeated string variables = 2;
 }
 
 // Why something about sandboxes waits or cannot be done, and so what the

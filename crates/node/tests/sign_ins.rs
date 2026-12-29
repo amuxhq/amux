@@ -1,22 +1,29 @@
-//! Signing Claude, Codex and GitHub in for sandboxes, through the real
-//! helper and pretend `claude`, `codex` and `gh`.
+//! Signing programs in, on the computer they are on and for sandboxes, and
+//! updating them, through the real helper and pretend programs.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
-use node::{Daemon, Launch, ProfileRuntime};
+use node::harness::{Calling, InMemory, Served, served_as};
+use node::{Daemon, HostId, Launch, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::dispatch::{self, Plan};
-use provider_fakes::sign_in::{CLAUDE_CODE, Vendor, claude_token, codex_pass, codex_pass_of};
+use provider_fakes::sign_in::{
+    ANTIGRAVITY_PASS, DEVICE_CODE, GROK_PASS, NEXT_VERSION, PASTED_CODE, Vendor, claude_token,
+    codex_pass, codex_pass_of,
+};
 use support::synthetic::quiet_launch;
 use support::*;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 use wire::program_sign_in_card::State;
 use wire::shared_sign_in::SignIn;
 use wire::sign_in_program_request::{Begin, Step};
+use wire::update_program_response::State as Update;
 use wire::{
-    ProgramSignInPage, SharedSignIn, SignInFor, SignInProgramRequest, SignInProgramResponse,
+    CheckProgramsRequest, HostEntry, ProgramSignInPage, SharedSignIn, SignInFor,
+    SignInProgramRequest, SignInProgramResponse, UpdateProgramRequest,
 };
 
 use crate::support;
@@ -33,6 +40,10 @@ struct Device {
 
 impl Device {
     async fn start() -> Device {
+        Device::with(|_| {}).await
+    }
+
+    async fn with(change: impl FnOnce(&mut Launch)) -> Device {
         let install = Install::new();
         let (vendor, bin) = (Vendor(install.path("vendor")), install.path("bin"));
         std::fs::create_dir_all(&vendor.0).unwrap();
@@ -40,16 +51,18 @@ impl Device {
             dir: vendor.0.clone(),
         };
         let fake = provider_fakes::binaries::path(dispatch::BINARY);
-        for name in ["claude", "codex", "gh"] {
+        for name in ["claude", "codex", "gh", "agy", "grok"] {
             dispatch::install(&fake, &dispatch::program(&bin, name), &plan).unwrap();
         }
-        let launch = Launch {
+        let mut launch = Launch {
             install_path: amux_binary(),
             claude_command: "claude".into(),
             codex_command: "codex".into(),
+            agents: node::agents::programs(&[]).0,
             provider_env: [("PATH".to_owned(), bin.display().to_string())].into(),
             ..quiet_launch()
         };
+        change(&mut launch);
         let daemon = node::start(install.serving("boot-1", launch), None)
             .await
             .unwrap();
@@ -70,6 +83,26 @@ impl Device {
         })
     }
 
+    /// A person at this device, or at another it is paired with.
+    fn person(&self, away: bool) -> Client {
+        let calling = match away {
+            true => Calling::PersonAt(AWAY, analytics::Client::Ios),
+            false => Calling::PersonHere(analytics::Client::Mac),
+        };
+        wire::host_service_client(served_as(&self.runtime, Served::Profile, calling))
+    }
+
+    /// This device's own entry, once `is_so` of it.
+    async fn entry(&self, is_so: impl Fn(&HostEntry) -> bool) -> HostEntry {
+        let own = self.runtime.host();
+        until("this device's own entry", || async {
+            let entry = self.runtime.host_entry_of(own);
+            entry.filter(|entry| is_so(entry)).ok_or("not yet so")
+        })
+        .await
+        .unwrap()
+    }
+
     async fn stop(self) {
         let Device {
             install: _install,
@@ -80,6 +113,39 @@ impl Device {
         drop(runtime);
         daemon.shutdown().await.unwrap();
     }
+}
+
+type Client = wire::host_service_client::HostServiceClient<InMemory>;
+
+/// The device a person signs this one's programs in from.
+const AWAY: HostId = HostId::from_u128(7);
+
+fn typed(code: &str) -> SignInProgramRequest {
+    SignInProgramRequest {
+        step: Some(Step::Typed(code.to_owned())),
+    }
+}
+
+/// Begins a sign-in; what the person types goes in the first.
+async fn begins(
+    service: &mut Client,
+    program: &str,
+    what_for: SignInFor,
+    with_key: bool,
+) -> (
+    mpsc::Sender<SignInProgramRequest>,
+    tonic::Streaming<SignInProgramResponse>,
+) {
+    let (steps, asked) = mpsc::channel(4);
+    let first = Step::Begin(Begin {
+        program: program.to_owned(),
+        what_for: what_for as i32,
+        with_key,
+    });
+    let first = SignInProgramRequest { step: Some(first) };
+    steps.try_send(first).unwrap();
+    let cards = service.sign_in_program(tokio_stream(asked)).await.unwrap();
+    (steps, cards.into_inner())
 }
 
 /// `pass` as every sandbox is to have it.
@@ -102,43 +168,23 @@ async fn card(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_computer_signs_its_programs_in_for_sandboxes() {
     let mac = Device::start().await;
-    let mut service = wire::host_service_client(addressed(&mac.runtime, "amux.local").await);
-    let begins = |program: &str, what_for: SignInFor| {
-        let (steps, asked) = mpsc::channel(4);
-        let first = Step::Begin(Begin {
-            program: program.to_owned(),
-            what_for: what_for as i32,
-        });
-        steps
-            .try_send(SignInProgramRequest { step: Some(first) })
-            .unwrap();
-        (steps, tokio_stream(asked))
-    };
-    let begin = |program: &str| begins(program, SignInFor::Sandboxes);
-
-    // Its own programs are not signed in this way yet, and it says so.
-    let (_steps, asked) = begins("claude", SignInFor::ThisHost);
-    let refused = service.sign_in_program(asked).await.unwrap_err();
-    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
-
-    let (steps, asked) = begin("claude");
-    let mut cards = service.sign_in_program(asked).await.unwrap().into_inner();
+    let mut service = mac.person(false);
+    let for_all = SignInFor::Sandboxes;
+    let (steps, mut cards) = begins(&mut service, "claude", for_all, false).await;
     let page = ProgramSignInPage {
         url: "https://claude.ai/oauth/authorize?abc".into(),
         wants_answer: true,
+        opened: true,
         ..Default::default()
     };
     assert_eq!(card(&mut cards).await, State::Page(page.clone()));
-    let paste = |code: &str| SignInProgramRequest {
-        step: Some(Step::Typed(code.to_owned())),
-    };
-    steps.send(paste("half")).await.unwrap();
+    steps.send(typed("half")).await.unwrap();
     let said = "That doesn't look like the full code.".to_owned();
     assert_eq!(
         card(&mut cards).await,
         State::Page(ProgramSignInPage { said, ..page })
     );
-    steps.send(paste(CLAUDE_CODE)).await.unwrap();
+    steps.send(typed(PASTED_CODE)).await.unwrap();
     assert_eq!(card(&mut cards).await, State::Done(true));
     let kept = mac.kept("claude").unwrap();
     assert_eq!(kept.sign_in, Some(SignIn::Token(claude_token())));
@@ -154,17 +200,207 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
         ("codex", shared_pass(&pass)),
         ("github", SignIn::Token("gho_held".into())),
     ] {
-        let (_steps, asked) = begin(program);
-        let cards = service.sign_in_program(asked).await.unwrap();
-        assert_eq!(card(&mut cards.into_inner()).await, State::Done(true));
+        let (_steps, mut cards) = begins(&mut service, program, for_all, false).await;
+        assert_eq!(card(&mut cards).await, State::Done(true));
         assert_eq!(mac.kept(program).unwrap().sign_in, Some(sign_in));
     }
     let codex = mac.kept("codex").unwrap();
     assert_eq!(codex.ends_at_ms, Some((now + 9 * DAY_S) * 1000));
     assert_eq!(codex.renewed_by_host_id, mac.runtime.host().as_bytes());
     assert_eq!(mac.vendor.renewals(), 0);
+
+    // These two get one of their own, and this computer's is left alone.
+    let (steps, mut cards) = begins(&mut service, "antigravity", for_all, false).await;
+    assert!(matches!(card(&mut cards).await, State::Page(page) if page.wants_answer));
+    steps.send(typed(PASTED_CODE)).await.unwrap();
+    assert_eq!(card(&mut cards).await, State::Done(true));
+    let (_steps, mut cards) = begins(&mut service, "grok", for_all, false).await;
+    assert!(matches!(card(&mut cards).await, State::Page(page) if page.code == DEVICE_CODE));
+    mac.vendor.approve();
+    assert_eq!(card(&mut cards).await, State::Done(true));
+    for (program, pass) in [("antigravity", ANTIGRAVITY_PASS), ("grok", GROK_PASS)] {
+        let kept = mac.kept(program).unwrap().sign_in;
+        assert_eq!(kept, Some(SignIn::Pass(pass.into())));
+        assert_eq!(mac.vendor.held_here(program), None);
+    }
     drop(service);
     mac.stop().await;
+}
+
+/// From another device, each program signs in here by its own command and
+/// keeps the sign-in: nothing is opened here, and nothing is shared.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computers_own_programs_are_signed_in_from_another_device() {
+    let atlas = Device::start().await;
+    let now = jiff::Timestamp::now().as_second();
+    atlas
+        .vendor
+        .next_codex_pass(&codex_pass(now, now + 9 * DAY_S));
+    atlas.vendor.approve();
+    let mut service = atlas.person(true);
+    for program in ["claude", "antigravity"] {
+        let (steps, mut cards) = begins(&mut service, program, SignInFor::ThisHost, false).await;
+        let State::Page(page) = card(&mut cards).await else {
+            panic!("no page for {program}");
+        };
+        assert!(page.wants_answer && !page.opened, "{page:?}");
+        // The phone's links go as its person opens the page; the code is for
+        // the sign-in under way all the same.
+        drop((steps, cards));
+        let (steps, mut cards) = begins(&mut service, program, SignInFor::ThisHost, false).await;
+        assert_eq!(card(&mut cards).await, State::Page(page));
+        steps.send(typed(PASTED_CODE)).await.unwrap();
+        assert_eq!(card(&mut cards).await, State::Done(true), "{program}");
+    }
+    for program in ["codex", "grok", "github"] {
+        let (_steps, mut cards) = begins(&mut service, program, SignInFor::ThisHost, false).await;
+        assert!(
+            matches!(card(&mut cards).await, State::Page(page) if page.code == DEVICE_CODE),
+            "{program}"
+        );
+        assert_eq!(card(&mut cards).await, State::Done(true), "{program}");
+    }
+    for program in ["claude", "antigravity", "grok", "gh"] {
+        assert!(atlas.vendor.held_here(program).is_some(), "{program}");
+    }
+    for program in ["claude", "codex", "antigravity", "grok", "github"] {
+        assert_eq!(atlas.kept(program), None, "{program}");
+    }
+    let github = atlas.entry(|entry| entry.github.is_some()).await.github;
+    let github = github.unwrap();
+    assert!(github.installed && github.signed_in);
+    assert_eq!(github.account, "ada");
+    drop(service);
+    atlas.stop().await;
+}
+
+/// Nobody has unlocked the Mac, so nothing can be kept in its keychain.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_mac_is_said_to_be_locked() {
+    let mac = Device::start().await;
+    mac.vendor.keychain_is_locked();
+    let mut service = mac.person(true);
+    let (steps, mut cards) = begins(&mut service, "claude", SignInFor::ThisHost, false).await;
+    card(&mut cards).await;
+    steps.send(typed(PASTED_CODE)).await.unwrap();
+    assert_eq!(card(&mut cards).await, State::Locked(true));
+    drop(service);
+    mac.stop().await;
+}
+
+/// A key in the environment is given to sandboxes only once a person says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_found_here_is_offered_and_shared_when_it_is_wanted() {
+    let mac = Device::with(|launch| {
+        let key = ("XAI_API_KEY".to_owned(), "xai-planted".to_owned());
+        launch.provider_env.extend([key]);
+    })
+    .await;
+    let mut sandboxes = wire::sandbox_service_client(served_as(
+        &mac.runtime,
+        Served::Profile,
+        Calling::PersonHere(analytics::Client::Mac),
+    ));
+    let asked = wire::SubscribeSandboxesRequest::default();
+    let mut now = sandboxes
+        .subscribe_sandboxes(asked)
+        .await
+        .unwrap()
+        .into_inner();
+    let now = now.message().await.unwrap().unwrap();
+    let grok = now.keys_here.iter().find(|keys| keys.program == "grok");
+    assert_eq!(grok.unwrap().variables, ["XAI_API_KEY"]);
+    assert_eq!(mac.kept("grok"), None);
+
+    let mut service = mac.person(false);
+    let (_steps, mut cards) = begins(&mut service, "grok", SignInFor::Sandboxes, true).await;
+    assert_eq!(card(&mut cards).await, State::Done(true));
+    let Some(SignIn::Variables(keys)) = mac.kept("grok").unwrap().sign_in else {
+        panic!("no key is kept");
+    };
+    assert_eq!(keys.values["XAI_API_KEY"], "xai-planted");
+    drop((service, sandboxes));
+    mac.stop().await;
+}
+
+/// As a person looks, newer versions are found once a day; an update is the
+/// program's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_version_is_said_and_a_program_updates_itself() {
+    let (npm, asked) = registry().await;
+    let atlas = Device::with(|launch| launch.sites.npm = npm).await;
+    let mut service = atlas.person(true);
+    for _ in 0..2 {
+        service
+            .check_programs(CheckProgramsRequest {})
+            .await
+            .unwrap();
+    }
+    let newer = |entry: &HostEntry, program: &str| {
+        let it = entry.providers.iter().find(|it| it.provider == program);
+        it.is_some_and(|it| it.newest_version == NEXT_VERSION)
+    };
+    atlas.entry(|entry| newer(entry, "codex")).await;
+    let update = UpdateProgramRequest {
+        program: "codex".into(),
+    };
+    let mut said = service.update_program(update).await.unwrap().into_inner();
+    let mut all = Vec::new();
+    while let Some(step) = said.message().await.unwrap() {
+        all.push(step.state.unwrap());
+        assert!(all.len() < 5, "{all:?}");
+    }
+    assert_eq!(
+        all,
+        [
+            Update::Said(format!("Fetching {NEXT_VERSION}")),
+            Update::Done(true)
+        ]
+    );
+    let entry = atlas.entry(|entry| !newer(entry, "codex")).await;
+    let codex = entry.providers.iter().find(|it| it.provider == "codex");
+    let version = &codex.unwrap().descriptor.as_ref().unwrap().version;
+    assert!(version.ends_with(NEXT_VERSION), "{version}");
+    service
+        .check_programs(CheckProgramsRequest {})
+        .await
+        .unwrap();
+    let asked = asked.lock().unwrap().clone();
+    let codex = asked.iter().filter(|path| path.contains("codex"));
+    assert_eq!(codex.count(), 1, "{asked:?}");
+    drop(service);
+    atlas.stop().await;
+}
+
+/// npm's registry, where everything is at the pretend programs' next version;
+/// where it is, and what it was asked.
+async fn registry() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::<std::sync::Mutex<Vec<String>>>::default();
+    let heard = asked.clone();
+    tokio::spawn(async move {
+        for _ in 0..20 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut head = Vec::new();
+            while !head.windows(4).any(|end| end == b"\r\n\r\n") && head.len() < 1 << 16 {
+                if stream.read_buf(&mut head).await.unwrap_or(0) == 0 {
+                    break;
+                }
+            }
+            let head = String::from_utf8_lossy(&head).into_owned();
+            let line = head.lines().next().unwrap_or_default();
+            heard.lock().unwrap().push(line.to_owned());
+            let body = format!(r#"{{"version":"{NEXT_VERSION}"}}"#);
+            let length = body.len();
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {length}");
+            let answer = format!("{head}\r\nconnection: close\r\n\r\n{body}");
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    (at, asked)
 }
 
 fn tokio_stream<T: Send + 'static>(

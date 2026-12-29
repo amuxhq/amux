@@ -1,5 +1,5 @@
 //! Signing a program in on a sandbox made for nothing else, for a person
-//! whose device runs no programs.
+//! whose device doesn't have it.
 //!
 //! The person leaves the app to answer, and a phone closes its links as they
 //! do. The sandbox carries on by itself, so this device asks it again until
@@ -168,6 +168,7 @@ async fn follows(
     let begin = Begin {
         program: program.to_owned(),
         what_for: SignInFor::Sandboxes as i32,
+        with_key: false,
     };
     let _ = says.try_send(asked(Step::Begin(begin)));
     let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));

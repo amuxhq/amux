@@ -4,6 +4,7 @@
 //! written once, here, and every client draws them as given.
 
 use ui_state::StoppedBy;
+use wire::agents::{SandboxSignIn, SignsIn};
 use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
@@ -130,10 +131,48 @@ pub(super) const NONE_IDLE: &str = "All of them are working.";
 pub(crate) const GITHUB: &str = "github";
 
 /// What sandboxes can be signed in to, in the order they are listed: the
-/// agents amux runs by itself, and GitHub.
+/// agents amux knows, but for one each sandbox signs in by itself, and GitHub.
 pub(super) fn programs() -> impl Iterator<Item = &'static str> {
-    let agents = wire::agents::own().map(|agent| agent.id);
-    agents.chain([GITHUB])
+    let agents = wire::agents::PROVIDERS.iter();
+    let agents = agents.filter(|agent| agent.in_sandboxes != SandboxSignIn::Each);
+    agents.map(|agent| agent.id).chain([GITHUB])
+}
+
+/// Whether amux can sign `program` in, rather than a person at a terminal.
+pub(crate) fn signs_in(program: &str) -> bool {
+    program == GITHUB
+        || wire::agents::provider(program).is_some_and(|it| it.signs_in != SignsIn::Terminal)
+}
+
+/// Whether an agent starts in a sandbox that has no sign-in for it: it works
+/// without one, or its person signs it in from its chat.
+pub(crate) fn works_signed_out(program: &str) -> bool {
+    let known = wire::agents::provider(program).map(|known| known.in_sandboxes);
+    matches!(known, Some(SandboxSignIn::Keys | SandboxSignIn::Each))
+}
+
+/// Gives sandboxes the API key found on this device.
+pub(crate) const USE_KEY: &str = "Use the API Key Here";
+
+/// What there is to do on a page the program opened by itself.
+pub(super) fn on_page(program: &str) -> Option<&'static str> {
+    (program == wire::agents::claude().id)
+        .then_some("Choose your subscription and press Authorize.")
+}
+
+/// What a sign-in for sandboxes gives them.
+pub(super) fn sandboxes_get(program: &str) -> &'static str {
+    match program {
+        it if it == wire::agents::claude().id => {
+            "Sandboxes get this sign-in and nothing else on your Claude account. It lasts a year."
+        }
+        _ => "Every sandbox gets this sign-in. The one on your devices stays as it is.",
+    }
+}
+
+/// A Mac nobody is signed in at keeps its keychain shut.
+pub(super) fn unlock(mac: &str, program: &str) -> String {
+    format!("{program} can’t save its sign-in while {mac} is locked. Unlock it, then try again.")
 }
 
 /// What a program is called.
@@ -506,7 +545,11 @@ pub(crate) struct Held {
 }
 
 pub(crate) fn held_program(id: &str) -> Held {
-    let (detail, url) = match wire::agents::own_provider(id) {
+    let (detail, url) = match wire::agents::provider(id) {
+        Some(agent) if agent.sign_out_url.is_empty() => (
+            "Revoke the key where you made it, then give sandboxes another.",
+            None,
+        ),
         Some(agent) => (agent.sign_out_hint, Some(agent.sign_out_url)),
         None if id == GITHUB => (
             "Revoke it on GitHub’s page, then sign in again here.",

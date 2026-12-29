@@ -6,7 +6,8 @@ use app_core::composer::{CommandOffer, ComposerAct, SendOrStop};
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
 use app_core::review::ReviewShown;
-use app_core::{Act, ChatPane, Lands, ReviewChip, SignInView, Why};
+use app_core::sandboxes::SignInNotice;
+use app_core::{Act, ChatPane, Lands, ReviewChip, Why};
 use app_desk::PickerView;
 use gui::color::Shade;
 use gui::edit::{Edit, Given, Text};
@@ -18,7 +19,7 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{Controls, cross_button, dismiss, icon_button, typed_in};
+use crate::controls::{Controls, Tone, cross_button, dismiss, icon_button, small_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
@@ -110,7 +111,7 @@ pub fn composer(
         }
         None => nothing(),
     };
-    let sign_in = maybe(view.sign_in.as_ref(), |view| sign_in(view, device));
+    let sign_in = maybe(view.sign_in.as_ref(), sign_in);
     column([notice, sign_in, waiting(chat, device), writes]).gap(8.0)
 }
 
@@ -140,18 +141,25 @@ pub fn coded(said: &str) -> impl Iterator<Item = Span> {
     })
 }
 
-fn sign_in(view: &SignInView, device: &str) -> El<Do> {
-    let (title, detail) = says::sign_in(view, device);
+fn sign_in(view: &SignInNotice) -> El<Do> {
+    let detail = maybe(Some(&view.detail).filter(|it| !it.is_empty()), |detail| {
+        with_code(detail).selects()
+    });
+    let title = words(span(view.title.clone(), BODY.weight(MEDIUM), TEXT)).selects();
+    let button = maybe(view.button.as_ref(), |it| {
+        small_button(&it.label, Tone::Primary, offer(&it.act)).stiff()
+    });
+    let level = if view.detail.is_empty() {
+        Align::Middle
+    } else {
+        Align::Start
+    };
     row([
         mark(icons::CIRCLE_ALERT, 15.0, CAUTION)
             .pads([1.0, 0.0, 0.0, 0.0])
-            .level(Align::Start),
-        column([
-            words(span(title, BODY.weight(MEDIUM), TEXT)),
-            with_code(&detail).selects(),
-        ])
-        .gap(3.0)
-        .grow(),
+            .level(level),
+        column([title, detail]).gap(3.0).grow(),
+        button,
     ])
     .gap(10.0)
     .pad_xy(14.0, 11.0)

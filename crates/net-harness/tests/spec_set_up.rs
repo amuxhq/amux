@@ -737,6 +737,22 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.world.end().await;
 }
 
+/// The provider has yet to answer the device when the agent has proposed and
+/// its sandbox sleeps again. Its person is asked all the same, and nothing is
+/// woken for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_is_heard_whatever_its_device_waits_for() {
+    let mut story = Story::new(&[]).await;
+    story.folders().rules().answers_after(Duration::MAX);
+    let steps = [proposes(WORKS), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.world.until_power(Power::Asleep).await;
+    story.folders().rules().answers_after(Duration::ZERO);
+    story.until_asked(0, 1).await;
+    assert_eq!(story.power_of(0).await, Power::Asleep);
+    story.world.end().await;
+}
+
 /// A script was saved and no copy made of it yet, so the task runs it itself.
 /// Its agent proposes a change that turns out not to work: new sandboxes go
 /// on starting from what there was.

@@ -77,25 +77,6 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 tokio::spawn(super::wakes_waiting(runtime.clone(), unit.clone()));
             }
         }
-        let said = unit.said.lock().unwrap().clone().unwrap_or_default();
-        if let Some(script) = said.copy_is_old_for.filter(|_| !is_deleted) {
-            me.refresh_copy(unit.id, &sandbox, &script);
-        }
-        if let Some(proposal) = said.proposal.filter(|_| !is_deleted)
-            && let Err(error) = me.hears_proposal(unit.id, &sandbox.started, &proposal)
-        {
-            tracing::warn!(error = %error.message, sandbox = %unit.id, "a proposal is not kept");
-        }
-        let over = |said: &Option<SandboxState>| said.as_ref().is_some_and(|said| said.over);
-        if !is_deleted && over(&unit.said.lock().unwrap()) {
-            // Its last chat was deleted there, by whoever may.
-            match me.delete_sandbox(unit.id) {
-                Ok(()) => continue,
-                Err(error) => {
-                    tracing::warn!(error = %error.message, sandbox = %unit.id, "a sandbox with no chat stays")
-                }
-            }
-        }
         if !is_deleted && me.is_linked(unit.id) {
             let told = match sandbox.filing_is_unheard() {
                 true => {
@@ -599,12 +580,41 @@ pub(super) async fn listen(runtime: Runtime, unit: Arc<Unit>) {
         if let Ok(states) = client.watch_sandbox(WatchSandboxRequest {}).await {
             let mut states = states.into_inner();
             while let Ok(Some(said)) = states.message().await {
+                let Some(me) = runtime.upgrade() else { return };
+                if let Some(said) = &said.state {
+                    me.hears(unit.id, said);
+                }
                 unit.says(said.state);
             }
         }
         unit.says(None);
         if !waits(&runtime, &unit).await {
             return;
+        }
+    }
+}
+
+impl ProfileRuntime {
+    /// Does what the sandbox `id` says is to be done of it, as it says so.
+    /// Whatever looks after it may be waiting for its provider for longer than
+    /// it stays up.
+    fn hears(self: &Arc<Self>, id: crate::HostId, said: &SandboxState) {
+        let Some(sandbox) = self.shared_sandbox(id).filter(|_| !self.is_deleted(id)) else {
+            return;
+        };
+        if let Some(script) = &said.copy_is_old_for {
+            self.refresh_copy(id, &sandbox, script);
+        }
+        if let Some(proposal) = &said.proposal
+            && let Err(error) = self.hears_proposal(id, &sandbox.started, proposal)
+        {
+            tracing::warn!(error = %error.message, sandbox = %id, "a proposal is not kept");
+        }
+        // Its last chat was deleted there, by whoever may.
+        if said.over
+            && let Err(error) = self.delete_sandbox(id)
+        {
+            tracing::warn!(error = %error.message, sandbox = %id, "a sandbox with no chat stays");
         }
     }
 }

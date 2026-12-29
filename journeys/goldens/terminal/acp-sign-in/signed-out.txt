@@ -19,13 +19,13 @@
 
 
 
+
+
     Are you there?                                                                                   hh:mm
 
 
-  ● Locked needs you to sign in
-    Signed out
-    Run fake-acp login in the terminal on desk.
-    Signed in elsewhere? Send a message to try again.
+  Locked isn’t signed in.
+    Run fake-acp login in the terminal, then send a message to try again.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message locked                                                                                       │

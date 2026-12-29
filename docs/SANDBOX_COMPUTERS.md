@@ -413,10 +413,9 @@ need. Allow sandboxes at least 5 GB of memory. Run
 `amux setup sandboxes` again with the amux being tried first: `vmd` is part of
 what is tested, and the pack only changes what runs inside the machines.
 
-While `sandbox/image.txt` is empty, a build of amux has no image and turns no
-sandboxes on. To try an image that isn't published, name it there for that one
-build, by digest. Either push it to a registry the computer reaches, or make it on
-the computer, under a name no registry answers:
+To try an image that isn't published, name it in `sandbox/image.txt` for one
+build, by digest. Either push it to a registry the computer reaches, or make it
+on the computer, under a name no registry answers:
 
 1. Build with `ghcr.io/amuxhq/sandbox@sha256:` and 64 zeros in
    `sandbox/image.txt`, and don't commit that. Use this build on the computer

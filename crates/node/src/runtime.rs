@@ -568,7 +568,7 @@ pub struct ProfileRuntime {
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
     /// The terminals of this host's workspaces, from the first call that
-    /// needs them (the terminals experiment's).
+    /// needs them.
     terminals: std::sync::OnceLock<Arc<crate::terminals::Terminals>>,
     /// What the shell keeps of replication; the core keeps the rest.
     pub(crate) replicas: Mutex<crate::replicas::Replicas>,
@@ -1001,9 +1001,8 @@ impl ProfileRuntime {
         self.edge.get().cloned()
     }
 
-    /// Tells the core the daemon is on its way out: under the suspension
-    /// experiment it records no more exits, and the next start's sweep
-    /// decides each agent that ends meanwhile.
+    /// Tells the core the daemon is on its way out: it records no more exits,
+    /// and the next start's sweep decides each agent that ends meanwhile.
     pub async fn stopping(&self) {
         self.driver().feed(daemon_core::Input::Stopping).await;
     }

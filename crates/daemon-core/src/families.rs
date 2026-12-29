@@ -37,12 +37,11 @@ pub const KILL_ASK_PATIENCE_MS: u64 = 2_000;
 /// How long a stop waits after killing the process group before it gives up
 /// on seeing the process end.
 pub const KILL_PATIENCE_MS: u64 = 5_000;
-/// Under the suspension experiment, how long an agent whose process ended
-/// without its journal saying why waits before its exit is recorded. At a
-/// shutdown the system signals agents and the daemon in no promised order,
-/// and an exit recorded and published in between would have paired hosts
-/// stop the agent's children; a daemon about to be signalled records
-/// nothing within this.
+/// How long an agent whose process ended without its journal saying why waits
+/// before its exit is recorded. At a shutdown the system signals agents and
+/// the daemon in no promised order, and an exit recorded and published in
+/// between would have paired hosts stop the agent's children; a daemon about
+/// to be signalled records nothing within this.
 pub const CAUSELESS_GRACE_MS: u64 = 3_000;
 /// What an agent resumed after the machine restarted under its turn is
 /// told first.
@@ -65,8 +64,7 @@ pub struct FamilyState {
     swept: bool,
     /// Children waiting for the sweep to follow their parents.
     held: Vec<(AgentId, ParentSays)>,
-    /// The daemon has been asked to stop, under the suspension experiment:
-    /// it records no more exits.
+    /// The daemon has been asked to stop: it records no more exits.
     stopping: bool,
 }
 
@@ -171,8 +169,8 @@ struct Process {
     /// It is gone, and how the driver knows; its exit is recorded once its
     /// journal has been read to the end.
     ended: Option<Ended>,
-    /// It ended without its journal saying why, under the suspension
-    /// experiment: false while the grace runs, true once it is up.
+    /// It ended without its journal saying why: false while the grace runs,
+    /// true once it is up.
     grace: Option<bool>,
 }
 

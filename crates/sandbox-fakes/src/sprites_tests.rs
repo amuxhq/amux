@@ -305,7 +305,7 @@ impl StandIn {
             .iter()
             .map(|arg| arg.as_str().unwrap())
             .collect();
-        let ["/bin/sh", "-c", wrapper, "sh", script, file, ..] = argv.as_slice() else {
+        let ["/bin/sh", "-c", wrapper, "sh", script, file] = argv.as_slice() else {
             panic!("{argv:?}");
         };
         let input = self.files.lock().unwrap().remove(*file).unwrap();
@@ -316,12 +316,7 @@ impl StandIn {
         } else if script.contains("sprite-env keep-awake --for") {
             Default::default()
         } else {
-            // What makes a plain Ubuntu the machine it is to be has no place
-            // on this one.
-            let from = wrapper.rfind("exec < ").unwrap();
-            assert_eq!(from > 0, argv.len() > 6);
-            let ran = stand_in::with_input(&self.machines, &id, &wrapper[from..], script, &input);
-            ran.await
+            stand_in::with_input(&self.machines, &id, wrapper, script, &input).await
         };
         Ok(steps(&json!({
             "type": "exec", "exit_status": ran.exit_code, "encoding": "base64",

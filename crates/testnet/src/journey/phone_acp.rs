@@ -397,7 +397,7 @@ pub(super) fn signed_out<D: Driver>(journey: &mut D) -> Proved {
     // words for signing in, on the computer it runs on.
     let hint = "fake-acp login";
     journey.wait(
-        |drawn| drawn.says("needs you to sign in") && drawn.says(hint),
+        |drawn| drawn.says("isn’t signed in on attic.") && drawn.says(hint),
         "the sign-in notice",
     )?;
     reopen(journey, name, |drawn| drawn.says(hint))?;
@@ -409,7 +409,7 @@ pub(super) fn signed_out<D: Driver>(journey: &mut D) -> Proved {
     journey.request(open_gate("attic-signed-in"), None)?;
     send(journey, ARE_YOU_THERE)?;
     journey.wait(
-        |drawn| replies(drawn, SIGNED_IN_REPLY) == 1 && !drawn.says("needs you to sign in"),
+        |drawn| replies(drawn, SIGNED_IN_REPLY) == 1 && !drawn.says("isn’t signed in on attic."),
         "the reply once signed in",
     )?;
     let answered = journey.wait_chat(

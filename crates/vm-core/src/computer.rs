@@ -34,8 +34,6 @@ pub struct Computer {
     pub is_a_machine: bool,
     pub all_memory_mib: u64,
     pub free_disk: u64,
-    /// This build of amux names a sandbox image to start machines from.
-    pub has_image: bool,
 }
 
 /// What only a Mac is asked.
@@ -86,7 +84,6 @@ impl Computer {
                 "It has {} GB of disk free, and sandboxes need 40 GB",
                 self.free_disk / GIB
             ),
-            () if !self.has_image => "This build of amux has no sandbox image".to_owned(),
             () => return None,
         })
     }
@@ -273,7 +270,6 @@ mod tests {
             is_a_machine: false,
             all_memory_mib: 0,
             free_disk: 310 * GIB,
-            has_image: true,
         }
         .reading(processor, memory)
     }
@@ -301,7 +297,6 @@ mod tests {
             ),
             (|at| at.all_memory_mib = 3900, "4 GB of memory"),
             (|at| at.free_disk = 39 * GIB, "39 GB of disk free"),
-            (|at| at.has_image = false, "no sandbox image"),
         ] {
             let said = without(change);
             assert!(said.contains(says), "{said:?} doesn’t say {says:?}");
@@ -317,34 +312,32 @@ mod tests {
             is_apple_silicon: true,
             is_new_enough: true,
         };
-        let at = |mac, runs_machines, has_image| Computer {
+        let at = |mac, runs_machines| Computer {
             mac: Some(mac),
             is_x86_64: false,
             has_systemd: false,
             has_cgroup_2: false,
             runs_machines,
-            has_image,
             ..computer()
         };
         let said = |computer: Computer| computer.obstacle().unwrap_or_default();
-        assert_eq!(said(at(a_mac, true, true)), "");
-        assert!(said(at(a_mac, true, false)).contains("no sandbox image"));
-        assert!(said(at(a_mac, false, true)).contains("a whole Mac"));
+        assert_eq!(said(at(a_mac, true)), "");
+        assert!(said(at(a_mac, false)).contains("a whole Mac"));
         let old = Mac {
             is_new_enough: false,
             ..a_mac
         };
-        assert!(said(at(old, true, true)).contains("macOS 15"));
+        assert!(said(at(old, true)).contains("macOS 15"));
         let intel = Mac {
             is_apple_silicon: false,
             ..a_mac
         };
-        assert!(said(at(intel, true, true)).contains("Apple silicon"));
+        assert!(said(at(intel, true)).contains("Apple silicon"));
         let too_much = Amounts {
             memory_gb: 1000,
             disk_gb: 100,
         };
-        let refused = too_much.refused(&at(a_mac, true, true), 0);
+        let refused = too_much.refused(&at(a_mac, true), 0);
         assert!(refused.unwrap().starts_with("This Mac has"));
     }
 

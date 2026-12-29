@@ -1391,8 +1391,8 @@ are the agent's own, written in its journal as the last step's
 `FINISHED` (a child's one-shot exit), `STOPPED` (a stop: its turn cancelled the
 provider's own way, then the exit), `PROVIDER_EXITED`,
 `DAEMON_LOST`, `ORPHANED`, `COULD_NOT_START`, `DIRECTORY_FAILED` and
-`SUSPENDED` (an idle agent without a parent stopped its provider, under the
-`suspension` experiment; the next message resumes it). A suspended agent's
+`SUSPENDED` (an idle agent without a parent stopped its provider after
+`agent.suspend_after`; the next message resumes it). A suspended agent's
 row stays live, with `SUSPENDED` on it and phase idle, so every build reads
 it as an idle agent; only its own host knows it has no process. The
 daemon copies that onto the row when it ingests the step, reads the journal

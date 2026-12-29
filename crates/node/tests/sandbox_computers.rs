@@ -570,7 +570,7 @@ async fn a_computers_machines_are_used_over_the_link_to_it() {
     let on_a_mac = std::env::var_os("AMUX_TEST_MAC_SANDBOXES").map(|root| {
         let root = std::path::PathBuf::from(root);
         let turn_on = Arc::new(|_| Ok(()));
-        Paths::own(root.clone(), root.join("service.sock"), true, turn_on).unwrap()
+        Paths::own(root.clone(), root.join("service.sock"), turn_on).unwrap()
     });
     let pair = Pair::with(Launch {
         held_here: on_a_mac.or_else(|| Paths::here("stable")),

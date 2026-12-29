@@ -341,6 +341,15 @@ mod tests {
                 }),
             ),
             (
+                "an agent asks for a key nobody saved",
+                said(Said::KeyWanted {
+                    key: "Hetzner key".to_owned(),
+                    new: true,
+                    changes: String::new(),
+                    command: String::new(),
+                }),
+            ),
+            (
                 "an agent asks to read with a key",
                 wanted("Hetzner key", "", ""),
             ),
@@ -390,6 +399,7 @@ mod tests {
     fn wanted(key: &str, changes: &str, command: &str) -> Push {
         said(Said::KeyWanted {
             key: key.to_owned(),
+            new: false,
             changes: changes.to_owned(),
             command: command.to_owned(),
         })

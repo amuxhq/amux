@@ -35,9 +35,7 @@ pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";
 
 fn a_key(name: &str) -> String {
-    let vowel = name.starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']);
-    let a = if vowel { "an" } else { "a" };
-    format!("{a} {}", key(name))
+    wire::one_key(&key(name))
 }
 
 /// `site` tells several, each of which its field names.

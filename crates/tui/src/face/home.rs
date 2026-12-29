@@ -1122,10 +1122,12 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
             repository,
             changes: true,
         } => format!("wants to change {repository}’s setup"),
+        Said::KeyWanted { key, new: true, .. } => format!("needs {}", wire::one_key(key)),
         Said::KeyWanted {
             key,
             changes,
             command,
+            ..
         } => match (&**changes, text::first_line(command)) {
             ("", "") => format!("wants to use your {key}"),
             ("", command) => format!("wants to run {command} with your {key}"),

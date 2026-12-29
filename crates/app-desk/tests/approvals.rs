@@ -254,6 +254,7 @@ fn a_key_nobody_saved_is_pasted_saved_and_used() {
     assert_eq!(row.card.state, RowState::NeedsYou);
     let said = SecondLine::Said(Said::KeyWanted {
         key: "Hetzner key".into(),
+        new: true,
         changes: String::new(),
         command: String::new(),
     });

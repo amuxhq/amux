@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
+use wire::shared_sign_in::SignIn;
 
-use crate::pass::Pass;
-use crate::{CLAUDE, CODEX, GITHUB, keys};
+use crate::{CLAUDE, CODEX, GITHUB};
 
 /// An address nothing answers at. Codex signs out by asking OpenAI to
 /// revoke what it holds, and all a sandbox holds is the pass its person's
@@ -19,82 +19,59 @@ const NOWHERE: &str = "http://127.0.0.1:9/";
 pub struct Inside {
     pub variables: BTreeMap<String, String>,
     /// `~/.codex/auth.json`.
-    pub codex_auth: Option<String>,
+    pub codex_auth: Option<Vec<u8>>,
     /// What Git's helper answers with.
     pub github_token: Option<String>,
 }
 
-/// What a sandbox with `sign_ins`, each program's secret by its name, gets.
-pub fn inside(sign_ins: &BTreeMap<String, String>) -> Inside {
+/// What a sandbox with `sign_ins`, each by its program's name, gets.
+pub fn inside(sign_ins: BTreeMap<String, SignIn>) -> Inside {
     let mut inside = Inside::default();
     let variables = &mut inside.variables;
     variables.insert("CODEX_REVOKE_TOKEN_URL_OVERRIDE".into(), NOWHERE.into());
-    for (program, secret) in sign_ins {
-        match program.as_str() {
-            CLAUDE => {
-                let name = match secret.starts_with("sk-ant-oat") {
-                    true => "CLAUDE_CODE_OAUTH_TOKEN",
-                    false => "ANTHROPIC_API_KEY",
-                };
-                variables.insert(name.into(), secret.clone());
+    for (program, sign_in) in sign_ins {
+        match (program.as_str(), sign_in) {
+            (CLAUDE, SignIn::Token(token)) => {
+                variables.insert("CLAUDE_CODE_OAUTH_TOKEN".into(), token);
             }
-            CODEX => inside.codex_auth = Some(codex_auth(secret)),
-            GITHUB => {
-                variables.insert("GH_TOKEN".into(), secret.clone());
-                inside.github_token = Some(secret.clone());
+            (CLAUDE, SignIn::ApiKey(key)) => {
+                variables.insert("ANTHROPIC_API_KEY".into(), key);
             }
-            _ => variables.extend(keys::read(secret)),
+            (CODEX, SignIn::Pass(pass)) => inside.codex_auth = Some(pass),
+            (CODEX, SignIn::ApiKey(key)) => {
+                let auth = json!({ "auth_mode": "apikey", "OPENAI_API_KEY": key });
+                inside.codex_auth = Some(auth.to_string().into_bytes());
+            }
+            (GITHUB, SignIn::Token(token)) => {
+                variables.insert("GH_TOKEN".into(), token.clone());
+                inside.github_token = Some(token);
+            }
+            (_, SignIn::Variables(keys)) => variables.extend(keys.values),
+            // No program amux knows is signed in like that.
+            _ => {}
         }
     }
     inside
 }
 
-/// Codex's sign-in file for `secret`: a pass, with nothing where what gets
-/// the next one would be, or an API key.
-fn codex_auth(secret: &str) -> String {
-    let auth = match Pass::read(secret) {
-        Some(pass) => json!({
-            "auth_mode": "chatgpt",
-            "OPENAI_API_KEY": null,
-            "tokens": {
-                // Codex reads its person's plan and account from this one,
-                // and the pass says the same of them.
-                "id_token": secret,
-                "access_token": secret,
-                "refresh_token": "",
-                "account_id": pass.account,
-            },
-            "last_refresh": rfc3339(pass.issued_ms),
-        }),
-        None => json!({ "auth_mode": "apikey", "OPENAI_API_KEY": secret }),
-    };
-    auth.to_string()
-}
-
-fn rfc3339(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms)
-        .unwrap_or_default()
-        .to_string()
-}
-
 #[cfg(test)]
 mod tests {
-    use base64::Engine as _;
+    use wire::shared_sign_in::Variables;
 
     use super::*;
 
     #[test]
     fn each_sign_in_goes_where_its_program_looks() {
-        let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        let claims = r#"{"iat":1766000000,"exp":1766864000,"https://api.openai.com/auth":{"chatgpt_account_id":"acct"}}"#;
-        let pass = format!("e30.{}.c2ln", engine.encode(claims));
-        let sign_ins = BTreeMap::from([
-            (CLAUDE.to_owned(), "sk-ant-oat01-x".to_owned()),
-            (CODEX.to_owned(), pass.clone()),
-            (GITHUB.to_owned(), "gho_x".to_owned()),
-            ("grok".to_owned(), r#"{"XAI_API_KEY":"k"}"#.to_owned()),
-        ]);
-        let got = inside(&sign_ins);
+        let keys = BTreeMap::from([("XAI_API_KEY".to_owned(), "k".to_owned())]);
+        let got = inside(BTreeMap::from([
+            (CLAUDE.to_owned(), SignIn::Token("sk-ant-oat01-x".into())),
+            (CODEX.to_owned(), SignIn::Pass(b"its file".to_vec())),
+            (GITHUB.to_owned(), SignIn::Token("gho_x".into())),
+            (
+                "grok".to_owned(),
+                SignIn::Variables(Variables { values: keys }),
+            ),
+        ]));
         let variables: Vec<_> = got.variables.iter().map(|(k, v)| (&**k, &**v)).collect();
         assert_eq!(
             variables,
@@ -106,19 +83,14 @@ mod tests {
             ]
         );
         assert_eq!(got.github_token.as_deref(), Some("gho_x"));
-        let auth: serde_json::Value = serde_json::from_str(&got.codex_auth.unwrap()).unwrap();
-        assert_eq!(auth["tokens"]["access_token"], pass);
-        assert_eq!(auth["tokens"]["refresh_token"], "");
-        assert_eq!(auth["tokens"]["account_id"], "acct");
-        assert_eq!(auth["last_refresh"], "2025-12-17T19:33:20Z");
+        assert_eq!(got.codex_auth.as_deref(), Some(&b"its file"[..]));
 
-        let keys = BTreeMap::from([
-            (CLAUDE.to_owned(), "sk-ant-api03-x".to_owned()),
-            (CODEX.to_owned(), "sk-proj-x".to_owned()),
-        ]);
-        let got = inside(&keys);
+        let got = inside(BTreeMap::from([
+            (CLAUDE.to_owned(), SignIn::ApiKey("sk-ant-api03-x".into())),
+            (CODEX.to_owned(), SignIn::ApiKey("sk-proj-x".into())),
+        ]));
         assert_eq!(got.variables["ANTHROPIC_API_KEY"], "sk-ant-api03-x");
-        let auth: serde_json::Value = serde_json::from_str(&got.codex_auth.unwrap()).unwrap();
+        let auth: serde_json::Value = serde_json::from_slice(&got.codex_auth.unwrap()).unwrap();
         assert_eq!(auth["OPENAI_API_KEY"], "sk-proj-x");
         assert!(auth.get("tokens").is_none());
     }

@@ -613,7 +613,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
         share_file(&story.world, SHOP, path, contents);
     }
     let sign_in = wire::SharedSignIn {
-        secret: SIGN_IN.into(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(SIGN_IN.into())),
         ..wire::SharedSignIn::default()
     };
     let desk = story.world.net.runtime("desk").unwrap();
@@ -721,7 +721,9 @@ async fn a_file_the_branch_has_in_git_is_left_alone_and_said() {
     story.start(opens()).await;
     story.until_task_opens(0).await;
     let said = story.until_is_said(0, "which are in Git", |_, shop| {
-        (!shop.files_in_git.is_empty()).then(|| shop.files_in_git.clone())
+        let files = shop.files.iter().filter(|file| file.in_git);
+        let in_git: Vec<String> = files.map(|file| file.path.clone()).collect();
+        (!in_git.is_empty()).then_some(in_git)
     });
     assert_eq!(said.await, [path]);
     assert_eq!(story.in_task(0, &format!("cat {path}")).await, theirs);
@@ -879,6 +881,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
 fn share_file(world: &World, address: &str, path: &str, contents: &str) {
     let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
+        ..wire::SharedFile::default()
     };
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("file/{address}//{path}");
@@ -967,7 +970,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
     let sign_in = wire::SharedSignIn {
-        secret: token.clone(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(token.clone())),
         ..wire::SharedSignIn::default()
     };
     let sign_in = sign_in.encode_to_vec();

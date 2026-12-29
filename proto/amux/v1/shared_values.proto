@@ -20,7 +20,10 @@ import "amux/v1/records.proto";
 //   sandbox-provider/<id>        SharedSandboxProvider
 //   sign-in/<program>            SharedSignIn
 //   file/<repository>//<path>    SharedFile
+//   instructions                 SharedFile
+//   skill/<name>//<path>         SharedFile
 //   secret/<random id>           SharedSecret
+//   listed-secret/<random id>    ListedSecret, only ever given to a sandbox
 //   repository/<address>         SharedRepository
 //   set-up/<address>             SharedSetUp
 //   set-up-script/<address>      SharedSetUpScript
@@ -28,6 +31,7 @@ import "amux/v1/records.proto";
 //   set-up-proposal/<sandbox>    SharedSetUpProposal
 //   set-up-answered/<sandbox>    SharedSetUpAnswered
 //   sandbox/<id>                 SharedSandbox
+//   deleted/<id>                 SharedDeleted
 //
 // Ids in names are written as a call's authority writes a host's.
 
@@ -118,18 +122,49 @@ message SharedSandboxProvider {
 // What a sandbox may have of one program's sign-in: `claude`, `codex`,
 // `github`, or an ACP agent's id.
 message SharedSignIn {
-  // Claude: the token `claude setup-token` made, or an API key. Codex: its
-  // pass, never what gets the next one, or an API key. GitHub: the token.
-  // An ACP agent: its API keys, a JSON object of the variables they go in.
-  string secret = 1;
+  // API keys, by the variable each is read from.
+  message Variables {
+    map<string, string> values = 1;
+  }
+  oneof sign_in {
+    // Claude's from `claude setup-token`, or GitHub's.
+    string token = 1;
+    string api_key = 2;
+    // The program's own sign-in file, as a sandbox is to have it. Codex's is
+    // without what gets the next pass.
+    bytes pass = 3;
+    // What an ACP agent reads its keys from.
+    Variables variables = 4;
+  }
   // When it stops working, for one that does.
-  optional int64 ends_at_ms = 2;
+  optional int64 ends_at_ms = 5;
   // The host that gets the next one before then; empty when none does.
-  bytes renewed_by_host_id = 3;
+  bytes renewed_by_host_id = 6;
 }
 
+// A file every sandbox of a repository is given.
+message RepositoryFile {
+  // `github.com/acme/shop`.
+  string repository = 1;
+  // Inside it: `apps/web/.env`.
+  string path = 2;
+}
+
+// A file of a repository that Git does not have, what the person tells every
+// agent, or one file of a skill.
 message SharedFile {
   bytes contents = 1;
+  // It may be run.
+  bool executable = 2;
+  // An agent's setup added to it, and nobody has written it since.
+  bool from_agent = 3;
+}
+
+// A sandbox was deleted. It is only ever set: a device that has not heard
+// writes on in the sandbox's own entry, and what is newest there would bring
+// it back.
+message SharedDeleted {
+  int64 at_ms = 1;
 }
 
 // A key or a password of the person's that agents may ask to use. No sandbox
@@ -221,6 +256,17 @@ message SetUpProposal {
   // Absent: the repository cannot be set up, for the reason in `summary`.
   SetUpScript script = 3;
   string summary = 4;
+  // What it adds to shared files, for its script to work.
+  repeated AddedToFile adds = 5;
+}
+
+// Lines a setup adds to a shared file. A person is shown the path and the
+// names, and never the lines.
+message AddedToFile {
+  string path = 1;
+  // What the lines name: `PORT`, `DATABASE_URL`.
+  repeated string names = 2;
+  bytes lines = 3;
 }
 
 // A saved disk with a repository ready to run, at one provider.

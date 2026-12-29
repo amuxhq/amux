@@ -189,8 +189,8 @@ async fn starts_now(world: &World, name: &str) -> wire::StartTaskResponse {
         ..wire::StartTaskRequest::default()
     };
     let ask = wire::SpawnAsk {
-        of: Some(wire::spawn_ask::Of::Task(task)),
-        host_id: Vec::new(),
+        task: Some(task),
+        ..wire::SpawnAsk::default()
     };
     let lead = world.net.agent_dir("lead").unwrap();
     match agent_dir::agent_sock::spawn(&lead, ask).await {
@@ -588,7 +588,7 @@ async fn real_desk() -> Option<World> {
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
-        secret: real.key("claude"),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(real.key("claude"))),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();

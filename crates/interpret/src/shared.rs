@@ -3253,7 +3253,6 @@ pub fn words(envelope: &Envelope) -> String {
             Some(child_report::End::Exited(exited)) => ended_words(exited.ended.as_ref()),
             None => String::new(),
         },
-        Some(envelope::Body::Outcome(outcome)) => outcome.text.clone(),
         None => String::new(),
     }
 }
@@ -3346,8 +3345,9 @@ fn ended_words(end: Option<&wire::IncarnationEnd>) -> String {
     }
 }
 
-/// The body every kind's agent-message item carries.
-pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
+/// The body every kind's agent-message item carries, but for what came of a
+/// request, which only the agent's state has ([`Shared::message_body`]).
+pub(crate) fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     let kind = match &envelope.body {
         Some(envelope::Body::Message(_)) => wire::EnvelopeKind::Message,
         Some(envelope::Body::Report(report)) => match &report.end {
@@ -3362,21 +3362,11 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
             Some(child_report::End::Exited(_)) => wire::EnvelopeKind::Failed,
             None => wire::EnvelopeKind::Unspecified,
         },
-        Some(envelope::Body::Outcome(_)) => wire::EnvelopeKind::Outcome,
         None => wire::EnvelopeKind::Unspecified,
-    };
-    let outcome = match &envelope.body {
-        // The item has its words.
-        Some(envelope::Body::Outcome(outcome)) => Some(Box::new(wire::ApprovalOutcome {
-            text: String::new(),
-            ..(**outcome).clone()
-        })),
-        _ => None,
     };
     AgentMessage {
         kind: kind as i32,
         from: envelope.from.clone(),
-        outcome,
         cannot_answer: envelope.cannot_answer,
         ..Default::default()
     }

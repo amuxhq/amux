@@ -513,8 +513,9 @@ impl Net {
         let spawned = agent_dir::agent_sock::spawn(
             &asked,
             wire::SpawnAsk {
-                of: Some(wire::spawn_ask::Of::Request(request)),
+                request: Some(request),
                 host_id: host.host_id.as_bytes().to_vec(),
+                task: None,
             },
         )
         .await;

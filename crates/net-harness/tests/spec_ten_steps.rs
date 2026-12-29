@@ -1610,8 +1610,8 @@ async fn removes_the_phone(day: &mut Day) -> Step {
     drop(desk);
     let from = Instant::now();
     day.record.sees(format!(
-        "the desk: the phone is unpaired, everywhere; to replace: {}",
-        unpaired.to_replace.join(", ")
+        "the desk: the phone is unpaired, everywhere; to replace: {:?}",
+        unpaired.to_replace
     ));
     day.looks_at(&chat);
     let mut refused = None;
@@ -1796,7 +1796,7 @@ async fn the_ten_steps_of_a_persons_day() {
     let phone = world.net.runtime(PHONE).unwrap();
     for (program, secret) in claude.into_iter().chain([github]) {
         let sign_in = wire::SharedSignIn {
-            secret,
+            sign_in: Some(wire::shared_sign_in::SignIn::Token(secret)),
             ..wire::SharedSignIn::default()
         };
         let name = format!("sign-in/{program}");

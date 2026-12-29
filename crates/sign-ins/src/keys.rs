@@ -42,15 +42,6 @@ pub fn of_agent(
     keys
 }
 
-/// Several keys as the one secret the shared list keeps for an agent.
-pub fn write(keys: &BTreeMap<String, String>) -> String {
-    serde_json::to_string(keys).expect("strings are JSON")
-}
-
-pub fn read(secret: &str) -> BTreeMap<String, String> {
-    serde_json::from_str(secret).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,7 +57,5 @@ mod tests {
         let names = |agent, own| of_agent(agent, own, all).into_keys().collect::<Vec<_>>();
         assert_eq!(names("grok", &none), ["XAI_API_KEY"]);
         assert_eq!(names("house", &own), ["HOUSE_API_KEY"]);
-        let keys = of_agent("house", &own, all);
-        assert_eq!(read(&write(&keys)), keys);
     }
 }

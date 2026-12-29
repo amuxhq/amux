@@ -24,6 +24,8 @@ use crate::install::Install;
 pub(crate) type Shells = Rc<RefCell<BTreeMap<HostId, Rc<Shell>>>>;
 
 pub(crate) struct Shell {
+    /// What its person said of whose the devices it is paired with are.
+    pub(crate) said_yours: RefCell<BTreeMap<HostId, bool>>,
     /// What a test calls it: its device, and which profile when it is not
     /// the first.
     pub(crate) name: String,
@@ -112,6 +114,7 @@ impl Shell {
             sandboxes: Default::default(),
             secrets: Default::default(),
             approvals: RefCell::default(),
+            said_yours: RefCell::default(),
         }
     }
 

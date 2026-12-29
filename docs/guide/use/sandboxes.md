@@ -138,7 +138,8 @@ Every sandbox gets them. Sign in once, not once for each sandbox.
 
 Commits made in a sandbox have the name and email Git has on the computer you
 start it from. From a phone, which has neither, they have your GitHub account's
-name and its no-reply address.
+name and its no-reply address. A sandbox's clock is in the time zone of the
+device that starts or wakes it.
 
 You can do this on your phone with every computer off. amux starts a sandbox
 to sign in on, which takes a moment, and deletes it afterwards. Go to your

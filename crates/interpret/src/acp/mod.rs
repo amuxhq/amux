@@ -61,7 +61,7 @@ use wire::{
 use crate::FixtureInput;
 use crate::describe::{clip, describe_cause, or_dash};
 use crate::serde_pb::{self, to_hex};
-use crate::shared::{AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key};
+use crate::shared::{AMUX_TOOL_SERVER, EarlyBoundary, agent_message_key};
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
     ask_item, unknown,
@@ -2005,6 +2005,7 @@ impl State {
     /// one that waited behind a running turn opens the next.
     fn message_row(&mut self, emit: &mut Emit, envelope: &Envelope) -> String {
         let key = agent_message_key(&envelope.id);
+        let body = self.shared.message_body(envelope);
         self.emit_item(
             emit,
             ItemDraft {
@@ -2013,7 +2014,7 @@ impl State {
                 attachments: crate::shared::attachments(envelope).to_vec(),
                 input_id: envelope.id.clone(),
                 from_person: crate::shared::is_person(envelope.from.as_ref()),
-                body: item_body(acp_item::Kind::AgentMessage(agent_message_body(envelope))),
+                body: item_body(acp_item::Kind::AgentMessage(body)),
                 complete: true,
                 ..Default::default()
             },

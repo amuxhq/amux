@@ -141,12 +141,6 @@ pub fn secret(name: &str, description: &str, websites: &[&str], vault: &[u8]) ->
     }
 }
 
-/// What the devices' shared list calls this one.
-pub fn in_the_list(held: &SavedSecret) -> String {
-    let id = held.id.iter().map(|byte| format!("{byte:02x}"));
-    format!("secret/{}", id.collect::<String>())
-}
-
 fn id_of(name: &str) -> Vec<u8> {
     let mut id = name.as_bytes().to_vec();
     id.resize(16, 0);

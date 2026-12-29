@@ -24,9 +24,11 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
+use wire::host_service_client::HostServiceClient;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
-use wire::sign_in_for_sandboxes_request::Step as SignInStep;
+use wire::shared_sign_in::SignIn;
+use wire::sign_in_program_request::{Begin, Step as SignInStep};
 
 use crate::support;
 
@@ -1927,7 +1929,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
 
     let desk = world.net.runtime("desk").unwrap();
     let sign_in = wire::SharedSignIn {
-        secret: "sk-ant-oat01-pretend".into(),
+        sign_in: Some(SignIn::Token("sk-ant-oat01-pretend".into())),
         ends_at_ms: Some(world.net.now_ms() + 1_000),
         ..wire::SharedSignIn::default()
     };
@@ -1976,8 +1978,8 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     .await;
     let [shop] = &*known else { panic!("{known:?}") };
     assert_eq!(
-        (&*shop.address, &*shop.file_paths),
-        (SHOP, &[".env".to_owned()][..])
+        (&*shop.address, &*shop.files[0].path, shop.files.len()),
+        (SHOP, ".env", 1)
     );
 
     // Its plan's starts are used up for half an hour.
@@ -2309,7 +2311,7 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     ];
     let world = World::new(&["desk"], quick(), steps).await;
     let sign_in = wire::SharedSignIn {
-        secret: "sk-ant-oat01-pretend".into(),
+        sign_in: Some(SignIn::Token("sk-ant-oat01-pretend".into())),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();
@@ -2335,7 +2337,7 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
 async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account() {
     let world = World::new(&[PHONE], quick(), two_turns()).await;
     let sign_in = wire::SharedSignIn {
-        secret: NEW_GITHUB_TOKEN.into(),
+        sign_in: Some(SignIn::Token(NEW_GITHUB_TOKEN.into())),
         ..wire::SharedSignIn::default()
     };
     let phone = world.net.runtime(PHONE).unwrap();
@@ -2506,19 +2508,24 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
 
 /// One sign-in on the phone, as its app follows it.
 struct SigningIn {
-    says: tokio::sync::mpsc::Sender<wire::SignInForSandboxesRequest>,
-    cards: tonic::Streaming<wire::SignInForSandboxesResponse>,
+    says: tokio::sync::mpsc::Sender<wire::SignInProgramRequest>,
+    cards: tonic::Streaming<wire::SignInProgramResponse>,
 }
 
 impl SigningIn {
     async fn begin(world: &World, program: &str) -> Self {
         let (says, mut said) = tokio::sync::mpsc::channel(4);
-        let step = Some(SignInStep::Program(program.to_owned()));
-        let first = wire::SignInForSandboxesRequest { step };
+        let step = Some(SignInStep::Begin(Begin {
+            program: program.to_owned(),
+            what_for: wire::SignInFor::Sandboxes as i32,
+        }));
+        let first = wire::SignInProgramRequest { step };
         says.send(first).await.unwrap();
         let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
-        let mut service = world.service(PHONE).await;
-        let cards = service.sign_in_for_sandboxes(said).await.unwrap();
+        let node = world.net.person(PHONE).await.unwrap().node();
+        let origin = node.origin();
+        let mut service = HostServiceClient::with_origin(node, origin);
+        let cards = service.sign_in_program(said).await.unwrap();
         Self {
             says,
             cards: cards.into_inner(),
@@ -2527,7 +2534,7 @@ impl SigningIn {
 
     async fn types(&self, text: &str) {
         let step = Some(SignInStep::Typed(text.to_owned()));
-        let typed = wire::SignInForSandboxesRequest { step };
+        let typed = wire::SignInProgramRequest { step };
         self.says.send(typed).await.unwrap();
     }
 
@@ -2597,7 +2604,10 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     // The code they typed is the one that counted.
     assert_eq!(vendor.codes(), 1);
     let codex = kept("codex").unwrap();
-    assert_eq!(codex.secret, pass);
+    let Some(SignIn::Pass(file)) = &codex.sign_in else {
+        panic!("no pass");
+    };
+    assert!(String::from_utf8_lossy(file).contains(&pass));
     assert!(codex.renewed_by_host_id.is_empty());
     gone().await.unwrap();
 
@@ -2605,14 +2615,20 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     let page = github.card().await;
     assert!(matches!(&page, Card::Page(page) if page.code == DEVICE_CODE));
     assert_eq!(github.card_after(&page).await, Card::Done(true));
-    assert_eq!(kept("github").unwrap().secret, NEW_GITHUB_TOKEN);
+    assert_eq!(
+        kept("github").unwrap().sign_in,
+        Some(SignIn::Token(NEW_GITHUB_TOKEN.into()))
+    );
     gone().await.unwrap();
 
     let mut claude = SigningIn::begin(&world, "claude").await;
     let page = claude.card().await;
     claude.types(CLAUDE_CODE).await;
     assert_eq!(claude.card_after(&page).await, Card::Done(true));
-    assert_eq!(kept("claude").unwrap().secret, claude_token());
+    assert_eq!(
+        kept("claude").unwrap().sign_in,
+        Some(SignIn::Token(claude_token()))
+    );
     gone().await.unwrap();
 
     let mut given_up = SigningIn::begin(&world, "claude").await;
@@ -2635,7 +2651,7 @@ async fn a_real_claude_answers_on_a_new_machine() {
     };
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     let sign_in = wire::SharedSignIn {
-        secret: real.key("claude"),
+        sign_in: Some(SignIn::Token(real.key("claude"))),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();

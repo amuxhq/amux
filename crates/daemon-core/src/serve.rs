@@ -1087,6 +1087,7 @@ mod tests {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                yours: Some(true),
                 ..Default::default()
             })),
             ..Default::default()

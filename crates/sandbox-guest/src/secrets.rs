@@ -2,6 +2,7 @@
 //! script an agent proposes for others, and in nothing said of one that fails.
 
 use prost::Message as _;
+use wire::shared_sign_in::SignIn;
 use wire::{SharedFile, SharedSignIn, SharedValue};
 
 use crate::files::file_name;
@@ -36,13 +37,17 @@ pub fn secrets(
             let Ok(sign_in) = SharedSignIn::decode(held) else {
                 continue;
             };
-            // An ACP agent's is a JSON object of several.
-            let several: Option<std::collections::BTreeMap<String, String>> =
-                serde_json::from_str(&sign_in.secret).ok();
-            let each = several.map_or(vec![sign_in.secret], |all| all.into_values().collect());
+            let each = match sign_in.sign_in {
+                Some(SignIn::Token(one) | SignIn::ApiKey(one)) => vec![one.into_bytes()],
+                Some(SignIn::Pass(file)) => vec![file],
+                Some(SignIn::Variables(keys)) => {
+                    keys.values.into_values().map(String::into_bytes).collect()
+                }
+                None => Vec::new(),
+            };
             secrets.extend(each.into_iter().map(|value| Secret {
                 name: format!("the sign-in for {program}"),
-                value: value.into_bytes(),
+                value,
             }));
         }
         if let Some(path) = value.name.strip_prefix(&file_name(repository, ""))
@@ -241,6 +246,7 @@ mod tests {
     fn found_in(path: &str, contents: &[u8]) -> Vec<Secret> {
         let file = SharedFile {
             contents: contents.to_vec(),
+            ..SharedFile::default()
         };
         let value = SharedValue {
             name: format!("file/github.com/acme/shop//{path}"),

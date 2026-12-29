@@ -33,6 +33,13 @@ service SandboxService {
   rpc ProposeSetUp(ProposeSetUpRequest) returns (ProposeSetUpResponse);
   // The person's answer to a sandbox's proposal, which may be asleep.
   rpc AnswerSetUp(AnswerSetUpRequest) returns (AnswerSetUpResponse);
+  // Forgets how a repository is set up, and which scripts were said no to: the
+  // agent in its next sandbox works it out again. Sandboxes that are there
+  // stay as they are, and what their agents proposed is no longer asked about.
+  rpc ForgetSetUp(ForgetSetUpRequest) returns (ForgetSetUpResponse);
+  // The repositories on GitHub the person can open, by the sign-in their
+  // sandboxes have.
+  rpc ListGitHubRepositories(ListGitHubRepositoriesRequest) returns (ListGitHubRepositoriesResponse);
   // Sets the size a repository's new sandboxes get.
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
@@ -42,8 +49,6 @@ service SandboxService {
   rpc PreviewDeleteSandbox(PreviewDeleteSandboxRequest) returns (PreviewDeleteSandboxResponse);
   // Deletes a sandbox, with its chats and its machine.
   rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
-  // Signs a program in for every sandbox, on a sandbox of its own.
-  rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
   // The files this device's checkout of a repository has, Git does not, and
   // its sandboxes are likely to need.
   rpc FindFiles(FindFilesRequest) returns (FindFilesResponse);
@@ -52,11 +57,12 @@ service SandboxService {
   rpc FindFile(FindFileRequest) returns (FindFileResponse);
   // Keeps the named ones of them for the repository's sandboxes.
   rpc ShareFiles(ShareFilesRequest) returns (ShareFilesResponse);
-  // Keeps, or forgets, one file as the person wrote it.
-  rpc SetFile(SetFileRequest) returns (SetFileResponse);
-  // Says whether a paired device is this person's, and so may hold every
-  // sign-in, provider key and shared file.
-  rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
+  // One shared file, whole; `NOT_FOUND` where there is none by that name.
+  rpc ReadSharedFile(ReadSharedFileRequest) returns (ReadSharedFileResponse);
+  // Keeps one as the person wrote it.
+  rpc SaveSharedFile(SaveSharedFileRequest) returns (SaveSharedFileResponse);
+  // Takes one away, or a whole skill.
+  rpc ForgetSharedFile(ForgetSharedFileRequest) returns (ForgetSharedFileResponse);
   // Takes up a machine none of this person's devices knows.
   rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
   // Deletes a machine none of this person's devices knows.
@@ -71,9 +77,7 @@ message SubscribeSandboxesResponse {
   repeated ProgramSignInStatus sign_ins = 3;
   repeated SandboxStatus sandboxes = 4;
   repeated UnknownMachine unknown_machines = 5;
-  // Paired devices nobody has said are this person's or not: any off the
-  // account, and any server.
-  repeated bytes ask_about_host_ids = 6;
+  PersonalStatus personal = 6;
 }
 
 // Why something about sandboxes waits or cannot be done, and so what the
@@ -130,6 +134,35 @@ message SandboxProviderStatus {
   bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
   optional int64 starts_from_ms = 10;
+  // What it costs and has left, as this device last read it there; absent for
+  // a person's own server and until it has been read.
+  SandboxProviderUsage usage = 11;
+}
+
+// What an account at a provider costs and has left. Each is absent where the
+// provider does not say.
+message SandboxProviderUsage {
+  // As the provider calls it.
+  string plan = 1;
+  // In millionths of a dollar.
+  optional int64 spent_today_micros = 2;
+  optional int64 spent_week_micros = 3;
+  optional int64 spent_month_micros = 4;
+  // The provider only says what was used: the sums are that times its prices.
+  bool is_reckoned = 5;
+  SandboxAllowance allowance = 6;
+  int64 read_at_ms = 7;
+  // The page with the provider's own figures, of the organisation the key is
+  // for.
+  string billing_url = 8;
+}
+
+// The hours a plan includes.
+message SandboxAllowance {
+  double hours_left = 1;
+  double hours = 2;
+  // When they are all to be had again.
+  int64 renews_at_ms = 3;
 }
 
 message SandboxRepositoryStatus {
@@ -138,10 +171,7 @@ message SandboxRepositoryStatus {
   repeated PreparedCopy copies = 3;
   // What new sandboxes are set up with, where a person said yes to it.
   SharedSetUpScript set_up = 4;
-  repeated string file_paths = 5;
-  // Those of them that the branch of a sandbox has in Git, which is what that
-  // sandbox works with.
-  repeated string files_in_git = 10;
+  repeated SharedFileStatus files = 5;
   // How the making of its newest copy stands.
   SetUpStanding copy_standing = 6;
   // Why it could not be set up, and the chat that says more; empty where it
@@ -150,6 +180,38 @@ message SandboxRepositoryStatus {
   AgentRef not_set_up_chat = 8;
   // The first sandbox of it sets it up.
   bool sets_up_first = 9;
+  // A person said no to a script, so none is offered until the setup is
+  // forgotten.
+  bool refused_script = 10;
+}
+
+// A file the repository's sandboxes are given.
+message SharedFileStatus {
+  // Inside the repository.
+  string path = 1;
+  int64 changed_at_ms = 2;
+  // As on `SharedFile`.
+  bool from_agent = 3;
+  // The branch of a sandbox has it in Git, which is what that sandbox works
+  // with.
+  bool in_git = 4;
+}
+
+// What the person gives every agent in a sandbox, whatever it works on.
+message PersonalStatus {
+  bool has_instructions = 1;
+  // When those were last changed.
+  int64 changed_at_ms = 2;
+  repeated SharedSkill skills = 3;
+}
+
+message SharedSkill {
+  string name = 1;
+  // In its own words, from its `SKILL.md`.
+  string description = 2;
+  uint32 files = 3;
+  // How many of them may be run.
+  uint32 scripts = 4;
 }
 
 // New sandboxes start ready, because of what this agent proposed.
@@ -199,8 +261,19 @@ message SandboxStatus {
   optional int64 starts_from_ms = 14;
   // Since when it has been starting with nothing known to be in its way.
   optional int64 starting_since_ms = 15;
+  // The memory its machine really holds, and the room its disk really takes,
+  // where the device that runs it says.
+  optional uint64 held_memory_mib = 16;
+  optional uint64 disk_bytes = 17;
+  // When it goes by itself; absent while it is kept.
+  optional int64 deletes_at_ms = 18;
+  // What would be lost with it, as it said last, which may be long ago.
+  repeated UnpushedWork unpushed = 19;
+  // Since when it is awake with nothing to do; absent while it works or
+  // sleeps.
+  optional int64 idle_since_ms = 20;
   // The plan that has no machine of its size, where it was refused for that.
-  optional SandboxPlan plan = 16;
+  optional SandboxPlan plan = 21;
 }
 
 // What a person pays a provider for.
@@ -212,6 +285,10 @@ message SandboxPlan {
 message UnknownMachine {
   bytes provider_id = 1;
   string name = 2;
+  // Whose work is on it; empty where the machine has not said.
+  string repository = 3;
+  // Absent where the provider does not say.
+  optional int64 made_at_ms = 4;
 }
 
 message ConnectSandboxProviderRequest {
@@ -306,6 +383,42 @@ enum SetUpAnswer {
 
 message AnswerSetUpResponse {}
 
+message ForgetSetUpRequest {
+  string repository = 1;
+}
+
+message ForgetSetUpResponse {}
+
+message ListGitHubRepositoriesRequest {
+  // Part of an owner's or a repository's name; empty for those worked on
+  // last.
+  string query = 1;
+}
+
+message ListGitHubRepositoriesResponse {
+  // Those pushed to last come first, and no more than a hundred.
+  repeated GitHubRepository repositories = 1;
+  // Why there are none; unset where GitHub answered.
+  GitHubTrouble trouble = 2;
+}
+
+message GitHubRepository {
+  // `github.com/acme/shop`.
+  string address = 1;
+  // Absent for one that was never pushed to.
+  optional int64 pushed_at_ms = 2;
+  bool is_private = 3;
+}
+
+enum GitHubTrouble {
+  GIT_HUB_TROUBLE_UNSPECIFIED = 0;
+  // There is no sign-in, or it no longer works.
+  GIT_HUB_TROUBLE_SIGN_IN = 1;
+  // It has been asked too often, and answers again within the hour.
+  GIT_HUB_TROUBLE_TOO_OFTEN = 2;
+  GIT_HUB_TROUBLE_NO_ANSWER = 3;
+}
+
 message SetRepositorySizeRequest {
   string repository = 1;
   SandboxSize size = 2;
@@ -341,25 +454,6 @@ message DeleteSandboxRequest {
 }
 
 message DeleteSandboxResponse {}
-
-message SignInForSandboxesRequest {
-  oneof step {
-    // `claude`, `codex` or `github`. The first message.
-    string program = 1;
-    string typed = 2;
-  }
-}
-
-message SignInForSandboxesResponse {
-  ProgramSignInCard card = 1;
-}
-
-message SetDeviceYoursRequest {
-  bytes host_id = 1;
-  bool yours = 2;
-}
-
-message SetDeviceYoursResponse {}
 
 message FindFilesRequest {
   string repository = 1;
@@ -403,14 +497,48 @@ message ShareFilesRequest {
 
 message ShareFilesResponse {}
 
-message SetFileRequest {
-  string repository = 1;
-  string path = 2;
-  // Absent: the file is taken away.
-  optional bytes contents = 3;
+// Which of the files a person's sandboxes are given.
+message SharedFileName {
+  oneof name {
+    RepositoryFile file = 1;
+    Instructions instructions = 2;
+    SkillFile skill = 3;
+  }
 }
 
-message SetFileResponse {}
+// What the person tells every agent: one text.
+message Instructions {}
+
+message SkillFile {
+  // The skill's own name, as agents call it.
+  string skill = 1;
+  // Inside it: `SKILL.md`, `scripts/check.sh`.
+  string path = 2;
+}
+
+message ReadSharedFileRequest {
+  SharedFileName name = 1;
+}
+
+message ReadSharedFileResponse {
+  bytes contents = 1;
+  bool executable = 2;
+}
+
+message SaveSharedFileRequest {
+  SharedFileName name = 1;
+  bytes contents = 2;
+  bool executable = 3;
+}
+
+message SaveSharedFileResponse {}
+
+message ForgetSharedFileRequest {
+  // A skill's with no path: all of that skill.
+  SharedFileName name = 1;
+}
+
+message ForgetSharedFileResponse {}
 
 message RecoverMachineRequest {
   bytes provider_id = 1;

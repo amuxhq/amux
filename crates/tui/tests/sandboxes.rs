@@ -41,7 +41,7 @@ fn a_providers_key_is_pasted_and_sent_and_never_shows() {
 fn deleting_a_machine_begins_on_the_way_out() {
     let mut seen = boxed(|at| {
         at.all_well();
-        at.left_over(vec![9; 16]);
+        at.left_over();
     });
     seen.press('w');
     let deletes = |seen: &Seen| {

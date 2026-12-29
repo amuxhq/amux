@@ -352,7 +352,8 @@ report carries the core's inputs and a copy of the store.
 
 **Who is given it.** A phone or a person's computer on the same account is. A
 Linux server, and any device off the account, is asked about once, on the
-device that would give it; the answer is itself on the list
+device that would give it (`Trusted.yours` is unset until then, and
+`ProfileAdminService.SetDeviceYours` is the answer); the answer is itself on the list
 (`standing/<host id>`), so one answer does for all. A device that is given
 nothing hears nothing: its call stays open and silent, and it is sent the list
 if the answer changes. A Linux server signed in to no account has nobody at
@@ -368,10 +369,13 @@ been replaced since: nothing takes back what it already holds. Pairing with it
 again clears the mark.
 
 **What a person puts in it** goes through `SandboxService`, each a call only a
-person makes. `SignInForSandboxes` signs Claude, Codex or GitHub in: a
-computer runs the vendor's own program in the `amux internal sign-in` helper
-and gives what it is signed in with already; a phone has a sandbox run it
-(`SandboxControlService.SignInProgram`), and the sandbox keeps nothing. Each
+person makes, but for signing in. That is `HostService.SignInProgram`, which
+says what for: the host that is asked, or every sandbox. For sandboxes a client
+asks its own device. A computer runs the vendor's own program in the `amux
+internal sign-in` helper and gives what it is signed in with already; a phone
+makes the same call to a sandbox, which keeps nothing and hands the sign-in to
+the device that controls it, and to nobody else. For the host itself nothing is
+shared. Each
 step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
@@ -379,7 +383,12 @@ key pasted from the provider's own page and asks the provider whose it is
 before keeping it. `FindFiles` names the files a checkout has that Git does
 not and a sandbox is likely to need, each with why it starts unpicked if it
 does, so that no app keeps a list of names. `FindFile` looks at any other the
-person names, and `ShareFiles` reads those they picked.
+person names, and `ShareFiles` reads those they picked. What a person writes
+themselves goes through `SaveSharedFile`, with `ReadSharedFile` and
+`ForgetSharedFile` beside it: a repository's file, the one text they tell every
+agent (`instructions`), or a file of a skill (`skill/<name>//<path>`). All
+three are the same value, a `SharedFile`, and `SubscribeSandboxes` tells of
+each without what is in it.
 
 **The secrets a person saves for their agents** (`secret/<id>`) go through
 `SecretService`, which only a person at the device they are attached to
@@ -409,7 +418,8 @@ and to a paired device that is not one of the person's own.
 that can guard a vault saves to the first it opens. One that can't saves to the
 one most devices open, and between equals to the smaller name, so that all of
 them choose the same. A link says only whether amux is open there to be let in
-(`PeerService.FollowCanBeLetIn`), which is so for as long as the link is.
+(an arm of `SyncShared`'s answers, and no value on the list), which is so for as
+long as that call is open.
 
 **What a sandbox is given of it** is decided in one place,
 `node::shared::sandboxes::sandbox_values`: the devices that control it, the
@@ -1284,8 +1294,8 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts), `SandboxService` (what sandboxes run on, and starting work in one), `SecretService` (the keys a person saved for their agents; refused to an agent) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`, `FollowCanBeLetIn`) | A host, to a paired daemon asking for itself | Link streams only |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, signing a program in, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from
@@ -1680,7 +1690,9 @@ The protobuf files change only as
 [their README](../proto/amux/v1/README.md) and
 [the wire](WIRE.md#compatibility) allow: from 0.11.0 on, added to, never
 renumbered, with a removed field's number reserved; `just proto-compat`
-checks it against the latest release. No link or local socket carries a version number.
+checks it against the latest release. What a profile has stored is migrated
+from one release to the next already
+([the store](JOURNAL_AND_STORE.md)). No link or local socket carries a version number.
 
 ## Chapter 8: Diagnostics
 

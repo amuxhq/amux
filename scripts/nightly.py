@@ -11,8 +11,8 @@ KIND is one of:
     address   the tests that reach unsafe code and C under the address
               sanitizer (`just sanitize address`)
     thread    the same under the thread sanitizer (`just sanitize thread`)
-    devices   the simulated life of the Mac engine's devices, from tens of
-              thousands of seeds where a change runs two hundred
+    devices   the simulated life of the Mac engine's devices, from ten
+              thousand seeds, others each night, where a change runs two hundred
     fuzz      bounded fuzz smoke run across every fuzz target (`just fuzz-smoke`)
     quarantine  re-probe every quarantined flaky test across 10 rounds to
                 spot healed (`10/10`) and hard-broken (`0/10`) tests
@@ -38,6 +38,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The devices run in slices, each short enough for the time one test may take.
+SLICE, SLICES = 1_000, 10
+FIRST_SEED = datetime.date.today().toordinal() * SLICE * SLICES
+
 # Each kind's steps: a name and the command, run from the checkout.
 KINDS: dict[str, list[tuple[str, list[str]]]] = {
     "models": [
@@ -51,9 +55,10 @@ KINDS: dict[str, list[tuple[str, list[str]]]] = {
     ],
     "devices": [
         (
-            "the Mac engine's devices",
-            ["env", "SEEDS=50000", "scripts/buck2", "run", "//crates/vm-devices:integration"],
-        ),
+            f"the Mac engine's devices from seed {first}",
+            ["env", f"FIRST={first}", f"SEEDS={SLICE}", "scripts/buck2", "run", "//crates/vm-devices:integration"],
+        )
+        for first in range(FIRST_SEED, FIRST_SEED + SLICE * SLICES, SLICE)
     ],
     "fuzz": [
         ("the fuzz targets", ["just", "fuzz-smoke", "--seconds", "15"]),

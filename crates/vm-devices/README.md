@@ -34,8 +34,8 @@ in them. A run is the same every time for the same seed.
 
 ```sh
 just test //crates/vm-devices:                       # what every change runs
-SEEDS=20000 scripts/buck2 run //crates/vm-devices:integration
+FIRST=5000 SEEDS=1000 scripts/buck2 run //crates/vm-devices:integration
 SEED=8123 scripts/buck2 run //crates/vm-devices:integration   # one again
 ```
 
-Every night runs 50,000 ([Deep checks](../../docs/CI.md#deep-checks)).
+Every night runs 10,000, others each night ([Deep checks](../../docs/CI.md#deep-checks)).

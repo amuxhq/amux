@@ -68,8 +68,14 @@ impl Sandboxed {
                     at: Some(From::DefaultBranch(wire::Empty {})),
                 })),
             });
-        } else if task.folder.is_empty() {
-            task.folder = "~".to_owned();
+        } else {
+            if task.folder.is_empty() {
+                task.folder = "~".to_owned();
+            }
+            let sandboxed = self.clone();
+            os::task::aside(move || sandboxed.notes_what_is_there())
+                .await
+                .map_err(|_| "the daemon is stopping")?;
         }
         settle_permission(runtime, &mut task).await;
         let made = match config.starter.as_ref().and_then(starter) {
@@ -120,6 +126,7 @@ impl Sandboxed {
         }
         self.instructs()?;
         let set_up = self.brings_up_to_date(&folder, from);
+        self.notes_what_is_there();
         self.is_done()?;
         // Its agent starts all the same: it may need none of what failed, and
         // can see to the rest.

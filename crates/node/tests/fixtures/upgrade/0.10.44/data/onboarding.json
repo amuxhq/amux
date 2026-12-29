@@ -1,0 +1,17 @@
+{
+  "confirmed": [
+    "welcome"
+  ],
+  "skipped": [],
+  "profiles": {
+    "34eafc9e-ebbe-4817-a14c-2b32be6c5a42": {
+      "skipped": [],
+      "dismissed": [],
+      "confirmed": [],
+      "first_agent": null,
+      "turn_finished": true,
+      "trial_dismissed": false,
+      "brought_in": false
+    }
+  }
+}

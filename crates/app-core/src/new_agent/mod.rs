@@ -28,7 +28,7 @@ mod rules;
 mod starts;
 mod view;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use folders::{Choosing, FolderChange};
 pub use folders::{
@@ -55,7 +55,7 @@ use wire::ByteKey;
 use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
-use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::files::{RepositoryFiles, Turned};
 use crate::sandboxes::personal::Importing;
 pub use crate::{FolderChoice, NewAgentPick};
 
@@ -235,7 +235,6 @@ pub struct NewAgent {
     /// What this computer has of the person's instructions and skills, before
     /// their first sandbox.
     personal: Option<Importing>,
-    leaves_personal: bool,
     looked: Looked,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.
@@ -295,6 +294,11 @@ struct Page {
     provider: Option<Vec<u8>>,
     /// The pull request from outside the person said may be used.
     allowed: Option<u32>,
+    /// What the person changed of the files picked for a repository's first
+    /// sandbox, by its address.
+    turned: BTreeMap<String, Turned>,
+    /// Their instructions and skills are not copied with their first sandbox.
+    leaves_personal: bool,
     /// The list of agents and their settings is open.
     picking: bool,
     unattached: Option<NotAttached>,

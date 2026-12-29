@@ -2,7 +2,7 @@ use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
 use super::connect::Connecting;
 use super::device::{Choosing, Done};
-use super::files::RepositoryFiles;
+use super::files::{RepositoryFiles, Turned};
 use super::personal::{Importing, Personal};
 use super::repository::Deleting;
 use super::signing::{For, Signing};
@@ -106,7 +106,12 @@ impl Sandboxes {
                 self.sheet = Some(Sheet::Delete(Deleting::begin(all, Some(provider.0))));
             }
             SandboxesAct::FindFiles(repository) => {
-                self.sheet = Some(Sheet::Files(RepositoryFiles::find(profile, repository, cx)));
+                self.sheet = Some(Sheet::Files(RepositoryFiles::find(
+                    profile,
+                    repository,
+                    Turned::new(),
+                    cx,
+                )));
             }
             SandboxesAct::TurnFile { path, on } => {
                 if let Some(Sheet::Files(files)) = &mut self.sheet {

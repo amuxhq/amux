@@ -389,13 +389,18 @@ impl Ask<'_> {
             warned(words(span(warning.clone(), SMALL, CAUTION)))
         });
         let script = maybe(key.script.as_ref(), |it| {
-            let said = span(format!("{} ", it.said), SMALL, CAUTION);
+            let ink = if it.warns { CAUTION } else { SECONDARY };
+            let said = span(format!("{} ", it.said), SMALL, ink);
             let more = span(it.label.clone(), SMALL, ACCENT).link(0);
-            warned(rich([said, more]).links([Link {
+            let said = rich([said, more]).links([Link {
                 press: offer(&it.open),
                 help: String::new(),
                 menu: Vec::new(),
-            }]))
+            }]);
+            match it.warns {
+                true => warned(said),
+                false => said.leading(4.0).selects(),
+            }
         });
         let slots = key.slots.iter().map(|slot| self.key_slot(slot));
         let slots: Vec<_> = slots.collect();

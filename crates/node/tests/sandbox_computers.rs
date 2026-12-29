@@ -2,9 +2,10 @@
 //! device of theirs.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use node::held_here::{Account, Paths};
+use node::held_here::{Account, Own, Paths};
 use node::shared::devices::Sharing;
 use node::shared::providers::connected;
 use node::shared::sandboxes::{is_deleted, sandboxes};
@@ -42,7 +43,7 @@ fn paths(computer: &PretendComputer) -> Paths {
             groups: account.groups.clone(),
         },
         facts: Arc::new(move || facts.facts()),
-        turn_on: None,
+        own: None,
     }
 }
 
@@ -562,6 +563,39 @@ async fn a_newer_amux_is_handed_to_roots_part() {
     }
 }
 
+/// Nothing puts them to sleep in time. An amux that stops for good ends those
+/// that nobody else would hold after it, and one that is updated leaves them.
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxes_only_amux_holds_do_not_outlive_its_stop() {
+    let computer = PretendComputer::new();
+    computer.turn_on(AMOUNTS);
+    // It is on, and nothing answers for it.
+    computer.end();
+    let ended = Arc::new(AtomicU32::new(0));
+    let count = ended.clone();
+    let paths = Paths {
+        own: Some(Own {
+            turn_on: Arc::new(|_| Ok(())),
+            end: Arc::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }),
+        }),
+        ..paths(&computer)
+    };
+    let launch = Launch {
+        held_here: Some(paths),
+        ..quiet_launch()
+    };
+    let install = Install::new();
+    let daemon = install.start("boot-1", launch.clone()).await;
+    daemon.shutdown().await.unwrap();
+    assert_eq!(ended.load(Ordering::SeqCst), 0, "it is updated");
+    let daemon = install.start("boot-1", launch).await;
+    daemon.stop_for_good().await.unwrap();
+    assert_eq!(ended.load(Ordering::SeqCst), 1);
+}
+
 /// A machine used the whole way a device uses one: over the link to the
 /// computer, through its daemon, to the root service there.
 #[tokio::test(flavor = "multi_thread")]
@@ -569,8 +603,11 @@ async fn a_newer_amux_is_handed_to_roots_part() {
 async fn a_computers_machines_are_used_over_the_link_to_it() {
     let on_a_mac = std::env::var_os("AMUX_TEST_MAC_SANDBOXES").map(|root| {
         let root = std::path::PathBuf::from(root);
-        let turn_on = Arc::new(|_| Ok(()));
-        Paths::own(root.clone(), root.join("service.sock"), turn_on).unwrap()
+        let own = Own {
+            turn_on: Arc::new(|_| Ok(())),
+            end: Arc::new(|| Ok(())),
+        };
+        Paths::own(root.clone(), root.join("service.sock"), own).unwrap()
     });
     let pair = Pair::with(Launch {
         held_here: on_a_mac.or_else(|| Paths::here("stable")),

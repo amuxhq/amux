@@ -11,7 +11,7 @@ use net_harness::{
 };
 use node::held_here::{Account, Paths};
 use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
-use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
+use node::{Push, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step, TurnTokens};
 use provider_fakes::sign_in::{
@@ -113,7 +113,7 @@ fn paths(computer: &PretendComputer) -> Paths {
             groups: account.groups.clone(),
         },
         facts: Arc::new(move || facts.facts()),
-        turn_on: None,
+        own: None,
     }
 }
 
@@ -250,16 +250,6 @@ pub(crate) struct World {
     pub(crate) account: Uuid,
     pub(crate) sandbox: Uuid,
     pub(crate) agent: Uuid,
-}
-
-#[derive(Default)]
-struct Pushes(Mutex<Vec<Push>>);
-
-impl PushSender for Pushes {
-    fn send<'a>(&'a self, push: &'a Push, _: Option<PushCloud>) -> PushFuture<'a> {
-        self.0.lock().unwrap().push(push.clone());
-        Box::pin(async { Ok(()) })
-    }
 }
 
 /// Ends the provider's machines however a story ends: the devices hold the
@@ -1781,28 +1771,34 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
 
     // Asking woke it.
     world
-        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .on_machine(&format!(
+            "{IN_SHOP} && echo 12.40 > till.txt && echo Sold. > ~/report.md"
+        ))
         .await;
     world.until_power(Power::Asleep).await;
     let preview = world.preview_delete("laptop").await;
     assert_eq!(preview.unreachable, None);
-    let changed: Vec<u32> = preview
+    let lost: Vec<(u32, &[String])> = preview
         .unpushed
         .iter()
-        .map(|work| work.changed_files)
+        .map(|work| (work.changed_files, &*work.first_outside_git))
         .collect();
     let there = world
-        .on_machine(&format!("{IN_SHOP} && ls && git status"))
+        .on_machine(&format!("{IN_SHOP} && ls && git status; ls ~"))
         .await;
-    assert_eq!(changed, [1], "{there}");
+    let report = ["report.md".to_owned()];
+    assert_eq!(lost, [(1, &[][..]), (0, &report[..])], "{there}");
     // Both say so in a list from then on, without asking it.
     for device in ["desk", "laptop"] {
         let person = world.net.person(device).await.unwrap();
         let says = world.until("what isn't pushed is in the list", || async {
             let said = person.sandboxes().now().await.unwrap().unwrap();
             let folders = &said.sandboxes[0].unpushed;
-            let changed: Vec<u32> = folders.iter().map(|work| work.changed_files).collect();
-            (changed == [1]).then_some(()).ok_or(format!("{changed:?}"))
+            let count =
+                |work: &wire::UnpushedCount| (work.changed_files, work.has_files_outside_git);
+            let lost: Vec<(u32, bool)> = folders.iter().map(count).collect();
+            let is_said = lost == [(1, false), (0, true)];
+            is_said.then_some(()).ok_or(format!("{lost:?}"))
         });
         says.await.unwrap();
     }

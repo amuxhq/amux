@@ -8,13 +8,15 @@ use super::{FileTick, words};
 use crate::Offer;
 use crate::kit::{Asked, Cx, Edit, Failure, Field, ProfileId};
 
+/// What a person changed of what was picked for them, by a file's path.
+pub(crate) type Turned = BTreeMap<String, bool>;
+
 #[derive(Debug)]
 pub(crate) struct RepositoryFiles {
     pub(crate) repository: String,
     asked: Option<Asked<wire::FindFilesResponse>>,
     found: Option<Result<wire::FindFilesResponse, Failure>>,
-    /// What the person changed of what was picked for them.
-    turned: BTreeMap<String, bool>,
+    pub(crate) turned: Turned,
     /// Files they named themselves, being looked at.
     adding: Vec<Option<Asked<wire::FindFileResponse>>>,
     /// Why the last of those cannot be shared.
@@ -23,24 +25,39 @@ pub(crate) struct RepositoryFiles {
 }
 
 impl RepositoryFiles {
-    pub(crate) fn find(profile: &ProfileId, repository: String, cx: &mut Cx<'_>) -> Self {
+    /// `turned` is what the person changed when these were looked for before.
+    pub(crate) fn find(
+        profile: &ProfileId,
+        repository: String,
+        turned: Turned,
+        cx: &mut Cx<'_>,
+    ) -> Self {
         let find = wire::FindFilesRequest {
             repository: repository.clone(),
         };
-        Self {
+        // One they named themselves is not among those that are found.
+        let on = turned.iter().filter(|(_, on)| **on);
+        let on = on.map(|(path, _)| path.clone()).collect();
+        let mut files = Self {
             asked: Some(cx.profile(profile).ask(find)),
             repository,
             found: None,
-            turned: BTreeMap::new(),
+            turned,
             adding: Vec::new(),
             not_added: None,
             typed: Field::default(),
-        }
+        };
+        files.add(profile, on, cx);
+        files
     }
 
     pub(crate) fn settle(&mut self, cx: &mut Cx<'_>) {
         if let Some(came) = cx.landed(&mut self.asked) {
             self.found = Some(came);
+        }
+        // Those named are put among those found.
+        if self.found.is_none() {
+            return;
         }
         for asked in &mut self.adding {
             match (cx.landed(asked), &mut self.found) {
@@ -59,6 +76,11 @@ impl RepositoryFiles {
 
     pub(crate) fn looking(&self) -> bool {
         self.found.is_none()
+    }
+
+    /// Whether what there is to share is known.
+    pub(crate) fn settled(&self) -> bool {
+        !self.looking() && self.adding.is_empty()
     }
 
     pub(crate) fn failed(&self) -> Option<String> {

@@ -194,15 +194,19 @@ impl Writing {
         if self.sent.is_some() || !self.filled_in() {
             return;
         }
-        if self.only_describes() {
+        let Some(saved) = said(profile, cx.told()) else {
+            return;
+        };
+        let mut held = saved.secrets.iter();
+        let held = held.find(|one| Some(&one.id) == self.replaces.as_ref());
+        if self.replaces.is_some() && held.is_none() && self.key.words().is_blank() {
+            self.problem = Some(words::deleted(&self.was.name));
+            return;
+        }
+        if self.only_describes()
+            && let Some(SavedSecret { id, secret }) = held.cloned()
+        {
             let description = self.description.words().text.trim().to_owned();
-            let secrets = said(profile, cx.told()).map(|said| &said.secrets[..]);
-            let mut secrets = secrets.unwrap_or_default().iter();
-            let held = secrets.find(|one| Some(&one.id) == self.replaces.as_ref());
-            // Another device deleted it meanwhile, and its form goes.
-            let Some(SavedSecret { id, secret }) = held.cloned() else {
-                return;
-            };
             let describes = wire::SaveSecretRequest {
                 secret_id: id,
                 secret: secret.map(|secret| wire::SharedSecret {
@@ -214,20 +218,15 @@ impl Writing {
             self.sent = Some(cx.profile(profile).change(describes));
             return;
         }
-        let Some((vault, taken)) = said(profile, cx.told()).map(|said| {
-            let replaced = self.replaces.as_ref();
-            let others = said.secrets.iter();
-            let mut others = others.filter(|one| Some(&one.id) != replaced);
-            let name = self.name.words().text.trim();
-            let taken = others.any(|one| about(one).name.eq_ignore_ascii_case(name));
-            (said.save_to.clone(), taken)
-        }) else {
-            return;
-        };
+        let vault = saved.save_to.clone();
         if vault.is_none() && !guards {
             return;
         }
         let name = self.name.words().text.trim().to_owned();
+        let replaced = self.replaces.as_ref();
+        let others = saved.secrets.iter();
+        let mut others = others.filter(|one| Some(&one.id) != replaced);
+        let taken = others.any(|one| about(one).name.eq_ignore_ascii_case(&name));
         if taken {
             self.problem = Some(words::taken(&name));
             return;

@@ -465,6 +465,7 @@ message UnpushedCount {
   uint32 commits = 4;
   // Git could not say what is there, so there may be more.
   bool is_unknown = 5;
+  bool has_files_outside_git = 6;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

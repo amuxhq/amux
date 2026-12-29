@@ -84,3 +84,6 @@ systemctl enable -q docker
 systemctl enable -q systemd-timesyncd || true
 systemctl set-default -q multi-user.target
 printf 'LANG=en_US.UTF-8\n' > /etc/default/locale
+# Several dev servers and Docker together watch more files than Linux allows.
+printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 1048576\n' \
+  > /etc/sysctl.d/60-watchers.conf

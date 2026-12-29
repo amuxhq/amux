@@ -119,7 +119,7 @@ pub trait Host: Send + Sync {
     ) -> BoxFuture<'a, Result<PathBuf>>;
     /// The processor machines have, and the amux that goes into them.
     fn architecture(&self) -> &'static Architecture;
-    fn amux(&self, image: &Path) -> Result<PathBuf>;
+    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>>;
     /// Makes `disk`, of `mib`, hold what is in the folder `from`.
     fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()>;
 

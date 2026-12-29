@@ -317,7 +317,7 @@ Details:
   `https://amux.sh/releases/stable.json`, the stable channel's signed
   manifest, as the install script does. Each target
   (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`,
-  `x86_64-pc-windows-msvc`) names a URL, a size and a SHA-256, and the
+  `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`) names a URL, a size and a SHA-256, and the
   manifest carries an ML-DSA-87 signature over them. Check the download's
   size and SHA-256 against it. On Windows, also install the entry
   `x86_64-pc-windows-msvc/amux-launch` as `amux-launch.exe` beside

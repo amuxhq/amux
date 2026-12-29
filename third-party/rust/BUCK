@@ -863,6 +863,15 @@ third_party_rust_library(
                 ":x11rb-0.13",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":image-0.25",
+                ":log-0.4",
+                ":parking_lot-0.12",
+                ":percent-encoding-2",
+                ":x11rb-0.13",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":image-0.25",
@@ -1406,6 +1415,9 @@ cargo.rust_binary(
         "ios-sim-arm64": dict(
             deps = [":pkg-config-0.3"],
         ),
+        "linux-arm64": dict(
+            deps = [":pkg-config-0.3"],
+        ),
         "linux-x86_64": dict(
             deps = [":pkg-config-0.3"],
         ),
@@ -1459,6 +1471,11 @@ third_party_buildscript_run(
             },
         ),
         "ios-sim-arm64": dict(
+            env = {
+                "CFLAGS": "-Wno-unused-command-line-argument",
+            },
+        ),
+        "linux-arm64": dict(
             env = {
                 "CFLAGS": "-Wno-unused-command-line-argument",
             },
@@ -1911,6 +1928,10 @@ third_party_rust_library(
         "std",
     ],
     platform = {
+        "linux-arm64": dict(
+            rustc_flags = ["--cfg=blake3_neon"],
+            deps = [":blake3-1-simd_neon-aarch64"],
+        ),
         "linux-x86_64": dict(
             rustc_flags = [
                 "--cfg=blake3_avx2_ffi",
@@ -2441,6 +2462,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -3567,6 +3591,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "macos-arm64": dict(
             deps = [":libc-0.2"],
         ),
@@ -3726,6 +3753,14 @@ third_party_rust_library(
             ],
         ),
         "ios-sim-arm64": dict(
+            deps = [
+                ":mio-1",
+                ":rustix-1",
+                ":signal-hook-0.3",
+                ":signal-hook-mio-0.2",
+            ],
+        ),
+        "linux-arm64": dict(
             deps = [
                 ":mio-1",
                 ":rustix-1",
@@ -5929,6 +5964,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":rustix-1"],
         ),
+        "linux-arm64": dict(
+            deps = [":rustix-1"],
+        ),
         "linux-x86_64": dict(
             deps = [":rustix-1"],
         ),
@@ -5991,6 +6029,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -6046,6 +6087,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -6106,6 +6150,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -7974,6 +8021,10 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            features = ["link-local"],
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             features = ["link-local"],
             deps = [":libc-0.2"],
@@ -8861,6 +8912,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -9324,6 +9378,12 @@ third_party_rust_library(
         "no_std",
     ],
     platform = {
+        "linux-arm64": dict(
+            features = [
+                "elf",
+                "errno",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "elf",
@@ -9373,6 +9433,17 @@ third_party_rust_library(
         "system",
     ],
     platform = {
+        "linux-arm64": dict(
+            features = [
+                "auxvec",
+                "elf",
+                "errno",
+                "if_ether",
+                "net",
+                "netlink",
+                "xdp",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "auxvec",
@@ -9834,6 +9905,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -10058,6 +10132,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -12431,6 +12508,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -14743,6 +14823,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -15359,6 +15442,9 @@ third_party_rust_library(
             deps = [":rustix-0.38"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":rustix-0.38"],
+        ),
+        "linux-arm64": dict(
             deps = [":rustix-0.38"],
         ),
         "linux-x86_64": dict(
@@ -16174,6 +16260,9 @@ third_party_rust_library(
             },
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            deps = [":linux-raw-sys-0.4"],
+        ),
         "linux-x86_64": dict(
             deps = [":linux-raw-sys-0.4"],
         ),
@@ -16337,6 +16426,13 @@ third_party_rust_library(
             },
             deps = [":libc-0.2"],
         ),
+        "linux-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+            deps = [":linux-raw-sys-0.12"],
+        ),
         "linux-x86_64": dict(
             features = [
                 "event",
@@ -16401,6 +16497,12 @@ cargo.rust_binary(
                 "net",
             ],
         ),
+        "linux-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+        ),
         "linux-x86_64": dict(
             features = [
                 "event",
@@ -16444,6 +16546,12 @@ third_party_buildscript_run(
             ],
         ),
         "ios-sim-arm64": dict(
+            features = [
+                "event",
+                "net",
+            ],
+        ),
+        "linux-arm64": dict(
             features = [
                 "event",
                 "net",
@@ -17453,6 +17561,12 @@ third_party_rust_library(
                 ":libc-0.2",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":cfg-if-1",
+                ":libc-0.2",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":cfg-if-1",
@@ -18130,6 +18244,9 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     platform = {
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
             deps = [":libc-0.2"],
         ),
@@ -18197,6 +18314,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -18970,6 +19090,9 @@ third_party_rust_library(
         "ios-sim-arm64": dict(
             deps = [":rustix-1"],
         ),
+        "linux-arm64": dict(
+            deps = [":rustix-1"],
+        ),
         "linux-x86_64": dict(
             deps = [":rustix-1"],
         ),
@@ -19455,6 +19578,12 @@ third_party_rust_library(
                 ":num_threads-0.1",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":libc-0.2",
+                ":num_threads-0.1",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":libc-0.2",
@@ -19720,6 +19849,12 @@ third_party_rust_library(
                 ":signal-hook-registry-1",
             ],
         ),
+        "linux-arm64": dict(
+            deps = [
+                ":libc-0.2",
+                ":signal-hook-registry-1",
+            ],
+        ),
         "linux-x86_64": dict(
             deps = [
                 ":libc-0.2",
@@ -19937,6 +20072,9 @@ third_party_rust_library(
             deps = [":libc-0.2"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-arm64": dict(
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
@@ -24825,6 +24963,9 @@ third_party_rust_library(
             deps = [":zstd-sys-2-zstd"],
         ),
         "ios-sim-arm64": dict(
+            deps = [":zstd-sys-2-zstd"],
+        ),
+        "linux-arm64": dict(
             deps = [":zstd-sys-2-zstd"],
         ),
         "linux-x86_64": dict(

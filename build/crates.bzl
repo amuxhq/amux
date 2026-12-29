@@ -2028,6 +2028,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
+            "//crates/installer:installer",
             "//crates/os:os",
             "//crates/release:release",
             "//crates/tls:tls",

@@ -970,7 +970,7 @@ The allowed sets encode the layering above:
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
 | `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own server, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
-| `vmd` | `os`, `release`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one |
+| `vmd` | `agent-dir`, `installer`, `os`, `release`, `tls`, `vm-core`, `vm-devices`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one, and `installer` for fetching the one a Mac's machines get |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `secret-core` | at most `wire` | the request it judges is the one kept on an agent's row, and read there by whoever allows it |
 | `secret-lock` | nothing in the workspace | `client` locks and opens secrets with it for every app and command, and no daemon ever does |

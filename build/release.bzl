@@ -27,8 +27,8 @@ NIGHTLY_KEY_FINGERPRINTS = [
 
 def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:
     raw = ctx.attrs.binary[DefaultInfo].default_outputs[0]
-    binary = ctx.actions.declare_output("amux-linux-x86_64")
-    debug = ctx.actions.declare_output("amux-linux-x86_64.debug")
+    binary = ctx.actions.declare_output(ctx.attrs.published)
+    debug = ctx.actions.declare_output(ctx.attrs.published + ".debug")
     objcopy = nix_tool(ctx.attrs._nix, "bin/objcopy")
     # Split debug info on the Linux worker where llvm-objcopy lives, and link
     # them by GNU debuglink (CRC of the .debug file, which post-build version
@@ -41,7 +41,7 @@ def _linux_release_impl(ctx: AnalysisContext) -> list[Provider]:
         'chmod u+w "$bin"',
         # Keep cwd at project root so relative tool paths in "$@" resolve,
         # and stage a local copy under its basename so .gnu_debuglink records
-        # only "amux-linux-x86_64.debug".
+        # only the name it is published under.
         'name=$(basename "$dbg")',
         'cp "$dbg" "$name"',
         '"$@" --strip-all --add-gnu-debuglink="$name" "$bin"',
@@ -68,6 +68,8 @@ _amux_linux_release = rule(
     impl = _linux_release_impl,
     attrs = {
         "binary": attrs.dep(providers = [DefaultInfo]),
+        # What a release calls it.
+        "published": attrs.string(),
         "_nix": attrs.exec_dep(providers = [NixToolchainInfo], default = "root//:nix-linux-release"),
     },
 )
@@ -78,6 +80,10 @@ def amux_linux_release(name: str, binary: str):
     _amux_linux_release(
         name = name,
         binary = binary,
+        published = select({
+            "prelude//cpu:arm64": "amux-linux-arm64",
+            "prelude//cpu:x86_64": "amux-linux-x86_64",
+        }),
         exec_compatible_with = ["prelude//os:linux"],
         target_compatible_with = ["prelude//os:linux", "root//build/constraints:release"],
         visibility = ["PUBLIC"],

@@ -536,8 +536,8 @@ impl Host for Server {
         &tools::X86_64
     }
 
-    fn amux(&self, _: &Path) -> Result<PathBuf> {
-        Ok(std::env::current_exe()?)
+    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>> {
+        Box::pin(async { Ok(std::env::current_exe()?) })
     }
 
     fn make_tools(&self, _: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {

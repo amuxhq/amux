@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build the sandbox image and check it. It needs Docker on x86-64 Linux.
+# Build the sandbox image and check it, for the processor this runs on. It
+# needs Docker on Linux.
 #
 #   sandbox/build.sh <name:tag>            build and check
 #   sandbox/build.sh <name:tag> --push     and push it, compressed with zstd

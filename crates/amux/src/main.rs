@@ -570,9 +570,6 @@ enum Internal {
     /// In a virtual machine on a Mac: have the Mac open its connections.
     #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
     Network,
-    /// Make the system in a folder one that starts as a machine on a Mac.
-    #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
-    FitOut { root: PathBuf },
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
     /// The far end of adding this machine over SSH, over stdin and stdout.
@@ -633,10 +630,6 @@ fn main() -> ExitCode {
         Command::Internal {
             command: Internal::Network,
         } => report(block_on(vm_net::serve(machine::say_ready))),
-        #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
-        Command::Internal {
-            command: Internal::FitOut { root },
-        } => report(vmd::fit_out(&root, vmd::Network::Mac)),
         Command::Internal {
             command: Internal::Terminal { dir },
         } => {

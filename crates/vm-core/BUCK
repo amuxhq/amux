@@ -4,5 +4,8 @@ DEPS = cargo_deps()
 
 amux_rust_library(
     deps = DEPS,
-    include = {"//:sandbox/image.txt": "sandbox/image.txt"},
+    include = {
+        "//:sandbox/image.txt": "sandbox/image.txt",
+        "//:sandbox/mac-image.txt": "sandbox/mac-image.txt",
+    },
 )

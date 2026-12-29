@@ -173,8 +173,8 @@ the server can fill the room machines count on.
 
 `sandbox/` makes an ordinary container image, the same one for every provider
 that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
-digest, unpacks it into a disk, and takes Ubuntu's kernel out to start
-machines with. amux, Claude Code and Codex come on a second, read-only disk
+digest, unpacks it, adds what a machine of its own needs (`sandbox/machine/`),
+makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux, Claude Code and Codex come on a second, read-only disk
 the server makes, so a newer amux needs no new image; a machine takes the
 newest one when it starts from disk. While a newer image downloads, new machines
 start from the one before.

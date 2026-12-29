@@ -1,4 +1,4 @@
-# Portable x86_64 Linux release toolchain (flake.nix's
+# Portable Linux release toolchain (flake.nix's
 # `packages.x86_64-linux.linux-release`, realized by //:nix-linux-release):
 # the pinned Rust, Zig's Clang/LLD driver targeting glibc 2.31 (portable across
 # Ubuntu 20.04+, Debian 11+, RHEL 8+ with /lib64/ld-linux-x86-64.so.2 and no
@@ -12,9 +12,8 @@ let
   llvm = pkgs.llvmPackages.llvm;
   zig = pkgs.zig;
   python = pkgs.python3;
-  target = "x86_64-linux-gnu.2.31";
-  wrapper = name: mode: ''
-    cat > $out/bin/${name} <<'EOF'
+  wrapper = target: name: mode: ''
+    cat > $out/${name} <<'EOF'
     #!${python}/bin/python3
     import os, shlex, subprocess, sys, tempfile
 
@@ -29,6 +28,11 @@ let
             elif arg.startswith("--target="):
                 # cc-rs passes 4-part Rust triples like --target=x86_64-unknown-linux-gnu,
                 # which Zig rejects; this wrapper already pins -target ${target}.
+                pass
+            elif arg == "-Wl,--fix-cortex-a53-843419":
+                # rustc asks every ARM linker to work around a fault of an old
+                # processor's, and Zig's knows no such option. What this
+                # builds runs on Macs and on servers newer than that.
                 pass
             elif arg == "-target" or arg == "--target":
                 i += 1
@@ -58,16 +62,18 @@ let
         except OSError:
             pass
     EOF
-    chmod +x $out/bin/${name}
+    chmod +x $out/${name}
   '';
 in
 pkgs.runCommand "amux-linux-release" { } ''
-  mkdir -p $out/bin
+  mkdir -p $out/bin $out/arm64/bin
   for tool in rustc rustdoc clippy-driver; do
     ln -s ${rust}/bin/$tool $out/bin/$tool
   done
-  ${wrapper "cc" "cc"}
-  ${wrapper "c++" "c++"}
+  ${wrapper "x86_64-linux-gnu.2.31" "bin/cc" "cc"}
+  ${wrapper "x86_64-linux-gnu.2.31" "bin/c++" "c++"}
+  ${wrapper "aarch64-linux-gnu.2.31" "arm64/bin/cc" "cc"}
+  ${wrapper "aarch64-linux-gnu.2.31" "arm64/bin/c++" "c++"}
   for tool in ar nm objcopy objdump ranlib strip; do
     ln -s ${llvm}/bin/llvm-$tool $out/bin/$tool
   done

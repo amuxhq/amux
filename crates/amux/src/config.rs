@@ -471,14 +471,7 @@ mod tests {
         let error = value(&path, "experiments.teleport.range")
             .unwrap_err()
             .to_string();
-        if cfg!(target_os = "macos") {
-            assert!(error.contains("experiments are macsandboxes"), "{error}");
-            let error = value(&path, "experiments.macsandboxes.range").unwrap_err();
-            let its = "its settings are experiments.macsandboxes.image";
-            assert!(error.to_string().contains(its), "{error}");
-        } else {
-            assert!(error.contains("this amux has no experiments"), "{error}");
-        }
+        assert!(error.contains("this amux has no experiments"), "{error}");
         assert!(std::fs::read_to_string(&path).unwrap().is_empty());
     }
 

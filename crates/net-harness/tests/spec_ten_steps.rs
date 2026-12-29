@@ -1796,7 +1796,7 @@ async fn the_ten_steps_of_a_persons_day() {
     let phone = world.net.runtime(PHONE).unwrap();
     for (program, secret) in claude.into_iter().chain([github]) {
         let sign_in = wire::SharedSignIn {
-            secret,
+            sign_in: Some(wire::shared_sign_in::SignIn::Token(secret)),
             ..wire::SharedSignIn::default()
         };
         let name = format!("sign-in/{program}");

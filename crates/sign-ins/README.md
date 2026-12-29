@@ -16,7 +16,7 @@ of that which only reads and decides:
 and `node` keeps the results in the list a person's devices share.
 
 Codex's server says its pass and not the `id_token` beside it in its file, so
-`inside` writes the pass there too. Codex reads the account and plan from that
+`pass` writes it there too. Codex reads the account and plan from that
 token, and the pass has the same claims.
 
 | Program | What a sandbox gets | Why not more |

@@ -251,7 +251,7 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
         )
     );
     let sign_in = wire::SharedSignIn {
-        secret: "made-up".into(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token("made-up".into())),
         ..Default::default()
     };
     let shared = runtime.shared();

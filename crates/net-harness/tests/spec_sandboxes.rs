@@ -26,6 +26,7 @@ use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
+use wire::shared_sign_in::SignIn;
 use wire::sign_in_for_sandboxes_request::Step as SignInStep;
 
 use crate::support;
@@ -1854,7 +1855,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
 
     let desk = world.net.runtime("desk").unwrap();
     let sign_in = wire::SharedSignIn {
-        secret: "sk-ant-oat01-pretend".into(),
+        sign_in: Some(SignIn::Token("sk-ant-oat01-pretend".into())),
         ends_at_ms: Some(world.net.now_ms() + 1_000),
         ..wire::SharedSignIn::default()
     };
@@ -2226,7 +2227,7 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     ];
     let world = World::new(&["desk"], quick(), steps).await;
     let sign_in = wire::SharedSignIn {
-        secret: "sk-ant-oat01-pretend".into(),
+        sign_in: Some(SignIn::Token("sk-ant-oat01-pretend".into())),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();
@@ -2252,7 +2253,7 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
 async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account() {
     let world = World::new(&[PHONE], quick(), two_turns()).await;
     let sign_in = wire::SharedSignIn {
-        secret: NEW_GITHUB_TOKEN.into(),
+        sign_in: Some(SignIn::Token(NEW_GITHUB_TOKEN.into())),
         ..wire::SharedSignIn::default()
     };
     let phone = world.net.runtime(PHONE).unwrap();
@@ -2514,7 +2515,10 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     // The code they typed is the one that counted.
     assert_eq!(vendor.codes(), 1);
     let codex = kept("codex").unwrap();
-    assert_eq!(codex.secret, pass);
+    let Some(SignIn::Pass(file)) = &codex.sign_in else {
+        panic!("no pass");
+    };
+    assert!(String::from_utf8_lossy(file).contains(&pass));
     assert!(codex.renewed_by_host_id.is_empty());
     gone().await.unwrap();
 
@@ -2522,14 +2526,20 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     let page = github.card().await;
     assert!(matches!(&page, Card::Page(page) if page.code == DEVICE_CODE));
     assert_eq!(github.card_after(&page).await, Card::Done(true));
-    assert_eq!(kept("github").unwrap().secret, NEW_GITHUB_TOKEN);
+    assert_eq!(
+        kept("github").unwrap().sign_in,
+        Some(SignIn::Token(NEW_GITHUB_TOKEN.into()))
+    );
     gone().await.unwrap();
 
     let mut claude = SigningIn::begin(&world, "claude").await;
     let page = claude.card().await;
     claude.types(CLAUDE_CODE).await;
     assert_eq!(claude.card_after(&page).await, Card::Done(true));
-    assert_eq!(kept("claude").unwrap().secret, claude_token());
+    assert_eq!(
+        kept("claude").unwrap().sign_in,
+        Some(SignIn::Token(claude_token()))
+    );
     gone().await.unwrap();
 
     let mut given_up = SigningIn::begin(&world, "claude").await;
@@ -2552,7 +2562,7 @@ async fn a_real_claude_answers_on_a_new_machine() {
     };
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     let sign_in = wire::SharedSignIn {
-        secret: real.key("claude"),
+        sign_in: Some(SignIn::Token(real.key("claude"))),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();

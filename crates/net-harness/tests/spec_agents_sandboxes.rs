@@ -538,7 +538,7 @@ async fn real_desk() -> Option<World> {
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
-        secret: real.key("claude"),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(real.key("claude"))),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();

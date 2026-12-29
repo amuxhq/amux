@@ -567,7 +567,9 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
     share_file(&story.world, SHOP, ".env", &env);
     let sign_in = wire::SharedSignIn {
-        secret: "gho_PretendPretend0123456789".into(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(
+            "gho_PretendPretend0123456789".into(),
+        )),
         ..wire::SharedSignIn::default()
     };
     let desk = story.world.net.runtime("desk").unwrap();
@@ -964,7 +966,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
     let sign_in = wire::SharedSignIn {
-        secret: token.clone(),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(token.clone())),
         ..wire::SharedSignIn::default()
     };
     let sign_in = sign_in.encode_to_vec();

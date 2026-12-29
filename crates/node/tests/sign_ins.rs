@@ -13,6 +13,7 @@ use support::synthetic::quiet_launch;
 use support::*;
 use tokio::sync::mpsc;
 use wire::program_sign_in_card::State;
+use wire::shared_sign_in::SignIn;
 use wire::sign_in_for_sandboxes_request::Step;
 use wire::{
     ProgramSignInPage, SharedSignIn, SignInForSandboxesRequest, SignInForSandboxesResponse,
@@ -81,6 +82,11 @@ impl Device {
     }
 }
 
+/// `pass` as every sandbox is to have it.
+fn shared_pass(pass: &str) -> SignIn {
+    SignIn::Pass(sign_ins::pass::file(pass).unwrap())
+}
+
 /// The next card, as a person sees it.
 async fn card(
     cards: &mut (
@@ -132,7 +138,7 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
     steps.send(paste(CLAUDE_CODE)).await.unwrap();
     assert_eq!(card(&mut cards).await, State::Done(true));
     let kept = mac.kept("claude").unwrap();
-    assert_eq!(kept.secret, claude_token());
+    assert_eq!(kept.sign_in, Some(SignIn::Token(claude_token())));
     let year = 365 * DAY_S * 1000;
     let left = kept.ends_at_ms.unwrap() - jiff::Timestamp::now().as_millisecond();
     assert!((year - 600_000..=year).contains(&left), "{left}");
@@ -141,11 +147,14 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
     let pass = codex_pass(now - DAY_S, now + 9 * DAY_S);
     mac.vendor.signed_in_to_codex(&pass);
     mac.vendor.signed_in_to_github("gho_held");
-    for (program, secret) in [("codex", pass.as_str()), ("github", "gho_held")] {
+    for (program, sign_in) in [
+        ("codex", shared_pass(&pass)),
+        ("github", SignIn::Token("gho_held".into())),
+    ] {
         let (_steps, asked) = begin(program);
         let cards = service.sign_in_for_sandboxes(asked).await.unwrap();
         assert_eq!(card(&mut cards.into_inner()).await, State::Done(true));
-        assert_eq!(mac.kept(program).unwrap().secret, secret);
+        assert_eq!(mac.kept(program).unwrap().sign_in, Some(sign_in));
     }
     let codex = mac.kept("codex").unwrap();
     assert_eq!(codex.ends_at_ms, Some((now + 9 * DAY_S) * 1000));
@@ -173,7 +182,7 @@ async fn the_owning_computer_renews_codexs_pass_once() {
     mac.vendor.next_codex_pass(&next);
     let mut changes = mac.runtime.shared().changes();
     let sign_in = SharedSignIn {
-        secret: old,
+        sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
     };
@@ -182,7 +191,7 @@ async fn the_owning_computer_renews_codexs_pass_once() {
         .set("sign-in/codex", sign_in.encode_to_vec())
         .unwrap();
     tokio::time::timeout(PATIENCE, async {
-        while mac.kept("codex").unwrap().secret != next {
+        while mac.kept("codex").unwrap().sign_in != Some(shared_pass(&next)) {
             changes.changed().await.unwrap();
         }
     })
@@ -206,7 +215,7 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
     let next = codex_pass_of("work", now, now + 10 * DAY_S);
     mac.vendor.next_codex_pass(&next);
     let sign_in = SharedSignIn {
-        secret: old.clone(),
+        sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
     };
@@ -222,6 +231,6 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
     .await
     .expect("Codex to be asked");
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(mac.kept("codex").unwrap().secret, old);
+    assert_eq!(mac.kept("codex").unwrap().sign_in, Some(shared_pass(&old)));
     mac.stop().await;
 }

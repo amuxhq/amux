@@ -239,6 +239,8 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     config.skip_debug([
         ".amux.v1.SharedValue",
         ".amux.v1.SharedSignIn",
+        ".amux.v1.SharedSignIn.sign_in",
+        ".amux.v1.SharedSignIn.Variables",
         ".amux.v1.SharedSandboxProvider",
         ".amux.v1.SharedFile",
         ".amux.v1.SharedSecret",
@@ -266,6 +268,7 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.RunCommand.env",
         ".amux.v1.PromptSubmission.experimental",
         ".amux.v1.QueuedInput.experimental",
+        ".amux.v1.SharedSignIn.Variables.values",
         ".amux.v1.Snapshot.experimental",
     ]);
     // prost derives neither for a message with a map or with one that has one,

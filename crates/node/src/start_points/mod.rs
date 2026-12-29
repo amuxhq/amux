@@ -13,6 +13,7 @@ use github::{OnGitHub, Trouble};
 use prost::Message as _;
 use sign_ins::GITHUB;
 use wire::list_start_points_request::Of;
+use wire::shared_sign_in::SignIn;
 use wire::{ErrorCode, ListStartPointsResponse, SharedSignIn, StartBranch};
 
 use crate::grpc::{EventStream, wire_error};
@@ -193,7 +194,10 @@ impl ProfileRuntime {
         let name = format!("{SIGN_IN}{GITHUB}");
         self.shared().read(|list| {
             let sign_in = SharedSignIn::decode(list.get(&name)?).ok()?;
-            Some(sign_in.secret).filter(|secret| !secret.is_empty())
+            match sign_in.sign_in? {
+                SignIn::Token(token) => Some(token),
+                _ => None,
+            }
         })
     }
 }

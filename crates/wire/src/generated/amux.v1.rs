@@ -10582,20 +10582,56 @@ impl ::prost::Name for SharedSandboxProvider {
 }
 /// What a sandbox may have of one program's sign-in: `claude`, `codex`,
 /// `github`, or an ACP agent's id.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedSignIn {
-    /// Claude: the token `claude setup-token` made, or an API key. Codex: its
-    /// pass, never what gets the next one, or an API key. GitHub: the token.
-    /// An ACP agent: its API keys, a JSON object of the variables they go in.
-    #[prost(string, tag = "1")]
-    pub secret: ::prost::alloc::string::String,
     /// When it stops working, for one that does.
-    #[prost(int64, optional, tag = "2")]
+    #[prost(int64, optional, tag = "5")]
     pub ends_at_ms: ::core::option::Option<i64>,
     /// The host that gets the next one before then; empty when none does.
-    #[prost(bytes = "vec", tag = "3")]
+    #[prost(bytes = "vec", tag = "6")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(oneof = "shared_sign_in::SignIn", tags = "1, 2, 3, 4")]
+    pub sign_in: ::core::option::Option<shared_sign_in::SignIn>,
+}
+/// Nested message and enum types in `SharedSignIn`.
+pub mod shared_sign_in {
+    /// API keys, by the variable each is read from.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct Variables {
+        #[prost(btree_map = "string, string", tag = "1")]
+        pub values: ::prost::alloc::collections::BTreeMap<
+            ::prost::alloc::string::String,
+            ::prost::alloc::string::String,
+        >,
+    }
+    impl ::prost::Name for Variables {
+        const NAME: &'static str = "Variables";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SharedSignIn.Variables".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SharedSignIn.Variables".into()
+        }
+    }
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    #[prost(skip_debug)]
+    pub enum SignIn {
+        /// Claude's from `claude setup-token`, or GitHub's.
+        #[prost(string, tag = "1")]
+        Token(::prost::alloc::string::String),
+        #[prost(string, tag = "2")]
+        ApiKey(::prost::alloc::string::String),
+        /// The program's own sign-in file, as a sandbox is to have it. Codex's is
+        /// without what gets the next pass.
+        #[prost(bytes, tag = "3")]
+        Pass(::prost::alloc::vec::Vec<u8>),
+        /// What an ACP agent reads its keys from.
+        #[prost(message, tag = "4")]
+        Variables(Variables),
+    }
 }
 impl ::prost::Name for SharedSignIn {
     const NAME: &'static str = "SharedSignIn";
@@ -21064,7 +21100,7 @@ impl ::prost::Name for SignInProgramRequest {
         "type.googleapis.com/amux.v1.SignInProgramRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SignInProgramResponse {
     #[prost(message, optional, tag = "1")]
     pub card: ::core::option::Option<ProgramSignInCard>,

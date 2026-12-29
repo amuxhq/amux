@@ -118,14 +118,24 @@ message SharedSandboxProvider {
 // What a sandbox may have of one program's sign-in: `claude`, `codex`,
 // `github`, or an ACP agent's id.
 message SharedSignIn {
-  // Claude: the token `claude setup-token` made, or an API key. Codex: its
-  // pass, never what gets the next one, or an API key. GitHub: the token.
-  // An ACP agent: its API keys, a JSON object of the variables they go in.
-  string secret = 1;
+  // API keys, by the variable each is read from.
+  message Variables {
+    map<string, string> values = 1;
+  }
+  oneof sign_in {
+    // Claude's from `claude setup-token`, or GitHub's.
+    string token = 1;
+    string api_key = 2;
+    // The program's own sign-in file, as a sandbox is to have it. Codex's is
+    // without what gets the next pass.
+    bytes pass = 3;
+    // What an ACP agent reads its keys from.
+    Variables variables = 4;
+  }
   // When it stops working, for one that does.
-  optional int64 ends_at_ms = 2;
+  optional int64 ends_at_ms = 5;
   // The host that gets the next one before then; empty when none does.
-  bytes renewed_by_host_id = 3;
+  bytes renewed_by_host_id = 6;
 }
 
 message SharedFile {

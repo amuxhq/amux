@@ -21,6 +21,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use wire::program_sign_in_card::State;
+use wire::shared_sign_in::{SignIn, Variables};
 use wire::{
     ErrorCode, ProgramSignInCard, ProgramSignInStatus, SharedSignIn, SignInForSandboxesResponse,
     SignInProgramResponse,
@@ -99,12 +100,20 @@ fn held(list: &List) -> impl Iterator<Item = (&str, SharedSignIn)> {
         .filter_map(|(program, _, value)| Some((program, SharedSignIn::decode(value).ok()?)))
 }
 
+/// Codex's pass, where `sign_in` is one.
+fn pass_of(sign_in: &SharedSignIn) -> Option<Pass> {
+    match sign_in.sign_in.as_ref()? {
+        SignIn::Pass(file) => Pass::read(file),
+        _ => None,
+    }
+}
+
 /// When `own` is next to renew Codex's pass; never when another computer
 /// does, or none can.
 fn renew_at_ms(list: &List, own: HostId) -> Option<i64> {
     let (_, sign_in) = held(list).find(|(program, _)| *program == CODEX)?;
     let ours = sign_in.renewed_by_host_id == own.as_bytes();
-    let pass = Pass::read(&sign_in.secret).filter(|_| ours)?;
+    let pass = pass_of(&sign_in).filter(|_| ours)?;
     Some(pass.renew_at_ms())
 }
 
@@ -143,7 +152,7 @@ impl ProfileRuntime {
         steps
             .map(move |mut step| {
                 if let Some(mut sign_in) = step.sign_in.take() {
-                    if program == CODEX && Pass::read(&sign_in.secret).is_some() {
+                    if program == CODEX && pass_of(&sign_in).is_some() {
                         sign_in.renewed_by_host_id.clone_from(&renewed_by_host_id);
                     }
                     if let Err(error) = keep(&shared, &program, &sign_in) {
@@ -176,7 +185,7 @@ impl ProfileRuntime {
                 program.name
             )),
             false => done(SharedSignIn {
-                secret: keys::write(&keys),
+                sign_in: Some(SignIn::Variables(Variables { values: keys })),
                 ..Default::default()
             }),
         })
@@ -244,7 +253,6 @@ impl ProfileRuntime {
             .shared()
             .read(|list| list.get(&name).map(<[u8]>::to_vec))
             .ok_or("it is no longer shared")?;
-        let pass_of = |sign_in: &SharedSignIn| Pass::read(&sign_in.secret);
         let old = SharedSignIn::decode(&*before)
             .ok()
             .and_then(|held| pass_of(&held));
@@ -347,6 +355,8 @@ async fn run_helper(
 
 #[cfg(test)]
 mod tests {
+    use sign_ins::pass;
+
     use super::*;
 
     const MAC: HostId = HostId::from_u128(1);
@@ -357,12 +367,13 @@ mod tests {
     fn the_owning_computer_renews_a_pass_at_its_half() {
         let mut list = List::default();
         assert_eq!(renew_at_ms(&list, MAC), None);
-        for (secret, expected) in [
-            (provider_fakes::sign_in::codex_pass(100, 300), Some(200_000)),
-            ("sk-proj-key".to_owned(), None),
+        let pass = pass::file(&provider_fakes::sign_in::codex_pass(100, 300)).unwrap();
+        for (sign_in, expected) in [
+            (SignIn::Pass(pass), Some(200_000)),
+            (SignIn::ApiKey("sk-proj-key".to_owned()), None),
         ] {
             let sign_in = SharedSignIn {
-                secret,
+                sign_in: Some(sign_in),
                 ends_at_ms: Some(300_000),
                 renewed_by_host_id: MAC.as_bytes().to_vec(),
             };

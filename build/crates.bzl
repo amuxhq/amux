@@ -1321,6 +1321,7 @@ CRATES = {
     "qualification": {
         "version": "0.1.0",
         "deps": [
+            "//crates/link-layer:link-layer",
             "//crates/net-harness:net-harness",
             "//crates/node:node",
             "//crates/os:os",

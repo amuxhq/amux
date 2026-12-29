@@ -399,7 +399,7 @@ it does not know is logged and ignored, so the same file serves the relay
 versions either side of a deploy or a rollback:
 
 ```toml
-host_name = "eu1.amux.sh"   # the name credentials are minted for
+host_name = "eu-central-1.amux.sh"   # the name credentials are minted for
 tcp_port = 443              # the TLS listener; credentials name this port
 udp_port = 443              # the QUIC listener; the TCP port when absent
 cloud_url = "https://amux.sh"
@@ -502,6 +502,21 @@ operator's credential command when it is needed
 authorization code and every token are used and dropped; the account
 identifier is not printed at all. When the address, the password or the
 login form is missing, a recipe names which and exits non-zero.
+
+## Checking a relay
+
+A relay can run, listen and still refuse everyone: its `host_name` or port may
+differ from the ones credentials name, or it may not reach the account service's
+keys. `relay-check` links to it as a host does, over QUIC and then over TCP, and
+fails unless the relay admits the credential on both:
+
+```sh
+printf %s "$TOKEN" | scripts/buck2 run //crates/qualification:relay-check -- eu-central-1.amux.sh 443
+```
+
+The credential must name that relay. The account service prints one for an
+account that does not exist, good for five minutes (`relay-token <relay>`), so a
+check needs nobody's account and reaches nobody's devices.
 
 ## Which cloud a pairing invitation names
 

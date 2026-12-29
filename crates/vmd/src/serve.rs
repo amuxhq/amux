@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
@@ -29,13 +29,15 @@ use wire::{
 };
 
 use crate::machine::{Size, clear};
-use crate::service::{Done, Failed, Power, Service, TOOLS_EVERY, Told};
+use crate::service::{Done, FIRECRACKER, Failed, Power, Service, TOOLS_EVERY, Told};
 use crate::update::{self, Takes};
-use crate::{guest, image, setup, tools};
+use crate::{guest, host, image, setup, tools};
 
 /// Often enough that a machine writing as fast as it can doesn't fill what
 /// is kept free in between.
 const LOOK_AT_ROOM_EVERY: Duration = Duration::from_secs(1);
+/// How far a machine's clock may be from this computer's.
+const OFF_BY: Duration = Duration::from_secs(1);
 /// How long after a download failed it is tried again.
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 /// The most links a machine has open at once. It needs one; the last may be
@@ -44,22 +46,54 @@ const OPEN_LINKS: usize = 4;
 /// How much of a link is read at a time.
 const BUFFER: usize = 256 * 1024;
 
-/// Runs the service until it is killed. Its machines don't notice.
+/// Runs a server's service until it is killed. Its machines don't notice.
 /// `version` is which amux this is.
 pub async fn serve(version: Version) -> Result<()> {
-    let service =
-        tokio::task::spawn_blocking(|| Service::open(Path::new(crate::setup::ROOT))).await??;
-    tokio::spawn(prepare(service.clone(), std::env::current_exe()?));
-    let keeper = service.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(LOOK_AT_ROOM_EVERY);
-            if let Err(error) = keeper.keep_room() {
-                tracing::warn!("{error:#}");
-            }
+    let open = || {
+        let root = Path::new(setup::ROOT);
+        setup::mount_pool(root)?;
+        let fingerprint = host::fingerprint(FIRECRACKER)?;
+        Service::open(root, fingerprint, |store, config| {
+            Ok(Arc::new(host::Server::ready(store, config.network)?))
+        })
+    };
+    let service = tokio::task::spawn_blocking(open).await??;
+    answer_on(Path::new(vm_core::SOCKET), service, version).await
+}
+
+/// Puts machines to sleep while there is still room to, and keeps their
+/// clocks right, until nothing else has the service.
+fn keep(service: &Weak<Service>) {
+    // Neither moves while the computer sleeps, and only one of them is told
+    // the time by others.
+    let ahead = || {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        (since.unwrap_or_default(), Instant::now())
+    };
+    let mut before = ahead();
+    loop {
+        std::thread::sleep(LOOK_AT_ROOM_EVERY);
+        let Some(service) = service.upgrade() else {
+            return;
+        };
+        if let Err(error) = service.keep_room() {
+            tracing::warn!("{error:#}");
         }
-    });
-    let socket = Path::new(vm_core::SOCKET);
+        let now = ahead();
+        let should_be = before.0 + (now.1 - before.1);
+        if should_be.abs_diff(now.0) > OFF_BY {
+            service.set_clocks();
+            before = now;
+        }
+    }
+}
+
+/// Answers for `service` on `socket`, and gets what its machines need.
+pub async fn answer_on(socket: &Path, service: Arc<Service>, version: Version) -> Result<()> {
+    let mut at_work = JoinSet::new();
+    at_work.spawn(prepare(service.clone()));
+    let keeper = Arc::downgrade(&service);
+    std::thread::spawn(move || keep(&keeper));
     let calls = Calls {
         service: service.clone(),
         listening: Arc::default(),
@@ -84,31 +118,31 @@ pub async fn serve(version: Version) -> Result<()> {
 }
 
 /// Gets the image and the tools, and newer tools as they come out.
-async fn prepare(service: Arc<Service>, amux: PathBuf) {
+async fn prepare(service: Arc<Service>) {
     let store = service.root.join("store");
     let image = service.config().image;
-    let mut has_image = false;
+    let mut current = None;
     loop {
         let got = async {
-            if !has_image {
+            let image = if let Some(current) = &current {
+                PathBuf::clone(current)
+            } else {
                 let images = store.join("images");
                 // The one before does while a newer one downloads.
                 if let Some(found) = image::found(&images)? {
                     service.image_is(found);
                 }
-                let current = image::ready(&images, &image, |percent| {
-                    service.downloaded(percent);
-                })
-                .await?;
-                service.image_is(current.clone());
-                image::keep_only(&images, &current)?;
-                has_image = true;
-            }
+                let downloaded = |percent| service.downloaded(percent);
+                let ready = service.host().image(&images, &image, &downloaded).await?;
+                service.image_is(ready.clone());
+                image::keep_only(&images, &ready)?;
+                current.insert(ready).clone()
+            };
             let tools = store.join("tools");
             if let Some(found) = tools::found(&tools)? {
                 service.tools_are(found);
             }
-            let newest = tools::ready(&tools, &amux).await?;
+            let newest = tools::ready(service.host(), &tools, &image).await?;
             service.tools_are(newest.clone());
             tools::keep_only(&tools, &newest)?;
             anyhow::Ok(())
@@ -187,6 +221,9 @@ impl Calls {
     }
 
     async fn take_up(&self, mut parts: Streaming<UpdateMachineServiceRequest>) -> Done<()> {
+        if !self.service.host().takes_updates() {
+            return Err(Failed::Refused("This service is its amux.".into()));
+        }
         let _one = self.updating.lock().await;
         let first = parts.message().await.context("nothing arrived")?;
         let Some(Part::Manifest(manifest)) = first.and_then(|first| first.part) else {
@@ -320,9 +357,8 @@ impl MachineService for Calls {
         let told = self.ask(move |service| {
             let config = service.config();
             let largest = service.largest();
-            let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
             Ok(DescribeMachinesResponse {
-                server_name: name.trim().to_owned(),
+                server_name: os::system::computer_name().unwrap_or_default(),
                 limits: Some(MachineLimits {
                     memory_mib: config.memory_mib,
                     disk_bytes: config.disk_bytes,

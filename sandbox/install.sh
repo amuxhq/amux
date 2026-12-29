@@ -4,7 +4,7 @@
 # and until that is published Fly Sprites and E2B run it themselves. amux and
 # the agents aren't in it, because they change most days and this doesn't.
 #
-# Run as root, on x86-64. Run again after it was cut off, it finishes.
+# Run as root, on x86-64 or ARM. Run again after it was cut off, it finishes.
 # $KERNEL is a kernel to install, where the machine has none of its own.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive HOME=/root
@@ -18,7 +18,7 @@ dpkg --configure -a
 apt-get update -q
 apt-get install -yq --no-install-recommends \
   systemd systemd-sysv systemd-resolved systemd-timesyncd dbus udev kmod ${KERNEL-} \
-  iproute2 iptables iputils-ping dnsutils netcat-openbsd socat openssh-client \
+  iproute2 iptables nftables iputils-ping dnsutils netcat-openbsd socat openssh-client \
   ca-certificates curl wget gnupg sudo locales tzdata less man-db nano vim-tiny \
   procps psmisc lsof strace htop tmux file tree rsync zip unzip xz-utils zstd bzip2 \
   git git-lfs gh jq ripgrep fd-find sqlite3 shellcheck \
@@ -36,19 +36,30 @@ ln -sf /usr/bin/fdfind /usr/local/bin/fd
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /var/log/*.log /var/log/apt
 
 # Ubuntu's Node, Go and Rust are too old for most repositories.
-NODE=26.15.1 NODE_SHA=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
-GO=1.27.5 GO_SHA=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
-UV=0.14.0 UV_SHA=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
-RUSTUP=1.29.4 RUSTUP_SHA=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+NODE=26.15.1 GO=1.27.5 UV=0.14.0 RUSTUP=1.29.4
+case $(uname -m) in
+  aarch64)
+    ARCH=aarch64 NODE_ARCH=arm64 GO_ARCH=arm64
+    NODE_SHA=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420
+    GO_SHA=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+    UV_SHA=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
+    RUSTUP_SHA=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;;
+  *)
+    ARCH=x86_64 NODE_ARCH=x64 GO_ARCH=amd64
+    NODE_SHA=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+    GO_SHA=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+    UV_SHA=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+    RUSTUP_SHA=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;;
+esac
 fetch() { curl -fsSL --retry 3 "$1" -o /tmp/got && echo "$2  /tmp/got" | sha256sum -c --quiet; }
-fetch https://nodejs.org/dist/v$NODE/node-v$NODE-linux-x64.tar.xz $NODE_SHA
+fetch https://nodejs.org/dist/v$NODE/node-v$NODE-linux-$NODE_ARCH.tar.xz $NODE_SHA
 tar -xJf /tmp/got -C /usr/local --strip-components=1 --no-same-owner --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE'
-fetch https://go.dev/dl/go$GO.linux-amd64.tar.gz $GO_SHA
+fetch https://go.dev/dl/go$GO.linux-$GO_ARCH.tar.gz $GO_SHA
 rm -rf /usr/local/go && tar -xzf /tmp/got -C /usr/local --no-same-owner
 ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
-fetch https://github.com/astral-sh/uv/releases/download/$UV/uv-x86_64-unknown-linux-gnu.tar.gz $UV_SHA
+fetch https://github.com/astral-sh/uv/releases/download/$UV/uv-$ARCH-unknown-linux-gnu.tar.gz $UV_SHA
 tar -xzf /tmp/got -C /usr/local/bin --strip-components=1 --no-same-owner
-fetch https://static.rust-lang.org/rustup/archive/$RUSTUP/x86_64-unknown-linux-gnu/rustup-init $RUSTUP_SHA
+fetch https://static.rust-lang.org/rustup/archive/$RUSTUP/$ARCH-unknown-linux-gnu/rustup-init $RUSTUP_SHA
 chmod +x /tmp/got && mv /tmp/got /tmp/rustup-init
 /usr/local/bin/npm install -g --silent corepack && /usr/local/bin/corepack enable && rm -rf /root/.npm
 

@@ -835,7 +835,10 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
 | [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
 | [`vm-core`](../crates/vm-core/README.md) | A server's virtual machines for sandboxes: the next step for one, whatever went wrong before, and whether another fits. |
-| [`vmd`](../crates/vmd/README.md) | The root service that holds those machines, `amux vmd`, and turning it on and off. See [sandboxes on a server](SANDBOX_SERVERS.md). |
+| [`vmd`](../crates/vmd/README.md) | The service that holds those machines, root's on a server (`amux vmd`) and the daemon's own on a Mac, and turning it on and off. See [sandboxes on a server](SANDBOX_SERVERS.md) and [on a Mac](MAC_SANDBOXES.md). |
+| [`vm-devices`](../crates/vm-devices/README.md) | What a virtual machine on a Mac has in place of hardware, without the Mac: disks, sockets, memory given back, and what is saved. |
+| [`mac-vm`](../crates/mac-vm/README.md) | Runs one Linux virtual machine on a Mac and puts it to sleep, `amux internal machine`. |
+| [`vm-net`](../crates/vm-net/README.md) | The network of such a machine, from inside it. |
 | [`shared-values`](../crates/shared-values/README.md) | The named values a person's devices share, merging them, and the file they are kept in. |
 | [`secret-core`](../crates/secret-core/README.md) | What an agent may use a person's key for: which calls an answer covers and when that ends, what a web request does, and hiding a key in what comes back. |
 | [`secret-lock`](../crates/secret-lock/README.md) | The lock on the keys a person saves for their agents, and handing what opens them to another of their devices. |

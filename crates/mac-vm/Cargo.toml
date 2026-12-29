@@ -1,0 +1,24 @@
+[package]
+name = "mac-vm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Runs one Linux virtual machine on a Mac, and puts it to sleep"
+publish = false
+
+[[bin]]
+name = "mac-vm"
+path = "src/bin/mac-vm.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vm-devices = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+socket2 = { workspace = true }
+
+[lints]
+workspace = true

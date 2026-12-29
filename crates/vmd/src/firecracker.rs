@@ -9,6 +9,9 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use vm_core::Process;
 
+use crate::host::Place;
+use crate::machine::{Machine, Made};
+
 /// Saving 8 GB to a slow disk takes minutes.
 const PATIENCE: Duration = Duration::from_secs(600);
 /// From a process starting to its socket answering.
@@ -108,9 +111,63 @@ pub fn load(socket: &Path, state: &Path, memory: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What a machine is started with.
+pub fn boot_config(machine: &Machine, place: Place, made: &Made) -> serde_json::Value {
+    let id = machine.id();
+    let (inside, outside) = (place.inside(), place.outside());
+    let name = &machine.name;
+    let args = format!(
+        "root=/dev/vda rw console=ttyS0 quiet loglevel=3 reboot=k panic=1 net.ifnames=0 \
+         systemd.show_status=no systemd.hostname={name} systemd.machine_id={id} \
+         ip={inside}::{outside}:255.255.255.252:{name}:eth0:none:{outside}"
+    );
+    let drive = |id: &str, own: bool| {
+        json!({
+            "drive_id": id,
+            "path_on_host": machine.file(id),
+            "is_root_device": own,
+            "is_read_only": !own,
+            // Without this the machine's flushes are ignored, and a power
+            // cut loses what a database had made sure of.
+            "cache_type": "Writeback",
+            // Files deleted inside give their room back.
+            "discard": own,
+        })
+    };
+    json!({
+        "boot-source": { "kernel_image_path": machine.file("kernel"), "boot_args": args },
+        "machine-config": {
+            "vcpu_count": made.size.cpus,
+            "mem_size_mib": made.size.memory_mib,
+        },
+        "drives": [drive("disk", true), drive("tools", false)],
+        "network-interfaces": [{
+            "iface_id": "eth0",
+            "guest_mac": place.mac(),
+            "host_dev_name": place.tap(),
+        }],
+        // What it stops using goes back to the server while it runs.
+        // Nothing is ever taken from it.
+        "balloon": {
+            "amount_mib": 0,
+            "deflate_on_oom": false,
+            "free_page_reporting": true,
+        },
+        "vsock": { "guest_cid": 3, "uds_path": machine.file("vsock") },
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
+    use crate::machine::Size;
+
+    const SIZE: Size = Size {
+        cpus: 2,
+        memory_mib: 4096,
+    };
 
     /// A stream that hands out one byte at a time.
     struct Drip(Vec<u8>);
@@ -123,6 +180,27 @@ mod tests {
             into[0] = self.0.remove(0);
             Ok(1)
         }
+    }
+
+    /// Without it a server never gets back what a machine once used.
+    #[test]
+    fn a_machine_starts_able_to_give_memory_back() {
+        let machine = Machine::of_a_test(PathBuf::from("/machines/a"));
+        let place = Place {
+            network: [10, 213],
+            number: 1,
+        };
+        let made = Made {
+            number: 1,
+            copy: None,
+            asked: SIZE,
+            size: SIZE,
+            at_ms: 0,
+            links_to: None,
+        };
+        let config = boot_config(&machine, place, &made);
+        assert_eq!(config["balloon"]["free_page_reporting"], json!(true));
+        assert_eq!(config["balloon"]["amount_mib"], json!(0));
     }
 
     #[test]

@@ -1,0 +1,16 @@
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "cargo_deps")
+
+DEPS = cargo_deps()
+
+amux_rust_library(
+    deps = DEPS,
+)
+
+# Not shipped: the engine by itself, to try it with.
+amux_rust_binary(
+    name = "mac-vm",
+    crate_root = "src/bin/mac-vm.rs",
+    srcs = glob(["src/bin/**/*.rs"]),
+    deps = DEPS,
+    tool = True,
+)

@@ -1,13 +1,21 @@
 //! What a machine needs of the server: a process of its own, a network of
 //! its own, and to be on the hardware its memory was saved on.
 
-use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use anyhow::{Context as _, Result, bail};
+use futures_util::future::BoxFuture;
+use vm_core::Process;
+
+use crate::firecracker;
+use crate::image::{self, make_filesystem};
+use crate::machine::{First, Host, Machine};
+use crate::setup::{self, set_mode};
+use crate::tools::{self, Architecture};
 
 /// The user Firecracker runs as, which owns nothing else.
 pub const VM_USER: &str = "amux-vm";
@@ -398,6 +406,155 @@ table inet {TAP} {{
 }}
 "#
     )
+}
+
+/// A Linux server, as machines see it.
+pub struct Server {
+    pub network: [u8; 2],
+    pub firecracker: PathBuf,
+    pub machines: PathBuf,
+    /// Firecracker's user and group.
+    pub user: (u32, u32),
+}
+
+impl Server {
+    /// Has this server ready to run what is in `store`.
+    pub fn ready(store: &Path, network: [u8; 2]) -> Result<Self> {
+        // Firecracker's user passes through these to its own machine's
+        // folder, and can list neither.
+        let machines = store.join("machines");
+        set_mode(store, 0o711)?;
+        set_mode(&machines, 0o711)?;
+        command(
+            "systemctl",
+            &["set-property", "--runtime", SLICE, "CPUWeight=20"],
+        )?;
+        set_rules(network)?;
+        let id = |flag| command("id", &[flag, VM_USER]);
+        Ok(Server {
+            network,
+            firecracker: firecracker(),
+            machines,
+            user: (id("-u")?.trim().parse()?, id("-g")?.trim().parse()?),
+        })
+    }
+
+    fn place(&self, machine: &Machine) -> Place {
+        Place {
+            network: self.network,
+            number: machine.number,
+        }
+    }
+}
+
+impl Host for Server {
+    fn address(&self, machine: &Machine) -> String {
+        self.place(machine).inside()
+    }
+
+    fn is_alive(&self, machine: &Machine) -> bool {
+        self.place(machine).is_alive()
+    }
+
+    fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()> {
+        let place = self.place(machine);
+        place.make_network()?;
+        let (api, config) = (machine.file("api"), machine.file("boot.json"));
+        let mut args = vec!["--api-sock", text(&api)?];
+        if let First::Boot(made) = first {
+            fs::write(
+                &config,
+                firecracker::boot_config(machine, place, made).to_string(),
+            )?;
+            self.hand_over(&config)?;
+            args.extend(["--config-file", text(&config)?]);
+        }
+        place.spawn(&self.firecracker, &self.machines, &machine.dir, &args)
+    }
+
+    fn end(&self, machine: &Machine) -> Result<()> {
+        self.place(machine).end()
+    }
+
+    fn state(&self, machine: &Machine) -> Result<Process> {
+        firecracker::state(&machine.file("api"))
+    }
+
+    fn set_running(&self, machine: &Machine, running: bool) -> Result<()> {
+        firecracker::set_running(&machine.file("api"), running)
+    }
+
+    fn save(&self, machine: &Machine, folder: &Path) -> Result<()> {
+        let (state, memory) = (folder.join("state"), folder.join("memory"));
+        firecracker::save(&machine.file("api"), &state, &memory)
+    }
+
+    fn load(&self, machine: &Machine, folder: &Path) -> Result<()> {
+        let (state, memory) = (folder.join("state"), folder.join("memory"));
+        firecracker::load(&machine.file("api"), &state, &memory)
+    }
+
+    fn held_mib(&self, machine: &Machine) -> Option<u64> {
+        self.place(machine).holds_mib()
+    }
+
+    fn before_save(&self, machine: &Machine, memory: &Path) -> Result<()> {
+        self.place(machine).drop_given_back(memory)
+    }
+
+    fn network_is_open(&self, machine: &Machine) -> bool {
+        self.place(machine).network_is_open()
+    }
+
+    fn set_network(&self, machine: &Machine, open: bool) -> Result<()> {
+        self.place(machine).set_network(open)
+    }
+
+    fn forget(&self, machine: &Machine) {
+        self.place(machine).remove_network();
+    }
+
+    fn hand_over(&self, path: &Path) -> io::Result<()> {
+        set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })?;
+        std::os::unix::fs::chown(path, Some(self.user.0), Some(self.user.1))
+    }
+
+    fn free_memory_mib(&self, _: &[&Machine]) -> Result<u64> {
+        memory_for_machines()
+    }
+
+    fn image<'a>(
+        &'a self,
+        images: &'a Path,
+        name: &'a str,
+        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+    ) -> BoxFuture<'a, Result<PathBuf>> {
+        Box::pin(image::ready(images, name, downloaded))
+    }
+
+    fn architecture(&self) -> &'static Architecture {
+        &tools::X86_64
+    }
+
+    fn amux(&self, _: &Path) -> Result<PathBuf> {
+        Ok(std::env::current_exe()?)
+    }
+
+    fn make_tools(&self, _: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
+        make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
+    }
+
+    fn takes_updates(&self) -> bool {
+        true
+    }
+
+    fn begin_turning_off(&self, _: &Path, account: &str) -> Result<()> {
+        setup::begin_turning_off(account)
+    }
+}
+
+fn text(path: &Path) -> Result<&str> {
+    path.to_str().context("a path isn't text")
 }
 
 #[cfg(test)]

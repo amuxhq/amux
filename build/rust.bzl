@@ -408,6 +408,7 @@ _WHEN = {
     "cfg(unix)": (True, _NOT_UNIX),
     "cfg(windows)": (False, ["prelude//os:windows"]),
     'cfg(target_os = "macos")': (False, ["prelude//os:macos"]),
+    'cfg(target_os = "linux")': (False, ["prelude//os:linux"]),
     'cfg(target_os = "ios")': (False, ["prelude//os:iphoneos"]),
     'cfg(target_os = "android")': (False, ["prelude//os:android"]),
     'cfg(any(target_os = "ios", target_os = "android"))': (False, _PHONES),

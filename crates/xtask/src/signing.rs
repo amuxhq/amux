@@ -27,6 +27,8 @@ pub const DEVELOPER_ID: &str = "Developer ID Application";
 /// what macOS keys privacy grants and the login item's attribution to,
 /// together with the team.
 pub const IDENTIFIER: &str = "sh.amux.cli";
+/// What macOS lets the binary do for it: run virtual machines, for sandboxes.
+pub const ENTITLEMENTS: &str = "crates/mac-vm/hypervisor.plist";
 
 /// The SHA-1 of this Mac's Developer ID Application identity, which
 /// `codesign --sign` takes, so the name that carries the Team ID is never

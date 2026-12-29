@@ -1381,8 +1381,10 @@ release key. It needs no Mac and no access to amux.sh.
 
 `just amux release` signs `amux-macos-arm64` on the release Mac with the
 Developer ID Application certificate in the login keychain, under the hardened
-runtime and a secure timestamp, with the stable identifier `sh.amux.cli`,
-before recording its digest in the tag and uploading it to the GitHub Release.
+runtime and a secure timestamp, with the stable identifier `sh.amux.cli` and
+the entitlement in `crates/mac-vm/hypervisor.plist`, without which macOS runs
+no virtual machine for it, before recording its digest in the tag and uploading
+it to the GitHub Release.
 A nightly is signed the same way in CI, with the same certificate from the
 `nightly` environment ([The nightly key](#the-nightly-key)).
 

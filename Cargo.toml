@@ -80,7 +80,10 @@ members = [
     "crates/store",
     "crates/supervisor-core",
     "crates/workspace-core",
+    "crates/mac-vm",
     "crates/vm-core",
+    "crates/vm-devices",
+    "crates/vm-net",
     "crates/vmd",
     "crates/simnet",
     "crates/test-chats",
@@ -125,8 +128,11 @@ source-tree = { path = "crates/source-tree" }
 socket-core = { path = "crates/socket-core" }
 supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
+mac-vm = { path = "crates/mac-vm" }
 vm-core = { path = "crates/vm-core" }
 secret-core = { path = "crates/secret-core" }
+vm-devices = { path = "crates/vm-devices" }
+vm-net = { path = "crates/vm-net" }
 vmd = { path = "crates/vmd" }
 sandbox-core = { path = "crates/sandbox-core" }
 sandbox-fakes = { path = "crates/sandbox-fakes" }

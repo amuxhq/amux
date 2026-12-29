@@ -106,10 +106,14 @@ fn random(below: u64) -> u64 {
     next % below
 }
 
+/// `$VMD_KILL` does it where there is no systemd.
 fn kill(unit: &str) {
-    let _ = Command::new("systemctl")
-        .args(["kill", "--signal=KILL", unit])
-        .status();
+    let _ = match std::env::var_os("VMD_KILL") {
+        Some(script) => Command::new(script).arg(unit).status(),
+        None => Command::new("systemctl")
+            .args(["kill", "--signal=KILL", unit])
+            .status(),
+    };
 }
 
 fn median(mut times: Vec<Duration>) -> (f64, f64) {
@@ -418,7 +422,7 @@ pub async fn fills(memory_mib: u32) -> Result<()> {
     run(busy, BUSY).await?;
     create(writer, memory_mib, None).await?;
     // Most of the room is taken at once, so that this ends in a minute.
-    let free = vmd::free_space(store)?;
+    let free = os::fs::free_space(store)?;
     let take = free.saturating_sub((u64::from(memory_mib) * 2) << 20) / 4 * 3;
     let taken = Command::new("fallocate")
         .args(["-l", &take.to_string()])
@@ -444,7 +448,7 @@ pub async fn fills(memory_mib: u32) -> Result<()> {
     println!(
         "both asleep after {:.1}s, with {} MB free",
         started.elapsed().as_secs_f64(),
-        vmd::free_space(store)? >> 20
+        os::fs::free_space(store)? >> 20
     );
     let refused = start(busy).await.err().context("it woke on a full disk")?;
     println!("asked to wake: {refused:#}");

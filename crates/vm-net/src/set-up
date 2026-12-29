@@ -1,0 +1,32 @@
+#!/bin/sh
+# Has the system hand every connection and datagram that would leave the
+# machine to a program on this port, whichever program or container it is
+# from. Run again, it changes nothing.
+set -e
+port=$1 own=$2 names=$3
+modprobe -a dummy nft_tproxy nft_fib_ipv4 vmw_vsock_virtio_transport 2>/dev/null || true
+if ! ip link show amux0 >/dev/null 2>&1; then
+  ip link add amux0 type dummy
+fi
+ip address replace "$own/30" dev amux0
+ip link set amux0 up
+ip route replace default via "$names" dev amux0
+# What is marked stays here, whoever it is for.
+while ip rule del fwmark 0xa lookup 100 2>/dev/null; do :; done
+ip rule add fwmark 0xa lookup 100
+ip route replace local 0.0.0.0/0 dev lo table 100
+nft -f - <<RULES
+table ip amux
+delete table ip amux
+table ip amux {
+  chain leaves {
+    type route hook output priority mangle
+    oifname "amux0" meta l4proto { tcp, udp } meta mark set 0xa
+  }
+  chain arrives {
+    type filter hook prerouting priority mangle
+    meta mark 0xa meta l4proto { tcp, udp } tproxy to 127.0.0.1:$port accept
+    fib daddr oifname "amux0" meta l4proto { tcp, udp } meta mark set 0xa tproxy to 127.0.0.1:$port accept
+  }
+}
+RULES

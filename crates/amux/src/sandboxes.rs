@@ -1,5 +1,5 @@
-//! `amux setup sandboxes`: makes this Linux server a place sandboxes can
-//! run, or stops it being one.
+//! `amux setup sandboxes`: makes this computer a place sandboxes can run, or
+//! stops it being one.
 
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::Path;
@@ -9,6 +9,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use node::own_server::Account;
 use vm_core::{Amounts, Root};
+
+mod this_mac;
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
@@ -25,7 +27,7 @@ pub struct Options {
     /// Take what is suggested for anything not given, without asking.
     #[arg(long)]
     yes: bool,
-    /// Delete every sandbox on this server and all that was installed for
+    /// Delete every sandbox on this computer and all that was installed for
     /// them.
     #[arg(long, conflicts_with_all = ["memory", "disk", "account"])]
     off: bool,
@@ -44,6 +46,9 @@ pub struct Options {
 
 /// `config` is the file named for this account's amux, if one was.
 pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
+    if cfg!(target_os = "macos") {
+        return this_mac::run(options, config).await;
+    }
     let is_root = vmd::is_root()?;
     if options.update {
         return vmd::update(version()?).await;
@@ -120,9 +125,9 @@ fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
     }
     let suggested = before.unwrap_or_else(|| server.suggest());
     let ask = !options.yes && std::io::stdin().is_terminal();
-    let choose = |what, given: Option<u32>, suggested, free| match given {
+    let choose = |what, given: Option<u32>, suggested, free: u64| match given {
         Some(gb) => Ok(gb),
-        None if ask => choose(what, suggested, free),
+        None if ask => choose(&format!("{what}, in GB ({free} free)"), suggested),
         None => Ok(suggested),
     };
     let amounts = Amounts {
@@ -236,8 +241,8 @@ fn begin(options: &Options) -> Result<()> {
 }
 
 /// Asks for a number of GB, with `suggested` for an empty answer.
-fn choose(what: &str, suggested: u32, free: u64) -> Result<u32> {
-    print!("{what}, in GB ({free} free) [{suggested}]: ");
+fn choose(what: &str, suggested: u32) -> Result<u32> {
+    print!("{what} [{suggested}]: ");
     std::io::stdout().flush()?;
     let mut typed = String::new();
     std::io::stdin().lock().read_line(&mut typed)?;
@@ -254,17 +259,18 @@ fn choose(what: &str, suggested: u32, free: u64) -> Result<u32> {
 fn goes(sandboxes: Result<Vec<String>>) -> Option<String> {
     match sandboxes.as_deref() {
         Ok([]) => None,
-        Ok([_]) => Some("the sandbox on this server and all the work in it".to_owned()),
+        Ok([_]) => Some("the sandbox on this computer and all the work in it".to_owned()),
         Ok(all) => Some(format!("{} sandboxes and all the work in them", all.len())),
         Err(why) => Some(format!(
-            "every sandbox on this server, which amux couldn't look for ({why:#}), and all the \
+            "every sandbox on this computer, which amux couldn't look for ({why:#}), and all the \
              work in them"
         )),
     }
 }
 
-fn turn_off(yes: bool) -> Result<()> {
-    if let Some(these) = goes(vmd::sandboxes())
+/// Has whoever is there say yes to losing `sandboxes`, unless they did.
+fn confirm(sandboxes: Result<Vec<String>>, yes: bool) -> Result<()> {
+    if let Some(these) = goes(sandboxes)
         && !yes
     {
         println!("This deletes {these} that isn't pushed.");
@@ -276,6 +282,11 @@ fn turn_off(yes: bool) -> Result<()> {
             bail!("Nothing was removed.");
         }
     }
+    Ok(())
+}
+
+fn turn_off(yes: bool) -> Result<()> {
+    confirm(vmd::sandboxes(), yes)?;
     vmd::turn_off()?;
     println!("✓ Sandboxes are off, and everything they had on this server is gone.");
     Ok(())

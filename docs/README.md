@@ -78,6 +78,8 @@ paths to the `.md` files, so they work both here and on the site.
 - [Secrets](SECRETS.md) — what opens a person's secrets, how each device guards its copy, and letting another in.
 - [Sandboxes on a server](SANDBOX_SERVERS.md) — how a person's own Linux server holds sandboxes: the root service,
   a machine's steps through sleep and wake, what is kept when, limits and network.
+- [Sandboxes on a Mac](MAC_SANDBOXES.md) — an experiment: the same on a person's own Mac, with amux's own small
+  virtual machine engine, and what differs.
 - [Supervisor](SUPERVISOR.md) — `amux supervise`, login items, stopping, updates and channels, overlap and
   rollback, keep-awake.
 

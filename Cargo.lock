@@ -227,6 +227,7 @@ dependencies = [
  "journal",
  "libc",
  "log-file",
+ "mac-vm",
  "node",
  "os",
  "patience",
@@ -258,6 +259,7 @@ dependencies = [
  "ui-state",
  "uuid",
  "vm-core",
+ "vm-net",
  "vmd",
  "wire",
 ]
@@ -3089,6 +3091,18 @@ name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+
+[[package]]
+name = "mac-vm"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "socket2",
+ "vm-devices",
+]
 
 [[package]]
 name = "matchers"
@@ -6693,9 +6707,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-devices"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "vm-net"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "socket2",
+ "tokio",
+ "tracing",
+ "vm-devices",
+]
+
+[[package]]
 name = "vmd"
 version = "0.1.0"
 dependencies = [
+ "agent-dir",
  "anyhow",
  "base64 0.22.1",
  "futures-util",
@@ -6714,6 +6748,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vm-core",
+ "vm-devices",
  "wire",
  "zstd",
 ]

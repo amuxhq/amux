@@ -285,7 +285,7 @@ pub fn make_disk(new: &Path) -> Result<()> {
         })
         .context("the image has no kernel")?;
     fs::write(new.join("kernel"), uncompress_kernel(&fs::read(kernel)?)?)?;
-    fit_out(&root)?;
+    fit_out(&root, Network::Link)?;
     let disk = new.join("disk");
     make_filesystem(&root, &disk, DISK, "amux-root")?;
     fs::remove_dir_all(&root)?;
@@ -307,9 +307,18 @@ pub fn make_filesystem(from: &Path, disk: &Path, size: &str, label: &str) -> Res
     Ok(())
 }
 
-/// Adds what the image needs as a machine of its own and wouldn't use
-/// anywhere else.
-fn fit_out(root: &Path) -> Result<()> {
+/// How a machine reaches the internet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    /// Through a link its kernel is told of.
+    Link,
+    /// Through the Mac it is on, which opens every connection for it.
+    Mac,
+}
+
+/// Adds what the image in `root` needs as a machine of its own and wouldn't
+/// use anywhere else.
+pub fn fit_out(root: &Path, network: Network) -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
     let units = root.join("etc/systemd/system");
@@ -343,12 +352,26 @@ fn fit_out(root: &Path) -> Result<()> {
         "/etc/systemd/system/amux-run.socket",
         units.join("sockets.target.wants/amux-run.socket"),
     )?;
-    // The network comes from the kernel's command line.
-    for (unit, wanted_by) in [
-        ("systemd-network-generator.service", "sysinit.target"),
-        ("systemd-networkd.service", "multi-user.target"),
-        ("systemd-resolved.service", "sysinit.target"),
-    ] {
+    let mut starts = vec![("systemd-resolved.service", "sysinit.target")];
+    match network {
+        // It comes from the kernel's command line.
+        Network::Link => starts.extend([
+            ("systemd-network-generator.service", "sysinit.target"),
+            ("systemd-networkd.service", "multi-user.target"),
+        ]),
+        Network::Mac => {
+            put(units.join("amux-net.service"), guest::NET_SERVICE)?;
+            put(
+                root.join("etc/systemd/resolved.conf.d/amux.conf"),
+                guest::NET_NAMES,
+            )?;
+            link(
+                "/etc/systemd/system/amux-net.service",
+                units.join("multi-user.target.wants/amux-net.service"),
+            )?;
+        }
+    }
+    for (unit, wanted_by) in starts {
         link(
             &format!("/usr/lib/systemd/system/{unit}"),
             units.join(format!("{wanted_by}.wants/{unit}")),

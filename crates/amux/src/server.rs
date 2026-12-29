@@ -93,9 +93,45 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
         agents,
         experiments,
         ask_providers_at_start: true,
-        own_server: node::own_server::Places::here(config.channel_name()),
+        own_server: own_server(config),
         ..Launch::default()
     })
+}
+
+/// Where this machine's sandboxes are, where it is one that can have any.
+#[cfg(not(target_os = "macos"))]
+fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
+    node::own_server::Places::here(config.channel_name())
+}
+
+/// The same for a Mac, whose sandboxes are an experiment. This daemon holds
+/// them itself, from here on.
+#[cfg(target_os = "macos")]
+fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
+    use settings::experiments::{MAC_SANDBOXES, mac_sandbox_image};
+
+    if !config.experiments.is_on(&MAC_SANDBOXES) {
+        return None;
+    }
+    let root = config.root.join("sandboxes");
+    let image = mac_sandbox_image(config.experiments.table(&MAC_SANDBOXES)).map(str::to_owned);
+    let changed = Arc::new(tokio::sync::Notify::new());
+    let (amux, version) = (std::env::current_exe().ok()?, node::version().parse().ok()?);
+    tokio::spawn(vmd::mac::hold(root.clone(), amux, version, changed.clone()));
+    let own = node::own_server::Own {
+        has_image: image.is_some(),
+        turn_on: {
+            let root = root.clone();
+            Arc::new(move |amounts| {
+                let image = image.as_deref().unwrap_or_default();
+                vmd::mac::turn_on(&root, amounts, image).map_err(std::io::Error::other)?;
+                changed.notify_one();
+                Ok(())
+            })
+        },
+    };
+    let socket = vmd::mac::socket(&root).ok()?;
+    Some(node::own_server::Places::own(root, socket, own))
 }
 
 /// How long a supervised daemon that asked its supervisor to restart it

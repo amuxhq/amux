@@ -500,6 +500,7 @@ impl SandboxProvider for Empty {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         };
         Ok(Listing {
             machines: vec![machine],

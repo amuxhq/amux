@@ -442,6 +442,7 @@ impl Machine {
                 agent_id: agent.agent.clone(),
             }),
             body: Some(wire::envelope::Body::Outcome(Box::new(outcome))),
+            cannot_answer: false,
         };
         let here = self.here();
         let told = here.ask(ClientRequest::SendMessage {

@@ -13,27 +13,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::device::Ms;
-use crate::provider::{ProviderError, RunOutput};
 
 /// What is run on the clean machine for [`Next::Save`], before its disk is
-/// kept: it takes everything of the person's off it, and looks through the
-/// whole disk for what is left of that. Run again, it goes on where it was.
+/// kept: it takes everything of the person's off it. Run again, it goes on
+/// where it was.
 pub const CLEAN: &str = "amux internal sandbox clean";
-/// How that exits where something is left, with what and where on its standard
-/// error.
-pub const UNCLEAN: i32 = 3;
-
-/// What came of [`CLEAN`]: why the disk may not be kept, if it may not.
-pub fn cleaned(ran: &RunOutput) -> Result<Option<String>, ProviderError> {
-    let said = String::from_utf8_lossy(&ran.stderr).trim().to_owned();
-    match ran.exit_code {
-        0 => Ok(None),
-        UNCLEAN => Ok(Some(said)),
-        _ => Err(ProviderError::busy(
-            said.lines().last().unwrap_or("it was not cleaned"),
-        )),
-    }
-}
 
 /// How many machines of one run may be lost under it.
 pub const LOSSES: u32 = 3;
@@ -88,8 +72,6 @@ pub enum Seen {
     Failed(String),
     /// Its disk is kept.
     Kept,
-    /// Something of the person's is on its disk where it should not be.
-    Unclean(String),
     /// It is gone, or never took what it was told.
     Lost(String),
     /// Setup ran there, and its provider does not keep its disk. Another
@@ -131,9 +113,7 @@ impl Run {
         };
         match seen {
             Seen::Kept => self.keep(|run| run.ends(Ended::Ready, "")),
-            Seen::Failed(said) | Seen::Unclean(said) => {
-                self.keep(|run| run.ends(Ended::Failed, said))
-            }
+            Seen::Failed(said) => self.keep(|run| run.ends(Ended::Failed, said)),
             Seen::Unkept(said) => self.keep(|run| run.ends(Ended::Lost, said)),
             Seen::Lost(said) => self.keep(|run| {
                 run.losses += 1;
@@ -248,15 +228,11 @@ mod tests {
     }
 
     #[test]
-    fn one_that_does_not_or_leaves_a_secret_is_told_to_its_chat_once() {
+    fn one_that_does_not_is_told_to_its_chat_once() {
         let fails = |_| vec![Seen::Failed("no psql".into())];
         let (run, did) = carried(proposed(), fails);
         assert_eq!((run.ended, &*run.said), (Some(Ended::Failed), "no psql"));
         assert_eq!(did, ["make", "tell no psql"]);
-        let leaks = |_| vec![Seen::Ran, Seen::Unclean("a key".into())];
-        let (run, did) = carried(proposed(), leaks);
-        assert_eq!(run.ended, Some(Ended::Failed));
-        assert_eq!(did, ["make", "save", "tell a key"]);
         // One the repository has itself was nobody's to propose.
         let (_, did) = carried(Run::default(), fails);
         assert_eq!(did, ["make"]);

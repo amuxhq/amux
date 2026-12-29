@@ -328,6 +328,10 @@ message SharedSandbox {
   // sandbox says itself nothing else is believed.
   optional AgentRef parent = 13;
   optional AgentRef started_by = 14;
+  // Its person filed the chat while the sandbox could not be started to do it:
+  // `chat.filing` is what they said, and the device that next links to the
+  // sandbox tells it.
+  bool filing_unheard = 15;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

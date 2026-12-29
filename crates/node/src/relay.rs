@@ -472,6 +472,9 @@ impl ProfileRuntime {
         caller: &crate::api::Caller,
     ) -> Result<SendMessageResponse, RelayError> {
         let envelope = Envelope {
+            cannot_answer: self
+                .sandboxed()
+                .is_some_and(|sandboxed| !sandboxed.reaches(self.host(), caller)),
             from: Some(caller.sender()),
             id: request.id,
             to: Some(AgentRef {
@@ -519,6 +522,7 @@ impl ProfileRuntime {
                 agent_id: agent.as_bytes().to_vec(),
             }),
             body: Some(body),
+            cannot_answer: false,
         };
         self.send_envelope(envelope).await.map(drop)
     }

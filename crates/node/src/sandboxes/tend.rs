@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble, told,
+    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble,
 };
 use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
@@ -89,7 +89,16 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 }
             }
         }
+        if sandbox.filing_unheard && !is_deleted && me.is_linked(unit.id) {
+            match me.says_how_it_is_filed(&unit, &sandbox).await {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "it has yet to hear how its chat is filed")
+                }
+            }
+        }
         if !is_deleted
+            && !sandbox.filing_unheard
             && me.is_linked(unit.id)
             && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
         {
@@ -279,6 +288,8 @@ impl Unit {
         let said = self.said.lock().unwrap().clone().unwrap_or_default();
         let at_work = match linked {
             true => None,
+            // Its person is done with what it was at.
+            false if is_settled(sandbox) => None,
             false => me.heard_at_work(self.id).await,
         };
         let wanted = *self.wants.borrow() > 0;
@@ -326,7 +337,9 @@ impl std::convert::From<Stands> for Standing {
             said: stands.said,
             quoted: stands.quoted,
             starts_from: stands.starts_from.map(|at| at as i64),
+            plan: stands.plan,
             starting_since: stands.starting_since.map(|since| since as i64),
+            ran_out: stands.ran_out,
             up: stands.at == At::Awake,
         }
     }
@@ -421,7 +434,8 @@ impl ProfileRuntime {
             Do::Tell { id, fresh_token } => {
                 let config = self.config_for(unit, provider, fresh_token).await?;
                 let config = prost::Message::encode_to_vec(&config);
-                told(&provider.run(&id, APPLY, &config).await?)?;
+                let ran = provider.run(&id, APPLY, &config).await?;
+                ran.worked("it could not be set up")?;
                 self.change_sandbox(unit, |sandbox| sandbox.told = true)?;
                 self.has_its_task(unit.id);
             }

@@ -1727,6 +1727,11 @@ pub struct Envelope {
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "3")]
     pub to: ::core::option::Option<AgentRef>,
+    /// The recipient works in a sandbox, which reaches only the agents in it and
+    /// the one it was started for, and the sender is neither: no answer to this
+    /// can come. The recipient's host says so.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
     #[prost(oneof = "envelope::Body", tags = "4, 5, 6")]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -3882,6 +3887,10 @@ pub struct AgentMessage {
     /// For ENVELOPE_KIND_OUTCOME: all it says but its text, which is the item's.
     #[prost(message, optional, boxed, tag = "6")]
     pub outcome: ::core::option::Option<::prost::alloc::boxed::Box<ApprovalOutcome>>,
+    /// The recipient works in a sandbox that does not reach the sender, so no
+    /// answer comes. Of a received message, and of a sent one once it was sent.
+    #[prost(bool, tag = "7")]
+    pub cannot_answer: bool,
 }
 impl ::prost::Name for AgentMessage {
     const NAME: &'static str = "AgentMessage";
@@ -11018,6 +11027,11 @@ pub struct SharedSandbox {
     pub parent: ::core::option::Option<AgentRef>,
     #[prost(message, optional, tag = "14")]
     pub started_by: ::core::option::Option<AgentRef>,
+    /// Its person filed the chat while the sandbox could not be started to do it:
+    /// `chat.filing` is what they said, and the device that next links to the
+    /// sandbox tells it.
+    #[prost(bool, tag = "15")]
+    pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -18844,6 +18858,10 @@ pub struct VirtualMachine {
     pub problem: ::prost::alloc::string::String,
     #[prost(int64, tag = "6")]
     pub made_at_ms: i64,
+    /// The server ended it for want of memory since it last slept, so what ran in
+    /// it is gone.
+    #[prost(bool, tag = "7")]
+    pub ran_out_of_memory: bool,
 }
 impl ::prost::Name for VirtualMachine {
     const NAME: &'static str = "VirtualMachine";
@@ -21940,6 +21958,9 @@ pub struct SandboxStatus {
     /// Since when it has been starting with nothing known to be in its way.
     #[prost(int64, optional, tag = "15")]
     pub starting_since_ms: ::core::option::Option<i64>,
+    /// The plan that has no machine of its size, where it was refused for that.
+    #[prost(message, optional, tag = "16")]
+    pub plan: ::core::option::Option<SandboxPlan>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -21949,6 +21970,23 @@ impl ::prost::Name for SandboxStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxStatus".into()
+    }
+}
+/// What a person pays a provider for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxPlan {
+    /// Its price a month in dollars, where the provider says one.
+    #[prost(uint32, optional, tag = "1")]
+    pub dollars: ::core::option::Option<u32>,
+}
+impl ::prost::Name for SandboxPlan {
+    const NAME: &'static str = "SandboxPlan";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxPlan".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxPlan".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -22672,6 +22710,9 @@ pub enum SandboxTrouble {
     /// The provider will not have this one as it is asked for, at its size say,
     /// whatever else it takes.
     Refused = 14,
+    /// Its server ended it for want of memory, and it started again: its files
+    /// are there, and what ran is not.
+    EndedForMemory = 15,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -22695,6 +22736,7 @@ impl SandboxTrouble {
             Self::ServerGettingReady => "SANDBOX_TROUBLE_SERVER_GETTING_READY",
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
+            Self::EndedForMemory => "SANDBOX_TROUBLE_ENDED_FOR_MEMORY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -22715,6 +22757,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SERVER_GETTING_READY" => Some(Self::ServerGettingReady),
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
+            "SANDBOX_TROUBLE_ENDED_FOR_MEMORY" => Some(Self::EndedForMemory),
             _ => None,
         }
     }

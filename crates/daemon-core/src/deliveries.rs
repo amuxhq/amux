@@ -454,6 +454,7 @@ impl Daemon {
                 from_incarnation: row.incarnation,
                 end: Some(row.end.clone()),
             })),
+            cannot_answer: false,
         })))
     }
 
@@ -1944,6 +1945,7 @@ mod tests {
                     agent_id: PARENT.0.to_vec(),
                 }),
                 body: Some(envelope::Body::Report(expected.report.clone().unwrap())),
+                cannot_answer: false,
             },
             "the parent's host reads it back as the message a parent here is handed"
         );

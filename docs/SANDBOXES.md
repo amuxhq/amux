@@ -36,7 +36,9 @@ that takes over, reads the same things and does the same next thing.
 
 **Making one.** The device that starts a task writes everything down before it
 asks for anything: the key it made for the sandbox and the task, in a private
-file; the chat, which opens at once; the entry, last. It then picks the
+file; the chat, which opens at once with the message it was started with, whoever
+started it; the entry, last. What the sandbox says of the chat, once it is there,
+replaces that. It then picks the
 machine's name, keeps it in the entry, and creates the machine by that name.
 An answer that is lost costs nothing, since asking again by the same name
 finds the machine. Until the sandbox has its work only that device creates or
@@ -70,6 +72,12 @@ size. A sandbox with no machine yet takes the size its repository has now, and
 so does one refused a restart at its size; either then starts at once. Until
 there is a machine, deleting or settling the chat is answered by the device it
 is asked on (`node/src/sandboxes/unmade.rs`), and a settled one is not started.
+
+**A chat is settled even when its sandbox can't be started.** The device it is
+asked on wants the sandbox up, and where anything stands in the way files the
+chat in the list itself (`SharedSandbox.filing_unheard`). Every device shows it
+so, none starts the sandbox for what its agent was at, and the first that links
+to it tells it. A message to the chat before then opens it again.
 
 **How a sandbox stands is decided with what is done next,** both by
 `sandbox-core`'s `device`. The daemon's loop (`node/src/sandboxes/tend.rs`)
@@ -265,7 +273,10 @@ of somebody who cannot push to the repository, the card says whose it is.
 agent was ever on, with a clone of the default branch. If it works that disk
 is cleaned and kept, and the chat says that new sandboxes start ready. If it
 does not, what was saved before is used again, with its copy, and the agent is
-sent the end of the output as a message. The disk of the agent that proposed it
+sent the end of the output as a message. What goes wrong before the script
+starts, a clone that fails or a shared file that cannot be written, says nothing
+of the script: that machine counts as lost, another is tried, up to three, and
+what was accepted stays. The disk of the agent that proposed it
 is never kept: what it did by hand is on it, and so are its sign-ins. A task
 that starts between the yes and the copy runs the script on its own machine.
 
@@ -275,6 +286,12 @@ change to it is part of the agent's ordinary work, and counts once merged.
 Otherwise Git leaves both files out in every sandbox's checkout, so they are in
 nobody's change by accident.
 
+**The agents at work are told what they can't see** (`sandbox-core`'s `news`):
+that the setup of the sandbox they are in failed, with the end of what it
+printed, and that its disk has less than 1 GB left. Each is a message from amux,
+sent once, and the second again only after there was twice that much room. With
+nobody at work it waits, since a message begins a turn.
+
 **One device makes a copy,** the one the person said yes on, unlike everything
 else about sandboxes. Its steps are long, and each decides the next, so two
 devices at it would do everything twice. It keeps its progress in the shared
@@ -283,18 +300,18 @@ before making it, so it carries on after a restart from any step. No task waits
 for it. Unpairing it leaves the making to whoever says yes, or updates the
 copy, next.
 
-**No secret stays in a copy.** `amux internal sandbox clean` runs on the
-clean machine once the script worked: it stops the daemon for good, takes away
-everything amux put there (keys, sign-ins, shared files, the profile), then
-reads the whole disk for the value of every secret the sandbox was given, as
-it is and in base64. If one is found the script has failed, and its agent is
-told which secret and where. A script that has one written in it is not even
-proposed. A shared file that was put there is looked for whatever Git says by
-then, since the script may have added or committed it. It does not see inside
-compressed files or freed blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
-taken for a secret. A file of another form is looked for whole, and by the
-parts of it that a machine made: by its every line, `adapter: postgresql` would
-have every disk refused.
+**What amux put there is on no copy.** `amux internal sandbox clean` runs on
+the clean machine once the script worked: it stops the daemon for good and takes
+away everything amux put there (keys, sign-ins, shared files, the profile). It
+marks the disk as cleaned, so that asking again costs nothing, and the mark goes
+as the disk becomes a sandbox's. What the script itself wrote of a shared file
+stays: no agent ran there, and every sandbox made from the copy is given the same
+files.
+
+A script that has a secret written in it is not proposed. An ordinary setting in
+a `.env` file, such as `PORT=3000`, is not taken for a secret. A file of another
+form is one whole, and so are the parts of it that a machine made: by its every
+line, a script that says `adapter: postgresql` would be refused.
 
 **A shared file never goes over one in Git.** The sandbox leaves a file its
 branch has as the branch has it, since an ordinary commit would publish the
@@ -341,7 +358,7 @@ special cases and names no provider.
 | --- | --- | --- | --- | --- |
 | Asked by | its HTTP API, with a key | its HTTP API, with a key | its HTTP API, with a key | `MachineService`, over the link to the server |
 | Reached through | the relay | the relay | the relay | the server's own amux, on any plan ([the line](SANDBOX_SERVERS.md#the-line-to-the-servers-amux)); the relay too with Pro |
-| Sleeps after nothing went on for | 2 minutes | 2 minutes | 2 minutes | 15 minutes |
+| Sleeps after nothing went on for | 10 minutes: it wakes slowly after a long sleep | 2 minutes | 2 minutes | 15 minutes |
 | Puts itself to sleep | yes | yes | no: a device stops it, or its limit does | yes |
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |

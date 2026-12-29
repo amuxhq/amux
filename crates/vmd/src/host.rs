@@ -273,6 +273,15 @@ pub fn memory_for_machines() -> Result<u64> {
     Ok(free / 1024 + (held >> 20))
 }
 
+/// How many of a group's processes the kernel ended for want of memory, by the
+/// group's own `memory.events`. Those of machines that are gone still count.
+fn ended_in(events: &str) -> u64 {
+    let count = events
+        .lines()
+        .find_map(|line| line.strip_prefix("oom_kill "));
+    count.and_then(|count| count.parse().ok()).unwrap_or(0)
+}
+
 /// What a memory file depends on. One saved on anything else starts from
 /// its disk instead.
 pub fn fingerprint(firecracker: &str) -> Result<String> {
@@ -544,6 +553,12 @@ impl Host for Server {
         make_filesystem(from, disk, &format!("{mib}M"), tools::LABEL)
     }
 
+    fn ended_for_memory(&self) -> u64 {
+        // There is no such group until the first machine starts.
+        let events = fs::read_to_string(format!("/sys/fs/cgroup/{SLICE}/memory.events"));
+        ended_in(&events.unwrap_or_default())
+    }
+
     fn takes_updates(&self) -> bool {
         true
     }
@@ -590,6 +605,13 @@ mod tests {
         assert_eq!(given, [GB..2 * GB, 0xb000_0000..3 * GB]);
         let booted = maps.replace("/memory", "/other");
         assert!(given_back(&booted, 4 * GB).is_empty());
+    }
+
+    #[test]
+    fn what_the_kernel_ended_is_counted_once_and_not_what_it_considered() {
+        let events = "low 0\nhigh 0\nmax 14\noom 3\noom_kill 2\noom_group_kill 1\n";
+        assert_eq!(ended_in(events), 2);
+        assert_eq!(ended_in(""), 0);
     }
 
     #[test]

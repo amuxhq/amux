@@ -22,6 +22,7 @@ use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::Heard;
 use sandbox_core::places::Places;
+use sandbox_core::provider::Plan;
 use sandbox_core::tell::Tells;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
@@ -67,8 +68,13 @@ pub(crate) struct Standing {
     pub quoted: bool,
     /// When a start is to be had again, where the account's are used up.
     pub starts_from: Option<i64>,
+    /// The plan that has no machine of its size, where that is the trouble.
+    pub plan: Option<Plan>,
     /// Since when it has been starting with nothing known to be in its way.
     pub starting_since: Option<i64>,
+    /// It is up again, or on its way, after its server ended it for want of
+    /// memory.
+    pub ran_out: bool,
     /// It takes calls.
     pub up: bool,
 }

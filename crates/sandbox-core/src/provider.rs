@@ -104,6 +104,8 @@ pub struct Machine {
     /// a provider that says so.
     pub made_at: Option<Ms>,
     pub asleep_since: Option<Ms>,
+    /// Its server ended it for want of memory since it last slept.
+    pub ran_out: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -154,6 +156,20 @@ pub struct RunOutput {
     pub stderr: Vec<u8>,
 }
 
+impl RunOutput {
+    /// Whether it worked, or else why it is to be run again: the last line it
+    /// left, or `otherwise`.
+    pub fn worked(&self, otherwise: &str) -> Result<(), ProviderError> {
+        if self.exit_code == 0 {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&self.stderr);
+        Err(ProviderError::busy(
+            said.trim().lines().last().unwrap_or(otherwise),
+        ))
+    }
+}
+
 /// Why a provider did not do what it was asked: one for each thing there is
 /// to do about it. `said` is in the provider's own words, unless it says
 /// otherwise.
@@ -179,9 +195,20 @@ pub enum ProviderError {
     },
     /// It will not have this, however often it is asked: a size it doesn't
     /// have, say. That says nothing of anything else it is asked for.
-    Refused { said: String },
+    Refused {
+        said: String,
+        /// The plan that has no machine of this size, where that is why.
+        plan: Option<Plan>,
+    },
     /// It answered properly, and there is no such machine.
     Gone,
+}
+
+/// What a person pays a provider for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Plan {
+    /// Its price a month, where it has one and the provider says.
+    pub dollars: Option<u32>,
 }
 
 impl ProviderError {
@@ -202,7 +229,7 @@ impl ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
-            | ProviderError::Refused { said }
+            | ProviderError::Refused { said, .. }
             | ProviderError::Busy { said, .. } => said,
         };
         Some(said.as_str()).filter(|said| !said.is_empty())
@@ -216,7 +243,7 @@ impl fmt::Display for ProviderError {
             | ProviderError::Plan { said }
             | ProviderError::TooManyAwake { said }
             | ProviderError::StartsUsed { said, .. }
-            | ProviderError::Refused { said }
+            | ProviderError::Refused { said, .. }
             | ProviderError::Busy { said, .. } => f.write_str(said),
             ProviderError::Gone => f.write_str("the provider no longer has it"),
         }

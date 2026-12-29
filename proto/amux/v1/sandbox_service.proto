@@ -109,6 +109,9 @@ enum SandboxTrouble {
   // The provider will not have this one as it is asked for, at its size say,
   // whatever else it takes.
   SANDBOX_TROUBLE_REFUSED = 14;
+  // Its server ended it for want of memory, and it started again: its files
+  // are there, and what ran is not.
+  SANDBOX_TROUBLE_ENDED_FOR_MEMORY = 15;
 }
 
 message SandboxProviderStatus {
@@ -196,6 +199,14 @@ message SandboxStatus {
   optional int64 starts_from_ms = 14;
   // Since when it has been starting with nothing known to be in its way.
   optional int64 starting_since_ms = 15;
+  // The plan that has no machine of its size, where it was refused for that.
+  optional SandboxPlan plan = 16;
+}
+
+// What a person pays a provider for.
+message SandboxPlan {
+  // Its price a month in dollars, where the provider says one.
+  optional uint32 dollars = 1;
 }
 
 message UnknownMachine {

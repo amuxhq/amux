@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
-use vm_core::{Admission, Amounts, Asleep, Full, Limits, Process, Stage, State, Want};
+use vm_core::{Admission, Amounts, Asleep, Ended, Full, Limits, Process, Stage, State, Want};
 use wire::MachinesPreparing;
 
 use crate::host::PLACES;
@@ -138,6 +138,7 @@ pub struct Service {
     ready: Mutex<Ready>,
     /// When there was last too little room for one, or for those awake.
     short_at: Mutex<Option<Instant>>,
+    ended: Mutex<Ended>,
 }
 
 #[derive(Default)]
@@ -164,6 +165,8 @@ struct Work {
     /// It passed the door, and its process may not be there yet.
     counted: bool,
     problem: String,
+    /// The kernel ended it for want of memory since it last slept.
+    ran_out: bool,
 }
 
 pub struct Told {
@@ -173,6 +176,7 @@ pub struct Told {
     pub address: String,
     pub problem: String,
     pub made_at_ms: i64,
+    pub ran_out: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +202,7 @@ impl Held {
                 under_way: 0,
                 counted: false,
                 problem: String::new(),
+                ran_out: false,
             }),
             settled: Condvar::new(),
             turn: Mutex::new(()),
@@ -213,6 +218,11 @@ impl Held {
             _ if self.machine.has_disk() => Power::Asleep,
             _ => Power::Broken,
         }
+    }
+
+    fn ended_by_itself(&self) -> bool {
+        let work = lock(&self.work);
+        work.want == Want::Awake && work.under_way == 0 && !self.machine.is_alive()
     }
 
     fn is_counted(&self) -> bool {
@@ -241,6 +251,7 @@ impl Held {
             address: self.machine.address(),
             problem: lock(&self.work).problem.clone(),
             made_at_ms,
+            ran_out: lock(&self.work).ran_out,
         }
     }
 }
@@ -271,6 +282,7 @@ impl Service {
             host: on(&store, &config)?,
             fingerprint,
         };
+        let ended = Ended::new(shared.host.ended_for_memory());
         let service = Arc::new(Service {
             root: root.to_owned(),
             shared,
@@ -279,6 +291,7 @@ impl Service {
             door: Mutex::default(),
             ready: Mutex::default(),
             short_at: Mutex::default(),
+            ended: Mutex::new(ended),
         });
         for entry in fs::read_dir(&service.shared.machines)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
@@ -475,6 +488,30 @@ impl Service {
         Ok(())
     }
 
+    /// Finds the machines that ended by themselves, and whether that was for
+    /// want of memory.
+    pub fn find_ended(&self) {
+        let ended: Vec<_> = {
+            let machines = lock(&self.machines);
+            let ended = machines.values().filter(|held| held.ended_by_itself());
+            ended.cloned().collect()
+        };
+        if ended.is_empty() {
+            return;
+        }
+        // Read once they have ended, so that they are in it.
+        let count = self.shared.host.ended_for_memory();
+        let ran_out = lock(&self.ended).for_memory(count);
+        for held in ended {
+            if ran_out {
+                tracing::warn!(machine = held.machine.name, "ended for want of memory");
+            }
+            let mut work = lock(&held.work);
+            work.want = Want::Asleep;
+            work.ran_out = ran_out;
+        }
+    }
+
     /// Brings a machine to `want` on a thread of its own, from here on: a
     /// thread already on its way there changes course.
     fn carry(self: &Arc<Self>, held: &Arc<Held>, want: Want) {
@@ -482,6 +519,7 @@ impl Service {
             let mut work = lock(&held.work);
             work.want = want;
             work.under_way += 1;
+            work.ran_out &= want == Want::Awake;
         }
         self.go(held, |_| Ok(()));
     }
@@ -629,6 +667,7 @@ impl Service {
 
     pub fn start(self: &Arc<Self>, name: &str, asked: Size) -> Done<()> {
         let held = self.held(name)?;
+        self.find_ended();
         let size = self.fit(asked);
         if !held.machine.is_alive() {
             {
@@ -654,6 +693,7 @@ impl Service {
         };
         held.machine.resize(&new)?;
         *made = new;
+        lock(&held.work).ran_out = false;
         Ok(())
     }
 

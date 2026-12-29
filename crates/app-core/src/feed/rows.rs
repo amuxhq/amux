@@ -303,6 +303,8 @@ pub enum RowKind {
         to: String,
         sent: SendState,
         rejection: String,
+        /// Its recipient's sandbox does not reach this agent.
+        cannot_answer: bool,
     },
     /// Codex's automatic reviewer on an action. A client words the status,
     /// and says `status_word` for one this build does not know.
@@ -1712,6 +1714,9 @@ fn asked_with_a_key(held: &Held, kind: &RowKind) -> Option<RowKind> {
     past::call(runs, input, phase_of(kind)?, result)
 }
 
+/// Said of a message to an agent whose sandbox does not reach the sender.
+pub const CANNOT_ANSWER: &str = "can’t answer from its sandbox";
+
 /// The words of a tool server's answer, which Codex keeps as it came.
 fn mcp_text(answer: &str) -> String {
     let parsed = serde_json::from_str::<serde_json::Value>(answer).ok();
@@ -1742,6 +1747,7 @@ fn agent_message(state: &SessionState, held: &Held, m: &wire::AgentMessage) -> R
         to: m.to.clone(),
         sent: m.send_state(),
         rejection: m.rejection.clone(),
+        cannot_answer: m.cannot_answer && !m.to.is_empty(),
     }
 }
 

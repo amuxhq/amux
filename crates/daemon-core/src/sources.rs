@@ -1045,18 +1045,26 @@ impl Daemon {
     /// Keeps a chat of a sandbox this host has never heard from, or in a
     /// sandbox the agent that started it, whose host tells it nothing. Said
     /// again, it changes what the person calls the chat and how they filed
-    /// it, and not what it is taken to be at.
+    /// it, and not what it is taken to be at. Its `first` message is held as
+    /// of no generation, so whatever the sandbox says replaces it.
     pub(crate) fn await_chat(
         &mut self,
         call: CallId,
         agent: &Agent,
+        first: Option<wire::Item>,
+        filed: bool,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
         let host = HostId::from_slice(&agent.host_id).filter(|host| self.is_paired(*host));
         if host.is_some() && self.store.host_generation(&agent.host_id)?.is_none() {
             let said = from_wire(agent);
             match self.store.agent_by_id(&agent.agent_id)? {
-                None => self.put_replica(&said, out)?,
+                None => {
+                    self.put_replica(&said, out)?;
+                    if let Some(first) = first {
+                        self.opens_with(&said, first, out)?;
+                    }
+                }
                 Some(held) if held.agent == said.agent => {
                     let row = AgentRow {
                         name: said.name,
@@ -1071,11 +1079,46 @@ impl Daemon {
                 Some(_) => {}
             }
         }
+        if filed
+            && let Some(held) = self.store.agent_by_id(&agent.agent_id)?
+            && held.agent.host == agent.host_id
+            && held.filing != agent.filing
+        {
+            let filed = Agent {
+                filing: agent.filing,
+                ..crate::serve::to_wire(&held)
+            };
+            self.replica_changed(&filed, out)?;
+        }
         out.push(Output::EndCall {
             call,
             status: Status::Ok,
         });
         Ok(())
+    }
+
+    fn opens_with(
+        &mut self,
+        row: &AgentRow,
+        first: wire::Item,
+        out: &mut Vec<Output>,
+    ) -> Result<(), StoreError> {
+        let snapshot = wire::Snapshot {
+            kind: row.kind,
+            status: Some(Box::new(wire::AgentStatus {
+                title: row.title.clone(),
+                ..row.status.clone()
+            })),
+            ..wire::Snapshot::default()
+        };
+        let says = CatchUp {
+            reset: true,
+            events: vec![
+                event(session_event::Of::Snapshot(snapshot)),
+                event(session_event::Of::Item(first)),
+            ],
+        };
+        self.land_entries(&row.agent, row, says, 0, out)
     }
 
     pub(crate) fn put_replica_row(
@@ -2209,7 +2252,11 @@ mod tests {
                 })),
                 ..listed(wire::Lifecycle::Live)
             };
-            let request = ClientRequest::AwaitChat(Box::new(agent));
+            let request = ClientRequest::AwaitChat {
+                chat: Box::new(agent),
+                first: Some(Box::new(item("prompt", 1, 1))),
+                filed: false,
+            };
             let out = step(
                 daemon,
                 Input::ClientCall {
@@ -2240,6 +2287,8 @@ mod tests {
                 Some((name.to_owned(), Starting))
             );
         }
+        let first = daemon.store.get(&key(), "prompt").unwrap();
+        assert!(first.is_some(), "it opens with the message it is sent");
         let own = Agent {
             name: "its own".into(),
             ..listed(wire::Lifecycle::Live)
@@ -2259,6 +2308,21 @@ mod tests {
             await_chat(&mut daemon, 903, "late", Idle),
             Some(("its own".to_owned(), Unspecified))
         );
+        // Its person is done with it while it can't be started to hear so.
+        let filed = ClientRequest::AwaitChat {
+            chat: Box::new(Agent {
+                name: "late".into(),
+                filing: wire::Filing::Closed as i32,
+                ..listed(wire::Lifecycle::Live)
+            }),
+            first: None,
+            filed: true,
+        };
+        let (call, request) = (CallId(904), filed);
+        step(&mut daemon, Input::ClientCall { call, request });
+        let row = daemon.store.agent(&key()).unwrap().unwrap();
+        assert!(row.is_closed());
+        assert_eq!(row.name, "its own");
     }
 
     /// A sandbox may be linked to before it has made the agent it is for. Its
@@ -2269,7 +2333,11 @@ mod tests {
     fn a_sandboxs_chat_outlasts_a_listing_from_before_its_agent_was_made() {
         let mut daemon = daemon();
         let mut inventory = following(&mut daemon);
-        let chat = ClientRequest::AwaitChat(Box::new(listed(wire::Lifecycle::Live)));
+        let chat = ClientRequest::AwaitChat {
+            chat: Box::new(listed(wire::Lifecycle::Live)),
+            first: None,
+            filed: false,
+        };
         let reads = ClientRequest::SubscribeSession {
             agent_id: THEIRS.to_vec(),
             tail: 10,

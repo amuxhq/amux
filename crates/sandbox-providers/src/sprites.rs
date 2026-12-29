@@ -200,6 +200,7 @@ impl Sprite {
             power: self.power(),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: None,
+            ran_out: false,
             said: self
                 .last_error_message
                 .or(self.last_error)
@@ -245,7 +246,7 @@ fn error(refused: Refused) -> ProviderError {
         (402, _) | (_, "sprite_spend_limit_reached") => ProviderError::Plan { said },
         // The second is a token that may only look.
         (401 | 403, _) => ProviderError::SignIn { said },
-        (400 | 422, _) => ProviderError::Refused { said },
+        (400 | 422, _) => ProviderError::Refused { said, plan: None },
         _ => refused.busy(said),
     }
 }

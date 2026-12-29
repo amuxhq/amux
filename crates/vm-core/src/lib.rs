@@ -11,10 +11,12 @@ pub const SOCKET: &str = "/run/amux-vmd.sock";
 /// for takes links: what a machine it makes or starts reaches over its line.
 pub const LINK_SOCKET: &str = "amux-link-socket-bin";
 
+mod ended;
 mod limits;
 mod machine;
 mod server;
 
+pub use ended::Ended;
 pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out};
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
 pub use server::{

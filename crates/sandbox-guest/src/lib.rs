@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-pub mod disk;
 pub mod files;
 pub mod programs;
 pub mod scripts;
+pub mod secrets;
 pub mod sign_ins;

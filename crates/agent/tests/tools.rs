@@ -986,8 +986,13 @@ async fn send_resolves_the_recipient_and_addresses_its_host() {
         )
         .await;
     let calls = fleet.calls();
-    let [Call::Resolve(name), Call::Send(addressed, request)] = calls.as_slice() else {
-        panic!("resolve then send, got {calls:?}");
+    let [
+        Call::Resolve(name),
+        Call::Inventory,
+        Call::Send(addressed, request),
+    ] = calls.as_slice()
+    else {
+        panic!("resolve, see where it is, then send, got {calls:?}");
     };
     assert_eq!(name, "reviewer");
     assert_eq!(*addressed, to(STUDIO), "sent to the recipient's host");

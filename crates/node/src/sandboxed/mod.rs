@@ -24,17 +24,16 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
+use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
-use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
-use setup::IS_SET_UP;
+use sandbox_guest::{programs, scripts};
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use wire::{
     ErrorCode, ErrorReason, ListedSecret, SandboxConfig, SandboxState, SandboxStep, SetUpKept,
-    sandbox_config,
 };
 
 use crate::runtime::ProfileRuntime;
@@ -59,8 +58,6 @@ const LOOK: Duration = Duration::from_secs(1);
 /// Longer than this from one look to the next, in milliseconds, and the
 /// machine stood still between them.
 const STOOD_STILL: u64 = 5_000;
-/// A disk with less left than this is nearly full.
-const ROOM: u64 = 1 << 30;
 /// How long the command that stops the machine has. A provider may take a
 /// minute to stop one.
 const STOP_WITHIN: Duration = Duration::from_secs(150);
@@ -104,18 +101,12 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
         let dir = crate::profiles::profile_dir(root, id);
         identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
+    clean::is_used(root)?;
     links::for_amux(root, id)?;
     match kept(root)? {
         Some(_) => Ok(()),
         None => keep(root, config),
     }
-}
-
-/// Clears `root` of the sandbox it was, on a disk copied from that one's
-/// machine, whose id [`make`] replaces. Its programs stay.
-pub fn forget(root: &Path) -> std::io::Result<()> {
-    forget_but(root, &["bin", IS_SET_UP])?;
-    blank_machine_id()
 }
 
 /// Two machines with one id are taken for one by what runs on them. The next
@@ -127,7 +118,7 @@ fn blank_machine_id() -> std::io::Result<()> {
 /// Where this machine's whole disk is.
 fn disk() -> PathBuf {
     // A pretend machine is a folder of somebody's computer, whose own disk
-    // is nothing to write to or search.
+    // is nothing to write to.
     #[cfg(any(test, feature = "testing"))]
     let disk = std::env::var_os("AMUX_TEST_DISK").expect("AMUX_TEST_DISK names the disk");
     #[cfg(not(any(test, feature = "testing")))]
@@ -250,6 +241,21 @@ fn is_last<'a>(
     chats(rows, own).eq([agent])
 }
 
+/// `news` as the agents here read it.
+fn in_a_message(news: &News) -> String {
+    match news {
+        News::SetUpFailed(said) => format!(
+            "This sandbox's setup failed, and you are working without it:\n\n{said}\n\nCarry on. \
+             Set up what your work needs yourself, and if `{}` is what is wrong, put that right.",
+            scripts::SET_UP
+        ),
+        News::NearlyFull => "This sandbox's disk is nearly full: less than 1 GB is left. Delete \
+             what you don't need, such as build output, caches and unused Docker images, before \
+             you write more."
+            .to_owned(),
+    }
+}
+
 /// `unpushed` as a person reads it.
 fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
     let of = |n: u32, one: &str, several: &str| match n {
@@ -281,6 +287,8 @@ struct Now {
     using: usize,
     used_at: Option<u64>,
     looked_at: Option<u64>,
+    /// What the agents at work here were told of it.
+    told: news::Told,
 }
 
 pub(crate) struct Sandboxed {
@@ -532,7 +540,15 @@ impl Sandboxed {
         if let Some(starter) = config.starter.as_ref().and_then(work::listed)
             && let Some(edge) = runtime.edge()
         {
-            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(starter))).await?;
+            pairing::ask(
+                &*edge,
+                ClientRequest::AwaitChat {
+                    chat: Box::new(starter),
+                    first: None,
+                    filed: false,
+                },
+            )
+            .await?;
         }
         let (sandboxed, given) = (self.clone(), config.clone());
         blocking(move || {
@@ -652,7 +668,7 @@ impl Sandboxed {
         }
     }
 
-    async fn look(&self, runtime: &Arc<ProfileRuntime>) {
+    async fn look(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) {
         self.dials_after_standing_still(runtime);
         let Some(going_on) = self.going_on(runtime).await else {
             return;
@@ -678,6 +694,7 @@ impl Sandboxed {
             });
             act
         };
+        self.tells_agents(runtime, free).await;
         // Settling leads to stopping, and each that fails to rousing.
         while let Some(doing) = act {
             act = match doing {
@@ -711,6 +728,63 @@ impl Sandboxed {
                     None
                 }
             };
+        }
+    }
+
+    /// Whether what an agent here writes to `caller` gets there: it is here
+    /// too, or this is the sandbox it started. A person reads every chat.
+    pub(crate) fn reaches(&self, own: HostId, caller: &crate::api::Caller) -> bool {
+        let crate::api::Caller::Agent { agent, .. } = caller else {
+            return true;
+        };
+        let config = self.config.lock().unwrap();
+        let starter = config.starter.as_ref().and_then(|starter| {
+            let id = starter.agent.as_ref()?;
+            Some((&*starter.host_id, &*id.agent_id))
+        });
+        agent.host == own || starter == Some((agent.host.as_bytes(), agent.agent.as_bytes()))
+    }
+
+    /// Tells the agents at work here what they can't see of the sandbox. What
+    /// nobody is at work to hear waits for whoever is next.
+    async fn tells_agents(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>, free: Option<u64>) {
+        let news = {
+            let state = self.state.borrow();
+            let failed = (state.step() == SandboxStep::Failed).then_some(&*state.said);
+            self.now.lock().unwrap().told.next(failed, free)
+        };
+        let Some(news) = news else { return };
+        let own = runtime.host();
+        let rows = runtime.read_store(|store| store.agents()).await;
+        let mut rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+        rows.retain(|row| {
+            row.agent.host == own.as_bytes()
+                && row.native.is_none()
+                && row.lifecycle == wire::Lifecycle::Live as i32
+                && row.status.phase() == wire::Phase::Working
+        });
+        if rows.is_empty() {
+            return;
+        }
+        self.now.lock().unwrap().told.told(&news);
+        for row in rows {
+            let (Ok(awake), Ok(agent)) =
+                (self.enter(), crate::changes::named_agent(&row.agent.agent))
+            else {
+                continue;
+            };
+            let body = wire::envelope::Body::Message(wire::MessageBody {
+                text: in_a_message(&news),
+                attachments: Vec::new(),
+            });
+            let runtime = runtime.clone();
+            tokio::spawn(async move {
+                let id = uuid::Uuid::new_v4().as_bytes().to_vec();
+                if let Err(error) = runtime.tell_agent(agent, id, body).await {
+                    tracing::warn!(%error, "an agent was not told of its sandbox");
+                }
+                drop(awake);
+            });
         }
     }
 
@@ -885,20 +959,11 @@ impl Sandboxed {
 /// sent it, so a device that has not heard of a removal does not undo it;
 /// of everything else the newest telling does. What it was made for is said
 /// once, and kept.
-///
-/// On a machine whose disk will be copied the first of each secret stands: its
-/// setup may have written that one anywhere, and the disk is searched for the
-/// ones held here before it is kept.
 fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let mut values = list(held);
-    let will_be_copied = matches!(held.work, Some(sandbox_config::Work::MakeCopy(_)));
     for value in given.values.iter().cloned() {
         if let Some((name, entry)) = read_entry(value) {
-            let is_secret =
-                name.starts_with("sign-in/") || name.starts_with(sandbox_guest::files::FILE);
-            if !(will_be_copied && is_secret && values.entry(&name).is_some()) {
-                values.take(name, entry);
-            }
+            values.take(name, entry);
         }
     }
     let mut config = match given.sent_at_ms >= held.sent_at_ms {
@@ -997,7 +1062,7 @@ mod tests {
         assert_eq!(path, "/root/.bun/bin:/usr/bin:/opt/tools");
     }
 
-    use wire::{MakeCopyWork, SharedValue, Stamp};
+    use wire::{SharedValue, Stamp};
 
     use super::*;
 
@@ -1056,42 +1121,6 @@ mod tests {
             vec![
                 value("sign-in/codex", 55, Some("new")),
                 value("standing/phone", 40, Some("removed")),
-            ]
-        );
-    }
-
-    /// Its setup may have written what it was given anywhere, and the disk is
-    /// searched for what is held. A phone removed meanwhile is still removed.
-    #[test]
-    fn a_disk_that_will_be_copied_keeps_the_secrets_its_setup_had() {
-        let env = "file/github.com/acme/shop//.env";
-        let held = SandboxConfig {
-            sent_at_ms: 50,
-            work: Some(sandbox_config::Work::MakeCopy(MakeCopyWork::default())),
-            values: vec![
-                value(env, 10, Some("old")),
-                value("sign-in/github", 10, Some("old")),
-                value("standing/phone", 10, Some("yours")),
-            ],
-            ..SandboxConfig::default()
-        };
-        let given = SandboxConfig {
-            sent_at_ms: 60,
-            values: vec![
-                value(env, 55, Some("new")),
-                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
-                value("sign-in/github", 55, None),
-                value("standing/phone", 55, Some("removed")),
-            ],
-            ..SandboxConfig::default()
-        };
-        assert_eq!(
-            merged(&held, given).values,
-            vec![
-                value(env, 10, Some("old")),
-                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
-                value("sign-in/github", 10, Some("old")),
-                value("standing/phone", 55, Some("removed")),
             ]
         );
     }

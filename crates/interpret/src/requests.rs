@@ -533,6 +533,7 @@ fn outcome(
             end: end.into(),
             opened,
         }))),
+        cannot_answer: false,
     }
 }
 

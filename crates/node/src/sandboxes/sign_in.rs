@@ -40,11 +40,16 @@ impl ProfileRuntime {
         answers: Answers,
     ) -> impl Stream<Item = SignInProgramResponse> + Send + use<> {
         let (cards, mut taken) = mpsc::channel(4);
-        let runtime = self.me();
+        let (runtime, said) = (self.me(), self.follow_sandboxes());
         tokio::spawn(async move {
-            let made = tokio::select! {
-                made = makes(&runtime) => made,
+            let place = tokio::select! {
+                place = place(said) => place,
                 () = cards.closed() => return,
+            };
+            // Begun, it is seen through: one half made would be left behind.
+            let made = match place {
+                Ok(place) => makes(&runtime, place).await,
+                Err(error) => Err(error),
             };
             let why = match made {
                 Ok(id) => {
@@ -111,16 +116,12 @@ async fn place(mut said: EventStream<SubscribeSandboxesResponse>) -> Result<Vec<
     Err(stopping())
 }
 
-/// A sandbox with no work and no chat.
-async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
-    let me = runtime.upgrade().ok_or_else(stopping)?;
-    let said = me.follow_sandboxes();
-    drop(me);
-    let sandbox_provider_id = place(said).await?;
+/// A sandbox with no work and no chat, on the account `place`.
+async fn makes(runtime: &Runtime, place: Vec<u8>) -> Result<HostId, wire::Error> {
     let me = runtime.upgrade().ok_or_else(stopping)?;
     let id = HostId::new_v4();
     let sandbox = SharedSandbox {
-        sandbox_provider_id,
+        sandbox_provider_id: place,
         purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };

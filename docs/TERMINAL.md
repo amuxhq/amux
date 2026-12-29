@@ -138,7 +138,7 @@ The steps, in order:
   instead: Enter accepts, `n` declines and the browser sign-in is offered. On a machine already signed in, the step
   shows only after pairing a phone that is signed out, as `Sign in Jordan's iPhone too?`: Enter offers the phone the
   account, and the phone asks to confirm. The pairing screen waits up to three seconds for the phone to say whether it
-  is signed in.
+  is signed in; one that says so later is asked about once setting up is over.
 - **Where should agents work?** A table of the repositories the person's agents ran in lately, outside amux, ticked, each with its
   folder and how many recent chats it has, and `+ Add a repository…` for a typed path, which the daemon checks as it
   saves. A list longer than the window scrolls with the focus. Under it, when chats started outside amux were found,
@@ -317,7 +317,7 @@ Enter on a row opens its chat. From top to bottom:
   The change totals come from the agent's row, as of its last turn end, and count what the review shows:
   everything since the branch left its base, committed or not. The
   header says where the chat stands only when that is a problem: `ended`, `finished` or `stopped` once it exited (why
-  one failed is at the end of the feed), `catching up` before the first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is away (not
+  one failed is at the end of the feed), `catching up` before the first CaughtUp, `reconnecting`, `refreshing` while a rebuilt history is on its way, or why the host is out of reach (not
   current, this device signed out, or the host unpaired this device).
 - **The feed**, the shared feed of the chat (`app_core::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
   row or from wherever the reader scrolled; the chat reads its history by outline entries and draws only the rows
@@ -392,7 +392,7 @@ Enter on a row opens its chat. From top to bottom:
   (Claude's and Codex's `default`); otherwise it reads `auto`, `accept edits`, `plan`, `bypass permissions`
   (Claude) or `read only`, `full access`, `plan` (Codex), and `custom` for a Codex pair outside its presets. Its
   top edge says what stands in the way of sending, most pressing first: a prompt the
-  agent refused (`not sent: its host is shutting down`, in red), the host away (`desk is away`), an exited agent (`Enter
+  agent refused (`not sent: its host is shutting down`, in red), the host offline (`desk is offline`), an exited agent (`Enter
   resumes`), a usage limit reached (`5-hour limit reached · resets 23:24`, in the warning ink; sending stays
   open). One blank line below it, the key line: `shift+tab permission · ctrl+a more` at rest
   (`shift+tab mode` for an agent with modes), `enter queue · ctrl+x
@@ -421,7 +421,7 @@ chat for home or another chat waits in its composer until the chat opens again; 
 cleared, as the chat reopens only once this machine's daemon has its copy, and quitting waits for it too. A prompt the agent
 refuses, an exited agent's included, comes back into the composer with the reason, worded from the typed reason
 the view hands over, the same as the phone's; one this machine's daemon could not hand to the host reads `not
-sent: its host is away`. One whose connection dropped before a reply waits in the
+sent: its device is offline`. One whose connection dropped before a reply waits in the
 queue as `may not have arrived`, to resend or discard, and nothing is resent by itself.
 
 Scrolled back, a control floats at the bottom centre of the feed, `↓ Jump to Bottom  ctrl+end`, or `↓ 3 new` when

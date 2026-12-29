@@ -431,7 +431,7 @@ fn works_on(chat: &ChatPane) -> Option<String> {
     let host = device(&card.host);
     let detached = chat.composer.mode == Composer::Waiting(Waiting::Detached);
     let how = match card.host_reach {
-        Reach::Online(_) if detached => "out of reach",
+        Reach::Online(_) if detached => "offline",
         Reach::Online(_) => {
             let at = Some(&card.place_and_device).filter(|at| !at.is_empty());
             return Some(at.map_or(host, |at| at).to_owned());
@@ -439,7 +439,7 @@ fn works_on(chat: &ChatPane) -> Option<String> {
         Reach::Offline(Offline::Revoked) => "unpaired this phone",
         Reach::Offline(Offline::SignedOut) => "this phone is signed out",
         Reach::Away => "away on the free plan",
-        Reach::Offline(Offline::Plain) => "away",
+        Reach::Offline(Offline::Plain) => "offline",
     };
     Some(facts([host.to_owned(), how.to_owned()]))
 }

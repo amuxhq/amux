@@ -258,11 +258,11 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
         let host = host.unwrap_or("its device");
         match away {
             app_core::AwayReason::DeviceSignedOut => {
-                format!("{host} away · this device is signed out")
+                format!("{host} is out of reach · this device is signed out")
             }
             app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
             app_core::AwayReason::RelayNeedsPro => {
-                format!("{host} away · {}", app_core::FREE_PLAN_AWAY)
+                format!("{host} is away · {}", app_core::FREE_PLAN_AWAY)
             }
             app_core::AwayReason::Offline => format!("{host} is offline"),
         }

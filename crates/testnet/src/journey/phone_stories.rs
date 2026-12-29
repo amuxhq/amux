@@ -272,12 +272,10 @@ fn kept_unsent(drawn: &Drawn, text: &str) -> bool {
     draft(drawn) == text && !can_send(drawn)
 }
 
-/// The open chat says `host` is out of reach: its own field and header.
-/// The header says "<host> · out of reach" instead while the chat is detached
-/// from a machine still listed as reachable.
+/// The open chat says `host` is offline: its own field and header.
 fn out_of_reach(drawn: &Drawn, host: &str) -> bool {
     composer_says(drawn) == format!("{host} is offline · your draft is kept")
-        && titled(drawn, &format!("{host} · away"))
+        && titled(drawn, &format!("{host} · offline"))
 }
 
 /// The bar over the page says `under` under the page's name.
@@ -288,11 +286,9 @@ fn titled(drawn: &Drawn, under: &str) -> bool {
 
 /// The chat is current: its header says where the agent works rather than why
 /// it cannot be reached there, and the composer sends. A chat still dialling
-/// its machine reads "Reply" too, but its header says it is out of reach.
+/// its machine reads "Reply" too, but its header says it is offline.
 fn current(drawn: &Drawn) -> bool {
-    matches!(composer_says(drawn), "Reply" | "Queue a message")
-        && !drawn.says("· out of reach")
-        && !drawn.says("· away")
+    matches!(composer_says(drawn), "Reply" | "Queue a message") && !drawn.says("· offline")
 }
 
 /// The prompts waiting over the composer, oldest first: each one's words and
@@ -1803,7 +1799,7 @@ const DESK_GRACE: Duration = Duration::from_secs(120);
 /// The open chat's header says the desk is away, its link not up: what a
 /// chat whose composer an ask has taken shows of the desk being gone.
 fn desk_away(drawn: &Drawn) -> bool {
-    titled(drawn, "desk · away")
+    titled(drawn, "desk · offline")
 }
 
 fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {

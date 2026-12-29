@@ -209,6 +209,10 @@ fn blank(chat: &ChatPane) -> Option<String> {
     let Some(ComposerWait::HostAway { host, away }) = &chat.composer.wait else {
         return None;
     };
+    // Said over the message instead.
+    if waits_for_its_device(chat).is_some() {
+        return None;
+    }
     let host = host.as_deref().unwrap_or(device(chat));
     Some(match away {
         AwayReason::DeviceRevoked => {

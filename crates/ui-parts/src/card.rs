@@ -37,6 +37,7 @@ pub fn standing(standing: Option<ChildStanding>) -> &'static str {
         Some(ChildStanding::Waiting) => "Waiting on you",
         Some(ChildStanding::Failed) => "Failed",
         Some(ChildStanding::Away) => "Its device is away",
+        Some(ChildStanding::Offline) => "Its device is offline",
         Some(ChildStanding::Running | ChildStanding::Over) | None => "Running",
     }
 }

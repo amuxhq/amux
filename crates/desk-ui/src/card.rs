@@ -411,7 +411,7 @@ fn subagent(it: &RelatedAgent) -> El<Do> {
             .round(11.0)
             .fill(YOU.faded(0.14)),
         Some(ChildStanding::Failed) => mark(icons::FAILED, 14.0, FAILURE),
-        Some(ChildStanding::Away) => mark(icons::OFFLINE, 14.0, TERTIARY),
+        Some(ChildStanding::Away | ChildStanding::Offline) => mark(icons::OFFLINE, 14.0, TERTIARY),
         Some(ChildStanding::Running | ChildStanding::Over) | None => nothing(),
     };
     let standing = said::standing(it.standing);

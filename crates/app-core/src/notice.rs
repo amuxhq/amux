@@ -4,14 +4,18 @@
 use crate::Offer;
 
 /// A label, and what pressing it does.
+// The apps have a `Button` of their system's.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NoticeButton")]
 pub struct Button {
     pub label: String,
     pub act: Offer,
 }
 
 /// Something said, with what can be done about it: drawn as given.
+// `Notice` is a composer's to the apps.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+#[uniffi(name = "SaidNotice")]
 pub struct Notice {
     pub title: String,
     pub detail: Option<String>,

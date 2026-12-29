@@ -51,9 +51,8 @@ class AndroidSecretLock(
             return LockShown.SCREEN_LOCK
         }
         // Which of them is set up, no phone says: only which it has.
-        val has = context.packageManager::hasSystemFeature
-        val finger = has(PackageManager.FEATURE_FINGERPRINT)
-        val face = has(PackageManager.FEATURE_FACE)
+        val finger = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        val face = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FACE)
         return when {
             finger && face -> LockShown.FINGERPRINT_OR_FACE
             face -> LockShown.FACE

@@ -135,9 +135,8 @@ You don't have to do anything. amux takes what costs you least first.
 3. A new one that doesn't fit waits, and its chat says for what. It can go
    [to the cloud](#when-something-goes-wrong) instead.
 
-On a Linux computer your own programs keep the rest of the memory, whatever
-sandboxes do. A Mac has no such limit, so if yours gets slow, give sandboxes
-less.
+Your own programs keep the rest of the memory. On a Mac, sandboxes that all grow
+at once can still slow it down for a moment, until amux has made room.
 
 **Disk:**
 
@@ -216,9 +215,10 @@ The key stays on your devices. No sandbox and no agent gets it.
 
 ### Disconnect one
 
-Choose **Disconnect…** in the menu on its row. Its sandboxes stay in your
-account there, and you can't use them until you connect again. You may go on paying for
-them, so delete the ones you don't need first.
+Choose **Disconnect…** in the menu on its row, or run
+`amux sandbox disconnect boat`. Its sandboxes stay in your account there, and amux
+can't reach them until you connect again. You may go on paying for them, so delete
+the ones you don't need first.
 
 <!-- To write: "With only a phone", once the phone apps can start an agent
      without a paired device. Until then they ask for one first. -->
@@ -518,12 +518,23 @@ and it goes with its chat.
   nowhere else first, such as commits that aren't pushed and changed files, and
   lists it before you confirm. Once deleted, it can't be brought back.
 
-`amux sandbox list` shows how many each repository has, awake and asleep.
+From a shell, `amux sandbox list` shows them all:
+
+```text
+REPOSITORY  CHAT                         RUNS ON      STATE
+shop        Fix the refund rounding      this Mac     awake
+shop        Try the new checkout         Fly Sprites  awake, needs you
+shop        Upgrade to Next 17           this Mac     asleep 3 weeks, 1 commit not pushed
+website     Translate the pricing page   this Mac     asleep since yesterday
+```
+
+What isn't pushed is what the sandbox last said. A sandbox another of your devices
+used may only say that it's asleep.
 
 <!-- To write, once they are built: settled sandboxes are deleted after 28 days
      when everything in them is pushed, and the oldest of them sooner when the
      disk of your own computer is short ("amux never deletes a sandbox to make
-     room" above goes then); the list of sandboxes; forgetting a repository's
+     room" above goes then); the list of sandboxes in the apps; forgetting a repository's
      setup; machines left over at a provider. -->
 
 ## If you lose a phone

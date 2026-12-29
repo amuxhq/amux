@@ -9,7 +9,7 @@ use wire::{ByteKey, HostEntry, Platform, RootAccess, RootAnswer, SandboxPower, S
 use super::view::{Amount, SheetField};
 use super::{
     Known, ProviderKind, ProviderOffer, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct,
-    SizeChoice,
+    SizeChoice, words,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
 use crate::{Button, Offer, Why};
@@ -279,6 +279,12 @@ impl<'a> Known<'a> {
     }
 
     /// How many sandboxes a provider has.
+    /// What a person is told before the company `provider` is disconnected.
+    pub(super) fn stay_when_disconnected(self, provider: &[u8]) -> String {
+        let company = self.kind(provider).map_or("", ProviderKind::company);
+        words::disconnected_stay(self.count_on(provider), company)
+    }
+
     pub(crate) fn count_on(self, provider: &[u8]) -> usize {
         let all = self.said.sandboxes.iter();
         all.filter(|one| one.sandbox_provider_id == provider && one.power() != SandboxPower::Gone)

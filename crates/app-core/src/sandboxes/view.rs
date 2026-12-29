@@ -714,16 +714,8 @@ impl Sandboxes {
             Sheet::Disconnect(id) => {
                 let name = provider(id);
                 sheet.title = format!("Disconnect {name}?");
-                let stay = match known.map_or(0, |known| known.count_on(id)) {
-                    0 => "None of your sandboxes are there.".to_owned(),
-                    1 => "The sandbox there stays, and can’t be used until you connect again."
-                        .to_owned(),
-                    count => format!(
-                        "The {count} sandboxes there stay, and can’t be used until you connect \
-                         again."
-                    ),
-                };
-                sheet.words.push(stay);
+                let known = known?;
+                sheet.words.push(known.stay_when_disconnected(id));
                 let disconnect = button("Disconnect", SandboxesAct::Confirm);
                 sheet.buttons.push(disconnect);
             }

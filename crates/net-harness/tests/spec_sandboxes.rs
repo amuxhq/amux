@@ -1761,6 +1761,17 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         .on_machine(&format!("{IN_SHOP} && ls && git status"))
         .await;
     assert_eq!(changed, [1], "{there}");
+    // Both say so in a list from then on, without asking it.
+    for device in ["desk", "laptop"] {
+        let person = world.net.person(device).await.unwrap();
+        let says = world.until("what isn't pushed is in the list", || async {
+            let said = person.sandboxes().now().await.unwrap().unwrap();
+            let folders = &said.sandboxes[0].unpushed;
+            let changed: Vec<u32> = folders.iter().map(|work| work.changed_files).collect();
+            (changed == [1]).then_some(()).ok_or(format!("{changed:?}"))
+        });
+        says.await.unwrap();
+    }
     world.delete("laptop").await;
     world.end().await;
 }

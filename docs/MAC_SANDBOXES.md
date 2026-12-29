@@ -33,7 +33,7 @@ It needs Apple silicon and macOS 15.
 | Network | A link and `nft` rules | The engine opens each connection itself |
 | Address | One for each machine | The same for all, as no two meet |
 | What a machine holds | The `anon` of its cgroup | The footprint of its process |
-| When memory is short | The kernel holds all machines to what was given | Nothing does without root: macOS swaps and slows down |
+| Held to the memory given | By the service, and by the kernel where it is too late for that | By the service alone, as a limit in the kernel takes root. Between two of its looks macOS may swap, and everything slows down |
 | What was given of the disk | Can't be made less than the pool | Goes both ways |
 | Memory that is free | Goes back when the machine sleeps | Goes back as Linux frees it |
 | Processor and image | x86-64 | ARM |
@@ -76,8 +76,10 @@ Machines take processors a class below what a person starts themselves
 
 ## Memory and disk
 
-The rules are [a Linux computer's](SANDBOX_COMPUTERS.md#limits). No kernel holds the
-machines to a limit here, so macOS's own word is listened to besides: while it
+The rules are [a Linux computer's](SANDBOX_COMPUTERS.md#limits), by the same
+service: those doing nothing sleep, then the one growing fastest is stopped and
+saved, and goes on by itself. No kernel stands behind it here, so macOS's own word
+is listened to besides: while it
 says that memory is short no machine starts, and those doing nothing are asked to
 sleep; once it says that it is critical, one that somebody isn't looking at is
 stopped and saved. What the Mac could give is what macOS itself goes by when it

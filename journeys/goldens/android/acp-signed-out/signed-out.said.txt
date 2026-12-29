@@ -2,8 +2,8 @@ button Back
 button signer, work
 button More
 text Nothing here yet. Write to the agent below to start.
-text Fake ACP Agent needs you to sign in
-text Signed out\nRun fake-acp login in the terminal on attic.\nSigned in elsewhere? Send a message to try again.
+text Fake ACP Agent isn’t signed in on attic.
+text Run fake-acp login in the terminal, then send a message to try again.
 field Reply
 button Attach
 button Dictate

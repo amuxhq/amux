@@ -107,6 +107,12 @@ devices can allow it where the list is there to tell.
 
 An agent's names are matched letter for letter, as it was told each.
 
+The Mac and Windows apps follow the devices of every profile, not only of the
+one in front, and tell of such a command by a notification where its card isn't
+on screen (`crates/app-desk/src/notices.rs`). The daemon doesn't open an app
+that was quit for one, as it does for a device asking to pair. The Mac app asks
+to be let notify once a secret is saved: nobody else has a command that waits.
+
 ## Letting another device in
 
 A device that opens a vault offers to let in those that could guard one and

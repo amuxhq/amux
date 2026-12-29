@@ -10,7 +10,7 @@ use wire::ByteKey;
 use crate::ActivityNotice;
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
-use crate::approvals::{Typed, asked};
+use crate::approvals::{Typed, TypedNotice, asked};
 use crate::asks::{AskField, Asks, Questions, Writing};
 use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
@@ -1007,21 +1007,40 @@ impl Body {
         questions.chain(states).collect()
     }
 
+    /// What a profile is called, where it is not the one in front.
+    fn other_profile(&self, id: &ProfileId, told: &Told) -> Option<String> {
+        if self.accounts.current() == Some(id) {
+            return None;
+        }
+        let listed = crate::accounts::profile(id, told);
+        let named = listed.map(|listed| match listed.label.is_empty() {
+            true => &listed.email,
+            false => &listed.label,
+        });
+        Some(named.cloned().unwrap_or_default())
+    }
+
+    /// The commands in terminals that wait for a key, by the profile they ask:
+    /// every one whose devices are known.
+    pub fn typed_notices(&self, told: &Told) -> Vec<(ProfileId, Vec<TypedNotice>)> {
+        let profiles = told.profiles().newest();
+        let profiles = profiles.into_iter().flat_map(|told| &told.profiles);
+        let of = |profile: &wire::Profile| {
+            let id = profile.id.clone();
+            let other = self.other_profile(&id, told);
+            let waiting = asked::typed_notices(&id, other.as_deref(), told)?;
+            Some((id, waiting))
+        };
+        profiles.filter_map(of).collect()
+    }
+
     /// The asks to pair waiting in every profile, each naming its profile
     /// where it is not the one in front.
     pub fn devices_around(&self, told: &Told) -> DevicesAround {
         let front = self.accounts.current();
         let mut around = DevicesAround::default();
         for (id, profile) in &self.profiles {
-            let label = || {
-                let listed = crate::accounts::profile(id, told);
-                let named = listed.map(|listed| match listed.label.is_empty() {
-                    true => &listed.email,
-                    false => &listed.label,
-                });
-                named.cloned().unwrap_or_default()
-            };
-            let other = (front != Some(id)).then(label);
+            let other = self.other_profile(id, told);
             profile.devices.around(id, other, told, &mut around);
         }
         around.new = front

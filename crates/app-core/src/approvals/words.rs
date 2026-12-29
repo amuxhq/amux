@@ -73,6 +73,15 @@ pub(super) fn typed_on(device: &str) -> String {
     format!("A command on {device}")
 }
 
+/// The same with the keys it waits for, where the person sees nothing of amux.
+pub(super) fn typed_needs(device: &str, names: &[String]) -> String {
+    let typed = typed_on(device);
+    match names {
+        [one] => format!("{typed} needs your {}", key(one)),
+        all => format!("{typed} needs your keys for {}", listed(all)),
+    }
+}
+
 /// With one still to be chosen.
 pub(super) fn runs_with_one_of(name: &str) -> String {
     format!("Run a command with {}?", a_key(name))

@@ -26,6 +26,7 @@ pub(crate) mod past;
 mod view;
 pub(crate) mod words;
 
+pub use asked::TypedNotice;
 pub(crate) use view::in_use;
 pub use view::{KeyLine, KeyLineKind, KeyPick, KeyScript, KeySlot, KeyTick, KeyUse, KeyView};
 

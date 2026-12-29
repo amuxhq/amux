@@ -147,8 +147,8 @@ When another device asks to pair with this Mac, its number shows at the top of
 the list, and a notification appears if amux isn't in front. Click it to see
 the question. The notification comes with the app quit, too: amux opens without
 a window to show it, and quits again if you don't click. The app asks to send
-notifications once you've paired a phone; change it later in **System
-Settings** > **Notifications**.
+notifications once you've paired a phone or saved a secret; change it later in
+**System Settings** > **Notifications**.
 
 To pair a phone, click **+**, then **Show QR Code**, and scan it with the
 phone. See

@@ -4,14 +4,14 @@
 use app_core::approvals::{Answer, GivenKey, KeySlot, KeyView};
 use app_core::asks::{AskField, AsksAct, AsksView};
 use app_core::files::FileShows;
-use app_core::kit::Effect;
+use app_core::kit::{Effect, HostNews};
 use app_core::review::ReviewAct;
 use app_core::secrets::SecretLine;
 use app_core::{
     Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, Page, RowKind,
     RowState, SecondLine, Why,
 };
-use app_desk::{DeskConfig, DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, Noticed};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, World, asked};
 use prost::Message as _;
@@ -942,6 +942,76 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     desk.press(&no);
     assert_eq!(to(&desk.answered()[1]), [(2, false)]);
     assert_eq!(shown(&desk), None);
+}
+
+/// What the system is to say of commands, each a title and a line.
+fn told(desk: &Desk) -> Vec<(String, String)> {
+    let notices = desk.app.screen().frame.notices.iter();
+    let said = notices.map(|notice| match &notice.of {
+        Noticed::Command(one) => (one.title.clone(), one.line.clone()),
+        Noticed::Pairing(_) => panic!("a command waits: {notice:?}"),
+    });
+    said.collect()
+}
+
+fn by_hand(number: u8) -> ApprovalRequest {
+    ApprovalRequest {
+        from: Some(From::Command(FromCommand {})),
+        why: String::new(),
+        ..asked::deploys(number)
+    }
+}
+
+const NEEDS_KEY: &str = "A command on mac needs your Hetzner key";
+
+#[test]
+fn a_command_that_waits_while_amux_is_hidden_is_told_of_until_it_is_answered() {
+    let mut desk = desk(Secrets::in_use);
+    desk.mac.waits_in_terminals(vec![by_hand(1)]);
+    desk.w.settle();
+    assert_eq!(told(&desk), [], "its card is in front of them");
+    desk.app.host(HostNews::Active(false));
+    desk.mac.waits_in_terminals(vec![by_hand(1), by_hand(2)]);
+    desk.w.settle();
+    let line = "hcloud server change-type shop-1 cpx31";
+    assert_eq!(told(&desk), [(NEEDS_KEY.to_owned(), line.to_owned())]);
+    desk.mac.waits_in_terminals(Vec::new());
+    desk.w.settle();
+    assert_eq!(told(&desk), []);
+}
+
+#[test]
+fn a_command_of_a_profile_that_is_not_in_front_is_told_of_and_opened_there() {
+    let mut desk = desk(Secrets::in_use);
+    let work = desk.mac.add_profile("work");
+    work.waits_in_terminals(vec![by_hand(1)]);
+    desk.w.settle();
+    assert_eq!(desk.app.screen().pages.typed, None);
+    let line = "hcloud server change-type shop-1 cpx31 · work";
+    assert_eq!(told(&desk), [(NEEDS_KEY.to_owned(), line.to_owned())]);
+    let open = desk.app.screen().frame.notices[0].open.clone();
+    desk.app.press(&open);
+    desk.w.settle();
+    assert_eq!(told(&desk), []);
+    let typed = desk.app.screen().pages.typed.as_ref();
+    let place = &typed.expect("its card is over the window").place;
+    assert_eq!(place.profile, work.profile());
+}
+
+/// The system asks the person whether amux may, so it is asked once they have
+/// a key that a command could wait for.
+#[test]
+fn the_system_is_asked_to_let_amux_tell_of_commands_once_a_key_is_saved() {
+    let asks = |desk: &mut Desk| {
+        let effects = desk.app.effects().into_iter();
+        effects.filter(|one| *one == Effect::AskToNotify).count()
+    };
+    let mut desk = desk(|at, opens| at.of(Vec::new(), opens));
+    assert_eq!(asks(&mut desk), 0);
+    let devices = [desk.mac.as_opener()];
+    desk.mac.secrets(|at| at.in_use(&devices));
+    desk.w.settle();
+    assert_eq!(asks(&mut desk), 1);
 }
 
 #[test]

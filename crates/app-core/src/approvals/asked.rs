@@ -3,6 +3,7 @@
 use wire::approval_request::{From, Wants};
 use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, WantedSecret};
 
+use super::words;
 use crate::AgentKey;
 use crate::kit::{ChatId, Have, ProfileId, Told};
 use crate::secrets::once::{About, about, opened_by};
@@ -135,6 +136,47 @@ pub(crate) fn all_typed(profile: &ProfileId, told: &Told) -> Vec<ChatId> {
         },
     };
     all.into_iter().map(place).collect()
+}
+
+/// A command in a terminal that waits for a key, for a person who sees nothing
+/// of amux.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedNotice {
+    /// What stands for it, in the profile it asks.
+    pub place: ChatId,
+    pub title: String,
+    /// What it runs, with the profile where that isn't the one in front.
+    pub line: String,
+}
+
+/// Those of one profile, oldest first; none before its devices are known.
+pub(crate) fn typed_notices(
+    profile: &ProfileId,
+    other_profile: Option<&str>,
+    told: &Told,
+) -> Option<Vec<TypedNotice>> {
+    told.fleet(profile).newest()?;
+    let notice = |place: ChatId| {
+        let (device, request) = typed(&place, told)?;
+        let mut names: Vec<String> = Vec::new();
+        for one in &request.secrets {
+            if !names.contains(&one.name) {
+                names.push(one.name.clone());
+            }
+        }
+        let title = words::typed_needs(&device, &names);
+        let command = match request.wants.as_ref()? {
+            Wants::Run(run) => words::command(run),
+            Wants::Website(_) => return None,
+        };
+        let line = match other_profile {
+            Some(profile) => format!("{command} · {profile}"),
+            None => command,
+        };
+        Some(TypedNotice { place, title, line })
+    };
+    let all = all_typed(profile, told).into_iter();
+    Some(all.filter_map(notice).collect())
 }
 
 /// The request that `place` stands for, with the name of its device; none for

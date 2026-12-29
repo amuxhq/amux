@@ -550,7 +550,7 @@ define_class!(
             done.call(());
         }
 
-        // One is posted only while no window of the app's is in front.
+        // One is posted only for what the window in front doesn't show.
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn presents(
             &self,

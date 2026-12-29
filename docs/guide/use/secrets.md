@@ -107,6 +107,10 @@ Your devices show a card, "A command on" and the device's name, with the exact
 command and folder. Allow it and the program starts in that terminal, with the
 key in the variable you named. You see what it prints and can type to it.
 
+A Mac or PC tells you with a notification when amux is open there but its window
+isn't in front, or shows another of your profiles: "A command on atlas needs
+your Fly key", with the command. Click it to see the card.
+
 The terminal says which of your devices can allow it, and then which did. It
 works on a computer you haven't said is yours: the names go to your devices, and
 the one where you allow it finds the key. If no secret has that name, paste the

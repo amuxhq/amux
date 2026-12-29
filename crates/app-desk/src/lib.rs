@@ -46,7 +46,7 @@ pub use picker::{
 };
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskFrame, DeskNotice, DeskOffer, DeskPart, DeviceFilesView, MenuView, NotMadeNotice,
+    DeskFrame, DeskNotice, DeskOffer, DeskPart, DeviceFilesView, MenuView, NotMadeNotice, Noticed,
     SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
@@ -90,6 +90,8 @@ pub enum DeskIntent {
     /// Opens Usage at one provider account of the profile in front, by
     /// its key.
     UsageAt(ByteKey),
+    /// Shows the command in a terminal that a notice was about.
+    OpenCommand(ChatId),
     /// Opens what a notice of a device asking to pair was about.
     OpenAsk {
         profile: ByteKey,
@@ -333,6 +335,7 @@ impl Shape for Desk {
                 place.for_ask = false;
             }
             DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
+            DeskIntent::OpenCommand(command) => place.open_command(body, command, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
                 (place.settings, place.window) = (false, Window::Main);
@@ -465,7 +468,7 @@ impl Shape for Desk {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
         place.settle_picker(body, cx.told());
-        place.settle_notices(cx);
+        place.settle_notices(body, cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
         if let Some((chat, terminal)) = asked.clone() {

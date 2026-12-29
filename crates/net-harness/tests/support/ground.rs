@@ -6,6 +6,8 @@
 //! the account service and relay it names, so those are on the internet,
 //! and take what they need to run from its `pack`: a gzipped tar with
 //! `amux`, `fake-provider`, `relay-ca.pem`, `config.toml` and `origins/`.
+//! Those of the computer the stories run on need neither: they link to it, and
+//! find all of it in the image they start from.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -35,11 +37,16 @@ use serde::Deserialize;
 /// The file `AMUX_TEST_SANDBOXES` names.
 #[derive(Clone, Deserialize)]
 pub struct Real {
-    pub cloud_url: String,
+    /// None has the devices on no account, where a `device:` is here.
+    #[serde(default)]
+    pub cloud_url: Option<String>,
     /// A paid account's, there.
+    #[serde(default)]
     pub session_token: String,
     /// The relay's certificate, for this process to trust.
+    #[serde(default)]
     pub relay_ca: PathBuf,
+    /// Where the machines fetch it, or a file here, which they are handed.
     pub pack: String,
     /// `boat`, `sprites`, `e2b` or `device`.
     pub provider: String,
@@ -260,6 +267,8 @@ pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
     real_agents: bool,
+    /// They are this computer's, and a larger one costs nobody more.
+    are_here: bool,
     /// The machines made while this is set play it all the same, and what
     /// each of those plays.
     pretends: Mutex<Option<Script>>,
@@ -300,6 +309,7 @@ if ! test -e amux-test/whole; then
   # A break keeps what has come and asks for the rest, where the computer can.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     ended=0
+    test -n "$PACK" || break
     curl -fsS -C - -o amux-test.tgz "$PACK" || ended=$?
     test $ended != 33 || rm -f amux-test.tgz
     test $ended != 0 || break
@@ -371,6 +381,7 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
+            are_here: real.cloud_url.is_none(),
             pretends: Mutex::default(),
             pretending: Mutex::default(),
             stocking: AtomicUsize::new(0),
@@ -416,7 +427,8 @@ impl OnReal {
         self.real_agents && !self.pretending.lock().unwrap().contains_key(id)
     }
 
-    fn took(&self, what: &str, from: Instant) {
+    /// Adds a line to what the person who asked for the story reads.
+    pub fn note(&self, line: &str) {
         let Some(times) = &self.times else { return };
         let mut file = std::fs::File::options()
             .create(true)
@@ -424,8 +436,11 @@ impl OnReal {
             .open(times)
             .unwrap();
         let now = self.made.elapsed().as_secs_f32();
-        let took = from.elapsed().as_secs_f32();
-        writeln!(file, "{now:>7.1} {what}: {took:.1}s").unwrap();
+        writeln!(file, "{now:>7.1} {line}").unwrap();
+    }
+
+    fn took(&self, what: &str, from: Instant) {
+        self.note(&format!("{what}: {:.2}s", from.elapsed().as_secs_f32()));
     }
 
     async fn stock(&self, id: &MachineRef) -> Result<(), ProviderError> {
@@ -454,9 +469,15 @@ impl OnReal {
         let plays = plays.unwrap_or_else(|| self.script.clone());
         let given = serde_json::json!({"plan": plan, "script": plays, "key": key});
         let real = if self.is_real(id) { "yes" } else { "" };
-        let pack = &self.pack;
-        let script = format!("PACK='{pack}' REPOSITORY='{repository}' REAL='{real}'\n{STOCK}");
         let from = Instant::now();
+        let pack = match self.pack.starts_with("https://") {
+            true => &*self.pack,
+            false => {
+                self.hand_pack(id).await?;
+                ""
+            }
+        };
+        let script = format!("PACK='{pack}' REPOSITORY='{repository}' REAL='{real}'\n{STOCK}");
         self.stocking.fetch_add(1, Relaxed);
         let ran = self.at.run(id, &script, given.to_string().as_bytes()).await;
         self.stocking.fetch_sub(1, Relaxed);
@@ -469,6 +490,42 @@ impl OnReal {
         }
         self.ready.lock().unwrap().insert(id.clone());
         Ok(())
+    }
+
+    /// Puts the pack on a machine that has none, in parts that each fit one
+    /// call.
+    async fn hand_pack(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        const PART: usize = 3 << 20;
+        let looked = self.at.run(id, "test -e /opt/amux-test/whole", b"").await?;
+        if looked.exit_code == 0 {
+            return Ok(());
+        }
+        let pack = std::fs::read(&self.pack).expect("the pack");
+        self.at.run(id, "rm -f /opt/amux-test.tgz", b"").await?;
+        for part in pack.chunks(PART) {
+            let added = self.at.run(id, "cat >> /opt/amux-test.tgz", part).await?;
+            assert_eq!(added.exit_code, 0, "{added:?}");
+        }
+        Ok(())
+    }
+
+    /// Saves what a machine has once it was stocked, for machines on this
+    /// computer to start from: the pretend agents play the same on all of
+    /// them.
+    pub async fn stocked(&self, copy: &str) {
+        let name = MachineName::new(&self.mark, &[0; 16], 0);
+        let size = self.facts().default_size;
+        let made = self.at.create(&name, &From::Base, size, "").await.unwrap();
+        self.stock(&made.id).await.unwrap();
+        // The next machine makes an id of its own as it starts.
+        let ran = self
+            .at
+            .run(&made.id, ": > /etc/machine-id; sync", b"")
+            .await;
+        assert_eq!(ran.unwrap().exit_code, 0);
+        let copy = CopyName(copy.to_owned());
+        self.at.save_copy(&made.id, &copy).await.unwrap();
+        self.at.delete(&made.id).await.unwrap();
     }
 
     /// Deletes the story's machines, from wherever it ended.
@@ -550,7 +607,7 @@ impl SandboxProvider for OnReal {
             // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
             // What a repository's own setup needs, a person's machine must do.
-            default_size: match self.real_agents {
+            default_size: match self.real_agents || self.are_here {
                 true => real.default_size,
                 false => real.sizes[0],
             },

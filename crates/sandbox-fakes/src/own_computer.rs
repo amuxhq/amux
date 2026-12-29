@@ -22,8 +22,7 @@ pub fn at(socket: &str) -> Arc<dyn SandboxProvider> {
 }
 
 /// All that its service answers.
-#[cfg(test)]
-pub(crate) fn calls(
+pub fn calls(
     socket: &str,
 ) -> (
     wire::machine_service_client::MachineServiceClient<Socket>,
@@ -39,7 +38,7 @@ pub(crate) fn calls(
 /// Connects afresh for each call: a story deletes what it made from another
 /// runtime than it ran on.
 #[derive(Clone)]
-pub(crate) struct Socket(PathBuf);
+pub struct Socket(PathBuf);
 
 impl Socket {
     async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {

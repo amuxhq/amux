@@ -26,7 +26,6 @@ use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 use vm_core::{Amounts, Stage, State};
-use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::host_service_client::HostServiceClient;
 use wire::program_sign_in_card::State as Card;
@@ -61,7 +60,7 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
 }
 
 /// What an agent in a sandbox plays, using something in each turn.
-fn plays(steps: Vec<Step>) -> Script {
+pub(crate) fn plays(steps: Vec<Step>) -> Script {
     let mut script = Script {
         steps,
         ..Script::default()
@@ -209,9 +208,12 @@ const REAL_IDLE: Duration = Duration::from_secs(20);
 /// Signs `device` in to an account service on the internet, and waits for
 /// its relay.
 async fn sign_in(net: &Net, device: &str, real: &Real) {
+    let Some(cloud_url) = &real.cloud_url else {
+        return;
+    };
     let asked = wire::BindProfileRequest {
         profile_id: Some(profile(net, device)),
-        cloud_url: real.cloud_url.clone(),
+        cloud_url: cloud_url.clone(),
         session_token: real.session_token.clone(),
         adopt_non_pristine: true,
     };
@@ -364,8 +366,10 @@ impl World {
                     // As long as an installation's agents wait for it.
                     device.agent_grace_secs = Some(300);
                 }
-                let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
-                assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
+                if real.cloud_url.is_some() {
+                    let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
+                    assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
+                }
             }
             topology = topology.host_decl(device);
         }
@@ -375,11 +379,16 @@ impl World {
             _ => Some(github().await),
         };
         let pushes = Arc::new(Pushes::default());
+        let by_hand = real.as_ref().is_some_and(|real| real.by_hand);
         let options = NetOptions {
             clock: ClockMode::Wall,
             push: Some(pushes.clone()),
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                if !by_hand {
+                    let accounts = launch.accounts.clone();
+                    launch.accounts = accounts.idle_on_computers(REAL_IDLE);
+                }
                 if let Some((_, paths, _)) = holds.as_ref().filter(|(holder, ..)| holder == name) {
                     launch.held_here = Some(paths.clone());
                 }
@@ -456,6 +465,14 @@ impl World {
             sandbox: Uuid::new_v4(),
             agent: Uuid::new_v4(),
         }
+    }
+
+    /// `desk` alone, on no account, which holds the real machines on this
+    /// computer.
+    #[cfg(feature = "live")]
+    pub(crate) async fn on_this_computer(steps: Vec<Step>) -> Self {
+        let on = On::OwnComputer(None);
+        Self::on(on, &["desk"], quick(), steps, &[]).await
     }
 
     /// The same with a computer of the person's, the first of `devices`, which

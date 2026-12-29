@@ -9,10 +9,10 @@ use shared_values::{Entry, List};
 use sign_ins::GITHUB;
 use uuid::Uuid;
 use wire::{
-    ListedSecret, SandboxPurpose, SandboxSize, SetUpScript, SharedChat, SharedDevice,
-    SharedRepository, SharedSandbox, SharedSandboxFiled, SharedSandboxMachine, SharedSandboxSaid,
-    SharedSecret, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal, SharedSetUpReady,
-    SharedSetUpScript, SharedValue, shared_secret,
+    ListedSecret, SandboxPurpose, SandboxSize, SetUpProposal, SetUpScript, SharedChat,
+    SharedDevice, SharedRepository, SharedSandbox, SharedSandboxFiled, SharedSandboxMachine,
+    SharedSandboxSaid, SharedSecret, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal,
+    SharedSetUpReady, SharedSetUpScript, SharedValue, shared_secret,
 };
 
 use super::devices::{DEVICE, SECRET, STANDING};
@@ -243,6 +243,14 @@ pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
 /// Whether a person said no to any script of the repository at `address`.
 pub fn has_no(list: &List, address: &str) -> bool {
     list.under(&no_name(address, "")).next().is_some()
+}
+
+/// The most a proposal may be, its scripts and what its agent says of them
+/// together. All of the person's devices keep it, and a person has to read it.
+const MOST_PROPOSED: usize = 16 * 1024;
+
+pub fn is_too_long(proposal: &SetUpProposal) -> bool {
+    proposal.encoded_len() > MOST_PROPOSED
 }
 
 pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {

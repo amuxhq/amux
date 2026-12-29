@@ -33,8 +33,8 @@ use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{
     ANSWERED, PROPOSAL, READY, SCRIPT, Sandbox, SetUpAt, answered, has_no, is_deleted, is_older,
-    no_name, proposal, proposals, sandbox, sandboxes, script, set_up, set_ups, set_ups_of,
-    taken_away_at,
+    is_too_long, no_name, proposal, proposals, sandbox, sandboxes, script, set_up, set_ups,
+    set_ups_of, taken_away_at,
 };
 use crate::shared::{Changes, SharedError};
 
@@ -831,6 +831,9 @@ impl ProfileRuntime {
         sandbox: &SharedSandbox,
         heard: &SetUpProposal,
     ) -> Result<(), wire::Error> {
+        if is_too_long(heard) {
+            return Err(wire_error(ErrorCode::InvalidArgument, "it is too long"));
+        }
         let proposed = SharedSetUpProposal {
             repository: sandbox.repository.clone(),
             proposal: Some(heard.clone()),

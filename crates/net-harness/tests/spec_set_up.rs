@@ -619,7 +619,8 @@ async fn what_cannot_be_set_up_says_why() {
     story.world.end().await;
 }
 
-/// A script with a secret of the person's in it is not proposed at all. What
+/// A script with a secret of the person's in it is not proposed at all, and
+/// neither is one longer than a person's devices keep. What
 /// they share reaches every sandbox and is on no disk that is kept: not on the
 /// clean machine's, and not on that of a machine that was made from a copy
 /// itself.
@@ -644,6 +645,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     drop(desk);
     let steps = [
         proposes(&format!("export KEY={SECRET}")),
+        proposes(&format!("# {}", "x".repeat(16 * 1024))),
         proposes(WORKS),
         says_and_ends(OPENED),
     ];

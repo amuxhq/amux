@@ -641,7 +641,8 @@ from them, with the agent's `summary` of what the setup does and what won't
 work. It answers at once and the agent carries on: a yes is not something to
 wait for, and what comes of one that doesn't work arrives later as a message
 from amux. With no `.agents/setup` written the repository can't be set up, and
-the summary is why. It refuses a script with one of the sandbox's secrets in it.
+the summary is why. It refuses a script with one of the sandbox's secrets in it, and
+one that is more than 16 KB with `.agents/resume` and the summary.
 See [sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
 
 ## What the interpreter makes of the calls

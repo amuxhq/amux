@@ -1020,42 +1020,10 @@ installation chose the nightly channel take it; nothing else does.
   key, tags `nightly-v<version>` on the commit, and creates its GitHub
   Release, manifest included, as a prerelease that is never marked latest.
 
-The build host serves it. `just amux pull-nightly FILE` reads the
-repository's releases from GitHub, takes the newest that carries a
+amux.sh serves it: the website fetches the newest release that carries a
 `nightly.json` (a nightly, or a stable release deployed to nightly with
-`just amux deploy <version> --channel nightly`), and writes it to `FILE` only once its signature
-is a key the checkout trusts for nightlies, every entry is that release's
-file at that release's version, and every file hashes to its entry; when a
-check fails, the file served stays the last good one. A systemd timer on
-the build host runs it from a checkout of main every fifteen minutes,
-writing where amux.sh serves `/releases/nightly.json`:
-
-```ini
-# ~/.config/systemd/user/amux-nightly-pull.service
-[Unit]
-Description=Serve amux's newest nightly manifest
-
-[Service]
-Type=oneshot
-Environment=GITHUB_REPOSITORY=<owner>/<repository>
-WorkingDirectory=<checkout of main>
-ExecStartPre=/usr/bin/git pull --ff-only
-ExecStart=/usr/bin/env just amux pull-nightly <served folder>/releases/nightly.json
-
-# ~/.config/systemd/user/amux-nightly-pull.timer
-[Unit]
-Description=Serve amux's newest nightly manifest every fifteen minutes
-
-[Timer]
-OnBootSec=5min
-OnUnitActiveSec=15min
-
-[Install]
-WantedBy=timers.target
-```
-
-`systemctl --user enable --now amux-nightly-pull.timer` starts it; `loginctl
-enable-linger` keeps it running without a session.
+`just amux deploy <version> --channel nightly`) within five minutes
+([What amux.sh serves](#what-amuxsh-serves)).
 
 Sending usage counts and reports is a condition of the channel: an
 installation on nightly has `telemetry` and `auto_reports` on, and neither
@@ -1402,19 +1370,18 @@ type, never by its full name, which carries the Team ID. The first
 ### What amux.sh serves
 
 A machine reads `https://amux.sh/releases/<channel>.json`. Those are static files
-that the host behind amux.sh fetches from GitHub on a timer, each by a recipe run
-from a checkout of main, so nobody signs in to that host to deploy:
+that the website fetches from GitHub every five minutes, so nobody signs in to its
+server to deploy: `nightly.json` from the newest release that carries one,
+`stable.json` from GitHub's latest release, and the two install scripts the stable
+manifest names. It takes a manifest only when a key trusted for its channel signed
+it and it names files of its own release alone, and an install script only when it
+is the one the manifest names; otherwise the last good one stays. A deploy waits
+until amux.sh serves what it put out.
 
-```sh
-just amux pull-nightly <folder>/nightly.json   # the newest release carrying one (Nightly builds)
-just amux pull-stable <folder>                 # GitHub's latest release's
-```
-
-`pull-stable` writes `stable.json` and the two install scripts it names. It
-refuses a manifest no release key signed, one naming files of another release, or
-one whose files don't download as their entries say, and then writes nothing, so
-the last good one stays. The scripts go in place before the manifest. What it
-costs is a wait of up to the timer's interval, which a deploy sits out.
+The website is a repository of its own (amuxcloud), which lists the trusted
+fingerprints again, in its `appsettings.json`, and reads the manifest's format. A new
+key therefore goes there, and a change to the format too, before the first manifest
+that needs it. Until then amux.sh keeps serving the release before.
 
 Copying the files over from the release Mac, as deploys once did, was dropped: it
 took an administrator's login on the host, and so the Mac that login is kept on.

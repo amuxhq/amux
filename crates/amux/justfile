@@ -48,18 +48,3 @@ windows-app VERSION FOLDER:
 # The release signing key.
 release-key *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 cargo run --locked -q -p xtask -- release key "$@"
-
-# `just amux pull-nightly FILE` writes the newest nightly's manifest to FILE
-# once its signature, its release and every file it names check out; the
-# build host runs it on a timer so amux.sh serves it (docs/RELEASE.md,
-# "Nightly builds").
-# Serve the newest nightly.
-pull-nightly FILE:
-    {{bounded}} 1800 cargo run --locked -q -p xtask -- release pull-nightly --to {{FILE}}
-
-# `just amux pull-stable FOLDER` does the same for stable: it writes
-# stable.json and the install scripts it names into FOLDER (docs/RELEASE.md,
-# "What amux.sh serves").
-# Serve what was last deployed to stable.
-pull-stable FOLDER:
-    {{bounded}} 1800 cargo run --locked -q -p xtask -- release pull-stable --to {{FOLDER}}

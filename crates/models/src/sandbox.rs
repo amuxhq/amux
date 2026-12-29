@@ -530,14 +530,7 @@ impl Dev {
     }
 
     /// What it asks itself what is next with, as `model` has it.
-    fn asks(
-        &self,
-        kept: &Kept,
-        deleted: bool,
-        model: &SandboxLife,
-        away: bool,
-        now: Ms,
-    ) -> (Entry, Seen) {
+    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, away: bool) -> (Entry, Seen) {
         let left_at_work = self.link.is_none() && at_work(&self.copy.chat);
         let heard = (self.copy.generation, self.copy.chat.len() as u64);
         let seen = Seen {
@@ -930,7 +923,7 @@ impl SandboxLife {
             return;
         };
         dev.look_for_news();
-        let (entry, seen) = dev.asks(&kept, deleted, self, s.away, s.now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, s.away);
         let mut asked = dev.device.clone();
         if !matches!(
             asked.next(&entry, &seen, Some(&self.facts), s.now),
@@ -952,7 +945,7 @@ impl SandboxLife {
             return Acted::Nothing;
         };
         dev.look_for_news();
-        let (entry, seen) = dev.asks(&kept, deleted, self, away, now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, away);
         let mut next = dev.device.next(&entry, &seen, Some(&self.facts), now);
         if let Next::Wait(until) = next
             && hurried

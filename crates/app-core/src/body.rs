@@ -1218,6 +1218,7 @@ impl Body {
                 agent: profile.fleet.agent(id, told)?,
                 gone: chat.around.gone,
                 sandbox: sandbox.notice,
+                sandbox_lacks: sandbox.lacks,
                 sandbox_wait,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),

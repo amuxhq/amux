@@ -221,7 +221,9 @@ pub(super) fn new_agent(
             let needs = &face.screen.frame.needs;
             let armed = !face.screen.frame.setting_keys.is_empty();
             let flyover = face.screen.frame.flyover.as_ref();
-            let starts = flyover.is_some_and(|at| at.of == Setting::StartFrom);
+            let searches =
+                |at: &app_term::Flyover| matches!(at.of, Setting::StartFrom | Setting::Repository);
+            let starts = flyover.is_some_and(searches);
             let pairs = match face
                 .screen
                 .frame

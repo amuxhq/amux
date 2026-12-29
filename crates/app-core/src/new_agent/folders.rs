@@ -525,6 +525,12 @@ impl NewAgent {
         if self.choosing_from {
             return Some(super::view::act(profile, NewAgentAct::ChoosingFrom(false)));
         }
+        if self.choosing_repository.is_some() {
+            return Some(super::view::act(
+                profile,
+                NewAgentAct::ChoosingRepository(false),
+            ));
+        }
         let view = self.folders_view(profile, told)?;
         let up = view.up.ready().filter(|_| view.inside.is_some());
         up.or(view.close.ready()).cloned()

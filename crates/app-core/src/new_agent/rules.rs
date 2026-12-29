@@ -64,7 +64,10 @@ impl NewAgent {
                     self.page.repository = Some(address);
                     self.page.from = super::StartPoint::Usual;
                 }
+                self.choose_repository(false);
             }
+            NewAgentAct::ChoosingRepository(on) => self.choose_repository(on),
+            NewAgentAct::RepositoryTyped(edit) => self.look_for_repository(edit),
             NewAgentAct::RunOn(provider) => {
                 self.run_in(RunsIn::NewSandbox);
                 self.connected(provider.0);
@@ -110,6 +113,7 @@ impl NewAgent {
             self.page.place = place;
             self.page.why = None;
             self.close_start_from();
+            self.choose_repository(false);
         }
     }
 
@@ -172,12 +176,18 @@ impl NewAgent {
 
     fn pick_agent(&mut self, profile: &ProfileId, id: String, told: &Told) {
         let provider = self.host(profile, told).and_then(|host| host.provider(&id));
-        let Some(provider) = provider else {
-            return;
+        // A sandbox runs those no device has.
+        let anywhere = (self.place(profile, told) == RunsIn::NewSandbox)
+            .then(|| wire::agents::provider(&id))
+            .flatten();
+        let name = match (provider, anywhere) {
+            (Some(provider), _) => provider.name().to_owned(),
+            (None, Some(known)) => known.name.to_owned(),
+            (None, None) => return,
         };
         let same = self.page.agent.as_ref().is_some_and(|agent| agent.id == id);
         self.page.agent = Some(Agent {
-            name: provider.name().to_owned(),
+            name,
             id,
             picked: true,
         });
@@ -424,6 +434,7 @@ impl NewAgent {
     fn left(&mut self) {
         self.choosing = None;
         self.close_start_from();
+        self.choose_repository(false);
         self.files = None;
         self.personal = None;
         self.not_changed = None;

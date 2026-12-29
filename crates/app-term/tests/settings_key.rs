@@ -21,7 +21,7 @@ fn labels(term: &Term) -> Vec<String> {
             | What::Agent { name, .. }
             | What::Named { name, .. }
             | What::PullRequest { name, .. }
-            | What::Sandbox { name, .. } => name.clone(),
+            | What::Under { name, .. } => name.clone(),
             What::Model(model) => model.value.clone(),
             What::Effort(effort) => effort.value.clone(),
             What::Permission(permission) => permission.value.clone(),

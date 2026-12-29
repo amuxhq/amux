@@ -101,7 +101,7 @@ fn words(choice: &Choice) -> (String, String, bool) {
         What::Named { name, detail } | What::PullRequest { name, detail } => {
             (name.clone(), detail.clone(), false)
         }
-        What::Sandbox { name, detail, .. } => (name.clone(), detail.clone(), false),
+        What::Under { name, detail, .. } => (name.clone(), detail.clone(), false),
     }
 }
 
@@ -124,6 +124,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
                 caret = Some((at, 0));
                 let hint = match flyover.of {
                     Setting::Name => "named automatically",
+                    Setting::Repository => "name, or owner/name",
                     Setting::StartFrom => "a branch, or a pull request’s number",
                     _ => "type a path or a name",
                 };
@@ -173,7 +174,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             rows.push(line);
             clicks.push(None);
         }
-        if let What::Sandbox {
+        if let What::Under {
             over: Some(over), ..
         } = &choice.what
         {

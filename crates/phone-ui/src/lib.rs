@@ -255,8 +255,7 @@ fn on_tab(screen: &PhoneScreen, tab: Tab, app: &FromApp) -> Option<(El<Do>, Vec<
     match tab {
         Tab::Devices => Some((devices::devices(devices?, network, app), Vec::new())),
         Tab::Agents if nothing == Some(NoAgents::None { paired: false }) => {
-            let page = first_run::first_run(devices, network, pages.account.as_ref(), app);
-            Some((page, Vec::new()))
+            Some((first_run::first_run(screen, app), Vec::new()))
         }
         Tab::Agents => Some((agents::agents(screen, app), agents::written(screen, app))),
     }

@@ -33,8 +33,8 @@ pub struct Need {
     pub switch: Option<Switch>,
     /// The files there are to choose among, while they are.
     pub files: Option<NeedsFiles>,
-    /// Shows those again.
-    pub reopen: Offer,
+    /// Shows what there is to choose from, or what was chosen again.
+    pub opens: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +53,7 @@ pub enum NeedOf {
     Agent(String),
     /// An API key for it that this device has.
     Key,
+    GitHub,
     Repository,
     Files,
     /// What the person tells every agent, and their skills.
@@ -98,11 +99,11 @@ impl Need {
             button: None,
             switch: None,
             files: None,
-            reopen: Offer::Hidden,
+            opens: Offer::Hidden,
         }
     }
 
-    fn opens(mut self, button: Button) -> Self {
+    fn pressed_with(mut self, button: Button) -> Self {
         self.state = NeedState::Open;
         self.button = Some(button);
         self
@@ -133,13 +134,17 @@ impl NewAgent {
             return None;
         }
         let mut rows = self.missing(profile, sandboxes, known, told);
+        let first_of_all = is_first_of_all(known);
         // Those of its first are found while the page is up.
         let Some(files) = &self.files else {
+            if first_of_all && self.repository(profile, told).is_none() {
+                let title = Some(words::first_sandbox(None, false));
+                return Some(NeedsCard { title, rows });
+            }
             rows.retain(|row| row.state != NeedState::Done || row.button.is_some());
             return (!rows.is_empty()).then_some(NeedsCard { title: None, rows });
         };
         let ready = ready(&rows);
-        let first_of_all = is_first_of_all(known);
         let name = words::repository(&files.repository);
         rows.extend(self.files_needed(profile, files, ready));
         rows.extend(self.personal_offered(profile, told));
@@ -164,7 +169,7 @@ impl NewAgent {
             works => {
                 let act = SandboxesAct::SignIn(program.to_owned());
                 let row = match words::signs_in(program) {
-                    true => row.opens(sandboxes.button(profile, "Sign In", act)),
+                    true => row.pressed_with(sandboxes.button(profile, "Sign In", act)),
                     false => row,
                 };
                 match works {
@@ -197,16 +202,35 @@ impl NewAgent {
                 ..Need::new(NeedOf::Key, variable, words::KEY_FOUND)
             }
         }));
-        let on_github = repository
-            .as_deref()
-            .filter(|address| address.starts_with("github.com/"));
-        rows.extend(on_github.map(|address| {
-            let line = match signed_in(words::GITHUB) {
+        let is_in = signed_in(words::GITHUB);
+        let to_what = match &repository {
+            None => Some(words::TO_LIST_CLONE_AND_PUSH.to_owned()),
+            Some(address) => (address.starts_with("github.com/"))
+                .then(|| words::to_clone(words::repository(address))),
+        };
+        rows.extend(to_what.map(|to_what| {
+            let line = match is_in {
                 true => words::REACHES_ALL.to_owned(),
-                false => words::to_clone(words::repository(address)),
+                false => to_what,
             };
             let name = words::program(words::GITHUB);
-            sign_in(words::GITHUB, Need::new(NeedOf::Repository, name, line))
+            sign_in(words::GITHUB, Need::new(NeedOf::GitHub, name, line))
+        }));
+        rows.extend(repository.is_none().then(|| {
+            let choose = Offer::Ready(act(profile, NewAgentAct::ChoosingRepository(true)));
+            let row = |line| Need::new(NeedOf::Repository, "Repository", line);
+            match is_in {
+                true => row(words::AGENT_WORKS_ON_IT).pressed_with(Button {
+                    label: "Choose…".to_owned(),
+                    act: choose,
+                }),
+                // Any other can be typed before they sign in.
+                false => Need {
+                    state: NeedState::Open,
+                    opens: choose,
+                    ..row(words::AFTER_GITHUB)
+                },
+            }
         }));
         rows
     }
@@ -224,7 +248,7 @@ impl NewAgent {
         let id = self.provider(profile, told);
         let Some(at) = id.and_then(|id| rows.find(|row| row.provider.0 == id)) else {
             let choose = sandboxes.button(profile, "Choose…", SandboxesAct::AddProvider);
-            return Need::new(NeedOf::Cloud, words::WHERE, words::THEY_GO_ON).opens(choose);
+            return Need::new(NeedOf::Cloud, words::WHERE, words::THEY_GO_ON).pressed_with(choose);
         };
         let of = at.computer.map_or(NeedOf::Cloud, NeedOf::Computer);
         // What is wrong with an account is said over this, with what to do.
@@ -246,7 +270,7 @@ impl NewAgent {
             ..Need::new(of, name, line)
         };
         match button {
-            Some(button) => row.opens(button),
+            Some(button) => row.pressed_with(button),
             None if at_work => Need {
                 state: NeedState::AtWork,
                 ..row
@@ -283,7 +307,7 @@ impl NewAgent {
                 picked => picked.join(", "),
             };
             return Some(Need {
-                reopen: of(NewAgentAct::LookAtFiles),
+                opens: of(NewAgentAct::LookAtFiles),
                 ..row(picked)
             });
         }
@@ -338,7 +362,7 @@ impl NeedsCard {
             let files = row.files.iter().flat_map(|files| &files.ticks);
             let button = row.button.iter().map(|button| &button.act);
             let switch = row.switch.iter().map(|switch| &switch.turn);
-            let all = button.chain([&row.reopen]).chain(switch);
+            let all = button.chain([&row.opens]).chain(switch);
             all.chain(files.map(|file| &file.turn))
         });
         offers.filter_map(Offer::ready)

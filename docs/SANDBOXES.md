@@ -94,7 +94,9 @@ starts it there. One that has a machine stays with its files.
 **A computer that is offline refuses, as for any other agent there.** Nothing
 wakes a sandbox on it, so a message stays in the box, a tool waits for nothing
 and no new sandbox can be started there: `app-core` says so of a sandbox by the
-name of its computer, and the device refuses `StartTask`.
+name of its computer, and the device refuses `StartTask`. What its agent asks,
+a key among it, can't be answered there either. A setup it proposed can: that
+answer is kept in the shared list.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the

@@ -1,14 +1,11 @@
 //! The window before amux answers: the app's icon over a line saying what is
 //! under way, or why amux cannot be reached and a way to try again.
 
-use std::sync::{Arc, LazyLock};
-
 use gui::el::{Align, El, Offer, column, layers, picture, rich, row, words};
-use gui::paint::Pixels;
 use gui::text::{Span, Type, span};
 use gui::window::Key;
+use ui_parts::pictures::app_icon;
 
-use crate::pictures::read;
 use crate::theme::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,15 +13,6 @@ pub enum Launch {
     Installing,
     Attaching,
     Failed(String),
-}
-
-/// The app's icon, as a PNG file.
-pub const ICON_FILE: &[u8] = include_bytes!("../icon/128@2x.png");
-
-pub fn app_icon() -> Arc<Pixels> {
-    static ICON: LazyLock<Arc<Pixels>> =
-        LazyLock::new(|| read(ICON_FILE, 256).expect("the app's own icon is a picture"));
-    ICON.clone()
 }
 
 const TITLE: Type = Type::words(20.0).weight(SEMIBOLD);

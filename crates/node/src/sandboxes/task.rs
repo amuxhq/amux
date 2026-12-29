@@ -11,6 +11,7 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity::DeviceIdentity;
 use link_layer::trust::{Role, Starter};
 use prost::Message as _;
+use sandbox_core::device::Held;
 use wire::sandbox_config::Work;
 use wire::{
     ErrorCode, Kind, SandboxConfig, SandboxPurpose, SandboxRepository, SandboxStarter, SharedChat,
@@ -26,7 +27,7 @@ use crate::grpc::wire_error;
 use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{REPOSITORY, SAID, SANDBOX, Sandbox, last_provider, sandboxes};
+use crate::shared::sandboxes::{REPOSITORY, SAID, SANDBOX, Sandbox, usual_provider};
 use crate::{HostId, pairing};
 
 /// The folder, in the profile's, of what sandboxes started here are still to
@@ -331,52 +332,52 @@ impl ProfileRuntime {
         }
     }
 
-    /// The account a task runs on: the one named and no other, else the one the
-    /// repository's last ran on, else the one last used at all, else the only
-    /// one there is.
+    /// The account a task runs on: the one named and no other, else the usual
+    /// one.
     pub(super) fn provider_for(
         &self,
         named: Vec<u8>,
         address: &str,
     ) -> Result<Vec<u8>, wire::Error> {
-        let (known, last, newest) = self.shared().read(|list| {
+        let (known, usual) = self.shared().read(|list| {
             let known: Vec<Vec<u8>> = connected(list)
                 .map(|(id, _)| id.as_bytes().to_vec())
                 .collect();
-            let started = |sandbox: &Sandbox| {
-                let chat = sandbox.said.chat.as_ref();
-                chat.map(|chat| chat.created_at_ms)
-            };
-            let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
-            (known, last_provider(list, address), newest)
+            (known, usual_provider(list, Some(address)))
         });
+        let is_on = |id: Vec<u8>| {
+            let held = self.connected_as(&id);
+            match held.and_then(|(id, account)| self.held(id, &account)) {
+                Some(Held::Offline) => Err(wire_error(
+                    ErrorCode::Unavailable,
+                    format!("{} is offline", self.runs_on(&id)),
+                )),
+                _ => Ok(id),
+            }
+        };
         if !named.is_empty() {
             return match known.contains(&named) {
-                true => Ok(named),
+                true => is_on(named),
                 false => Err(wire_error(
                     ErrorCode::FailedPrecondition,
                     "where this sandbox was to run is no longer connected",
                 )),
             };
         }
-        let newest = newest.map(|(_, sandbox)| sandbox.started.sandbox_provider_id);
-        let usual = last.filter(|id| known.contains(id));
-        usual
-            .or(newest.filter(|id| known.contains(id)))
-            .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
-            .ok_or_else(|| match known.is_empty() {
-                true => none_connected(),
-                false => {
-                    let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
-                    wire_error(
-                        ErrorCode::FailedPrecondition,
-                        format!(
-                            "say which provider the sandbox is to run on: {}",
-                            names.join(" or ")
-                        ),
-                    )
-                }
-            })
+        let usual = usual.ok_or_else(|| match known.is_empty() {
+            true => none_connected(),
+            false => {
+                let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
+                wire_error(
+                    ErrorCode::FailedPrecondition,
+                    format!(
+                        "say which provider the sandbox is to run on: {}",
+                        names.join(" or ")
+                    ),
+                )
+            }
+        })?;
+        is_on(usual)
     }
 
     fn remember_provider(
@@ -460,7 +461,7 @@ async fn git_person() -> (String, String) {
     os::task::aside(|| {
         let of = |key: &str| {
             let home = std::env::home_dir().unwrap_or_default();
-            crate::workspaces::git(&home, &["config", "--get", key]).unwrap_or_default()
+            git_facts::configured::git(&home, &["config", "--get", key]).unwrap_or_default()
         };
         (of("user.name"), of("user.email"))
     })

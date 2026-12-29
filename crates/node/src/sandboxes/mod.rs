@@ -516,10 +516,10 @@ impl ProfileRuntime {
                 let device = devices(list).into_iter().find(|(host, _)| *host == id);
                 device.map_or_else(|| self.host_name(id), |(_, device)| device.name)
             }),
-            Some((_, SandboxProviderKind::Boat)) => "boat".to_owned(),
-            Some((_, SandboxProviderKind::Sprites)) => "Fly Sprites".to_owned(),
-            Some((_, SandboxProviderKind::E2b)) => "E2B".to_owned(),
-            _ => "Sandbox".to_owned(),
+            account => {
+                let cloud = account.and_then(|(_, kind)| wire::clouds::cloud(kind));
+                cloud.map_or("Sandbox", |cloud| cloud.name).to_owned()
+            }
         }
     }
 

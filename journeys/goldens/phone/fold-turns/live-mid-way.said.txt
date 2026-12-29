@@ -4,6 +4,12 @@ button More
 text Read every crate's README and check their links.
 button Earlier work (folded)
 button Read files (folded)
+text Then the clients.
+button Read 5 files (folded)
+text The test harnesses come last.
+button Read 5 files (folded)
+text And the odds and ends.
+button Read 5 files (folded)
 text Every README is read; checking their links now.
 text Check every README's links
 text <t>

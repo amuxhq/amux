@@ -1,14 +1,16 @@
 //! What an agent's folder says about its git repository: the branch, the
 //! branch it is measured against, how much changed and which files, and the
 //! commits a branch holds alone. The one piece of git code the agent process
-//! and the daemon share, including the worktree a new agent can start in.
+//! and the daemon share, including the worktree a new agent can start in and
+//! the commit a new branch starts from ([`start`]).
 //!
 //! One rule picks the base a branch's changes run from, for the fleet row's
 //! counts and the host's list of changed files alike ([`Base::Default`]),
 //! and one rule says which commits only a branch holds, for a delete's
 //! warning and the removal alike ([`branch_own_commits`]).
 //!
-//! Everything is read by running `git` in the folder, with optional locks
+//! What is done to a repository runs the person's git as they set it up
+//! ([`configured`]). Everything is read by running `git` in the folder, with optional locks
 //! off so a read never contends with the person's own git. The person's
 //! index is never written: totals that need untracked files counted use a
 //! temporary copy of it.
@@ -25,8 +27,10 @@ mod against_main;
 mod branches;
 pub mod browse;
 pub mod compare;
+pub mod configured;
 pub mod objects;
 pub mod snapshot;
+pub mod start;
 
 pub use against_main::{AgainstMain, against_main};
 pub use branches::{Branch, branches};
@@ -59,6 +63,8 @@ pub struct GitFacts {
     /// upstream, the uncommitted work. None without a base or a commit, or
     /// when the branch shares no history with it.
     pub on_branch: Option<ChangeTotals>,
+    /// Whether origin has a branch of this name too.
+    pub pushed: bool,
     /// Where origin points, as [`remote_identity`] writes it; None without
     /// an origin.
     pub remote: Option<String>,
@@ -390,6 +396,14 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         },
         _ => None,
     };
+    let pushed = match (&branch, &remote) {
+        (Some(branch), Some(_)) => {
+            let there = format!("refs/remotes/origin/{branch}");
+            let found = answer(cwd, &["rev-parse", "--verify", "--quiet", &there]).await?;
+            found.is_some()
+        }
+        _ => false,
+    };
     let remote = remote
         .map(|url| remote_identity(&url))
         .filter(|remote| !remote.is_empty());
@@ -398,6 +412,7 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         base_branch,
         uncommitted,
         on_branch,
+        pushed,
         remote,
     }))
 }

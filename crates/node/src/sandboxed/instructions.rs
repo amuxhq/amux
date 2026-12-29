@@ -20,7 +20,8 @@ pub(super) enum Stands {
 /// How a key gets to later sandboxes. A script may end up in Git.
 const ADD_A_KEY: &str = "
 If you add a key to a `.env` file that later sandboxes need too, leave it where you work, write it \
-in no script, and call `propose_setup`: the person is asked about it by its name.
+in no script, and call `propose_setup`: the person is asked about it by its name. A plain setting \
+can go in `.agents/resume`.
 ";
 
 /// This machine's, as people call it.
@@ -36,8 +37,8 @@ const RULES: &str = "\
 - `.agents/setup` works on a fresh machine without you, and again on one it already set up: there \
 it skips large data that is already loaded, such as a database dump.
 - `.agents/resume` runs each time a machine starts, and is safe to run twice. Put there what has to \
-start again, and any plain setting you add to a `.env` file, because every new sandbox gets a \
-fresh one.
+start again, and any plain setting you add to a `.env` file, because every new sandbox gets a fresh \
+one.
 - Both work on ARM and on x86: ask `uname -m` where a download differs.
 - Keep secrets out of both.
 - Some machines don't keep `~/.cache`: install nothing there that a later start needs.

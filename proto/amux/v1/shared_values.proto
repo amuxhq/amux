@@ -396,7 +396,8 @@ enum SandboxPurpose {
 
 // One sandbox, from the moment a person asks for it until they delete its
 // chat. Its id is its host id. Only the device it was started on writes this,
-// and writes it last: a device that has it has the rest as it began.
+// and writes it last: a device that has it has the rest as it began. While it
+// has no machine, a person may have it run elsewhere from another.
 message SharedSandbox {
   string repository = 1;
   bytes sandbox_provider_id = 2;

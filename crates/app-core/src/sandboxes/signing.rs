@@ -281,6 +281,7 @@ impl Sandboxes {
                 given: it.answer.given(),
                 secret: false,
                 note: None,
+                hint: None,
             });
             let nothing = it.answer.words().text.trim().is_empty();
             sheet.working = it.checking.then(|| "Checking the code…".to_owned());

@@ -7,7 +7,8 @@ mod start_from;
 
 use app_core::kit::Offer as Offered;
 use app_core::new_agent::{
-    AgentChoice, NewAgentAct, NewAgentView, NewSandboxView, Offered as Told,
+    AgentChoice, Need, NeedOf, NeedState, NeedsCard, NewAgentAct, NewAgentView, Offered as Told,
+    RunsIn,
 };
 use app_core::{Act, FieldId, NewAgentPick, SettingsView};
 use app_phone::PhoneScreen;
@@ -19,19 +20,18 @@ use gui::el::{
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::fleet::{self, Stands};
-use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{dated, device, offer};
-use ui_parts::{new_agent as says, notices, writing};
+use ui_parts::{icons, new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross, tick};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
 use crate::rows::{
-    AFTER_LEAD, BETWEEN_PARTS, PLAIN, chevron, group, header, line, margin, section,
+    AFTER_LEAD, BETWEEN_PARTS, LEAD, PAD, PLAIN, chevron, dot, group, line, section,
 };
-use crate::sandboxes::{notice_panel, provider_offer};
+use crate::sandboxes::{acts, notice_panel, small, two};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -58,13 +58,14 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let asking = asking(view).map(|said| note(look, &said, MUTED));
     let stands = column(asking.into_iter().chain(stands).collect::<Vec<_>>());
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
-    let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it));
+    let card = view.sandbox.as_ref().and_then(|it| it.needs.as_ref());
+    let card = maybe(card, |card| needs(look, card));
     let notice = maybe(view.notice.as_ref(), |notice| {
         column([notice_panel(look, &dated(notice, app.now))]).pad_xy(FLOATS_IN, 0.0)
     });
-    let needs = column([sandbox, notice]).gap(10.0);
     let parts = column([
-        part("Where", place(look, view), needs),
+        part("Where", place(look, view), notice),
+        card,
         part("Agent", runs_on(look, view), stands),
         group(look, PLAIN, [name(look, view)]),
     ]);
@@ -146,12 +147,6 @@ fn asking(view: &NewAgentView) -> Option<String> {
 
 /// Something to know, with code between backticks.
 fn note(look: &Look, said: &str, ink: Shade) -> El<Do> {
-    noted(look, None, said, ink)
-}
-
-/// The same after a few words that stand out.
-fn noted(look: &Look, first: Option<&str>, said: &str, ink: Shade) -> El<Do> {
-    let first = first.map(|first| span(format!("{first} "), look.detail.weight(SEMIBOLD), INK));
     let parts = said.split('`').enumerate();
     let parts = parts.map(|(at, part)| {
         let set = if at % 2 == 1 {
@@ -161,7 +156,7 @@ fn noted(look: &Look, first: Option<&str>, said: &str, ink: Shade) -> El<Do> {
         };
         span(part.to_owned(), set, ink)
     });
-    rich(first.into_iter().chain(parts).collect::<Vec<_>>()).selects()
+    rich(parts.collect::<Vec<_>>()).selects()
 }
 
 /// Why an agent did not start and what else came of what was asked for,
@@ -183,73 +178,96 @@ fn once(look: &Look, view: &NewAgentView, on: Option<&str>) -> El<Do> {
     .cross(Align::Start)
 }
 
-/// Where it runs comes first: the rest is of that.
+/// Where it runs comes first: the rest is of that. One press picks a sandbox
+/// and what that runs on.
 fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
     let places = view.places.iter();
     let places = places
         .map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)).more(Some(it.detail.clone())));
-    let now = view.places.iter().find(|it| it.chosen);
-    let runs_in = maybe(now, |now| {
-        chooses(look, "Runs In", None, &now.name, MUTED, places.collect())
+    let mut items: Vec<_> = places.collect();
+    if let Some(on) = &view.sandbox_places {
+        if !items.is_empty() {
+            items.push(Item::Line);
+        }
+        items.push(Item::Title(format!("{} · {}", on.title, on.detail)));
+        items.extend(on.rows.iter().chain([&on.more]).map(|it| {
+            let more = it.first.clone().or_else(|| it.detail.clone());
+            item(it.name.clone(), it.chosen, offer(&it.pick)).more(more)
+        }));
+    }
+    let runs_in = maybe((!items.is_empty()).then_some(items), |items| {
+        chooses(look, "Runs In", None, &view.runs_in, MUTED, items)
     });
     let mut rows = vec![runs_in];
-    rows.extend(match &view.sandbox {
-        Some(sandbox) => of_sandbox(look, sandbox),
-        None => on_device(look, view),
-    });
+    match &view.sandbox {
+        Some(sandbox) => {
+            let of = sandbox.repositories.iter();
+            let of = of.map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)));
+            let now = sandbox.repository.as_deref().unwrap_or(CHOOSE);
+            rows.push(chooses(look, "Repository", None, now, MUTED, of.collect()));
+        }
+        None => rows.extend(on_device(look, view)),
+    }
     rows.extend(view.start_from.as_ref().map(|from| {
         opens(look, "Start From", None, &from.name, MUTED, true).press(offer(&from.turn))
     }));
     rows
 }
 
-/// The repository a sandbox is of, and what it runs on, where more can be
-/// connected.
-fn of_sandbox(look: &Look, sandbox: &NewSandboxView) -> Vec<El<Do>> {
-    let of = sandbox.repositories.iter();
-    let of = of.map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)));
-    let now = sandbox.repository.as_deref().unwrap_or(CHOOSE);
-    let repository = chooses(look, "Repository", None, now, MUTED, of.collect());
-    let runs_on = maybe(sandbox.runs_on.as_ref(), |now| {
-        let on = sandbox.providers.iter();
-        let mut on: Vec<_> = on
-            .map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)))
-            .collect();
-        if !sandbox.offers.is_empty() {
-            on.push(Item::Line);
-        }
-        let more = sandbox.offers.iter();
-        on.extend(more.filter_map(|it| {
-            let connect = offer(&it.connect.as_ref()?.act);
-            Some(item(it.choose.clone()?, false, connect).more(Some(it.about.clone())))
-        }));
-        chooses(look, "Runs On", None, now, MUTED, on)
-    });
-    vec![repository, runs_on]
+/// Everything a sandbox needs before it can start, with ticks for what is
+/// there.
+fn needs(look: &Look, card: &NeedsCard) -> El<Do> {
+    let rows = card.rows.iter().map(|it| need(look, it));
+    let rows = group(look, AFTER_LEAD, rows);
+    match &card.title {
+        Some(title) => column([section(look, title, None), rows]).gap(8.0),
+        None => rows,
+    }
 }
 
-/// What a sandbox needs before it can start, or what happens first.
-fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
-    if let Some(asks) = &sandbox.asks {
-        let offers = sandbox.offers.iter();
-        let offers = offers.map(|it| provider_offer(look, it));
-        let offers = group(look, AFTER_LEAD, offers);
-        return column([header(look, asks), offers]).gap(4.0);
-    }
-    maybe(sandbox.first.as_ref(), |first| {
-        let files = first.files.iter().map(|file| {
+fn need(look: &Look, it: &Need) -> El<Do> {
+    let side = look.grown(LEAD).min(32.0);
+    let lead = match &it.of {
+        NeedOf::Agent(agent) => provider_mark(agent, side, INK),
+        _ => None,
+    };
+    let lead = lead.unwrap_or_else(|| {
+        let icon = match it.of {
+            NeedOf::Computer(of) => ui_parts::devices::icon(of),
+            NeedOf::Cloud => icons::CLOUD,
+            NeedOf::Agent(_) => icons::SANDBOX,
+            NeedOf::Key => icons::KEY,
+            NeedOf::Repository => icons::GIT_BRANCH,
+            // A phone has no instructions to copy.
+            NeedOf::Files | NeedOf::Personal => icons::FILE_TEXT,
+        };
+        mark(icon, side, MUTED)
+    });
+    let ink = if it.failed { REMOVED } else { MUTED };
+    let end = match (&it.button, it.state) {
+        (Some(button), _) => small(look, button, &it.name, INK),
+        (None, NeedState::AtWork) => dot(MUTED),
+        (None, NeedState::Done) => mark(icons::CHECK, look.grown(18.0).min(28.0), ADDED)
+            .stiff()
+            .name("Done"),
+        (None, NeedState::Open) => nothing(),
+    };
+    let row = acts(look, lead, two(look, &it.name, &it.line, ink), vec![end]);
+    let row = match offer(&it.reopen) {
+        Offer::Hidden => row,
+        reopen => row.held(HELD).name(&*it.name).press(reopen),
+    };
+    let files = maybe(it.files.as_ref(), |files| {
+        let ticks = files.ticks.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
-            let tick = tick(look, &file.path, more, file.on, offer(&file.turn));
-            line(look, nothing(), tick, nothing())
+            tick(look, &file.path, more, file.on, offer(&file.turn))
         });
-        let files = group(look, PLAIN, files);
-        let over = maybe(first.files_words.as_ref(), |over| {
-            let title = first.files_title.as_ref().map(|title| format!("{title}."));
-            margin([noted(look, title.as_deref(), over, MUTED)])
-        });
-        let said = noted(look, Some(&first.title), &first.words, MUTED);
-        column([margin([said]), over, files]).gap(10.0)
-    })
+        let problem = files.problem.as_ref();
+        let problem = problem.map(|said| note(look, said, REMOVED));
+        let all: Vec<_> = ticks.chain(problem).collect();
+        column(all).gap(14.0).pads([6.0, PAD, 14.0, AFTER_LEAD])
+    });
+    column([row, files])
 }
 
 fn on_device(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
@@ -358,7 +376,8 @@ fn picked(
     let permission = settings.permissions.iter().find(|it| it.current);
     let mode = settings.modes.iter().find(|it| it.current);
     let mode = mode.or(settings.modes.first());
-    let warns = permission.is_some_and(|it| it.never_asks);
+    // In a sandbox it is what amux chose, and reaches nothing outside.
+    let warns = permission.is_some_and(|it| it.never_asks) && view.place != RunsIn::NewSandbox;
     let rows = [
         ("Model", model.map(|it| it.display_name.clone()), models),
         (

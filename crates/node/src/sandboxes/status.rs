@@ -18,6 +18,7 @@ use wire::{
 
 use super::chores::Strangers;
 use super::setup::{not_set_up, sets_up_first};
+use super::unmade::is_unmade;
 use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
@@ -26,7 +27,7 @@ use crate::shared::files::{files_of, personal};
 use crate::shared::providers::{computer, connected};
 use crate::shared::sandboxes::{
     Sandbox, answered, has_no, is_older, passing, proposal, ready_since, repositories, said_no,
-    sandboxes, script, set_ups_of, size_of,
+    sandboxes, script, set_ups_of, size_of, usual_provider,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -53,7 +54,7 @@ fn trouble(
         () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
         () if said.out_of_memory => own(SandboxTrouble::OutOfMemory),
-        () if said.disk_nearly_full => own(SandboxTrouble::DiskNearlyFull),
+        () if said.nearly_full.is_some() => own(SandboxTrouble::DiskNearlyFull),
         () if step == SandboxStep::Failed => (SandboxTrouble::SetUpFailed, said.said.clone()),
         () => own(SandboxTrouble::Unspecified),
     }
@@ -83,6 +84,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
             refused_script: has_no(list, address),
+            usual_sandbox_provider_id: usual_provider(list, Some(address)).unwrap_or_default(),
         }
     };
     repositories(list).into_iter().map(status).collect()
@@ -111,6 +113,7 @@ impl ProfileRuntime {
     }
 
     fn status_of(&self, id: HostId, whole: Sandbox) -> SandboxStatus {
+        let is_unmade = is_unmade(&whole);
         let sandbox = whole.started;
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
@@ -184,8 +187,11 @@ impl ProfileRuntime {
             starts_from_ms: standing.starts_from,
             plan: standing.plan.map(|plan| wire::SandboxPlan {
                 dollars: plan.dollars,
+                holds: plan.holds,
             }),
             starting_since_ms: standing.starting_since,
+            is_unmade,
+            nearly_full: said.nearly_full,
             ..SandboxStatus::default()
         }
     }
@@ -255,15 +261,17 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, mut repositories, sign_ins, held, personal) = self.shared().read(|list| {
-            (
-                connected(list).collect::<Vec<_>>(),
-                repositories_now(list),
-                sign_in_statuses(list, now),
-                sandboxes(list).collect::<BTreeMap<_, _>>(),
-                personal(list),
-            )
-        });
+        let (accounts, mut repositories, sign_ins, held, personal, usual) =
+            self.shared().read(|list| {
+                (
+                    connected(list).collect::<Vec<_>>(),
+                    repositories_now(list),
+                    sign_in_statuses(list, now),
+                    sandboxes(list).collect::<BTreeMap<_, _>>(),
+                    personal(list),
+                    usual_provider(list, None),
+                )
+            });
         // Of one for a sign-in, the sign-in says how it stands.
         let passing = self.shared().read(passing);
         for repository in &mut repositories {
@@ -294,6 +302,7 @@ impl ProfileRuntime {
         sandboxes.retain(|one| !passing.iter().any(|id| id.as_bytes()[..] == one.sandbox_id));
         SubscribeSandboxesResponse {
             personal: Some(personal),
+            usual_sandbox_provider_id: usual.unwrap_or_default(),
             providers,
             repositories,
             sign_ins,
@@ -379,14 +388,14 @@ mod tests {
         let mut said = wire::SandboxState {
             said: "npm: Killed".into(),
             out_of_memory: true,
-            disk_nearly_full: true,
+            nearly_full: Some(wire::DiskUse::default()),
             ..wire::SandboxState::default()
         };
         let of = |said: &_| trouble(&Standing::default(), SandboxStep::Failed, said).0;
         assert_eq!(of(&said), SandboxTrouble::OutOfMemory);
         said.out_of_memory = false;
         assert_eq!(of(&said), SandboxTrouble::DiskNearlyFull);
-        said.disk_nearly_full = false;
+        said.nearly_full = None;
         assert_eq!(of(&said), SandboxTrouble::SetUpFailed);
     }
 }

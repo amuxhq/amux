@@ -8,7 +8,7 @@ use agent_dir::{ManualClock, SystemClock};
 use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
-use super::{Workspaces, needs, start};
+use super::{Workspaces, needs};
 
 const HOST: Uuid = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
 const OTHER: Uuid = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
@@ -782,33 +782,6 @@ fn moves_on(place: &Place) -> String {
     let more = ["commit", "-q", "--allow-empty", "-m", "more"];
     run_git(&place.repo(), &more);
     run_git(&place.repo(), &["rev-parse", "HEAD"])
-}
-
-fn starts(clone: &Path, clock: &ManualClock) -> String {
-    let clock: Arc<dyn crate::Clock> = Arc::new(clock.clone());
-    start::start_commit(clone, &StartFrom::DefaultBranch, &clock).unwrap()
-}
-
-/// Nobody moves the clock while a fetch is waited for here, so each is
-/// started from as soon as it ends.
-#[test]
-fn a_start_has_the_latest_unless_a_fetch_just_ended_or_fails() {
-    let place = Place::new();
-    let clone = cloned(&place);
-    let clock = ManualClock::new(1_000_000);
-    let first = moves_on(&place);
-    assert_eq!(starts(&clone, &clock), first);
-
-    let second = moves_on(&place);
-    clock.advance(10 * 60 * 1_000 - 1);
-    assert_eq!(starts(&clone, &clock), first, "fetched just now");
-    clock.advance(1);
-    assert_eq!(starts(&clone, &clock), second);
-
-    clock.advance(10 * 60 * 1_000);
-    let nowhere = place.root.join("nowhere").display().to_string();
-    run_git(&clone, &["remote", "set-url", "origin", &nowhere]);
-    assert_eq!(starts(&clone, &clock), second);
 }
 
 /// A slow fetch is waited for three seconds. It ends behind the agent that

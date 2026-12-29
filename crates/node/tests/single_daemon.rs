@@ -1108,6 +1108,7 @@ async fn the_inventory_streams_hosts_and_rows_then_caught_up_then_deltas() {
             added: 40,
             removed: 9,
         }),
+        pushed: true,
     };
     let mut working = snapshot(Phase::Working, &[], 5_000);
     let status = working.snapshot.as_mut().unwrap().status_mut();

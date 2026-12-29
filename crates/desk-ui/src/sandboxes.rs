@@ -4,7 +4,7 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait,
+    AddsFile, Amount, CanRun, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet, SandboxWait,
     SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, Button, FieldId, Notice, Why};
@@ -37,6 +37,9 @@ const TILE: f32 = 28.0;
 const SCRIPT: f32 = 320.0;
 /// Past this a line of words and what is done about it stand too far apart.
 const WIDEST: f32 = 680.0;
+/// A sheet that lists everything there is to choose, each with a line of its
+/// own and a button.
+const WITH_CHOICES: f32 = 560.0;
 
 pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     let Some(page) = &desk.pages.sandboxes else {
@@ -53,12 +56,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
         parts.push(words(span(about.clone(), ROW, SECONDARY)));
     }
     parts.extend(page.yours.iter().map(notice_card));
-    let connected = page.providers.iter().map(|it| provider(it, now));
-    let offers = page.offers.iter().map(provider_offer);
-    parts.push(match page.providers.is_empty() {
-        true => group("Where They Run", offers, ""),
-        false => column([group("Where They Run", connected, ""), card(offers)]).gap(10.0),
-    });
+    parts.extend(page.providers.iter().map(|at| providers(at, now)));
     if !page.repositories.is_empty() {
         let rows = page.repositories.iter().map(repository);
         parts.push(group("Repositories", rows, ""));
@@ -78,21 +76,39 @@ fn quiet(it: &Button) -> El<Do> {
     small_button(&it.label, Tone::Quiet, offer(&it.act))
 }
 
+/// In one line, where a computer was just set up or added.
+pub(crate) fn can_run(it: &CanRun) -> El<Do> {
+    let said = two_lines(it.title.clone(), it.detail.clone());
+    card([listed(
+        device_tile(icons::SANDBOX, TILE),
+        said,
+        [quiet(&it.set_up)],
+    )])
+}
+
 pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let mut kids = vec![tile, said.grow()];
     kids.extend(end);
     row(kids).gap(12.0).pad_xy(14.0, 10.0)
 }
 
-fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
+/// What sandboxes run on or could, a card for each kind.
+pub(crate) fn providers(it: &ProviderGroup, now: &Now) -> El<Do> {
+    let rows = it.rows.iter().map(|it| provider(it, now));
+    group(&it.title, rows, it.foot.as_deref().unwrap_or_default())
+}
+
+pub(crate) fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     let ink = if it.failed { CAUTION } else { SECONDARY };
     let stands = row([
         maybe(it.at_work.then_some("Getting ready"), |said| {
             spinner(said).stiff()
         }),
-        words(span(it.account.clone(), SMALL, ink)),
+        words(span(it.line.clone(), SMALL, ink)),
     ]);
-    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1);
+    // One that can't is there to say why, and is nothing to choose.
+    let ink = if it.cannot { SECONDARY } else { TEXT };
+    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1);
     let note = maybe(it.note.as_ref(), |note| {
         words(span(note.clone(), SMALL, SECONDARY))
     });
@@ -105,8 +121,9 @@ fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     let button = maybe(it.button.as_ref(), |button| {
         quiet(button).name(format!("{} {}", button.label, it.name))
     });
+    let icon = it.computer.map_or(icons::CLOUD, ui_parts::devices::icon);
     let line = listed(
-        device_tile(icons::SANDBOX, TILE),
+        device_tile(icon, TILE),
         column([name, stands.gap(6.0), note]).gap(2.0),
         [button, more],
     )
@@ -119,29 +136,6 @@ fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
         ]),
         None => line,
     }
-}
-
-pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
-    let connect = maybe(it.connect.as_ref(), |connect| {
-        quiet(connect).name(format!("{} {}", connect.label, it.name))
-    });
-    // One that can't is there to say why, and is nothing to choose.
-    let ink = if it.connect.is_some() {
-        TEXT
-    } else {
-        SECONDARY
-    };
-    listed(
-        device_tile(icons::SANDBOX, TILE),
-        // What it costs is never cut short.
-        column([
-            words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1),
-            words(span(it.about.clone(), SMALL, SECONDARY)),
-        ])
-        .gap(2.0),
-        [connect],
-    )
-    .name(&*it.name)
 }
 
 pub(crate) fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
@@ -184,14 +178,13 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         });
     }
     let size = it.sizes.iter().find(|size| size.chosen);
-    let size = size.or(it.sizes.first()).filter(|_| it.trouble.is_none());
-    let size = maybe(size, |size| {
+    let size = size.zip(it.new_ones_get.as_ref());
+    let size = maybe(size, |(size, said)| {
         let sizes = (it.sizes.iter())
             .map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
-        let title = Item::Title("New Sandboxes Get".to_owned());
-        chip(None, &size.name, true)
+        chip(None, said, true)
             .name(format!("Size of new sandboxes: {}", size.name))
-            .menu([title].into_iter().chain(sizes).collect())
+            .menu(sizes.collect())
     });
     let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
     let more_does = more_for(&it.name, does.collect());
@@ -308,19 +301,20 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
         let tone = if notice.waits { Tone::Quiet } else { tone };
         small_button(&it.label, tone, offer(&it.act))
     });
-    // The one to press first is at the end, as in every sheet.
-    let does: Vec<_> = does.collect::<Vec<_>>().into_iter().rev().collect();
-    let none = does.is_empty();
+    let does: Vec<_> = does.collect();
+    let count = does.len();
     let kids = [
         column([mark(icon, 15.0, ink)]).pads([1.0, 0.0, 0.0, 0.0]),
         words_of,
-        row(does).gap(6.0),
     ];
-    by_hand(kids, move |room| {
+    by_hand(kids.into_iter().chain(does), move |room| {
         const ICON: f32 = 15.0;
         const APART: f32 = 9.0;
         let said = ICON + APART;
-        let wide = room.natural(2);
+        let buttons = 2..2 + count;
+        let wides: Vec<f32> = buttons.clone().map(|at| room.natural(at)).collect();
+        let wide = wides.iter().map(|wide| wide + 6.0).sum::<f32>() - 6.0;
+        let none = count == 0;
         let beside = room.width - said - wide - 14.0;
         let fits = none || beside >= 230.0;
         let width = match (none, fits) {
@@ -331,7 +325,6 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
         room.put(0, rect(0.0, 0.0, ICON, ICON + 1.0));
         if none {
             room.put(1, rect(said, 0.0, width, tall));
-            room.put(2, rect(said, tall, 0.0, 0.0));
             return tall;
         }
         let does = 24.0;
@@ -340,11 +333,20 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
             room.put(1, rect(said, ((all - tall) / 2.0).round(), width, tall));
             room.put(0, rect(0.0, ((all - tall) / 2.0).round(), ICON, ICON + 1.0));
             let y = ((all - does) / 2.0).round();
-            room.put(2, rect(room.width - wide, y, wide, does));
+            // The one to press first is at the end, as in every sheet.
+            let mut end = room.width;
+            for (at, wide) in buttons.zip(wides) {
+                room.put(at, rect(end - wide, y, wide, does));
+                end -= wide + 6.0;
+            }
             return all;
         }
         room.put(1, rect(said, 0.0, width, tall));
-        room.put(2, rect(said, tall + 8.0, wide.min(width), does));
+        let mut start = said;
+        for (at, wide) in buttons.zip(wides) {
+            room.put(at, rect(start, tall + 8.0, wide, does));
+            start += wide + 6.0;
+        }
         tall + 8.0 + does
     })
     .pad_xy(12.0, 10.0)
@@ -383,7 +385,11 @@ pub fn notices(desk: &DeskScreen) -> El<Do> {
 }
 
 /// What is asked over the window.
-pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Why>, El<Do>) {
+pub fn asks<'a>(
+    desk: &DeskScreen,
+    it: &'a SandboxSheet,
+    now: &Now,
+) -> (&'a Offered<Act, Why>, El<Do>) {
     let profile = desk.pages.agents.as_ref().map(|it| it.profile.clone());
     let profile = profile.unwrap_or_default();
     let away = &it.put_away;
@@ -429,15 +435,16 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         };
         let enter = first.and_then(|it| offer(&it.act).ready().cloned());
         let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
-            .placeholder(if field.note.is_some() {
-                ""
-            } else {
-                &field.label
+            .placeholder(match (&field.hint, &field.note) {
+                (Some(hint), _) => hint,
+                (None, Some(_)) => "",
+                (None, None) => &field.label,
             })
             .on(Key::Enter, enter);
         // Whoever looks over a shoulder is not to read it.
         let line = if secret { line.secret() } else { line };
-        let label = maybe(field.note.as_ref(), |_| {
+        let over = field.note.as_ref().filter(|_| field.hint.is_none());
+        let label = maybe(over, |_| {
             words(span(field.label.clone(), BODY, TEXT)).unsaid()
         });
         let note = maybe(field.note.as_ref(), |note| {
@@ -457,7 +464,30 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         column([maybe(it.command_words.as_ref(), plain), line]).gap(8.0)
     });
     let amounts = maybe((!it.amounts.is_empty()).then_some(&it.amounts), |all| {
-        card(all.iter().map(amount))
+        let foot = maybe(it.foot.as_ref(), |foot| {
+            words(span(foot.clone(), SMALL, SECONDARY))
+        });
+        column([card(all.iter().map(amount)), foot]).gap(8.0)
+    });
+    let choices = it.providers.iter().map(|at| providers(at, now));
+    let choices: Vec<_> = choices.collect();
+    let choices = maybe((!choices.is_empty()).then_some(choices), |all| {
+        column(all).gap(18.0)
+    });
+    let note = maybe(it.note.as_ref(), |note| {
+        column([
+            words(span(note.title.clone(), SMALL.weight(SEMIBOLD), TEXT)),
+            words(span(note.words.clone(), SMALL, SECONDARY)).selects(),
+        ])
+        .gap(2.0)
+        .pad_xy(12.0, 10.0)
+        .fill(INSET)
+        .border(1.0, LINE)
+        .round(CONTROL)
+    });
+    let losses = maybe((!it.losses.is_empty()).then_some(&it.losses), |all| {
+        let rows = all.iter();
+        card(rows.map(|(chat, loses)| two_lines(chat.clone(), loses.clone()).pad_xy(14.0, 10.0)))
     });
     let files = it.files.iter().map(|(path, text)| {
         let text = code(text.clone(), CODE, PROSE).leading(3.0).wraps();
@@ -488,6 +518,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
     // The one it is for at the end, and the way out before all of them.
     let does = it.buttons.iter().enumerate().rev().map(|(at, one)| {
         let tone = match (at, it.loses) {
+            _ if it.waits => Tone::Quiet,
             (0, true) => Tone::Destroys,
             (0, false) => Tone::Primary,
             _ => Tone::Quiet,
@@ -504,19 +535,25 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         maybe((!it.words.is_empty()).then_some(&it.words), |said| {
             column(said.iter().map(plain).collect::<Vec<_>>()).gap(8.0)
         }),
+        choices,
         shown_code,
         amounts,
+        losses,
         run,
         maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,
         maybe(it.text.as_ref(), |it| text(desk, &profile, it)),
         field,
+        note,
         refused(it.problem.clone()),
         working,
         row(end).gap(8.0),
     ])
     .gap(14.0)
-    .width(SHEET + 40.0)
+    .width(match it.providers.is_empty() {
+        true => SHEET + 40.0,
+        false => WITH_CHOICES,
+    })
     .pad(20.0);
     (&away.act, sheet(&it.title, shown))
 }

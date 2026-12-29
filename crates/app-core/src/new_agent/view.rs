@@ -255,9 +255,9 @@ impl NewAgent {
         let place = self.place(profile, told);
         let sandbox = place == RunsIn::NewSandbox;
         let host = self.host(profile, told);
-        let Some(host) = host.filter(|host| !sandbox || !host.providers.is_empty()) else {
+        let Some(host) = host else {
             return match sandbox {
-                true => self.agents_of_sandboxes(profile, told),
+                true => self.agents_of_sandboxes(profile, &[]),
                 false => Vec::new(),
             };
         };
@@ -265,7 +265,7 @@ impl NewAgent {
         let chosen = self.page.agent.as_ref().map(|agent| agent.id.as_str());
         let providers = host.providers.iter();
         let providers = providers.filter(|at| !sandbox || super::runs_in_sandboxes(&at.provider));
-        providers
+        let mut choices: Vec<_> = providers
             .map(|provider| {
                 let id = provider.provider.as_str();
                 let chosen = chosen == Some(id);
@@ -284,7 +284,11 @@ impl NewAgent {
                     pick: Offer::Ready(act(profile, NewAgentAct::Agent(id.to_owned()))),
                 }
             })
-            .collect()
+            .collect();
+        if sandbox {
+            choices.extend(self.agents_of_sandboxes(profile, &choices));
+        }
+        choices
     }
 
     /// What an agent started now would run on, once its device has said.

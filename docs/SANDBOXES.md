@@ -245,16 +245,27 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
-**Programs.** A machine may come without Claude or Codex, so
+**Programs.** A machine may come without the agent its person wants, so
 `amux internal sandbox apply` installs what the sandbox is to have before it
-starts the daemon. Until the daemon links, every device shows the chat as
+starts the daemon: the agent it was started for, and every one its person signed
+sandboxes in to. The disk a repository's copies are kept on gets those too, and
+always Claude and Codex. Until the daemon links, every device shows the chat as
 starting. It looks again after each wake, as a provider may put its own
 version back, and a Codex of ours will not sign the person out. An install
 that failed is tried once more behind the chat, which then says why.
 
+**A new sign-in reaches a running agent.** A provider reads its sign-in as it
+starts. When what a sandbox is given changes, the daemon there tells each
+signed-out agent to rest: an idle one suspends at once, and its next message
+starts the provider with the new sign-in. A person sends that message as soon
+as they have signed in, so a device holds one for a signed-out agent until the
+sandbox has heard what changed, unless telling it fails. An ACP agent opens no
+conversation signed out, so its first message waits in it; that agent is told
+to ask again, and a device that sees the new sign-in wakes the sandbox for it.
+
 **Signing in from a phone.** A phone runs no programs, so it makes a sandbox
-that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
-GitHub sign in there, and deletes it. To answer, the person opens a page in
+that has no chat, isn't listed and gets no sign-ins, has the
+program sign in there, and deletes it. To answer, the person opens a page in
 the browser, and a phone closes its links as they leave the app. So the
 sign-in belongs to the sandbox and not to the call: it stays up for it, for
 half an hour at most, and a device that asks again is given the card it is at.
@@ -380,6 +391,20 @@ so `sandbox-core`'s `setup` has it begin again as a new machine does when:
 One that fails leaves the last copy in use. That one goes as soon as nothing
 needs it, or with an hourly round where the provider keeps it for a machine that
 began as it.
+
+## Whether sandboxes may share a sign-in
+
+`in_sandboxes` in [`wire::agents`](../crates/wire/src/agents.rs) says it of each
+agent. Which it is shows only with real sign-ins: sign in once for sandboxes,
+have two of them answer at the same moment, then both again after an hour and
+after a day.
+
+| What happens | Value | What else it takes |
+| --- | --- | --- |
+| Both go on answering | `Shared` | Nothing. Claude, and so far Antigravity and Grok |
+| They answer at first; once one has renewed the sign-in, the other is signed out | `Renewed` | What gets the next pass, as [`pass`](../crates/sign-ins/src/pass.rs) and `start_renewing` do for Codex, and leaving the part that renews out of the file `inside` writes |
+| The second is refused at once, or a sign-in without the part that renews is | `Each` | Nothing. The chat's Sign In then signs in inside that sandbox, and sandboxes are given nothing for it |
+| It has no sign-in to share and reads API keys | `Keys` | Nothing. OpenCode |
 
 ## Files, instructions and skills
 

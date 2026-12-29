@@ -495,6 +495,8 @@ struct Decided {
     suspension_due: bool,
     /// Its daemon is lost while it waits for its person's answer.
     waits_without_daemon: bool,
+    /// The daemon said so, and the agent was idle.
+    told_to_rest: bool,
     /// The interpreter's idle housekeeping was settled: none due, none
     /// running.
     housekeeping_settled: bool,
@@ -734,7 +736,7 @@ impl<I: Interpreter> Agent<I> {
         {
             let in_its_time = match decided.cause {
                 ExitCause::Suspended => {
-                    (decided.suspension_due || decided.waits_without_daemon)
+                    (decided.suspension_due || decided.waits_without_daemon || decided.told_to_rest)
                         && !decided.turn_running
                 }
                 _ => !decided.turn_running || decided.turn_ended || decided.deadline_passed,
@@ -752,6 +754,7 @@ impl<I: Interpreter> Agent<I> {
         let housekeeping_settled = self.touched.decided.as_ref().is_none_or(|decided| {
             decided.cause != ExitCause::Suspended
                 || decided.waits_without_daemon
+                || decided.told_to_rest
                 || decided.housekeeping_settled
         });
         let housekeeping = I::housekeeping(&self.interpreter);
@@ -999,6 +1002,7 @@ impl<I: Interpreter> Agent<I> {
                 }
             }
             Some(ctl_frame::Of::Stop(stop)) => self.stop(stop.kill, out),
+            Some(ctl_frame::Of::Rest(_)) => self.rest(out),
             // Something outside this agent's turns may have changed its
             // folder: another agent sharing the checkout ended a turn, or a
             // diff of it disagreed with the row. A leaving agent's facts
@@ -1060,6 +1064,30 @@ impl<I: Interpreter> Agent<I> {
         }
     }
 
+    /// Suspends now where that loses nothing. Housekeeping the interpreter
+    /// has yet to do needs the provider's sign-in as much as a turn does, so
+    /// it is not waited for. A provider something waits for is told instead.
+    fn rest(&mut self, out: &mut Vec<Output>) {
+        if !self.idle() {
+            if self.life.mode == Mode::Running {
+                self.feed(Event::SignedIn, out);
+            }
+            return;
+        }
+        self.cancel_suspension(out);
+        self.touched.decided = Some(Decided {
+            cause: ExitCause::Suspended,
+            turn_ended: false,
+            turn_running: self.life.turn.running(),
+            deadline_passed: false,
+            suspension_due: false,
+            waits_without_daemon: false,
+            told_to_rest: true,
+            housekeeping_settled: false,
+        });
+        self.exit(ExitCause::Suspended, out);
+    }
+
     fn timer(&mut self, id: TimerId, out: &mut Vec<Output>) {
         let now = self.life.now_ms;
         match id {
@@ -1099,6 +1127,7 @@ impl<I: Interpreter> Agent<I> {
                         deadline_passed: false,
                         suspension_due: true,
                         waits_without_daemon: false,
+                        told_to_rest: false,
                         housekeeping_settled: I::housekeeping(&self.interpreter)
                             == Housekeeping::Settled,
                     });
@@ -1250,6 +1279,7 @@ impl<I: Interpreter> Agent<I> {
                 deadline_passed: false,
                 suspension_due: false,
                 waits_without_daemon: cause == ExitCause::Suspended,
+                told_to_rest: false,
                 housekeeping_settled: false,
             });
             self.exit(cause, out);
@@ -1341,6 +1371,7 @@ impl<I: Interpreter> Agent<I> {
             deadline_passed: true,
             suspension_due: false,
             waits_without_daemon: false,
+            told_to_rest: false,
             housekeeping_settled: false,
         });
         self.exit(ExitCause::Orphaned, out);
@@ -1669,7 +1700,7 @@ fn sender_id(envelope: &wire::Envelope) -> &[u8] {
 
 pub const EXIT_OUTSIDE_TURN_END: Check = Check {
     id: "agent.exit_outside_turn_end",
-    sentence: "an agent exits only at a turn end, a drain deadline or its suspension deadline",
+    sentence: "an agent exits only at a turn end, a drain deadline, its suspension deadline or when told to rest",
 };
 pub const TAKEN_STILL_PENDING: Check = Check {
     id: "agent.taken_still_pending",

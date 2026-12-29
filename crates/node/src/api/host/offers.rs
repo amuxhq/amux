@@ -15,13 +15,13 @@ use tonic::{Request, Response, Status, Streaming};
 use wire::host_service_server::HostService;
 use wire::sign_in_program_request::Step;
 use wire::{
-    ChangeSandboxesRequest, ChangeSandboxesResponse, ErrorCode, GetActivityRequest,
-    GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, ListStartPointsRequest,
-    ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
-    RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
-    RemoveFolderResponse, SetUpSandboxesRequest, SetUpSandboxesResponse, SignInFor,
-    SignInProgramRequest, SignInProgramResponse, TakeVaultsRequest, TakeVaultsResponse,
-    TurnOffSandboxesRequest, TurnOffSandboxesResponse,
+    ChangeSandboxesRequest, ChangeSandboxesResponse, CheckProgramsRequest, CheckProgramsResponse,
+    ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
+    ListStartPointsRequest, ListStartPointsResponse, PinFolderRequest, PinFolderResponse,
+    RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
+    RemoveFolderRequest, RemoveFolderResponse, SetUpSandboxesRequest, SetUpSandboxesResponse,
+    SignInFor, SignInProgramRequest, SignInProgramResponse, TakeVaultsRequest, TakeVaultsResponse,
+    TurnOffSandboxesRequest, TurnOffSandboxesResponse, UpdateProgramRequest, UpdateProgramResponse,
 };
 
 use super::sandboxes::{first_names, typed};
@@ -49,11 +49,18 @@ struct Offers {
 impl Offers {
     /// This host as a place for sandboxes, for a person to change.
     fn as_computer<T>(&self, request: &Request<T>) -> Result<Arc<ProfileRuntime>, Status> {
+        let refused = "only a person decides about the sandboxes a computer holds";
+        self.for_a_person(request, refused)
+    }
+
+    /// This host, unless an agent asks, who is `refused`.
+    fn for_a_person<T>(
+        &self,
+        request: &Request<T>,
+        refused: &str,
+    ) -> Result<Arc<ProfileRuntime>, Status> {
         if let Caller::Agent { .. } = Caller::of(request)? {
-            return Err(status(wire_error(
-                ErrorCode::PermissionDenied,
-                "only a person decides about the sandboxes a computer holds",
-            )));
+            return Err(status(wire_error(ErrorCode::PermissionDenied, refused)));
         }
         upgrade(&self.runtime)
     }
@@ -232,12 +239,12 @@ impl HostService for Offers {
             _ => None,
         });
         let steps = match (what_for, at) {
-            (SignInFor::ThisHost, _) => Err(wire_error(
-                ErrorCode::FailedPrecondition,
-                format!("amux can’t sign {} in on this computer yet", begin.program),
-            )),
+            (SignInFor::ThisHost, at) => {
+                let here = matches!(at, At::Here);
+                runtime.sign_in_here(&begin.program, here, answers.boxed())
+            }
             (SignInFor::Sandboxes, At::Here) => {
-                runtime.sign_in_for_sandboxes(begin.program, answers.boxed())
+                runtime.sign_in_for_sandboxes(begin.program, begin.with_key, answers.boxed())
             }
             (SignInFor::Sandboxes, At::Paired(from)) => {
                 runtime.sign_in_for_controller(from, &begin.program, answers.boxed())
@@ -245,6 +252,26 @@ impl HostService for Offers {
             (SignInFor::Unspecified, _) => return Err(first_names("use of the sign-in")),
         };
         steps.map(Response::new).map_err(status)
+    }
+
+    async fn check_programs(
+        &self,
+        request: Request<CheckProgramsRequest>,
+    ) -> Result<Response<CheckProgramsResponse>, Status> {
+        let refused = "only a person looks at a device’s programs";
+        self.for_a_person(&request, refused)?.check_programs();
+        Ok(Response::new(CheckProgramsResponse {}))
+    }
+
+    type UpdateProgramStream = EventStream<UpdateProgramResponse>;
+
+    async fn update_program(
+        &self,
+        request: Request<UpdateProgramRequest>,
+    ) -> Result<Response<Self::UpdateProgramStream>, Status> {
+        let runtime = self.for_a_person(&request, "only a person updates a program")?;
+        let updated = runtime.update_program(request.into_inner().program);
+        updated.map(Response::new).map_err(status)
     }
 
     type ListStartPointsStream = EventStream<ListStartPointsResponse>;

@@ -86,10 +86,24 @@ impl Net {
             dir: vendor.0.clone(),
         };
         let fake = provider_fakes::binaries::path(dispatch::BINARY);
-        for name in ["claude", "codex", "gh"] {
+        for name in ["claude", "codex", "gh", "agy", "grok"] {
             dispatch::install(&fake, &dispatch::program(&bin, name), &plan)?;
         }
         Ok(vendor)
+    }
+
+    /// Has `host`, and so the machines of its pretend provider, run the fake
+    /// ACP agent as the program `name`, playing the host's script.
+    pub fn fake_acp_as(&self, host: &str, name: &str) -> Result<(), NetError> {
+        let bin = self.host(host)?.dir.join("bin");
+        let plan = dispatch::read_plan(&dispatch::program(&bin, "acp"));
+        let plan = plan.map_err(std::io::Error::other)?;
+        let fake = provider_fakes::binaries::path(dispatch::BINARY);
+        Ok(dispatch::install(
+            &fake,
+            &dispatch::program(&bin, name),
+            &plan,
+        )?)
     }
 
     fn origins(&self) -> std::path::PathBuf {

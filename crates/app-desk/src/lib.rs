@@ -391,6 +391,8 @@ impl Shape for Desk {
             News::Switched | News::SandboxesConnected { .. } => {}
             // The page they were shared from lists them.
             News::FilesShared(_) => {}
+            // The chats it was missed in are told by the body.
+            News::SignedIn { .. } => {}
             News::OpenSandboxes => place.show(Rail::Sandboxes),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),

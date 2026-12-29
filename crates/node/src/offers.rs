@@ -838,6 +838,14 @@ impl ProfileRuntime {
         }
     }
 
+    /// Asks `agent` what it offers now, where its copy is due.
+    pub(crate) async fn ask_agent_now(&self, agent: &str) {
+        let run = self.offers().run(agent);
+        let _run = run.lock().await;
+        let asked = self.agent_offer(agent, true).await;
+        self.asked_agent(agent, asked);
+    }
+
     /// After an ask of `agent` in the background: an agent no longer named
     /// or found leaves the host's entry; another failure is logged.
     fn asked_agent(&self, agent: &str, asked: Result<HostCatalogue, CatalogueError>) {
@@ -1307,10 +1315,7 @@ mod tests {
             agent_sign_in_hint("opencode", Some(&opencode)),
             "Run `opencode auth login` in the terminal"
         );
-        assert_eq!(
-            agent_sign_in_hint("antigravity", None),
-            "Run agy and sign in when it asks."
-        );
+        assert_eq!(agent_sign_in_hint("antigravity", None), "Run `agy login`.");
         let own = offer(&["", "Log in with your account"]);
         assert_eq!(
             agent_sign_in_hint("my-agent", Some(&own)),

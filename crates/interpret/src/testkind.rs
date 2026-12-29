@@ -872,6 +872,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                     emit.effect(Effect::ProviderWrite(br#"{"type":"interrupt"}"#.to_vec()));
                 }
             }
+            // It opens its session signed out, and a turn says that it is.
+            Event::SignedIn => {}
             Event::Git(git) => state.shared.set_git(git),
             // No item of this kind asks for a picture to be read.
             Event::Picture { .. } => {}

@@ -1909,6 +1909,7 @@ impl<A: OpenAsk> Shared<A> {
             wakeups: self.held.wakeups.len(),
             session_grant: self.held.session_grant,
             unresumable: false,
+            opening: self.has_opening(),
         }
     }
 

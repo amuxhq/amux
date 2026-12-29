@@ -2,16 +2,21 @@
 //! do about that. Its agents are in the list of agents.
 
 use app_core::DevicePlace;
-use app_core::devices::{DeviceRow, DeviceTool, DeviceToolState};
+use app_core::devices::{DeviceRow, DeviceTool};
 use gui::color::Shade;
-use gui::el::{El, Offer, column, mark, maybe, nothing, row, words};
+use gui::el::{El, Item, column, mark, maybe, nothing, row, words};
 use gui::text::span;
 
-use crate::Do;
-use crate::controls::{Tone, button, buttons};
-use crate::forms::{command, copies, group, heading, line, link, page};
+use crate::composer::with_code;
+use crate::controls::{Tone, button, buttons, small_button};
+use crate::forms::{copies, group, heading, line, page};
+use crate::sandboxes::{listed, more_for};
 use crate::theme::*;
+use crate::tile::{device_tile, provider_tile};
 use crate::words::{Now, device, devices as said, here, offer};
+use crate::{Do, icons};
+
+const TILE: f32 = 28.0;
 
 pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
     let name = device(&row_of.name);
@@ -61,7 +66,7 @@ pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
         }
         false => vec![
             head,
-            tools(&row_of.tools, row_of.place == DevicePlace::ThisDevice),
+            tools(&row_of.tools),
             facts(row_of, now),
             addresses,
             buttons([
@@ -121,30 +126,35 @@ fn address(address: &str) -> El<Do> {
     line(shown.lines(1).selects(), [copies(address, "Copy address")])
 }
 
-fn tools(tools: &[DeviceTool], here: bool) -> El<Do> {
+/// The programs there, each with how it stands and what there is to do about
+/// that.
+fn tools(tools: &[DeviceTool]) -> El<Do> {
     if tools.is_empty() {
         return nothing();
     }
-    let rows = tools.iter().map(|tool| {
-        let end = match &tool.state {
-            DeviceToolState::SignedIn => vec![plain("Signed in", SECONDARY)],
-            DeviceToolState::SignedOut { command } if command.is_empty() => {
-                vec![plain("Not signed in", TERTIARY)]
-            }
-            DeviceToolState::SignedOut { command: run } => {
-                let said = match here {
-                    true => "Not signed in. Run here:",
-                    false => "Not signed in. Run there:",
-                };
-                vec![plain(said, SECONDARY), command(run)]
-            }
-            DeviceToolState::NotInstalled { url } => {
-                let open = Offer::Ready(Do::Open(url.clone()));
-                let install = link("Install…", BODY, open).name(format!("Install {}", tool.name));
-                vec![plain("Not installed", TERTIARY), install]
-            }
-        };
-        line(plain(&tool.name, TEXT), end)
+    group("Coding tools", tools.iter().map(tool), "")
+}
+
+fn tool(it: &DeviceTool) -> El<Do> {
+    let tile = match &*it.program {
+        "github" => device_tile(icons::GIT_BRANCH, TILE),
+        program => provider_tile(program, &it.name, TILE),
+    };
+    let said = column([
+        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        with_code(&it.line).selects(),
+    ]);
+    let does = it.buttons.iter().map(|does| {
+        let named = format!("{} {}", does.label, it.name);
+        small_button(&does.label, Tone::Quiet, offer(&does.act)).name(named)
     });
-    group("Coding tools", rows, "")
+    let does = row(does.collect::<Vec<_>>()).gap(8.0).stiff();
+    let menu = maybe((!it.menu.is_empty()).then_some(&it.menu), |menu| {
+        let does = menu.iter();
+        let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
+        more_for(&it.name, does.collect())
+    });
+    listed(tile, said.gap(2.0), [does, menu])
+        .id(&*it.program)
+        .name(&*it.name)
 }

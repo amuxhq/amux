@@ -64,9 +64,25 @@ pub(super) fn notice(doc: &mut Doc, it: &Notice, indent: usize) {
     let it = it.dated(crate::chat::feed::clock);
     doc.para(&it.title, indent, ink);
     if let Some(detail) = &it.detail {
-        doc.para(detail, indent, theme.muted());
+        let room = doc.width.saturating_sub(2 * indent).max(1);
+        for line in detail.lines().flat_map(|line| wrap(line, room)) {
+            doc.line().put(" ".repeat(indent), theme.muted());
+            coded(doc, &line);
+        }
     }
     buttons(doc, &it.buttons);
+}
+
+/// Words with code between backticks.
+pub(super) fn coded(doc: &mut Doc, words: &str) {
+    let theme = doc.theme;
+    for (at, part) in words.split('`').enumerate() {
+        let ink = match at % 2 {
+            1 => theme.code(),
+            _ => theme.muted(),
+        };
+        doc.put(part, ink);
+    }
 }
 
 fn tick(doc: &mut Doc, it: &FileTick) {
@@ -242,6 +258,9 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
             .pad_to(column)
             .put(&one.line, ink)
             .offer(&verb(&one.sign_in), &one.sign_in.act);
+        if let Some(key) = &one.use_key {
+            doc.offer(&verb(key), &key.act);
+        }
     }
     personal::row(doc, &page.personal, column);
     doc.para(&page.reads_everything, MARGIN, theme.faint());

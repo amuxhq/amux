@@ -2047,10 +2047,10 @@ impl State {
     }
 
     /// A prompt came while the agent would not open its session for want
-    /// of a sign-in: the person may have signed in since, so the agent is
-    /// asked again, by the very request it refused (never a new session in
-    /// place of a refused reopening). The prompt waits in the queue
-    /// meanwhile, and goes once the session opens.
+    /// of a sign-in, or there is one now: the agent is asked again, by the
+    /// very request it refused (never a new session in place of a refused
+    /// reopening). The prompt waits in the queue meanwhile, and goes once the
+    /// session opens.
     fn reopen_after_sign_in(&mut self, emit: &mut Emit) {
         if !self.awaiting_sign_in {
             return;
@@ -2614,6 +2614,7 @@ impl Interpreter for Acp {
                 state.shared.stop_requested();
                 state.interrupt(&mut emit);
             }
+            Event::SignedIn => state.reopen_after_sign_in(&mut emit),
             Event::Git(git) => state.shared.set_git(git),
             // No item of this kind asks for a picture to be read.
             Event::Picture { .. } => {}

@@ -308,6 +308,7 @@ impl ProfileRuntime {
                     })
                 })
                 .collect(),
+            keys_here: self.keys_found(),
         }
     }
 

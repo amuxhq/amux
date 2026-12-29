@@ -29,7 +29,7 @@ impl ProfileRuntime {
                 account_signed_in: edge.as_ref().and_then(|edge| edge.cloud().signed_in()),
             }),
             generation: self.generation(),
-            providers: self.offers().on_host(&self.launch()),
+            providers: self.providers_said(),
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
@@ -40,6 +40,7 @@ impl ProfileRuntime {
             folders: self.folders(),
             push_key: self.push_key(),
             sandboxes: self.said_of_holding(),
+            github: self.github_said(),
             approvals: self.commands.asked(),
             experimental: wire::experimental::Map::new(),
         }

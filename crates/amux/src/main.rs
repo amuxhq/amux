@@ -519,10 +519,10 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Sign Claude, Codex or GitHub in for sandboxes, or read the sign-in
-    /// this computer has: cards out, answers in, for the daemon.
+    /// Sign a program in, on this computer or for sandboxes, or read the
+    /// sign-in this computer has: cards out, answers in, for the daemon.
     SignIn {
-        /// claude, codex or github.
+        /// claude, codex, antigravity, grok or github.
         program: String,
         /// How the program is started.
         #[arg(long)]
@@ -533,6 +533,12 @@ enum Internal {
         /// Only a new one: what this computer has is a sandbox's share.
         #[arg(long)]
         only_new: bool,
+        /// This computer's own, which stays where the program keeps it.
+        #[arg(long, conflicts_with_all = ["only_held", "only_new"])]
+        here: bool,
+        /// The person is at this computer, and its browser may be opened.
+        #[arg(long)]
+        in_front: bool,
     },
     /// List the chats a person had with a provider outside amux, and write
     /// them to a file.
@@ -679,14 +685,18 @@ fn main() -> ExitCode {
                     command,
                     only_held,
                     only_new,
+                    here,
+                    in_front,
                 },
         } => {
-            let from = match (only_held, only_new) {
-                (true, _) => agent::sign_in::From::Held,
-                (_, true) => agent::sign_in::From::New,
+            let from = match (only_held, only_new, here) {
+                (true, ..) => agent::sign_in::From::Held,
+                (_, true, _) => agent::sign_in::From::New,
+                (.., true) => agent::sign_in::From::Here,
                 _ => agent::sign_in::From::Either,
             };
-            ExitCode::from(agent::sign_in::main(&program, &command, from).clamp(0, 255) as u8)
+            let ended = agent::sign_in::main(&program, &command, from, in_front);
+            ExitCode::from(ended.clamp(0, 255) as u8)
         }
         Command::Internal {
             command:

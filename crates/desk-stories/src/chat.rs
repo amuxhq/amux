@@ -29,6 +29,7 @@ pub const SCENES: &[Scene] = &[
     subagents,
     tour,
     survey,
+    signed_out,
 ];
 
 /// A chat while it opens, while its agent works and between its steps.
@@ -289,6 +290,22 @@ fn relay_conversation() -> Desk {
 
 /// When the jobs here started: half a minute after the world began.
 const STARTED_MS: i64 = 1_700_000_000_000 + 30_000;
+
+/// The chat of an agent whose provider lost its sign-in.
+fn signed_out(screens: &Screens) {
+    let mut desk = relay_conversation();
+    let stands = wire::Snapshot {
+        sign_in: Some(wire::SignIn {
+            state: wire::SignInState::Failed as i32,
+            account: "ada@example.com".to_owned(),
+            message: "OAuth token expired".to_owned(),
+        }),
+        ..wire::Snapshot::default()
+    };
+    desk.studio.agent_stands(&desk.agent, &stands);
+    desk.w.settle();
+    desk.show(screens, "chat.signed-out");
+}
 
 /// What the agent works with in the overview.
 fn overview() -> wire::Snapshot {

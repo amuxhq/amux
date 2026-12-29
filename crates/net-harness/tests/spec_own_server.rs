@@ -3,19 +3,18 @@
 
 use std::time::Duration;
 
-use node::own_server::pretend::{PretendServer, Sudo};
 use prost::Message as _;
 use provider_fakes::script::Step;
 use sandbox_core::provider::Power;
+use sandbox_fakes::pretend_server::{PretendServer, Sudo};
 use support::*;
-use vm_core::{Amounts, Stage};
 use wire::sandbox_server::Standing;
 use wire::{
     ChangeSandboxServerRequest, MachinesPreparing, RootAccess, SandboxServer, SandboxTrouble,
     SetUpSandboxServerRequest, SetUpServerOutcome, TurnOffSandboxServerRequest,
 };
 
-use crate::spec_sandboxes::{OPENED, PHONE, SERVER, World, until_said};
+use crate::spec_sandboxes::{AMOUNTS, OPENED, PHONE, SERVER, World, until_said};
 use crate::support;
 
 type HostService = wire::host_service_client::HostServiceClient<client::Conn>;
@@ -104,11 +103,10 @@ async fn starts_a_task_that_waits(world: &World) {
 /// first time; nothing later asks for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("root"));
-    server.prepares(halfway());
+    let server = PretendServer::new();
+    server.host().prepares(halfway());
     let steps = vec![text(OPENED), Step::TurnEnd];
-    let (world, server, _serving) = World::beside(server, steps).await;
+    let world = World::beside(&server, steps).await;
     reads(
         &world,
         "that it can hold them",
@@ -129,9 +127,8 @@ async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
     .await;
     starts_a_task_that_waits(&world).await;
 
-    server.prepares(None);
+    server.host().prepares(None);
     world.until_says(PHONE, OPENED).await;
-    assert_eq!(server.asked_too_soon(), 0);
 
     let more = ChangeSandboxServerRequest {
         memory_gb: 48,
@@ -174,12 +171,11 @@ async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
     for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut server = PretendServer::new(dir.path().join("root"));
-        server.by_administrator = true;
-        server.prepares(halfway());
+        let server = PretendServer::new();
+        server.is_by_administrator(true);
+        server.host().prepares(halfway());
         let steps = vec![text(OPENED), Step::TurnEnd];
-        let (world, server, _serving) = World::beside(server, steps).await;
+        let world = World::beside(&server, steps).await;
         reads(&world, "that it can hold them", |said| {
             matches!(said, Standing::Offered(_))
         })
@@ -194,14 +190,10 @@ async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
         )
         .await;
 
-        let amounts = Amounts {
-            memory_gb: 40,
-            disk_gb: 150,
-        };
-        server.says(amounts, Stage::On);
+        server.turn_on(AMOUNTS);
         is_theirs(&world).await;
         starts_a_task_that_waits(&world).await;
-        server.prepares(None);
+        server.host().prepares(None);
         world.until_says(PHONE, OPENED).await;
 
         let off = TurnOffSandboxServerRequest {};
@@ -216,11 +208,10 @@ async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
 /// Where `sudo` asks for nothing, nothing is typed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("root"));
+    let server = PretendServer::new();
     server.sudo(Sudo::Free);
     let steps = vec![text(OPENED), Step::TurnEnd];
-    let (world, _server, _serving) = World::beside(server, steps).await;
+    let world = World::beside(&server, steps).await;
     reads(
         &world,
         "that sudo is free",

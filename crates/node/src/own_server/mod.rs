@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_dir::local_socket;
@@ -29,8 +29,6 @@ use crate::runtime::ProfileRuntime;
 
 mod change;
 mod hand_over;
-#[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-pub mod pretend;
 mod set_up;
 
 pub use set_up::GRANTED;
@@ -45,8 +43,8 @@ const WHILE_UNDER_WAY: Duration = Duration::from_secs(1);
 const FACTS_FOR: Duration = Duration::from_secs(5 * 60);
 const SUDO_PATIENCE: Duration = Duration::from_secs(10);
 
-/// Where the parts of it are.
-#[derive(Clone, Debug)]
+/// This machine as a place for sandboxes, and where the parts of it are.
+#[derive(Clone)]
 pub struct Places {
     /// Where root keeps what sandboxes have, and says how they stand.
     pub root: PathBuf,
@@ -58,57 +56,75 @@ pub struct Places {
     pub channel: String,
     /// How often it looks when nothing is under way.
     pub look_every: Duration,
-    /// Sandboxes here are this daemon's own to turn on.
-    pub own: Option<Own>,
-    /// A test's own server, in place of the machine it runs on.
-    #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-    pub pretend: Option<(std::sync::Arc<Mutex<Server>>, Account)>,
+    /// The account amux runs as.
+    pub account: Account,
+    /// Finds out what the machine has now.
+    pub facts: Arc<dyn Fn() -> Server + Send + Sync>,
+    /// Turns sandboxes on where that takes no root, as on a Mac: whoever
+    /// starts the daemon holds them beside it.
+    pub turn_on: Option<TurnOn>,
 }
 
-/// Sandboxes that no root is needed for, as on a Mac: whoever starts the
-/// daemon holds them beside it, and turns them on when it is asked.
-#[derive(Clone)]
-pub struct Own {
-    pub has_image: bool,
-    #[allow(clippy::type_complexity)]
-    pub turn_on: std::sync::Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>,
-}
+pub type TurnOn = Arc<dyn Fn(vm_core::Amounts) -> std::io::Result<()> + Send + Sync>;
 
-impl std::fmt::Debug for Own {
+impl std::fmt::Debug for Places {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (f.debug_struct("Own").field("has_image", &self.has_image)).finish_non_exhaustive()
+        f.debug_struct("Places")
+            .field("root", &self.root)
+            .field("account", &self.account)
+            .finish_non_exhaustive()
     }
 }
 
+/// How often it looks for itself.
+const LOOK_EVERY: Duration = Duration::from_secs(15);
+
 impl Places {
-    /// This machine's, where it is a kind that can hold sandboxes at all.
+    /// This machine's, where it is a kind that can hold sandboxes at all, as
+    /// root's.
     pub fn here(channel: &str) -> Option<Self> {
-        cfg!(target_os = "linux").then(|| Places {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let account = Account::this()
+            .inspect_err(|error| tracing::warn!(%error, "the account amux runs as is not known"));
+        Some(Places {
             root: vm_core::ROOT.into(),
             socket: vm_core::SOCKET.into(),
             sudo: "sudo".to_owned(),
             channel: channel.to_owned(),
-            look_every: Duration::from_secs(15),
-            own: None,
-            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-            pretend: None,
+            look_every: LOOK_EVERY,
+            account: account.ok()?,
+            facts: Arc::new(facts),
+            turn_on: None,
         })
     }
-}
 
-impl Places {
     /// Those of sandboxes that this daemon holds itself.
-    pub fn own(root: PathBuf, socket: PathBuf, own: Own) -> Self {
-        Places {
+    pub fn own(
+        root: PathBuf,
+        socket: PathBuf,
+        has_image: bool,
+        turn_on: TurnOn,
+    ) -> std::io::Result<Self> {
+        let facts = move || Server {
+            has_image,
+            ..facts()
+        };
+        Ok(Places {
             root,
             socket,
             sudo: String::new(),
             channel: String::new(),
-            look_every: Duration::from_secs(15),
-            own: Some(own),
-            #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-            pretend: None,
-        }
+            look_every: LOOK_EVERY,
+            account: Account::this()?,
+            facts: Arc::new(facts),
+            turn_on: Some(turn_on),
+        })
+    }
+
+    fn look(&self) -> Server {
+        (self.facts)()
     }
 }
 
@@ -125,30 +141,6 @@ pub(crate) struct OwnServer {
     setting_up: tokio::sync::Mutex<()>,
 }
 
-impl Places {
-    fn look(&self) -> Server {
-        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-        if let Some((server, _)) = &self.pretend {
-            return server.lock().unwrap().clone();
-        }
-        match &self.own {
-            Some(own) => Server {
-                has_image: own.has_image,
-                ..facts()
-            },
-            None => facts(),
-        }
-    }
-
-    async fn account(&self) -> std::io::Result<Account> {
-        #[cfg(all(unix, feature = "testing"))] // out of scope on Windows: holding sandboxes
-        if let Some((_, account)) = &self.pretend {
-            return Ok(account.clone());
-        }
-        Account::this().await
-    }
-}
-
 /// The account amux runs as.
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -158,19 +150,16 @@ pub struct Account {
 }
 
 impl Account {
-    pub async fn this() -> std::io::Result<Self> {
-        let id = async |asked: &str| {
-            let told = Command::new("id").arg(asked).output().await?;
+    pub fn this() -> std::io::Result<Self> {
+        let id = |asked: &str| {
+            let told = std::process::Command::new("id").arg(asked).output()?;
             std::io::Result::Ok(String::from_utf8_lossy(&told.stdout).trim().to_owned())
         };
+        let groups = id("-nG")?;
         Ok(Account {
-            uid: id("-u").await?.parse().map_err(std::io::Error::other)?,
-            name: id("-un").await?,
-            groups: id("-nG")
-                .await?
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect(),
+            uid: id("-u")?.parse().map_err(std::io::Error::other)?,
+            name: id("-un")?,
+            groups: groups.split_whitespace().map(str::to_owned).collect(),
         })
     }
 
@@ -405,14 +394,8 @@ impl ProfileRuntime {
         let places = self.launch().own_server?;
         let (runtime, own) = (self.me(), self.own_server.clone());
         Some(tokio::spawn(async move {
-            let account = match places.account().await {
-                Ok(account) => account,
-                Err(error) => {
-                    tracing::warn!(%error, "the account amux runs as is not known");
-                    return;
-                }
-            };
-            let root = match places.own {
+            let account = places.account.clone();
+            let root = match places.turn_on {
                 Some(_) => Root::Free,
                 None => account.root(&places.sudo).await,
             };

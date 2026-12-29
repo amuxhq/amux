@@ -15,7 +15,6 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 use tonic::{Request, Response, Status, Streaming};
 use wire::machine_service_server::MachineService;
-use wire::update_machine_service_request::Part;
 use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
@@ -30,7 +29,6 @@ use wire::{
 
 use crate::machine::{Size, clear};
 use crate::service::{Done, FIRECRACKER, Failed, Power, Service, TOOLS_EVERY, Told};
-use crate::update::{self, Takes};
 use crate::{guest, host, image, setup, tools};
 
 /// Often enough that a machine writing as fast as it can doesn't fill what
@@ -58,7 +56,18 @@ pub async fn serve(version: Version) -> Result<()> {
         })
     };
     let service = tokio::task::spawn_blocking(open).await??;
-    answer_on(Path::new(vm_core::SOCKET), service, version).await
+    let socket = listen_on(Path::new(vm_core::SOCKET), service.config().owner)?;
+    answer_on(socket, service, version).await
+}
+
+/// The service's socket, for the account whose id is `owner`. Whoever asks
+/// from here on is answered once the service is.
+pub fn listen_on(socket: &Path, owner: u32) -> Result<UnixListener> {
+    clear(socket)?;
+    let listener = UnixListener::bind(socket).context("the service's socket")?;
+    std::os::unix::fs::chown(socket, Some(owner), None)?;
+    std::fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(listener)
 }
 
 /// Puts machines to sleep while there is still room to, and keeps their
@@ -90,7 +99,11 @@ fn keep(service: &Weak<Service>) {
 }
 
 /// Answers for `service` on `socket`, and gets what its machines need.
-pub async fn answer_on(socket: &Path, service: Arc<Service>, version: Version) -> Result<()> {
+pub async fn answer_on(
+    socket: UnixListener,
+    service: Arc<Service>,
+    version: Version,
+) -> Result<()> {
     let mut at_work = JoinSet::new();
     at_work.spawn(prepare(service.clone()));
     let keeper = Arc::downgrade(&service);
@@ -104,11 +117,7 @@ pub async fn answer_on(socket: &Path, service: Arc<Service>, version: Version) -
     for name in service.names() {
         calls.listen(&name)?;
     }
-    clear(socket)?;
-    let listener = UnixListener::bind(socket).context("the service's socket")?;
-    std::os::unix::fs::chown(socket, Some(service.config().owner), None)?;
-    std::fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-    let incoming = futures_util::stream::unfold(listener, |listener| async move {
+    let incoming = futures_util::stream::unfold(socket, |listener| async move {
         Some((listener.accept().await.map(|(stream, _)| stream), listener))
     });
     tonic::transport::Server::builder()
@@ -143,7 +152,7 @@ async fn prepare(service: Arc<Service>) {
             if let Some(found) = tools::found(&tools)? {
                 service.tools_are(found);
             }
-            let newest = tools::ready(service.host(), &tools, &image).await?;
+            let newest = service.host().tools(&tools, &image).await?;
             service.tools_are(newest.clone());
             tools::keep_only(&tools, &newest)?;
             anyhow::Ok(())
@@ -221,34 +230,11 @@ impl Calls {
             .map_err(answer)
     }
 
-    async fn take_up(&self, mut parts: Streaming<UpdateMachineServiceRequest>) -> Done<()> {
-        if !self.service.host().takes_updates() {
-            return Err(Failed::Refused("This service is its amux.".into()));
-        }
+    async fn take_up(&self, parts: Streaming<UpdateMachineServiceRequest>) -> Done<()> {
         let _one = self.updating.lock().await;
-        let first = parts.message().await.context("nothing arrived")?;
-        let Some(Part::Manifest(manifest)) = first.and_then(|first| first.part) else {
-            return Err(Failed::Refused("The manifest comes first.".into()));
-        };
         let config = self.service.config();
-        setup::check_programs(&config.account)?;
-        let channel = config.channel;
-        let takes = Takes {
-            running: self.version.clone(),
-            rejected: update::rejected(&setup::rejected()),
-            keys: release::feed_keys("", &channel).unwrap_or_default(),
-            channel,
-        };
-        let release = takes.release(&manifest)?;
-        let program = parts.map(|part| {
-            part.map(|part| match part.part {
-                Some(Part::Program(bytes)) => bytes,
-                _ => Vec::new(),
-            })
-        });
-        update::copy(&release, program, &setup::newer()).await?;
-        tracing::info!(version = release.version, "going on as a newer amux");
-        Ok(setup::begin_updating()?)
+        let host = self.service.host();
+        host.take_up(&self.version, &config, parts.boxed()).await
     }
 }
 
@@ -292,7 +278,7 @@ async fn take_links(service: Arc<Service>, name: String, listener: UnixListener)
 }
 
 async fn carry(mut line: UnixStream, socket: &Path, owner: u32) -> Result<()> {
-    let mut link = UnixStream::connect(socket)
+    let mut link = UnixStream::connect(agent_dir::local_socket::address(socket)?)
         .await
         .context("amux isn't taking links")?;
     // The owner said where, and this service may open any socket on the

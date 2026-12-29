@@ -156,7 +156,7 @@ async fn on_to_root(options: &Options, amounts: Amounts, config: Option<&Path>) 
     if options.account.is_some() {
         bail!("only an administrator sets this up for an account: run it with sudo");
     }
-    let account = Account::this().await?;
+    let account = Account::this()?;
     if account.root("sudo").await == Root::Somebody {
         let command = vm_core::administrators_command(&account.name, amounts);
         bail!(

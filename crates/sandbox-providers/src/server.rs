@@ -31,6 +31,8 @@ const IDLE: Duration = Duration::from_secs(15 * 60);
 /// a link to the server's daemon from anywhere else.
 pub struct Server<T> {
     calls: MachineServiceClient<T>,
+    /// How long a sandbox there has nothing to do before it sleeps.
+    pub idle: Duration,
 }
 
 impl<T> Server<T>
@@ -44,6 +46,7 @@ where
     pub fn new(to: T) -> Self {
         Server {
             calls: wire::machine_service_client(to),
+            idle: IDLE,
         }
     }
 }
@@ -110,7 +113,7 @@ where
             sleeps_itself: Some(SLEEP.to_owned()),
             stays_awake: None,
             links_with: Some(LINE.to_owned()),
-            idle: IDLE,
+            idle: self.idle,
             memory: None,
             touch_every: None,
             counts_refused: false,

@@ -158,7 +158,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         switch question {
         case .rename(let card, _, _, _, _): nextKind = .rename(card.agent)
         case .settle(let card, _, _, _): nextKind = .settle(card.agent)
-        case .delete(let card, _, _, _, _): nextKind = .delete(card.agent)
+        case .delete(let card, _, _, _, _, _): nextKind = .delete(card.agent)
         }
 
         if case .rename(let fleetCard, let name, let refused, let rename, let cancelOffer) = question {
@@ -264,7 +264,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             confirmBtn.setEnabled(settle.ready != nil)
             contentStack.addArrangedSubview(ButtonPairView([cancelBtn, confirmBtn]))
 
-        case .delete(let fleetCard, let warning, let sandbox, let delete, let cancelOffer):
+        case .delete(let fleetCard, let warning, let copies, let sandbox, let delete, let cancelOffer):
             let name = cardName(fleetCard)
             let message = sandbox.map(withSandbox)
                 ?? DeleteWords.message(descendants: fleetCard.descendants, warning: warning)
@@ -299,6 +299,11 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
 
             contentStack.addArrangedSubview(title)
             contentStack.addArrangedSubview(body)
+            if let copies {
+                contentStack.addArrangedSubview(
+                    AmuxLabel(copies, role: .detail, ink: design.inkMuted, design: design)
+                )
+            }
             contentStack.addArrangedSubview(ButtonPairView([cancelBtn, confirmBtn]))
         }
     }
@@ -453,7 +458,7 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         switch question {
         case .settle(_, _, _, let cancel),
              .rename(_, _, _, _, let cancel),
-             .delete(_, _, _, _, let cancel):
+             .delete(_, _, _, _, _, let cancel):
             phone.press(cancel)
         }
     }

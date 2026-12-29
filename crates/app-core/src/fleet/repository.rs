@@ -174,7 +174,7 @@ mod tests {
         let main = Repository::of(Some("github.com/amuxhq/amux"), "/Users/ada/src/amux").unwrap();
         let worktree = Repository::of(
             Some("github.com/amuxhq/amux"),
-            "/Users/ada/.wt/trees/amux/macgui",
+            "/Users/ada/trees/amux/macgui",
         )
         .unwrap();
         assert_eq!(main, worktree);
@@ -195,11 +195,11 @@ mod tests {
     fn the_tint_is_fixed_for_a_key() {
         // Clients store nothing about tints: a change here recolours every
         // repository everywhere, so the values are pinned.
-        let tints: Vec<u8> = ["amux", "website", "notes", "skills", "amuxcloud", "wt"]
+        let tints: Vec<u8> = ["amux", "website", "notes", "skills", "amuxcloud"]
             .iter()
             .map(|name| super::tint(&format!("github.com/amuxhq/{name}")))
             .collect();
-        assert_eq!(tints, [9, 11, 10, 11, 8, 1]);
+        assert_eq!(tints, [9, 11, 10, 11, 8]);
     }
 
     #[test]

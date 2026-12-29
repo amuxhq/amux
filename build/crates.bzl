@@ -1248,9 +1248,6 @@ CRATES = {
             "//third-party/rust:zstd"
         ],
         "when": {
-            "cfg(all(unix, not(any(target_os = \"ios\", target_os = \"android\"))))": [
-                "//third-party/rust:wt"
-            ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
@@ -2085,6 +2082,7 @@ CRATES = {
     "workspace-core": {
         "version": "0.1.0",
         "deps": [
+            "//third-party/rust:glob",
             "//third-party/rust:serde"
         ],
         "when": {},

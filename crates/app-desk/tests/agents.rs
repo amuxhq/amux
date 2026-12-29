@@ -698,6 +698,51 @@ fn the_question_names_the_branch_and_the_changes_that_would_go() {
     assert!(!folder.exists());
 }
 
+/// The chat begins with the file its worktree could not get, and deleting
+/// names the one it got and changed.
+#[cfg(unix)]
+#[test]
+fn a_worktree_says_which_file_it_lacks_and_which_goes_changed() {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    studio.repo("shop");
+    let shop = studio.home().join("shop");
+    fs::create_dir_all(shop.join(".git/info")).unwrap();
+    fs::write(shop.join(".git/info/exclude"), ".env*\n").unwrap();
+    fs::write(shop.join(".env"), "PORT=1\n").unwrap();
+    std::os::unix::fs::symlink("elsewhere", shop.join(".env.local")).unwrap();
+    let mut home = Home::start(w, studio, studio);
+    let agent = studio.start_agent(wire::CreateAgentRequest {
+        name: Some("fix-login".to_owned()),
+        folder: "~/shop".to_owned(),
+        provider: "claude".to_owned(),
+        new_worktree: Some(wire::NewWorktree::default()),
+        ..Default::default()
+    });
+    home.w.settle();
+    home.open(&agent);
+    let first = &home.app.screen().chats[&studio.chat(&agent)].rows[0];
+    let app_core::RowKind::Notice { title, .. } = &first.kind else {
+        panic!("{first:?}");
+    };
+    assert_eq!(
+        title,
+        "Couldn’t copy .env.local from your checkout: it’s a link"
+    );
+
+    let folder = studio.store(|store| store.agents().unwrap()[0].folder.clone());
+    fs::write(PathBuf::from(folder).join(".env"), "PORT=2\n").unwrap();
+    home.settle_agent(&agent);
+    home.act(FleetAct::Delete(agent));
+    let AgentQuestion::Delete { copies, .. } = home.question() else {
+        panic!("{:?}", home.question());
+    };
+    assert_eq!(
+        copies.as_deref(),
+        Some("Its .env isn’t the same as your checkout’s, and goes with it.")
+    );
+}
+
 #[test]
 fn a_delete_that_could_not_be_looked_into_keeps_the_changes() {
     let (mut home, agent, folder) = settled_in_a_workspace(Some("half done"));

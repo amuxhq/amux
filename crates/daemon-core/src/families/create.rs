@@ -195,7 +195,7 @@ impl Daemon {
     }
 
     /// The workspace core lets the agent's process start: its workspace is
-    /// made, and claimed.
+    /// there.
     pub(crate) fn workspace_launched(&mut self, agent: AgentId, out: &mut Vec<Output>) {
         let doing = match self.doing(agent).cloned() {
             Some(Doing::Making {
@@ -208,7 +208,7 @@ impl Daemon {
             }
             Some(Doing::AwaitLaunch { spec }) => self.spawn_process(agent, *spec, out),
             // Nothing waits to launch it any more: it is not awake.
-            _ => return self.member_slept(agent, out),
+            _ => return self.member_gave_up(agent, out),
         };
         self.set_doing(agent, doing);
     }
@@ -383,7 +383,7 @@ impl Daemon {
     }
 
     /// Starts the agent's process once its workspace lets it: at once, or
-    /// once the workspace is claimed. One whose workspace is gone exits as
+    /// once the workspace is made. One whose workspace is gone exits as
     /// could not start.
     pub(super) fn launch(
         &mut self,
@@ -542,7 +542,6 @@ impl Daemon {
         out.push(Output::SpawnAgent {
             dir: self.agent_dir(agent),
             spec: Box::new(spec),
-            workspace: self.workspace_of(agent),
         });
         out.push(Output::DialAgent { agent });
         self.arm_after(TimerId::Start(agent), self.settings.start_deadline_ms, out);

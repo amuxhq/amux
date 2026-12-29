@@ -3,9 +3,10 @@
 //! inventory to its CaughtUp.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
+use app_core::fleet::worktree;
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::create_agent_request::ContinueFrom;
@@ -438,7 +439,7 @@ pub async fn create(
         let of = wire::list_start_points_request::Of::Folder(folder.clone());
         crate::in_sandboxes::check(client, host, of, new.start_from.as_ref()).await?;
     }
-    let worktree = new_worktree.is_some();
+    let from = new_worktree.as_ref().map(|new| new.start_from.clone());
     let request = CreateAgentRequest {
         folder,
         new_worktree,
@@ -450,19 +451,70 @@ pub async fn create(
         .create(request)
         .await
         .map_err(crate::refused)?;
-    // The agent works in the worktree, so its folder is where the worktree
-    // is, or will be once the host has made it.
-    let place = if worktree {
-        format!(" in a new worktree at {}", agent.folder)
-    } else {
-        String::new()
-    };
+    if let Some(from) = from {
+        return in_a_new_worktree(client, &agent, from).await;
+    }
     println!(
-        "Created {} ({}){place}: {}",
+        "Created {} ({}): {}",
         agent.name,
         Uuid::from_slice(&agent.agent_id)?,
         state(&agent)
     );
+    Ok(())
+}
+
+/// Says where `agent` works once its host has made the worktree, and which
+/// files that got.
+async fn in_a_new_worktree(
+    client: &Client,
+    agent: &Agent,
+    from: Option<wire::StartFrom>,
+) -> Result<()> {
+    use wire::start_from::At;
+    let inventory = client.inventory().subscribe().await;
+    let mut inventory = inventory.map_err(crate::refused)?;
+    let made = loop {
+        let Some(event) = inventory.next().await else {
+            bail!("the inventory ended before the worktree was made");
+        };
+        let row = match event.map_err(crate::refused)?.of {
+            Some(inventory_event::Of::Agent(row)) if row.agent_id == agent.agent_id => row,
+            Some(inventory_event::Of::AgentRemoved(gone)) if gone.agent_id == agent.agent_id => {
+                bail!("{} was deleted before its worktree was made", agent.name);
+            }
+            _ => continue,
+        };
+        if let Some(made) = row.worktree {
+            break made;
+        }
+        if row.lifecycle() == Lifecycle::Exited {
+            bail!("{} {}", row.name, state(&row));
+        }
+    };
+    let home = os::paths::home_dir();
+    let folder = Path::new(&agent.folder);
+    let folder = home
+        .and_then(|home| Some(Path::new("~").join(folder.strip_prefix(home).ok()?)))
+        .unwrap_or_else(|| folder.to_owned());
+    let from = match from.and_then(|from| from.at) {
+        Some(At::PullRequest(number)) => format!(" from pull request #{number}"),
+        _ if made.from_branch.is_empty() => String::new(),
+        _ => format!(" from {}", made.from_branch),
+    };
+    println!(
+        "✓ {} works in {}, on a new branch{from}",
+        agent.name,
+        folder.display()
+    );
+    if let Some(copied) = worktree::copied(&made) {
+        println!("  {copied}");
+    }
+    if let Some((said, lines)) = worktree::not_copied(&made) {
+        println!("  {said}");
+        for line in lines {
+            println!("    {line}");
+        }
+    }
     Ok(())
 }
 

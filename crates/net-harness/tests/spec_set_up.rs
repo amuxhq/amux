@@ -178,10 +178,13 @@ impl Story {
     }
 
     /// As if the last copy had begun two days before: one is made once a day
-    /// at most.
+    /// at most, and a start does not ask for what was fetched just now.
     fn days_go_by(&self) {
         let mut known = self.known();
         known.run.as_mut().unwrap().began_at_ms -= 2 * 24 * 60 * 60_000;
+        let copy = MachineRef(known.copy.clone().unwrap().id);
+        let shop = self.folders().folder(&copy).join("work/shop");
+        let _ = std::fs::remove_file(shop.join(".git/amux-fetched"));
         let desk = self.world.net.runtime("desk").unwrap();
         let name = self.world.set_up_at(SHOP).name();
         desk.shared().set(&name, known.encode_to_vec()).unwrap();

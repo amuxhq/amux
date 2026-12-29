@@ -10,6 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
+use node::link_log::{LinkTransition, PathKind};
 use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
@@ -1104,8 +1105,24 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
         cloud.is_some().then_some(()).ok_or("none yet")
     });
     told.await.unwrap();
+    let linked = world.until("the sandbox to be on the relay", || async {
+        let links = world.net.relay().unwrap().links("ada").await;
+        let is = links.iter().any(|(host, _)| *host == world.sandbox);
+        is.then_some(()).ok_or(format!("{links:?}"))
+    });
+    linked.await.unwrap();
     // With the computer's amux gone, nothing else reaches it.
     world.net.kill_daemon("computer").await.unwrap();
+    // It sleeps soon after its turn, and nothing could wake it then for a
+    // phone that had not come back to it.
+    let back = world.until("the phone to reach it without the computer", || async {
+        let log = world.net.link_log(PHONE).unwrap();
+        let mut its = log.iter().filter(|line| line.peer == world.sandbox);
+        let last = its.next_back().ok_or("never linked".to_owned())?;
+        let is = last.event != LinkTransition::Down && last.path != PathKind::ViaDaemon;
+        is.then_some(()).ok_or(format!("{last:?}"))
+    });
+    back.await.unwrap();
     world.net.open_gate("go").unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;

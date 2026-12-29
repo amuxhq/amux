@@ -54,8 +54,8 @@ pub struct Sandboxes {
     pub asked: Vec<Request>,
     /// The sandboxes wanted awake just now.
     pub awake: Vec<Vec<u8>>,
-    /// What the device says of being a server for them, on its own entry.
-    pub server: Option<wire::SandboxServer>,
+    /// What the device says of being a computer for them, on its own entry.
+    pub computer: Option<wire::SandboxesOnHost>,
     /// The password `sudo` takes there.
     pub sudo: String,
     /// Paired machines its fleet lists as its sandboxes, and whether each
@@ -139,12 +139,12 @@ pub(crate) fn answer(
             | Request::ShareFiles(_)
             | Request::ForgetSharedFile(_)
             | Request::SetDeviceYours(_)
-            | Request::RecoverMachine(_)
-            | Request::DeleteMachine(_)
+            | Request::RecoverUnknownMachine(_)
+            | Request::DeleteUnknownMachine(_)
             | Request::ListStartPoints(_)
-            | Request::SetUpSandboxServer(_)
-            | Request::ChangeSandboxServer(_)
-            | Request::TurnOffSandboxServer(_)
+            | Request::SetUpSandboxes(_)
+            | Request::ChangeSandboxes(_)
+            | Request::TurnOffSandboxes(_)
     );
     if !is_theirs {
         let of_a_tool = matches!(
@@ -157,13 +157,11 @@ pub(crate) fn answer(
             None => Err(request),
         };
     }
-    let of_a_server = matches!(
+    let of_a_computer = matches!(
         request,
-        Request::SetUpSandboxServer(_)
-            | Request::ChangeSandboxServer(_)
-            | Request::TurnOffSandboxServer(_)
+        Request::SetUpSandboxes(_) | Request::ChangeSandboxes(_) | Request::TurnOffSandboxes(_)
     );
-    if !on && !of_a_server {
+    if !on && !of_a_computer {
         return Ok(one(async { Err(no_such_service()) }));
     }
     macro_rules! done {
@@ -248,7 +246,7 @@ pub(crate) fn answer(
                         let (event, over) = match step {
                             Step::Kind(_) => (Ok(Connected::KeyPage(KEY_PAGE.to_owned())), false),
                             Step::Key(key) if kept.borrow().keys.contains(&key) => {
-                                (Ok(Connected::ProviderId(key.into_bytes())), true)
+                                (Ok(Connected::SandboxProviderId(key.into_bytes())), true)
                             }
                             Step::Key(_) => {
                                 let words = "This key isn’t one of ours.".to_owned();
@@ -363,22 +361,22 @@ pub(crate) fn answer(
         Request::ShareFiles(_) => done!(ShareFiles),
         Request::ForgetSharedFile(_) => done!(ForgetSharedFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),
-        Request::RecoverMachine(_) => done!(RecoverMachine),
-        Request::DeleteMachine(_) => done!(DeleteMachine),
-        Request::SetUpSandboxServer(set_up) => {
-            use wire::sandbox_server::Standing;
-            use wire::{RootAccess, SetUpServerOutcome};
+        Request::RecoverUnknownMachine(_) => done!(RecoverUnknownMachine),
+        Request::DeleteUnknownMachine(_) => done!(DeleteUnknownMachine),
+        Request::SetUpSandboxes(set_up) => {
+            use wire::sandboxes_on_host::Standing;
+            use wire::{RootAccess, RootAnswer};
             let mut kept = kept.borrow_mut();
-            let root = kept.server.as_ref().and_then(|at| match &at.standing {
+            let root = kept.computer.as_ref().and_then(|at| match &at.standing {
                 Some(Standing::Offered(at)) => Some(at.root()),
                 _ => None,
             });
             let right = set_up.password.as_ref() == Some(&kept.sudo);
             let outcome = match root {
-                Some(RootAccess::Free) => SetUpServerOutcome::Started,
-                Some(RootAccess::Password) if right => SetUpServerOutcome::Started,
-                Some(RootAccess::Password) => SetUpServerOutcome::WrongPassword,
-                _ => SetUpServerOutcome::NotAllowed,
+                Some(RootAccess::Free) => RootAnswer::Started,
+                Some(RootAccess::Password) if right => RootAnswer::Started,
+                Some(RootAccess::Password) => RootAnswer::WrongPassword,
+                _ => RootAnswer::NotAllowed,
             };
             kept.asked.push(request.clone());
             let refuses = kept.refuses.take();
@@ -386,14 +384,14 @@ pub(crate) fn answer(
                 let outcome = outcome as i32;
                 match refuses {
                     Some(words) => Err(refused(words)),
-                    None => Ok(Response::SetUpSandboxServer(Box::new(
-                        wire::SetUpSandboxServerResponse { outcome },
+                    None => Ok(Response::SetUpSandboxes(Box::new(
+                        wire::SetUpSandboxesResponse { outcome },
                     ))),
                 }
             })
         }
-        Request::ChangeSandboxServer(_) => done!(ChangeSandboxServer),
-        Request::TurnOffSandboxServer(_) => done!(TurnOffSandboxServer),
+        Request::ChangeSandboxes(_) => done!(ChangeSandboxes),
+        Request::TurnOffSandboxes(_) => done!(TurnOffSandboxes),
         other => unreachable!("{:?} is not about sandboxes", other.kind()),
     })
 }

@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use node::own_server::Account;
+use node::held_here::Account;
 use vm_core::{Amounts, Root};
 
 mod this_mac;
@@ -21,7 +21,7 @@ pub struct Options {
     #[arg(long, value_name = "GB")]
     disk: Option<u32>,
     /// The account whose sandboxes these are, for an administrator of this
-    /// server. Only an administrator changes them or turns them off then.
+    /// computer. Only an administrator changes them or turns them off then.
     #[arg(long = "for", value_name = "ACCOUNT")]
     account: Option<String>,
     /// Take what is suggested for anything not given, without asking.
@@ -31,7 +31,7 @@ pub struct Options {
     /// them.
     #[arg(long, conflicts_with_all = ["memory", "disk", "account"])]
     off: bool,
-    /// Begin, and leave the rest to go on by itself: how the server's amux
+    /// Begin, and leave the rest to go on by itself: how the computer's amux
     /// asks root for it.
     #[arg(long, hide = true, requires_all = ["memory", "disk"])]
     begin: bool,
@@ -39,7 +39,7 @@ pub struct Options {
     /// updates itself.
     #[arg(long, hide = true, conflicts_with_all = ["memory", "disk", "account", "off", "begin"])]
     update: bool,
-    /// The channel whose releases root's part takes from the server's amux.
+    /// The channel whose releases root's part takes from the computer's amux.
     #[arg(long, hide = true)]
     channel: Option<String>,
 }
@@ -60,7 +60,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         };
     }
     if options.begin && is_root {
-        println!("{}", node::own_server::GRANTED);
+        println!("{}", node::held_here::GRANTED);
         let begun = begin(&options);
         // Whoever asked reads one stream, `sudo`'s own words being on the
         // other.
@@ -104,26 +104,26 @@ pub fn version() -> Result<semver::Version> {
 }
 
 /// How much sandboxes are to have: what was given, and otherwise what they
-/// have already or what suits this server, asking where there is somebody to
+/// have already or what suits this computer, asking where there is somebody to
 /// ask. Nothing of it takes root, so it comes before a password is asked for.
 fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
-    let server = vm_core::Server {
+    let computer = vm_core::Computer {
         has_image,
-        ..node::own_server::facts()
+        ..node::held_here::facts()
     };
-    let state = node::own_server::state(Path::new(vm_core::ROOT))?;
+    let state = node::held_here::state(Path::new(vm_core::ROOT))?;
     let before = state.filter(|state| state.stage == vm_core::Stage::On);
     let before = before.map(|state| state.amounts);
     // What sandboxes have already is in the way of nothing.
     if before.is_none()
-        && let Some(why) = server.obstacle()
+        && let Some(why) = computer.obstacle()
     {
-        bail!("this server can't hold sandboxes. {why}.");
+        bail!("this computer can't hold sandboxes. {why}.");
     }
     if !has_image {
         bail!("this build of amux has no sandbox image");
     }
-    let suggested = before.unwrap_or_else(|| server.suggest());
+    let suggested = before.unwrap_or_else(|| computer.suggest());
     let ask = !options.yes && std::io::stdin().is_terminal();
     let choose = |what, given: Option<u32>, suggested, free: u64| match given {
         Some(gb) => Ok(gb),
@@ -135,16 +135,16 @@ fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
             "Memory for sandboxes",
             options.memory,
             suggested.memory_gb,
-            server.free_memory_mib / 1024,
+            computer.free_memory_mib / 1024,
         )?,
         disk_gb: choose(
             "Disk for sandboxes",
             options.disk,
             suggested.disk_gb,
-            server.free_disk >> 30,
+            computer.free_disk >> 30,
         )?,
     };
-    match amounts.refused(&server, before.map_or(0, |had| had.disk_gb)) {
+    match amounts.refused(&computer, before.map_or(0, |had| had.disk_gb)) {
         Some(why) => bail!(why),
         None => Ok(amounts),
     }
@@ -225,7 +225,7 @@ fn begin(options: &Options) -> Result<()> {
     os::process::own_session(&mut setup);
     let mut setup = setup.spawn().context("systemd-run")?;
     for _ in 0..200 {
-        if node::own_server::at_work(Path::new(vm_core::ROOT)) {
+        if node::held_here::at_work(Path::new(vm_core::ROOT)) {
             return Ok(());
         }
         // One that ended before anybody saw it at work wrote down how.
@@ -288,6 +288,6 @@ fn confirm(sandboxes: Result<Vec<String>>, yes: bool) -> Result<()> {
 fn turn_off(yes: bool) -> Result<()> {
     confirm(vmd::sandboxes(), yes)?;
     vmd::turn_off()?;
-    println!("✓ Sandboxes are off, and everything they had on this server is gone.");
+    println!("✓ Sandboxes are off, and everything they had on this computer is gone.");
     Ok(())
 }

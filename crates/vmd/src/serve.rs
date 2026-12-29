@@ -16,15 +16,14 @@ use tokio::task::JoinSet;
 use tonic::{Request, Response, Status, Streaming};
 use wire::machine_service_server::MachineService;
 use wire::{
-    CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
-    DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
+    CreateMachineRequest, CreateMachineResponse, DeleteMachineCopyRequest,
+    DeleteMachineCopyResponse, DeleteMachineRequest, DeleteMachineResponse,
     DescribeMachinesRequest, DescribeMachinesResponse, ListMachinesRequest, ListMachinesResponse,
-    MachineCopy, MachineLimits, MachinePower, MachineSize, RunInMachineRequest,
+    Machine, MachineCopy, MachineLimits, MachinePower, MachineSize, RunInMachineRequest,
     RunInMachineResponse, SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
-    SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
-    StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
-    TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
-    VirtualMachine,
+    SetMachineLimitsResponse, StartMachineRequest, StartMachineResponse, StopMachineRequest,
+    StopMachineResponse, TurnOffMachinesRequest, TurnOffMachinesResponse,
+    UpdateMachineServiceRequest, UpdateMachineServiceResponse,
 };
 
 use crate::machine::{Size, clear};
@@ -44,7 +43,7 @@ const OPEN_LINKS: usize = 4;
 /// How much of a link is read at a time.
 const BUFFER: usize = 256 * 1024;
 
-/// Runs a server's service until it is killed. Its machines don't notice.
+/// Runs a computer's service until it is killed. Its machines don't notice.
 /// `version` is which amux this is.
 pub async fn serve(version: Version) -> Result<()> {
     let open = || {
@@ -52,7 +51,7 @@ pub async fn serve(version: Version) -> Result<()> {
         setup::mount_pool(root)?;
         let fingerprint = host::fingerprint(FIRECRACKER)?;
         Service::open(root, fingerprint, |store, config| {
-            Ok(Arc::new(host::Server::ready(store, config.network)?))
+            Ok(Arc::new(host::Computer::ready(store, config.network)?))
         })
     };
     let service = tokio::task::spawn_blocking(open).await??;
@@ -180,7 +179,7 @@ struct Calls {
 }
 
 impl Calls {
-    /// Answers what the machine called `name` asks of its server, each kind
+    /// Answers what the machine called `name` asks of its computer, each kind
     /// on a socket of its own: which machine it is follows from where it
     /// came out, never from what it says.
     fn listen(&self, name: &str) -> Result<()> {
@@ -240,7 +239,7 @@ impl Calls {
 
 fn answer(failed: Failed) -> Status {
     match failed {
-        Failed::Gone => Status::not_found("There is no such sandbox on this server."),
+        Failed::Gone => Status::not_found("There is no such sandbox on this computer."),
         Failed::Full(said) => Status::resource_exhausted(said),
         Failed::Refused(said) => Status::failed_precondition(said),
         Failed::Later(error) => Status::unavailable(format!("{error:#}")),
@@ -282,7 +281,7 @@ async fn carry(mut line: UnixStream, socket: &Path, owner: u32) -> Result<()> {
         .await
         .context("amux isn't taking links")?;
     // The owner said where, and this service may open any socket on the
-    // server: it opens theirs for them and nobody else's.
+    // computer: it opens theirs for them and nobody else's.
     anyhow::ensure!(link.peer_cred()?.uid() == owner, "that isn't its amux");
     tokio::io::copy_bidirectional_with_sizes(&mut line, &mut link, BUFFER, BUFFER).await?;
     Ok(())
@@ -311,7 +310,7 @@ fn size(size: Option<MachineSize>) -> Size {
     }
 }
 
-fn on_the_wire(told: Told) -> VirtualMachine {
+fn on_the_wire(told: Told) -> Machine {
     let power = match told.power {
         Power::Starting => MachinePower::Starting,
         Power::Running => MachinePower::Running,
@@ -319,7 +318,7 @@ fn on_the_wire(told: Told) -> VirtualMachine {
         Power::Asleep => MachinePower::Asleep,
         Power::Broken => MachinePower::Broken,
     };
-    VirtualMachine {
+    Machine {
         name: told.name,
         power: power.into(),
         size: Some(MachineSize {
@@ -346,7 +345,7 @@ impl MachineService for Calls {
             let config = service.config();
             let largest = service.largest();
             Ok(DescribeMachinesResponse {
-                server_name: os::system::computer_name().unwrap_or_default(),
+                computer_name: os::system::computer_name().unwrap_or_default(),
                 limits: Some(MachineLimits {
                     memory_mib: config.memory_mib,
                     disk_bytes: config.disk_bytes,
@@ -407,10 +406,10 @@ impl MachineService for Calls {
         Ok(Response::new(told.await?))
     }
 
-    async fn create_virtual_machine(
+    async fn create_machine(
         &self,
-        request: Request<CreateVirtualMachineRequest>,
-    ) -> Answer<CreateVirtualMachineResponse> {
+        request: Request<CreateMachineRequest>,
+    ) -> Answer<CreateMachineResponse> {
         let links_to = links_to(&request);
         let asked = request.into_inner();
         let name = asked.name.clone();
@@ -422,36 +421,36 @@ impl MachineService for Calls {
         self.link_to(name.clone(), links_to).await?;
         self.listen(&name)
             .map_err(|error| Status::unavailable(format!("{error:#}")))?;
-        Ok(Response::new(CreateVirtualMachineResponse {
+        Ok(Response::new(CreateMachineResponse {
             machine: Some(on_the_wire(told)),
         }))
     }
 
-    async fn start_virtual_machine(
+    async fn start_machine(
         &self,
-        request: Request<StartVirtualMachineRequest>,
-    ) -> Answer<StartVirtualMachineResponse> {
+        request: Request<StartMachineRequest>,
+    ) -> Answer<StartMachineResponse> {
         let links_to = links_to(&request);
         let asked = request.into_inner();
         self.link_to(asked.name.clone(), links_to).await?;
         self.ask(move |service| service.start(&asked.name, size(asked.size)))
             .await?;
-        Ok(Response::new(StartVirtualMachineResponse {}))
+        Ok(Response::new(StartMachineResponse {}))
     }
 
-    async fn stop_virtual_machine(
+    async fn stop_machine(
         &self,
-        request: Request<StopVirtualMachineRequest>,
-    ) -> Answer<StopVirtualMachineResponse> {
+        request: Request<StopMachineRequest>,
+    ) -> Answer<StopMachineResponse> {
         let asked = request.into_inner();
         self.ask(move |service| service.stop(&asked.name)).await?;
-        Ok(Response::new(StopVirtualMachineResponse {}))
+        Ok(Response::new(StopMachineResponse {}))
     }
 
-    async fn delete_virtual_machine(
+    async fn delete_machine(
         &self,
-        request: Request<DeleteVirtualMachineRequest>,
-    ) -> Answer<DeleteVirtualMachineResponse> {
+        request: Request<DeleteMachineRequest>,
+    ) -> Answer<DeleteMachineResponse> {
         let name = request.into_inner().name;
         let asked = name.clone();
         self.ask(move |service| service.delete(&asked)).await?;
@@ -460,7 +459,7 @@ impl MachineService for Calls {
             .lock()
             .unwrap_or_else(|held| held.into_inner());
         listening.remove(&name);
-        Ok(Response::new(DeleteVirtualMachineResponse {}))
+        Ok(Response::new(DeleteMachineResponse {}))
     }
 
     async fn run_in_machine(

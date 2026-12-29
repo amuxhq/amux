@@ -403,7 +403,7 @@ impl Body {
             }
             Act::Secrets(id, act) => self.profile(&id.0).secrets.act(&id.0, act, cx),
             Act::Sandboxes(id, act) => {
-                if let SandboxesAct::SetUpServer(_) = act {
+                if let SandboxesAct::SetUpOnDevice(_) = act {
                     // Offered where adding it ended, which is done with.
                     self.profile(&id.0).devices.put_away_added();
                 }

@@ -197,7 +197,7 @@ and are tuned the same way:
 | A machine missing from its provider's list | Lost after 10 s, looked for every second | `MISSING` in the same file |
 | A sandbox that never links | Restarted once after 3 minutes | `RESTART`, same file |
 | What keeps an idle sandbox up | A command left running, or a question sleep would lose: 1 hour. A terminal: 10 minutes after its last use | `LEFT` and `TERMINAL_USED` in [`crates/sandbox-core/src/rest.rs`](../crates/sandbox-core/src/rest.rs) |
-| How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's server | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |
+| How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's computer | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |
 | Looking over a sandbox account | 30 s after a start, then every hour; a machine nobody knows is shown once it is a day old | `SOON` and `EVERY` in [`crates/node/src/sandboxes/chores.rs`](../crates/node/src/sandboxes/chores.rs); `STRANGE_AFTER` in `sandbox-core` |
 | Analytics batch: wait, size and queue | Sent every 60 s, or at once at 50 events; at most 1,000 waiting, beyond which new events are dropped; at most 100 events in one request, the server's limit | `Params` in [`crates/analytics/src/upload.rs`](../crates/analytics/src/upload.rs) |
 | Settings reread | Every 2 s (a change through the front door is in force at once) | `SETTINGS_POLL` in [`crates/node/src/daemon.rs`](../crates/node/src/daemon.rs) |

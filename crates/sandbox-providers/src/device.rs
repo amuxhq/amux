@@ -1,4 +1,4 @@
-//! A person's own Linux server, by the calls the service on it answers.
+//! A person's own Linux computer, by the calls the service on it answers.
 
 use std::time::Duration;
 
@@ -13,31 +13,30 @@ use tonic::codegen::{Body as HttpBody, Bytes, StdError};
 use tonic::{Code, Status};
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
-    CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
-    DescribeMachinesRequest, ListMachinesRequest, MachineCopy, MachinePower, MachineSize,
-    RunInMachineRequest, SaveMachineCopyRequest, StartVirtualMachineRequest,
-    StopVirtualMachineRequest, VirtualMachine,
+    CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
+    ListMachinesRequest, MachineCopy, MachinePower, MachineSize, RunInMachineRequest,
+    SaveMachineCopyRequest, StartMachineRequest, StopMachineRequest,
 };
 
 use crate::SandboxProvider;
 
-/// Runs inside, as root, and asks the server over the machine's own socket.
+/// Runs inside, as root, and asks the computer over the machine's own socket.
 const SLEEP: &str = "echo sleep | socat - VSOCK-CONNECT:2:1025";
-/// The machine's own line to the amux on its server (`crates/vmd`).
+/// The machine's own line to the amux on its computer (`crates/vmd`).
 const LINE: &str = "exec socat -b 65536 - VSOCK-CONNECT:2:1026";
 /// Being awake is free there, and each sleep writes a few GB to its disk.
 const IDLE: Duration = Duration::from_secs(15 * 60);
 
-/// A server, reached over `T`: the service's own socket on that server, and
-/// a link to the server's daemon from anywhere else.
-pub struct Server<T> {
+/// A computer, reached over `T`: the service's own socket on that computer, and
+/// a link to the computer's daemon from anywhere else.
+pub struct Device<T> {
     calls: MachineServiceClient<T>,
     /// How long a sandbox there has nothing to do before it sleeps.
     pub idle: Duration,
     base: Option<String>,
 }
 
-impl<T> Server<T>
+impl<T> Device<T>
 where
     T: GrpcService<Body> + Clone + Send + Sync + 'static,
     T::Future: Send,
@@ -47,7 +46,7 @@ where
 {
     /// `base` is what new machines there begin as, where that is known.
     pub fn new(to: T, base: Option<String>) -> Self {
-        Server {
+        Device {
             calls: wire::machine_service_client(to),
             idle: IDLE,
             base,
@@ -75,7 +74,7 @@ fn size(size: Size) -> Option<MachineSize> {
     })
 }
 
-fn machine(told: VirtualMachine) -> Machine {
+fn machine(told: wire::Machine) -> Machine {
     let (power, word) = match told.power() {
         MachinePower::Starting => (Power::Starting, "starting"),
         MachinePower::Running => (Power::Running, "running"),
@@ -99,7 +98,7 @@ fn machine(told: VirtualMachine) -> Machine {
 }
 
 #[async_trait]
-impl<T> SandboxProvider for Server<T>
+impl<T> SandboxProvider for Device<T>
 where
     T: GrpcService<Body> + Clone + Send + Sync + 'static,
     T::Future: Send,
@@ -108,7 +107,7 @@ where
     <T::ResponseBody as HttpBody>::Error: Into<StdError> + Send,
 {
     fn facts(&self) -> Facts {
-        // A server gives less where it has less.
+        // A computer gives less where it has less.
         let sizes: Vec<Size> = [2, 4, 8]
             .map(|memory_gb| Size { cpus: 8, memory_gb })
             .into();
@@ -133,7 +132,7 @@ where
         let mut calls = self.calls.clone();
         let told = calls.describe_machines(DescribeMachinesRequest {}).await;
         Ok(Account {
-            label: told.map_err(error)?.into_inner().server_name,
+            label: told.map_err(error)?.into_inner().computer_name,
         })
     }
 
@@ -153,7 +152,7 @@ where
         from: &From,
         asked: Size,
     ) -> Result<Machine, ProviderError> {
-        let request = CreateVirtualMachineRequest {
+        let request = CreateMachineRequest {
             name: name.0.clone(),
             size: size(asked),
             copy: match from {
@@ -162,26 +161,26 @@ where
             },
         };
         let mut calls = self.calls.clone();
-        let made = calls.create_virtual_machine(request).await;
+        let made = calls.create_machine(request).await;
         let made = made.map_err(error)?.into_inner().machine;
         made.map(machine)
-            .ok_or_else(|| ProviderError::busy("The server answered without a machine."))
+            .ok_or_else(|| ProviderError::busy("The computer answered without a machine."))
     }
 
     async fn start(&self, id: &MachineRef, asked: Size) -> Result<(), ProviderError> {
-        let request = StartVirtualMachineRequest {
+        let request = StartMachineRequest {
             name: id.0.clone(),
             size: size(asked),
         };
         let mut calls = self.calls.clone();
-        calls.start_virtual_machine(request).await.map_err(error)?;
+        calls.start_machine(request).await.map_err(error)?;
         Ok(())
     }
 
     async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError> {
         let name = id.0.clone();
         let mut calls = self.calls.clone();
-        let stopped = calls.stop_virtual_machine(StopVirtualMachineRequest { name });
+        let stopped = calls.stop_machine(StopMachineRequest { name });
         stopped.await.map_err(error)?;
         Ok(())
     }
@@ -189,7 +188,7 @@ where
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
         let name = id.0.clone();
         let mut calls = self.calls.clone();
-        let deleted = calls.delete_virtual_machine(DeleteVirtualMachineRequest { name });
+        let deleted = calls.delete_machine(DeleteMachineRequest { name });
         deleted.await.map_err(error)?;
         Ok(())
     }

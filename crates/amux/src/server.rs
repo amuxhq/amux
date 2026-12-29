@@ -99,8 +99,8 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
 
 /// Where this machine's sandboxes are, where it is one that can have any.
 #[cfg(not(target_os = "macos"))]
-fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
-    node::own_server::Places::here(config.channel_name())
+fn held_here(config: &InstallationConfig) -> Option<node::held_here::Paths> {
+    node::held_here::Paths::here(config.channel_name())
 }
 
 /// For whoever works on sandboxes on a Mac (docs/MAC_SANDBOXES.md): a folder
@@ -113,7 +113,7 @@ const SANDBOX_AMUX_ENV: &str = "AMUX_SANDBOX_AMUX";
 
 /// The same for a Mac. This daemon holds its sandboxes itself, from here on.
 #[cfg(target_os = "macos")]
-fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
+fn held_here(config: &InstallationConfig) -> Option<node::held_here::Paths> {
     use vmd::mac::{Inside, Parts};
 
     let root = config.root.join("sandboxes");
@@ -147,7 +147,7 @@ fn own_server(config: &InstallationConfig) -> Option<node::own_server::Places> {
         })
     };
     let socket = vmd::mac::socket(&root).ok()?;
-    node::own_server::Places::own(root, socket, has_image, turn_on)
+    node::held_here::Paths::own(root, socket, has_image, turn_on)
         .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
         .ok()
 }
@@ -231,7 +231,7 @@ pub fn run_daemon(
             data_dir: config.root.clone(),
             boot_id: None,
             launch: Launch {
-                own_server: own_server(config),
+                held_here: held_here(config),
                 ..launch(config)?
             },
             clock: Arc::new(agent_dir::SystemClock),

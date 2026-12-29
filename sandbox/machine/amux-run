@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Runs one command for the server this machine is on.
+"""Runs one command for the computer this machine is on.
 
 In: "<script bytes> <input bytes>\n", the script, its input.
 Out: "<exit code> <stdout bytes> <stderr bytes>\n", stdout, stderr.

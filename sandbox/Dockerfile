@@ -1,12 +1,12 @@
 # The machine every sandbox starts as, as an image: on Fly Sprites, on E2B
-# and on a person's own server. install.sh says what is on it.
+# and on a person's own computer. install.sh says what is on it.
 #
 # Built and checked by sandbox/build.sh.
 
 FROM ubuntu:24.04 AS machine
 
 COPY install.sh /tmp/install.sh
-# The kernel is for a person's own server, which boots this image as a
+# The kernel is for a person's own computer, which boots this image as a
 # machine; Sprites and E2B have their own. A machine's id is made as it first
 # starts.
 RUN KERNEL=linux-image-virtual bash /tmp/install.sh \

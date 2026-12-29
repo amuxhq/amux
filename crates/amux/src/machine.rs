@@ -1,6 +1,6 @@
 //! The two ends of a virtual machine on a Mac that amux itself is.
 
-#[cfg(target_os = "macos")] // out of scope elsewhere: servers use Firecracker
+#[cfg(target_os = "macos")] // out of scope elsewhere: computers use Firecracker
 pub fn run(dir: &std::path::Path, asleep: bool) -> anyhow::Result<()> {
     #[cfg(target_arch = "aarch64")]
     {

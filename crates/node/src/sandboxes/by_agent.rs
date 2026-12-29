@@ -58,7 +58,7 @@ impl ProfileRuntime {
                 .await
                 .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??;
         if !asked.provider_name.is_empty() {
-            asked.provider_id = self.named_account(&asked.provider_name)?;
+            asked.sandbox_provider_id = self.named_account(&asked.provider_name)?;
         }
         Ok(asked)
     }

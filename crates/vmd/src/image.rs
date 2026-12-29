@@ -1,4 +1,4 @@
-//! Getting the disk and the kernel that machines start from. For a Linux server
+//! Getting the disk and the kernel that machines start from. For a Linux computer
 //! they are made here, from the sandbox image, an ordinary container image in a
 //! public registry. For a Mac, which can't, that is done once for all Macs
 //! (`sandbox/disk.sh`), and the registry has what came of it.
@@ -482,7 +482,7 @@ const FIT_OUT: [(&str, &str); 4] = [
 ];
 
 /// Adds what the image unpacked in `new` needs as a machine of its own on
-/// this server.
+/// this computer.
 fn fit_out(new: &Path) -> Result<()> {
     let from = new.join("fit-out");
     clear(&from)?;
@@ -666,9 +666,9 @@ mod tests {
         clear(&images).unwrap();
     }
 
-    /// What a server's machine has of its own, beside what is in the image.
+    /// What a computer's machine has of its own, beside what is in the image.
     #[test]
-    fn a_servers_image_is_fitted_out() {
+    fn a_computers_image_is_fitted_out() {
         let new = folder("fitted");
         fs::create_dir_all(new.join("root/etc")).unwrap();
         // As in an image, where following it would lead out of the folder.

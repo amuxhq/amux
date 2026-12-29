@@ -103,20 +103,20 @@ pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SetUpAt {
     pub address: String,
-    pub provider_id: Vec<u8>,
+    pub sandbox_provider_id: Vec<u8>,
 }
 
 impl SetUpAt {
     pub fn of(sandbox: &SharedSandbox) -> Self {
         Self {
             address: sandbox.repository.clone(),
-            provider_id: sandbox.provider_id.clone(),
+            sandbox_provider_id: sandbox.sandbox_provider_id.clone(),
         }
     }
 
     /// The name of its entry.
     pub fn name(&self) -> String {
-        let provider = Uuid::from_slice(&self.provider_id).unwrap_or_default();
+        let provider = Uuid::from_slice(&self.sandbox_provider_id).unwrap_or_default();
         format!("{SET_UP}{}//{provider}", self.address)
     }
 
@@ -124,7 +124,7 @@ impl SetUpAt {
         let (address, provider) = name.rsplit_once("//")?;
         Some(Self {
             address: address.to_owned(),
-            provider_id: Uuid::parse_str(provider).ok()?.into_bytes().to_vec(),
+            sandbox_provider_id: Uuid::parse_str(provider).ok()?.into_bytes().to_vec(),
         })
     }
 }

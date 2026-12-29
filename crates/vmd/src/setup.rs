@@ -1,4 +1,4 @@
-//! Turning this on for a server, and off again.
+//! Turning this on for a computer, and off again.
 
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::ErrorKind;
@@ -33,7 +33,7 @@ const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
 const NETWORKS: [[u8; 2]; 4] = [[10, 213], [10, 147], [172, 29], [10, 61]];
 
-/// The names of the sandboxes on this server. Those on a pool that isn't
+/// The names of the sandboxes on this computer. Those on a pool that isn't
 /// mounted, its service being off, are there all the same.
 pub fn sandboxes() -> Result<Vec<String>> {
     sandboxes_in(Path::new(ROOT))
@@ -52,7 +52,7 @@ fn sandboxes_in(root: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// What sandboxes on this server have, once they were turned on.
+/// What sandboxes on this computer have, once they were turned on.
 pub fn amounts() -> Option<Amounts> {
     Some(Config::read(Path::new(ROOT)).ok()?.amounts())
 }
@@ -74,7 +74,7 @@ fn try_machines() -> Result<()> {
     })
 }
 
-/// Writes what everybody on the server may read of its sandboxes.
+/// Writes what everybody on the computer may read of its sandboxes.
 pub fn say(root: &Path, state: &State) -> Result<()> {
     let (to, new) = (root.join(vm_core::STATE), root.join("state.new"));
     fs::write(&new, serde_json::to_vec_pretty(state)?)?;
@@ -113,7 +113,7 @@ async fn turn_on_in(root: &Path, choices: &Choices, said: impl Fn(&str)) -> Resu
     let before = decided(root)?;
     if let Some(config) = before.as_ref().filter(|at| at.owner != choices.owner) {
         bail!(
-            "Sandboxes on this server are {}’s, and it can’t have them for two accounts.",
+            "Sandboxes on this computer are {}’s, and it can’t have them for two accounts.",
             config.account
         );
     }
@@ -269,7 +269,7 @@ fn others_change(about: &Metadata, account: &str) -> Result<bool> {
         || (writes(0o020) && group != 0 && has_members(group, account)?))
 }
 
-/// The same for this server's.
+/// The same for this computer's.
 pub fn check_programs(account: &str) -> Result<()> {
     programs_are_roots(Path::new(PROGRAMS), account)
 }
@@ -653,7 +653,7 @@ pub fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 /// Installs the few programs this runs that a small system may be without.
-/// XFS is only for a server whose own filesystem can't clone files.
+/// XFS is only for a computer whose own filesystem can't clone files.
 fn install_programs(clones: bool) -> Result<()> {
     let needed = [
         ("ip", "iproute2", "iproute"),
@@ -784,7 +784,7 @@ fn free_network(routes: &str) -> Result<[u8; 2]> {
                 address >> shared != ours >> shared
             })
         })
-        .context("Every network sandboxes could have is in use on this server.")
+        .context("Every network sandboxes could have is in use on this computer.")
 }
 
 /// Attaches and mounts the pool, unless it is.
@@ -794,7 +794,7 @@ pub fn mount_pool(root: &Path) -> Result<()> {
     if !pool.exists() || command("mountpoint", &["-q", store]).is_ok() {
         return Ok(());
     }
-    // Read and written past the server's cache, which would hold
+    // Read and written past the computer's cache, which would hold
     // everything twice.
     let device = command(
         "losetup",
@@ -827,7 +827,7 @@ pub fn grow_pool(root: &Path, to: u64) -> Done<()> {
     Ok(())
 }
 
-/// Makes a pool of `bytes`, all of it taken from the server now: one that
+/// Makes a pool of `bytes`, all of it taken from the computer now: one that
 /// grew as it was used would fail for every machine at once when something
 /// else filled the disk.
 pub fn make_pool(root: &Path, bytes: u64) -> Result<()> {

@@ -1005,7 +1005,7 @@ fn provider_kinds(profile: &ProfileId, told: &Told) -> Vec<(Vec<u8>, ProviderKin
     let providers = known.flat_map(|known| &known.said.providers);
     let kinds = providers.filter_map(|at| {
         let kind = ProviderKind::of(at.kind())?;
-        Some((at.provider_id.clone(), kind))
+        Some((at.sandbox_provider_id.clone(), kind))
     });
     kinds.collect()
 }
@@ -1016,8 +1016,8 @@ fn held(what: &What, keys: &[(Vec<u8>, ProviderKind)]) -> Option<Held> {
         What::SignIn(program) => Some(words::held_program(program)),
         What::SandboxProviderId(at) => {
             let (_, kind) = keys.iter().find(|(id, _)| id == at)?;
-            // A server has no key: it is a device of its own.
-            (*kind != ProviderKind::Server).then(|| words::held_key(*kind))
+            // A computer has no key: it is a device of its own.
+            (*kind != ProviderKind::Device).then(|| words::held_key(*kind))
         }
         What::File(file) => Some(words::held_file(&file.repository, &file.path)),
         What::SecretId(_) => None,
@@ -1077,8 +1077,8 @@ mod tests {
     #[test]
     fn what_a_lost_device_held_is_named_as_the_person_knows_it() {
         let boat = vec![0xb0; 16];
-        let server = vec![0x5e; 16];
-        let keys = [(boat, ProviderKind::Boat), (server, ProviderKind::Server)];
+        let atlas = vec![0x5e; 16];
+        let keys = [(boat, ProviderKind::Boat), (atlas, ProviderKind::Device)];
         let named = |what: What| held(&what, &keys).map(|held| (held.name, held.url.is_some()));
         let some = |name: &str, page| Some((name.to_owned(), page));
         let sign_in = |program: &str| named(What::SignIn(program.to_owned()));
@@ -1086,7 +1086,7 @@ mod tests {
         assert_eq!(sign_in("github"), some("GitHub sign-in", true));
         let key = |byte| named(What::SandboxProviderId(vec![byte; 16]));
         assert_eq!(key(0xb0), some("boat key", true));
-        // A server has none: it is a device, and unpaired like one.
+        // A computer has none: it is a device, and unpaired like one.
         assert_eq!(key(0x5e), None);
         let file = What::File(wire::RepositoryFile {
             repository: "github.com/acme/shop".to_owned(),

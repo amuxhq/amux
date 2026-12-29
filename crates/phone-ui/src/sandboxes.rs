@@ -389,7 +389,7 @@ fn field_of(profile: &ByteKey, secret: bool) -> FieldId {
     }
 }
 
-/// How much of a server they may have, and what comes of that much.
+/// How much of a computer they may have, and what comes of that much.
 fn amount(look: &Look, it: &Amount) -> El<Do> {
     let sizes = it.choices.iter();
     let sizes =

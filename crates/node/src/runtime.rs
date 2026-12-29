@@ -106,7 +106,7 @@ pub struct Launch {
     pub github_api: String,
     /// Where this machine keeps sandboxes, or would. None where it can't be
     /// a place for any, and by default: finding out runs `sudo`.
-    pub own_server: Option<crate::own_server::Places>,
+    pub held_here: Option<crate::held_here::Paths>,
     /// Environment additions for every provider child.
     pub provider_env: HashMap<String, String>,
     pub agent: settings::AgentSettings,
@@ -200,7 +200,7 @@ impl Default for Launch {
             agents: Vec::new(),
             accounts: Default::default(),
             github_api: crate::start_points::API.to_owned(),
-            own_server: None,
+            held_here: None,
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
             core: daemon_core::Settings::default(),
@@ -532,7 +532,7 @@ pub struct ProfileRuntime {
     /// ([`ProfileRuntime::tell_own_host`]).
     pub(crate) telling_own_host: Mutex<()>,
     /// This machine as a place for sandboxes.
-    pub(crate) own_server: Arc<crate::own_server::OwnServer>,
+    pub(crate) held_here: Arc<crate::held_here::HeldHere>,
     /// The outbox drains and the retention sweep.
     pub(crate) background: Mutex<Vec<JoinHandle<()>>>,
     /// The dumps the core asked for that are still being written; none
@@ -923,7 +923,7 @@ impl ProfileRuntime {
             push,
             push_key: std::sync::Mutex::new(None),
             telling_own_host: Mutex::new(()),
-            own_server: Default::default(),
+            held_here: Default::default(),
             background: Mutex::new(Vec::new()),
             core_dumps: Mutex::new(Some(Vec::new())),
             agent_dumps: Mutex::new(core_ring::DumpLimit::default()),
@@ -1735,7 +1735,7 @@ impl ProfileRuntime {
             self.background
                 .lock()
                 .unwrap()
-                .extend(self.start_own_server());
+                .extend(self.watch_held_here());
         }
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();

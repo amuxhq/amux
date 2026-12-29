@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 
-/// Where a machine listens for commands, where it asks its server to put it
+/// Where a machine listens for commands, where it asks its computer to put it
 /// to sleep, and its line to the amux of the profile that has it.
 const COMMANDS: u32 = 1024;
 pub const REQUESTS: u32 = 1025;
@@ -20,8 +20,8 @@ const LISTENS_WITHIN: Duration = Duration::from_secs(5);
 const FREEZES_WITHIN: Duration = Duration::from_secs(60);
 
 /// Writes everything out and holds the disk still. The machine undoes it
-/// itself if it is still running five seconds later, so that a server that
-/// fails here doesn't leave it stuck. A server that fails leaves this
+/// itself if it is still running five seconds later, so that a computer that
+/// fails here doesn't leave it stuck. A computer that fails leaves this
 /// running, too: one at a time, and the last one counts.
 const FREEZE: &str = "set -e
 exec 9>/run/amux-freeze; flock 9

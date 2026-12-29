@@ -239,7 +239,8 @@ impl Known<'_> {
     ) -> Option<SandboxNotice> {
         let at = self.provider(id)?;
         let waits = self.said.sandboxes.iter();
-        let mut waits = waits.filter(|one| one.provider_id == id && one.trouble == at.trouble);
+        let mut waits =
+            waits.filter(|one| one.sandbox_provider_id == id && one.trouble == at.trouble);
         let wrong = Wrong {
             trouble: at.trouble(),
             said: &at.said,
@@ -259,7 +260,7 @@ impl Known<'_> {
             if words::of_provider(trouble) && !wanted {
                 return None;
             }
-            let provider = self.provider_name(&one.provider_id);
+            let provider = self.provider_name(&one.sandbox_provider_id);
             let from = one.starts_from_ms;
             let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
             let stopped = Stopped {
@@ -324,15 +325,15 @@ impl Known<'_> {
                     go("Check Status", pages.map(|pages| pages.status)),
                 )
             },
-            SandboxTrouble::ServerOffline => SandboxNotice {
+            SandboxTrouble::DeviceOffline => SandboxNotice {
                 waits: true,
-                ..notice(words::server_offline(&name), None, Vec::new())
+                ..notice(words::computer_offline(&name), None, Vec::new())
             },
-            SandboxTrouble::ServerGettingReady => {
+            SandboxTrouble::DeviceGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
                 SandboxNotice {
                     waits: true,
-                    ..notice(words::server_unready(&name, downloaded), None, Vec::new())
+                    ..notice(words::computer_unready(&name, downloaded), None, Vec::new())
                 }
             }
             SandboxTrouble::NeedsPro => {
@@ -347,12 +348,12 @@ impl Known<'_> {
         })
     }
 
-    /// What the provider said, as its words. A server of the person's is amux
+    /// What the provider said, as its words. A computer of the person's is amux
     /// too, which says it itself.
     fn provider_says(self, id: &[u8], said: &str) -> Option<String> {
         let said = Some(said).filter(|said| !said.is_empty());
         said.map(|said| match self.kind(id) {
-            Some(ProviderKind::Server) | None => said.to_owned(),
+            Some(ProviderKind::Device) | None => said.to_owned(),
             Some(kind) => words::provider_says(kind.name(), said),
         })
     }
@@ -364,22 +365,26 @@ impl Known<'_> {
         said: Option<String>,
         sandboxes: &Sandboxes,
     ) -> SandboxNotice {
-        let server = self
+        let computer = self
             .provider(provider)
-            .is_some_and(|at| at.kind() == SandboxProviderKind::Server);
+            .is_some_and(|at| at.kind() == SandboxProviderKind::Device);
         let id = || ByteKey(provider.to_vec());
         let idle = self.idle_longest(provider).is_some();
         let sleep =
             idle.then(|| sandboxes.button(profile, "Sleep One Now", SandboxesAct::SleepOne(id())));
         // An administrator's limit is theirs to raise.
         let raise = (self.held(provider).filter(|held| !held.by_administrator)).map(|_| {
-            sandboxes.button(profile, "Raise the Limit", SandboxesAct::ChangeServer(id()))
+            sandboxes.button(
+                profile,
+                "Raise the Limit",
+                SandboxesAct::ChangeOnDevice(id()),
+            )
         });
         SandboxNotice {
-            // A server's words are ours, and say which of its limits it is.
+            // A computer's words are ours, and say which of its limits it is.
             title: said
-                .filter(|_| server)
-                .unwrap_or_else(|| words::waits_for_another(server).to_owned()),
+                .filter(|_| computer)
+                .unwrap_or_else(|| words::waits_for_another(computer).to_owned()),
             detail: (!idle).then(|| words::NONE_IDLE.to_owned()),
             waits: true,
             buttons: sleep.into_iter().chain(raise).collect(),
@@ -411,13 +416,13 @@ impl Known<'_> {
                     starts_from_ms: sandbox.starts_from_ms,
                     sandbox: Some(&sandbox.sandbox_id),
                 };
-                self.of_provider(profile, &sandbox.provider_id, wrong, sandboxes)?
+                self.of_provider(profile, &sandbox.sandbox_provider_id, wrong, sandboxes)?
             }
             SandboxTrouble::TooManyAwake => {
-                self.waits_for_a_place(profile, &sandbox.provider_id, said, sandboxes)
+                self.waits_for_a_place(profile, &sandbox.sandbox_provider_id, said, sandboxes)
             }
             SandboxTrouble::Gone => SandboxNotice {
-                title: words::gone(&self.provider_name(&sandbox.provider_id)),
+                title: words::gone(&self.provider_name(&sandbox.sandbox_provider_id)),
                 buttons: vec![button(
                     "Start a New Agent",
                     SandboxesAct::StartAnother(id()),
@@ -433,7 +438,7 @@ impl Known<'_> {
             SandboxTrouble::OutOfMemory => {
                 let next = self.next_size(sandbox);
                 let resizes = self
-                    .provider(&sandbox.provider_id)
+                    .provider(&sandbox.sandbox_provider_id)
                     .is_some_and(|at| at.resizes);
                 let bigger =
                     next.map(|_| button("Use a Bigger Machine", SandboxesAct::UseBigger(id())));
@@ -465,9 +470,9 @@ impl Known<'_> {
                     };
                     button(&words::smaller(size), set)
                 });
-                let name = self.provider_name(&sandbox.provider_id);
+                let name = self.provider_name(&sandbox.sandbox_provider_id);
                 let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
-                let kind = plan.and_then(|_| self.kind(&sandbox.provider_id));
+                let kind = plan.and_then(|_| self.kind(&sandbox.sandbox_provider_id));
                 let billing = kind.and_then(ProviderKind::pages).map(|pages| {
                     let page = SandboxesAct::GoTo(pages.billing.to_owned());
                     button("Open Billing", page)
@@ -476,7 +481,7 @@ impl Known<'_> {
                     Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
                     None => (
                         words::refused(&name),
-                        self.provider_says(&sandbox.provider_id, &sandbox.said),
+                        self.provider_says(&sandbox.sandbox_provider_id, &sandbox.said),
                     ),
                 };
                 SandboxNotice {
@@ -531,7 +536,7 @@ impl Sandboxes {
             return Between { line: None, notice };
         }
         let long = at.filter(|_| held.long).map(|(known, sandbox)| {
-            let id = &sandbox.provider_id;
+            let id = &sandbox.sandbox_provider_id;
             let status = known.kind(id).and_then(ProviderKind::pages);
             let status = status.map(|pages| SandboxesAct::GoTo(pages.status.to_owned()));
             let status = status.map(|go| self.button(&chat.profile, "Check Status", go));

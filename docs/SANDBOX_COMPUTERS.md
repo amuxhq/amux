@@ -1,30 +1,30 @@
-# Sandboxes on a server
+# Sandboxes on your own computer
 
-*For anyone changing how a person's own Linux server holds sandboxes: the
+*For anyone changing how a person's own Linux computer holds sandboxes: the
 root service, its machines, and what survives what.*
 
-Each sandbox on a server is a virtual machine run by Firecracker. An agent has
+Each sandbox on a computer is a virtual machine run by Firecracker. An agent has
 the run of its machine and starts Docker in it, so a container would be too
 thin a wall. Three parts share the work:
 
 - `vm-core` decides, from what is seen of one machine, the next step for it,
   and whether another machine fits. It does nothing itself.
 - `vmd` is the root service, `amux vmd`. It does the steps, and answers
-  `MachineService` on `/run/amux-vmd.sock`, which only the server's own amux
+  `MachineService` on `/run/amux-vmd.sock`, which only the computer's own amux
   may open.
-- The server's ordinary daemon passes `MachineService` calls from paired
+- The computer's ordinary daemon passes `MachineService` calls from paired
   devices to that socket unread, and says beside each where the profile takes
   links. It runs agents, so it never has root.
 
-`sandbox-providers`' `Server` is the other end: `MachineService` as one more
+`sandbox-providers`' `Device` is the other end: `MachineService` as one more
 sandbox provider.
 
-## Whether a server can
+## Whether a computer can
 
 A Linux host's own amux finds out as it starts, without root, and says so on
-its entry (`HostEntry.sandbox_server`), which every device of its person's
+its entry (`HostEntry.sandboxes`), which every device of its person's
 holds. So all of them show the same line and follow it with no call or stream
-of its own. `vm-core`'s `Server` has the rules: what is in the way, else how
+of its own. `vm-core`'s `Computer` has the rules: what is in the way, else how
 much to offer, in whole sandboxes. What is free is looked at every few minutes,
 so that an offer doesn't move with each program that starts, and at once where
 root's part moved or the answer is no: the disk sandboxes had can come back a
@@ -43,33 +43,33 @@ Once root has begun, the entry says what root wrote down:
 | `setup.lock` | Held while root sets them up or turns them off, so that a setup cut off is told from one under way |
 
 A `state.json` that can't be read says nothing. It is not taken for "off", which
-would delete the server's sandboxes from every device.
+would delete the computer's sandboxes from every device.
 
 ## Being a place to run them
 
-There is nothing to connect. While sandboxes are on, the server keeps an entry
+There is nothing to connect. While sandboxes are on, the computer keeps an entry
 for itself on the list the person's devices share (`sandbox-provider/` and its
 own host id), and takes it off when they are not. It alone writes that, so
-there can't be two of one server. A host nobody has said is this person's
+there can't be two of one computer. A host nobody has said is this person's
 shares no list with them, so it is none of their providers.
 
-A server its person took off their devices is left out where the list is read
+A computer its person took off their devices is left out where the list is read
 and stays on it: its machines are named by the mark kept there, and would be
 strangers under a new one.
 
 ## What parts of different versions say to each other
 
-A server's amux, root's part of it, the machines and the person's other devices
+A computer's amux, root's part of it, the machines and the person's other devices
 are each updated in their own time, so what they say to each other outside
 protobuf may only be added to:
 
 | | Between |
 | --- | --- |
-| `amux setup sandboxes` with `--begin`, `--update` and `--off`, and `granted` as the first line of `--begin` | The server's amux and root's, either of which may be the newer |
+| `amux setup sandboxes` with `--begin`, `--update` and `--off`, and `granted` as the first line of `--begin` | The computer's amux and root's, either of which may be the newer |
 | `amux vmd` | The unit that was installed and the program put in its place |
-| `state.json` | Root's part, which writes it, and the server's amux |
-| `amux-link-socket-bin`, beside a `MachineService` call: the path of the socket that a machine's line leads to | The server's amux and root's part |
-| Port 1025 of the machine's own socket to its server, which takes the word `sleep` and a line's end, and port 1026, which is a line into the link socket | A machine, by commands a device of any version gave it, and root's part |
+| `state.json` | Root's part, which writes it, and the computer's amux |
+| `amux-link-socket-bin`, beside a `MachineService` call: the path of the socket that a machine's line leads to | The computer's amux and root's part |
+| Port 1025 of the machine's own socket to its computer, which takes the word `sleep` and a line's end, and port 1026, which is a line into the link socket | A machine, by commands a device of any version gave it, and root's part |
 | `amux internal sandbox apply`, `whose` and `clean` | A device of any version and the amux in the machine |
 
 The commands are pinned in the tests of `crates/amux/src/main.rs`.
@@ -78,8 +78,8 @@ The commands are pinned in the tests of `crates/amux/src/main.rs`.
 
 | Asked from | How |
 | --- | --- |
-| Any of the person's devices | `HostService.SetUpSandboxServer`. The server's amux runs `amux setup sandboxes --begin` through `sudo` |
-| A shell on the server | `amux setup sandboxes`, which asks for the amounts and then goes through `sudo` |
+| Any of the person's devices | `HostService.SetUpSandboxes`. The computer's amux runs `amux setup sandboxes --begin` through `sudo` |
+| A shell on the computer | `amux setup sandboxes`, which asks for the amounts and then goes through `sudo` |
 | An administrator, for an account | `scripts/install/install.sh` with `sandboxes --for <account>` |
 
 A password goes to `sudo` on its standard input and nowhere else, and `sudo`
@@ -107,17 +107,17 @@ systems with SELinux don't let systemd run a program out of a home folder.
 
 The administrator's command runs the amux it downloads, not the account's
 copy, which that account's agents could have changed, and leaves none behind.
-An app that turned a server on, or gave its person the administrator's
-command, also says that the server is theirs. Only a device said to be theirs
-gets their list of providers, and the server puts itself on that list. The
-server takes the device that got root there for its person's too: on an account
+An app that turned a computer on, or gave its person the administrator's
+command, also says that the computer is theirs. Only a device said to be theirs
+gets their list of providers, and the computer puts itself on that list. The
+computer takes the device that got root there for its person's too: on an account
 of its own, nobody else would say so there. Until
 it is there the app says that it is setting up.
 
-A server that is on may still be getting its image. A sandbox asked for there
-is then left alone (`SERVER_GETTING_READY`) by the device that looks after it:
+A computer that is on may still be getting its image. A sandbox asked for there
+is then left alone (`DEVICE_GETTING_READY`) by the device that looks after it:
 asking again and again would only space the asking out. That device looks when
-the server's entry changes, so the machine is made within seconds of the server
+the computer's entry changes, so the machine is made within seconds of the computer
 being ready.
 
 What an administrator set up only an administrator changes or turns off.
@@ -138,7 +138,7 @@ that stays, and only what was asked for changes.
 
 ## Updating root's part
 
-Once amux on the server has updated, it hands `vmd` the new program and the
+Once amux on the computer has updated, it hands `vmd` the new program and the
 manifest that named it (`MachineService.UpdateMachineService`), which the
 supervisor keeps beside the program. Nobody is asked for a password.
 
@@ -147,11 +147,11 @@ the program where only root can write, and takes it only if
 
 - the manifest is signed by a key this amux was built with, and is for the
   channel sandboxes were set up with;
-- it names a build for this server, newer than the one that runs;
+- it names a build for this computer, newer than the one that runs;
 - the copy has the size and the hash the manifest gives.
 
 The copy gets the name it is run by after that, so what is unchecked never has
-it. A nightly's key signs nightlies only, so a server set up with stable takes
+it. A nightly's key signs nightlies only, so a computer set up with stable takes
 none. When its amux moves to the other channel, `amux setup sandboxes` is run
 there once more.
 
@@ -166,25 +166,25 @@ which a full disk doesn't stop, and a restart. Only after that is the version
 that failed written down, not to be taken again: a service that is down could
 be handed no better one.
 
-Where it was refused, the server's amux tries again after an hour. A build that
+Where it was refused, the computer's amux tries again after an hour. A build that
 isn't a release has no keys, so it takes no updates.
 
 ## Changing it and turning it off
 
 `vmd` already does what the account it is for says, so neither takes a
-password: `HostService.ChangeSandboxServer` and `TurnOffSandboxServer` pass
-through the server's amux to it. Disk only grows. `vmd` can't turn itself off,
+password: `HostService.ChangeSandboxes` and `TurnOffSandboxes` pass
+through the computer's amux to it. Disk only grows. `vmd` can't turn itself off,
 as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
 from root's copy. That removes `state.json` first and all of the above after it.
 
-When they are off, whoever turned them off, the server marks its sandboxes
+When they are off, whoever turned them off, the computer marks its sandboxes
 deleted on the shared list and forgets their machines, which went too. The
 other devices drop their chats as for any deleted sandbox.
 
 Disks are cloned whole, which takes a filesystem with reflinks. Where the
-server's has none, one file of the chosen size is formatted as XFS and mounted
+computer's has none, one file of the chosen size is formatted as XFS and mounted
 at `/var/lib/amuxvm/store`. It is allocated in full, so that nothing else on
-the server can fill the room machines count on.
+the computer can fill the room machines count on.
 
 ## The image
 
@@ -192,7 +192,7 @@ the server can fill the room machines count on.
 that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
 digest, unpacks it, adds what a machine of its own needs (`sandbox/machine/`),
 makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux, Claude Code and Codex come on a second, read-only disk
-the server makes, so a newer amux needs no new image; a machine takes the
+the computer makes, so a newer amux needs no new image; a machine takes the
 newest one when it starts from disk. While a newer image downloads, new machines
 start from the one before.
 
@@ -238,15 +238,15 @@ moved on corrupts it.
 | --- | --- | --- |
 | The service is killed or updated | Kept | Kept |
 | Sleep and wake | Kept | Kept |
-| The server restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
-| The server loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
+| The computer restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
+| The computer loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
 | Memory can't be saved or loaded | Start again | Kept |
 
 ## Limits
 
 Each awake machine counts for its full memory. When the next one doesn't fit,
 the caller is told that another must sleep first. It also has to fit in what
-the server has left beside its other programs at that moment, with half a GB
+the computer has left beside its other programs at that moment, with half a GB
 to spare. Programs that grow later can still use the memory up; the kernel then
 kills something. A machine it kills starts again from its disk, at once where
 its agent was at work and otherwise when next woken, and its chat says that it
@@ -268,75 +268,75 @@ machine next falls asleep.
 
 ## Network
 
-Each machine has a link of its own to the server and a private address. It
-reaches the internet and nothing else: not the network the server is on, not
-another machine, and of the server only what the next section says. Names are resolved by the server's own
+Each machine has a link of its own to the computer and a private address. It
+reaches the internet and nothing else: not the network the computer is on, not
+another machine, and of the computer only what the next section says. Names are resolved by the computer's own
 resolver, through an address on the machine's link.
 
-## The line to the server's amux
+## The line to the computer's amux
 
-A sandbox here links to the amux on its server, and the person's devices reach
+A sandbox here links to the amux on its computer, and the person's devices reach
 it through that link, which a paired host forwards on any plan. Nothing listens
-on a network for it: the sandbox runs `socat` to port 1026 of its server over
+on a network for it: the sandbox runs `socat` to port 1026 of its computer over
 vsock, the socket Firecracker puts between the two. The connection comes out
 as a file in that machine's folder, so which machine calls follows from where
 it calls, and `vmd` copies its bytes to the `link.sock` of the profile that
 made or last started the machine. What is on it proves itself there, as any
 paired host does ([The link socket](PROTOCOL.md)).
 
-- `vmd` runs as root and is told by the server's amux where that socket is. It
+- `vmd` runs as root and is told by the computer's amux where that socket is. It
   passes nothing to a socket another user listens on.
 - A machine has four connections open at most; it needs one.
 - A sleeping machine's connections end. The sandbox closes its links before
   it sleeps, and dials again when it wakes.
-- When `vmd` or the server's amux restarts, the link ends and the sandbox
+- When `vmd` or the computer's amux restarts, the link ends and the sandbox
   dials again, after a second at first and then more slowly.
 
 With Pro a sandbox is on the relay too, with a token as on any provider.
 Without, none is asked for, and it is told one as soon as the account pays.
 
-## Trying it on a server
+## Trying it on a computer
 
-`vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a server with sandboxes
+`vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a computer with sandboxes
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
 asleep; `gives-back` says what a machine full of files takes of the memory and
 the disk over three sleeps, and how long one waits that needs its room, where
 it gets more than half of what machines may have; `fills` has one machine fill
 the disk beside a busy one. In
-`crates/node`, `sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`
+`crates/node`, `sandbox_computers::a_computers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
 
-The checks and stories every provider is held to run against a server too
+The checks and stories every provider is held to run against a computer too
 ([Trying it for real](SANDBOXES.md#trying-it-for-real)). They ask `vmd`
 directly, so bring its socket to this computer, as the account that ran
 `amux setup sandboxes`, which is the only one that may open it:
 
 ```sh
-ssh -N -L /tmp/vmd.sock:/run/amux-vmd.sock <server>
+ssh -N -L /tmp/vmd.sock:/run/amux-vmd.sock <computer>
 ```
 
-Give that path as the provider's key, on a line `server: /tmp/vmd.sock` in the
+Give that path as the provider's key, on a line `device: /tmp/vmd.sock` in the
 file of keys. Then:
 
 ```sh
-just live sandboxes server <file of keys>
+just live sandboxes device <file of keys>
 ```
 
-For the stories, `"provider"` is `server` in the file that names what they
+For the stories, `"provider"` is `device` in the file that names what they
 need. Allow sandboxes at least 5 GB of memory. Run
 `amux setup sandboxes` again with the amux being tried first: `vmd` is part of
 what is tested, and the pack only changes what runs inside the machines.
 
 While `sandbox/image.txt` is empty, a build of amux has no image and turns no
 sandboxes on. To try an image that isn't published, name it there for that one
-build, by digest. Either push it to a registry the server reaches, or make it on
-the server, under a name no registry answers:
+build, by digest. Either push it to a registry the computer reaches, or make it on
+the computer, under a name no registry answers:
 
 1. Build with `ghcr.io/amuxhq/sandbox@sha256:` and 64 zeros in
-   `sandbox/image.txt`, and don't commit that. Use this build on the server
+   `sandbox/image.txt`, and don't commit that. Use this build on the computer
    alone: Sprites and E2B would look for the image too.
-2. On the server, build the image from `sandbox/` with Docker, unpack it as root
+2. On the computer, build the image from `sandbox/` with Docker, unpack it as root
    into a folder's `root`, and run `vmd-proof image <folder>`, which makes `disk`
    and `kernel` in the folder.
 3. Turn sandboxes on, and copy the folder to

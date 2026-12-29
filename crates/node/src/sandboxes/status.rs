@@ -7,7 +7,7 @@ use sandbox_core::device::Held;
 use sandbox_core::provider::Size;
 use shared_values::List;
 use tokio::sync::watch;
-use wire::sandbox_server::Standing as ServerStanding;
+use wire::sandboxes_on_host::Standing as ComputerStanding;
 use wire::{
     RepositoryAtProvider, SandboxPower, SandboxProviderKind, SandboxProviderStatus,
     SandboxRepositoryStatus, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble,
@@ -35,8 +35,8 @@ const OF_ACCOUNT: [SandboxTrouble; 7] = [
     SandboxTrouble::SignIn,
     SandboxTrouble::Plan,
     SandboxTrouble::NeedsPro,
-    SandboxTrouble::ServerOffline,
-    SandboxTrouble::ServerGettingReady,
+    SandboxTrouble::DeviceOffline,
+    SandboxTrouble::DeviceGettingReady,
     SandboxTrouble::StartsUsed,
     SandboxTrouble::Busy,
 ];
@@ -76,7 +76,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
         let at = set_ups_of(list, address).map(|(at, known)| {
             let (copy, run) = (known.copy, known.run.unwrap_or_default());
             RepositoryAtProvider {
-                provider_id: at.provider_id,
+                sandbox_provider_id: at.sandbox_provider_id,
                 standing: run.standing,
                 copy_made_at_ms: copy.as_ref().map(|copy| copy.made_at_ms),
                 copy_disk_bytes: copy.and_then(|copy| copy.disk_bytes),
@@ -100,29 +100,30 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
 }
 
 impl ProfileRuntime {
-    /// Whether the account is a server of the person's that cannot be
+    /// Whether the account is a computer of the person's that cannot be
     /// reached now.
     pub(super) fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
-        account.kind() == SandboxProviderKind::Server
+        account.kind() == SandboxProviderKind::Device
             && HostId::from_slice(&account.server_host_id)
-                .is_ok_and(|server| server != self.host() && !self.is_linked(server))
+                .is_ok_and(|computer| computer != self.host() && !self.is_linked(computer))
     }
 
-    /// Whether the account is a server of the person's that can start no
+    /// Whether the account is a computer of the person's that can start no
     /// sandbox yet, by its own word.
     fn is_getting_ready(&self, account: &SharedSandboxProvider) -> bool {
         let says = || {
-            let server = HostId::from_slice(&account.server_host_id).ok()?;
-            self.host_entry_of(server)?.sandbox_server?.standing
+            let computer = HostId::from_slice(&account.server_host_id).ok()?;
+            self.host_entry_of(computer)?.sandboxes?.standing
         };
-        account.kind() == SandboxProviderKind::Server
-            && matches!(says(), Some(ServerStanding::Held(held)) if held.getting_ready)
+        account.kind() == SandboxProviderKind::Device
+            && matches!(says(), Some(ComputerStanding::Held(held)) if held.getting_ready)
     }
 
-    /// What keeps the server a sandbox is on from being asked for anything.
-    pub(super) fn server_held(&self, sandbox: &SharedSandbox) -> Option<Held> {
+    /// What keeps the computer a sandbox is on from being asked for anything.
+    pub(super) fn computer_held(&self, sandbox: &SharedSandbox) -> Option<Held> {
         let account = self.shared().read(|list| {
-            let account = connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.provider_id);
+            let account =
+                connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id);
             account.map(|(_, account)| account)
         })?;
         self.is_held(&account)
@@ -180,7 +181,7 @@ impl ProfileRuntime {
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
-            provider_id: sandbox.provider_id,
+            sandbox_provider_id: sandbox.sandbox_provider_id,
             size: size.or_else(|| self.size_for(&sandbox.repository)),
             repository: sandbox.repository,
             start_from: sandbox.start_from,
@@ -218,21 +219,21 @@ impl ProfileRuntime {
         let here = || {
             sandboxes
                 .iter()
-                .filter(|one| one.provider_id == id.as_bytes())
+                .filter(|one| one.sandbox_provider_id == id.as_bytes())
         };
         let worst = OF_ACCOUNT
             .iter()
             .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
         let (trouble, said, starts_from_ms) = match (self.is_held(&account), worst) {
-            (Some(Held::Offline), _) => (SandboxTrouble::ServerOffline, String::new(), None),
+            (Some(Held::Offline), _) => (SandboxTrouble::DeviceOffline, String::new(), None),
             (Some(Held::GettingReady), _) => {
-                (SandboxTrouble::ServerGettingReady, String::new(), None)
+                (SandboxTrouble::DeviceGettingReady, String::new(), None)
             }
             (None, Some(one)) => (one.trouble(), one.said.clone(), one.starts_from_ms),
             (None, None) => Default::default(),
         };
         SandboxProviderStatus {
-            provider_id: id.as_bytes().to_vec(),
+            sandbox_provider_id: id.as_bytes().to_vec(),
             kind: account.kind,
             label: account.label,
             trouble: trouble as i32,
@@ -297,7 +298,7 @@ impl ProfileRuntime {
             unknown_machines: unknown
                 .flat_map(|(account, names)| {
                     names.into_iter().map(move |name| UnknownMachine {
-                        provider_id: account.clone(),
+                        sandbox_provider_id: account.clone(),
                         name: name.0,
                         ..UnknownMachine::default()
                     })

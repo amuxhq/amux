@@ -20,7 +20,7 @@ impl ProviderKind {
             wire::SandboxProviderKind::Boat => Some(Self::Boat),
             wire::SandboxProviderKind::Sprites => Some(Self::Sprites),
             wire::SandboxProviderKind::E2b => Some(Self::E2b),
-            wire::SandboxProviderKind::Server => Some(Self::Server),
+            wire::SandboxProviderKind::Device => Some(Self::Device),
             wire::SandboxProviderKind::Unspecified => None,
         }
     }
@@ -30,7 +30,7 @@ impl ProviderKind {
             Self::Boat => wire::SandboxProviderKind::Boat,
             Self::Sprites => wire::SandboxProviderKind::Sprites,
             Self::E2b => wire::SandboxProviderKind::E2b,
-            Self::Server => wire::SandboxProviderKind::Server,
+            Self::Device => wire::SandboxProviderKind::Device,
         }
     }
 
@@ -40,7 +40,7 @@ impl ProviderKind {
             Self::Boat => "boat",
             Self::Sprites => "Fly Sprites",
             Self::E2b => "E2B",
-            Self::Server => "Your Server",
+            Self::Device => "Your Device",
         }
     }
 
@@ -50,7 +50,7 @@ impl ProviderKind {
             Self::Boat => "$20 a month covers about 550 hours",
             Self::Sprites => "Pay for what you use",
             Self::E2b => "$100 of credit to start",
-            Self::Server => "Yours, nothing more to pay",
+            Self::Device => "Yours, nothing more to pay",
         }
     }
 
@@ -68,7 +68,7 @@ impl ProviderKind {
                 billing: "https://console.e2b.dev/?tab=billing",
                 status: "https://status.e2b.dev",
             },
-            Self::Server => return None,
+            Self::Device => return None,
         })
     }
 
@@ -86,7 +86,7 @@ impl ProviderKind {
             Self::E2b => {
                 "Copy a key from E2B’s API Keys page, which has just opened, and come back."
             }
-            Self::Server => "",
+            Self::Device => "",
         }
     }
 
@@ -98,7 +98,7 @@ impl ProviderKind {
                 "An E2B sandbox stays on for up to an hour after its agent finishes when none \
                  of your devices is on.",
             ),
-            Self::Boat | Self::Sprites | Self::Server => None,
+            Self::Boat | Self::Sprites | Self::Device => None,
         }
     }
 
@@ -114,7 +114,7 @@ impl ProviderKind {
                 Self::E2b => text.starts_with("e2b_") && text.len() >= 24,
                 // Fly's say nothing of what they are, but are long.
                 Self::Sprites => text.len() >= 60,
-                Self::Server => false,
+                Self::Device => false,
             }
     }
 }
@@ -162,8 +162,8 @@ pub(super) fn plan_refuses(provider: &str) -> String {
     format!("{provider} won’t start another sandbox.")
 }
 
-pub(super) fn waits_for_another(server: bool) -> &'static str {
-    match server {
+pub(super) fn waits_for_another(computer: bool) -> &'static str {
+    match computer {
         true => {
             "Your sandboxes are using all the memory they may. This starts when another sleeps."
         }
@@ -203,15 +203,15 @@ pub(super) fn slow(provider: &str) -> String {
     format!("{provider} is slow to start sandboxes right now. amux keeps trying.")
 }
 
-pub(super) fn server_offline(server: &str) -> String {
-    format!("{server} is offline. This starts when it’s back.")
+pub(super) fn computer_offline(computer: &str) -> String {
+    format!("{computer} is offline. This starts when it’s back.")
 }
 
 /// `downloaded` is a percentage, while there is something to download.
-pub(super) fn server_unready(server: &str, downloaded: Option<u32>) -> String {
+pub(super) fn computer_unready(computer: &str, downloaded: Option<u32>) -> String {
     match downloaded {
-        Some(done) => format!("Starts when {server} is ready. {done}% downloaded."),
-        None => format!("Starts when {server} is ready."),
+        Some(done) => format!("Starts when {computer} is ready. {done}% downloaded."),
+        None => format!("Starts when {computer} is ready."),
     }
 }
 
@@ -232,8 +232,8 @@ pub(super) fn stopped(
         SandboxTrouble::StartsUsed if from => "Can start from".to_owned(),
         SandboxTrouble::StartsUsed | SandboxTrouble::Busy => format!("Waiting for {provider}"),
         SandboxTrouble::TooManyAwake => "Waiting for another sandbox".to_owned(),
-        SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
-        SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
+        SandboxTrouble::DeviceOffline => format!("Starts when {provider} is back"),
+        SandboxTrouble::DeviceGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
         SandboxTrouble::Plan | SandboxTrouble::Refused => format!("{provider} won’t start this"),
         SandboxTrouble::NeedsPro => format!("{provider} needs amux Pro"),
@@ -490,8 +490,8 @@ pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
             | SandboxTrouble::Plan
             | SandboxTrouble::StartsUsed
             | SandboxTrouble::Busy
-            | SandboxTrouble::ServerOffline
-            | SandboxTrouble::ServerGettingReady
+            | SandboxTrouble::DeviceOffline
+            | SandboxTrouble::DeviceGettingReady
             | SandboxTrouble::NeedsPro
     )
 }
@@ -526,7 +526,7 @@ pub(crate) fn held_key(kind: ProviderKind) -> Held {
         ProviderKind::Boat => Some("https://boat.dev/dashboard?tab=api-keys"),
         ProviderKind::Sprites => Some("https://fly.io/dashboard/personal/sprites/tokens"),
         ProviderKind::E2b => Some("https://console.e2b.dev/?tab=keys"),
-        ProviderKind::Server => None,
+        ProviderKind::Device => None,
     };
     Held {
         name: format!("{} key", kind.name()),
@@ -584,7 +584,7 @@ mod tests {
             (ProviderKind::E2b, "fix the totals in the cart".to_owned()),
             (ProviderKind::Sprites, "hunter2".to_owned()),
             (ProviderKind::Sprites, "words ".repeat(20)),
-            (ProviderKind::Server, long("boat_")),
+            (ProviderKind::Device, long("boat_")),
         ] {
             assert!(!kind.is_key(&text), "{kind:?} took {text:?}");
         }

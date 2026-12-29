@@ -834,7 +834,7 @@ async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
 
     let asked = wire::BuildCleanCopyRequest {
         repository: SHOP.into(),
-        provider_id: story.world.account.as_bytes().to_vec(),
+        sandbox_provider_id: story.world.account.as_bytes().to_vec(),
     };
     let mut service = story.world.service("desk").await;
     service.build_clean_copy(asked).await.unwrap();

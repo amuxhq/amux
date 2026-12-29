@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 name=$1
-# A sandbox's first start on a new server waits for this download.
+# A sandbox's first start on a new computer waits for this download.
 limit=$((2 * 1000 * 1000 * 1000))
 
 docker buildx build --quiet --load --tag "$name" .

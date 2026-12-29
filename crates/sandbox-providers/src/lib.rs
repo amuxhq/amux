@@ -1,27 +1,27 @@
-//! The accounts and servers sandboxes run on, each behind one trait.
+//! The accounts and computers sandboxes run on, each behind one trait.
 
 #![forbid(unsafe_code)]
 
 mod base;
 mod boat;
+mod device;
 mod e2b;
 mod http;
-mod server;
 mod sprites;
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 pub use boat::Boat;
+pub use device::Device;
 pub use e2b::E2b;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
-pub use server::Server;
 pub use sprites::Sprites;
 
-/// One connected account or server. Each call is one plain request: nothing
+/// One connected account or computer. Each call is one plain request: nothing
 /// here retries, waits for a state or remembers, because what decides does.
 #[async_trait]
 pub trait SandboxProvider: Send + Sync {

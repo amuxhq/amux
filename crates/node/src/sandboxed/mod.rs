@@ -28,7 +28,6 @@ use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::sign_ins::{self, Places};
 use sandbox_guest::{clock, programs, scripts};
-use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
@@ -540,7 +539,7 @@ impl Sandboxed {
     ) -> Result<(), wire::Error> {
         self.set_controllers(runtime, config).await?;
         if let Some(edge) = runtime.edge() {
-            edge.line(config.server.as_ref());
+            edge.line(config.device.as_ref());
         }
         // Its own device tells a sandbox nothing, and the agent here writes to
         // it by its name.

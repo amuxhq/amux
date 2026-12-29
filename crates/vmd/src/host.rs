@@ -1,4 +1,4 @@
-//! What a machine needs of the server: a process of its own, a network of
+//! What a machine needs of the computer: a process of its own, a network of
 //! its own, and to be on the hardware its memory was saved on.
 
 use std::ops::Range;
@@ -25,7 +25,7 @@ pub const SLICE: &str = "amuxvm.slice";
 /// Every machine's network interface starts with this, and no other does.
 pub const TAP: &str = "amuxvm";
 
-/// The servers machines ask for names when this one's own can't be reached
+/// The computers machines ask for names when this one's own can't be reached
 /// from them, as a resolver on the loopback can't.
 const PUBLIC_DNS: &str = "1.1.1.1";
 
@@ -52,7 +52,7 @@ pub fn command(program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Where a machine is on this server. Its number is its own for as long as
+/// Where a machine is on this computer. Its number is its own for as long as
 /// it exists, since its memory remembers its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -137,7 +137,7 @@ impl Place {
         Some(Path::new("/proc").join(processes.lines().next()?))
     }
 
-    /// What its process has of the server's memory, in MiB.
+    /// What its process has of the computer's memory, in MiB.
     pub fn holds_mib(self) -> Option<u64> {
         let status = fs::read_to_string(self.process()?.join("status")).ok()?;
         let held = status
@@ -311,8 +311,8 @@ pub fn fingerprint(firecracker: &str) -> Result<String> {
     Ok(found)
 }
 
-/// Lets machines out to the internet and nowhere else: not to this server,
-/// not to the network it is on, and not to each other. The server may reach
+/// Lets machines out to the internet and nowhere else: not to this computer,
+/// not to the network it is on, and not to each other. The computer may reach
 /// them.
 pub fn set_rules(network: [u8; 2]) -> Result<()> {
     fs::write("/proc/sys/net/ipv4/ip_forward", "1")?;
@@ -419,8 +419,8 @@ table inet {TAP} {{
     )
 }
 
-/// A Linux server, as machines see it.
-pub struct Server {
+/// A Linux computer, as machines see it.
+pub struct Computer {
     pub network: [u8; 2],
     pub firecracker: PathBuf,
     pub machines: PathBuf,
@@ -428,8 +428,8 @@ pub struct Server {
     pub user: (u32, u32),
 }
 
-impl Server {
-    /// Has this server ready to run what is in `store`.
+impl Computer {
+    /// Has this computer ready to run what is in `store`.
     pub fn ready(store: &Path, network: [u8; 2]) -> Result<Self> {
         // Firecracker's user passes through these to its own machine's
         // folder, and can list neither.
@@ -442,7 +442,7 @@ impl Server {
         )?;
         set_rules(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
-        Ok(Server {
+        Ok(Computer {
             network,
             firecracker: firecracker(),
             machines,
@@ -458,7 +458,7 @@ impl Server {
     }
 }
 
-impl Host for Server {
+impl Host for Computer {
     fn address(&self, machine: &Machine) -> String {
         self.place(machine).inside()
     }

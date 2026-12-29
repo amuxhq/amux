@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
-use vm_core::{Amounts, Server};
+use vm_core::{Amounts, Computer};
 use vmd::{Config, Service};
 
 use crate::pretend_host::{Has, PretendHost};
@@ -25,12 +25,12 @@ const GIB: u64 = 1 << 30;
 const FREE_DISK_GB: u64 = 310;
 
 #[derive(Clone)]
-pub struct PretendServer(Arc<Shared>);
+pub struct PretendComputer(Arc<Shared>);
 
 struct Shared {
     dir: TempDir,
     account: Account,
-    facts: Mutex<Server>,
+    facts: Mutex<Computer>,
     host: PretendHost,
     runtime: Handle,
     by_administrator: Mutex<bool>,
@@ -46,7 +46,7 @@ pub struct Account {
     pub groups: Vec<String>,
 }
 
-/// How a server's `sudo` takes being asked.
+/// How a computer's `sudo` takes being asked.
 #[derive(Clone, Copy, Debug)]
 pub enum Sudo {
     Missing,
@@ -58,13 +58,13 @@ pub enum Sudo {
     DoesNotKnow,
 }
 
-impl Default for PretendServer {
+impl Default for PretendComputer {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl PretendServer {
+impl PretendComputer {
     /// One with room for five sandboxes, whose account `ada` gets root by
     /// `sudo`, for `open sesame`.
     pub fn new() -> Self {
@@ -75,7 +75,7 @@ impl PretendServer {
             let made = Command::new("mkfifo").arg(dir.join(pipe)).status();
             assert!(made.unwrap().success());
         }
-        let facts = Server {
+        let facts = Computer {
             mac: None,
             is_x86_64: true,
             is_container: false,
@@ -92,7 +92,7 @@ impl PretendServer {
             memory_mib: facts.free_memory_mib,
             free_disk: facts.free_disk,
         };
-        let server = PretendServer(Arc::new(Shared {
+        let computer = PretendComputer(Arc::new(Shared {
             account: Account {
                 // Its service gives its socket to the account it is for.
                 uid: fs::metadata(&dir).unwrap().uid(),
@@ -107,10 +107,10 @@ impl PretendServer {
             serving: Mutex::default(),
             dir: files,
         }));
-        server.sudo(Sudo::Asks("open sesame"));
-        let shared = Arc::downgrade(&server.0);
+        computer.sudo(Sudo::Asks("open sesame"));
+        let shared = Arc::downgrade(&computer.0);
         std::thread::spawn(move || is_asked(&shared, &dir));
-        server
+        computer
     }
 
     pub fn account(&self) -> &Account {
@@ -137,7 +137,7 @@ impl PretendServer {
 
     /// Its machines, asked for on the service's own socket.
     pub fn machines(&self) -> Arc<dyn SandboxProvider> {
-        crate::own_server::at(self.socket().to_str().unwrap())
+        crate::own_computer::at(self.socket().to_str().unwrap())
     }
 
     /// Has its `sudo` be this one from now on. What it lets through has root's
@@ -180,7 +180,7 @@ impl PretendServer {
     }
 
     /// What is found on it, now.
-    pub fn facts(&self) -> Server {
+    pub fn facts(&self) -> Computer {
         self.0.facts.lock().unwrap().clone()
     }
 
@@ -245,7 +245,7 @@ impl PretendServer {
         let listener = vmd::listen_on(&socket, self.account().uid).unwrap();
         *serving = Some(self.0.runtime.spawn(async move {
             if let Err(error) = serve(host, root, socket, listener, version).await {
-                eprintln!("the pretend server's service ended: {error:#}");
+                eprintln!("the pretend computer's service ended: {error:#}");
             }
         }));
     }
@@ -292,15 +292,15 @@ impl Drop for Shared {
 
 /// Turns sandboxes on each time `sudo` let somebody ask for them. It waits for
 /// the next until the story's process ends.
-fn is_asked(server: &Weak<Shared>, dir: &Path) {
+fn is_asked(computer: &Weak<Shared>, dir: &Path) {
     while let Ok(asked) = fs::read_to_string(dir.join("asks")) {
         let mut gb = asked.split_whitespace().map(|gb| gb.parse().unwrap());
-        let (Some(memory_gb), Some(disk_gb), Some(server)) =
-            (gb.next(), gb.next(), server.upgrade())
+        let (Some(memory_gb), Some(disk_gb), Some(computer)) =
+            (gb.next(), gb.next(), computer.upgrade())
         else {
             return;
         };
-        PretendServer(server).turn_on(Amounts { memory_gb, disk_gb });
+        PretendComputer(computer).turn_on(Amounts { memory_gb, disk_gb });
         fs::write(dir.join("answers"), "\n").unwrap();
     }
 }
@@ -348,12 +348,12 @@ mod tests {
         disk_gb: 300,
     };
 
-    fn server() -> PretendServer {
-        let server = PretendServer::new();
+    fn computer() -> PretendComputer {
+        let computer = PretendComputer::new();
         let fake = provider_fakes::binaries::path("fake-provider");
-        let socat = program(&server.0.dir.path().join("m/bin"), "socat");
+        let socat = program(&computer.0.dir.path().join("m/bin"), "socat");
         install(&fake, &socat, &Plan::Socat).unwrap();
-        server
+        computer
     }
 
     const GB_8: Size = Size {
@@ -400,9 +400,9 @@ mod tests {
     /// machines never notice, awake or asleep.
     #[tokio::test(flavor = "multi_thread")]
     async fn machines_go_on_while_the_service_starts_again() {
-        let server = server();
-        server.turn_on(AMOUNTS);
-        let machines = server.machines();
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
+        let machines = computer.machines();
         let (awake, runs) = makes(&*machines, 1).await;
         let (asleep, sleeps) = makes(&*machines, 2).await;
         let left = "nohup sleep 900 >/dev/null 2>&1 & echo $!";
@@ -411,7 +411,7 @@ mod tests {
         machines.stop(&sleeps).await.unwrap();
         comes_to(&*machines, &asleep, Power::Asleep).await;
 
-        server.start();
+        computer.start();
         comes_to(&*machines, &awake, Power::Running).await;
         comes_to(&*machines, &asleep, Power::Asleep).await;
         let look = |pid: &str| format!("kill -0 {pid} && echo runs");
@@ -423,15 +423,15 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn the_real_service_does_what_a_provider_must() {
-        let server = server();
-        server.turn_on(AMOUNTS);
+        let computer = computer();
+        computer.turn_on(AMOUNTS);
         let bench = Bench {
             mark: "test-0".into(),
             patience: Duration::from_secs(20),
             look: Duration::from_millis(50),
             real: false,
         };
-        let found = check(&*server.machines(), &bench).await;
+        let found = check(&*computer.machines(), &bench).await;
         assert_eq!(found.wrong(), 0, "{found}");
     }
 }

@@ -1,4 +1,4 @@
-//! Whether a server can hold sandboxes, what to offer them of it, and what is
+//! Whether a computer can hold sandboxes, what to offer them of it, and what is
 //! written down for everybody on it once somebody asked for them.
 //!
 //! All of it is told from what anybody may read there, so a person sees what
@@ -13,7 +13,7 @@ pub const SANDBOX_GB: u32 = 8;
 pub const LEAST_MEMORY_GB: u32 = 2;
 pub const LEAST_DISK_GB: u32 = 20;
 
-/// Everything of a sandbox server's is in here, below what anybody may read.
+/// Everything of a sandbox computer's is in here, below what anybody may read.
 pub const ROOT: &str = "/var/lib/amuxvm";
 
 /// Locked, in there, by whoever is setting them up.
@@ -21,9 +21,9 @@ pub const AT_WORK: &str = "setup.lock";
 /// The file there that [`State`] is in.
 pub const STATE: &str = "state.json";
 
-/// What was found on a server.
+/// What was found on a computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Server {
+pub struct Computer {
     /// It is a Mac, and what is only asked of Linux doesn't matter.
     pub mac: Option<Mac>,
     pub is_x86_64: bool,
@@ -49,7 +49,7 @@ pub struct Mac {
     pub is_new_enough: bool,
 }
 
-impl Server {
+impl Computer {
     /// Reads what `/proc/cpuinfo` and `/proc/meminfo` say into the rest.
     pub fn reading(self, processor: &str, memory: &str) -> Self {
         let flags = processor.lines().find(|line| line.starts_with("flags"));
@@ -62,7 +62,7 @@ impl Server {
             let kib = line.and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok());
             kib.unwrap_or(0) / 1024
         };
-        Server {
+        Computer {
             runs_machines: has("vmx") || has("svm"),
             is_a_machine: has("hypervisor"),
             free_memory_mib: mib("MemAvailable:"),
@@ -145,7 +145,7 @@ impl Server {
     }
 }
 
-/// What a person allows all the sandboxes on a server.
+/// What a person allows all the sandboxes on a computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Amounts {
     /// What all awake ones may have between them.
@@ -154,12 +154,12 @@ pub struct Amounts {
 }
 
 impl Amounts {
-    /// Why a server doesn't give these, where sandboxes have `had_gb` of its
+    /// Why a computer doesn't give these, where sandboxes have `had_gb` of its
     /// disk already.
-    pub fn refused(self, server: &Server, had_gb: u32) -> Option<String> {
-        let all = (server.all_memory_mib / 1024) as u32;
-        let free = (server.free_disk / GIB) as u32;
-        let it = server.mac.map_or("server", |_| "Mac");
+    pub fn refused(self, computer: &Computer, had_gb: u32) -> Option<String> {
+        let all = (computer.all_memory_mib / 1024) as u32;
+        let free = (computer.free_disk / GIB) as u32;
+        let it = computer.mac.map_or("computer", |_| "Mac");
         Some(match () {
             () if self.memory_gb < LEAST_MEMORY_GB => {
                 format!("Sandboxes need at least {LEAST_MEMORY_GB} GB of memory.")
@@ -176,7 +176,7 @@ impl Amounts {
     }
 }
 
-/// What somebody who is an administrator of a server runs there to have it
+/// What somebody who is an administrator of a computer runs there to have it
 /// hold sandboxes for `account`, or changes what those may have with. It
 /// brings an amux of its own: the account's copy could have been changed by
 /// the agents that account runs.
@@ -199,16 +199,16 @@ pub enum Root {
     Somebody,
 }
 
-/// The groups `sudo` listens to, on the systems people run servers with.
+/// The groups `sudo` listens to, on the systems people run computers with.
 const MAY: [&str; 4] = ["sudo", "wheel", "admin", "google-sudoers"];
 
-/// Whether `sudo` is worth asking. It writes to the server's administrator
+/// Whether `sudo` is worth asking. It writes to the computer's administrator
 /// about an account it doesn't know.
 pub fn may_sudo<'a>(mut groups: impl Iterator<Item = &'a str>) -> bool {
     groups.any(|group| MAY.contains(&group))
 }
 
-/// What is written down where anybody on the server may read it, from the
+/// What is written down where anybody on the computer may read it, from the
 /// moment somebody asked for sandboxes: [`STATE`] in [`ROOT`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
@@ -245,11 +245,11 @@ impl State {
 mod tests {
     use super::*;
 
-    /// A rented server with room for five, as its files say it.
-    fn server() -> Server {
+    /// A rented computer with room for five, as its files say it.
+    fn computer() -> Computer {
         let processor = "processor\t: 0\nflags\t\t: fpu vme svm avx2\n";
         let memory = "MemTotal:       65536000 kB\nMemFree: 1 kB\nMemAvailable:   60817408 kB\n";
-        Server {
+        Computer {
             mac: None,
             is_x86_64: true,
             is_container: false,
@@ -267,15 +267,15 @@ mod tests {
 
     #[test]
     fn the_first_thing_in_the_way_is_said() {
-        assert_eq!(server().obstacle(), None);
-        let without = |change: fn(&mut Server)| {
-            let mut server = server();
-            change(&mut server);
-            server.obstacle().unwrap_or_default()
+        assert_eq!(computer().obstacle(), None);
+        let without = |change: fn(&mut Computer)| {
+            let mut computer = computer();
+            change(&mut computer);
+            computer.obstacle().unwrap_or_default()
         };
         for (change, says) in [
             (
-                (|at| at.is_x86_64 = false) as fn(&mut Server),
+                (|at| at.is_x86_64 = false) as fn(&mut Computer),
                 "x86-64 processor",
             ),
             (|at| at.is_container = true, "a container"),
@@ -304,16 +304,16 @@ mod tests {
             is_apple_silicon: true,
             is_new_enough: true,
         };
-        let at = |mac, runs_machines, has_image| Server {
+        let at = |mac, runs_machines, has_image| Computer {
             mac: Some(mac),
             is_x86_64: false,
             has_systemd: false,
             has_cgroup_2: false,
             runs_machines,
             has_image,
-            ..server()
+            ..computer()
         };
-        let said = |server: Server| server.obstacle().unwrap_or_default();
+        let said = |computer: Computer| computer.obstacle().unwrap_or_default();
         assert_eq!(said(at(a_mac, true, true)), "");
         assert!(said(at(a_mac, true, false)).contains("no sandbox image"));
         assert!(said(at(a_mac, false, true)).contains("a whole Mac"));
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn only_the_processors_own_flag_counts() {
         let said = "model name\t: vmx svm\nflags\t\t: fpu svm_lock hypervisor\n";
-        let read = server().reading(said, "");
+        let read = computer().reading(said, "");
         assert!(!read.runs_machines && read.is_a_machine);
     }
 
@@ -354,7 +354,7 @@ mod tests {
             (6, 45, 4, 20),
             (2, 10, 1, 0),
         ] {
-            let mut at = server();
+            let mut at = computer();
             at.free_memory_mib = free_memory_gb * 1024;
             at.free_disk = free_disk_gb * GIB;
             let offered = Amounts { memory_gb, disk_gb };
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn more_than_there_is_is_refused_and_what_they_have_counts() {
-        let at = server();
+        let at = computer();
         let refused = |memory_gb, disk_gb, had| {
             let said = Amounts { memory_gb, disk_gb }.refused(&at, had);
             said.unwrap_or_default()
@@ -386,7 +386,7 @@ mod tests {
             owner: 1000,
             account: "ada".to_owned(),
             by_administrator: false,
-            amounts: server().suggest(),
+            amounts: computer().suggest(),
             stage,
         };
         let cut_off = state(Stage::SettingUp);

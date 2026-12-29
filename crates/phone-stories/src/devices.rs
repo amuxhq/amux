@@ -23,7 +23,7 @@ pub const SCENES: &[Scene] = &[
     needs_pro,
     scanned,
     needs_account,
-    unpairing_a_server,
+    unpairing_a_computer,
 ];
 
 fn open_devices(w: World, phone: Machine) -> Pocket {
@@ -437,15 +437,15 @@ fn needs_account(screens: &Screens) {
     bare.write(screens, "pair.needs-account");
 }
 
-fn unpairing_a_server(screens: &Screens) {
+fn unpairing_a_computer(screens: &Screens) {
     let mut w = World::new(1);
     let (phone, atlas) = (w.phone(PHONE), w.server("atlas"));
     w.pair(phone, atlas);
-    phone.sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    phone.sandboxes(|at| at.on_a_computer(atlas.host_id(), "atlas"));
     atlas.says_of_sandboxes(Some(shown::held(|_| {})));
     let mut p = Pocket::at(w, phone, PhoneConfig::android());
     p.go(PhoneIntent::Tab(Tab::Devices));
     let unpair = row(&p.app, "atlas").unpair;
     p.press(&unpair);
-    p.write(screens, "hosts.unpair-server");
+    p.write(screens, "hosts.unpair-computer");
 }

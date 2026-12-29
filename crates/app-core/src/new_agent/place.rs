@@ -294,7 +294,13 @@ impl NewAgent {
     pub(super) fn provider(&self, known: Known<'_>) -> Option<Vec<u8>> {
         let picked = self.page.provider.as_ref();
         let picked = picked.filter(|id| known.provider(id).is_some());
-        let first = || known.said.providers.first().map(|at| &at.provider_id);
+        let first = || {
+            known
+                .said
+                .providers
+                .first()
+                .map(|at| &at.sandbox_provider_id)
+        };
         picked.or_else(first).cloned()
     }
 
@@ -794,10 +800,10 @@ impl NewAgent {
             runs_on: provider.as_ref().map(|id| known.provider_name(id)),
             providers: (known.said.providers.iter())
                 .map(|at| ProviderChoice {
-                    provider: ByteKey(at.provider_id.clone()),
-                    name: known.provider_name(&at.provider_id),
-                    chosen: provider.as_ref() == Some(&at.provider_id),
-                    pick: of(NewAgentAct::RunOn(ByteKey(at.provider_id.clone()))),
+                    provider: ByteKey(at.sandbox_provider_id.clone()),
+                    name: known.provider_name(&at.sandbox_provider_id),
+                    chosen: provider.as_ref() == Some(&at.sandbox_provider_id),
+                    pick: of(NewAgentAct::RunOn(ByteKey(at.sandbox_provider_id.clone()))),
                 })
                 .collect(),
             offers: sandboxes.offers(profile, known),

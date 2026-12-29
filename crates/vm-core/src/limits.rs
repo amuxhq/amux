@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-/// The two things a person decides about sandboxes on their server.
+/// The two things a person decides about sandboxes on their computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// What all awake machines may have between them.
@@ -40,9 +40,9 @@ pub enum Admission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Full {
     Memory,
-    /// Within the person's limit, but something else on the server uses the
+    /// Within the person's limit, but something else on the computer uses the
     /// memory now.
-    Server,
+    Computer,
     Disk,
 }
 
@@ -50,7 +50,7 @@ pub enum Full {
 /// for another.
 pub const OLD_ENOUGH_TO_DROP: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// What the server keeps for itself while machines run.
+/// What the computer keeps for itself while machines run.
 const SPARE_MIB: u64 = 512;
 const MIB: u64 = 1 << 20;
 
@@ -59,14 +59,14 @@ const MIB: u64 = 1 << 20;
 ///
 /// Memory is counted at each machine's full size, touched or not, so that
 /// builds in all of them at once still fit, both in the person's limit and
-/// in `server_mib`: what all machines could have between them beside
+/// in `computer_mib`: what all machines could have between them beside
 /// everything else that runs there now. Past that the kernel kills whatever
 /// is largest. Room is kept on the disk for
 /// the memory of every awake machine, so that each can always be saved.
 pub fn admit(
     limits: Limits,
     awake_mib: u64,
-    server_mib: u64,
+    computer_mib: u64,
     asleep: &[Asleep],
     free: u64,
     size_mib: u64,
@@ -75,8 +75,8 @@ pub fn admit(
     if mib > limits.memory_mib {
         return Admission::Wait(Full::Memory);
     }
-    if mib + SPARE_MIB > server_mib {
-        return Admission::Wait(Full::Server);
+    if mib + SPARE_MIB > computer_mib {
+        return Admission::Wait(Full::Computer);
     }
     let mut short = limits.needs(mib, 10).saturating_sub(free);
     if short == 0 {
@@ -134,10 +134,10 @@ mod tests {
 
     /// The limit would let it in, and other programs have taken the memory.
     #[test]
-    fn a_machine_waits_for_memory_the_server_uses_itself() {
-        let at = |server| admit(LIMITS, 8192, server, &[], 500 * GIB, 8192);
+    fn a_machine_waits_for_memory_the_computer_uses_itself() {
+        let at = |computer| admit(LIMITS, 8192, computer, &[], 500 * GIB, 8192);
         assert_eq!(at(16 * 1024 + 512), Admission::Go);
-        assert_eq!(at(16 * 1024 + 511), Admission::Wait(Full::Server));
+        assert_eq!(at(16 * 1024 + 511), Admission::Wait(Full::Computer));
     }
 
     /// Two awake at 8 GB may each have to be saved, so both sizes are kept

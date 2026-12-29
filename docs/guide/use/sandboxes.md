@@ -22,11 +22,11 @@ you've paired.
 
 - **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
   devices signed in to that account: they reach a sandbox through amux's
-  relay. On [your own server](#use-your-own-server) you don't need it while
-  they can reach the server directly.
+  relay. On [your own computer](#use-your-own-computer) you don't need it while
+  they can reach the computer directly.
 - **An account with a service that runs the machines:** [boat](https://boat.dev),
   [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
-  the machines, not amux. Or a Linux server of your own.
+  the machines, not amux. Or a Linux computer of your own.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
@@ -36,7 +36,7 @@ you've paired.
 
 They all do the job. These are the differences you may notice:
 
-| | boat | Fly Sprites | E2B | Your server |
+| | boat | Fly Sprites | E2B | Your computer |
 |---|---|---|---|---|
 | Size to begin with | 8 GB, 4 CPUs | 16 GB, 8 CPUs | 8 GB, 4 CPUs | Up to 8 GB, 8 CPUs |
 | Programs still running after a long sleep | Not after about 10 minutes | Usually | Usually | Usually |
@@ -69,60 +69,60 @@ You do this once. Your other devices get it from the one you do it on.
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
 for the key. The others are `sprites` and `e2b`.
 
-## Use your own server
+## Use your own computer
 
-Any Linux server can run sandboxes if it has an x86-64 processor that can run
+Any Linux computer can run sandboxes if it has an x86-64 processor that can run
 virtual machines, systemd, and at least 40 GB of disk free. A rented one is
 often a virtual machine itself, and then needs what its host calls nested
 virtualization.
 
-1. [Pair the server](../get-started/add-another-computer.md) with one of your
+1. [Pair the computer](../get-started/add-another-computer.md) with one of your
    devices.
-2. Open **Sandboxes** on any of them and choose **Set Up** beside the server's
-   name. If you add the server over SSH, amux offers this at the end too.
+2. Open **Sandboxes** on any of them and choose **Set Up** beside the computer's
+   name. If you add the computer over SSH, amux offers this at the end too.
 3. Choose how much memory and disk your sandboxes may have between them. amux
    suggests both. The disk can grow later, but not shrink, and it may be set
-   aside at once, so your host may warn that the server is nearly full.
-4. Give your account's password on the server if it's asked for: setting this up
+   aside at once, so your host may warn that the computer is nearly full.
+4. Give your account's password on the computer if it's asked for: setting this up
    needs root. amux uses it once and doesn't keep it.
 
-The server then downloads what sandboxes start from, about 1.3 GB, and its row
+The computer then downloads what sandboxes start from, about 1.3 GB, and its row
 says how far it is. You can close the page. If something fails, the row says what
 and has **Try Again**.
 
-A server that can't run sandboxes is listed with the reason.
+A computer that can't run sandboxes is listed with the reason.
 
 **If your account isn't an administrator there,** amux shows a command instead.
-Copy it and send it to somebody who is. When they've run it, the server is ready
+Copy it and send it to somebody who is. When they've run it, the computer is ready
 for you, and only an administrator can change it or turn it off. Copying the
-command tells amux that the server is yours, so your sandboxes' sign-ins and keys
+command tells amux that the computer is yours, so your sandboxes' sign-ins and keys
 go to it, as they do to each of your own devices.
 
-**From a shell,** run `amux setup sandboxes` on the server. It asks for the same
+**From a shell,** run `amux setup sandboxes` on the computer. It asks for the same
 things.
 
 Each sandbox is a virtual machine. It reaches the internet, but not the
-network the server is on or another sandbox, and nothing on the server but
+network the computer is on or another sandbox, and nothing on the computer but
 amux.
 
-Your devices reach these sandboxes through the server, on any plan and with no
-account. They have to reach the server themselves: on the same network, or over
+Your devices reach these sandboxes through the computer, on any plan and with no
+account. They have to reach the computer themselves: on the same network, or over
 SSH. Away from it, a phone needs
 [amux Pro](https://amux.sh/docs/account/plans-and-billing/), as it does to
 reach any of your computers.
 
-- **To change the memory or disk,** open the menu on the server's row and choose
+- **To change the memory or disk,** open the menu on the computer's row and choose
   **Change Memory or Disk**. Sandboxes that are awake stay awake.
-- **When amux on the server updates,** its sandboxes get the new version too, and
+- **When amux on the computer updates,** its sandboxes get the new version too, and
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
-  the server and their chats, after asking. Unpairing the server doesn't: your
+  the computer and their chats, after asking. Unpairing the computer doesn't: your
   sandboxes stay on it.
 
 An awake sandbox takes its full memory from what you allowed, so 24 GB is room
 for three of 8 GB. One that doesn't fit starts when another goes to sleep, or
-when the server's other programs use less. On a server that allows less than
+when the computer's other programs use less. On a computer that allows less than
 8 GB, or has fewer than 8 processors, a sandbox gets what there is.
 
 ## Sign in
@@ -368,12 +368,12 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | boat won't start this sandbox | boat's own words are under it, mostly that your account can't have a machine that big. Choose the smaller size it offers, or have boat raise your limit. |
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
-| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
-| This server's memory is in use by its other programs | Your own server is busy with something else. The sandbox starts when there's room. |
-| Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
-| Your server is offline | Turn it on. The sandbox starts when it's back. |
+| Your sandboxes are using all the memory they may | Your own computer has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-computer) has to do that if one set the computer up. |
+| This computer's memory is in use by its other programs | Your own computer is busy with something else. The sandbox starts when there's room. |
+| Starts when your computer is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
+| Your computer is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
-| This sandbox ran out of memory and started again | Your own server ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
+| This sandbox ran out of memory and started again | Your own computer ran out of memory and stopped it. Its files are there; what was running isn't. Choose **Use a Bigger Machine** if it needs more. |
 | This sandbox is nearly out of room | Its disk is almost full. An agent at work is told so too. Otherwise ask it to delete what it doesn't need. |
 | Starting the sandbox, Getting or Setting up your repository | Nothing. It's on its way, and the clock counts from when you sent the message. |
 | boat is taking longer than usual | Nothing. amux keeps trying. **Check Status** opens boat's page about problems there. |

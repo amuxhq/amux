@@ -1,7 +1,7 @@
 //! The checks of `sandbox_fakes::checks` on a real provider's account, which
 //! costs what the machines cost: `just live sandboxes <provider> <keys file>`.
 //! The file has a line `<provider>: <key>`, `fly:` for Sprites, and for a
-//! person's own `server:` where its service's socket is on this computer. Everything
+//! person's own `device:` where its service's socket is on this computer. Everything
 //! made is named `amux-test-…` and deleted, whatever comes of it. With a
 //! third word, what the provider answers is kept in the file it names
 //! (`sandbox_fakes::tape`).
@@ -22,7 +22,7 @@ fn open(provider: &str, key: &str, through: Option<&str>) -> Option<Arc<dyn Sand
         ("e2b", None) => Arc::new(E2b::new(key)),
         ("e2b", Some(at)) => Arc::new(E2b::at(at, at, key)),
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
-        ("server", None) => sandbox_fakes::own_server::at(key),
+        ("device", None) => sandbox_fakes::own_computer::at(key),
         ("sprites", None) => Arc::new(Sprites::new(key)),
         ("sprites", Some(at)) => Arc::new(Sprites::at(&format!("{at}/v1"), key)),
         _ => return None,
@@ -84,9 +84,9 @@ async fn main() -> ExitCode {
         None => adapter,
     };
     let (real, refused) = (watched(real), watched(refused));
-    // A server takes no key: who may ask is who is paired with it.
+    // A computer takes no key: who may ask is who is paired with it.
     let refused = match provider.as_str() {
-        "server" => Found::default(),
+        "device" => Found::default(),
         _ => check_refused(refused.as_ref()).await,
     };
     println!("{refused}\n");

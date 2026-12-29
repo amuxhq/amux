@@ -233,16 +233,16 @@ impl Story {
         made
     }
 
-    /// Why no copy was made, though nothing is wrong with the script.
-    async fn until_lost(&self) -> String {
-        let ended = self.world.until("the run to end", || async {
+    /// What is said of the run once it has ended so.
+    async fn until_run(&self, ended: wire::SetUpStanding) -> String {
+        let said = self.world.until("the run to end", || async {
             let run = self.known().run.ok_or("it has not begun")?;
-            match run.standing() {
-                wire::SetUpStanding::Lost => Ok(run.said),
-                _ => Err(format!("{run:?}")),
+            match run.standing() == ended {
+                true => Ok(run.said),
+                false => Err(format!("{run:?}")),
             }
         });
-        ended.await.unwrap()
+        said.await.unwrap()
     }
 
     fn sandboxes(&self) -> Vec<(Uuid, Sandbox)> {
@@ -728,6 +728,7 @@ async fn an_agent_hears_that_what_it_proposed_does_not_work() {
     story.start(steps.concat().concat()).await;
     story.until_asked(0, 1).await;
     story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_run(wire::SetUpStanding::Failed).await;
     story.world.until_says("desk", "no such tool").await;
     story.until_asked(0, 2).await;
     let known = story.known();
@@ -775,6 +776,7 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     let asked = story.until_asked(0, 1).await;
     assert_eq!(asked.outside_author.as_deref(), Some("pat-dev"));
     story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_run(wire::SetUpStanding::Failed).await;
     story.world.until_says("desk", "A pity.").await;
     assert_eq!(story.saved().as_deref(), Some(WORKS));
     assert_eq!(story.known().copy.unwrap().id, copy);
@@ -913,7 +915,7 @@ async fn an_outage_does_not_undo_a_yes() {
         .repository_answers("acme/shop", false)
         .unwrap();
     story.answer(0, 1, SetUpAnswer::Use).await;
-    let ended = story.until_lost().await;
+    let ended = story.until_run(wire::SetUpStanding::Lost).await;
     assert!(ended.contains("couldn’t be cloned"), "{ended}");
     story.until_no_clean_machine().await;
     assert_eq!(story.folders().rules().created.len(), 1 + 3);
@@ -944,7 +946,10 @@ async fn a_disk_its_provider_refuses_to_keep_is_not_tried_again() {
         .await;
     story.until_asked(0, 1).await;
     story.answer(0, 1, SetUpAnswer::Use).await;
-    assert_eq!(story.until_lost().await, "its label is too long");
+    assert_eq!(
+        story.until_run(wire::SetUpStanding::Lost).await,
+        "its label is too long"
+    );
     story.until_no_clean_machine().await;
     assert_eq!(story.folders().rules().created.len(), 2);
     story.world.end().await;
@@ -1104,7 +1109,7 @@ async fn after_an_update_that_failed_the_next_copy_is_a_clean_one() {
     story.folders().rules().go_wrong(refuses.0, refuses.1);
     story.start(opens()).await;
     story.until_task_opens(1).await;
-    story.until_lost().await;
+    story.until_run(wire::SetUpStanding::Lost).await;
     story.until_no_clean_machine().await;
     assert_eq!(story.known().copy.unwrap().id, old);
 

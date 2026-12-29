@@ -1,5 +1,5 @@
 
-  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                cabin away · not current │ [Home]
+  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                        cabin is offline │ [Home]
 
 
 
@@ -27,7 +27,7 @@
 
 
 
-  ╭─ cabin is out of reach ────────────────────────────────────────────────────────────────────────────────╮
+  ╭─ cabin is offline ─────────────────────────────────────────────────────────────────────────────────────╮
   │ › Check last night's backup.                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 

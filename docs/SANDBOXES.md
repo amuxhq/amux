@@ -704,11 +704,11 @@ changing an adapter, and when a provider changes its API.
 The key for Sprites is on a line `fly:`. A person's own computer has the path of
 a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third
 word names a file to keep what the provider answered in, with nothing in it of
-whose account it was. `crates/sandbox-fakes/tapes` has one for each of the
-three, and the tests hold each adapter to it, call by call. Record it again
-when an adapter asks for something else. With `--usage` last, it asks only for
-the sizes and what was charged since the day before, and starts nothing; the
-tapes `…-usage.json` are of that.
+whose account it was. `crates/sandbox-fakes/tapes` has one for each of the three,
+and the tests hold each adapter to it, call by call. Record it again when an
+adapter asks for something else. With `--usage` last, it asks only for the sizes
+and what was charged since the day before, and starts nothing; the tapes
+`…-usage.json` are of that.
 
 ### The stories
 

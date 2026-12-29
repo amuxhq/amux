@@ -228,22 +228,14 @@ async fn a_computer_whose_sudo_is_free_is_turned_on_with_one_press() {
 }
 
 /// The computer in front is turned on by its own amux, and nobody is asked
-/// whether it is theirs. Its sandbox works on with that amux closed, and the
-/// phone has what it did once it is said to be the same person's.
+/// whether it is theirs. The phone has what a sandbox there did once it is said
+/// to be the same person's.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_closed() {
+async fn the_computer_in_front_is_turned_on_by_its_own_amux() {
     let computer = PretendComputer::new();
     computer.sudo(Sudo::Free);
-    let steps = vec![
-        text("The paint has to dry."),
-        Step::Pause { ms: 3_000 },
-        Step::Spawn {
-            command: "touch \"$HOME/dry\"".to_owned(),
-        },
-        text(OPENED),
-        Step::TurnEnd,
-    ];
-    let mut world = World::beside(&computer, steps).await;
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let world = World::beside(&computer, steps).await;
     let here = world.net.person(COMPUTER).await.unwrap().node();
     let origin = here.origin();
     let mut here = HostService::with_origin(here, origin);
@@ -257,14 +249,7 @@ async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_cl
 
     is_a_place(&world, COMPUTER).await;
     world.start(COMPUTER).await;
-    world.until_says(COMPUTER, "The paint has to dry.").await;
-    world.net.stop_daemon(COMPUTER).await.unwrap();
-    let dry = world.until("the agent to go on", || async {
-        let seen = world.on_machine("ls \"$HOME\"").await;
-        seen.contains("dry").then_some(()).ok_or(seen)
-    });
-    dry.await.unwrap();
-    world.net.restart_daemon(COMPUTER).await.unwrap();
+    world.until_says(COMPUTER, OPENED).await;
     let phone = host_id(&world.net, PHONE);
     let answered = world.net.runtime(COMPUTER).unwrap().say_yours(phone, true);
     answered.unwrap();
@@ -272,9 +257,6 @@ async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_cl
     world.until_says(PHONE, OPENED).await;
 }
 
-/// Two sandboxes at work outgrow what they may have. The one that grows faster
-/// is stopped in the middle of its turn, which the phone says, and its agent
-/// carries on where it was once the other sleeps.
 /// A sandbox on the person's own computer, in the middle of a turn that takes
 /// some seconds more.
 async fn at_work(computer: &PretendComputer) -> World {

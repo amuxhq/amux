@@ -9,9 +9,10 @@ use shared_values::List;
 use tokio::sync::watch;
 use wire::sandbox_server::Standing as ServerStanding;
 use wire::{
-    SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
-    SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady, SharedSandbox,
-    SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
+    RepositoryAtProvider, SandboxPower, SandboxProviderKind, SandboxProviderStatus,
+    SandboxRepositoryStatus, SandboxSize, SandboxStatus, SandboxStep, SandboxTrouble,
+    SetUpProposal, SetUpReady, SharedSandbox, SharedSandboxProvider, SubscribeSandboxesResponse,
+    UnknownMachine,
 };
 
 use super::chores::Strangers;
@@ -23,7 +24,8 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script,
+    set_ups_of,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -71,15 +73,22 @@ fn trouble(
 /// How each repository's new sandboxes start.
 fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
     let status = |(address, known): (&str, wire::SharedRepository)| {
-        let set_up = set_up(list, address).unwrap_or_default();
-        let run = set_up.run.unwrap_or_default();
+        let at = set_ups_of(list, address).map(|(at, known)| {
+            let (copy, run) = (known.copy, known.run.unwrap_or_default());
+            RepositoryAtProvider {
+                provider_id: at.provider_id,
+                standing: run.standing,
+                copy_made_at_ms: copy.as_ref().map(|copy| copy.made_at_ms),
+                copy_disk_bytes: copy.and_then(|copy| copy.disk_bytes),
+                said: run.said,
+            }
+        });
         let (not_set_up, chat) = not_set_up(list, address).unzip();
         SandboxRepositoryStatus {
             address: address.to_owned(),
             size: known.size,
-            copies: set_up.copies,
-            copy_standing: run.standing,
             set_up: script(list, address),
+            at: at.collect(),
             files: files_of(list, address),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,

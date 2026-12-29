@@ -1188,6 +1188,8 @@ mod tests {
             default_size: SIZE,
             sizes: vec![SIZE],
             resizes: false,
+            base: None,
+            updates: None,
         };
         let name = MachineName::new("a1b2c3", &[7; 16], 1);
         let entry = Entry {

@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -188,6 +189,12 @@ pub enum Power {
     Broken,
 }
 
+/// What the kept disk in `copy` takes. Clones share what neither has changed,
+/// which counts in both.
+fn taken_by(copy: &Path) -> Result<u64> {
+    Ok(fs::metadata(copy.join("disk"))?.blocks() * 512)
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -361,13 +368,17 @@ impl Service {
         machines.iter().map(|held| held.told()).collect()
     }
 
-    pub fn copies(&self) -> Result<Vec<String>> {
-        let mut names = Vec::new();
+    /// The kept disks, by name, and what each takes.
+    pub fn copies(&self) -> Result<Vec<(String, u64)>> {
+        let mut copies = Vec::new();
         for entry in fs::read_dir(self.store().join("copies"))? {
-            names.push(entry?.file_name().to_string_lossy().into_owned());
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') {
+                copies.push((name, taken_by(&entry.path())?));
+            }
         }
-        names.retain(|name| !name.starts_with('.'));
-        Ok(names)
+        Ok(copies)
     }
 
     pub fn awake_mib(&self) -> u64 {
@@ -727,16 +738,17 @@ impl Service {
         Ok(guest::run(&held.machine.socket("vsock")?, script, input)?)
     }
 
-    pub fn save_copy(&self, name: &str, copy: &str) -> Done<()> {
+    /// Answers what it takes.
+    pub fn save_copy(&self, name: &str, copy: &str) -> Done<u64> {
         check_name(copy)?;
         let held = self.held(name)?;
         let copies = self.store().join("copies");
-        if copies.join(copy).exists() {
-            return Ok(());
+        if !copies.join(copy).exists() {
+            held.settle();
+            let _turn = lock(&held.turn);
+            held.machine.copy_to(&copies, copy)?;
         }
-        held.settle();
-        let _turn = lock(&held.turn);
-        Ok(held.machine.copy_to(&copies, copy)?)
+        Ok(taken_by(&copies.join(copy))?)
     }
 
     pub fn delete_copy(&self, copy: &str) -> Done<()> {

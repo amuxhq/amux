@@ -9,6 +9,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::own_server::{Account, Places};
+use node::shared::sandboxes::SetUpAt;
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
@@ -250,8 +251,15 @@ impl World {
             }),
             ..wire::SharedSetUp::default()
         };
-        let name = format!("set-up/{address}");
+        let name = self.set_up_at(address).name();
         runtime.shared().set(&name, known.encode_to_vec()).unwrap();
+    }
+
+    pub(crate) fn set_up_at(&self, address: &str) -> SetUpAt {
+        SetUpAt {
+            address: address.into(),
+            provider_id: self.account.as_bytes().to_vec(),
+        }
     }
 
     /// The same with nobody having set the shop up, which has `files` in it.

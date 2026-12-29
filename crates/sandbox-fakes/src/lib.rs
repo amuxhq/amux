@@ -63,6 +63,8 @@ pub fn like_boat() -> rules::Traits {
                 },
             ],
             resizes: true,
+            base: None,
+            updates: None,
         },
         stopping: Duration::from_secs(20),
         starting: Duration::from_secs(10),
@@ -87,6 +89,8 @@ pub fn like_e2b() -> rules::Traits {
             touch_every: None,
             counts_refused: false,
             resizes: false,
+            base: None,
+            updates: None,
             ..boat.facts
         },
         stopping: Duration::from_millis(400),

@@ -135,6 +135,8 @@ message SandboxesHeld {
   uint32 used_memory_gb = 9;
   // No sandbox can start until some of the disk is free again.
   bool disk_nearly_full = 10;
+  // What new ones begin as.
+  string base = 11;
 }
 
 // A folder a host offers to start an agent in.

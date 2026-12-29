@@ -184,6 +184,7 @@ pub fn whose(root: &Path) -> std::io::Result<Option<String>> {
     };
     let repository = held.repository.unwrap_or_default();
     let sandbox = wire::SharedSandbox {
+        purpose: wire::SandboxPurpose::Chat as i32,
         repository: repository.address,
         start_from: repository.start_from,
         pubkey: held.pubkey,
@@ -250,8 +251,10 @@ fn in_a_message(news: &News) -> String {
     match news {
         News::SetUpFailed(said) => format!(
             "This sandbox's setup failed, and you are working without it:\n\n{said}\n\nCarry on. \
-             Set up what your work needs yourself, and if `{}` is what is wrong, put that right.",
-            scripts::SET_UP
+             Set up what your work needs yourself, and if `{}` is what is wrong, put that right: \
+             this machine is {}, and it may have been written on another kind.",
+            scripts::SET_UP,
+            instructions::processor()
         ),
         News::NearlyFull => "This sandbox's disk is nearly full: less than 1 GB is left. Delete \
              what you don't need, such as build output, caches and unused Docker images, before \
@@ -856,8 +859,10 @@ impl Sandboxed {
 
     /// Stops writing, and records that this run ended cleanly: a machine
     /// that loses its memory asleep then starts as after a clean shutdown.
-    async fn settle(&self, runtime: &Arc<ProfileRuntime>) -> bool {
+    async fn settle(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> bool {
         self.find_unpushed(runtime).await;
+        let sandboxed = self.clone();
+        let _ = tokio::task::spawn_blocking(move || sandboxed.looks_at_its_copy()).await;
         // Its provider saves the memory of a machine that sleeps. It is asked
         // again once no agent has a key any more.
         if runtime.drops_keys().await {

@@ -36,7 +36,7 @@ use wire::{
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
+use crate::shared::sandboxes::{SANDBOX, SetUpAt, entries, is_deleted, sandboxes};
 use crate::{HostId, pairing};
 
 mod asked;
@@ -202,8 +202,8 @@ pub(crate) struct Sandboxes {
     /// What the person's phones are told of them, by account.
     tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
     strangers: watch::Sender<chores::Strangers>,
-    /// The repositories whose copy is being made from step to step here.
-    carried: Mutex<BTreeSet<String>>,
+    /// The copies whose making is followed from step to step here.
+    carried: Mutex<BTreeSet<SetUpAt>>,
     /// Held by an agent's start, or a message of one's that wakes a sandbox,
     /// from counting how many are awake until its own counts too.
     one_at_a_time: tokio::sync::Mutex<()>,
@@ -286,8 +286,8 @@ impl ProfileRuntime {
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit));
                 }
-                for address in me.find_set_ups() {
-                    tasks.spawn(setup::carry(runtime.clone(), address));
+                for at in me.find_set_ups() {
+                    tasks.spawn(setup::carry(runtime.clone(), at));
                 }
                 for unit in me.sandboxes.all() {
                     unit.ring.notify_one();

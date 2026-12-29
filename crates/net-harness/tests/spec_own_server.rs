@@ -1,11 +1,11 @@
 //! A person's own server from the first press to the last: turned on from
 //! their phone, given a task before it is ready, changed, and turned off.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use prost::Message as _;
 use provider_fakes::script::Step;
-use sandbox_core::provider::{From, MachineName, Power, Size};
+use sandbox_core::provider::{From, Machine, MachineName, Power, Size};
 use sandbox_fakes::pretend_server::{PretendServer, Sudo};
 use support::*;
 use vm_core::Amounts;
@@ -228,58 +228,102 @@ async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
     world.end().await;
 }
 
-/// Two sandboxes at work outgrow what they may have. The one that grows faster
-/// is stopped in the middle of its turn, which the phone says, and its agent
-/// carries on where it was once the other sleeps.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
-    const ADDED: &str = "They add up now.";
-    let server = PretendServer::new();
-    let go = Step::WaitFor { path: "go".into() };
-    let steps = vec![text(OPENED), go, text(ADDED), Step::TurnEnd];
-    let world = World::beside(&server, steps).await;
-    server.turn_on(Amounts {
-        memory_gb: 15,
-        disk_gb: 150,
-    });
-    is_theirs(&world).await;
-    world.start(PHONE).await;
-    world.until_says(PHONE, OPENED).await;
-    let its = world.machines().await.remove(0);
+const ADDED: &str = "They add up now.";
 
-    let machines = server.machines();
-    let other = MachineName::new("other", &[9; 16], 1);
-    let size = Size {
-        cpus: 2,
-        memory_gb: 8,
-    };
-    let made = machines.create(&other, &From::Base, size).await.unwrap();
-    let becomes = async |name: &MachineName, wanted: Power| {
-        let became = world.until("it to stand so", || async {
-            let power = machines.list().await.unwrap().machine(name).unwrap().power;
+/// A sandbox of the phone's in the middle of a turn, and another beside it,
+/// with room for both but not for all they could grow to.
+struct AtWork {
+    server: PretendServer,
+    world: World,
+    its: Machine,
+    other: Machine,
+}
+
+impl AtWork {
+    async fn new() -> Self {
+        let server = PretendServer::new();
+        let go = Step::WaitFor { path: "go".into() };
+        let steps = vec![text(OPENED), go, text(ADDED), Step::TurnEnd];
+        let world = World::beside(&server, steps).await;
+        server.turn_on(Amounts {
+            memory_gb: 15,
+            disk_gb: 150,
+        });
+        is_theirs(&world).await;
+        world.start(PHONE).await;
+        world.until_says(PHONE, OPENED).await;
+        let its = world.machines().await.remove(0);
+        let other = MachineName::new("other", &[9; 16], 1);
+        let size = Size {
+            cpus: 2,
+            memory_gb: 8,
+        };
+        let machines = server.machines();
+        let other = machines.create(&other, &From::Base, size).await.unwrap();
+        let at_work = Self {
+            server,
+            world,
+            its,
+            other,
+        };
+        at_work.becomes(&at_work.other, Power::Running).await;
+        // From here on neither counts as only just started.
+        at_work.server.start();
+        at_work.becomes(&at_work.other, Power::Running).await;
+        at_work
+    }
+
+    /// Both outgrow what they may have, the phone's faster.
+    fn grow(&self) {
+        let host = self.server.host();
+        host.has_memory(&self.other.name.0, 7 << 10, 50);
+        host.has_memory(&self.its.name.0, (7 << 10) + 100, 100);
+    }
+
+    async fn power(&self, machine: &Machine) -> Power {
+        let all = self.server.machines().list().await.unwrap();
+        all.machine(&machine.name).unwrap().power
+    }
+
+    async fn becomes(&self, machine: &Machine, wanted: Power) {
+        let became = self.world.until("it to stand so", || async {
+            let power = self.power(machine).await;
             (power == wanted)
                 .then_some(())
                 .ok_or(format!("{power:?} and not {wanted:?}"))
         });
         became.await.unwrap();
-    };
-    becomes(&other, Power::Running).await;
-    // From here on neither counts as only just started.
-    server.start();
-    becomes(&other, Power::Running).await;
-    server.host().has_memory(&other.0, 7 << 10, 50);
-    server.host().has_memory(&its.name.0, (7 << 10) + 100, 100);
-    becomes(&its.name, Power::Paused).await;
+    }
+}
+
+/// Two sandboxes at work outgrow what they may have. The one that grows faster
+/// is stopped in the middle of its turn, which the phone says at once, and its
+/// agent carries on where it was once the other sleeps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
+    let at_work = AtWork::new().await;
+    let AtWork {
+        server,
+        world,
+        its,
+        other,
+    } = &at_work;
     let mut said = world.sandboxes(PHONE).await;
+    at_work.grow();
+    at_work.becomes(its, Power::Paused).await;
+    let stopped = Instant::now();
     until_said(&mut said, "that it is stopped", |said| {
         let mut all = said.sandboxes.iter();
         all.any(|one| one.trouble() == SandboxTrouble::Paused)
             .then_some(())
     })
     .await;
+    // Long before its link would be given up.
+    let after = stopped.elapsed();
+    assert!(after < Duration::from_secs(5), "{after:?}");
 
-    machines.stop(&made.id).await.unwrap();
-    becomes(&other, Power::Asleep).await;
+    server.machines().stop(&other.id).await.unwrap();
+    at_work.becomes(other, Power::Asleep).await;
     // A minute after it was stopped.
     let paused = server.root().join("store/machines").join(&its.name.0);
     let paused = std::fs::File::options()
@@ -288,8 +332,31 @@ async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
         .unwrap();
     let before = std::time::SystemTime::now() - Duration::from_secs(61);
     paused.set_modified(before).unwrap();
-    becomes(&its.name, Power::Running).await;
+    at_work.becomes(its, Power::Running).await;
     world.net.open_gate("go").unwrap();
     world.until_says(PHONE, ADDED).await;
-    world.end().await;
+    at_work.world.end().await;
+}
+
+/// The phone has the chat open, and nothing more. Its sandbox grows faster and
+/// is left alone all the same, and sleeps once its turn is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chat_somebody_looks_at_is_not_stopped_and_may_sleep() {
+    let at_work = AtWork::new().await;
+    let AtWork {
+        world, its, other, ..
+    } = &at_work;
+    let mut chat = world.observe(PHONE).await;
+    // Until the server has heard of it.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    at_work.grow();
+    at_work.becomes(other, Power::Paused).await;
+    assert_eq!(at_work.power(its).await, Power::Running);
+    world.net.open_gate("go").unwrap();
+    chat.observe_until(|events| says(events, ADDED), Duration::from_secs(30))
+        .await
+        .unwrap();
+    at_work.becomes(its, Power::Asleep).await;
+    drop(chat);
+    at_work.world.end().await;
 }

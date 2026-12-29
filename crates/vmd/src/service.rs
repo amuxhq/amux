@@ -17,6 +17,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+use tokio::sync::futures::OwnedNotified;
 use vm_core::{Amounts, Ended, Process, Stage, State, Want};
 use wire::MachinesPreparing;
 
@@ -137,6 +139,8 @@ struct Held {
     settled: Condvar,
     /// One thread at a time takes steps.
     turn: Mutex<()>,
+    /// Told when its connections are to end.
+    cut: Arc<Notify>,
 }
 
 struct Work {
@@ -198,6 +202,7 @@ impl Held {
             found: Mutex::default(),
             settled: Condvar::new(),
             turn: Mutex::new(()),
+            cut: Arc::default(),
         })
     }
 
@@ -692,9 +697,13 @@ impl Service {
         Ok(())
     }
 
-    pub fn links_to(&self, name: &str) -> Option<PathBuf> {
+    /// Where the machine called `name` links to, and what is told when a
+    /// connection made from now on is to end.
+    pub fn links_to(&self, name: &str) -> Option<(PathBuf, OwnedNotified)> {
         let held = self.held(name).ok()?;
-        lock(&held.made).links_to.clone()
+        let cut = held.cut.clone().notified_owned();
+        let socket = lock(&held.made).links_to.clone()?;
+        Some((socket, cut))
     }
 
     pub fn hand_over(&self, path: &Path) -> std::io::Result<()> {

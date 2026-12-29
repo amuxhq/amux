@@ -1,7 +1,8 @@
 # Sandboxes on your own computer
 
 *For anyone changing how a person's own Linux computer holds sandboxes: the
-root service, its machines, and what survives what.*
+root service, its machines, and what survives what. [A Mac](MAC_SANDBOXES.md) goes
+by the same rules, and has a page for what differs.*
 
 Each sandbox on a computer is a virtual machine run by Firecracker. An agent has
 the run of its machine and starts Docker in it, so a container would be too
@@ -16,7 +17,8 @@ thin a wall. Three parts share the work:
 - The computer's ordinary daemon passes `MachineService` calls from paired
   devices to that socket unread, and says beside each where the profile takes
   links. It passes on nothing of `MachineAdminService`: the person's other
-  devices ask it to change what sandboxes have, and it asks. It runs agents, so it never has root.
+  devices ask it to change what sandboxes have, and it asks. It runs agents, so
+  it never has root.
 
 `sandbox-providers`' `Device` is the other end: `MachineService` as one more
 sandbox provider.
@@ -202,10 +204,11 @@ it is.
 `sandbox/` makes an ordinary container image, the same one for every provider
 that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
 digest, unpacks it, adds what a machine of its own needs (`sandbox/machine/`),
-makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux, Claude Code and Codex come on a second, read-only disk
-the computer makes, so a newer amux needs no new image; a machine takes the
-newest one when it starts from disk. While a newer image downloads, new machines
-start from the one before.
+makes a disk of it, and takes Ubuntu's kernel out to start machines with. amux,
+Claude Code and Codex come on a second, read-only disk the computer makes, so a
+newer amux needs no new image; a machine takes the newest one when it starts
+from disk. While a newer image downloads, new machines start from the one
+before.
 
 ## One machine's steps
 
@@ -346,8 +349,9 @@ machine next falls asleep.
 
 Each machine has a link of its own to the computer and a private address. It
 reaches the internet and nothing else: not the network the computer is on, not
-another machine, and of the computer only what the next section says. Names are resolved by the computer's own
-resolver, through an address on the machine's link.
+another machine, and of the computer only what the next section says. Names are
+resolved by the computer's own resolver, through an address on the machine's
+link.
 
 A laptop is taken to another network, and a firewall that starts again takes the
 rules of other programs away with its own. So each minute `vmd` looks at which
@@ -363,7 +367,7 @@ vsock, the socket Firecracker puts between the two. The connection comes out
 as a file in that machine's folder, so which machine calls follows from where
 it calls, and `vmd` copies its bytes to the `link.sock` of the profile that
 made or last started the machine. What is on it proves itself there, as any
-paired host does ([The link socket](PROTOCOL.md)).
+paired host does ([the link socket](PROTOCOL.md#the-link-socket-and-its-paths)).
 
 - `vmd` runs as root and is told by the computer's amux where that socket is. It
   passes nothing to a socket another user listens on.

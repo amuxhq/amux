@@ -687,6 +687,35 @@ pub(super) fn unpushed_in_short(work: &[wire::UnpushedWork]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
+/// How long a sandbox has slept, said after "asleep" or a computer's name:
+/// "since yesterday", "3 weeks". None for one that was up today.
+pub(super) fn slept(since_ms: i64, now: &jiff::Zoned) -> Option<String> {
+    let since = jiff::Timestamp::from_millisecond(since_ms).ok()?;
+    let since = since.to_zoned(now.time_zone().clone()).date();
+    match (now.date() - since).get_days() {
+        ..1 => None,
+        1 => Some("since yesterday".to_owned()),
+        days @ 2..14 => Some(format!("{days} days")),
+        days => Some(format!("{} weeks", days / 7)),
+    }
+}
+
+/// What becomes of a person's `count` sandboxes with `company` once amux has
+/// no key to it.
+pub(super) fn disconnected_stay(count: usize, company: &str) -> String {
+    match count {
+        0 => "None of your sandboxes are there.".to_owned(),
+        1 => format!(
+            "1 sandbox stays in your {company} account. You may go on paying {company} for it, \
+             and amux can’t reach it until you connect again."
+        ),
+        count => format!(
+            "{count} sandboxes stay in your {company} account. You may go on paying {company} for \
+             them, and amux can’t reach them until you connect again."
+        ),
+    }
+}
+
 /// What goes with `count` sandboxes on this computer as amux does. Work in
 /// those called `lost` isn't pushed, and `unseen` couldn't be asked.
 pub(super) fn go_with_amux(
@@ -985,6 +1014,24 @@ mod tests {
             ]
         );
         assert!(go_with_amux(true, 0, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn how_long_one_slept_is_said_in_days_then_weeks() {
+        let now: jiff::Zoned = "2026-12-29T09:00[Europe/Berlin]".parse().unwrap();
+        let slept = |at: &str| {
+            let at: jiff::Zoned = format!("{at}[Europe/Berlin]").parse().unwrap();
+            slept(at.timestamp().as_millisecond(), &now)
+        };
+        assert_eq!(slept("2026-12-29T00:10"), None);
+        assert_eq!(slept("2026-12-30T00:10"), None, "a clock that is ahead");
+        assert_eq!(
+            slept("2026-12-28T23:50").as_deref(),
+            Some("since yesterday")
+        );
+        assert_eq!(slept("2026-12-16T12:00").as_deref(), Some("13 days"));
+        assert_eq!(slept("2026-12-15T12:00").as_deref(), Some("2 weeks"));
+        assert_eq!(slept("2026-10-26T12:00").as_deref(), Some("9 weeks"));
     }
 
     #[test]

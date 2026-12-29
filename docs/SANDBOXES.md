@@ -17,9 +17,10 @@ except that they look after it and it puts itself to sleep.
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
 How the person's own computer says that it can hold machines, is set up from any
-device, and holds them is in [sandboxes on your own computer](SANDBOX_COMPUTERS.md). The list the devices share, and
-what a sandbox is given of it, is in
-[the network protocol](PROTOCOL.md#the-list-a-persons-devices-share).
+device, and holds them is in
+[sandboxes on your own computer](SANDBOX_COMPUTERS.md) and
+[on a Mac](MAC_SANDBOXES.md). The list the devices share, and what a sandbox is
+given of it, is in [the network protocol](PROTOCOL.md#the-list-a-persons-devices-share).
 
 ## How a device looks after one
 
@@ -46,15 +47,15 @@ for each who may write about it at the same time (`shared::sandboxes::Sandbox`):
 
 **Making one.** The device that starts a task writes everything down before it
 asks for anything: the key it made for the sandbox and the task, in a private
-file; the chat, which opens at once with the message it was started with, whoever
-started it; its names on the list, `sandbox/` last. What the sandbox says of the chat, once it is there,
-replaces that. It then picks the
-machine's name, keeps it in the list, and creates the machine by that name.
-An answer that is lost costs nothing, since asking again by the same name
-finds the machine. Until the sandbox has its work only that device creates or
-tells it: another would make a second machine with nothing to put on it. So a
-phone locked straight after goes on until the sandbox has it, for as long as
-the system lets an app do so.
+file; the chat, which opens at once with the message it was started with,
+whoever started it; its names on the list, `sandbox/` last. What the sandbox
+says of the chat, once it is there, replaces that. It then picks the machine's
+name, keeps it in the list, and creates the machine by that name. An answer that
+is lost costs nothing, since asking again by the same name finds the machine.
+Until the sandbox has its work only that device creates or tells it: another
+would make a second machine with nothing to put on it. So a phone locked
+straight after goes on until the sandbox has it, for as long as the system lets
+an app do so.
 
 **Waiting for a place costs no starts.** boat counts a start it refuses, since
 as many are awake as the plan allows, against those of the hour and the day. So
@@ -143,18 +144,18 @@ the trouble, so the later one takes the place of the first. A phone runs no
 agents and sends none, and a device on no account has nothing to send with.
 
 **Once `seen`, a machine is never made again.** If it is not in the listing
-after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
-name on the screen and none of the work.
+after that, and still isn't ten seconds later, it is lost and the chat says so.
+A new one would have the same name on the screen and none of the work.
 
-**Telling.** After every start the device runs `amux internal sandbox apply`
-on the machine through the provider, with the sandbox's `SandboxConfig` on
-standard input. The first time that hands it its key and its work; each time
-it says who controls the sandbox, what it may sign in with, how it sleeps
-on this provider, and the time zone its person is in, by the device's own. A
-server left in UTC says none, or a laptop and a server that take turns would
-move the sandbox's clock back and forth. `apply` starts the daemon if none runs. It refuses on a disk
-that is not this sandbox's: some providers answer commands before the disk is
-back, and setting up then would put an empty sandbox over the real one. The
+**Telling.** After every start the device runs `amux internal sandbox apply` on
+the machine through the provider, with the sandbox's `SandboxConfig` on standard
+input. The first time that hands it its key and its work; each time it says who
+controls the sandbox, what it may sign in with, how it sleeps on this provider,
+and the time zone its person is in, by the device's own. A server left in UTC
+says none, or a laptop and a server that take turns would move the sandbox's
+clock back and forth. `apply` starts the daemon if none runs. It refuses on a
+disk that is not this sandbox's: some providers answer commands before the disk
+is back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,
 and after fifteen the machine is stopped and left until they ask again. So is
 one that takes it, never links and goes to sleep, once it has been started three
@@ -197,14 +198,13 @@ again.
 The last of settling is to close what the machine's programs have open to
 anywhere outside it (`node/src/sandboxed/connections.rs`). The other end drops a
 connection after some minutes of silence, and a machine that stands still hears
-nothing of that. The first message after a wake then went into Claude's dead
-connection, and Linux sends such bytes again for up to a quarter of an hour
-before it tells the program: at Sprites the answer took over three minutes. A
-program whose connection was closed makes a new one at once. A machine that
-finds it stood still without having settled, because its provider paused it in
-the middle of a turn, closes them as it notices. Connections inside the machine
-and to its containers are left, since both ends slept; those of programs in a
-container aren't reached.
+nothing of that. The first message after a wake would go into a dead connection,
+and Linux sends such bytes again for up to a quarter of an hour before it tells
+the program. A program whose connection was closed makes a new one at once. A
+machine that finds it stood still without having settled, because its provider
+paused it in the middle of a turn, closes them as it notices. Connections inside
+the machine and to its containers are left, since both ends slept; those of
+programs in a container aren't reached.
 
 An unanswered question keeps a sandbox up for an hour where sleep loses
 memory, because the turn that asked would be lost with it. Where memory is
@@ -256,14 +256,16 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
-**Programs.** A machine may come without the agent its person wants, so
+**Programs.** Agents run as root there, where Claude refuses to skip its
+permissions unless it is told that it is in a sandbox (`IS_SANDBOX`, which
+`sandbox-guest` sets). A machine may come without the agent its person wants, so
 `amux internal sandbox apply` installs what the sandbox is to have before it
 starts the daemon: the agent it was started for, and every one its person signed
 sandboxes in to. The disk a repository's copies are kept on gets those too, and
 always Claude and Codex. Until the daemon links, every device shows the chat as
-starting. It looks again after each wake, as a provider may put its own
-version back, and a Codex of ours will not sign the person out. An install
-that failed is tried once more behind the chat, which then says why.
+starting. It looks again after each wake, as a provider may put its own version
+back, and a Codex of ours will not sign the person out. An install that failed
+is tried once more behind the chat, which then says why.
 
 **A new sign-in reaches a running agent.** A provider reads its sign-in as it
 starts. When what a sandbox is given changes, the daemon there tells each
@@ -311,21 +313,22 @@ misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
 
 **Forgetting starts over** (`ForgetSetUp`). The saved script, every no, those to
-keys among them, and the copies go, so the next sandbox's first agent is told to work it out. What
-agents proposed before then counts as answered: one that had proposed would
-otherwise keep every later one from trying, and a sandbox that wakes would
-bring its old proposal back.
+keys among them, and the copies go, so the next sandbox's first agent is told to
+work it out. What agents proposed before then counts as answered: one that had
+proposed would otherwise keep every later one from trying, and a sandbox that
+wakes would bring its old proposal back.
 
 **A yes is tried before it is used.** It runs once, on a clean machine that no
-agent was ever on, with a clone of the default branch. If it works that disk
-is cleaned and kept, and the chat says that new sandboxes start ready. If it
-does not, what was saved before is used again, with its copy, and the agent is
-sent the end of the output as a message, and what kind of machine it was. What goes wrong before the script
-starts, a clone that fails or a shared file that cannot be written, says nothing
-of the script: that machine counts as lost, another is tried, up to three, and
-what was accepted stays. The disk of the agent that proposed it
-is never kept: what it did by hand is on it, and so are its sign-ins. A task
-that starts between the yes and the copy runs the script on its own machine.
+agent was ever on, with a clone of the default branch. If it works that disk is
+cleaned and kept, and the chat says that new sandboxes start ready. If it does
+not, what was saved before is used again, with its copy, and the agent is sent
+the end of the output as a message, and what kind of machine it was. What goes
+wrong before the script starts, a clone that fails or a shared file that cannot
+be written, says nothing of the script: that machine counts as lost, another is
+tried, up to three, and what was accepted stays. The disk of the agent that
+proposed it is never kept: what it did by hand is on it, and so are its
+sign-ins. A task that starts between the yes and the copy runs the script on its
+own machine.
 
 **A repository's own script comes first.** With `.agents/setup` in Git on the
 default branch no agent is told to set anything up or offered the tool. A
@@ -378,13 +381,13 @@ the sandbox says which file and why. Sharing such a file is refused already
 (`node::shared::files`), as is one in a submodule, which a sandbox does not
 fetch; a branch may differ from the checkout it was shared from.
 
-**Keeping up.** A sandbox made from a copy compares the packages it was set
-up for (the script and every lockfile and version file) with its own checkout, and runs setup again if
-they differ. It also compares the commit its copy was made at with the default
-branch its own start fetched. Where that has moved on, the sandbox says so
-(`SandboxState.copy_is_old_for`), and the next copy is made in the background,
-once a day at most at each provider. Nothing is made by the clock alone: a
-repository nobody works on costs nothing.
+**Keeping up.** A sandbox made from a copy compares the packages it was set up
+for (the script and every lockfile and version file) with its own checkout, and
+runs setup again if they differ. It also compares the commit its copy was made
+at with the default branch its own start fetched. Where that has moved on, the
+sandbox says so (`SandboxState.copy_is_old_for`), and the next copy is made in
+the background, once a day at most at each provider. Nothing is made by the
+clock alone: a repository nobody works on costs nothing.
 
 **A copy is made from the last one:** its disk, the default branch as it is now,
 and the script once more, which skips what is there. That takes as long as what
@@ -555,25 +558,25 @@ special cases and names no provider.
   runs, so no answer comes within a few seconds then. It counts as one of the
   day's starts, as another size does.
 - **On a new machine boat swaps its folders under running programs.** It runs
-  commands before the files are there and serves each folder from a mount of
-  its own (`ascii-lazyfs` in `/proc/mounts`). Once a folder has all its files
-  the real one is put in its place: seen after 2 to 5 seconds, and with 3 GB
-  in `/root` after 20 to 90; `/work` and `/home` come last. Nobody waits for
-  that. A program that runs meanwhile keeps the files and databases it has
-  open: a repository, a database and a file watcher were seen to come through
-  it. What is found by its path is another matter:
+  commands before the files are there and serves each folder from a mount of its
+  own (`ascii-lazyfs` in `/proc/mounts`). Once a folder has all its files the
+  real one is put in its place: after 2 to 5 seconds, and with 3 GB in `/root`
+  after 20 to 90; `/work` and `/home` come last. Nobody waits for that. A
+  program that runs meanwhile keeps the files and databases it has open: a
+  repository, a database and a file watcher come through it. What is found by
+  its path is another matter:
   - **A lock keeps out nobody who looks after the swap, and a socket answers
-    nobody.** amux finds itself by both, and once ran twice on one machine,
-    each taking the link from the other. So a sandbox's locks and sockets are
+    nobody.** amux finds itself by both, and would run twice on one machine, each
+    taking the link from the other. So a sandbox's locks and sockets are
     in `/run`, which is never swapped, with links to them at their usual paths
     (`node/src/sandboxed/links.rs`).
   - The person's own programs can meet it still. A build that began in the
     first minute or so after a long sleep doesn't keep out a second, and a
     server that listens on a socket in a folder has to be started again.
-  - An agent whose process started within half a second before the swap has
-    been seen to stand still at it, and to end half a minute later without a
-    word. What it had said was there, only late, and the next message starts it
-    again. Nothing it writes to files it has open is lost.
+  - An agent whose process started within half a second before the swap can
+    stand still at it, and end half a minute later without a word. What it had
+    said is there, only late, and the next message starts it again. Nothing it
+    writes to files it has open is lost.
   - A file renamed at the very moment of the swap is refused ("Invalid
     cross-device link"). Telling the machine again is what follows.
 - **Files seem to come back when they are first used,** so a program is as slow
@@ -699,13 +702,13 @@ what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
 The key for Sprites is on a line `fly:`. A person's own computer has the path of
-a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third word names a file to keep what
-the provider answered in, with nothing in it of whose account it was.
-`crates/sandbox-fakes/tapes` has one for each of the three, and the tests
-hold each adapter to it, call by call. Record it again when an adapter asks for
-something else. With `--usage` last, it asks only for the sizes and what was
-charged since the day before, and starts nothing; the tapes `…-usage.json` are
-of that.
+a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third
+word names a file to keep what the provider answered in, with nothing in it of
+whose account it was. `crates/sandbox-fakes/tapes` has one for each of the
+three, and the tests hold each adapter to it, call by call. Record it again
+when an adapter asks for something else. With `--usage` last, it asks only for
+the sizes and what was charged since the day before, and starts nothing; the
+tapes `…-usage.json` are of that.
 
 ### The stories
 
@@ -804,13 +807,7 @@ Then:
 A story takes from 20 seconds to over two minutes, and one or more starts. A
 plan may allow only so many starts an hour and machines awake at once, and the
 machine with the relay may be one of them. boat counts a new machine it refuses
-because as many are awake as the plan allows against those starts; eight
-refused wakes, seen once, were not counted. When a story fails, the end
-of each machine's logs is printed before the machines are deleted. One stopped
-by force deletes nothing: look for machines named `amux-test-` in the
-provider's console.
-
-What only the real machines showed: files that arrive after the network, a
-stop that takes eight seconds, tools that come back over ours, and Claude
-refusing to skip its permissions as root unless it is told it is in a sandbox
-(`IS_SANDBOX`, which `sandbox-guest` sets).
+because as many are awake as the plan allows against those starts, but as far as
+is known not a wake it refuses. When a story fails, the end of each machine's
+logs is printed before the machines are deleted. One stopped by force deletes
+nothing: look for machines named `amux-test-` in the provider's console.

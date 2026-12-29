@@ -68,6 +68,15 @@ impl Sandboxes {
         Ok(held_events(answers.into_inner(), |answer| answer.event))
     }
 
+    /// Forgets the key to an account. Its sandboxes stay there.
+    pub async fn disconnect(&self, provider: &[u8]) -> Result<(), RpcError> {
+        let request = wire::DisconnectSandboxProviderRequest {
+            sandbox_provider_id: provider.to_vec(),
+        };
+        self.stub().disconnect_sandbox_provider(request).await?;
+        Ok(())
+    }
+
     /// Starts an agent in a sandbox of its own. The sandbox and its chat are
     /// in the inventory by the time this answers.
     pub async fn start(&self, request: wire::StartTaskRequest) -> Result<(), RpcError> {

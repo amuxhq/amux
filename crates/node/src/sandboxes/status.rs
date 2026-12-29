@@ -166,6 +166,7 @@ impl ProfileRuntime {
             });
         let proposal_adds = proposal_adds.collect();
         let size = whole.machine.machine.and_then(|machine| machine.size);
+        let unpushed = whole.said.unpushed.unwrap_or_default().folders;
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
             sandbox_provider_id: sandbox.sandbox_provider_id,
@@ -190,6 +191,7 @@ impl ProfileRuntime {
                 holds: plan.holds,
             }),
             starting_since_ms: standing.starting_since,
+            unpushed: unpushed.into_iter().map(super::chat::uncounted).collect(),
             is_unmade,
             nearly_full: said.nearly_full,
             ..SandboxStatus::default()

@@ -346,8 +346,8 @@ While two devices are linked each follows the other's (`SyncShared`): it says
 the stamp of every name it holds, is sent what is newer, and then every
 change. Values are sent before deletions: a secret (`secret/<id>`, locked to
 its person's own devices) is replaced by writing another and then deleting it,
-so a device cut off between the two has both for a while, and never neither.
- The list never passes through the profile's core or store, because a
+so a device cut off between the two has both for a while, and never neither. The
+list never passes through the profile's core or store, because a
 report carries the core's inputs and a copy of the store.
 
 **Who is given it.** A phone or a person's computer on the same account is. A
@@ -424,7 +424,7 @@ Both daemons carry this and can read none of it. It is refused to an agent,
 and to a paired device that is not one of the person's own.
 
 `SharedDevice.guards` says on the list who opens what, and is believed
-(docs/SECRETS.md, "What one's own devices trust each other with"). A device
+([what one's own devices trust each other with](SECRETS.md#what-ones-own-devices-trust-each-other-with)). A device
 that can guard a vault saves to the first it opens. One that can't saves to the
 one most devices open, and between equals to the smaller name, so that all of
 them choose the same. A link says only whether amux is open there to be let in
@@ -1307,8 +1307,9 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts), `SandboxService` (what sandboxes run on, and starting work in one), `SecretService` (the keys a person saved for their agents; refused to an agent) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, signing a program in, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put), `ApprovalService` (an agent asking for the use of a key, and a person allowing it), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets, turning sandboxes on and off there, signing a program in, being let in to a person's secrets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`) | A host, to a paired daemon asking for itself | Link streams only |
+| Of some hosts | `SandboxControlService` (what a sandbox says of itself, and holding it awake), `MachineService` (the virtual machines a person's own computer holds for sandboxes) | A sandbox, to the devices that control it; a computer with sandboxes on, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from

@@ -64,6 +64,7 @@ agent is a chat.
 | **order** | An item's transcript position, assigned when its key is first committed and never changed. Answers "where does this sit?"; history is paged by it. | revision |
 | **own / replica** | Rows for agents this profile hosts (truth) against rows copied from a paired host (a cache). | — |
 | **source** | What feeds an agent's rows into a store: its journal for an own agent, one subscription to the origin for a replica. | — |
+| **sandbox** | A machine made for one piece of work, at a provider's or on a person's own computer. It runs an ordinary daemon and is an ordinary host to the devices that look after it. | Codex's own sandbox around a command |
 | **blob** | Content-addressed bytes (hash, MIME type, size) in an agent's directory. An attachment references one and carries its role and name. | — |
 | **view** | A pure function of the client model returning content values: rows, cards, the fleet. Clients compose views; the view library never draws. | a screen |
 
@@ -150,6 +151,11 @@ On a desktop, four kinds of process run, each with one job:
 One small helper runs on the provider's behalf, from the installed `amux`
 binary: `amux internal mcp <dir>`, the tool server the provider launches for amux's
 [agent tools](AGENT_TOOLS.md).
+
+A computer that holds [sandboxes](SANDBOXES.md) has more, from the same binary. On
+Linux a root service, `amux vmd`, holds their machines, each a Firecracker process.
+On a Mac the daemon does, and each machine is an `amux internal machine <folder>`
+of its own, which outlives it as an agent process does.
 
 The cloud relay is the same binary run as `amux relay`. It is
 not an installation: no profiles, no agents, no supervisor.
@@ -394,6 +400,8 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
   supervisor.log, .1          the supervisor's log, when amux runs under one, capped the same
   reports/                    dumps, core reports and crashes, the newest 20 kept; .dump-* is one being written
   crashes/                    panics of amux's own, at most 10, until the next daemon start makes reports of them
+  sandboxes/                  a Mac's own sandboxes: their settings, image, copies and machines. A Linux
+                              computer's are root's, in /var/lib/amuxvm
   worktrees/<repository>/<agent name>/
                               the git worktrees amux makes for new agents; removed with
                               their last agent
@@ -1106,6 +1114,9 @@ resume within a process, and a relaunch does a full handshake.
   [the link protocol](PROTOCOL.md).
 - Images and files in chats: [attachments](ATTACHMENTS.md); what the model
   can call: [agent tools](AGENT_TOOLS.md).
+- Machines of their own for agents: [sandboxes](SANDBOXES.md), and how a person's
+  [Linux computer](SANDBOX_COMPUTERS.md) or [Mac](MAC_SANDBOXES.md) holds them.
+- Keys an agent uses and never sees: [secrets](SECRETS.md).
 - Restarts and releases: [the supervisor](SUPERVISOR.md).
 - Session state, views and drivers: [the client](CLIENT.md).
 - How it is tested: [testing](TESTING.md).

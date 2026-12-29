@@ -15,7 +15,7 @@ use crate::support;
 
 /// A device signed in to no account, with what it shares.
 struct Device {
-    _install: Install,
+    install: Install,
     daemon: Daemon,
     runtime: Arc<ProfileRuntime>,
     edge: Arc<Edge>,
@@ -23,14 +23,26 @@ struct Device {
 
 impl Device {
     async fn start(server: bool) -> Device {
+        Device::on(server, None).await
+    }
+
+    /// One whose policy time stands still.
+    async fn stopped_clock(server: bool) -> Device {
+        Device::on(server, Some(agent_dir::ManualClock::new(1_000_000))).await
+    }
+
+    async fn on(server: bool, clock: Option<agent_dir::ManualClock>) -> Device {
         let install = Install::new();
         let mut options = install.options("boot-1", quiet_launch());
         options.edge.server = server;
+        if let Some(clock) = clock {
+            options.clock = Arc::new(clock);
+        }
         let daemon = node::start(options, None).await.unwrap();
         let runtime = runtime(&daemon, &install);
         let edge = runtime.edge().unwrap();
         Device {
-            _install: install,
+            install,
             daemon,
             runtime,
             edge,
@@ -41,6 +53,22 @@ impl Device {
         let link = self.edge.link_in_process(&other.edge).unwrap();
         assert!(wait_for_route(&self.edge, other.runtime.host(), PATIENCE).await);
         link
+    }
+
+    /// How many links have come up here since it started.
+    fn links_up(&self) -> usize {
+        let ring = self.install.profile_dir().join(node::CORE_RING);
+        let saved = core_ring::saved::<daemon_core::Recorded>(&ring).ok();
+        let inputs = saved.flatten().map(|saved| saved.inputs);
+        let up = |line: &daemon_core::Recorded| {
+            matches!(line, daemon_core::Recorded::Input(input)
+                if matches!(**input, daemon_core::Input::LinkUp { .. }))
+        };
+        inputs
+            .unwrap_or_default()
+            .iter()
+            .filter(|line| up(line))
+            .count()
     }
 
     /// The first it hears when it follows `other`'s list, `None` for
@@ -61,7 +89,7 @@ impl Device {
             daemon,
             runtime,
             edge,
-            _install,
+            install: _install,
         } = self;
         drop((runtime, edge));
         daemon.shutdown().await.unwrap();
@@ -142,6 +170,46 @@ async fn a_signed_out_server_believes_the_device_that_calls_it_theirs() {
     .await
     .unwrap();
     drop(link);
+    for device in [mac, server] {
+        device.stop().await;
+    }
+}
+
+/// Two devices that dial each other at once keep one of the two links, and
+/// the other takes the stream of changes with it. The one kept is followed
+/// at once, though the device read online throughout and no time passes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_is_followed_again_at_once_over_the_link_that_took_the_others_place() {
+    let mac = Device::stopped_clock(false).await;
+    let server = Device::stopped_clock(true).await;
+    mac.edge.trust(&server.edge).await.unwrap();
+    server.edge.trust(&mac.edge).await.unwrap();
+    // The one kept is the lower's.
+    let (lower, higher) = match mac.runtime.host() < server.runtime.host() {
+        true => (&mac, &server),
+        false => (&server, &mac),
+    };
+    let first = higher.link(lower).await;
+    mac.runtime.say_yours(server.runtime.host(), true).unwrap();
+    let reaches_the_mac = async |change: &str| {
+        (server.runtime.shared().set(change, b"token".into())).unwrap();
+        until("the change to reach the Mac", || async {
+            let there = (mac.runtime.shared()).read(|list| list.get(change).is_some());
+            there.then_some(()).ok_or("not yet")
+        })
+        .await
+        .unwrap();
+    };
+    reaches_the_mac("sign-in/first").await;
+    let second = lower.link(higher).await;
+    until("the second link to be up", || async {
+        let up = mac.links_up();
+        (up == 2).then_some(()).ok_or(up)
+    })
+    .await
+    .unwrap();
+    reaches_the_mac("sign-in/second").await;
+    drop((first, second));
     for device in [mac, server] {
         device.stop().await;
     }

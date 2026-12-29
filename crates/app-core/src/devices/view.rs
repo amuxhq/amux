@@ -72,6 +72,8 @@ pub struct DeviceRow {
     /// The coding tools it has that said whether they are signed in, and `gh`;
     /// with none of the tools there, the ones to install.
     pub tools: Vec<DeviceTool>,
+    /// It can run sandboxes and doesn't: what turns them on there.
+    pub sandboxes: Option<crate::sandboxes::CanRun>,
     /// Opens its page.
     pub open: Offer,
     /// Looks through its own files.

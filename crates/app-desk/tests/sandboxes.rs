@@ -3264,6 +3264,27 @@ fn at_a(computer: fn(&mut World, &str) -> Machine, says: Option<wire::SandboxesO
 }
 
 #[test]
+fn a_devices_own_page_sets_sandboxes_up_there_while_it_has_none() {
+    let mut desk = desk();
+    shown::computers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    desk.go(DeskIntent::OpenPage(Page::Devices));
+    let devices = desk.app.screen().pages.devices.clone();
+    let devices = devices.expect("they are listed").rows;
+    let offers = |name: &str| {
+        let row = devices.iter().find(|row| row.name == name);
+        row.expect("it is listed").sandboxes.clone()
+    };
+    assert_eq!(offers("atlas"), None, "it runs them");
+    assert_eq!(offers("orion"), None, "it can't");
+    let nova = offers("nova").expect("it can");
+    assert_eq!(nova.title, "nova can run sandboxes");
+    assert_eq!(nova.detail, "Free. Works while nova is on");
+    desk.choose(std::slice::from_ref(&nova.set_up), "Set Up");
+    assert_eq!(desk.sheet().title, "Set Up nova");
+}
+
+#[test]
 fn this_mac_is_set_up_without_a_password_and_goes_by_that_name() {
     let says = shown::offered("ada", wire::RootAccess::Free, "");
     let mut desk = at_a(World::machine, Some(says));

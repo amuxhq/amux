@@ -197,7 +197,7 @@ fn card(doc: &mut Doc, it: &NeedsCard) {
     }
 }
 
-/// In one line, where a computer was just set up or added.
+/// In one line.
 pub(super) fn can_run(doc: &mut Doc, it: &CanRun) {
     let theme = doc.theme;
     doc.line()

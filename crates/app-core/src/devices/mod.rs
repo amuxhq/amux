@@ -33,7 +33,7 @@ use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Edit, Effect, Failure, Follow, Listening, Outcome, ProfileId, Told};
 use crate::sandboxes::words::{self, Held};
-use crate::sandboxes::{Known, ProviderKind, sign_in_act};
+use crate::sandboxes::{Known, ProviderKind, Sandboxes, sign_in_act};
 use crate::{Act, Button, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
@@ -654,7 +654,7 @@ impl Devices {
         self.ssh.put_away_added();
     }
 
-    pub fn view(&self, profile: &ProfileId, told: &Told) -> DevicesView {
+    pub fn view(&self, profile: &ProfileId, sandboxes: &Sandboxes, told: &Told) -> DevicesView {
         let ready = |act| view::offer(act, profile);
         let fleet = told.fleet(profile);
         let loading = !matches!(fleet, crate::kit::Have::Have(_));
@@ -727,6 +727,7 @@ impl Devices {
                     .map(|candidate| candidate.addrs.clone())
                     .unwrap_or_default(),
                 tools: self.tools(profile, entry),
+                sandboxes: sandboxes.on_its_page(profile, entry, told),
                 open: ready(DevicesAct::Open(key())),
                 files: can(runs_agents(entry), DevicesAct::Files(key())),
                 new_agent: can(

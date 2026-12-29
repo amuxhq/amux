@@ -844,6 +844,28 @@ fn a_script_of_the_project_says_how_it_stands() {
     assert!(desk.reads().ends_with("shop/scripts/deploy.sh"));
 }
 
+/// An agent has root in its sandbox, and could have it say that a script is as
+/// GitHub has it.
+#[test]
+fn what_a_sandbox_says_of_a_script_is_not_taken_for_compared() {
+    let mut desk = desk(Secrets::in_use);
+    let sandbox = wire::SandboxStatus {
+        sandbox_id: desk.mac.host_id(),
+        ..Default::default()
+    };
+    desk.mac.sandboxes(|at| {
+        at.on = true;
+        at.said.sandboxes = vec![sandbox];
+    });
+    let mut asks = asked::runs_a_script(1);
+    if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
+        run.script = Some(asked::script(wire::ScriptStanding::Same));
+    }
+    desk.waits(&[asks]);
+    let script = desk.key().script.as_ref().expect("it is said");
+    assert_eq!(script.said, "This script couldn’t be compared with GitHub.");
+}
+
 /// A key that is pasted for a command is saved for commands alone, and what
 /// was pasted for one is not there for the next.
 #[test]

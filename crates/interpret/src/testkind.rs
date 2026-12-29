@@ -225,10 +225,8 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     },
                 );
                 // The prompt's submission began the turn its reflection
-                // opens.
-                if shared.turn().is_some_and(|turn| turn.opened_by.is_empty()) {
-                    shared.opened_by(&id);
-                }
+                // opens, unless a message handed over meanwhile did.
+                crate::claude::items::input_written(shared, &id);
             }
             "steered" => {
                 if let Some(entry) = shared.steer_reflected(|_| true) {
@@ -580,9 +578,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
     }
 
     fn hand_message(shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, envelope: &Envelope) {
-        // Taken idle, the message opens the turn it begins; taken while a
-        // turn runs, it joins that turn.
-        let opens = !shared.is_busy();
         shared.message_handed();
         let said = shared.message_body(envelope);
         emit.effect(Effect::Inject {
@@ -602,12 +597,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 ..Default::default()
             },
         );
-        let key = agent_message_key(&envelope.id);
-        if opens {
-            shared.opened_by(&key);
-        } else {
-            shared.steered(&key);
-        }
+        crate::claude::items::input_written(shared, &agent_message_key(&envelope.id));
     }
 
     fn input(state: &mut State<FORGET>, emit: &mut Emit, input: Input) {

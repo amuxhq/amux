@@ -241,6 +241,8 @@ message ProgramSignInStatus {
   bool works = 3;
   // The host that gets the next one before this ends; empty when none does.
   bytes renewed_by_host_id = 4;
+  // As on `SharedSignIn`.
+  optional string account = 5;
 }
 
 // Where a sandbox's machine is, as a person would say it.

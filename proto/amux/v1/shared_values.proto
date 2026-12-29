@@ -149,6 +149,9 @@ message SharedSignIn {
   optional int64 ends_at_ms = 5;
   // The host that gets the next one before then; empty when none does.
   bytes renewed_by_host_id = 6;
+  // Whose it is, as its person would say it. Absent where the sign-in doesn't
+  // tell.
+  optional string account = 7;
 }
 
 // A file every sandbox of a repository is given.

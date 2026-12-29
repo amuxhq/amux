@@ -10612,6 +10612,10 @@ pub struct SharedSignIn {
     /// The host that gets the next one before then; empty when none does.
     #[prost(bytes = "vec", tag = "6")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// Whose it is, as its person would say it. Absent where the sign-in doesn't
+    /// tell.
+    #[prost(string, optional, tag = "7")]
+    pub account: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(oneof = "shared_sign_in::SignIn", tags = "1, 2, 3, 4")]
     pub sign_in: ::core::option::Option<shared_sign_in::SignIn>,
 }
@@ -22617,6 +22621,9 @@ pub struct ProgramSignInStatus {
     /// The host that gets the next one before this ends; empty when none does.
     #[prost(bytes = "vec", tag = "4")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// As on `SharedSignIn`.
+    #[prost(string, optional, tag = "5")]
+    pub account: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for ProgramSignInStatus {
     const NAME: &'static str = "ProgramSignInStatus";

@@ -149,17 +149,39 @@ pub mod shown {
         }
     }
 
-    /// One whose every line there is something to look at in: a script of the
-    /// project's, started by a program that isn't the usual one.
+    /// The command run in `shop`, a folder that is there.
+    pub fn in_shop(mut request: ApprovalRequest, shop: &std::path::Path) -> ApprovalRequest {
+        if let Some(Wants::Run(run)) = &mut request.wants {
+            let script = run.script.iter_mut().map(|script| &mut script.path);
+            for path in [&mut run.folder, &mut run.program]
+                .into_iter()
+                .chain(script)
+            {
+                *path = path.replace("/home/jo/shop", &shop.to_string_lossy());
+            }
+        }
+        request
+    }
+
+    /// The project's own file that a command names, as it stands there.
+    pub fn script(standing: wire::ScriptStanding) -> wire::ProjectScript {
+        wire::ProjectScript {
+            path: "/home/jo/shop/scripts/deploy.sh".to_owned(),
+            standing: standing.into(),
+        }
+    }
+
+    /// One with something to look at in its every line: it runs a script of the
+    /// project's, which was changed there.
     pub fn runs_a_script(number: u8) -> ApprovalRequest {
         let mut asks = deploys(number);
         if let Some(Wants::Run(run)) = &mut asks.wants {
-            run.command = ["npm", "run", "deploy", "--", "--note", "It's quicker"]
+            run.command = ["./scripts/deploy.sh", "--note", "It's quicker"]
                 .map(str::to_owned)
                 .to_vec();
             run.env = [("REGION".to_owned(), "fsn1".to_owned())].into();
-            run.program = "/home/jo/shop/.tools/bin/npm".to_owned();
-            run.runs_project_code = true;
+            run.program = "/home/jo/shop/scripts/deploy.sh".to_owned();
+            run.script = Some(script(wire::ScriptStanding::Changed));
         }
         asks.secrets[0].give = GiveSecret::File.into();
         asks.why = "To put the backup fix on the server".to_owned();

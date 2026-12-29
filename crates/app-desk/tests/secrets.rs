@@ -3,10 +3,9 @@
 
 use app_core::devices::DevicesAct;
 use app_core::kit::{Effect, HostNews, LetInWent};
-use app_core::sandboxes::SandboxNotice;
 use app_core::secrets::{SecretLine, SecretSheet, SecretsAct, SecretsPage};
-use app_core::{Act, FieldId, Offer, Page, Why};
-use app_desk::{DeskConfig, DeskCore, DeskIntent, WindowAct};
+use app_core::{Act, FieldId, Notice, Offer, Page, Why};
+use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Secrets, VAULT, World, secret};
 use wire::{ByteKey, SecretDevice};
@@ -19,7 +18,7 @@ struct Desk {
     app: TestApp<DeskCore>,
 }
 
-/// The settings of a Mac whose person has an iPhone too, in an app that keeps
+/// The page about secrets on a Mac whose person has an iPhone too, in an app that keeps
 /// no vault.
 fn desk(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Desk {
     desk_with(DeskConfig::default(), change)
@@ -45,7 +44,7 @@ fn desk_with(config: DeskConfig, change: impl FnOnce(&mut Secrets, &[SecretDevic
     let app = w.attach_with::<DeskCore>(mac, config);
     let mut desk = Desk { w, mac, app };
     desk.w.settle();
-    desk.go(DeskIntent::OpenPage(Page::Settings));
+    desk.go(DeskIntent::OpenPage(Page::Secrets));
     desk
 }
 
@@ -70,7 +69,7 @@ impl Desk {
 
     fn page(&self) -> &SecretsPage {
         let page = self.app.screen().pages.secrets.as_ref();
-        page.expect("the settings are open")
+        page.expect("their page is open")
     }
 
     fn sheet(&self) -> &SecretSheet {
@@ -101,9 +100,9 @@ impl Desk {
     }
 
     /// What is asked wherever the person is.
-    fn asks(&self) -> Option<SandboxNotice> {
-        let around = &self.app.screen().pages.sandboxes_around;
-        around.notices.first().cloned()
+    fn asks(&self) -> Option<Notice> {
+        let pages = &self.app.screen().pages;
+        pages.notices.first().cloned()
     }
 
     /// Presses one of the buttons of what is asked.
@@ -142,6 +141,8 @@ impl Desk {
 fn nothing_of_them_shows_where_the_daemon_keeps_none() {
     let desk = desk(|_, _| {});
     assert!(desk.page().loading);
+    let way = &desk.app.screen().frame.menu.secrets;
+    assert_eq!(*way, app_core::kit::Offer::Hidden);
     assert!(!desk.app.screen().pages.secrets_offered);
 }
 
@@ -149,13 +150,13 @@ fn nothing_of_them_shows_where_the_daemon_keeps_none() {
 fn one_is_saved_with_its_key_sent_once_and_let_go_of() {
     let mut desk = desk(Secrets::in_use);
     assert_eq!(desk.names(), ["Hetzner", "Release key", "Sentry"]);
-    let lines: Vec<_> = desk.page().secrets.iter().map(|it| &*it.line).collect();
+    let lines: Vec<_> = desk.page().secrets.iter().map(|it| it.said()).collect();
     assert_eq!(
         lines,
         [
-            "api.hetzner.cloud · Read-only",
-            "Only for commands · Signs the Android app",
-            "sentry.io · The shop’s errors"
+            "Read-only · api.hetzner.cloud",
+            "Signs the Android app · used by commands",
+            "The shop’s errors · sentry.io"
         ]
     );
     let add = desk.page().add.act.clone();
@@ -168,7 +169,7 @@ fn one_is_saved_with_its_key_sent_once_and_let_go_of() {
     desk.save();
     assert_eq!(desk.page().sheet, None);
     assert_eq!(desk.names(), ["Hetzner", "Release key", "Sentry", "Stripe"]);
-    assert_eq!(desk.page().secrets[3].line, "api.stripe.com");
+    assert_eq!(desk.page().secrets[3].said(), "api.stripe.com");
     assert_eq!(desk.mac.of_secrets(|at| at.keys.clone()), [KEY]);
     // Neither the form that is opened next nor the app's state has it.
     desk.does(SecretsAct::Add);
@@ -207,7 +208,7 @@ fn what_is_wrong_is_said_where_it_was_typed_and_nothing_is_sent() {
 fn a_new_key_takes_the_place_of_the_old_one() {
     let mut desk = desk(Secrets::in_use);
     let was = desk.page().secrets[0].secret.clone();
-    desk.choose("Hetzner", "Replace…");
+    desk.choose("Hetzner", "Change…");
     let given: Vec<_> = (desk.sheet().lines.iter())
         .map(|it| it.given.words.text.clone())
         .collect();
@@ -216,7 +217,10 @@ fn a_new_key_takes_the_place_of_the_old_one() {
     desk.save();
     assert_eq!(desk.names(), ["Hetzner", "Release key", "Sentry"]);
     assert_ne!(desk.page().secrets[0].secret, was);
-    assert_eq!(desk.page().secrets[0].line, "api.hetzner.cloud · Read-only");
+    assert_eq!(
+        desk.page().secrets[0].said(),
+        "Read-only · api.hetzner.cloud"
+    );
 }
 
 #[test]
@@ -243,12 +247,12 @@ fn one_is_deleted_once_that_is_confirmed_or_why_not_is_said() {
 }
 
 #[test]
-fn leaving_the_settings_lets_go_of_a_key_typed_there() {
+fn leaving_the_page_lets_go_of_a_key_typed_there() {
     let mut desk = desk(Secrets::in_use);
     desk.does(SecretsAct::Add);
     desk.types(SecretLine::Key, KEY);
-    desk.go(DeskIntent::Window(WindowAct::CloseSettings));
-    desk.go(DeskIntent::OpenPage(Page::Settings));
+    desk.go(DeskIntent::OpenPage(Page::Usage));
+    desk.go(DeskIntent::OpenPage(Page::Secrets));
     assert_eq!(desk.page().sheet, None);
 }
 
@@ -282,7 +286,7 @@ fn what_a_removed_device_could_open_is_said_until_it_is_replaced() {
         ]
     );
     assert!(said[2].contains("may have one of them"), "{said:?}");
-    desk.choose("Sentry", "Replace…");
+    desk.choose("Sentry", "Change…");
     desk.types(SecretLine::Key, KEY);
     desk.save();
     let said = removed(&desk);
@@ -339,16 +343,16 @@ fn the_first_secret_makes_a_vault_and_then_the_other_device_is_asked_about() {
     assert_eq!(desk.names(), ["Stripe"]);
     let asks = desk.asks().expect("it is asked about");
     assert_eq!(asks.title, "Let iPhone use your secrets?");
-    desk.answers("Allow");
+    desk.answers("Allow with Touch ID");
     let (to, why) = desk.lets_in().expect("the driver is to let it in");
     assert_eq!(why, "let iPhone use your secrets");
     let asks = desk.asks().expect("until it is in");
-    let working = |it: &app_core::sandboxes::SandboxButton| it.act == Offer::Disabled(Why::Working);
+    let working = |it: &app_core::Button| it.act == Offer::Disabled(Why::Working);
     assert!(asks.buttons.iter().all(working));
 
     // Saying no to the device's own question leaves this one as it was.
     desk.went(to.clone(), LetInWent::SaidNo);
-    desk.answers("Allow");
+    desk.answers("Allow with Touch ID");
     assert!(desk.lets_in().is_some());
     desk.mac.secrets(|at| {
         for device in &mut at.said.devices {
@@ -370,7 +374,7 @@ fn not_now_is_kept_and_the_page_still_lets_it_in() {
     desk.app = desk.w.relaunch_with(desk.app, guards());
     desk.w.settle();
     assert_eq!(desk.asks(), None, "it is not asked again");
-    desk.go(DeskIntent::OpenPage(Page::Settings));
+    desk.go(DeskIntent::OpenPage(Page::Secrets));
     let opens = |desk: &Desk| desk.page().opens.last().cloned().expect("the iPhone");
     let row = opens(&desk);
     assert_eq!(row.line, "Can’t open them yet");
@@ -407,34 +411,99 @@ fn a_device_that_opens_none_or_guards_none_lets_nobody_in() {
     assert_eq!(desk.asks(), None, "the iPhone is to be asked, not the Mac");
 }
 
+/// The page says which devices can allow a request, the one in hand first.
 #[test]
-fn a_description_is_changed_without_the_key_where_this_device_opens_it() {
-    let mut desk = guarding(Secrets::in_use);
-    desk.choose("Hetzner", "Change…");
-    assert_eq!(desk.sheet().title, "Change Hetzner");
-    assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
-    desk.types(SecretLine::Description, ", for the shop");
-    desk.save();
-    assert_eq!(desk.page().sheet, None);
-    let line = &desk.page().secrets[0].line;
-    assert_eq!(line, "api.hetzner.cloud · Read-only, for the shop");
+fn the_page_says_who_can_open_them() {
+    let desk = guarding(Secrets::one_opens);
+    let opens = desk.page().opens.iter();
+    let opens: Vec<_> = opens.map(|it| (&*it.name, &*it.line, it.can)).collect();
     assert_eq!(
-        desk.mac.of_secrets(|at| at.keys.len()),
-        0,
-        "it kept its key"
+        opens,
+        [
+            ("This Mac", "Touch ID or your password", true),
+            ("iPhone", "Can’t open them yet", false),
+        ]
     );
 }
 
+/// Clients show the first notice. One that stays until somebody mends it would
+/// hide a question for good.
 #[test]
-fn a_device_unpaired_says_which_secrets_it_could_open() {
+fn a_question_comes_before_what_stays_as_it_is() {
+    let mut desk = guarding(Secrets::one_opens);
+    let atlas = desk.w.machine("atlas");
+    desk.w.pair(desk.mac, atlas);
+    desk.mac.sandboxes(|at| {
+        at.on = true;
+        at.said.sign_ins = vec![wire::ProgramSignInStatus {
+            program: "codex".to_owned(),
+            works: false,
+            ..Default::default()
+        }];
+    });
+    desk.w.nobody_said_whose(desk.mac, atlas);
+    desk.app = desk.w.relaunch_with(desk.app, guards());
+    desk.w.settle();
+    let titles = |desk: &Desk| -> Vec<String> {
+        let notices = desk.app.screen().pages.notices.iter();
+        notices.map(|it| it.title.clone()).collect()
+    };
+    let signed_out = "Sandboxes are signed out of Codex.";
+    assert_eq!(
+        titles(&desk),
+        [
+            "Let iPhone use your secrets?",
+            "Is atlas yours?",
+            signed_out
+        ]
+    );
+    let notices = desk.app.screen().pages.notices.iter();
+    let asks: Vec<bool> = notices.map(|it| it.asks).collect();
+    assert_eq!(asks, [true, true, false], "a question is no trouble");
+    // Secrets are enough to ask whose a computer is: a command typed there is
+    // offered them by name once it is the person's.
+    desk.mac.sandboxes(|at| at.said.sign_ins.clear());
+    desk.w.settle();
+    assert_eq!(titles(&desk)[1..], ["Is atlas yours?"]);
+    desk.mac.secrets(|at| at.said.secrets.clear());
+    desk.w.settle();
+    assert_eq!(titles(&desk), [""; 0], "there is nothing to share with it");
+}
+
+/// The websites say where the key may go, so they are locked with it, and only
+/// a device that opens it can change them and go on with the key there is.
+#[test]
+fn a_description_is_changed_without_the_key_on_any_device() {
+    for (guards, mut desk) in [
+        (true, guarding(Secrets::in_use)),
+        (false, desk(Secrets::in_use)),
+    ] {
+        desk.choose("Hetzner", "Change…");
+        assert_eq!(desk.sheet().title, "Change Hetzner");
+        assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
+        desk.types(SecretLine::Description, ", for the shop");
+        desk.save();
+        assert_eq!(desk.page().sheet, None);
+        let line = desk.page().secrets[0].said();
+        assert_eq!(line, "Read-only, for the shop · api.hetzner.cloud");
+        let keys = desk.mac.of_secrets(|at| at.keys.len());
+        assert_eq!(keys, 0, "it kept its key");
+
+        desk.choose("Hetzner", "Change…");
+        desk.types(SecretLine::Websites, " hetzner.com");
+        let can = desk.sheet().does.act.ready().is_some();
+        assert_eq!(can, guards, "{:?}", desk.sheet());
+    }
+}
+
+#[test]
+fn unpairing_says_nothing_of_secrets_which_their_page_does() {
     let mut desk = desk(Secrets::in_use);
     let old = desk.w.machine("old-laptop");
     desk.w.pair(desk.mac, old);
     let held = secret("Hetzner", "", &[], VAULT);
-    let named = |held: &wire::SavedSecret| wire::to_replace::What::SecretId(held.id.clone());
-    let gone = secret("Deleted since", "", &[], VAULT);
-    desk.mac
-        .sandboxes(|at| at.to_replace = vec![named(&held), named(&gone)]);
+    let named = wire::to_replace::What::SecretId(held.id);
+    desk.mac.sandboxes(|at| at.to_replace = vec![named]);
     desk.w.settle();
     desk.go(DeskIntent::OpenPage(Page::Devices));
     let id = ByteKey(old.host_id());
@@ -442,12 +511,5 @@ fn a_device_unpaired_says_which_secrets_it_could_open() {
     let list = desk.app.screen().pages.devices.clone().expect("the list");
     desk.press(&list.unpair.expect("it asks first").unpair);
     let list = desk.app.screen().pages.devices.clone().expect("the list");
-    let things = list.replace.expect("it says what is to replace").things;
-    assert_eq!(things.len(), 1, "{things:?}");
-    assert_eq!(things[0].name, "Hetzner");
-    let said = format!("{:?}", things[0]);
-    assert!(
-        said.contains("make a new key at api.hetzner.cloud"),
-        "{said}"
-    );
+    assert!(list.replace.is_none(), "{:?}", list.replace);
 }

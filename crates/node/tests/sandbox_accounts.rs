@@ -11,7 +11,7 @@ use node::shared::providers::{Accounts, connected};
 use sandbox_core::device::{APPLY, TOO_OLD, UPDATE};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
-    ProviderError, RunOutput, SavedCopy, Size,
+    ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use sandbox_providers::SandboxProvider;
 use support::synthetic::quiet_launch;
@@ -560,6 +560,9 @@ struct Counted {
     is_old: bool,
     /// What was run on it.
     ran: Vec<String>,
+    /// What it says it charged, each time it is asked, and how often it was.
+    charges: Vec<Result<Usage, ProviderError>>,
+    asked: usize,
 }
 
 const EMPTY: &str = "amux-abc123-07070707070707070707070707070707-00000001";
@@ -589,6 +592,11 @@ impl SandboxProvider for Empty {
             base: None,
             updates: None,
         }
+    }
+    async fn usage(&self, _: Since) -> Result<Usage, ProviderError> {
+        let mut counted = self.0.lock().unwrap();
+        counted.asked += 1;
+        counted.charges.remove(0)
     }
     async fn list(&self) -> Result<Listing, ProviderError> {
         let machine = Machine {
@@ -754,6 +762,48 @@ impl WithEmpty {
             tokio::time::sleep(Duration::from_millis(3)).await;
         }
     }
+}
+
+/// What a company charged is asked for as a person looks, however many of their
+/// clients look at once. That it won't say is no trouble of the sandboxes there.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_company_charged_is_read_for_whoever_looks_and_a_refusal_is_no_trouble() {
+    let with = WithEmpty::start(Install::new(), Arc::new(node::NoopSender)).await;
+    let refused = ProviderError::SignIn {
+        said: "this key may not see bills".into(),
+    };
+    let charged = Usage {
+        spent: [Some(600_000), Some(4_100_000), None],
+        is_reckoned: true,
+        ..Usage::default()
+    };
+    with.provider.0.lock().unwrap().charges = vec![Err(refused), Ok(charged)];
+    let mut service = wire::sandbox_service_client(addressed(&with.runtime, "amux.local").await);
+    let subscribe = wire::SubscribeSandboxesRequest {};
+    let said = service.subscribe_sandboxes(subscribe).await.unwrap();
+    let mut said = said.into_inner();
+    let first = said.message().await.unwrap().unwrap().providers.remove(0);
+    assert_eq!(first.usage, Some(wire::SandboxProviderUsage::default()));
+    for clients in [2, 1] {
+        for _ in 0..clients {
+            let read = wire::ReadProviderUsageRequest::default();
+            service.read_provider_usage(read).await.unwrap();
+        }
+        with.clock.advance(60_000);
+    }
+    let read = loop {
+        let at = said.message().await.unwrap().unwrap().providers.remove(0);
+        assert_eq!(at.trouble(), wire::SandboxTrouble::Unspecified);
+        match at.usage {
+            Some(usage) if usage.read_at_ms > 0 => break usage,
+            _ => {}
+        }
+    };
+    let spent = (read.spent_today_micros, read.spent_week_micros);
+    assert_eq!(spent, (Some(600_000), Some(4_100_000)));
+    assert_eq!((read.spent_month_micros, read.is_reckoned), (None, true));
+    assert_eq!(with.provider.0.lock().unwrap().asked, 2);
+    drop((said, service));
 }
 
 /// A sandbox's machine comes back with nothing on its disk. It is given a

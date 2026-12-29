@@ -127,7 +127,6 @@ impl Secrets {
 pub fn secret(name: &str, description: &str, websites: &[&str], vault: &[u8]) -> SavedSecret {
     let about = About {
         name: name.to_owned(),
-        description: description.to_owned(),
         websites: websites.iter().map(|&at| at.to_owned()).collect(),
         key_saved_at_ms: 1,
     };
@@ -137,6 +136,7 @@ pub fn secret(name: &str, description: &str, websites: &[&str], vault: &[u8]) ->
             vault: vault.to_vec(),
             about: about.encode_to_vec(),
             locked: b"locked".to_vec(),
+            description: description.to_owned(),
         }),
     }
 }
@@ -151,7 +151,10 @@ fn id_of(name: &str) -> Vec<u8> {
 pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request> {
     if !matches!(
         request,
-        Request::Secrets(_) | Request::SaveSecret(_) | Request::DeleteSecret(_)
+        Request::Secrets(_)
+            | Request::SaveSecret(_)
+            | Request::DescribeSecret(_)
+            | Request::DeleteSecret(_)
     ) {
         return Err(request);
     }
@@ -204,6 +207,15 @@ pub(crate) fn answer(here: &Here, request: Request) -> Result<Answering, Request
             kept.keys.extend(save.key);
             let saved = wire::SaveSecretResponse { secret_id };
             one(async move { Ok(Response::SaveSecret(Box::new(saved))) })
+        }
+        Request::DescribeSecret(describe) => {
+            let mut kept = kept.borrow_mut();
+            kept.version += 1;
+            let mut secrets = kept.said.secrets.iter_mut();
+            if let Some(one) = secrets.find(|one| one.id == describe.secret_id) {
+                one.secret = describe.secret;
+            }
+            one(async move { Ok(Response::DescribeSecret(Box::default())) })
         }
         Request::DeleteSecret(delete) => {
             let mut kept = kept.borrow_mut();

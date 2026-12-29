@@ -43,6 +43,7 @@ use crate::{HostId, pairing};
 
 mod asked;
 mod by_agent;
+mod charges;
 mod chat;
 mod chores;
 mod family;
@@ -209,6 +210,8 @@ pub(crate) struct Sandboxes {
     slots: Mutex<BTreeMap<Vec<u8>, Slots<HostId>>>,
     /// What the person's phones are told of them, by account.
     tells: Mutex<BTreeMap<Vec<u8>, Tells<HostId>>>,
+    /// What each account charged and has, by account.
+    charges: Mutex<BTreeMap<Vec<u8>, charges::Charges>>,
     strangers: watch::Sender<chores::Strangers>,
     /// The copies whose making is followed from step to step here.
     carried: Mutex<BTreeSet<SetUpAt>>,
@@ -227,6 +230,7 @@ impl Sandboxes {
             units: Mutex::default(),
             slots: Mutex::default(),
             tells: Mutex::default(),
+            charges: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -268,6 +272,17 @@ impl Sandboxes {
         does(all.entry(sandbox_provider_id.to_vec()).or_default())
     }
 
+    /// What `does` comes to with what is known the account `sandbox_provider_id`
+    /// charges.
+    fn of_charges<T>(
+        &self,
+        sandbox_provider_id: &[u8],
+        does: impl FnOnce(&mut charges::Charges) -> T,
+    ) -> T {
+        let mut all = self.charges.lock().unwrap();
+        does(all.entry(sandbox_provider_id.to_vec()).or_default())
+    }
+
     fn all(&self) -> Vec<Arc<Unit>> {
         self.units.lock().unwrap().values().cloned().collect()
     }
@@ -300,6 +315,7 @@ impl ProfileRuntime {
                 for unit in new.drain(..) {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::count(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::watch(runtime.clone(), unit));
                 }

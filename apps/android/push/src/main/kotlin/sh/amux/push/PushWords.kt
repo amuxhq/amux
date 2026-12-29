@@ -59,6 +59,10 @@ object PushWords {
         is Said.KeyWanted -> {
             val named = firstLine(said.command)
             when {
+                said.new -> {
+                    val vowel = said.key.firstOrNull()?.lowercaseChar() in "aeiou".toSet()
+                    "Needs ${if (vowel) "an" else "a"} ${said.key}"
+                }
                 said.changes.isNotEmpty() -> "Wants to change something at ${said.changes}"
                 named.isNotEmpty() -> "Wants to run $named with your ${said.key}"
                 else -> "Wants to use your ${said.key}"

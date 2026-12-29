@@ -3,7 +3,10 @@
 
 use store::usage::{KEPT_MS, STRETCH_MS};
 use store::{AgentKey, AgentRow, CommitClock, Sqlite};
-use wire::{LimitWindow, Limits, ProviderAccount, Spent, Step, UsageReport};
+use wire::{
+    ActivityAccount, ActivityAgent, ActivityRow, FollowActivityResponse, LimitWindow, Limits,
+    ProviderAccount, Spent, Step, UsageReport,
+};
 
 const OWN: &[u8] = b"own-host";
 const CLOCK: CommitClock = CommitClock {
@@ -123,7 +126,7 @@ fn activity_is_added_up_between_the_edges_asked_for() {
         rows.iter()
             .all(|row| row.model.is_empty() || row.cost_micros.is_none())
     );
-    let since = store.tokens_since(T).unwrap();
+    let since = store.tokens_since(T, false).unwrap();
     assert_eq!(since[&account("a").key("claude", OWN)], 110);
     assert_eq!(since[&account("b").key("claude", OWN)], 11_000);
 }
@@ -293,4 +296,66 @@ fn deleted_agent_keeps_its_title_in_activity() {
     assert_eq!(agents.len(), 1);
     assert_eq!(agents[0].name, "Fix the login bug");
     assert!(agents[0].deleted);
+}
+
+/// A sandbox says again what it used in the quarter of an hour it is in, whole
+/// each time. None of it is this host's own, nor another sandbox's, whatever
+/// the agents there are called.
+#[test]
+fn what_a_sandbox_says_stands_in_place_of_what_it_said_of_the_same_time() {
+    let (mut store, keys) = store_with(&[b"one"]);
+    let own = used(T, Some(account("a@b.c")), "m", 5);
+    store.commit(&keys[0], &[(1, own)], CLOCK).unwrap();
+    let says = |from_ms, rows: &[(u32, u64)]| FollowActivityResponse {
+        from_ms,
+        rows: rows
+            .iter()
+            .map(|(bucket, tokens)| ActivityRow {
+                bucket: *bucket,
+                account_key: b"there".to_vec(),
+                model: "m".into(),
+                input_tokens: *tokens,
+                ..Default::default()
+            })
+            .collect(),
+        agents: vec![ActivityAgent {
+            agent_id: b"one".to_vec(),
+            provider: "claude".into(),
+            name: "theirs".into(),
+            ..Default::default()
+        }],
+        accounts: vec![ActivityAccount {
+            key: b"there".to_vec(),
+            provider: "claude".into(),
+            account: Some(account("a@b.c")),
+        }],
+    };
+    assert_eq!(store.heard_of_sandbox(b"box").unwrap(), None);
+    let mut keep = |of: &[u8], said| store.keep_sandbox_activity(of, &said).unwrap();
+    keep(b"box", says(T, &[(0, 10), (1, 20)]));
+    keep(b"other", says(T, &[(0, 7)]));
+    keep(b"box", says(T + STRETCH_MS, &[(0, 30), (1, 40)]));
+    let newest = store.heard_of_sandbox(b"box").unwrap();
+    assert_eq!(newest, Some(T + 2 * STRETCH_MS));
+
+    let (rows, agents) = store.activity(&[T, T + DAY]).unwrap();
+    let mut tokens: Vec<_> = rows.iter().map(|row| row.input_tokens).collect();
+    tokens.sort_unstable();
+    assert_eq!(tokens, [0, 5, 7, 80]);
+    let who: Vec<_> = agents
+        .iter()
+        .map(|by| (by.sandbox.as_deref(), &*by.name, by.deleted))
+        .collect();
+    assert_eq!(
+        who,
+        [
+            (None, "one", false),
+            (Some(&b"box"[..]), "theirs", true),
+            (Some(&b"other"[..]), "theirs", true),
+        ]
+    );
+    // One account, whoever is signed in to it.
+    let key = account("a@b.c").key("claude", OWN);
+    let since = |in_sandboxes| store.tokens_since(T, in_sandboxes).unwrap()[&key];
+    assert_eq!((since(false), since(true)), (5, 87));
 }

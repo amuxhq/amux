@@ -10,7 +10,7 @@ use wire::ByteKey;
 use crate::ActivityNotice;
 use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
-use crate::approvals::{Typed, asked};
+use crate::approvals::{Typed, TypedNotice, asked};
 use crate::asks::{AskField, Asks, Questions, Writing};
 use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
@@ -156,8 +156,8 @@ pub enum News {
     /// Its agent was deleted from here.
     Deleted(ChatId),
     Files(FilesOf, FilesNews),
-    /// Somebody asked to look through these files.
-    OpenFiles(FilesOf),
+    /// Somebody asked to look through these files, or to read one of them.
+    OpenFiles(FilesOf, Option<ui_format::FileLink>),
     /// Somebody asked to start an agent on this device.
     NewAgentOn {
         profile: ProfileId,
@@ -373,8 +373,17 @@ impl Body {
                     .extend(news.map(|news| News::Previews(id.clone(), news)));
             }
             Act::Files(of, act) => {
-                let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
-                self.news.extend(news.map(|news| News::Files(of, news)));
+                match (self.files(&of), act) {
+                    (Some(files), act) => {
+                        let news = files.act(&of, act, cx);
+                        self.news.extend(news.map(|news| News::Files(of, news)));
+                    }
+                    // Nobody looks through that device yet.
+                    (None, FilesAct::Open { link, .. }) if matches!(of, FilesOf::Device { .. }) => {
+                        self.news.push(News::OpenFiles(of, Some(link)));
+                    }
+                    (None, _) => {}
+                }
             }
             Act::Fleet(id, act) => {
                 let news = self.profile(&id.0).fleet.act(&id.0, act, cx);
@@ -457,6 +466,15 @@ impl Body {
                 };
                 let open = FilesAct::Open { link, aside: false };
                 self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
+            }
+            News::OpenFiles(of @ FilesOf::Device { profile, host }, Some(link)) => {
+                let files = &mut self.profile(&profile.0).files;
+                files.entry(host.0.clone()).or_default();
+                let open = FilesAct::Open {
+                    link: link.clone(),
+                    aside: false,
+                };
+                self.act(Act::Files(of.clone(), open), cx);
             }
             News::OfferAccount {
                 profile,
@@ -948,12 +966,9 @@ impl Body {
             secrets: of(Page::Secrets).map(|(id, at)| at.secrets.page(id, told)),
             secrets_offered: current.is_some_and(|(id, _)| crate::secrets::offered(id, told)),
             sandboxes_around: current
-                .map(|(id, at)| {
-                    let mut around = at.sandboxes.around(id, told);
-                    around.notices.extend(at.secrets.asks(id, told));
-                    around
-                })
+                .map(|(id, at)| at.sandboxes.around(id, told))
                 .unwrap_or_default(),
+            notices: self.notices(told),
             typed: self.typed(told),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
@@ -978,21 +993,54 @@ impl Body {
         }
     }
 
+    /// What there is to say to the person wherever they are. Clients show the
+    /// first, so what waits for their answer comes before what stays as it is.
+    pub fn notices(&self, told: &Told) -> Vec<crate::Notice> {
+        let front = self.accounts.current();
+        let Some((id, at)) = front.and_then(|id| Some((id, self.profiles.get(id)?))) else {
+            return Vec::new();
+        };
+        let questions = at.secrets.question(id, told).into_iter();
+        let questions = questions.chain(at.sandboxes.questions(id, told));
+        let states = at.secrets.states(id).into_iter();
+        let states = states.chain(at.sandboxes.states(id, told));
+        questions.chain(states).collect()
+    }
+
+    /// What a profile is called, where it is not the one in front.
+    fn other_profile(&self, id: &ProfileId, told: &Told) -> Option<String> {
+        if self.accounts.current() == Some(id) {
+            return None;
+        }
+        let listed = crate::accounts::profile(id, told);
+        let named = listed.map(|listed| match listed.label.is_empty() {
+            true => &listed.email,
+            false => &listed.label,
+        });
+        Some(named.cloned().unwrap_or_default())
+    }
+
+    /// The commands in terminals that wait for a key, by the profile they ask:
+    /// every one whose devices are known.
+    pub fn typed_notices(&self, told: &Told) -> Vec<(ProfileId, Vec<TypedNotice>)> {
+        let profiles = told.profiles().newest();
+        let profiles = profiles.into_iter().flat_map(|told| &told.profiles);
+        let of = |profile: &wire::Profile| {
+            let id = profile.id.clone();
+            let other = self.other_profile(&id, told);
+            let waiting = asked::typed_notices(&id, other.as_deref(), told)?;
+            Some((id, waiting))
+        };
+        profiles.filter_map(of).collect()
+    }
+
     /// The asks to pair waiting in every profile, each naming its profile
     /// where it is not the one in front.
     pub fn devices_around(&self, told: &Told) -> DevicesAround {
         let front = self.accounts.current();
         let mut around = DevicesAround::default();
         for (id, profile) in &self.profiles {
-            let label = || {
-                let listed = crate::accounts::profile(id, told);
-                let named = listed.map(|listed| match listed.label.is_empty() {
-                    true => &listed.email,
-                    false => &listed.label,
-                });
-                named.cloned().unwrap_or_default()
-            };
-            let other = (front != Some(id)).then(label);
+            let other = self.other_profile(id, told);
             profile.devices.around(id, other, told, &mut around);
         }
         around.new = front

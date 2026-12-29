@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 use app_embedded::Phone;
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_values::{AccountReply, AccountRequest, BridgeError, Lifecycle};
-pub use guard::{LockWent, SecretLock};
+pub use guard::{LockShown, LockWent, SecretLock};
 #[cfg(unix)]
 pub use page::{
     BarAct, BarButton, BarChanged, BarChoice, BarParent, BarPull, BarShows, DrawnBar, DrawnField,

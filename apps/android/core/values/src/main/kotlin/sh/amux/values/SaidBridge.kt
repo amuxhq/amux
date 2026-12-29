@@ -22,7 +22,12 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
     is SaidData.SetUpProposed ->
         PushSaid.SetUpProposed(repository = data.repository, changes = data.changes)
     is SaidData.KeyWanted ->
-        PushSaid.KeyWanted(key = data.key, changes = data.changes, command = data.command)
+        PushSaid.KeyWanted(
+            key = data.key,
+            new = data.new,
+            changes = data.changes,
+            command = data.command,
+        )
     is SaidData.SandboxStopped -> PushSaid.SandboxStopped(
         runsOn = data.runsOn,
         why = when (data.why) {
@@ -55,7 +60,12 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
     is PushSaid.SetUpProposed ->
         SaidData.SetUpProposed(repository = said.repository, changes = said.changes)
     is PushSaid.KeyWanted ->
-        SaidData.KeyWanted(key = said.key, changes = said.changes, command = said.command)
+        SaidData.KeyWanted(
+            key = said.key,
+            new = said.new,
+            changes = said.changes,
+            command = said.command,
+        )
     is PushSaid.SandboxStopped -> SaidData.SandboxStopped(
         runsOn = said.runsOn,
         why = when (said.why) {

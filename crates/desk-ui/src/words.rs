@@ -6,9 +6,8 @@ pub mod settings;
 pub mod tools;
 
 use app_core::Why;
-use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
-use app_desk::DeskIntent;
+use app_desk::{DeskIntent, Noticed};
 use gui::el::Offer;
 pub use ui_parts::said::{
     Now, bytes, capital, chip_icon, chip_words, count_of, dated, device, duration, explored, facts,
@@ -58,9 +57,12 @@ pub fn keys_said(keys: &str, mac: bool) -> String {
     held.chain([key]).collect::<Vec<_>>().join("+")
 }
 
-/// What the system says of a device asking to pair while nobody looks at the
-/// app: a heading and a line.
-pub fn asks_to_pair(ask: &AskView) -> (String, String) {
+/// What the system says while nobody looks at the app: a heading and a line.
+pub fn noticed(what: &Noticed) -> (String, String) {
+    let ask = match what {
+        Noticed::Command(command) => return (command.title.clone(), command.line.clone()),
+        Noticed::Pairing(ask) => ask,
+    };
     let mut line = format!("Check that {} shows {}.", ask.name, ask.number);
     if let Some(profile) = &ask.other_profile {
         line.push_str(&format!(" It asks your {profile} profile."));

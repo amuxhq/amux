@@ -21,7 +21,8 @@ use wire::{
     FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest,
     ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
     ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
-    PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse, ReadSharedFileRequest,
+    PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
+    ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
     ReadSharedFileResponse, RecoverUnknownMachineRequest, RecoverUnknownMachineResponse,
     SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
     SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
@@ -126,6 +127,15 @@ impl SandboxService for Sandboxes {
             .disconnect_account(&request.get_ref().sandbox_provider_id)
             .map_err(status)?;
         Ok(Response::new(DisconnectSandboxProviderResponse {}))
+    }
+
+    async fn read_provider_usage(
+        &self,
+        request: Request<ReadProviderUsageRequest>,
+    ) -> Result<Response<ReadProviderUsageResponse>, Status> {
+        self.of_a_person(&request)?
+            .read_provider_usage(request.get_ref());
+        Ok(Response::new(ReadProviderUsageResponse {}))
     }
 
     async fn start_task(

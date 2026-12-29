@@ -522,7 +522,9 @@ blobs and the element syntax.
 ### list_secrets
 
 The secrets the person saved, as JSON: each one's name, description and
-websites, never a key. An agent asks for one by exactly its name. In a sandbox
+websites, never a key. On a host that wasn't given the list, as one its person
+did not say is theirs, it says that instead, and that a secret can be asked for
+by a name the person gave. An agent asks for one by its name, in whatever capitals. In a sandbox
 the list is what the devices that control it told it, a value for each secret
 with those three things and nothing else.
 
@@ -534,7 +536,7 @@ person's configuration folders for the key, and then asked for it in the chat.
 
 A web request that takes a key the agent never sees. The agent
 writes `{{name}}` where each key goes, in a header's value or in `basic`, and says
-which secret that is: `saved`, by exactly its name on the list, or `new`, with
+which secret that is: `saved`, by its name on the list, or `new`, with
 the name and the description it suggests and where to make one. Nothing is ever
 matched by a name that is only like it, or by the website: a near miss would put
 a key where it does not belong at one press. It always answers at once: with the website's answer
@@ -617,8 +619,15 @@ keeps it and carries it out (`agent/src/requests/commands.rs`).
 
 It runs in the agent's folder with the agent's environment, and starts the
 program the agent would start by that name. The person is shown that program's
-path where a terminal of their own would start another, and is told where what it
-does is up to files of the project.
+path where a terminal of their own would start another.
+
+Where the command names a file of the project (`agent/src/script.rs`), the host
+compares that file with the main branch at GitHub
+(`git_facts::against_main`), as an agent can commit to its own branch, and the
+person is told where it is another one there, where Git has it nowhere, or where
+it couldn't be compared. Only the file that is named is looked at, never what it
+calls. A script that was the same as on the main branch when the agent asked and
+has been changed since isn't run.
 
 It is one of the agent's background jobs. The job's stop ends it with all it
 started, and so does the agent's end. The chat's Stop leaves it running, as it

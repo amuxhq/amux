@@ -23,6 +23,9 @@ service SandboxService {
   // ones answer what the responses ask.
   rpc ConnectSandboxProvider(stream ConnectSandboxProviderRequest) returns (stream ConnectSandboxProviderResponse);
   rpc DisconnectSandboxProvider(DisconnectSandboxProviderRequest) returns (DisconnectSandboxProviderResponse);
+  // Asks each connected account what it charged, unless that was asked a moment
+  // ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+  rpc ReadProviderUsage(ReadProviderUsageRequest) returns (ReadProviderUsageResponse);
   // Starts an agent in a sandbox of its own. Answers once the sandbox and
   // its chat are written down here, before anything is asked of a provider.
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
@@ -141,7 +144,7 @@ message SandboxProviderStatus {
   // When the next start is to be had, where they are used up.
   optional int64 starts_from_ms = 9;
   // What it costs and has left, as this device last read it there; absent for
-  // a person's own computer and until it has been read.
+  // a person's own computer, and with only the page until it has been read.
   SandboxProviderUsage usage = 10;
 }
 
@@ -170,6 +173,15 @@ message SandboxAllowance {
   // When they are all to be had again.
   int64 renews_at_ms = 3;
 }
+
+// When each stretch money is added up over began, in the person's time zone.
+message ReadProviderUsageRequest {
+  int64 today_from_ms = 1;
+  int64 week_from_ms = 2;
+  int64 month_from_ms = 3;
+}
+
+message ReadProviderUsageResponse {}
 
 message SandboxRepositoryStatus {
   string address = 1;

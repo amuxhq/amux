@@ -211,6 +211,7 @@ pub enum SaidData {
     },
     KeyWanted {
         key: String,
+        new: bool,
         changes: String,
         command: String,
     },
@@ -319,10 +320,12 @@ uniffi::custom_type!(Said, SaidData, {
         },
         Said::KeyWanted {
             key,
+            new,
             changes,
             command,
         } => SaidData::KeyWanted {
             key,
+            new,
             changes,
             command,
         },
@@ -362,10 +365,12 @@ uniffi::custom_type!(Said, SaidData, {
         },
         SaidData::KeyWanted {
             key,
+            new,
             changes,
             command,
         } => Said::KeyWanted {
             key,
+            new,
             changes,
             command,
         },

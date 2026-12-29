@@ -13,7 +13,7 @@ use node::held_here::{Account, Paths};
 use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
-use provider_fakes::script::{Ask, Question, Script, Step};
+use provider_fakes::script::{Ask, Question, Script, Step, TurnTokens};
 use provider_fakes::sign_in::{
     CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
 };
@@ -55,12 +55,24 @@ fn device(name: &str, steps: Vec<Step>) -> HostDecl {
         name: name.to_owned(),
         account: Some("ada".to_owned()),
         router: Some(net_harness::RouterKind::Strict),
-        script: Some(Script {
-            steps,
-            ..Script::default()
-        }),
+        script: Some(plays(steps)),
         ..HostDecl::default()
     }
+}
+
+/// What an agent in a sandbox plays, using something in each turn.
+fn plays(steps: Vec<Step>) -> Script {
+    let mut script = Script {
+        steps,
+        ..Script::default()
+    };
+    script.account.tokens = Some(TurnTokens {
+        input: 100,
+        output: 10,
+        cost: 0.01,
+        ..TurnTokens::default()
+    });
+    script
 }
 
 /// Where a world's machines are, and what reaches them.
@@ -399,10 +411,7 @@ impl World {
                 Ground::Pretend(Arc::new(net.pretend_provider(devices[0], traits).unwrap()))
             }
             Some(real) => {
-                let script = Script {
-                    steps,
-                    ..Script::default()
-                };
+                let script = plays(steps);
                 let forgets = traits.facts.memory.is_some();
                 let machines = OnReal::new(real, script, REAL_IDLE, forgets);
                 Ground::Real(Arc::new(machines))
@@ -1760,6 +1769,53 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         .await;
     assert_eq!(changed, [1], "{there}");
     world.delete("laptop").await;
+    world.end().await;
+}
+
+/// Each device keeps what a sandbox's agents used. It answers with it while the
+/// sandbox sleeps, without waking it, and once it is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_sandbox_used_still_counts_asleep_and_deleted() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let id = world.sandbox.as_bytes().to_vec();
+    // What `device` answers that the sandbox used, and whether its agent is
+    // gone.
+    let used = async |device: &str| {
+        let now = client::Clock::now_ms(&client::SystemClock);
+        const QUARTER: i64 = 15 * 60_000;
+        let until = (now / QUARTER + 1) * QUARTER;
+        let edges = vec![until - 8 * QUARTER, until];
+        let person = world.net.person(device).await.unwrap();
+        let host = person.host(host_id(&world.net, device).as_bytes());
+        let answer = host.activity(edges).await.unwrap();
+        let agents = answer.agents.iter();
+        let there = agents.filter(|agent| agent.sandbox_id == id);
+        let deleted: Vec<bool> = there.map(|agent| agent.deleted).collect();
+        let rows = answer.rows.iter();
+        let of_it = rows.filter(|row| answer.agents[row.agent as usize].sandbox_id == id);
+        (of_it.map(|row| row.tokens()).sum::<u64>(), deleted)
+    };
+    world.until_power(Power::Asleep).await;
+    let kept = async |deleted: bool| {
+        for device in ["desk", "laptop"] {
+            let wanted = (110, vec![deleted]);
+            world
+                .until("both to have what it used", || async {
+                    let has = used(device).await;
+                    (has == wanted)
+                        .then_some(())
+                        .ok_or(format!("{device}: {has:?}"))
+                })
+                .await
+                .unwrap();
+        }
+    };
+    kept(false).await;
+    assert_eq!(world.machines().await[0].power, Power::Asleep);
+    world.delete("laptop").await;
+    kept(true).await;
     world.end().await;
 }
 

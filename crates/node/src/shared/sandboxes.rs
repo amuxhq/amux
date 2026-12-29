@@ -297,7 +297,7 @@ pub fn listed(value: &[u8]) -> Option<ListedSecret> {
     let about = shared_secret::About::decode(&*secret.about).ok()?;
     (!about.name.is_empty()).then_some(ListedSecret {
         name: about.name,
-        description: about.description,
+        description: secret.description,
         websites: about.websites,
     })
 }
@@ -363,7 +363,6 @@ mod tests {
     fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key_or_secret() {
         let about = shared_secret::About {
             name: "Hetzner".to_owned(),
-            description: "Read-only".to_owned(),
             websites: vec!["api.hetzner.cloud".to_owned()],
             key_saved_at_ms: 1,
         };
@@ -371,6 +370,7 @@ mod tests {
             vault: b"VAULT".to_vec(),
             about: about.encode_to_vec(),
             locked: b"LOCKED".to_vec(),
+            description: "Read-only".to_owned(),
         };
         let secret = String::from_utf8(secret.encode_to_vec()).unwrap();
         let mut list = List::default();
@@ -440,7 +440,7 @@ mod tests {
             told,
             ListedSecret {
                 name: about.name,
-                description: about.description,
+                description: "Read-only".to_owned(),
                 websites: about.websites,
             }
         );

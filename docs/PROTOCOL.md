@@ -397,8 +397,10 @@ reaches. The key of each is locked to a vault: a key pair whose public half is
 its name, and whose private half an app guards on each device that was let in,
 in that device's own way. The client locks a key before the daemon is given it
 ([`secret-lock`](../crates/secret-lock/README.md)), so no daemon ever holds a
-key, or the half that opens one. A secret is never changed: saving another in
-place of it deletes the first, and an id is used once.
+key, or the half that opens one. Its name and its websites, which say where the key may go, are locked with the
+key: saving another in place of a secret deletes the first, and an id is used
+once. Its description lies beside the lock, so any of the person's devices can
+change that alone.
 
 An app that can guard a vault keeps `GuardVaults` open and says which it
 guards. Letting another device in is one call to it, `HostService.TakeVaults`,

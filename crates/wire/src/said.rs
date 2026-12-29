@@ -121,6 +121,8 @@ pub enum Said {
     KeyWanted {
         /// The key, as whoever asks calls it: `Hetzner key`.
         key: String,
+        /// It is one the person has not saved, and is asked to paste.
+        new: bool,
         /// The website it would change something at. Empty where it only reads.
         changes: String,
         /// What it would run. Empty for a website.
@@ -275,6 +277,13 @@ pub fn command_word(word: &str) -> String {
     }
 }
 
+/// "a Hetzner key", "an OpenAI API key".
+pub fn one_key(key: &str) -> String {
+    let vowel = key.starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']);
+    let a = if vowel { "an" } else { "a" };
+    format!("{a} {key}")
+}
+
 impl Said {
     /// What asks to be allowed because it takes a key.
     pub fn key_wanted(request: &ApprovalRequest) -> Self {
@@ -290,6 +299,7 @@ impl Said {
         };
         Self::KeyWanted {
             key: names.join(", "),
+            new: request.secrets.iter().any(|one| one.new.is_some()),
             changes,
             command,
         }

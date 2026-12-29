@@ -46,7 +46,7 @@ pub use picker::{
 };
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskFrame, DeskNotice, DeskOffer, DeskPart, DeviceFilesView, MenuView, NotMadeNotice,
+    DeskFrame, DeskNotice, DeskOffer, DeskPart, DeviceFilesView, MenuView, NotMadeNotice, Noticed,
     SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
@@ -90,6 +90,8 @@ pub enum DeskIntent {
     /// Opens Usage at one provider account of the profile in front, by
     /// its key.
     UsageAt(ByteKey),
+    /// Shows the command in a terminal that a notice was about.
+    OpenCommand(ChatId),
     /// Opens what a notice of a device asking to pair was about.
     OpenAsk {
         profile: ByteKey,
@@ -333,6 +335,7 @@ impl Shape for Desk {
                 place.for_ask = false;
             }
             DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
+            DeskIntent::OpenCommand(command) => place.open_command(body, command, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
                 (place.settings, place.window) = (false, Window::Main);
@@ -456,7 +459,7 @@ impl Shape for Desk {
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
-            News::OpenFiles(of) => place.device_files(of),
+            News::OpenFiles(of, _) => place.device_files(of),
             News::NewAgentOn { .. } | News::NewAgentLike(_) => place.open_new_agent(body),
         }
     }
@@ -465,7 +468,7 @@ impl Shape for Desk {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
         place.settle_picker(body, cx.told());
-        place.settle_notices(cx);
+        place.settle_notices(body, cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
         if let Some((chat, terminal)) = asked.clone() {
@@ -584,10 +587,8 @@ impl Place {
             Page::Devices => self.show(Rail::Devices),
             Page::Usage => self.show(Rail::Usage),
             Page::Sandboxes => self.show(Rail::Sandboxes),
-            // A part of the settings.
-            Page::Settings | Page::Secrets => {
-                (self.settings, self.window) = (true, Window::Settings)
-            }
+            Page::Secrets => self.show(Rail::Secrets),
+            Page::Settings => (self.settings, self.window) = (true, Window::Settings),
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,
             // Setup takes the window by itself; a computer buys Pro on

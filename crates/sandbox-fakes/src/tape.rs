@@ -13,7 +13,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    ProviderError, RunOutput, SavedCopy, Size,
+    ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use sandbox_providers::SandboxProvider;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::serve::{Answered, Asked, serve};
 
 /// What the values of these say is about the machine, not about whose it is.
-const KEPT: [&str; 27] = [
+const KEPT: [&str; 34] = [
     "status",
     "state",
     "type",
@@ -37,6 +37,13 @@ const KEPT: [&str; 27] = [
     "init",
     "created_at",
     "createdAt",
+    "timestamp",
+    "started_at",
+    "periodEnd",
+    "subscriptionCurrentPeriodEnd",
+    "start",
+    "end",
+    "last_recorded_at",
     "updatedAt",
     "startedAt",
     "endAt",
@@ -70,6 +77,8 @@ struct Exchange {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 enum Call {
     Check,
+    Sizes,
+    Usage(Since),
     List,
     Create(MachineName, From, Size),
     Start(MachineRef, Size),
@@ -85,6 +94,8 @@ impl Call {
     async fn ask(&self, provider: &dyn SandboxProvider) -> Value {
         match self {
             Call::Check => told(&provider.check().await),
+            Call::Sizes => told(&provider.sizes().await),
+            Call::Usage(since) => told(&provider.usage(*since).await),
             Call::List => told(&provider.list().await),
             Call::Create(name, from, size) => told(&provider.create(name, from, *size, "").await),
             Call::Start(id, size) => told(&provider.start(id, *size).await),
@@ -346,6 +357,15 @@ impl SandboxProvider for Recorded {
         self.by.during(Call::Check, self.adapter.check()).await
     }
 
+    async fn sizes(&self) -> Result<Vec<Size>, ProviderError> {
+        self.by.during(Call::Sizes, self.adapter.sizes()).await
+    }
+
+    async fn usage(&self, since: Since) -> Result<Usage, ProviderError> {
+        let call = Call::Usage(since);
+        self.by.during(call, self.adapter.usage(since)).await
+    }
+
     async fn list(&self) -> Result<Listing, ProviderError> {
         self.by.during(Call::List, self.adapter.list()).await
     }
@@ -515,7 +535,7 @@ pub async fn misunderstood(
 
 #[cfg(test)]
 mod tests {
-    use sandbox_providers::{E2b, Sprites};
+    use sandbox_providers::{Boat, E2b, Sprites};
 
     use super::*;
 
@@ -524,6 +544,23 @@ mod tests {
         assert!(!tape.0.is_empty());
         let wrong = misunderstood(&tape, open).await;
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Each said what it charged for a day of tests.
+    #[tokio::test]
+    async fn what_each_charged_is_understood() {
+        let boat = include_str!("../tapes/boat-usage.json");
+        understands(boat, |at| {
+            Box::new(Boat::at(&format!("{at}/api/v1"), "key"))
+        })
+        .await;
+        let sprites = include_str!("../tapes/sprites-usage.json");
+        understands(sprites, |at| {
+            Box::new(Sprites::at(&format!("{at}/v1"), "key"))
+        })
+        .await;
+        let e2b = include_str!("../tapes/e2b-usage.json");
+        understands(e2b, |at| Box::new(E2b::at(at, at, "key"))).await;
     }
 
     #[tokio::test]

@@ -73,6 +73,7 @@ macro_rules! with_calls {
             Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
             Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
             Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
+            Change Profile SandboxService read_provider_usage ReadProviderUsage(wire::ReadProviderUsageRequest) -> wire::ReadProviderUsageResponse;
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
             Change Profile SandboxService answer_set_up AnswerSetUp(wire::AnswerSetUpRequest) -> wire::AnswerSetUpResponse;
             Change Profile SandboxService set_repository_size SetRepositorySize(wire::SetRepositorySizeRequest) -> wire::SetRepositorySizeResponse;
@@ -86,6 +87,7 @@ macro_rules! with_calls {
 
             Listen Profile SecretService subscribe_secrets Secrets(wire::SubscribeSecretsRequest) -> wire::SubscribeSecretsResponse;
             Change Profile SecretService save_secret SaveSecret($crate::secrets::Typed) -> wire::SaveSecretResponse;
+            Change Profile SecretService save_secret DescribeSecret(wire::SaveSecretRequest) -> wire::SaveSecretResponse;
             Change Profile SecretService delete_secret DeleteSecret(wire::DeleteSecretRequest) -> wire::DeleteSecretResponse;
 
             Converse Host HostService sign_in_program SignInProgram(wire::SignInProgramRequest) -> wire::SignInProgramResponse;

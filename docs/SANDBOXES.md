@@ -526,6 +526,26 @@ for before.
 `sandbox/install.sh`. E2B makes a template from it, once for each
 size.
 
+### What they charge
+
+The Usage page shows it ([the wire](WIRE.md#usage)). An adapter answers three
+calls for it: `sizes`, `usage` and `billing_page`.
+
+| | boat | Sprites | E2B |
+| --- | --- | --- | --- |
+| Asked | `/limits`, `/usage` by label | `/usage` by Sprite | `/events/sandboxes`, and those running now |
+| Gives | hours left of the plan's, and dollars | seconds of processor and memory, bytes kept and written | each run's length, processors and memory |
+| Money is | what it says, at its list prices | reckoned from its price list | reckoned from its price list |
+| Goes back | 31 days at a time | 30 days | 7 days |
+
+- **The prices are constants beside the adapter, each list with its date.**
+  Neither Fly nor E2B has a call that says what was billed, so credits and
+  discounts are missing from what we reckon, and the page says so.
+- **Only amux's machines are counted,** by label or name. boat's hours are
+  those of the whole account.
+- **boat's `/limits` also says which sizes the plan has,** and only those are
+  offered. The others are refused at a create, after a person has picked one.
+
 ### Adding one
 
 1. Write the adapter in `sandbox-providers`: one plain request for each call,
@@ -574,7 +594,9 @@ a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third 
 the provider answered in, with nothing in it of whose account it was.
 `crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
-something else.
+something else. With `--usage` last, it asks only for the sizes and what was
+charged since the day before, and starts nothing; the tapes `…-usage.json` are
+of that.
 
 ### The stories
 

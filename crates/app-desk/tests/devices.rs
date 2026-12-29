@@ -9,7 +9,7 @@ use app_core::kit::{Effect, HostNews, KeysTarget, Kind};
 use app_core::{
     Act, AddStepState, DeviceLine, DevicePlace, FieldId, NotTaken, Offer, Page, PairEnd,
 };
-use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Noticed, Rail, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, Sandboxes, World, shown};
 use wire::ByteKey;
@@ -1370,7 +1370,14 @@ fn taking_an_offer_from_a_device_out_of_reach_says_so_and_the_offer_stands() {
 
 fn notices(app: &TestApp<DeskCore>) -> Vec<String> {
     let notices = app.screen().frame.notices.iter();
-    notices.map(|notice| notice.ask.name.clone()).collect()
+    notices.map(|notice| asks(notice).name.clone()).collect()
+}
+
+fn asks(notice: &DeskNotice) -> &AskView {
+    match &notice.of {
+        Noticed::Pairing(ask) => ask,
+        Noticed::Command(_) => panic!("a device asks: {notice:?}"),
+    }
 }
 
 #[test]
@@ -1379,7 +1386,7 @@ fn an_ask_that_comes_while_amux_is_not_in_front_is_noticed_until_it_is_over() {
     two.here.host(HostNews::Active(false));
     two.studio_asks_the_laptop();
     assert_eq!(notices(&two.here), ["studio"]);
-    let notice = two.here.screen().frame.notices[0].ask.clone();
+    let notice = asks(&two.here.screen().frame.notices[0]).clone();
     assert_eq!(notice.number, only_ask(&two.here).number);
     let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
     two.press_there(&put_away);
@@ -1410,7 +1417,7 @@ fn a_notice_opens_the_question_in_the_profile_it_asked_and_goes() {
     let [notice] = notice.as_slice() else {
         panic!("one ask is noticed: {notice:?}");
     };
-    assert_eq!(notice.ask.other_profile.as_deref(), Some("work"));
+    assert_eq!(asks(notice).other_profile.as_deref(), Some("work"));
     two.here.host(HostNews::Active(true));
     two.here.press(&notice.open);
     two.w.settle();

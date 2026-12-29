@@ -7,6 +7,7 @@ use wire::{
 use super::asked::{Site, To, path};
 use crate::devices::pairing::listed;
 use crate::feed::rows::KeyAnswered;
+use crate::secrets::once::either;
 
 pub(super) const NEEDS_UPDATE: &str = "Wants to use a key";
 pub(super) const CANNOT_SHOW: &str =
@@ -16,6 +17,7 @@ pub(super) const QUERIES_UNTIL_DONE: &str = "Run queries at this address, until 
 pub(super) const READS_AFTER: &str = "It can read there, until it’s done";
 pub(super) const SAVE: &str = "Save in Secrets";
 pub(super) const SAVE_SITE: &str = "Save this site too";
+pub(super) const ALLOW: &str = "Allow";
 pub(super) const PASTE: &str = "Paste the key here";
 pub(super) const NOT_SAVED: &str = "It isn’t saved, so you’re asked for it again next time.";
 pub(super) const CHOOSE_SAVED: &str = "Choose a Saved One…";
@@ -23,17 +25,18 @@ pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
 pub(super) const ADD_NEW: &str = "Add a New One…";
 pub(super) const PASTE_IT: &str = "Paste the Key…";
 pub(super) const IF_YOU_RAN_IT: &str = "Allow it if you just ran this.";
-pub(super) const PROGRAM_GETS_IT: &str = "The program, which could keep it or send it on";
 pub(super) const NOT_THE_USUAL: &str = "Not the one your own terminal would start";
-pub(super) const PROJECT_CODE: &str =
-    "This can run code from the project, which an agent may have changed.";
+/// Of the project's file that a command names, with what there is to look at.
+pub(super) const CHANGED: (&str, &str) = ("This script was changed on this branch.", "See Changes");
+pub(super) const NOT_IN_GIT: (&str, &str) = ("This script isn’t in Git.", READ_IT);
+pub(super) const NOT_COMPARED: (&str, &str) =
+    ("This script couldn’t be compared with GitHub.", READ_IT);
+pub(super) const READ_IT: &str = "Read It";
 pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";
 
 fn a_key(name: &str) -> String {
-    let vowel = name.starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']);
-    let a = if vowel { "an" } else { "a" };
-    format!("{a} {}", key(name))
+    wire::one_key(&key(name))
 }
 
 /// `site` tells several, each of which its field names.
@@ -69,6 +72,15 @@ pub(super) fn runs(names: &[String]) -> String {
 /// the person.
 pub(super) fn typed_on(device: &str) -> String {
     format!("A command on {device}")
+}
+
+/// The same with the keys it waits for, where the person sees nothing of amux.
+pub(super) fn typed_needs(device: &str, names: &[String]) -> String {
+    let typed = typed_on(device);
+    match names {
+        [one] => format!("{typed} needs your {}", key(one)),
+        all => format!("{typed} needs your keys for {}", listed(all)),
+    }
 }
 
 /// With one still to be chosen.
@@ -141,8 +153,7 @@ pub(super) fn chose_this_site(names: &[String]) -> String {
 pub(super) fn opens_elsewhere(secret: &str, devices: &[String]) -> String {
     let which = match devices {
         [] => "another device".to_owned(),
-        [only] => only.clone(),
-        [first @ .., last] => format!("{} or {last}", first.join(", ")),
+        all => either(&all.iter().map(String::as_str).collect::<Vec<_>>()),
     };
     format!(
         "{secret} can’t be opened here. Allow it in the amux app on {which}, or paste the key for \

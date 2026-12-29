@@ -1,11 +1,12 @@
 //! What is left of each provider account, and what the agents used.
 
 use app_core::usage::{
-    AccountLine, AccountPage, ActivityPage, RedeemQuestion, RedeemStanding, Summed, UsagePage,
+    AccountLine, AccountPage, ActivityPage, Charged, CompanyCharges, HoursLeft, RedeemQuestion,
+    RedeemStanding, SandboxCharges, Summed, UsagePage,
 };
 use app_core::{ActivityRange, LimitStanding, LimitView, UsageAccount, UsedView};
 use gui::color::Shade;
-use gui::el::{El, Offer, Opens, column, maybe, nothing, row, words};
+use gui::el::{El, Offer, Opens, column, mark, maybe, nothing, row, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::chart::{self, Meter, Plot, meter, swatch_colour};
@@ -13,7 +14,7 @@ use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marks::provider_mark;
 use ui_parts::said::offer;
 use ui_parts::tile::{initial, tile};
-use ui_parts::usage as said;
+use ui_parts::{icons, usage as said};
 
 use crate::FromApp;
 use crate::controls::{Tone, button, segmented};
@@ -29,11 +30,12 @@ pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
     let look = app.look;
     let accounts = (!view.accounts.is_empty()).then(|| {
         let rows = view.accounts.iter().map(|line| summary(line, app));
-        column([section(look, "Limits", None), group(look, 0.0, rows)]).gap(8.0)
+        column([section(look, "Subscriptions", None), group(look, 0.0, rows)]).gap(8.0)
     });
     let mut parts = vec![
         heading(look, "Usage", None),
         maybe(accounts, |accounts| accounts),
+        maybe(view.sandboxes.as_ref(), |it| sandboxes(it, app)),
     ];
     let shown = view.activity.as_deref();
     parts.extend(activity(view, shown, app));
@@ -113,6 +115,61 @@ fn named(look: &Look, name: &str, under: Option<&str>) -> El<Do> {
     crate::rows::said(look, name, look.body, INK, under)
 }
 
+/// What each company sandboxes run at charges, or has left.
+fn sandboxes(of: &SandboxCharges, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let rows = of.companies.iter().map(|it| company(it, app));
+    let note = words(span(of.note.clone(), look.caption, FAINT));
+    column([
+        section(look, "Sandboxes", None),
+        group(look, 0.0, rows),
+        margin([note]),
+    ])
+    .gap(8.0)
+}
+
+fn company(it: &CompanyCharges, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let mark_of = mark(icons::CLOUD, look.grown(18.0), MUTED);
+    let name = column([
+        words(span(it.name.clone(), look.body.weight(SEMIBOLD), INK)),
+        maybe((!it.about.is_empty()).then_some(&it.about), |about| {
+            words(span(about.clone(), look.caption, MUTED))
+        }),
+    ])
+    .gap(1.0);
+    let opens = match offer::<_, Do>(&it.open) {
+        Offer::Hidden => nothing(),
+        _ => mark(icons::EXTERNAL_LINK, look.grown(14.0), FAINT).stiff(),
+    };
+    let head = row([mark_of.stiff(), name.grow(), opens]).gap(10.0);
+    let under = match &it.figures {
+        Charged::Nothing => nothing(),
+        Charged::Spent { today, week, .. } => {
+            let figure = |name: &str, spent: &Option<String>, ink| {
+                let spent = spent.clone().unwrap_or_default();
+                row([
+                    words(span(name.to_owned(), look.caption, MUTED)).lines(1),
+                    words(span(spent, look.body.even_digits(), ink)).lines(1),
+                ])
+                .gap(8.0)
+            };
+            row([figure("Today", today, INK), figure("7 days", week, INK)]).gap(24.0)
+        }
+        Charged::Hours(hours) => hours_window(look, hours, app),
+    };
+    let whole = column([head, under]).gap(10.0).pad_xy(0.0, 12.0);
+    match offer(&it.open) {
+        Offer::Hidden => whole,
+        does => {
+            let spoken = [it.name.clone(), it.about.clone()];
+            let spoken = spoken.into_iter().filter(|it| !it.is_empty());
+            let spoken = ui_parts::said::facts(spoken);
+            whole.held(HELD).name(spoken).press(does)
+        }
+    }
+}
+
 /// An account on the overview: who it is, and its tightest window.
 fn summary(line_of: &AccountLine, app: &FromApp) -> El<Do> {
     let look = app.look;
@@ -162,11 +219,30 @@ fn standing_ink(standing: LimitStanding, plain: Shade) -> Shade {
 /// One window of a limit: its name, when it resets, what is left, and where
 /// it is headed.
 fn window(look: &Look, limit: &LimitView, app: &FromApp) -> El<Do> {
-    let name = words(span(said::window(limit), look.body, INK));
-    let resets = said::resets(limit, app.now)
-        .map(|resets| words(span(resets, look.caption, MUTED)).lines(1));
+    let words = [said::window(limit), said::left(limit)];
+    let resets = said::resets(limit, app.now);
+    metered(look, limit, words, resets, said::pace(limit, app.now))
+}
+
+/// The hours a plan has, as a limit is drawn.
+fn hours_window(look: &Look, hours: &HoursLeft, app: &FromApp) -> El<Do> {
+    let words = ["This month".to_owned(), hours.left.clone()];
+    let resets = Some(said::renews(hours, app.now));
+    let under = Some(said::of_hours(hours, app.now));
+    metered(look, &hours.window, words, resets, under)
+}
+
+fn metered(
+    look: &Look,
+    limit: &LimitView,
+    [name, left]: [String; 2],
+    resets: Option<String>,
+    under: Option<String>,
+) -> El<Do> {
+    let name = words(span(name, look.body, INK));
+    let resets = resets.map(|resets| words(span(resets, look.caption, MUTED)).lines(1));
     let left = words(span(
-        said::left(limit),
+        left,
         look.body.even_digits(),
         standing_ink(limit.standing, INK),
     ))
@@ -187,11 +263,10 @@ fn window(look: &Look, limit: &LimitView, app: &FromApp) -> El<Do> {
             tall: 6.0,
         },
     );
-    let pace = said::pace(limit, app.now);
     column([
         head,
         meter,
-        maybe(pace, |pace| words(span(pace, look.caption, MUTED))),
+        maybe(under, |pace| words(span(pace, look.caption, MUTED))),
     ])
     .gap(6.0)
 }
@@ -216,9 +291,9 @@ fn activity(view: &UsagePage, shown: Option<&ActivityPage>, app: &FromApp) -> Ve
         let name = said::range(line.range);
         (name, line.picked, offer(&line.pick))
     });
-    let missing = shown.and_then(said::missing);
+    let whose = shown.and_then(said::whose);
     let head = column([
-        section(look, "Activity", missing),
+        section(look, "Activity", whose),
         column([segmented(look, "Range", ranges)]).pad_xy(MARGIN, 0.0),
     ])
     .gap(8.0);

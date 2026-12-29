@@ -23,9 +23,9 @@ public enum Said: Codable, Hashable, Sendable {
     /// `changes` to that: pushed, never on a row.
     case setUpProposed(repository: String, changes: Bool)
     /// It asks its person to allow what takes a key, as whoever asks calls
-    /// it: to change something at the website `changes`, to run `command`, or
-    /// to read where both are empty.
-    case keyWanted(key: String, changes: String, command: String)
+    /// it, one to be pasted where it is `new`: to change something at the
+    /// website `changes`, to run `command`, or to read where both are empty.
+    case keyWanted(key: String, new: Bool, changes: String, command: String)
     /// Its sandbox can't start until its person does something: pushed, never
     /// on a row. `runsOn` is what the sandbox runs on: `boat`.
     case sandboxStopped(runsOn: String, why: SandboxStop)
@@ -74,6 +74,7 @@ public enum Said: Codable, Hashable, Sendable {
 
     private enum KeyWantedKeys: String, CodingKey {
         case key
+        case new
         case changes
         case command
     }
@@ -145,6 +146,7 @@ public enum Said: Codable, Hashable, Sendable {
                 keyedBy: KeyWantedKeys.self, forKey: .keyWanted)
             self = .keyWanted(
                 key: try _fields.decode(String.self, forKey: .key),
+                new: try _fields.decode(Bool.self, forKey: .new),
                 changes: try _fields.decode(String.self, forKey: .changes),
                 command: try _fields.decode(String.self, forKey: .command))
         case .sandboxStopped:
@@ -194,11 +196,12 @@ public enum Said: Codable, Hashable, Sendable {
                 keyedBy: SetUpProposedKeys.self, forKey: .setUpProposed)
             try _fields.encode(repository, forKey: .repository)
             try _fields.encode(changes, forKey: .changes)
-        case .keyWanted(let key, let changes, let command):
+        case .keyWanted(let key, let new, let changes, let command):
             var _container = encoder.container(keyedBy: Tag.self)
             var _fields = _container.nestedContainer(
                 keyedBy: KeyWantedKeys.self, forKey: .keyWanted)
             try _fields.encode(key, forKey: .key)
+            try _fields.encode(new, forKey: .new)
             try _fields.encode(changes, forKey: .changes)
             try _fields.encode(command, forKey: .command)
         case .sandboxStopped(let runsOn, let why):

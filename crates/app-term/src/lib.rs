@@ -33,7 +33,7 @@ pub use frame::{
 pub use keys::{Code, Key};
 pub use needs::Needs;
 use place::Place;
-pub use place::{REPORT_KEY, SANDBOXES_KEY, SETTINGS_KEY, USAGE_KEY};
+pub use place::{REPORT_KEY, SANDBOXES_KEY, SECRETS_KEY, SETTINGS_KEY, USAGE_KEY};
 
 /// The terminal client's core.
 pub type TermCore = Core<Term>;
@@ -231,7 +231,7 @@ impl Shape for Term {
             // The terminal browses no device's files, and offers no shells:
             // the person is in one already.
             News::Files(FilesOf::Device { .. }, _)
-            | News::OpenFiles(_)
+            | News::OpenFiles(..)
             | News::Terminals(..)
             | News::Previews(..) => {}
             News::NewAgentLike(_) => place.new_agent(),

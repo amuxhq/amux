@@ -14,7 +14,10 @@ use link_layer::net_error::from_status;
 use tokio::sync::mpsc;
 use tonic::Status;
 use wire::sign_in_program_request::Step;
-use wire::{ErrorCode, SandboxConfig, SharedSandbox, SignInProgramRequest, SignInProgramResponse};
+use wire::{
+    ErrorCode, SandboxConfig, SandboxPurpose, SharedSandbox, SignInProgramRequest,
+    SignInProgramResponse,
+};
 
 use super::{Runtime, Unit, awake};
 use crate::HostId;
@@ -85,7 +88,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     let id = HostId::new_v4();
     let sandbox = SharedSandbox {
         provider_id: provider_id.as_bytes().to_vec(),
-        for_sign_in: true,
+        purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };
     me.make_sandbox(id, sandbox, SandboxConfig::default(), None)

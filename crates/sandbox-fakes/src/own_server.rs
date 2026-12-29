@@ -18,7 +18,7 @@ use tower::{Service, ServiceExt as _};
 
 /// The server whose service answers on `socket`.
 pub fn at(socket: &str) -> Arc<dyn SandboxProvider> {
-    Arc::new(Server::new(Socket(socket.into())))
+    Arc::new(Server::new(Socket(socket.into()), None))
 }
 
 /// Connects afresh for each call: a story deletes what it made from another

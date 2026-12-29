@@ -13,19 +13,19 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    AnswerSetUpRequest, AnswerSetUpResponse, ConnectSandboxProviderRequest,
-    ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
-    DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
-    DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
-    FindFilesRequest, FindFilesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
-    ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest,
-    SetFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
-    ShareFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
-    sign_in_for_sandboxes_request,
+    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse,
+    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
+    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
+    DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
+    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse,
+    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
+    ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
+    SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest, SetFileResponse,
+    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
+    SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
+    StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest, SubscribeSandboxesResponse,
+    UseBiggerMachineRequest, UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -217,6 +217,18 @@ impl SandboxService for Sandboxes {
             .answer_set_up(sandbox, asked.number, asked.answer())
             .map_err(status)?;
         Ok(Response::new(AnswerSetUpResponse {}))
+    }
+
+    async fn build_clean_copy(
+        &self,
+        request: Request<BuildCleanCopyRequest>,
+    ) -> Result<Response<BuildCleanCopyResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let asked = request.into_inner();
+        runtime
+            .build_clean_copy(&asked.repository, &asked.provider_id)
+            .map_err(status)?;
+        Ok(Response::new(BuildCleanCopyResponse {}))
     }
 
     async fn set_repository_size(

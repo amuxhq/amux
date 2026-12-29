@@ -125,6 +125,8 @@ pub struct SavedCopy {
     /// Since when, in ms since 1970, nothing has used it, at a provider that
     /// clears a disk left alone.
     pub idle_since: Option<Ms>,
+    /// What it takes, at one that says so.
+    pub disk_bytes: Option<u64>,
 }
 
 /// Every machine and copy in the account whose name is amux's. Whole, but
@@ -285,6 +287,12 @@ pub struct Facts {
     /// A machine takes the size it is started at. Where it does not, a size
     /// is for good.
     pub resizes: bool,
+    /// What a new machine begins as, by a name another has not. None where
+    /// nothing says when that changes.
+    pub base: Option<String>,
+    /// How often a copy may be made of a machine made from the last one. None:
+    /// no end to it is known.
+    pub updates: Option<u32>,
 }
 
 impl Facts {
@@ -334,6 +342,8 @@ mod tests {
             default_size: size(2, 4),
             sizes: vec![size(2, 4), size(4, 8), size(8, 16)],
             resizes: true,
+            base: None,
+            updates: None,
         };
         for (asked, given) in [(4, 4), (6, 8), (8, 8), (64, 16)] {
             assert_eq!(facts.nearest(size(1, asked)).memory_gb, given);

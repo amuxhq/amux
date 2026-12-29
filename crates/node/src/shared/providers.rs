@@ -190,10 +190,20 @@ impl ProfileRuntime {
     /// The machines `host` holds, asked for over the link to it, or here
     /// when it is this host.
     fn machines_on(self: &Arc<Self>, host: HostId) -> Arc<dyn SandboxProvider> {
-        Arc::new(Server::new(ToHost {
+        let standing = self
+            .host_entry_of(host)
+            .and_then(|entry| entry.sandbox_server?.standing);
+        let base = match standing {
+            Some(wire::sandbox_server::Standing::Held(held)) => {
+                Some(held.base).filter(|base| !base.is_empty())
+            }
+            _ => None,
+        };
+        let to = ToHost {
             runtime: Arc::downgrade(self),
             host,
-        }))
+        };
+        Arc::new(Server::new(to, base))
     }
 
     /// Forgets the key of the account `id` on every device. What its machines

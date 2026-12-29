@@ -44,16 +44,43 @@ pub(super) fn write(home: &Path, repository: Option<Stands>) -> Result<(), Strin
     Ok(())
 }
 
+/// This machine's, as people call it.
+pub(super) fn processor() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "ARM",
+        _ => "x86",
+    }
+}
+
+/// What holds for every script, whoever writes it and wherever it is kept.
+const RULES: &str = "\
+- `.agents/setup` works on a fresh machine without you, and again on one it already set up: there \
+it skips large data that is already loaded, such as a database dump.
+- `.agents/resume` runs each time a machine starts, and is safe to run twice. Put there what has to \
+start again, and any line you add to a `.env` file, because every new sandbox gets a fresh one.
+- Both work on ARM and on x86: ask `uname -m` where a download differs.
+- Keep secrets out of both.
+- Some machines don't keep `~/.cache`: install nothing there that a later start needs.
+";
+
 fn text(repository: Option<Stands>) -> String {
     let set_up = match repository {
-        None | Some(Stands::SaysItself) => "",
-        Some(Stands::Saved) => {
+        None => String::new(),
+        Some(Stands::SaysItself) => format!(
+            "
+New sandboxes here start from `.agents/setup` in this repository. If it's wrong, or you added \
+something every future agent would benefit from, change it with your work:
+
+{RULES}"
+        ),
+        Some(Stands::Saved) => format!(
             "
 New sandboxes here start from `.agents/setup`. If it's wrong, or you added something every future \
-agent would benefit from, update it and call `propose_setup` once, just before you end your turn.
-"
-        }
-        Some(Stands::First) => {
+agent would benefit from, update it and call `propose_setup` once, just before you end your turn:
+
+{RULES}"
+        ),
+        Some(Stands::First) => format!(
             "
 The rest is for the agent the person talks to. If another agent started you, you are a subagent: \
 skip it, and install what your work needs.
@@ -61,11 +88,8 @@ skip it, and install what your work needs.
 This repository isn't set up yet. Do that first, then the task.
 
 - Work out the steps the setup needs and track them in your task list, with the person's task last.
-- Get the project running here, and write what it took in `.agents/setup`, so it works on a fresh \
-machine without you, and again on one it already set up, where it skips large data that is already \
-loaded, such as a database dump. `.agents/resume` runs each time a machine \
-starts: put there what has to start again, and any line you add to a `.env` file, because every new \
-sandbox gets a fresh one. It must be safe to run twice. Keep secrets out of both.
+- Get the project running here, and write what it took in `.agents/setup`.
+{RULES}\
 - Stop once you're fairly confident another agent could start work: it builds, the app starts, and \
 a quick test or two passes. Don't run whole test suites or fix failing tests. This should take \
 minutes. If one part is slow or stubborn, leave it out and say so.
@@ -74,13 +98,12 @@ later agent can propose a fix.
 
 If the person asks you to skip this, skip it.
 "
-        }
-        Some(Stands::NotSetUp) => {
-            "
+        ),
+        Some(Stands::NotSetUp) => "
 This repository isn't set up. Install what your work needs, and call `propose_setup` only if the \
 person asks for a setup.
 "
-        }
+        .to_owned(),
     };
     format!(
         "{HEADING}

@@ -13,7 +13,7 @@ use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
-    SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    SandboxPurpose, SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -22,7 +22,7 @@ use super::{Runtime, Standing, Unit, tells};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{LISTED, SANDBOX, sandbox_values};
+use crate::shared::sandboxes::{LISTED, SANDBOX, SetUpAt, sandbox_values};
 use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
@@ -71,8 +71,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             values = Some(given);
         }
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
-        if said.copy_is_old && !is_deleted {
-            me.refresh_copy(&sandbox);
+        if let Some(script) = said.copy_is_old_for.filter(|_| !is_deleted) {
+            me.refresh_copy(unit.id, &sandbox, &script);
         }
         if let Some(proposal) = said.proposal.filter(|_| !is_deleted)
             && let Err(error) = me.hears_proposal(unit.id, &sandbox, &proposal)
@@ -356,10 +356,11 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
-        let mut values = self
-            .shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, sandbox.for_copy));
-        if sandbox.for_sign_in {
+        let purpose = sandbox.purpose();
+        let mut values = self.shared().read(|list| {
+            sandbox_values(list, &sandbox.repository, purpose == SandboxPurpose::Copy)
+        });
+        if purpose == SandboxPurpose::SignIn {
             let agents = [SIGN_IN, LISTED];
             values.retain(|value| !agents.iter().any(|of| value.name.starts_with(of)));
         }
@@ -418,7 +419,7 @@ impl ProfileRuntime {
                     // It starts from another then, or waits for one.
                     (Err(ProviderError::Gone), From::Copy(copy)) => {
                         let busy = |said: String| ProviderError::busy(said);
-                        self.copy_is_gone(&sandbox.repository, copy)
+                        self.copy_is_gone(&SetUpAt::of(sandbox), copy)
                             .map_err(|error| busy(error.message))?;
                         self.change_sandbox(unit, |sandbox| sandbox.machine = None)?;
                         let said = "what its repository's sandboxes start from is gone";

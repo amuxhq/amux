@@ -211,15 +211,21 @@ Read a setup before you accept it, above all when the chat works on somebody
 else's pull request. Every later sandbox runs it, with your sign-ins there.
 
 When your packages change, the next sandbox updates itself before its agent
-starts, and amux saves a new disk for those after it.
+starts. As your default branch moves on, amux brings the saved disk up to date
+in the background, once a day at most and only while you use the repository. Now
+and then it starts over on a clean machine, so that nothing old piles up. If that
+fails, new sandboxes go on starting from the disk you had. With sandboxes at two
+places, each has its own disk and all share one script.
 
 To have the same setup everywhere, commit your own script as `.agents/setup`.
 amux then uses that one and asks you nothing. It runs as a shell script in a
 fresh clone, on Ubuntu, and may run more than once, so have it skip large data
-that is already loaded, such as a database dump. Put what has to be started
-each time, such as a database, in `.agents/resume`. If the project needs
-settings that your shared `.env` file hasn't got, add those there too: every
-sandbox gets `.env` as you shared it.
+that is already loaded, such as a database dump. Not every machine has the same
+kind of processor, so have it ask `uname -m` where a download is for ARM or x86.
+boat empties `~/.cache` now and then, so install nothing there. Put what has to
+be started each time, such as a database, in `.agents/resume`. If the project
+needs settings that your shared `.env` file hasn't got, add those there too:
+every sandbox gets `.env` as you shared it.
 
 Before amux keeps the disk, it takes off your sign-ins and the files you shared.
 Each new sandbox gets them again. What your setup itself wrote stays, so have it

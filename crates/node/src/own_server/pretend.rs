@@ -456,7 +456,7 @@ impl MachineService for PretendServer {
         &self,
         _: Request<SaveMachineCopyRequest>,
     ) -> Answer<SaveMachineCopyResponse> {
-        Ok(Response::new(SaveMachineCopyResponse {}))
+        Ok(Response::new(SaveMachineCopyResponse::default()))
     }
 
     async fn delete_machine_copy(

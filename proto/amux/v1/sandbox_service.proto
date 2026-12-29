@@ -33,6 +33,9 @@ service SandboxService {
   rpc ProposeSetUp(ProposeSetUpRequest) returns (ProposeSetUpResponse);
   // The person's answer to a sandbox's proposal, which may be asleep.
   rpc AnswerSetUp(AnswerSetUpRequest) returns (AnswerSetUpResponse);
+  // Sets the repository up anew on a machine as the provider makes them, for
+  // new sandboxes there to start from.
+  rpc BuildCleanCopy(BuildCleanCopyRequest) returns (BuildCleanCopyResponse);
   // Sets the size a repository's new sandboxes get.
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
@@ -135,21 +138,33 @@ message SandboxProviderStatus {
 message SandboxRepositoryStatus {
   string address = 1;
   SandboxSize size = 2;
-  repeated PreparedCopy copies = 3;
   // What new sandboxes are set up with, where a person said yes to it.
-  SharedSetUpScript set_up = 4;
+  SharedSetUpScript set_up = 3;
+  // How that is where they were run.
+  repeated RepositoryAtProvider at = 4;
   repeated string file_paths = 5;
   // Those of them that the branch of a sandbox has in Git, which is what that
   // sandbox works with.
-  repeated string files_in_git = 10;
-  // How the making of its newest copy stands.
-  SetUpStanding copy_standing = 6;
+  repeated string files_in_git = 6;
   // Why it could not be set up, and the chat that says more; empty where it
   // could, or nobody has tried.
   string not_set_up = 7;
   AgentRef not_set_up_chat = 8;
   // The first sandbox of it sets it up.
   bool sets_up_first = 9;
+}
+
+// The copy a repository's new sandboxes at one provider start from.
+message RepositoryAtProvider {
+  bytes provider_id = 1;
+  // How the making of the newest one stands.
+  SetUpStanding standing = 2;
+  // Absent where there is none to start from.
+  optional int64 copy_made_at_ms = 3;
+  // Where the provider says it.
+  optional uint64 copy_disk_bytes = 4;
+  // Why the newest was not made.
+  string said = 5;
 }
 
 // New sandboxes start ready, because of what this agent proposed.
@@ -305,6 +320,13 @@ enum SetUpAnswer {
 }
 
 message AnswerSetUpResponse {}
+
+message BuildCleanCopyRequest {
+  string repository = 1;
+  bytes provider_id = 2;
+}
+
+message BuildCleanCopyResponse {}
 
 message SetRepositorySizeRequest {
   string repository = 1;

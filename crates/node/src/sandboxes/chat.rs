@@ -12,7 +12,7 @@ use store::AgentRow;
 use wire::inventory_event::Of;
 use wire::{Phase, SharedChat, SharedSandbox};
 
-use super::{Runtime, Unit, awake};
+use super::{Look, Runtime, Unit, awake};
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::sandboxes;
 use crate::{HostId, pairing};
@@ -122,16 +122,18 @@ impl ProfileRuntime {
         (now != sandbox.chat).then_some(now).flatten()
     }
 
-    /// The sandbox that has to be up before the chat `agent` can be shown at
-    /// all: nothing of what it says was ever copied here.
-    pub(crate) async fn holds_unread(&self, agent: &[u8]) -> Option<HostId> {
+    /// Has the sandbox that the chat `agent` is in looked at. The sandbox too
+    /// where it has to be up before the chat can be shown at all: nothing of
+    /// what it says was ever copied here.
+    pub(crate) async fn looks_at(&self, agent: &[u8]) -> Option<(Look, Option<HostId>)> {
         let agent = agent.to_vec();
         let row = self.read_store(move |store| store.agent_by_id(&agent));
         let row = row.await.ok()?.ok()??;
         let host = HostId::from_slice(&row.agent.host).ok()?;
         // What a chat that is only waited for opens with is of no generation.
         let unread = row.complete_from_order.is_none() || row.source_generation == 0;
-        (unread && self.sandboxes.get(host).is_some()).then_some(host)
+        let look = self.sandboxes.get(host)?.look();
+        Some((look, unread.then_some(host)))
     }
 }
 

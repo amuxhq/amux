@@ -1028,7 +1028,7 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     });
     told.await.unwrap();
     // With the server's amux gone, nothing else reaches it.
-    world.net.stop_daemon("server").await.unwrap();
+    world.net.kill_daemon("server").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.
@@ -2281,9 +2281,15 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     world.until_says("desk", OPENED).await;
     let mut opened = world.observe("desk").await;
     let is_whole = |events: &[wire::SessionEvent]| {
-        let texts = texts(events);
-        let asked = texts.iter().filter(|text| *text == "Open the shop.");
-        says(events, OPENED) && asked.count() == 1
+        // A turn that ends tells what is in it again.
+        let items = events.iter().flat_map(|event| match &event.of {
+            Some(wire::session_event::Of::Item(item)) => std::slice::from_ref(item),
+            Some(wire::session_event::Of::Turn(turn)) => &turn.shown,
+            _ => &[],
+        });
+        let asked = items.filter(|item| item.text == "Open the shop.");
+        let asked: std::collections::BTreeSet<_> = asked.map(|item| &item.key).collect();
+        says(events, OPENED) && asked.len() == 1
     };
     let patience = world.ground.patience();
     opened.observe_until(is_whole, patience).await.unwrap();
@@ -2594,8 +2600,8 @@ async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
     world.start("desk").await;
     world
         .until("the machine to be asked for", || async {
-            let shared = world.shared("desk");
-            let asked = shared.is_some_and(|shared| shared.machine.is_some());
+            // The desk writes down that it asks before it does.
+            let asked = folders.rules().went_wrong(Verb::Create);
             asked.then_some(()).ok_or("not yet")
         })
         .await

@@ -73,6 +73,16 @@ pub type EdgeHook = Arc<dyn Fn(&str, &mut EdgeOptions) + Send + Sync>;
 /// retention budget, on everything the host starts with.
 pub type LaunchHook = Arc<dyn Fn(&str, &mut Launch) + Send + Sync>;
 
+/// How a daemon goes down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Down {
+    Crash,
+    /// Shut down for another to take its place.
+    Restart,
+    /// Shut down for good, by somebody.
+    Stop,
+}
+
 /// Which clock the daemons' policy timers run on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClockMode {
@@ -602,7 +612,7 @@ impl Net {
                         said = format!("{said}; it would not stop ({why}), so it was killed");
                     }
                 }
-                None => self.take_down(name, false).await?,
+                None => self.take_down(name, Down::Crash).await?,
             }
         }
         if let Some(process) = &process {

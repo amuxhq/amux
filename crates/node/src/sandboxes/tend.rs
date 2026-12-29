@@ -667,9 +667,9 @@ pub(super) async fn hold(runtime: Runtime, unit: Arc<Unit>) {
 /// Says to whatever holds the sandbox's machine that somebody here looks at
 /// it, for as long as they do, whether or not it is up.
 pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
-    let mut wants = unit.wants.subscribe();
+    let mut looks = unit.looks.subscribe();
     loop {
-        if wants.wait_for(|wants| *wants > 0).await.is_err() {
+        if looks.wait_for(|looks| *looks > 0).await.is_err() {
             return;
         }
         let Some(me) = runtime.upgrade() else { return };
@@ -686,7 +686,7 @@ pub(super) async fn watch(runtime: Runtime, unit: Arc<Unit>) {
         };
         let let_go = tokio::select! {
             () = watching => false,
-            _ = wants.wait_for(|wants| *wants == 0) => true,
+            _ = looks.wait_for(|looks| *looks == 0) => true,
         };
         if !let_go && !waits(&runtime, &unit).await {
             return;

@@ -3,7 +3,8 @@
 //! half for power (see `supervisor::keep_awake`); only the daemon knows when
 //! an agent works.
 //!
-//! Each profile follows its own inventory for its own agents' phases, and
+//! Each profile follows its own inventory for the phases of its own agents and
+//! of those in sandboxes this machine holds, which are hosts of their own, and
 //! the installation holds one assertion while any profile has a working
 //! agent and `keep_awake` is on. Only a supervised install takes the
 //! assertion: one whose service manager runs the daemon has never kept the
@@ -41,7 +42,7 @@ const REOPEN: Duration = Duration::from_secs(1);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Wanted {
     pub(crate) keep_awake: bool,
-    /// The profiles with an agent of their own working now.
+    /// The profiles with an agent working on this machine now.
     pub(crate) working: BTreeSet<ProfileId>,
 }
 
@@ -100,8 +101,8 @@ impl Awake {
     }
 }
 
-/// Follows one profile's own agents and tells `awake` whether any of them
-/// is working, until the task is aborted.
+/// Follows one profile's agents and tells `awake` whether any of them is
+/// working on this machine, until the task is aborted.
 pub(crate) fn follow(
     runtime: Weak<ProfileRuntime>,
     profile: ProfileId,
@@ -116,27 +117,45 @@ pub(crate) fn follow(
             let opened = live.subscribe_inventory().await;
             drop(live);
             if let Ok(mut inventory) = opened {
+                // Those whose agents work on this machine: itself, and each of
+                // its sandboxes that is up. One asleep keeps the phase its agent
+                // had, and does nothing.
+                let mut here = BTreeSet::from([own.clone()]);
                 let mut working = BTreeSet::new();
                 while let Some(event) = inventory.next().await {
                     match &event.of {
-                        Some(Of::Agent(agent)) if agent.host_id == own => {
-                            if agent.phase() == wire::Phase::Working
-                                && agent.lifecycle() != wire::Lifecycle::Exited
-                            {
-                                working.insert(agent.agent_id.clone());
-                            } else {
-                                working.remove(&agent.agent_id);
-                            }
+                        Some(Of::Agent(agent)) => {
+                            let works = agent.phase() == wire::Phase::Working
+                                && agent.lifecycle() != wire::Lifecycle::Exited;
+                            let agent = (agent.host_id.clone(), agent.agent_id.clone());
+                            match works {
+                                true => working.insert(agent),
+                                false => working.remove(&agent),
+                            };
                         }
-                        Some(Of::AgentRemoved(removed)) if removed.host_id == own => {
-                            working.remove(&removed.agent_id);
+                        Some(Of::AgentRemoved(removed)) => {
+                            working.remove(&(removed.host_id.clone(), removed.agent_id.clone()));
+                        }
+                        Some(Of::Host(host)) if host.host_id() != own => {
+                            let Some(live) = runtime.upgrade() else {
+                                return;
+                            };
+                            let id = host.host_id().to_vec();
+                            match host.online().is_some() && live.holds_sandbox(&id) {
+                                true => here.insert(id),
+                                false => here.remove(&id),
+                            };
+                        }
+                        Some(Of::HostRemoved(removed)) => {
+                            here.remove(&removed.host_id);
                         }
                         _ => continue,
                     }
                     let Some(awake) = awake.upgrade() else {
                         return;
                     };
-                    awake.working(profile, !working.is_empty());
+                    let works = working.iter().any(|(host, _)| here.contains(host));
+                    awake.working(profile, works);
                 }
             }
             let Some(awake) = awake.upgrade() else {

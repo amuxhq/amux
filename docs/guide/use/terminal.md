@@ -481,7 +481,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux status` | Whether amux is running, its version, and each account |
 | `amux update` | Install the latest release now ([Updates and channels](updates.md)) |
 | `amux config get`, `set`, `unset`, `edit` | Read and change settings |
-| `amux server start`, `amux server stop` | Start or stop amux. Stopping it leaves your agents running. |
+| `amux server start`, `amux server stop` | Start or stop amux. Stopping it leaves your agents running, and puts [sandboxes on this device](sandboxes.md#use-your-own-server) to sleep. |
 | `amux dump` | Save a report for troubleshooting ([Troubleshooting](troubleshooting.md)) |
 | `amux uninstall` | Remove amux from this device |
 

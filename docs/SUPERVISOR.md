@@ -260,7 +260,7 @@ come straight back.
   every OS; where that fails and the OS has signals, it sends SIGTERM to the
   pid recorded in `supervisor.lock`. The supervisor then stops its daemon (on
   Unix SIGTERM, on Windows, which has no signals, closing the activation
-  pipe), up to the 30-second stop deadline, then a kill, and exits cleanly.
+  pipe), having said on the pipe that this stop is for good, up to the 30-second stop deadline, then a kill, and exits cleanly.
   The CLI waits up to 45 seconds for both locks to be released and prints
   `Stopped amux supervise and its daemon.`
 - **Without a supervisor**, `amux server stop` asks the daemon to shut down
@@ -290,14 +290,18 @@ One pair of anonymous pipes joins the supervisor to its daemon. The supervisor
 names both ends to the child in `AMUX_SUPERVISOR_PIPE` (file descriptors on
 Unix, handle values on Windows); the daemon takes them out of its environment
 before anything else runs, so nothing it starts inherits them. The pipe carries
-three things:
+four things:
 
 1. **`prepared`**, written by the daemon once it has taken the installation
    lock, opened its stores and looked at every agent directory without
    writing to any of them.
 2. **`go`**, the supervisor's answer. Only after `go` does the daemon finish
    its startup sweep, bind its sockets and serve.
-3. **End of file**, meaning the supervisor is gone. The daemon shuts down
+3. **`stop` or `restart`**, written before the supervisor ends the daemon: for
+   good, or to start it again, as onto an update. A daemon that holds sandboxes
+   puts them to sleep before the first and leaves them running through the
+   second. The signal alone doesn't say which it is.
+4. **End of file**, meaning the supervisor is gone. The daemon shuts down
    cleanly, so whoever starts a supervisor next gets a fresh daemon under it.
 
 A daemon with no pipe has no supervisor and goes straight on. Before `go`,
@@ -547,7 +551,7 @@ it never restarts the daemon to update itself.
 
 Under `keep_awake = true`, the default, the machine stays awake on power
 whenever amux runs, so a phone can start an agent on it while nobody is at
-it, and on battery only while one of its agents is working, so a laptop
+it, and on battery only while an agent is working there, so a laptop
 unplugged and idle is not drained by amux. The setting takes effect when it
 changes, through a client's settings or `amux config`, with nothing
 restarted.
@@ -556,9 +560,9 @@ The two halves have two holders. The supervisor holds the one for power for
 its whole lifetime, so it survives daemon restarts and the gap during an
 update (letting go as it hands over to the build it installed, which takes
 its own); it reads `keep_awake` again every two seconds. The daemon holds the
-one battery honours while any profile has one of its own agents working,
-which it learns from each profile's own inventory, and drops it as the last
-turn ends or the setting goes off. An install without a supervisor holds
+one battery honours while any profile has an agent working on this machine or
+in a sandbox it holds, which it learns from each profile's own inventory, and
+drops it as the last turn ends or the setting goes off. An install without a supervisor holds
 neither.
 
 | Platform | Supervisor (on power) | Daemon (while an agent works) |

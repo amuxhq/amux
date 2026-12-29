@@ -272,9 +272,16 @@ impl Child {
 
     /// Asks the child to stop: SIGTERM on Unix; on Windows, which has no
     /// signals, closing the pipe, whose end of file the daemon exits on.
-    pub fn ask_to_stop(&mut self) {
+    /// Whether that is `for_good` is on the pipe before either.
+    pub fn ask_to_stop(&mut self, for_good: bool) {
         if self.has_exited() {
             return;
+        }
+        let word = crate::activation::stops(for_good);
+        if let Some(go) = &mut self.go
+            && let Err(error) = writeln!(go, "{word}")
+        {
+            tracing::warn!(%error, "could not tell the daemon why it stops");
         }
         match self.process.ask_to_stop() {
             Ok(()) => {}

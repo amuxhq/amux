@@ -29,7 +29,7 @@ use vmd::{Config, Done, First, Host, Machine, Parts};
 use wire::MachinesPreparing;
 use wire::update_machine_service_request::Part;
 
-use crate::programs::{Inside, Programs};
+use crate::programs::{Inside, Programs, lock};
 
 #[derive(Clone)]
 pub struct PretendHost(Arc<Shared>);
@@ -93,7 +93,9 @@ impl Uses {
 
 #[derive(Default)]
 struct One {
-    folder: PathBuf,
+    /// None until something is done with it. A test may say what it has as
+    /// soon as it was made, which is before that.
+    folder: Option<PathBuf>,
     process: Option<Process>,
     network: bool,
     boot: u32,
@@ -164,14 +166,14 @@ impl PretendHost {
     }
 
     pub fn has(&self) -> MutexGuard<'_, Has> {
-        self.0.has.lock().unwrap()
+        lock(&self.0.has)
     }
 
     /// Has the machine called `name` have this much memory now, and
     /// `grows_mib` more each second it runs.
     pub fn has_memory(&self, name: &str, memory_mib: u64, grows_mib: u64) {
         let mut machines = self.machines();
-        let uses = &mut machines.get_mut(name).expect("it was started").uses;
+        let uses = &mut machines.entry(name.to_owned()).or_default().uses;
         (uses.memory_mib, uses.grows_mib) = (memory_mib, grows_mib);
         uses.since = Instant::now();
     }
@@ -179,7 +181,7 @@ impl PretendHost {
     /// Has it have this much on the disk for itself.
     pub fn has_disk(&self, name: &str, bytes: u64) {
         let mut machines = self.machines();
-        machines.get_mut(name).expect("it was started").uses.disk = bytes;
+        machines.entry(name.to_owned()).or_default().uses.disk = bytes;
     }
 
     /// How far getting its image is; none once it is ready.
@@ -189,7 +191,7 @@ impl PretendHost {
 
     /// The manifest and the program it was last handed.
     pub fn handed(&self) -> Option<(Vec<u8>, Vec<u8>)> {
-        self.0.handed.lock().unwrap().take()
+        lock(&self.0.handed).take()
     }
 
     /// Returns once somebody had it turned off.
@@ -200,7 +202,7 @@ impl PretendHost {
     /// The folder of the machine called `name`, once it was started.
     pub fn folder(&self, name: &str) -> Option<PathBuf> {
         let machines = self.machines();
-        machines.get(name).map(|one| one.folder.clone())
+        machines.get(name)?.folder.clone()
     }
 
     /// Kills every program on a machine, which runs on without them.
@@ -214,23 +216,21 @@ impl PretendHost {
     pub fn end(&self) {
         let machines = std::mem::take(&mut *self.machines());
         if let Some(programs) = self.0.programs.get() {
-            programs.end(machines.values().map(|one| one.folder.clone()));
+            programs.end(machines.into_values().filter_map(|one| one.folder));
         }
     }
 
     fn machines(&self) -> MutexGuard<'_, BTreeMap<String, One>> {
-        self.0.machines.lock().unwrap()
+        lock(&self.0.machines)
     }
 
     /// Changes what is known of `machine`, and answers its folder.
     fn with(&self, machine: &Machine, change: impl FnOnce(&mut One)) -> PathBuf {
         let mut machines = self.machines();
-        let one = machines.entry(machine.name.clone()).or_insert_with(|| One {
-            folder: self.programs().root().join(format!("m{}", machine.number)),
-            ..One::default()
-        });
+        let one = machines.entry(machine.name.clone()).or_default();
         change(one);
-        one.folder.clone()
+        let folder = || self.programs().root().join(format!("m{}", machine.number));
+        one.folder.get_or_insert_with(folder).clone()
     }
 
     fn process(&self, machine: &Machine) -> Option<Process> {
@@ -250,7 +250,7 @@ impl PretendHost {
             let mut machines = self.machines();
             let one = machines.get_mut(name).context("it is gone")?;
             (
-                one.folder.clone(),
+                one.folder.clone().context("it never started")?,
                 std::mem::replace(&mut one.is_frozen, true),
             )
         };
@@ -272,7 +272,9 @@ impl PretendHost {
             }
             one.folder.clone()
         };
-        self.programs().signal(&folder, "CONT");
+        if let Some(folder) = folder {
+            self.programs().signal(&folder, "CONT");
+        }
     }
 
     /// Answers on the machine's socket as what runs commands in one does.
@@ -330,7 +332,8 @@ impl PretendHost {
                 let (folder, boot) = {
                     let machines = self.machines();
                     let one = machines.get(name).context("it is gone")?;
-                    (one.folder.clone(), format!("{name}-{}", one.boot))
+                    let folder = one.folder.clone().context("it never started")?;
+                    (folder, format!("{name}-{}", one.boot))
                 };
                 let is_cut = || is_cut.load(Ordering::Relaxed);
                 let ran = self.programs().run(&folder, &boot, &script, &input, is_cut);
@@ -407,17 +410,25 @@ impl Host for PretendHost {
         };
         let folder = self.with(machine, |one| {
             (one.saved, one.is_frozen) = (None, false);
+            // What was said of it before its first start is of that one.
+            let had = match one.boot {
+                0 => one.uses,
+                _ => Uses::default(),
+            };
             one.boot += 1;
             one.uses = Uses {
                 most_mib: made.size.memory_mib.into(),
                 disk: one.uses.disk,
-                ..Uses::default()
+                since: Instant::now(),
+                ..had
             };
         });
         if folder.exists() {
             self.programs().erase(&folder)?;
         }
-        std::fs::create_dir_all(&folder)?;
+        // What all of them are in is gone once a test ended them, and none
+        // that was only on its way comes after that.
+        std::fs::create_dir(&folder)?;
         tar(&["-xf", text(&machine.file("disk"))?, "-C", text(&folder)?])?;
         // Where what it says to its server comes out.
         let server = folder.join("server");
@@ -514,10 +525,10 @@ impl Host for PretendHost {
 
     fn forget(&self, machine: &Machine) {
         let one = self.machines().remove(&machine.name);
-        if let Some(one) = one
-            && one.folder.exists()
+        if let Some(folder) = one.and_then(|one| one.folder)
+            && folder.exists()
         {
-            let _ = self.programs().erase(&one.folder);
+            let _ = self.programs().erase(&folder);
         }
     }
 
@@ -581,7 +592,7 @@ impl Host for PretendHost {
                     None => {}
                 }
             }
-            *self.0.handed.lock().unwrap() = Some(handed);
+            *lock(&self.0.handed) = Some(handed);
             Ok(())
         })
     }

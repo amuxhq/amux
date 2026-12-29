@@ -126,6 +126,8 @@ pub(crate) struct Unit {
     heard: Mutex<Option<SandboxState>>,
     /// How many here want it awake.
     wants: watch::Sender<usize>,
+    /// How many here look at it, whoever wants it awake among them.
+    looks: watch::Sender<usize>,
     /// How often it was wanted, by whoever wants it no more too, and how many
     /// of those how it stands takes into account.
     asked: AtomicU64,
@@ -142,6 +144,7 @@ pub(crate) struct Unit {
 /// Keeps a sandbox awake, or on its way, while it is held.
 pub(crate) struct Want {
     unit: Arc<Unit>,
+    _look: Look,
     /// Which asking for it this is.
     nth: u64,
 }
@@ -166,13 +169,29 @@ impl Drop for Want {
     }
 }
 
+/// Somebody here has its chat open, while it is held. That has it neither
+/// woken nor kept awake, but not stopped to make room for others either.
+pub(crate) struct Look(Arc<Unit>);
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.0.looks.send_modify(|looks| *looks -= 1);
+    }
+}
+
 impl Unit {
+    pub(crate) fn look(self: &Arc<Self>) -> Look {
+        self.looks.send_modify(|looks| *looks += 1);
+        Look(self.clone())
+    }
+
     pub(crate) fn want(self: &Arc<Self>) -> Want {
         self.wants.send_modify(|wants| *wants += 1);
         let nth = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         self.ring.notify_one();
         Want {
             unit: self.clone(),
+            _look: self.look(),
             nth,
         }
     }
@@ -348,6 +367,7 @@ impl ProfileRuntime {
                     said: Mutex::default(),
                     heard: Mutex::default(),
                     wants: watch::Sender::default(),
+                    looks: watch::Sender::default(),
                     asked: AtomicU64::new(0),
                     heard_asking: watch::Sender::default(),
                     ring: Notify::new(),
@@ -409,7 +429,7 @@ impl ProfileRuntime {
     }
 
     /// The sandbox `id`'s entry, from the list.
-    fn shared_sandbox(&self, id: HostId) -> Option<SharedSandbox> {
+    pub(crate) fn shared_sandbox(&self, id: HostId) -> Option<SharedSandbox> {
         let name = format!("{SANDBOX}{id}");
         self.shared()
             .read(|list| SharedSandbox::decode(list.get(&name)?).ok())

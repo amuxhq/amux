@@ -59,6 +59,38 @@ pub fn held_up(
     }
 }
 
+/// What goes with the sandboxes on this computer, `on_mac` or not, as amux is
+/// uninstalled: how many they are, and which hold work nobody else has.
+/// Nothing where there are none. Their chats are among `agents`.
+pub fn go_with_amux(
+    on_mac: bool,
+    going: &[(wire::SandboxStatus, wire::PreviewDeleteSandboxResponse)],
+    agents: &[wire::Agent],
+) -> Vec<String> {
+    let of = |which: fn(&wire::PreviewDeleteSandboxResponse) -> bool| -> Vec<&str> {
+        let those = going.iter().filter(|(_, found)| which(found));
+        those
+            .map(|(sandbox, _)| chat_name(sandbox, agents))
+            .collect()
+    };
+    words::go_with_amux(
+        on_mac,
+        going.len(),
+        &of(|found| !found.unpushed.is_empty()),
+        &of(|found| found.unreachable.is_some()),
+    )
+}
+
+/// What the chat in `sandbox` is called, which is what a person knows it by.
+fn chat_name<'a>(sandbox: &'a wire::SandboxStatus, agents: &'a [wire::Agent]) -> &'a str {
+    let mut its = (agents.iter()).filter(|agent| agent.host_id == sandbox.sandbox_id);
+    let chat = its.find(|agent| agent.parent.is_none());
+    chat.map_or_else(
+        || words::repository(&sandbox.repository),
+        ui_state::shown_name,
+    )
+}
+
 /// A repository's sandboxes on one provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counted {

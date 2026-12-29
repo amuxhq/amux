@@ -282,6 +282,7 @@ or with `amux config set auto_reports true`.
 
 `amux uninstall` stops this device's agents, after asking, and removes amux.
 Add `--delete-data` to remove its data and settings too, including your
-pairings and your agents' history.
+pairings, your agents' history and the
+[sandboxes](sandboxes.md#use-your-own-server) on it.
 
 If you're stuck, [contact support](https://amux.sh/support).

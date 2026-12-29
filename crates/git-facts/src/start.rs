@@ -1,6 +1,6 @@
 //! The commit a new branch starts from, and the fetches that bring it from
-//! `origin`. How long a start from the default
-//! branch waits for one is [`daemon_core::workspaces::latest`]'s to say.
+//! `origin`. How long a start from the default branch waits for one is
+//! [`workspace_core::latest`]'s to say.
 //!
 //! A fetch moves only refs of `origin`'s and of amux's own, never a branch or
 //! a file of anybody's working tree, so one that ends after its agent has
@@ -13,10 +13,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_dir::Clock;
-use daemon_core::workspaces::StartFrom;
-use daemon_core::workspaces::latest::waits;
+use workspace_core::StartFrom;
+use workspace_core::latest::waits;
 
-use super::{commit, default_branch, git};
+use crate::configured::{commit, default_branch, git};
+use crate::program;
 
 /// When the last fetch of the repository's default branch ended, in its
 /// common git directory: every profile here, and every worktree, starts from
@@ -30,7 +31,7 @@ const FETCH_ENDS: Duration = Duration::from_secs(60);
 /// The commit a new branch of the repository `folder` is in starts from.
 /// Where `origin` is slow or cannot be reached, what was fetched last serves
 /// for a branch.
-pub(crate) fn start_commit(
+pub fn start_commit(
     folder: &Path,
     from: &StartFrom,
     clock: &Arc<dyn Clock>,
@@ -72,7 +73,7 @@ pub(crate) fn start_commit(
 
 /// The newest commit of the branch `name`, waiting for `origin`'s as long as
 /// a fetch may take.
-pub(crate) fn latest_of(folder: &Path, name: &str) -> Result<String, String> {
+pub fn latest_of(folder: &Path, name: &str) -> Result<String, String> {
     let fetched = fetch_branch(folder, name);
     let theirs = commit(folder, &format!("refs/remotes/origin/{name}"));
     let own = commit(folder, &format!("refs/heads/{name}"));
@@ -149,7 +150,7 @@ fn no_branch(name: &str, fetched: Result<(), String>) -> String {
 /// nobody for a password: there is nobody at the daemon's terminal.
 fn fetch(repository: &Path, from: &str, to: &str) -> Result<(), String> {
     let refspec = format!("+{from}:{to}");
-    let mut fetching = Command::new(git_facts::program())
+    let mut fetching = Command::new(program())
         .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
         .args(["origin", &refspec])
         .current_dir(repository)
@@ -193,7 +194,7 @@ fn fetched_ms(folder: &Path) -> Option<i64> {
 
 /// The repository at `folder` has what `origin` has now, by a fetch or
 /// because it was just cloned.
-pub(crate) fn just_fetched(folder: &Path, clock: &dyn Clock) {
+pub fn just_fetched(folder: &Path, clock: &dyn Clock) {
     let kept = fetched_at(folder).map(|at| std::fs::write(at, clock.now_ms().to_string()));
     if let Some(Err(error)) = kept {
         tracing::warn!(%error, "keeping when a fetch ended failed, so the next start fetches again");

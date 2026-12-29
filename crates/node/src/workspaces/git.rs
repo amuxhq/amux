@@ -14,13 +14,11 @@ use agent_dir::Clock;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
 };
+use git_facts::configured::{commit, default_branch, git};
+use git_facts::start::start_commit;
 use uuid::Uuid;
 
-use super::start::start_commit;
-use super::{
-    Maker, canonical_beyond, checked_out, commit, default_branch, delete_if_empty, git, needs,
-    refused,
-};
+use super::{Maker, canonical_beyond, checked_out, delete_if_empty, needs, refused};
 
 /// Where the installation keeps the worktrees it makes, by repository then
 /// agent name.

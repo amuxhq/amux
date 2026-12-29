@@ -7,3 +7,4 @@ mod browse;
 mod compare;
 mod facts;
 mod snapshot;
+mod start;

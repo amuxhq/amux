@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use agent_dir::Clock;
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
+use git_facts::configured::{default_branch, git};
+use git_facts::start;
 use sandbox_guest::{files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
@@ -20,7 +22,7 @@ use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
 use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
-use crate::workspaces::{Maker, default_branch, git, start};
+use crate::workspaces::Maker;
 
 impl Sandboxed {
     /// Starts the agent the sandbox is for, unless it was. Its chat is there

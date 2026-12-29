@@ -8,9 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use daemon_core::workspaces::needs::{LIST, Need, Needs};
+use git_facts::configured::git;
 use wire::NotCopied;
-
-use super::git;
 
 const NOT_IGNORED: &str = "Git doesn’t ignore it on this branch, so a commit would publish it";
 

@@ -375,11 +375,7 @@ impl Vaults {
         if let Some(saves) = &answer.saves
             && let Some(one) = opened.iter().find(|one| one.id == saves.secret)
         {
-            let mut said = Said {
-                name: one.about.name.clone(),
-                description: one.about.description.clone(),
-                websites: one.about.websites.clone(),
-            };
+            let mut said = one.said.clone();
             said.websites.push(saves.website.clone());
             secrets.say(one, said).await?;
         }

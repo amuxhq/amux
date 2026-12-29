@@ -1,10 +1,12 @@
-use wire::{ByteKey, RequestEffect, RunCommand, UseWebsite, WantedSecret};
+use wire::{ByteKey, RequestEffect, RunCommand, ScriptStanding, UseWebsite, WantedSecret};
 
 use super::answering::{Answering, Comes};
 use super::asked::{Asked, Saved, Site, Slot, To, alike, all_typed, reads, typed, website};
 use super::words;
 use crate::asks::AsksAct;
+use crate::files::{FilesAct, FilesOf};
 use crate::kit::{ChatId, Told};
+use crate::review::{ReviewAct, ReviewPlace};
 use crate::sandboxes::proposal::refused;
 use crate::secrets::once::{beside_its_name, opened_by};
 use crate::secrets::{SecretLine, SheetLine};
@@ -17,9 +19,21 @@ pub struct KeyView {
     pub lines: Vec<KeyLine>,
     /// Something to know before anything is allowed.
     pub warning: Option<String>,
+    /// What is to be known of the project's file it runs. None where that is
+    /// what everybody has.
+    pub script: Option<KeyScript>,
     /// Each key that is to be chosen or pasted.
     pub slots: Vec<KeySlot>,
     pub tick: Option<KeyTick>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct KeyScript {
+    pub said: String,
+    /// What there is to look at, and where it opens: beside the chat of the
+    /// agent that asks, or among the device's own files.
+    pub label: String,
+    pub open: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -433,8 +447,9 @@ impl Answering {
         });
         Some(KeyView {
             slots: slots.collect(),
-            lines: self.lines(&asked, &does),
+            lines: self.lines(&asked, chat, told, &does),
             warning: self.warning(&asked, chat, told),
+            script: asked.command().and_then(|run| script(run, chat, told)),
             tick: self.tick(&asked).map(|(label, on)| KeyTick {
                 label: label.to_owned(),
                 on,
@@ -443,7 +458,13 @@ impl Answering {
         })
     }
 
-    fn lines(&self, asked: &Asked<'_>, does: &impl Fn(AsksAct) -> Offer) -> Vec<KeyLine> {
+    fn lines(
+        &self,
+        asked: &Asked<'_>,
+        chat: &ChatId,
+        told: &Told,
+        does: &impl Fn(AsksAct) -> Offer,
+    ) -> Vec<KeyLine> {
         use KeyLineKind::{Code, Words};
         // Those that are not among the ones to choose from, which say it all.
         let used = (0..).zip(&asked.slots);
@@ -451,7 +472,7 @@ impl Answering {
         let used: Vec<_> = used.filter_map(|(at, slot)| self.of(at, slot)).collect();
         let mut lines = match &asked.to {
             Some(To::Site(site)) => self.to_a_site(asked, site, &used),
-            Some(To::Command(run)) => self.to_a_command(asked, run),
+            Some(To::Command(run)) => self.to_a_command(asked, run, folder(run, chat, told)),
             None => return Vec::new(),
         };
         let mut pages: Vec<&wire::NewSecret> = Vec::new();
@@ -473,9 +494,6 @@ impl Answering {
         let descriptions = used.iter().map(|one| &*one.about.description);
         let descriptions = descriptions.filter(|said| !said.is_empty());
         lines.extend(descriptions.map(|said| line("Description", said, Words)));
-        if let Some(To::Command(_)) = &asked.to {
-            lines.push(line("Gets the key", words::PROGRAM_GETS_IT, Words));
-        }
         // A label is said once for the lines it goes on over.
         let mut last = String::new();
         for one in &mut lines {
@@ -488,27 +506,27 @@ impl Answering {
     }
 
     /// What a command is run with, and what it may do with the key.
-    fn to_a_command(&self, asked: &Asked<'_>, run: &RunCommand) -> Vec<KeyLine> {
+    fn to_a_command(&self, asked: &Asked<'_>, run: &RunCommand, folder: String) -> Vec<KeyLine> {
         use KeyLineKind::{Code, Words};
         let mut lines = vec![
             line("Runs", words::command(run), Code),
-            line("In", wire::command_word(&run.folder), Code),
+            line("In", folder, Words),
         ];
         lines.extend(words::set(run).map(|set| line("With", set, Code)));
-        if !run.program.is_empty() {
-            // The warning says all there is to say of one of the project's own.
-            let own = run.runs_project_code && is_within(&run.program, &run.folder);
+        // A command that says which file it starts has said this.
+        let names_a_file = run
+            .command
+            .first()
+            .is_some_and(|it| it.contains(['/', '\\']));
+        if !run.program.is_empty() && !names_a_file {
             lines.push(KeyLine {
-                aside: match own {
-                    true => String::new(),
-                    false => words::NOT_THE_USUAL.to_owned(),
-                },
+                aside: words::NOT_THE_USUAL.to_owned(),
                 ..line("Starts", wire::command_word(&run.program), Code)
             });
         }
         for wanted in asked.requests.iter().flat_map(|request| &request.secrets) {
             let name = self.called(asked, wanted);
-            lines.push(line("Key", words::given(name, wanted), Words));
+            lines.push(line("Gets", words::given(name, wanted), Words));
         }
         lines
     }
@@ -593,13 +611,7 @@ impl Answering {
             let names = slots.map(|slot| self.called(asked, slot.wanted).to_owned());
             words::chose_this_site(&names.collect::<Vec<_>>())
         });
-        let project = asked.command().filter(|run| run.runs_project_code);
-        let project = project.map(|_| words::PROJECT_CODE.to_owned());
-        let all: Vec<_> = new_site
-            .into_iter()
-            .chain(project)
-            .chain(elsewhere)
-            .collect();
+        let all: Vec<_> = new_site.into_iter().chain(elsewhere).collect();
         (!all.is_empty()).then(|| all.join(" "))
     }
 
@@ -618,11 +630,74 @@ impl Answering {
     }
 }
 
-/// Whether the file at `path` lies somewhere in `folder`, both as their own
-/// device writes them.
-fn is_within(path: &str, folder: &str) -> bool {
-    let rest = path.strip_prefix(folder.trim_end_matches(['/', '\\']));
-    rest.is_some_and(|rest| rest.starts_with(['/', '\\']))
+/// What `path` is from `folder`, both as their own device writes them; empty
+/// for the folder itself, and None for what lies elsewhere.
+fn within<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(folder.trim_end_matches(['/', '\\']))?;
+    (rest.is_empty() || rest.starts_with(['/', '\\'])).then(|| rest.trim_start_matches(['/', '\\']))
+}
+
+/// The top of the checkout the agent works in.
+fn checkout<'a>(chat: &ChatId, told: &'a Told) -> Option<&'a wire::Checkout> {
+    let agent = told.fleet_so_far(&chat.profile)?.agent(&chat.agent)?;
+    agent.git()?.checkout.as_deref()
+}
+
+/// Where a command runs: by the name of the agent's project, on its device. A
+/// card about a command in a terminal has said which device that is.
+fn folder(run: &RunCommand, chat: &ChatId, told: &Told) -> String {
+    let fleet = told.fleet_so_far(&chat.profile);
+    let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
+    let host = fleet.and_then(|fleet| fleet.host(&chat.agent.host));
+    let (Some(fleet), Some(_), Some(host)) = (fleet, agent, host) else {
+        return wire::command_word(&run.folder);
+    };
+    let checkout = checkout(chat, told);
+    let project = checkout.and_then(|at| {
+        let rest = within(&run.folder, &at.root)?;
+        let name = crate::Repository::of_checkout(Some(at), &run.folder)?.name;
+        Some(match rest {
+            "" => name,
+            rest => format!("{name}/{}", rest.replace('\\', "/")),
+        })
+    });
+    let project = project.unwrap_or_else(|| wire::command_word(&run.folder));
+    format!("{project}, on {}", fleet.device_name(host))
+}
+
+/// What is to be known of the project's file that a command names.
+fn script(run: &RunCommand, chat: &ChatId, told: &Told) -> Option<KeyScript> {
+    let script = run.script.as_ref()?;
+    let (said, label) = match script.standing() {
+        ScriptStanding::Unspecified | ScriptStanding::Same => return None,
+        ScriptStanding::Changed => words::CHANGED,
+        ScriptStanding::NotInGit => words::NOT_IN_GIT,
+        ScriptStanding::Unknown => words::NOT_COMPARED,
+    };
+    let opens = |label: &str, act| KeyScript {
+        said: said.to_owned(),
+        label: label.to_owned(),
+        open: Offer::Ready(act),
+    };
+    let fleet = told.fleet_so_far(&chat.profile)?;
+    let is_agents = fleet.agent(&chat.agent).is_some();
+    let in_review = checkout(chat, told).and_then(|at| within(&script.path, &at.root));
+    if let (ScriptStanding::Changed, Some(path)) = (script.standing(), in_review) {
+        let place = ReviewPlace {
+            path: path.replace('\\', "/"),
+            line: None,
+        };
+        let review = Act::Review(chat.clone(), ReviewAct::Open(Some(place)));
+        return Some(opens(label, review));
+    }
+    let of = match is_agents {
+        true => FilesOf::Agent(chat.clone()),
+        false => FilesOf::device(&chat.profile, &chat.agent.host),
+    };
+    let link = ui_format::FileLink::whole(&script.path);
+    let read = Act::Files(of, FilesAct::Open { link, aside: false });
+    // A review belongs to a chat, and a terminal has none.
+    Some(opens(words::READ_IT, read))
 }
 
 impl Slot<'_> {

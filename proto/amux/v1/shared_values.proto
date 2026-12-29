@@ -133,18 +133,18 @@ message SharedFile {
 }
 
 // A key or a password of the person's that agents may ask to use. No sandbox
-// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
-// under a name of its own and then this one is deleted, so two devices that
-// change one while apart lose neither.
+// is ever given one, only what a ListedSecret says of it. Nothing but its
+// description is ever changed: another in its place is written under a name of
+// its own and then this one is deleted, so two devices that change one while
+// apart lose neither.
 message SharedSecret {
   message About {
     string name = 1;
-    string description = 2;
     // The websites it is for.
-    repeated string websites = 3;
+    repeated string websites = 2;
     // When the key itself was typed in. A change that keeps the key keeps
     // this, so it says which keys a lost device had.
-    int64 key_saved_at_ms = 4;
+    int64 key_saved_at_ms = 3;
   }
   // The public key it is locked to. Only a device with that vault's private
   // half can open it.
@@ -153,6 +153,10 @@ message SharedSecret {
   bytes about = 2;
   // The key, locked.
   bytes locked = 3;
+  // What the key is and can do. The lock isn't bound to it, as it is to the
+  // name and the websites, which decide what a person allows: it can be put
+  // right on a device that can't open the key.
+  string description = 4;
 }
 
 // What agents may know of a secret: they see the whole list, to ask for one by

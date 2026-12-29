@@ -530,22 +530,6 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     }
 }
 
-/// It is still locked there, unlike the rest.
-pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
-    let at = match about.websites.first() {
-        Some(website) => format!("make a new key at {website}"),
-        None => "make a new one where it came from".to_owned(),
-    };
-    Held {
-        name: about.name,
-        detail: format!(
-            "Still locked behind that device’s face, finger or passcode. If somebody may know \
-             the passcode, {at} and replace it in Secrets."
-        ),
-        url: None,
-    }
-}
-
 /// Files of a repository were shared, just now.
 pub(super) fn shared(count: usize, repository: &str) -> String {
     match count {

@@ -15,7 +15,7 @@ async fn changes(dir: &Path, base: &Base) -> Result<git_facts::Changes, git_fact
     git_facts::changes(dir, base, &[]).await
 }
 
-fn git(cwd: &Path, args: &[&str]) -> String {
+pub(crate) fn git(cwd: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args([
             "-c",

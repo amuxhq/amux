@@ -409,7 +409,7 @@ message SpawnAsk {
 message AskApprovalRequest {
   // The agent's process works out for itself what an ApprovalRequest says
   // beyond what the agent asked for: `UseWebsite.host` and `effect`,
-  // `RunCommand.program` and `runs_project_code`.
+  // `RunCommand.program` and `script`.
   oneof wants {
     UseWebsite website = 1;
     RunCommand run = 2;

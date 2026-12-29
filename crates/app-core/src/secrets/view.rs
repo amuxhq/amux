@@ -120,9 +120,7 @@ impl Secrets {
             let going = self.going.iter().any(|(going, _)| *going == held.id);
             let mut does = vec![button(profile, "Delete…", SecretsAct::Delete(id()))];
             if opens && !about.name.is_empty() {
-                let keeps_key = self.guards && letting::opens_here(profile, &held.id, told);
-                let label = if keeps_key { "Change…" } else { "Replace…" };
-                does.insert(0, button(profile, label, SecretsAct::Replace(id())));
+                does.insert(0, button(profile, "Change…", SecretsAct::Replace(id())));
             }
             if going {
                 for one in &mut does {
@@ -304,6 +302,9 @@ impl Writing {
             given: field.given(),
             hidden: line == SecretLine::Key,
             note: match line {
+                SecretLine::Key if replaces && !self.keeps_key => {
+                    Some(words::NEEDS_ITS_KEY.to_owned())
+                }
                 SecretLine::Description => Some(words::DESCRIPTION.to_owned()),
                 SecretLine::Websites => Some(words::WEBSITES.to_owned()),
                 SecretLine::Name | SecretLine::Key => None,
@@ -320,10 +321,9 @@ impl Writing {
             line(
                 SecretLine::Key,
                 "Key",
-                match (replaces, self.keeps_key.is_some()) {
-                    (_, true) => "Leave it empty to keep the key",
-                    (true, false) => "Paste the new key",
-                    (false, false) => "Paste the key",
+                match replaces {
+                    true => "Leave it empty to keep the key",
+                    false => "Paste the key",
                 },
                 &self.key,
             ),
@@ -335,7 +335,7 @@ impl Writing {
             ),
             line(
                 SecretLine::Websites,
-                "Website",
+                "Websites",
                 "api.hetzner.cloud",
                 &self.websites,
             ),
@@ -346,8 +346,7 @@ impl Writing {
         }
         SecretSheet {
             title: match replaces {
-                true if self.keeps_key.is_some() => format!("Change {}", self.was),
-                true => format!("Replace {}", self.was),
+                true => format!("Change {}", self.was.name),
                 false => "Add a Secret".to_owned(),
             },
             words: None,

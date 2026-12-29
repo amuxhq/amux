@@ -7,7 +7,7 @@ use std::io::{IsTerminal as _, Read as _};
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
-use app_core::secrets::once::{about, opened_by, websites};
+use app_core::secrets::once::{NOT_SHARED, about, opened_by, waits, websites};
 use client::Client;
 use client::secrets::{Key, NotDone, Said, VaultName};
 use uuid::Uuid;
@@ -15,7 +15,8 @@ use wire::{GiveSecret, RunCommand, SavedSecret, SubscribeSecretsResponse, Wanted
 
 use crate::pairing::Typed;
 
-/// `amux secret add`.
+/// `amux secret add`. One of that name there already has its key replaced, and
+/// keeps what isn't said otherwise.
 pub async fn add(client: &Client, name: &str, description: String, sites: &[String]) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
@@ -26,27 +27,47 @@ pub async fn add(client: &Client, name: &str, description: String, sites: &[Stri
     let secrets = client.secrets();
     let now = secrets.now().await.map_err(crate::refused)?;
     // All of it before the key is asked for.
-    if (now.secrets.iter()).any(|saved| about(saved).name.eq_ignore_ascii_case(name)) {
-        bail!("there is a secret called {name} already");
-    }
+    let there = match (now.secrets.iter()).any(|saved| is_called(saved, name)) {
+        true => Some(named(&now, name)?),
+        false => None,
+    };
     let Some(vault) = &now.save_to else {
+        if now.not_shared {
+            bail!("{NOT_SHARED}");
+        }
         bail!(
             "none of your devices can open a secret yet. Save the first one in amux on a Mac, an \
              iPhone or an Android phone"
         );
     };
     let vault = VaultName::read(vault)?;
+    let was = there.map(about);
+    if let Some(was) = &was {
+        eprintln!("{} is saved already. This replaces its key.", was.name);
+    }
     let key = key(name).await?;
-    let said = Said {
+    let mut said = Said {
         name: name.to_owned(),
         description: description.trim().to_owned(),
         websites,
     };
-    secrets
-        .save(vault, said, key, None)
-        .await
-        .map_err(not_done)?;
-    println!("✓ Saved {name}");
+    let done = match was {
+        Some(was) => {
+            said.name = was.name;
+            if said.description.is_empty() {
+                said.description = was.description;
+            }
+            if said.websites.is_empty() {
+                said.websites = was.websites;
+            }
+            format!("✓ Replaced the key of {}", said.name)
+        }
+        None => format!("✓ Saved {name}"),
+    };
+    let replaces = there.map(|there| there.id.clone());
+    let saved = secrets.save(vault, said, key, replaces).await;
+    saved.map_err(not_done)?;
+    println!("{done}");
     Ok(())
 }
 
@@ -79,11 +100,22 @@ async fn key(name: &str) -> Result<Key> {
 /// `amux secret list`.
 pub async fn list(client: &Client) -> Result<()> {
     let now = client.secrets().now().await.map_err(crate::refused)?;
-    if now.secrets.is_empty() {
-        println!("No secrets yet.");
+    match (
+        now.not_shared,
+        now.secrets.is_empty() && now.listed.is_empty(),
+    ) {
+        (true, _) => println!("{NOT_SHARED}"),
+        (false, true) => println!("No secrets yet."),
+        (false, false) => print!("{}", table(&now)),
     }
-    print!("{}", table(&now));
     Ok(())
+}
+
+fn for_what(websites: &[String]) -> String {
+    match websites.is_empty() {
+        true => "for commands".to_owned(),
+        false => websites.join(", "),
+    }
 }
 
 fn table(now: &SubscribeSecretsResponse) -> String {
@@ -103,10 +135,7 @@ fn table(now: &SubscribeSecretsResponse) -> String {
                     }
                     name => name.to_owned(),
                 },
-                match about.websites.is_empty() {
-                    true => "for commands".to_owned(),
-                    false => about.websites.join(", "),
-                },
+                for_what(&about.websites),
                 match opens.is_empty() {
                     true => "no device can open it".to_owned(),
                     false => format!("opens on {}", opens.join(", ")),
@@ -115,6 +144,12 @@ fn table(now: &SubscribeSecretsResponse) -> String {
             ]
         })
         .collect();
+    // A sandbox has these to go by, and no secret.
+    rows.extend(now.listed.iter().map(|one| {
+        let websites = for_what(&one.websites);
+        let opens = "opens on your devices".to_owned();
+        [one.name.clone(), websites, opens, one.description.clone()]
+    }));
     rows.sort_by_cached_key(|[name, ..]| name.to_lowercase());
     let width = |column: usize| rows.iter().map(|row| row[column].chars().count()).max();
     let [first, second, third] = [0, 1, 2].map(|column| width(column).unwrap_or(0));
@@ -150,13 +185,12 @@ pub async fn run(client: &Client, env: &[String], command: Vec<String>) -> Resul
     let asked = secret_core::command(asked, &secrets, None, program, program)?;
     let program =
         program.ok_or_else(|| anyhow!("there is no program {} here", asked.command[0]))?;
-    let saved = client.secrets().now().await.map_err(crate::refused)?;
-    let saved: Vec<_> = saved.secrets.iter().map(|one| about(one).name).collect();
-    if let Some(one) = secrets.iter().find(|one| !saved.contains(&one.name)) {
-        bail!("no secret is called {}", one.name);
-    }
+    let mut asked = asked;
+    asked.script = agent::script::named_by(&asked, &program).await;
+    let now = client.secrets().now().await.map_err(crate::refused)?;
+    let names: Vec<_> = secrets.iter().map(|one| one.name.as_str()).collect();
     // Beside what the program prints, which may be read by another.
-    eprintln!("Waiting for you to allow this on one of your devices. ⌃C to cancel.");
+    eprintln!("{}", waits(&now, &names));
     let given = client.secrets().for_command(asked.clone(), secrets).await;
     let given = given.map_err(|why| {
         match why.uncertain() || why.code() == Some(wire::ErrorCode::Unavailable) {
@@ -164,9 +198,16 @@ pub async fn run(client: &Client, env: &[String], command: Vec<String>) -> Resul
             false => crate::refused(why),
         }
     })?;
+    eprintln!(
+        "✓ Allowed{}",
+        match given.allowed_on.as_str() {
+            "" => String::new(),
+            on => format!(" on {on}"),
+        }
+    );
     let mut starts = std::process::Command::new(program);
     starts.args(&asked.command[1..]);
-    for one in given {
+    for one in given.given {
         let key = String::from_utf8(one.key).map_err(|_| anyhow!("{} isn’t text", one.name))?;
         starts.env(one.placeholder, key);
     }
@@ -210,12 +251,16 @@ pub async fn rm(client: &Client, wanted: &str, force: bool) -> Result<()> {
     Ok(())
 }
 
+fn is_called(saved: &SavedSecret, name: &str) -> bool {
+    about(saved).name.eq_ignore_ascii_case(name)
+}
+
 /// The one of that name or id.
 fn named<'a>(now: &'a SubscribeSecretsResponse, wanted: &str) -> Result<&'a SavedSecret> {
     let by_id = Uuid::parse_str(wanted).ok();
     let is_it = |saved: &&SavedSecret| match by_id {
         Some(id) => saved.id == id.as_bytes(),
-        None => about(saved).name.eq_ignore_ascii_case(wanted),
+        None => is_called(saved, wanted),
     };
     let found: Vec<_> = now.secrets.iter().filter(is_it).collect();
     match found[..] {
@@ -253,7 +298,6 @@ mod tests {
     fn saved(id: u8, vault: u8, name: &str, websites: &[&str], description: &str) -> SavedSecret {
         let about = About {
             name: name.to_owned(),
-            description: description.to_owned(),
             websites: websites.iter().map(|&at| at.to_owned()).collect(),
             key_saved_at_ms: 1,
         };
@@ -263,6 +307,7 @@ mod tests {
                 vault: vec![vault; 32],
                 about: about.encode_to_vec(),
                 locked: vec![1],
+                description: description.to_owned(),
             }),
         }
     }

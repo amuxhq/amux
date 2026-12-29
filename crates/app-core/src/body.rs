@@ -156,8 +156,8 @@ pub enum News {
     /// Its agent was deleted from here.
     Deleted(ChatId),
     Files(FilesOf, FilesNews),
-    /// Somebody asked to look through these files.
-    OpenFiles(FilesOf),
+    /// Somebody asked to look through these files, or to read one of them.
+    OpenFiles(FilesOf, Option<ui_format::FileLink>),
     /// Somebody asked to start an agent on this device.
     NewAgentOn {
         profile: ProfileId,
@@ -373,8 +373,17 @@ impl Body {
                     .extend(news.map(|news| News::Previews(id.clone(), news)));
             }
             Act::Files(of, act) => {
-                let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
-                self.news.extend(news.map(|news| News::Files(of, news)));
+                match (self.files(&of), act) {
+                    (Some(files), act) => {
+                        let news = files.act(&of, act, cx);
+                        self.news.extend(news.map(|news| News::Files(of, news)));
+                    }
+                    // Nobody looks through that device yet.
+                    (None, FilesAct::Open { link, .. }) if matches!(of, FilesOf::Device { .. }) => {
+                        self.news.push(News::OpenFiles(of, Some(link)));
+                    }
+                    (None, _) => {}
+                }
             }
             Act::Fleet(id, act) => {
                 let news = self.profile(&id.0).fleet.act(&id.0, act, cx);
@@ -457,6 +466,15 @@ impl Body {
                 };
                 let open = FilesAct::Open { link, aside: false };
                 self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
+            }
+            News::OpenFiles(of @ FilesOf::Device { profile, host }, Some(link)) => {
+                let files = &mut self.profile(&profile.0).files;
+                files.entry(host.0.clone()).or_default();
+                let open = FilesAct::Open {
+                    link: link.clone(),
+                    aside: false,
+                };
+                self.act(Act::Files(of.clone(), open), cx);
             }
             News::OfferAccount {
                 profile,

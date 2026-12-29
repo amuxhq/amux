@@ -13,6 +13,9 @@ pub(super) const LOST: &str = "No device of yours can open these any more. Delet
 pub(crate) const DESCRIPTION: &str =
     "What the key is and can do. Agents can see this, the name and the websites.";
 pub(super) const WEBSITES: &str = "Leave it empty for a key that only commands use.";
+/// Under the key's field on a device that can't lock the one it has again.
+pub(super) const NEEDS_ITS_KEY: &str =
+    "The description can be changed without it. The name and the websites are locked with the key.";
 pub(super) const DELETES: &str = "No agent can use it any more. The key itself still works until you delete it where you made it.";
 pub(crate) const COMMANDS: &str = "Only for commands";
 pub(super) const LETTING_IN: &str = "Letting it in…";

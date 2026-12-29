@@ -25,9 +25,8 @@ mod words;
 
 use letting::Letting;
 pub(crate) use letting::opens_here;
-use once::{about, websites};
+use once::{About, about, websites};
 pub use view::{OpensRow, SecretRow, SecretSheet, SecretsPage, SheetLine};
-use wire::shared_secret::About;
 use wire::{ByteKey, SavedSecret, SubscribeSecretsResponse as Said};
 pub(crate) use words::{COMMANDS, DESCRIPTION as AGENTS_SEE, taken};
 
@@ -115,10 +114,11 @@ enum Sheet {
 struct Writing {
     /// The one this takes the place of.
     replaces: Option<Vec<u8>>,
-    /// What that says of itself, where this device can go on with its key.
-    keeps_key: Option<About>,
-    /// What that is called.
-    was: String,
+    /// What that says of itself.
+    was: About,
+    /// This device can go on with its key whatever else changes. Any can where
+    /// only the description does.
+    keeps_key: bool,
     name: Field,
     key: Field,
     description: Field,
@@ -148,12 +148,12 @@ impl Writing {
         };
         Self {
             replaces,
-            keeps_key: keeps_key.then(|| about.clone()),
-            was: about.name.clone(),
+            keeps_key,
             name: given(&about.name),
             key: Field::default(),
             description: given(&about.description),
             websites: given(&about.websites.join(" ")),
+            was: about,
             sent: None,
             problem: None,
         }
@@ -168,21 +168,50 @@ impl Writing {
         }
     }
 
+    /// Whether the key it has is locked with something else from now on.
+    fn moves(&self) -> bool {
+        let says = |field: &Field, was: &str| field.words().text.trim() != was;
+        says(&self.name, &self.was.name) || says(&self.websites, &self.was.websites.join(" "))
+    }
+
+    /// There is nothing to change but what is said of it, which takes no key.
+    fn only_describes(&self) -> bool {
+        self.replaces.is_some() && self.key.words().is_blank() && !self.moves()
+    }
+
     /// It has a name and a key, or something else to say of the key there is.
     fn filled_in(&self) -> bool {
-        let says = |field: &Field, was: &str| field.words().text.trim() != was;
-        let another = |was: &About| {
-            says(&self.name, &was.name)
-                || says(&self.description, &was.description)
-                || says(&self.websites, &was.websites.join(" "))
-        };
+        let described = self.description.words().text.trim() != self.was.description;
         !self.name.words().is_blank()
-            && (!self.key.words().is_blank() || self.keeps_key.as_ref().is_some_and(another))
+            && match self.only_describes() {
+                true => described,
+                false => !self.key.words().is_blank() || self.keeps_key,
+            }
     }
 
     /// `guards` is whether this app makes a vault where there is none.
     fn save(&mut self, profile: &ProfileId, guards: bool, cx: &mut Cx<'_>) {
         if self.sent.is_some() || !self.filled_in() {
+            return;
+        }
+        if self.only_describes() {
+            let description = self.description.words().text.trim().to_owned();
+            let secrets = said(profile, cx.told()).map(|said| &said.secrets[..]);
+            let mut secrets = secrets.unwrap_or_default().iter();
+            let held = secrets.find(|one| Some(&one.id) == self.replaces.as_ref());
+            // Another device deleted it meanwhile, and its form goes.
+            let Some(SavedSecret { id, secret }) = held.cloned() else {
+                return;
+            };
+            let describes = wire::SaveSecretRequest {
+                secret_id: id,
+                secret: secret.map(|secret| wire::SharedSecret {
+                    description,
+                    ..secret
+                }),
+                replaces: None,
+            };
+            self.sent = Some(cx.profile(profile).change(describes));
             return;
         }
         let Some((vault, taken)) = said(profile, cx.told()).map(|said| {
@@ -213,7 +242,7 @@ impl Writing {
         self.problem = None;
         let key = self.key.words().text.trim().to_owned();
         let save = Typed {
-            why: words::changes(&self.was),
+            why: words::changes(&self.was.name),
             name,
             description: self.description.words().text.trim().to_owned(),
             websites,
@@ -227,16 +256,6 @@ impl Writing {
 
 fn said<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a Said> {
     told.secrets(profile).newest()
-}
-
-/// What the secret of this id, as the devices' shared list writes it, says of
-/// itself.
-pub(crate) fn about_of(profile: &ProfileId, id: &str, told: &Told) -> Option<About> {
-    let plain = id.replace('-', "").to_lowercase();
-    let hex = |id: &[u8]| -> String { id.iter().map(|byte| format!("{byte:02x}")).collect() };
-    let mut secrets = said(profile, told)?.secrets.iter();
-    let held = secrets.find(|one| hex(&one.id) == plain)?;
-    Some(about(held))
 }
 
 /// What nothing opens any more without the device `host`.

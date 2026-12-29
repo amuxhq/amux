@@ -20,9 +20,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use wire::approval_request::Wants;
 use wire::{
-    AgentSpec, ApprovalEnd, ApprovalRequest, AskApprovalRequest, CtlFrame, GiveSecret, RequestDone,
-    RequestMade, RunCommand, WantedSecret, answer_approval_request, ask_approval_request,
-    ctl_frame,
+    AgentSpec, ApprovalEnd, ApprovalRequest, AskApprovalRequest, CtlFrame, GiveSecret,
+    ProjectScript, RequestDone, RequestMade, RunCommand, WantedSecret, answer_approval_request,
+    ask_approval_request, ctl_frame,
 };
 
 use self::commands::{Command, Give, KeyFiles};
@@ -229,6 +229,11 @@ impl Doing {
                 let answer = self.websites.ask(&asked, &keys, self.within, &self.dir);
                 (ApprovalEnd::Allowed, answer.await)
             }
+            Some(Wants::Run(run)) if changed_since(&run).await => {
+                let said = "The script it names was changed after you asked, so it was not run. \
+                            Ask again: your person is told that it changed.";
+                (ApprovalEnd::Allowed, said.to_owned())
+            }
             Some(Wants::Run(run)) => {
                 let give = |one: WantedSecret| {
                     let key = keys.remove(&one.placeholder)?;
@@ -298,7 +303,7 @@ pub(crate) async fn made(
             Wants::Website(website.map_err(|why| why.to_string())?)
         }
         Some(ask_approval_request::Wants::Run(run)) => {
-            Wants::Run(runs(spec, run, &secrets, &asked.why)?)
+            Wants::Run(runs(spec, run, &secrets, &asked.why).await?)
         }
         None => return Err("it asks for nothing".to_owned()),
     };
@@ -318,7 +323,7 @@ pub(crate) async fn made(
 
 /// A command as it will be run: in the agent's folder where it names none, and
 /// with the program its agent would start by that name.
-fn runs(
+async fn runs(
     spec: &AgentSpec,
     mut run: RunCommand,
     secrets: &[WantedSecret],
@@ -335,18 +340,29 @@ fn runs(
         0 | 1 => (lookup.find(name.as_ref()), usual(name)),
         _ => (lookup.find(folder.join(name).as_os_str()), None),
     };
-    secret_core::command(
-        run,
-        secrets,
-        Some(why),
-        program.as_deref(),
-        usual.as_deref(),
-    )
-    .map_err(|why| why.to_string())
+    let program = program.as_deref();
+    let run = secret_core::command(run, secrets, Some(why), program, usual.as_deref());
+    let mut run = run.map_err(|why| why.to_string())?;
+    if let Some(program) = program {
+        run.script = crate::script::named_by(&run, program).await;
+    }
+    Ok(run)
+}
+
+/// Whether the script its person was told nothing of, as it was main's, is
+/// another by now.
+async fn changed_since(run: &RunCommand) -> bool {
+    use wire::ScriptStanding::{Changed, NotInGit, Same};
+    if run.script.as_ref().map(ProjectScript::standing) != Some(Same) {
+        return false;
+    }
+    let now = crate::script::named_by(run, &started_by(run)).await;
+    now.is_none_or(|now| matches!(now.standing(), Changed | NotInGit))
 }
 
 /// Puts what is said of each saved secret beside its name, for a person who
-/// answers once it is deleted. Answers the first that isn't saved.
+/// answers once it is deleted. Answers the first that isn't saved, where this
+/// computer knows which are.
 async fn fills_in(dir: &Path, wanted: &mut [WantedSecret]) -> Result<Option<String>, String> {
     if wanted.iter().all(|one| one.new.is_some()) {
         return Ok(None);
@@ -354,10 +370,13 @@ async fn fills_in(dir: &Path, wanted: &mut [WantedSecret]) -> Result<Option<Stri
     let listed = tools::listed_secrets(dir).await?;
     let mut unknown = None;
     for one in wanted.iter_mut().filter(|one| one.new.is_none()) {
-        match listed.iter().find(|listed| listed.name == one.name) {
+        match listed.secrets.iter().find(|listed| listed.name == one.name) {
             Some(listed) => one.description.clone_from(&listed.description),
             None => {
                 one.description.clear();
+                if listed.not_shared {
+                    continue;
+                }
                 unknown.get_or_insert_with(|| one.name.clone());
             }
         }

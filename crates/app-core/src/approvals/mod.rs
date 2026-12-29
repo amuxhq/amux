@@ -27,7 +27,7 @@ mod view;
 pub(crate) mod words;
 
 pub(crate) use view::in_use;
-pub use view::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyTick, KeyUse, KeyView};
+pub use view::{KeyLine, KeyLineKind, KeyPick, KeyScript, KeySlot, KeyTick, KeyUse, KeyView};
 
 /// A command typed in a terminal of one of the person's devices, which waits
 /// for them wherever they are.

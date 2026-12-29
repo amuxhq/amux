@@ -152,9 +152,9 @@ fn one_is_saved_with_its_key_sent_once_and_let_go_of() {
     assert_eq!(
         lines,
         [
-            "api.hetzner.cloud · Read-only",
-            "Only for commands · Signs the Android app",
-            "sentry.io · The shop’s errors"
+            "Read-only · api.hetzner.cloud",
+            "Signs the Android app · used by commands",
+            "The shop’s errors · sentry.io"
         ]
     );
     let add = desk.page().add.act.clone();
@@ -206,7 +206,7 @@ fn what_is_wrong_is_said_where_it_was_typed_and_nothing_is_sent() {
 fn a_new_key_takes_the_place_of_the_old_one() {
     let mut desk = desk(Secrets::in_use);
     let was = desk.page().secrets[0].secret.clone();
-    desk.choose("Hetzner", "Replace…");
+    desk.choose("Hetzner", "Change…");
     let given: Vec<_> = (desk.sheet().lines.iter())
         .map(|it| it.given.words.text.clone())
         .collect();
@@ -215,7 +215,7 @@ fn a_new_key_takes_the_place_of_the_old_one() {
     desk.save();
     assert_eq!(desk.names(), ["Hetzner", "Release key", "Sentry"]);
     assert_ne!(desk.page().secrets[0].secret, was);
-    assert_eq!(desk.page().secrets[0].line, "api.hetzner.cloud · Read-only");
+    assert_eq!(desk.page().secrets[0].line, "Read-only · api.hetzner.cloud");
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn what_a_removed_device_could_open_is_said_until_it_is_replaced() {
         ]
     );
     assert!(said[2].contains("may have one of them"), "{said:?}");
-    desk.choose("Sentry", "Replace…");
+    desk.choose("Sentry", "Change…");
     desk.types(SecretLine::Key, KEY);
     desk.save();
     let said = removed(&desk);
@@ -447,37 +447,41 @@ fn a_question_comes_before_what_stays_as_it_is() {
     assert_eq!(titles(&desk), [""; 0], "there is nothing to share with it");
 }
 
+/// The websites say where the key may go, so they are locked with it, and only
+/// a device that opens it can change them and go on with the key there is.
 #[test]
-fn a_description_is_changed_without_the_key_where_this_device_opens_it() {
-    let mut desk = guarding(Secrets::in_use);
-    desk.choose("Hetzner", "Change…");
-    assert_eq!(desk.sheet().title, "Change Hetzner");
-    assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
-    desk.types(SecretLine::Description, ", for the shop");
-    desk.save();
-    assert_eq!(desk.page().sheet, None);
-    let line = &desk.page().secrets[0].line;
-    assert_eq!(line, "api.hetzner.cloud · Read-only, for the shop");
-    assert_eq!(
-        desk.mac.of_secrets(|at| at.keys.len()),
-        0,
-        "it kept its key"
-    );
+fn a_description_is_changed_without_the_key_on_any_device() {
+    for (guards, mut desk) in [
+        (true, guarding(Secrets::in_use)),
+        (false, desk(Secrets::in_use)),
+    ] {
+        desk.choose("Hetzner", "Change…");
+        assert_eq!(desk.sheet().title, "Change Hetzner");
+        assert_eq!(desk.sheet().does.act, Offer::Disabled(Why::NotFilledIn));
+        desk.types(SecretLine::Description, ", for the shop");
+        desk.save();
+        assert_eq!(desk.page().sheet, None);
+        let line = &desk.page().secrets[0].line;
+        assert_eq!(line, "Read-only, for the shop · api.hetzner.cloud");
+        let keys = desk.mac.of_secrets(|at| at.keys.len());
+        assert_eq!(keys, 0, "it kept its key");
+
+        desk.choose("Hetzner", "Change…");
+        desk.types(SecretLine::Websites, " hetzner.com");
+        let can = desk.sheet().does.act.ready().is_some();
+        assert_eq!(can, guards, "{:?}", desk.sheet());
+    }
 }
 
 #[test]
-fn a_device_unpaired_says_which_secrets_it_could_open() {
+fn unpairing_says_nothing_of_secrets_which_their_page_does() {
     let mut desk = desk(Secrets::in_use);
     let old = desk.w.machine("old-laptop");
     desk.w.pair(desk.mac, old);
     let held = secret("Hetzner", "", &[], VAULT);
-    let named = |held: &wire::SavedSecret| {
-        let id = held.id.iter().map(|byte| format!("{byte:02x}"));
-        format!("secret/{}", id.collect::<String>())
-    };
-    let gone = secret("Deleted since", "", &[], VAULT);
-    desk.mac
-        .sandboxes(|at| at.to_replace = vec![named(&held), named(&gone)]);
+    let id = held.id.iter().map(|byte| format!("{byte:02x}"));
+    let named = format!("secret/{}", id.collect::<String>());
+    desk.mac.sandboxes(|at| at.to_replace = vec![named]);
     desk.w.settle();
     desk.go(DeskIntent::OpenPage(Page::Devices));
     let id = ByteKey(old.host_id());
@@ -485,12 +489,5 @@ fn a_device_unpaired_says_which_secrets_it_could_open() {
     let list = desk.app.screen().pages.devices.clone().expect("the list");
     desk.press(&list.unpair.expect("it asks first").unpair);
     let list = desk.app.screen().pages.devices.clone().expect("the list");
-    let things = list.replace.expect("it says what is to replace").things;
-    assert_eq!(things.len(), 1, "{things:?}");
-    assert_eq!(things[0].name, "Hetzner");
-    let said = format!("{:?}", things[0]);
-    assert!(
-        said.contains("make a new key at api.hetzner.cloud"),
-        "{said}"
-    );
+    assert!(list.replace.is_none(), "{:?}", list.replace);
 }

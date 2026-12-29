@@ -29,10 +29,13 @@ fn asking(
     w.pair(here, phone);
     here.secrets(|at| change(at, &[here.as_opener(), phone.as_opener()]));
     here.write("src/shop/README.md", "# Shop\n");
+    here.repo("src/shop");
+    let shop = here.home().join("src/shop");
+    let requests = requests.into_iter().map(|one| asked::in_shop(one, &shop));
     let agent = here.agent_of("claude", "slow-shop", "~/src/shop");
     here.say(&agent, asked::TASK);
     here.agent_says(&agent, asked::SAYS);
-    here.approvals(&agent, |asked| asked.waiting = requests);
+    here.approvals(&agent, |asked| asked.waiting = requests.collect());
     let mut seen = term(w, here, theme);
     seen.w.settle();
     seen.draw();

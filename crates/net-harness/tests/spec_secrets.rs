@@ -16,6 +16,7 @@ use net_harness::{ClockMode, HostDecl, Net, NetOptions, Topology, until};
 use prost::Message as _;
 use wire::approval_service_client::ApprovalServiceClient;
 use wire::host_service_client::HostServiceClient;
+use wire::sandbox_service_client::SandboxServiceClient;
 use wire::secret_service_client::SecretServiceClient;
 use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
@@ -813,26 +814,40 @@ async fn the_id_of_a_deleted_secret_is_not_used_again() {
     net.shutdown().await.unwrap();
 }
 
-/// A command typed on the desk asks on the phone, whose answer gives it the
-/// key. It asks only where it is typed.
+/// A command typed on a server that nobody said is the person's asks by name
+/// on the phone, whose answer gives it the key. The server has no list of
+/// secrets, and says so. It asks only where it is typed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_in_a_terminal_is_allowed_from_another_device() {
+async fn a_command_on_a_server_that_is_not_said_to_be_theirs_is_allowed_from_the_phone() {
     let lan = |name: &str, process| HostDecl {
         process,
         discovery: false,
         ..lan_host(name, "home")
     };
     let topology = Topology::new()
-        .host_decl(lan("desk", true))
+        .host_decl(lan("atlas", true))
         .host_decl(lan("phone", false))
-        .link("desk", "phone");
+        .link("atlas", "phone");
     let options = NetOptions {
         clock: ClockMode::Wall,
         ..NetOptions::default()
     };
     let net = Net::start_with(topology, options).await.unwrap();
-    let desk = App::open(&net, "desk", &Pretend::new()).await;
-    desk.save("Fly", PLANTED).await;
+    let phone = App::open(&net, "phone", &Pretend::new()).await;
+    phone.save("Fly", PLANTED).await;
+    let atlas = net.person("atlas").await.unwrap();
+    let host = host_id(&net, "atlas").into_bytes();
+    // It takes the phone for its person's, as one on their account.
+    let node = atlas.node();
+    let origin = node.origin();
+    let says = wire::SetDeviceYoursRequest {
+        host_id: host_id(&net, "phone").as_bytes().to_vec(),
+        yours: true,
+    };
+    let mut there = SandboxServiceClient::with_origin(node, origin);
+    there.set_device_yours(says).await.unwrap();
+    let there = atlas.secrets().now().await.unwrap();
+    assert!(there.not_shared && there.secrets.is_empty(), "{there:?}");
 
     let run = wire::RunCommand {
         command: vec!["fly".to_owned(), "deploy".to_owned()],
@@ -841,12 +856,11 @@ async fn a_command_in_a_terminal_is_allowed_from_another_device() {
     };
     let takes = wire::WantedSecret {
         placeholder: "TOKEN".to_owned(),
-        name: "Fly".to_owned(),
+        name: "fly".to_owned(),
         give: wire::GiveSecret::Variable.into(),
         ..wire::WantedSecret::default()
     };
-    let phone = net.person("phone").await.unwrap();
-    let there = phone.carried_to(&desk.host).unwrap();
+    let there = phone.client.carried_to(&host).unwrap();
     let origin = there.origin();
     let mut there = ApprovalServiceClient::with_origin(there, origin);
     let asks = wire::AskForCommandRequest {
@@ -856,31 +870,32 @@ async fn a_command_in_a_terminal_is_allowed_from_another_device() {
     let refused = there.ask_for_command(asks).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::PermissionDenied);
 
-    let typed = desk.client.secrets();
+    let typed = atlas.secrets();
     let command = tokio::spawn(async move { typed.for_command(run, vec![takes]).await });
     let asked = until("the phone to be asked", || async {
-        let mut events = phone.inventory().subscribe().await.unwrap();
+        let mut events = phone.client.inventory().subscribe().await.unwrap();
         // It is told of every host before anything else happens.
         for _ in 0..1000 {
             let event = events.next().await.ok_or("it ended")?.unwrap();
-            if let Some(wire::inventory_event::Of::Host(host)) = event.of
-                && host.host_id() == desk.host
+            if let Some(wire::inventory_event::Of::Host(entry)) = event.of
+                && *entry.host_id() == host
             {
-                return host.approvals.first().cloned().ok_or("nothing waits");
+                return entry.approvals.first().cloned().ok_or("nothing waits");
             }
         }
-        Err("the desk is not there")
+        Err("atlas is not there")
     });
     let asked = asked.await.unwrap();
     let Some(wire::approval_request::Wants::Run(run)) = &asked.wants else {
         panic!("{asked:?}");
     };
     assert_eq!(run.command, ["fly", "deploy"]);
-    assert_eq!(asked.secrets[0].description, "restricted");
+    assert_eq!(asked.secrets[0].name, "fly", "as it was typed");
+    let key = phone.opens("Fly").await.unwrap();
     let given = wire::GivenSecret {
         placeholder: "TOKEN".to_owned(),
         name: "Fly".to_owned(),
-        key: PLANTED.as_bytes().to_vec(),
+        key: key.into_bytes(),
         ..wire::GivenSecret::default()
     };
     let allowed = wire::Allowed { given: vec![given] };
@@ -890,6 +905,7 @@ async fn a_command_in_a_terminal_is_allowed_from_another_device() {
     };
     there.answer_approval(answer).await.unwrap();
     let given = command.await.unwrap().unwrap();
-    assert_eq!(given[0].key, PLANTED.as_bytes());
+    assert_eq!(given.given[0].key, PLANTED.as_bytes());
+    assert_eq!(given.allowed_on, "phone");
     net.shutdown().await.unwrap();
 }

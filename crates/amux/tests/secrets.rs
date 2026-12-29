@@ -111,8 +111,15 @@ async fn a_key_is_saved_listed_and_deleted_and_never_printed() {
     };
     assert_eq!(opened.as_bytes(), PLANTED.as_bytes());
 
-    let said = refused(&desk, &["secret", "add", "hetzner"]).await;
-    assert!(said.contains("called hetzner already"), "{said}");
+    // Its key is replaced, and all it isn't told is kept.
+    let again = with(&desk, &["secret", "add", "hetzner"], "another-key").await;
+    assert!(again.status.success(), "{again:?}");
+    let said = String::from_utf8(again.stdout).unwrap();
+    assert_eq!(said, "✓ Replaced the key of Hetzner\n");
+    let listed_again = desk.run(&["secret", "ls"]).await;
+    assert_eq!(listed_again, listed);
+    let now = client.secrets().now().await.unwrap();
+    assert_ne!(now.secrets[0].secret.as_ref(), Some(secret));
     let said = refused(&desk, &["secret", "rm", "Hetzner"]).await;
     assert!(said.contains("--force"), "{said}");
     desk.run(&["secret", "rm", "hetzner", "--force"]).await;
@@ -260,7 +267,7 @@ async fn a_command_runs_in_its_terminal_once_it_is_allowed() {
         panic!("{asked:?}");
     };
     assert_eq!(run.command[..2], ["sh", "-c"]);
-    assert!(run.runs_project_code, "what a shell does is up to its line");
+    assert_eq!(run.script, None, "it names no file");
     assert!(
         run.folder
             .ends_with(desk.work.file_name().unwrap().to_str().unwrap())
@@ -279,6 +286,7 @@ async fn a_command_runs_in_its_terminal_once_it_is_allowed() {
         said.contains(&format!("hello: {letters} letters")),
         "{said}"
     );
+    assert!(said.contains("✓ Allowed"), "{said}");
     let mut folders = vec![desk.root.path().to_owned()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap() {
@@ -305,10 +313,15 @@ async fn a_command_runs_in_its_terminal_once_it_is_allowed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_that_is_not_allowed_runs_nothing() {
     let (desk, client) = with_a_secret(Vec::new()).await;
+    // One that nobody saved is asked for all the same: it can be pasted.
     let missing = ["secret", "run", "--env", "TOKEN=Flyy", "--", "true"];
-    let said = refused(&desk, &missing).await;
-    assert!(said.contains("no secret is called Flyy"), "{said}");
-    assert!(!said.contains("Waiting"), "{said}");
+    let mut term = Term::run(&desk, &desk.amux_path(), &missing, 24, 100);
+    term.shows("No secret is called Flyy").await;
+    let asked = typed(&client, 1).await.remove(0);
+    assert_eq!(asked.secrets[0].name, "Flyy");
+    answers(&client, &asked, false).await.unwrap();
+    let (_, said) = term.ends().await;
+    assert!(said.contains("you said no"), "{said}");
 
     let term = runs(&desk, "touch ran");
     let asked = typed(&client, 1).await.remove(0);

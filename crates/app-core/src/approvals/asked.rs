@@ -1,12 +1,11 @@
 //! What a chat's agent waits to be allowed, and which saved secrets there are.
 
-use wire::approval_request::Wants;
-use wire::shared_secret::About;
+use wire::approval_request::{From, Wants};
 use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, WantedSecret};
 
 use crate::AgentKey;
 use crate::kit::{ChatId, Have, ProfileId, Told};
-use crate::secrets::once::{about, opened_by};
+use crate::secrets::once::{About, about, opened_by};
 use crate::secrets::opens_here;
 
 /// What one card asks: every request that waits for one site with the same
@@ -196,6 +195,7 @@ impl<'a> Asked<'a> {
             Wants::Website(website) => To::Site(Site::of(website)),
             Wants::Run(command) => To::Command(command),
         });
+        let typed = matches!(requests[0].from, Some(From::Command(_)));
         let secrets = told.secrets(&chat.profile);
         let loading = matches!(secrets, Have::Off | Have::Loading);
         let said = secrets.newest();
@@ -215,7 +215,12 @@ impl<'a> Asked<'a> {
                 .filter(|one| !one.about.name.is_empty())
                 .collect();
             all.sort_by_cached_key(|one| one.about.name.to_lowercase());
-            let named = |one: &Saved<'_>| wanted.new.is_none() && one.about.name == wanted.name;
+            // An agent was given the names as they are. A person types one.
+            let called = |name: &str| match typed {
+                true => name.eq_ignore_ascii_case(&wanted.name),
+                false => name == wanted.name,
+            };
+            let named = |one: &Saved<'_>| wanted.new.is_none() && called(&one.about.name);
             let opens = |one: &Saved<'_>| guards && opens_here(&chat.profile, &one.held.id, told);
             let (mut here, others): (Vec<_>, Vec<_>) = all.into_iter().partition(opens);
             here.sort_by_key(|one| !named(one));

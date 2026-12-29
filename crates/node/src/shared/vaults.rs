@@ -130,6 +130,11 @@ impl ProfileRuntime {
     fn secrets(&self) -> SubscribeSecretsResponse {
         let is_open_here = self.vaults.is_open_here();
         let open_on = self.vaults.can_be_let_in.lock().unwrap().clone();
+        let listed = match self.sandboxed() {
+            Some(_) => self.listed_secrets(),
+            None => Vec::new(),
+        };
+        let not_shared = self.is_left_out();
         self.shared().read(|list| {
             let secrets = list.under(SECRET).filter_map(|(id, _, value)| {
                 Some(SavedSecret {
@@ -170,17 +175,24 @@ impl ProfileRuntime {
                 devices: theirs.collect(),
                 save_to: save_to(list, self.host()),
                 lost: lost.collect(),
+                listed,
+                not_shared,
             }
         })
     }
 
     pub(crate) fn follow_secrets(self: &Arc<Self>) -> EventStream<SubscribeSecretsResponse> {
-        let changes = (self.shared().changes(), self.vaults.changes.subscribe());
+        let changes = (
+            self.shared().changes(),
+            self.vaults.changes.subscribe(),
+            self.subscribe_hosts(),
+        );
         let following = (Arc::downgrade(self), changes, None);
         futures_util::stream::unfold(following, async |(runtime, mut changes, mut last)| {
             loop {
                 changes.0.borrow_and_update();
                 changes.1.borrow_and_update();
+                changes.2.borrow_and_update();
                 let now = runtime.upgrade()?.secrets();
                 if last.as_ref() != Some(&now) {
                     last = Some(now.clone());
@@ -189,6 +201,7 @@ impl ProfileRuntime {
                 tokio::select! {
                     more = changes.0.changed() => more.ok()?,
                     more = changes.1.changed() => more.ok()?,
+                    more = changes.2.changed() => more.ok()?,
                 }
             }
         })
@@ -196,7 +209,8 @@ impl ProfileRuntime {
     }
 
     /// Keeps a secret its client locked, and then lets go of the one it is in
-    /// place of. A name is used once: a deleted secret can't come back by it.
+    /// place of. A name is used once: a deleted secret can't come back by it,
+    /// and one there is only changes its description.
     pub(crate) fn save_secret(&self, asked: wire::SaveSecretRequest) -> Result<(), wire::Error> {
         let name = secret_name(&asked.secret_id)?;
         let replaced = asked.replaces.as_deref().map(secret_name).transpose()?;
@@ -207,11 +221,20 @@ impl ProfileRuntime {
             return Err(invalid("a secret has a name and a key"));
         }
         read_names(std::slice::from_ref(&secret.vault))?;
-        let secret = secret.encode_to_vec();
         let (used, same) = self.shared().read(|list| {
-            let same = list.get(&name) == Some(&secret[..]);
+            let held = list.get(&name).and_then(|it| SharedSecret::decode(it).ok());
+            // It may be said to be something else, which its lock isn't bound
+            // to.
+            let same = held.is_some_and(|held| {
+                let description = secret.description.clone();
+                SharedSecret {
+                    description,
+                    ..held
+                } == secret
+            });
             (list.entry(&name).is_some(), same)
         });
+        let secret = secret.encode_to_vec();
         if used && !same {
             return Err(wire_error(ErrorCode::AlreadyExists, "that id was used"));
         }

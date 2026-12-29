@@ -10,6 +10,7 @@
 
 use app_core::approvals::{KeyLine, KeyLineKind, KeyView};
 use app_core::asks::{AnswerOffer, AskField, AsksView, FormEntry, PickOffer, QuestionsView};
+use app_core::files::FilesOf;
 use app_core::kit::ChatId;
 use app_core::{
     Act, AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldId, FieldProblem,
@@ -1061,6 +1062,23 @@ impl At<'_> {
         if let Some(warning) = &key.warning {
             self.doc.bare();
             self.wrapped(warning, theme.warning());
+        }
+        if let Some(script) = &key.script {
+            self.doc.bare();
+            self.wrapped(&script.said, theme.warning());
+            // A terminal looks through no device's own files.
+            let open = script.open.ready();
+            let open = open.filter(|act| !matches!(act, Act::Files(FilesOf::Device { .. }, _)));
+            if let Some(open) = open {
+                let press = TermIntent::Act(open.clone());
+                self.doc.bare().press(
+                    &script.label,
+                    theme
+                        .text()
+                        .add_modifier(ratatui::style::Modifier::UNDERLINED),
+                    press,
+                );
+            }
         }
         if self.asks.mode == AskMode::Normal {
             self.key_entered(key);

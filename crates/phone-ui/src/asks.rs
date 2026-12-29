@@ -14,8 +14,8 @@ use app_core::{
 use gui::brush::Drawing;
 use gui::code::code;
 use gui::el::{
-    Align, El, Item, Offer, column, hosted, layers, mark, maybe, nothing, row, scroll, sideways,
-    space, words,
+    Align, El, Item, Link, Offer, column, hosted, layers, mark, maybe, nothing, rich, row, scroll,
+    sideways, space, words,
 };
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -664,15 +664,26 @@ impl Ask<'_> {
     /// Which key it is to be, or where one is pasted, and what is kept of it.
     fn key_entered(&self, key: &KeyView) -> Vec<El<Do>> {
         let look = self.look;
-        let warning = key.warning.iter().map(|warning| {
+        let warned = |said: El<Do>| {
             row([
                 mark(icons::CIRCLE_ALERT, look.grown(16.0), NEARLY_OUT).stiff(),
-                words(span(warning.clone(), look.detail, NEARLY_OUT))
-                    .selects()
-                    .grow(),
+                said.selects().grow(),
             ])
             .gap(8.0)
             .cross(Align::Start)
+        };
+        let warning = key.warning.iter();
+        let warning = warning.map(|it| warned(words(span(it.clone(), look.detail, NEARLY_OUT))));
+        let script = key.script.iter().map(|it| {
+            let said = span(format!("{} ", it.said), look.detail, NEARLY_OUT);
+            // Its two words are pressed as one.
+            let label = it.label.replace(' ', "\u{a0}");
+            let more = span(label, look.detail, ACCENT).link(0);
+            warned(rich([said, more]).links([Link {
+                press: offer(&it.open),
+                help: String::new(),
+                menu: Vec::new(),
+            }]))
         });
         let slots = key.slots.iter().map(|slot| self.key_slot(slot));
         let tick = key.tick.iter().map(|it| {
@@ -680,7 +691,7 @@ impl Ask<'_> {
             let turn = switch(look, &it.label, it.on, offer(&it.turn));
             row([said.unsaid().grow(), turn]).gap(10.0)
         });
-        warning.chain(slots).chain(tick).collect()
+        warning.chain(script).chain(slots).chain(tick).collect()
     }
 
     fn key_slot(&self, slot: &KeySlot) -> El<Do> {

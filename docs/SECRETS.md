@@ -43,8 +43,10 @@ but holds no vaults is set aside before another is written.
 
 A device that guards vaults saves a new key to one it opens as it is saved, and
 makes one where it opens none: on an Android phone whose screen lock was taken
-off and set again, the vault it had yesterday is gone. A replaced key goes to
-that vault too, not to the one the old key was in. The rest save to the vault
+off and set again, the vault it had yesterday is gone. A replaced key goes to that vault too, not to the one the old key was in.
+The description is outside the lock, so every device can change it. The name and
+the websites are inside it, since they say where the key may go: only a device
+that opens the secret can change those and go on with the key there is. The rest save to the vault
 most of the person's devices open.
 
 On a Mac and an iPhone the key is in the keychain, in the group that is the
@@ -94,6 +96,16 @@ and is counted as answered.
 A site's name is shown as the request has it, with its port where that isn't
 443, and the link to where a key is made as its bare host, since the agent chose
 both.
+
+## When a command asks
+
+`amux secret run` asks by the names it was given, and nothing where it runs
+checks them. The computer may be one nobody said is the person's, or a sandbox,
+and neither has the list. The device that allows it finds the secret, whatever
+its capitals, or takes a key that is pasted. In the terminal it says which
+devices can allow it where the list is there to tell.
+
+An agent's names are matched letter for letter, as it was told each.
 
 ## Letting another device in
 

@@ -456,7 +456,7 @@ impl Shape for Desk {
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
-            News::OpenFiles(of) => place.device_files(of),
+            News::OpenFiles(of, _) => place.device_files(of),
             News::NewAgentOn { .. } | News::NewAgentLike(_) => place.open_new_agent(body),
         }
     }

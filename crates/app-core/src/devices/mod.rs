@@ -202,10 +202,8 @@ impl Devices {
             DevicesAct::Files(host) => {
                 let entry = listed(profile, &host.0, cx.told())?;
                 if runs_agents(entry) {
-                    return Some(News::OpenFiles(crate::files::FilesOf::Device {
-                        profile: ByteKey(profile.clone()),
-                        host,
-                    }));
+                    let of = crate::files::FilesOf::device(profile, &host.0);
+                    return Some(News::OpenFiles(of, None));
                 }
             }
             DevicesAct::NewAgent(host) => {
@@ -526,14 +524,7 @@ impl Devices {
                     let peer = || answer.peer.as_ref().map(|peer| peer.name.clone());
                     let things = answer.to_replace.iter();
                     let things: Vec<Held> = things
-                        .filter_map(|name| {
-                            let id = name.strip_prefix("secret/");
-                            let Some(id) = id else {
-                                return held(name, &unpairing.keys);
-                            };
-                            let about = crate::secrets::about_of(profile, id, cx.told())?;
-                            Some(words::held_secret(about))
-                        })
+                        .filter_map(|name| held(name, &unpairing.keys))
                         .collect();
                     if !things.is_empty() {
                         self.held = Some(HeldThere {

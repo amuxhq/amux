@@ -3,7 +3,9 @@
 
 use app_core::approvals::{Answer, GivenKey, KeySlot, KeyView};
 use app_core::asks::{AskField, AsksAct, AsksView};
+use app_core::files::FileShows;
 use app_core::kit::Effect;
+use app_core::review::ReviewAct;
 use app_core::secrets::SecretLine;
 use app_core::{
     Act, AskBody, CardState, ChatPane, ChoiceOutcome, FieldId, KeyAnswered, Offer, Page, RowKind,
@@ -57,6 +59,8 @@ fn desk_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
         );
     });
     mac.write("shop/README.md", "# Shop\n");
+    mac.write("shop/scripts/deploy.sh", "fly deploy --app shop\n");
+    mac.repo("shop");
     let agent = mac.agent_of("claude", "slow-shop", "~/shop");
     let config = DeskConfig {
         guards_secrets,
@@ -71,6 +75,20 @@ fn desk_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
 }
 
 impl Desk {
+    /// The project its agent works in.
+    fn shop(&self) -> std::path::PathBuf {
+        self.mac.home().join("shop")
+    }
+
+    /// The one file that is open.
+    fn reads(&self) -> String {
+        let shown = self.app.screen().files.values();
+        let mut files = shown.flat_map(|shown| &shown.open);
+        let file = files.next().expect("a file is open");
+        assert!(matches!(file.shows, FileShows::Lines(_)), "{file:?}");
+        file.path.clone()
+    }
+
     fn go(&mut self, intent: impl Into<DeskIntent>) {
         self.app.press_stale(intent);
         self.w.settle();
@@ -339,7 +357,7 @@ fn of_two_of_one_name_the_person_says_which() {
     let site = "api.hetzner.cloud";
     assert_eq!(
         abouts,
-        [format!("{site} · {changes}"), format!("{site} · {reads}")]
+        [format!("{changes} · {site}"), format!("{reads} · {site}")]
     );
     assert_eq!(desk.main(), Offer::Disabled(Why::NoKeyChosen));
     desk.picks_one(0, 1);
@@ -720,16 +738,20 @@ fn words_in_place_of_an_answer_refuse_it_and_reach_the_agent() {
 #[test]
 fn a_command_is_read_whole_before_it_is_run() {
     let mut desk = desk(Secrets::in_use);
-    desk.waits(&[asked::deploys(1), asked::runs_a_script(2)]);
+    let shop = desk.shop();
+    let [deploys, script] = [asked::deploys(1), asked::runs_a_script(2)];
+    desk.waits(&[
+        asked::in_shop(deploys, &shop),
+        asked::in_shop(script, &shop),
+    ]);
     assert_eq!(desk.title(), "Run a command with your Hetzner key?");
     assert_eq!(
         desk.lines(),
         [
             "Runs: hcloud server change-type shop-1 cpx31",
-            "In: /home/jo/shop",
-            "Key: Hetzner, as HCLOUD_TOKEN",
+            "In: shop, on mac",
+            "Gets: Hetzner, as HCLOUD_TOKEN",
             "Description: Read-only",
-            "Gets the key: The program, which could keep it or send it on",
         ]
     );
     assert_eq!(desk.key().warning, None);
@@ -743,28 +765,60 @@ fn a_command_is_read_whole_before_it_is_run() {
     assert_eq!(
         desk.lines(),
         [
-            "Runs: npm run deploy -- --note 'It'\\''s quicker'",
-            "In: /home/jo/shop",
+            "Runs: ./scripts/deploy.sh --note 'It'\\''s quicker'",
+            "In: shop, on mac",
             "With: REGION=fsn1",
-            "Starts: /home/jo/shop/.tools/bin/npm",
-            "Key: Hetzner, in a file whose path is in HCLOUD_TOKEN",
+            "Gets: Hetzner, in a file whose path is in HCLOUD_TOKEN",
             "Description: Read-only",
-            "Gets the key: The program, which could keep it or send it on",
         ]
     );
-    let warning = "This can run code from the project, which an agent may have changed.";
-    assert_eq!(desk.key().warning.as_deref(), Some(warning));
-    assert_eq!(desk.beside("Starts"), "", "the warning says it");
     desk.answers(&ChoiceOutcome::NotNow);
     assert_eq!(to(&desk.answered()[1]), [(2, false)]);
 
-    let mut elsewhere = asked::runs_a_script(3);
+    let mut elsewhere = asked::deploys(3);
     if let Some(wire::approval_request::Wants::Run(run)) = &mut elsewhere.wants {
-        run.program = "/home/jo/shop-tools/npm".to_owned();
+        run.program = "/home/jo/shop/.tools/hcloud".to_owned();
+        run.folder = "/home/jo".to_owned();
     }
     desk.waits(&[elsewhere]);
     let unusual = "Not the one your own terminal would start";
     assert_eq!(desk.beside("Starts"), unusual);
+    assert_eq!(desk.lines()[1], "In: /home/jo, on mac");
+}
+
+/// Only what is not as everybody has it is said, and leads to what there is to
+/// see: the review where the branch changed it, or the file.
+#[test]
+fn a_script_of_the_project_says_how_it_stands() {
+    let mut desk = desk(Secrets::in_use);
+    let shop = desk.shop();
+    let mut stands = |number, standing| {
+        let mut asks = asked::runs_a_script(number);
+        if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
+            run.script = Some(asked::script(standing));
+        }
+        desk.waits(&[asked::in_shop(asks, &shop)]);
+        let script = desk.key().script.clone();
+        script.map(|it| (it.said, it.label, it.open.ready().cloned()))
+    };
+    use wire::ScriptStanding::{Changed, NotInGit, Same, Unknown};
+
+    assert_eq!(stands(1, Same), None);
+    let (said, label, opens) = stands(2, Changed).unwrap();
+    assert_eq!(said, "This script was changed on this branch.");
+    assert_eq!(label, "See Changes");
+    let Some(Act::Review(_, ReviewAct::Open(Some(place)))) = opens else {
+        panic!("{opens:?}");
+    };
+    assert_eq!(place.path, "scripts/deploy.sh");
+    let (said, label, _) = stands(3, Unknown).unwrap();
+    assert_eq!(said, "This script couldn’t be compared with GitHub.");
+    assert_eq!(label, "Read It");
+    let (said, label, opens) = stands(4, NotInGit).unwrap();
+    assert_eq!(said, "This script isn’t in Git.");
+    assert_eq!(label, "Read It");
+    desk.go(opens.unwrap());
+    assert!(desk.reads().ends_with("shop/scripts/deploy.sh"));
 }
 
 /// A key that is pasted for a command is saved for commands alone, and what
@@ -853,7 +907,8 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     desk.go(DeskIntent::OpenPage(Page::NewAgent));
     let shown = |desk: &Desk| desk.app.screen().pages.typed.clone();
     assert_eq!(shown(&desk), None);
-    let mut asked = [asked::runs_a_script(1), asked::deploys(2)];
+    let script = asked::in_shop(asked::runs_a_script(1), &desk.shop());
+    let mut asked = [script, asked::deploys(2)];
     for (at, one) in (1..).zip(&mut asked) {
         one.from = Some(From::Command(FromCommand {}));
         one.why.clear();
@@ -872,8 +927,12 @@ fn a_command_in_a_terminal_is_allowed_from_anywhere() {
     assert_eq!(typed.asks.reply, Offer::Hidden, "nobody would read it");
     assert!(!typed.asks.takes_keys);
     let key = typed.asks.key.as_ref().unwrap();
-    assert!(key.warning.is_some(), "it is a script of the project");
+    let script = key.script.as_ref().expect("it was changed");
+    assert_eq!(script.label, "Read It", "a terminal has no review");
+    let read = script.open.clone();
     let main = typed.asks.main.as_ref().unwrap().press.clone();
+    desk.press(&read);
+    assert!(desk.reads().ends_with("shop/scripts/deploy.sh"));
     desk.press(&main);
     assert_eq!(to(&desk.answered()[0]), [(1, true)]);
 

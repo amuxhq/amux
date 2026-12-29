@@ -454,4 +454,34 @@ ALTER TABLE deliveries ADD COLUMN waits INTEGER NOT NULL DEFAULT 0; -- turn: the
     r#"
 ALTER TABLE agents ADD COLUMN worktree BLOB; -- amux.v1.MadeWorktree
 "#,
+    // 5: what agents in the sandboxes this host controls used, as each sandbox
+    // said over the link to it. Apart from this host's own: a sandbox names its
+    // agents itself, so what it says may only ever stand in place of what it
+    // said before.
+    r#"
+CREATE TABLE sandbox_activity (
+  sandbox             BLOB    NOT NULL,  -- the host id of the sandbox, which may be gone
+  stretch             INTEGER NOT NULL,  -- these are as in activity
+  agent_id            BLOB    NOT NULL,
+  account             BLOB    NOT NULL,
+  model               TEXT    NOT NULL,
+  input               INTEGER NOT NULL,
+  cache_read          INTEGER NOT NULL,
+  cache_write         INTEGER NOT NULL,
+  output              INTEGER NOT NULL,
+  reasoning           INTEGER NOT NULL,
+  work_ms             INTEGER NOT NULL,
+  cost_micros         INTEGER,
+  PRIMARY KEY (sandbox, stretch, agent_id, account, model)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE sandbox_activity_agents (
+  sandbox             BLOB    NOT NULL,
+  agent_id            BLOB    NOT NULL,
+  provider            TEXT    NOT NULL,
+  name                TEXT    NOT NULL,
+  repository          TEXT    NOT NULL,
+  PRIMARY KEY (sandbox, agent_id)
+) STRICT, WITHOUT ROWID;
+"#,
 ];

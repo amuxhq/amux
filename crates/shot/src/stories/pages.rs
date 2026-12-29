@@ -19,10 +19,15 @@ const WORK: &str = "ada@work.example.com";
 /// The studio and the laptop paired, with agents on both that used
 /// something this week.
 fn using(theme: Theme) -> (Seen, Machine, Machine) {
+    with_sandboxes(theme, false)
+}
+
+fn with_sandboxes(theme: Theme, on: bool) -> (Seen, Machine, Machine) {
     let mut w = World::new(1);
     let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
+    studio.sandboxes(|at| at.on = on);
     let seen = term(w, studio, theme);
     (seen, studio, laptop)
 }
@@ -116,6 +121,23 @@ pub fn usage_account(theme: Theme) -> Shown {
     let (mut seen, _) = nearly_out(theme);
     usage(&mut seen, Some(ADA));
     pick(&mut seen, ActivityRange::Month);
+    seen.into()
+}
+
+/// The companies sandboxes run at, beside this device and a server.
+pub fn usage_sandboxes(theme: Theme) -> Shown {
+    let (mut seen, studio, laptop) = with_sandboxes(theme, true);
+    seen.w.at_provider("claude", ADA, |account| {
+        account.plan = "Max".to_owned();
+        account.uses(WEEK, 54.0, START + 2 * DAY);
+    });
+    studio.signs_in_to("claude", ADA);
+    worked(&mut seen, studio, "fix-relay", "claude-opus-5-5", 1_800_000);
+    studio.sandbox_used(&[1; 16], "fix-totals", "shop", 900_000);
+    let now = seen.app.now();
+    let (here, server) = (studio.host_id(), laptop.host_id());
+    studio.sandboxes(|at| at.charged(here, server, now));
+    usage(&mut seen, None);
     seen.into()
 }
 

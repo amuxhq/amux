@@ -1,6 +1,7 @@
 //! What this host's providers' accounts have left, kept fresh, and the
-//! three calls clients make about it: what this host's own agents used, a
-//! new reading of the limits, and redeeming a reset.
+//! three calls clients make about it: what this host's agents and those in its
+//! sandboxes used, a new reading of the limits, and redeeming a reset. And
+//! what a sandbox tells its devices its agents used.
 //!
 //! The limits themselves are the core's, on this host's entry: each answer
 //! of the no-agent helper ([`crate::offers`]) is handed to it, as each
@@ -8,15 +9,17 @@
 
 use std::sync::Arc;
 
-use store::StoreError;
-use store::usage::STRETCH_MS;
+use store::usage::{KEPT_MS, STRETCH_MS, Used, UsedBy};
+use store::{Sqlite, StoreError};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use wire::{
-    ActivityAgent, ActivityRow, ErrorCode, GetActivityRequest, GetActivityResponse, RedeemOutcome,
-    RedeemResetRequest, RedeemResetResponse,
+    ActivityAccount, ActivityAgent, ActivityRow, ErrorCode, FollowActivityResponse,
+    GetActivityRequest, GetActivityResponse, RedeemOutcome, RedeemResetRequest,
+    RedeemResetResponse,
 };
 
+use crate::grpc::EventStream;
 use crate::handle::Host;
 use crate::offers::{CatalogueError, PROVIDERS};
 use crate::runtime::ProfileRuntime;
@@ -75,14 +78,26 @@ pub async fn activity(
         .read(move |store| store.activity(&edges_ms))
         .await
         .map_err(|error| UsageError::Store(error).to_wire())?;
+    let (rows, agents) = told(used, agents, crate::prices::cost);
+    Ok(GetActivityResponse { rows, agents })
+}
+
+/// What was used and by whom, as the wire has it, each row costed by `cost`.
+fn told(
+    used: Vec<Used>,
+    agents: Vec<UsedBy>,
+    cost: impl Fn(&Used) -> Option<u64>,
+) -> (Vec<ActivityRow>, Vec<ActivityAgent>) {
     let rows = used
         .into_iter()
         .filter_map(|used| {
-            let agent = agents.iter().position(|agent| agent.agent == used.agent)?;
+            let agent = agents
+                .iter()
+                .position(|by| (&by.agent, &by.sandbox) == (&used.agent, &used.sandbox))?;
             Some(ActivityRow {
                 bucket: used.stretch as u32,
                 agent: agent as u32,
-                cost_micros: crate::prices::cost(&used),
+                cost_micros: cost(&used),
                 account_key: used.account,
                 model: used.model,
                 input_tokens: used.input_tokens,
@@ -102,9 +117,77 @@ pub async fn activity(
             name: agent.name,
             repository: agent.repository,
             deleted: agent.deleted,
+            sandbox_id: agent.sandbox.unwrap_or_default(),
         })
         .collect();
-    Ok(GetActivityResponse { rows, agents })
+    (rows, agents)
+}
+
+/// What an agent's step says it used is on its account at the latest this long
+/// after, so of what was told only this much is looked at again.
+const SETTLES_MS: i64 = 60 * 60_000;
+
+/// SandboxControlService.FollowActivity, as this sandbox's store has it now:
+/// everything used since the quarter of an hour `from_ms` is in.
+fn used_since(
+    store: &Sqlite,
+    from_ms: i64,
+    now_ms: i64,
+) -> Result<FollowActivityResponse, StoreError> {
+    let from_ms = from_ms.max(now_ms - KEPT_MS);
+    let from_ms = from_ms - from_ms.rem_euclid(STRETCH_MS);
+    let stretches = (now_ms - from_ms) / STRETCH_MS + 2;
+    let edges: Vec<i64> = (0..=stretches).map(|n| from_ms + n * STRETCH_MS).collect();
+    let (used, agents) = store.activity(&edges)?;
+    let mut accounts = store.accounts()?;
+    accounts.retain(|account| used.iter().any(|used| used.account == account.key));
+    let (rows, agents) = told(used, agents, |used| used.cost_micros);
+    Ok(FollowActivityResponse {
+        from_ms,
+        rows,
+        agents,
+        accounts: accounts
+            .into_iter()
+            .map(|of| ActivityAccount {
+                key: of.key,
+                provider: of.provider,
+                account: Some(of.account),
+            })
+            .collect(),
+    })
+}
+
+/// What `runtime`'s agents used since `since_ms`, now and whenever they used
+/// more.
+pub(crate) fn follow_activity(
+    runtime: &ProfileRuntime,
+    since_ms: i64,
+) -> EventStream<FollowActivityResponse> {
+    let me = runtime.me();
+    let writes = runtime.committed();
+    let start = (me, writes, since_ms, None::<FollowActivityResponse>);
+    Box::pin(futures_util::stream::unfold(
+        start,
+        |(me, mut writes, mut from_ms, mut last)| async move {
+            loop {
+                if last.is_some() {
+                    writes.changed().await.ok()?;
+                }
+                writes.mark_unchanged();
+                let runtime = me.upgrade()?;
+                let now_ms = runtime.clock_now();
+                let read = runtime.read_rows(move |store| used_since(store, from_ms, now_ms));
+                let now = read.await.ok()?;
+                drop(runtime);
+                if last.as_ref() != Some(&now) {
+                    let newest = now.rows.last().map_or(0, |row| i64::from(row.bucket));
+                    from_ms = from_ms.max(now.from_ms + newest * STRETCH_MS - SETTLES_MS);
+                    last = Some(now.clone());
+                    return Some((Ok(now), (me, writes, from_ms, last)));
+                }
+            }
+        },
+    ))
 }
 
 impl ProfileRuntime {

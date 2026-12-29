@@ -764,6 +764,11 @@ pub struct AccountOnHost {
     /// past activity is filed under.
     #[prost(bool, tag = "5")]
     pub current: bool,
+    /// The same of the sandboxes this host controls, as far as it has heard. A
+    /// person's devices each hear of the same sandboxes, so these are never
+    /// added up over hosts.
+    #[prost(uint64, tag = "6")]
+    pub sandbox_tokens_7d: u64,
 }
 impl ::prost::Name for AccountOnHost {
     const NAME: &'static str = "AccountOnHost";
@@ -835,6 +840,11 @@ pub struct ActivityAgent {
     pub repository: ::prost::alloc::string::String,
     #[prost(bool, tag = "5")]
     pub deleted: bool,
+    /// The sandbox it ran in; empty for one of the answering host's own. Every
+    /// device that controls a sandbox holds what it used, some less of it for
+    /// having been away: of rows about the same, the larger figures count, once.
+    #[prost(bytes = "vec", tag = "6")]
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for ActivityAgent {
     const NAME: &'static str = "ActivityAgent";
@@ -844,6 +854,28 @@ impl ::prost::Name for ActivityAgent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ActivityAgent".into()
+    }
+}
+/// An account activity is filed under, for whoever keeps it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ActivityAccount {
+    /// ActivityRow.account_key.
+    #[prost(bytes = "vec", tag = "1")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    /// The provider's id.
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub account: ::core::option::Option<ProviderAccount>,
+}
+impl ::prost::Name for ActivityAccount {
+    const NAME: &'static str = "ActivityAccount";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ActivityAccount".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ActivityAccount".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -21682,6 +21714,48 @@ impl ::prost::Name for WatchSandboxResponse {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowActivityRequest {
+    /// The newest quarter of an hour the caller holds something of, by when it
+    /// starts: what was used in it may have grown since. Zero for everything.
+    #[prost(int64, tag = "1")]
+    pub since_ms: i64,
+}
+impl ::prost::Name for FollowActivityRequest {
+    const NAME: &'static str = "FollowActivityRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowActivityRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowActivityRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FollowActivityResponse {
+    /// Where a quarter of an hour starts. The rows are everything used from there
+    /// on, in place of whatever the caller holds of that time.
+    #[prost(int64, tag = "1")]
+    pub from_ms: i64,
+    /// `bucket` counts quarters of an hour from `from_ms`. `cost_micros` is only
+    /// ever the provider's own word: who keeps the rows has a price list.
+    #[prost(message, repeated, tag = "2")]
+    pub rows: ::prost::alloc::vec::Vec<ActivityRow>,
+    #[prost(message, repeated, tag = "3")]
+    pub agents: ::prost::alloc::vec::Vec<ActivityAgent>,
+    #[prost(message, repeated, tag = "4")]
+    pub accounts: ::prost::alloc::vec::Vec<ActivityAccount>,
+}
+impl ::prost::Name for FollowActivityResponse {
+    const NAME: &'static str = "FollowActivityResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowActivityResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowActivityResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HoldAwakeRequest {}
 impl ::prost::Name for HoldAwakeRequest {
     const NAME: &'static str = "HoldAwakeRequest";
@@ -21881,6 +21955,34 @@ pub mod sandbox_control_service_client {
                 );
             self.inner.server_streaming(req, path, codec).await
         }
+        /// What its agents used, for its devices to keep: they answer for it while
+        /// it sleeps, and once it is gone. Now, and again whenever there is more.
+        pub async fn follow_activity(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FollowActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::FollowActivityResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxControlService/FollowActivity",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxControlService", "FollowActivity"),
+                );
+            self.inner.server_streaming(req, path, codec).await
+        }
         /// Keeps it awake while the call is open: the person is typing in one of
         /// its chats, or has one of its terminals open. Refused with UNAVAILABLE
         /// once it is going to sleep. The one answer says it is held.
@@ -21985,6 +22087,21 @@ pub mod sandbox_control_service_server {
             request: tonic::Request<super::WatchSandboxRequest>,
         ) -> std::result::Result<
             tonic::Response<Self::WatchSandboxStream>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the FollowActivity method.
+        type FollowActivityStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::FollowActivityResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// What its agents used, for its devices to keep: they answer for it while
+        /// it sleeps, and once it is gone. Now, and again whenever there is more.
+        async fn follow_activity(
+            &self,
+            request: tonic::Request<super::FollowActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowActivityStream>,
             tonic::Status,
         >;
         /// Server streaming response type for the HoldAwake method.
@@ -22132,6 +22249,56 @@ pub mod sandbox_control_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = WatchSandboxSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxControlService/FollowActivity" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowActivitySvc<T: SandboxControlService>(pub Arc<T>);
+                    impl<
+                        T: SandboxControlService,
+                    > tonic::server::ServerStreamingService<super::FollowActivityRequest>
+                    for FollowActivitySvc<T> {
+                        type Response = super::FollowActivityResponse;
+                        type ResponseStream = T::FollowActivityStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FollowActivityRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxControlService>::follow_activity(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowActivitySvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -22389,7 +22556,7 @@ pub struct SandboxProviderStatus {
     #[prost(int64, optional, tag = "10")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// What it costs and has left, as this device last read it there; absent for
-    /// a person's own server and until it has been read.
+    /// a person's own server, and with only the page until it has been read.
     #[prost(message, optional, tag = "11")]
     pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
@@ -22458,6 +22625,38 @@ impl ::prost::Name for SandboxAllowance {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxAllowance".into()
+    }
+}
+/// When each stretch money is added up over began, in the person's time zone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadProviderUsageRequest {
+    #[prost(int64, tag = "1")]
+    pub today_from_ms: i64,
+    #[prost(int64, tag = "2")]
+    pub week_from_ms: i64,
+    #[prost(int64, tag = "3")]
+    pub month_from_ms: i64,
+}
+impl ::prost::Name for ReadProviderUsageRequest {
+    const NAME: &'static str = "ReadProviderUsageRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadProviderUsageRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadProviderUsageRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadProviderUsageResponse {}
+impl ::prost::Name for ReadProviderUsageResponse {
+    const NAME: &'static str = "ReadProviderUsageResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadProviderUsageResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadProviderUsageResponse".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -23948,6 +24147,32 @@ pub mod sandbox_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Asks each connected account what it charged, unless that was asked a moment
+        /// ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+        pub async fn read_provider_usage(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ReadProviderUsageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReadProviderUsageResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ReadProviderUsage",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ReadProviderUsage"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts an agent in a sandbox of its own. Answers once the sandbox and
         /// its chat are written down here, before anything is asked of a provider.
         pub async fn start_task(
@@ -24519,6 +24744,15 @@ pub mod sandbox_service_server {
             tonic::Response<super::DisconnectSandboxProviderResponse>,
             tonic::Status,
         >;
+        /// Asks each connected account what it charged, unless that was asked a moment
+        /// ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+        async fn read_provider_usage(
+            &self,
+            request: tonic::Request<super::ReadProviderUsageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReadProviderUsageResponse>,
+            tonic::Status,
+        >;
         /// Starts an agent in a sandbox of its own. Answers once the sandbox and
         /// its chat are written down here, before anything is asked of a provider.
         async fn start_task(
@@ -24912,6 +25146,52 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = DisconnectSandboxProviderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ReadProviderUsage" => {
+                    #[allow(non_camel_case_types)]
+                    struct ReadProviderUsageSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ReadProviderUsageRequest>
+                    for ReadProviderUsageSvc<T> {
+                        type Response = super::ReadProviderUsageResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ReadProviderUsageRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::read_provider_usage(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ReadProviderUsageSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

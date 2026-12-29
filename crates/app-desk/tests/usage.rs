@@ -2,8 +2,8 @@
 //! one, and what their agents used.
 
 use app_core::accounts::AccountsAct;
-use app_core::kit::{HostNews, Kind, Ms, Zone};
-use app_core::usage::{AccountPage, ActivityPage, RedeemStanding, Summed, UsagePage};
+use app_core::kit::{Effect, HostNews, Kind, Ms, Zone};
+use app_core::usage::{AccountPage, ActivityPage, Charged, RedeemStanding, Summed, UsagePage};
 use app_core::{Act, ActivityRange, LimitStanding, Offer, Page, ResetRedeemed, Why};
 use app_desk::{DeskCore, DeskIntent};
 use app_test::{START, TestApp};
@@ -11,7 +11,8 @@ use app_world::{Machine, SESSION, WEEK, World};
 use ui_state::AgentKey;
 use wire::ByteKey;
 
-const HOUR: Ms = 60 * 60 * 1000;
+const MINUTE: Ms = 60 * 1000;
+const HOUR: Ms = 60 * MINUTE;
 const DAY: Ms = 24 * HOUR;
 const SAM: &str = "sam@example.invalid";
 const WORK: &str = "sam@work.invalid";
@@ -25,10 +26,15 @@ struct Person {
 }
 
 fn person() -> Person {
+    with_sandboxes(false)
+}
+
+fn with_sandboxes(on: bool) -> Person {
     let mut w = World::new(1);
     let studio = w.machine("studio");
     let laptop = w.machine("laptop");
     w.pair(studio, laptop);
+    laptop.sandboxes(|at| at.on = on);
     let mut app = w.attach::<DeskCore>(laptop);
     let front = AccountsAct::Switch(ByteKey(laptop.profile()));
     app.press_stale(Act::Accounts(front));
@@ -692,4 +698,74 @@ fn a_list_shown_whole_is_short_again_on_another_account() {
     assert_eq!(whole(&p), 1);
     p.open_account(WORK);
     assert_eq!(whole(&p), 0);
+}
+
+#[test]
+fn a_sandbox_both_devices_heard_counts_once_and_is_no_device() {
+    let mut p = person();
+    p.agent_that_used(p.studio, "fix-login", 3_000);
+    let sandbox = [7; 16];
+    p.studio.sandbox_used(&sandbox, "fix-totals", "shop", 500);
+    p.laptop.sandbox_used(&sandbox, "fix-totals", "shop", 800);
+    p.open();
+    let page = p.activity();
+    assert_eq!(page.used.tokens, 3_800);
+    assert_eq!((page.devices, page.sandboxes), (2, true));
+}
+
+// --- what companies charge ----------------------------------------------
+
+#[test]
+fn companies_are_asked_what_they_charge_only_while_usage_is_open() {
+    let mut p = with_sandboxes(true);
+    let (here, server) = (p.laptop.host_id(), p.studio.host_id());
+    p.laptop.sandboxes(|at| at.charged(here, server, START));
+    p.w.settle();
+    let laptop = p.laptop;
+    let asked = || {
+        let mut asked = 0;
+        laptop.sandboxes(|at| asked = at.asked.len());
+        asked
+    };
+    p.w.advance(10 * MINUTE);
+    assert_eq!(asked(), 0);
+    p.open();
+    assert_eq!(asked(), 1);
+    p.w.advance(6 * MINUTE + MINUTE / 2);
+    assert_eq!(asked(), 3);
+    p.close();
+    p.w.advance(HOUR);
+    assert_eq!(asked(), 3);
+
+    // What was said has grown old by now, and says nothing any more.
+    p.open();
+    let said = p.page().sandboxes.as_ref().expect("three charge");
+    assert_eq!(said.companies.len(), 3);
+    assert!(
+        said.companies
+            .iter()
+            .all(|it| it.figures == Charged::Nothing)
+    );
+    let now = p.app.now();
+    let (here, server) = (p.laptop.host_id(), p.studio.host_id());
+    p.laptop.sandboxes(|at| at.charged(here, server, now));
+    p.w.settle();
+    let said = p.page().sandboxes.as_ref().expect("three charge");
+    assert_eq!(
+        said.note,
+        "What the companies charge you for amux’s sandboxes. Yours run free on this Mac and \
+         studio."
+    );
+    let fly = &said.companies[0];
+    assert_eq!(
+        (&*fly.name, &*fly.about),
+        ("Fly Sprites", "About, before credits")
+    );
+    let (Charged::Spent { week, .. }, open) = (&fly.figures, fly.open.clone()) else {
+        panic!("Fly is paid by use");
+    };
+    assert_eq!(week.as_deref(), Some("$4.10"));
+    p.press(&open);
+    let page = Effect::OpenUrl("https://acme.invalid/billing".to_owned());
+    assert!(p.app.effects().contains(&page));
 }

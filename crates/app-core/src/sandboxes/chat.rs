@@ -275,7 +275,7 @@ impl Known<'_> {
     ) -> Option<Notice> {
         let name = self.provider_name(id);
         let kind = self.kind(id);
-        let pages = kind.and_then(ProviderKind::pages);
+        let status = kind.and_then(ProviderKind::status_page);
         let button = |label: &str, act| sandboxes.button(profile, label, act);
         // The page it can be mended on, and once it is, one more try.
         let go = |label: &str, url: Option<&str>| {
@@ -298,7 +298,7 @@ impl Known<'_> {
                 notice(words::key_ended(&name), detail, again.into_iter().collect())
             }
             SandboxTrouble::Plan => {
-                let billing = go("Open Billing", pages.map(|pages| pages.billing));
+                let billing = go("Open Billing", self.billing(id));
                 notice(words::plan_refuses(&name), said, billing)
             }
             SandboxTrouble::StartsUsed => Notice {
@@ -307,16 +307,12 @@ impl Known<'_> {
                 ..notice(
                     words::starts_used(&name),
                     None,
-                    go("Open Billing", pages.map(|pages| pages.billing)),
+                    go("Open Billing", self.billing(id)),
                 )
             },
             SandboxTrouble::Busy => Notice {
                 waits: true,
-                ..notice(
-                    words::slow(&name),
-                    said,
-                    go("Check Status", pages.map(|pages| pages.status)),
-                )
+                ..notice(words::slow(&name), said, go("Check Status", status))
             },
             SandboxTrouble::ServerOffline => Notice {
                 waits: true,
@@ -484,11 +480,9 @@ impl Known<'_> {
                 });
                 let name = self.provider_name(&sandbox.provider_id);
                 let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
-                let kind = plan.and_then(|_| self.kind(&sandbox.provider_id));
-                let billing = kind.and_then(ProviderKind::pages).map(|pages| {
-                    let page = SandboxesAct::GoTo(pages.billing.to_owned());
-                    button("Open Billing", page)
-                });
+                let billing = plan.and_then(|_| self.billing(&sandbox.provider_id));
+                let billing =
+                    billing.map(|page| button("Open Billing", SandboxesAct::GoTo(page.to_owned())));
                 let (title, detail) = match plan {
                     Some((plan, size)) => (words::plan_lacks(&name, plan, size), None),
                     None => (
@@ -549,8 +543,8 @@ impl Sandboxes {
         }
         let long = at.filter(|_| held.long).map(|(known, sandbox)| {
             let id = &sandbox.provider_id;
-            let status = known.kind(id).and_then(ProviderKind::pages);
-            let status = status.map(|pages| SandboxesAct::GoTo(pages.status.to_owned()));
+            let status = known.kind(id).and_then(ProviderKind::status_page);
+            let status = status.map(|page| SandboxesAct::GoTo(page.to_owned()));
             let status = status.map(|go| self.button(&chat.profile, "Check Status", go));
             Notice {
                 title: words::takes_long(&known.provider_name(id)),

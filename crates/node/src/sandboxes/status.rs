@@ -201,7 +201,18 @@ impl ProfileRuntime {
         account: SharedSandboxProvider,
         sandboxes: &[SandboxStatus],
     ) -> SandboxProviderStatus {
-        let facts = self.open_account(&account).map(|open| open.facts());
+        let charges = self
+            .sandboxes
+            .of_charges(id.as_bytes(), |known| known.clone());
+        let open = self.open_account(&account);
+        let billing_url = open
+            .as_ref()
+            .and_then(|open| open.billing_page(&account.label));
+        let facts = open.map(|open| open.facts());
+        let facts = facts.map(|facts| match charges.sizes.clone() {
+            Some(sizes) => sandbox_core::provider::Facts { sizes, ..facts },
+            None => facts,
+        });
         let here = sandboxes
             .iter()
             .filter(|one| one.provider_id == id.as_bytes());
@@ -230,14 +241,17 @@ impl ProfileRuntime {
             label: account.label,
             trouble: trouble as i32,
             said,
-            default_size: facts.as_ref().map(|facts| wire_size(facts.default_size)),
+            default_size: facts
+                .as_ref()
+                .map(|facts| wire_size(facts.nearest(facts.default_size))),
             resizes: facts.as_ref().is_some_and(|facts| facts.resizes),
             sizes: facts
                 .map(|facts| facts.sizes.into_iter().map(wire_size).collect())
                 .unwrap_or_default(),
             server_host_id: account.server_host_id,
             starts_from_ms,
-            ..SandboxProviderStatus::default()
+            usage: (account.kind != SandboxProviderKind::Server as i32)
+                .then(|| charges.status(billing_url)),
         }
     }
 
@@ -334,6 +348,7 @@ impl Following {
             self.shared.mark_unchanged();
             self.moved.mark_unchanged();
             self.strangers.mark_unchanged();
+            runtime.find_sizes();
             let now = runtime.sandboxes_now();
             // A sign-in stops working by itself.
             let ends = now.sign_ins.iter().filter(|it| it.works);

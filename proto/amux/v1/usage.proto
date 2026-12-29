@@ -112,6 +112,10 @@ message AccountOnHost {
   // The provider is signed in to it on this host now; false for one only
   // past activity is filed under.
   bool current = 5;
+  // The same of the sandboxes this host controls, as far as it has heard. A
+  // person's devices each hear of the same sandboxes, so these are never
+  // added up over hosts.
+  uint64 sandbox_tokens_7d = 6;
 }
 
 // What some agents used on one account with one model between two of the
@@ -147,4 +151,17 @@ message ActivityAgent {
   // folder it was started in.
   string repository = 4;
   bool deleted = 5;
+  // The sandbox it ran in; empty for one of the answering host's own. Every
+  // device that controls a sandbox holds what it used, some less of it for
+  // having been away: of rows about the same, the larger figures count, once.
+  bytes sandbox_id = 6;
+}
+
+// An account activity is filed under, for whoever keeps it.
+message ActivityAccount {
+  // ActivityRow.account_key.
+  bytes key = 1;
+  // The provider's id.
+  string provider = 2;
+  ProviderAccount account = 3;
 }

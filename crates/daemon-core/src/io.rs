@@ -190,6 +190,12 @@ pub enum Input {
     OwnHost(#[serde(with = "codec::boxed")] Box<wire::HostEntry>),
     /// What a provider answered of the account it is signed in to.
     AccountRead(Box<crate::usage::AccountRead>),
+    /// A sandbox this host controls said what its agents used.
+    SandboxActivity {
+        sandbox: HostId,
+        #[serde(with = "codec::boxed")]
+        said: Box<wire::FollowActivityResponse>,
+    },
     /// Every machine discovery holds in this profile's scope now, newest
     /// first.
     Candidates {
@@ -366,6 +372,7 @@ impl Input {
             Input::ChannelAnswered { .. } => "ChannelAnswered",
             Input::OwnHost(_) => "OwnHost",
             Input::AccountRead(_) => "AccountRead",
+            Input::SandboxActivity { .. } => "SandboxActivity",
             Input::Candidates { .. } => "Candidates",
             Input::AgentHello { .. } => "AgentHello",
             Input::Nudge { .. } => "Nudge",

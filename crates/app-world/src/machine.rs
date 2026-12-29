@@ -564,6 +564,14 @@ impl Machine {
         });
     }
 
+    /// The device heard that an agent called `name` used this many tokens in the
+    /// sandbox `sandbox`, on the account its provider is signed in to there,
+    /// which it doesn't name.
+    pub fn sandbox_used(&self, sandbox: &[u8; 16], name: &str, repository: &str, tokens: u64) {
+        self.place
+            .with(|inside| inside.sandbox_used(self.at, sandbox, name, repository, tokens));
+    }
+
     /// The device's `provider` signs in to this account.
     pub fn signs_in_to(&self, provider: &str, email: &str) {
         self.place

@@ -128,6 +128,13 @@ impl ProviderAccount {
         }
         key.finalize()[..16].to_vec()
     }
+
+    /// [`Self::key`] for an account a sandbox said. A person's sandboxes all
+    /// work on the same sign-ins, so one the provider does not name is one
+    /// account over all of them.
+    pub fn key_in_sandboxes(&self, provider: &str) -> Vec<u8> {
+        self.key(provider, b"sandboxes")
+    }
 }
 
 impl Spent {

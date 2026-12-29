@@ -9,12 +9,6 @@ use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
 
-/// A provider's site, where the person is sent to do something there.
-pub(super) struct Pages {
-    pub(super) billing: &'static str,
-    pub(super) status: &'static str,
-}
-
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
         match kind {
@@ -55,22 +49,14 @@ impl ProviderKind {
         }
     }
 
-    pub(super) fn pages(self) -> Option<Pages> {
-        Some(match self {
-            Self::Boat => Pages {
-                billing: "https://boat.dev/dashboard?tab=billing",
-                status: "https://status.boat.dev",
-            },
-            Self::Sprites => Pages {
-                billing: "https://fly.io/dashboard/personal/billing",
-                status: "https://status.flyio.net",
-            },
-            Self::E2b => Pages {
-                billing: "https://console.e2b.dev/?tab=billing",
-                status: "https://status.e2b.dev",
-            },
-            Self::Server => return None,
-        })
+    /// Where it says whether it works.
+    pub(super) fn status_page(self) -> Option<&'static str> {
+        match self {
+            Self::Boat => Some("https://status.boat.dev"),
+            Self::Sprites => Some("https://status.flyio.net"),
+            Self::E2b => Some("https://status.e2b.dev"),
+            Self::Server => None,
+        }
     }
 
     /// What to do on the page that has just opened.

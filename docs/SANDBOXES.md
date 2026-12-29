@@ -377,7 +377,8 @@ repository nobody works on costs nothing.
 
 **A copy is made from the last one:** its disk, the default branch as it is now,
 and the script once more, which skips what is there. That takes as long as what
-changed. But a disk that is only added to keeps what no script installs any more,
+changed, where the script skips what is there: `npm install` does, while `npm ci`
+deletes it first and takes as long as on a new machine. But a disk that is only added to keeps what no script installs any more,
 so `sandbox-core`'s `setup` has it begin again as a new machine does when:
 
 - the script is another, or the last making failed;
@@ -676,15 +677,15 @@ keep it out of the checkout.
 just live sandboxes boat <file of keys>
 ```
 
-This asks the adapter for everything it must do, 48 checks in under three
-minutes at boat, starting machines about eight times. It prints each check and
+This asks the adapter for everything it must do, some fifty checks in about three
+minutes, starting machines about eight times. It prints each check and
 what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
 The key for Sprites is on a line `fly:`. A person's own computer has the path of
 a socket instead ([how](SANDBOX_COMPUTERS.md#trying-it-on-a-computer)). A third word names a file to keep what
 the provider answered in, with nothing in it of whose account it was.
-`crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
+`crates/sandbox-fakes/tapes` has one for each of the three, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
 something else. With `--usage` last, it asks only for the sizes and what was
 charged since the day before, and starts nothing; the tapes `…-usage.json` are
@@ -770,6 +771,14 @@ Then:
    sleep, with the token on the line `claude:` of the keys, which spends that
    plan. It prints which programs the machine runs. The other,
    `a_phone_is_shown_the_real`, begins the three sign-ins and finishes none.
+
+   `spec_set_up::a_real_copy_is_brought_up_to_date` prints how long a copy takes
+   on a new machine, and from the last one once a lockfile changed. It needs
+   `"real_agents": true`, `"works_secs": 1500` and a pack of its own: the third
+   word of `pack` is a repository whose `.agents/setup` installs from its
+   lockfile, with another lockfile on a branch `later`.
+   `a_size_a_real_plan_lacks` is for an account whose plan has no machine of
+   16 GB.
 4. Run one story at a time:
 
    ```sh

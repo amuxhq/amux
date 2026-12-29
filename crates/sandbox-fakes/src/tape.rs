@@ -22,7 +22,8 @@ use serde_json::Value;
 use crate::serve::{Answered, Asked, serve};
 
 /// What the values of these say is about the machine, not about whose it is.
-const KEPT: [&str; 34] = [
+/// So is when anything was, `…At` or `…_at`.
+const KEPT: [&str; 28] = [
     "status",
     "state",
     "type",
@@ -35,18 +36,11 @@ const KEPT: [&str; 34] = [
     "reason",
     "labels",
     "init",
-    "created_at",
-    "createdAt",
     "timestamp",
-    "started_at",
     "periodEnd",
     "subscriptionCurrentPeriodEnd",
     "start",
     "end",
-    "last_recorded_at",
-    "updatedAt",
-    "startedAt",
-    "endAt",
     "stdout",
     "stderr",
     "encoding",
@@ -57,12 +51,22 @@ const KEPT: [&str; 34] = [
     "path",
     "data",
     "onTimeout",
+    "amux-repository",
 ];
 /// More than the checks ask for: a loop is not written down.
 const MOST: usize = 1_000;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Tape(Vec<Exchange>);
+
+impl Tape {
+    /// As it is kept in a file: JSON with one call on each line.
+    pub fn text(&self) -> String {
+        let line = |exchange| serde_json::to_string(exchange).expect("JSON");
+        let lines: Vec<String> = self.0.iter().map(line).collect();
+        format!("[\n{}\n]\n", lines.join(",\n"))
+    }
+}
 
 /// One call of an adapter, what its provider answered to that, and what the
 /// adapter made of it.
@@ -80,7 +84,7 @@ enum Call {
     Sizes,
     Usage(Since),
     List,
-    Create(MachineName, From, Size),
+    Create(MachineName, From, Size, String),
     Start(MachineRef, Size),
     Stop(MachineRef),
     Delete(MachineRef),
@@ -97,7 +101,9 @@ impl Call {
             Call::Sizes => told(&provider.sizes().await),
             Call::Usage(since) => told(&provider.usage(*since).await),
             Call::List => told(&provider.list().await),
-            Call::Create(name, from, size) => told(&provider.create(name, from, *size, "").await),
+            Call::Create(name, from, size, repository) => {
+                told(&provider.create(name, from, *size, repository).await)
+            }
             Call::Start(id, size) => told(&provider.start(id, *size).await),
             Call::Stop(id) => told(&provider.stop(id).await),
             Call::Delete(id) => told(&provider.delete(id).await),
@@ -377,7 +383,7 @@ impl SandboxProvider for Recorded {
         size: Size,
         repository: &str,
     ) -> Result<Machine, ProviderError> {
-        let call = Call::Create(name.clone(), from.clone(), size);
+        let call = Call::Create(name.clone(), from.clone(), size, repository.to_owned());
         self.by
             .during(call, self.adapter.create(name, from, size, repository))
             .await
@@ -450,10 +456,14 @@ fn whatever_is_in_it(asked: &str) -> &str {
     }
 }
 
+fn is_kept(name: &str) -> bool {
+    KEPT.contains(&name) || name.ends_with("At") || name.ends_with("_at")
+}
+
 /// Every value in `value` that is not known to be about the machine.
 fn find(name: Option<&str>, value: &Value, private: &mut BTreeSet<String>) {
     match value {
-        Value::String(text) if name.is_none_or(|name| !KEPT.contains(&name)) => {
+        Value::String(text) if !name.is_some_and(is_kept) => {
             // `<team>/<ours>:<tag>`: the team alone.
             if let Some((whose, _)) = text.split_once("/amux-")
                 && !text.contains("://")
@@ -561,6 +571,15 @@ mod tests {
         .await;
         let e2b = include_str!("../tapes/e2b-usage.json");
         understands(e2b, |at| Box::new(E2b::at(at, at, "key"))).await;
+    }
+
+    #[tokio::test]
+    async fn what_boat_answered_is_understood() {
+        let tape = include_str!("../tapes/boat.json");
+        understands(tape, |at| {
+            Box::new(Boat::at(&format!("{at}/api/v1"), "key"))
+        })
+        .await;
     }
 
     #[tokio::test]

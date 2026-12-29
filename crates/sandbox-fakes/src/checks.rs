@@ -118,6 +118,9 @@ const LEFT_RUNNING: &str = "nohup sh -c 'i=0; while [ $i -lt 900 ]; do sleep 1; 
     \"${PRETEND_MACHINE:-left}\" >/dev/null 2>&1 </dev/null & echo $!";
 /// Where the checks keep a file on a machine.
 const HERE: &str = "${PRETEND_MACHINE:-/root}";
+/// What the machines are said to be for.
+const REPOSITORY: &str = "github.com/acme/shop";
+const ANOTHER: &str = "github.com/acme/stall";
 
 impl Walk<'_> {
     fn say(&mut self, check: &'static str, found: Result<(), String>) -> Result<(), Over> {
@@ -257,7 +260,7 @@ impl Walk<'_> {
     /// Asked for once, twice, and as something else.
     async fn made(&mut self, name: &MachineName) -> Result<MachineRef, Over> {
         let (provider, size) = (self.provider, self.provider.facts().default_size);
-        let create = || provider.create(name, &From::Base, size, "");
+        let create = || provider.create(name, &From::Base, size, REPOSITORY);
         let made = self.patient(create).await;
         self.say(
             "a machine is made under the name asked for",
@@ -282,7 +285,7 @@ impl Walk<'_> {
             .into_iter()
             .find(|other| *other != size);
         if let Some(other) = other {
-            let _ = provider.create(name, &From::Base, other, "").await;
+            let _ = provider.create(name, &From::Base, other, REPOSITORY).await;
         }
         let found = self.find(name).await;
         self.say(
@@ -296,7 +299,15 @@ impl Walk<'_> {
             .comes_to(name, &[Power::Starting], Power::Running)
             .await;
         self.say("it starts, and is said to run only once it does", up)?;
+        let says = self.is_for(name, REPOSITORY).await;
+        let _ = self.say("it says which repository it is for", says);
         Ok(id)
+    }
+
+    /// Whoever lists it and knows nothing of it is told so.
+    async fn is_for(&self, name: &MachineName, repository: &str) -> Result<(), String> {
+        let found = self.find(name).await?.map(|machine| machine.repository);
+        same(&found.as_deref(), &Some(repository))
     }
 
     async fn runs(&mut self, id: &MachineRef) {
@@ -582,7 +593,9 @@ impl Walk<'_> {
     async fn copies(&mut self, name: &MachineName, id: &MachineRef) -> Result<(), Over> {
         let (provider, size) = (self.provider, self.provider.facts().default_size);
         let none = From::Copy(CopyRef("amux-test-no-such-copy".into()));
-        let from_none = provider.create(&self.name(3), &none, size, "").await;
+        let from_none = provider
+            .create(&self.name(3), &none, size, REPOSITORY)
+            .await;
         let _ = self.say(
             "one from a copy that is not there is not made",
             match from_none {
@@ -630,7 +643,7 @@ impl Walk<'_> {
         let second = self.name(2);
         let from = From::Copy(saved.id.clone());
         let made = self
-            .patient(|| provider.create(&second, &from, size, ""))
+            .patient(|| provider.create(&second, &from, size, ANOTHER))
             .await;
         let up = self
             .comes_to(&second, &[Power::Starting], Power::Running)
@@ -643,6 +656,8 @@ impl Walk<'_> {
                 .and(up),
         )?;
         let made = made.map_err(|_| Over)?.id;
+        let says = self.is_for(&second, ANOTHER).await;
+        let _ = self.say("it says its own repository, not the copy's", says);
         let kept = self.says(&made, &format!("cat \"{HERE}/kept\"")).await;
         let _ = self.say(
             "it has what was on the disk",
@@ -676,7 +691,7 @@ impl Walk<'_> {
         let third = self.name(4);
         let from = From::Copy(brought_on.id.clone());
         let made = self
-            .patient(|| provider.create(&third, &from, size, ""))
+            .patient(|| provider.create(&third, &from, size, REPOSITORY))
             .await;
         let up = self
             .comes_to(&third, &[Power::Starting], Power::Running)

@@ -1388,3 +1388,95 @@ async fn a_real_claude_sets_a_repository_up() {
     drop(desk);
     story.world.end().await;
 }
+
+/// By hand alone: how long a copy takes on a new machine, and how long from the
+/// last one once a lockfile changed. The pack's shop has a script of its own
+/// that installs from the lockfile, and another lockfile on a branch `later`.
+#[cfg(feature = "live")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_copy_is_brought_up_to_date() {
+    const MOVES_ON: &str = "git -C /opt/amux-test/origins/acme/shop.git \
+        update-ref refs/heads/main refs/heads/later; rm -f /work/shop/.git/amux-fetched";
+    const HAS: &str = "cd /work/shop && git log -1 --format=%s && du -sm node_modules | cut -f1 && \
+        ls node_modules | wc -l && test -e node_modules/recharts && echo has it || echo has it not";
+    Real::with_real_agents().expect("a provider, at its usual size");
+    let mut story = Story::new(&[]).await;
+    let Ground::Real(real) = story.world.ground.clone() else {
+        unreachable!("it was asked for")
+    };
+    real.pretends(Script {
+        steps: opens(),
+        ..Script::default()
+    });
+    let mut old = String::new();
+    for what in ["on a new machine", "from the last one", ""] {
+        let from = std::time::Instant::now();
+        let took = |what: &str| println!("{:>6.1} s {what}", from.elapsed().as_secs_f32());
+        println!("\n=== a copy {what}");
+        story.world.sandbox = Uuid::new_v4();
+        story.world.agent = Uuid::new_v4();
+        story.tasks.push((story.world.sandbox, story.world.agent));
+        let first = submission(b"open-the-shop-01", "Open the shop.");
+        let task = story.world.task("opens", Some(first));
+        let mut service = story.world.service("desk").await;
+        service.start_task(task).await.unwrap();
+        let task = story.tasks.len() - 1;
+        let mut opened = false;
+        let mut last = String::new();
+        let mut began = None;
+        loop {
+            let known = story.known();
+            let run = known.run.clone().unwrap_or_default();
+            let copy = known.copy.clone().unwrap_or_default();
+            let now = format!(
+                "{:?}, from a copy: {}, ran: {}, updates: {}, {}",
+                run.standing(),
+                !run.from_copy.is_empty(),
+                run.ran,
+                copy.updates,
+                run.said
+            );
+            if now != last {
+                took(&now);
+                last = now;
+            }
+            if run.standing() == wire::SetUpStanding::Working {
+                began.get_or_insert_with(std::time::Instant::now);
+            }
+            if !opened {
+                let desk = story.world.net.runtime("desk").unwrap();
+                let agent = story.world.agent;
+                let row =
+                    desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+                let row = row.await.unwrap();
+                opened = row.is_some_and(|row| row.status.phase() == wire::Phase::Idle);
+                if opened {
+                    took("its agent answered");
+                    let machine = story.machine_of(task).await;
+                    let provider = story.world.ground.provider();
+                    let ran = provider.run(&machine, HAS, b"").await.unwrap();
+                    println!("{}", String::from_utf8_lossy(&ran.stdout));
+                }
+            }
+            if opened && (what.is_empty() || copy.id != old) {
+                if let Some(began) = began {
+                    println!("the copy took {:.1} s", began.elapsed().as_secs_f32());
+                }
+                old = copy.id;
+                break;
+            }
+            assert!(from.elapsed() < Duration::from_secs(900), "{last}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        story.until_no_clean_machine().await;
+        if what == "on a new machine" {
+            real.then_runs(MOVES_ON);
+            let mut known = story.known();
+            known.run.as_mut().unwrap().began_at_ms -= 2 * 24 * 60 * 60_000;
+            let desk = story.world.net.runtime("desk").unwrap();
+            let name = story.world.set_up_at(SHOP).name();
+            desk.shared().set(&name, known.encode_to_vec()).unwrap();
+        }
+    }
+    story.world.end().await;
+}

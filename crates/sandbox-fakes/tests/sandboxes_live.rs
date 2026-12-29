@@ -46,8 +46,7 @@ fn real(path: &str) -> &'static str {
 /// Writes what was recorded to `file`.
 fn keep(recorder: Option<&Recorder>, file: Option<&String>) {
     if let (Some(recorder), Some(file)) = (recorder, file) {
-        let tape = serde_json::to_string_pretty(&recorder.tape()).expect("JSON");
-        std::fs::write(file, tape + "\n").expect("the tape is kept");
+        std::fs::write(file, recorder.tape().text()).expect("the tape is kept");
     }
 }
 

@@ -460,7 +460,7 @@ async fn git_person() -> (String, String) {
     os::task::aside(|| {
         let of = |key: &str| {
             let home = std::env::home_dir().unwrap_or_default();
-            crate::workspaces::git(&home, &["config", "--get", key]).unwrap_or_default()
+            git_facts::configured::git(&home, &["config", "--get", key]).unwrap_or_default()
         };
         (of("user.name"), of("user.email"))
     })

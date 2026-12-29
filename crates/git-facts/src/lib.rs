@@ -1,14 +1,16 @@
 //! What an agent's folder says about its git repository: the branch, the
 //! branch it is measured against, how much changed and which files, and the
 //! commits a branch holds alone. The one piece of git code the agent process
-//! and the daemon share, including the worktree a new agent can start in.
+//! and the daemon share, including the worktree a new agent can start in and
+//! the commit a new branch starts from ([`start`]).
 //!
 //! One rule picks the base a branch's changes run from, for the fleet row's
 //! counts and the host's list of changed files alike ([`Base::Default`]),
 //! and one rule says which commits only a branch holds, for a delete's
 //! warning and the removal alike ([`branch_own_commits`]).
 //!
-//! Everything is read by running `git` in the folder, with optional locks
+//! What is done to a repository runs the person's git as they set it up
+//! ([`configured`]). Everything is read by running `git` in the folder, with optional locks
 //! off so a read never contends with the person's own git. The person's
 //! index is never written: totals that need untracked files counted use a
 //! temporary copy of it.
@@ -25,8 +27,10 @@ mod against_main;
 mod branches;
 pub mod browse;
 pub mod compare;
+pub mod configured;
 pub mod objects;
 pub mod snapshot;
+pub mod start;
 
 pub use against_main::{AgainstMain, against_main};
 pub use branches::{Branch, branches};

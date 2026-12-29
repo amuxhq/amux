@@ -97,6 +97,7 @@ patience = { workspace = true }
 prost-types = { workspace = true }
 provider-fakes = { workspace = true }
 replay-support = { workspace = true }
+sandbox-fakes = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }

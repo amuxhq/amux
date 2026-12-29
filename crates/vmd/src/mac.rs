@@ -32,10 +32,11 @@ use vm_core::{Amounts, Process};
 use crate::host::command;
 use crate::image::hex;
 use crate::machine::{First, Host, Machine, clear};
-use crate::serve::answer_on;
-use crate::service::{Config, Service};
+use crate::serve::{answer_on, listen_on};
+use crate::service::{Config, Done, Failed, Service};
 use crate::setup::set_mode;
-use crate::tools::{self, Architecture};
+use crate::tools;
+use crate::update::Parts;
 
 /// The network every machine on a Mac believes it is on. No two meet, so
 /// each has the same address in it.
@@ -70,6 +71,74 @@ impl Mac {
         // A daemon that is stopped with everything it started leaves it.
         os::process::own_session(&mut engine);
         Ok(engine)
+    }
+
+    /// A Mac can't make a Linux filesystem. A machine that starts from the
+    /// image can, before anything else in it runs.
+    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
+        let folder = disk.with_extension("machine");
+        clear(&folder)?;
+        fs::create_dir(&folder)?;
+        os::fs::clone_file(&image.join("disk"), &folder.join("disk"))?;
+        fs::hard_link(image.join("kernel"), folder.join("kernel"))?;
+        File::create(folder.join("tools"))?.set_len(mib << 20)?;
+        let files = folder.join("files");
+        let packed = Command::new("tar")
+            // Else there are files of the Mac's own among them.
+            .args([
+                "--no-xattrs",
+                "--no-mac-metadata",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+            ])
+            .arg("-cf")
+            .arg(&files)
+            .arg("-C")
+            .args([from.as_os_str(), ".".as_ref()])
+            .status()?;
+        if !packed.success() {
+            bail!("the tools could not be packed");
+        }
+        // The disk is named last, so one that has its name is whole.
+        let script = format!(
+            "export PATH=/usr/sbin:/usr/bin; set -e; mkfs.ext4 -q -F -m 1 /dev/vdb; \
+             mount /dev/vdb /mnt; tar -xf /dev/vdc -C /mnt; umount /mnt; \
+             e2label /dev/vdb {}; sync; mount -t proc proc /proc; \
+             echo o > /proc/sysrq-trigger; sleep 9",
+            tools::LABEL
+        );
+        let config = json!({
+            "processors": 2,
+            "memory_mib": 1024,
+            "kernel": "kernel",
+            "arguments": format!(
+                "root=/dev/vda rw console=hvc0 quiet panic=1 init=/bin/sh -- -c \"{script}\""
+            ),
+            "drives": [
+                { "file": "disk", "is_read_only": false },
+                { "file": "tools", "is_read_only": false },
+                { "file": "files", "is_read_only": true },
+            ],
+        });
+        fs::write(folder.join("machine.json"), config.to_string())?;
+        let mut engine = self.engine(&folder, false)?;
+        let mut engine = engine.stdin(Stdio::null()).spawn()?;
+        let started = Instant::now();
+        while engine.try_wait()?.is_none() {
+            if started.elapsed() > MAKES_TOOLS_WITHIN {
+                engine.kill()?;
+                engine.wait()?;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if label(&folder.join("tools"))? != tools::LABEL {
+            let said = fs::read_to_string(folder.join("console")).unwrap_or_default();
+            bail!("the tools' disk was not made: {}", said.trim());
+        }
+        fs::rename(folder.join("tools"), disk)?;
+        Ok(clear(&folder)?)
     }
 }
 
@@ -251,84 +320,16 @@ impl Host for Mac {
         Box::pin(async move { tokio::task::spawn_blocking(move || take_in(&images, &from)).await? })
     }
 
-    fn architecture(&self) -> &'static Architecture {
-        &tools::ARM
+    fn tools<'a>(&'a self, tools: &'a Path, image: &'a Path) -> BoxFuture<'a, Result<PathBuf>> {
+        Box::pin(async move {
+            let make = |from: &Path, disk: &Path, mib| self.make_tools(image, from, disk, mib);
+            tools::ready(tools, &image.join("amux"), &tools::ARM, make).await
+        })
     }
 
-    fn amux(&self, image: &Path) -> Result<PathBuf> {
-        Ok(image.join("amux"))
-    }
-
-    /// A Mac can't make a Linux filesystem. A machine that starts from the
-    /// image can, before anything else in it runs.
-    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
-        let folder = disk.with_extension("machine");
-        clear(&folder)?;
-        fs::create_dir(&folder)?;
-        os::fs::clone_file(&image.join("disk"), &folder.join("disk"))?;
-        fs::hard_link(image.join("kernel"), folder.join("kernel"))?;
-        File::create(folder.join("tools"))?.set_len(mib << 20)?;
-        let files = folder.join("files");
-        let packed = Command::new("tar")
-            // Else there are files of the Mac's own among them.
-            .args([
-                "--no-xattrs",
-                "--no-mac-metadata",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-            ])
-            .arg("-cf")
-            .arg(&files)
-            .arg("-C")
-            .args([from.as_os_str(), ".".as_ref()])
-            .status()?;
-        if !packed.success() {
-            bail!("the tools could not be packed");
-        }
-        // The disk is named last, so one that has its name is whole.
-        let script = format!(
-            "export PATH=/usr/sbin:/usr/bin; set -e; mkfs.ext4 -q -F -m 1 /dev/vdb; \
-             mount /dev/vdb /mnt; tar -xf /dev/vdc -C /mnt; umount /mnt; \
-             e2label /dev/vdb {}; sync; mount -t proc proc /proc; \
-             echo o > /proc/sysrq-trigger; sleep 9",
-            tools::LABEL
-        );
-        let config = json!({
-            "processors": 2,
-            "memory_mib": 1024,
-            "kernel": "kernel",
-            "arguments": format!(
-                "root=/dev/vda rw console=hvc0 quiet panic=1 init=/bin/sh -- -c \"{script}\""
-            ),
-            "drives": [
-                { "file": "disk", "is_read_only": false },
-                { "file": "tools", "is_read_only": false },
-                { "file": "files", "is_read_only": true },
-            ],
-        });
-        fs::write(folder.join("machine.json"), config.to_string())?;
-        let mut engine = self.engine(&folder, false)?;
-        let mut engine = engine.stdin(Stdio::null()).spawn()?;
-        let started = Instant::now();
-        while engine.try_wait()?.is_none() {
-            if started.elapsed() > MAKES_TOOLS_WITHIN {
-                engine.kill()?;
-                engine.wait()?;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        if label(&folder.join("tools"))? != tools::LABEL {
-            let said = fs::read_to_string(folder.join("console")).unwrap_or_default();
-            bail!("the tools' disk was not made: {}", said.trim());
-        }
-        fs::rename(folder.join("tools"), disk)?;
-        Ok(clear(&folder)?)
-    }
-
-    fn takes_updates(&self) -> bool {
-        false
+    fn take_up<'a>(&'a self, _: &'a Version, _: &'a Config, _: Parts) -> BoxFuture<'a, Done<()>> {
+        let is_its_amux = Failed::Refused("This service is its amux.".into());
+        Box::pin(std::future::ready(Err(is_its_amux)))
     }
 
     fn begin_turning_off(&self, root: &Path, _: &str) -> Result<()> {
@@ -456,9 +457,9 @@ async fn held(root: &Path, amux: &Path, version: &Version) -> Result<()> {
     };
     // Turned off, and cut off before they were gone.
     if root.join(vm_core::STATE).exists() {
-        let socket = socket(root)?;
+        let socket = listen_on(&socket(root)?, service.config().owner)?;
         tokio::select! {
-            answered = answer_on(&socket, service.clone(), version.clone()) => answered?,
+            answered = answer_on(socket, service.clone(), version.clone()) => answered?,
             () = is_over.notified() => {}
         }
     }

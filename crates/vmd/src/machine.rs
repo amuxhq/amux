@@ -20,14 +20,16 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use futures_util::future::BoxFuture;
-use os::fs::{clone_file, exchange, sync_dir, write_durably};
+use os::fs::{exchange, sync_dir, write_durably};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use vm_core::{Answer, Memory, Process, Seen, Step, Want};
 
 use crate::guest;
 use crate::image::hex;
-use crate::tools::Architecture;
+use crate::service::{Config, Done};
+use crate::update::Parts;
 
 /// A machine that was loaded answers in under a second, unless a busy server
 /// or a slow disk is late with its memory. Giving up costs its programs.
@@ -76,6 +78,15 @@ pub enum First<'a> {
 /// Firecracker or a Mac with amux's own engine. Each has a process for every
 /// machine, which outlives this service.
 pub trait Host: Send + Sync {
+    /// Makes `to` a copy of a disk or a memory file that takes no room until
+    /// one of the two is written to.
+    fn clone_file(&self, from: &Path, to: &Path) -> io::Result<()> {
+        os::fs::clone_file(from, to)
+    }
+    /// What is free where the machines in `store` are.
+    fn free_disk(&self, store: &Path) -> io::Result<u64> {
+        os::fs::free_space(store)
+    }
     /// Where the machine is on its network.
     fn address(&self, machine: &Machine) -> String;
     /// Whether the machine's process, or anything it left, is alive.
@@ -117,15 +128,18 @@ pub trait Host: Send + Sync {
         name: &'a str,
         downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>>;
-    /// The processor machines have, and the amux that goes into them.
-    fn architecture(&self) -> &'static Architecture;
-    fn amux(&self, image: &Path) -> Result<PathBuf>;
-    /// Makes `disk`, of `mib`, hold what is in the folder `from`.
-    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()>;
+    /// The disk in `tools` with the newest amux and agents for machines that
+    /// start from `image`, made unless it is there.
+    fn tools<'a>(&'a self, tools: &'a Path, image: &'a Path) -> BoxFuture<'a, Result<PathBuf>>;
 
-    /// Whether this service is an amux of its own, which takes newer ones
-    /// from the amux of whoever has it.
-    fn takes_updates(&self) -> bool;
+    /// Has a service that is an amux of its own, `version`, go on as the
+    /// newer one whoever has it hands over.
+    fn take_up<'a>(
+        &'a self,
+        version: &'a Version,
+        config: &'a Config,
+        parts: Parts,
+    ) -> BoxFuture<'a, Done<()>>;
     /// Has the service, its machines and all they have go.
     fn begin_turning_off(&self, root: &Path, account: &str) -> Result<()>;
 }
@@ -179,7 +193,8 @@ impl Machine {
         let new = shared.machines.join(format!(".new-{name}"));
         clear(&new)?;
         fs::create_dir(&new)?;
-        clone_file(&from.join("disk"), &new.join("disk"))
+        (shared.host)
+            .clone_file(&from.join("disk"), &new.join("disk"))
             .context("the disk could not be cloned")?;
         fs::hard_link(from.join("kernel"), new.join("kernel"))?;
         write_durably(&new.join("made.json"), &serde_json::to_vec(made)?)?;
@@ -321,7 +336,7 @@ impl Machine {
             Step::KeepDisk => {
                 let new = self.file("disk.new");
                 clear(&new)?;
-                clone_file(&disk, &new)?;
+                self.host.clone_file(&disk, &new)?;
                 self.host.hand_over(&new)?;
                 fs::rename(&new, &before)?;
                 sync_dir(&self.dir)?;
@@ -410,7 +425,7 @@ impl Machine {
         self.host.hand_over(&new)?;
         let had = memory.exists();
         if had {
-            clone_file(&memory.join("memory"), &new.join("memory"))?;
+            (self.host).clone_file(&memory.join("memory"), &new.join("memory"))?;
             self.host.hand_over(&new.join("memory"))?;
             // It is only larger with them.
             if let Err(error) = self.host.before_save(self, &new.join("memory")) {
@@ -444,7 +459,7 @@ impl Machine {
         if running {
             guest::freeze(&self.socket("vsock")?)?;
         }
-        let cloned = clone_file(&self.file("disk"), &new.join("disk"));
+        let cloned = (self.host).clone_file(&self.file("disk"), &new.join("disk"));
         // It undoes its own freeze if this doesn't reach it.
         if running {
             guest::answers(&self.socket("vsock")?);

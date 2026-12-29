@@ -53,12 +53,37 @@ over=$(awk '/^(Active|Inactive)\(file\)/ { kb += $2 } END { if (kb > 512000) pri
 echo "${over}K" > /sys/fs/cgroup/memory.reclaim
 echo trimmed"#;
 
-/// Whether the machine answers, which also undoes a freeze it was saved
-/// with and sets its clock.
+/// Undoes a freeze the machine was saved with.
+const THAW: &str = "exec 9>/run/amux-freeze; flock 9
+if [ -e /run/amux-thaw ]; then kill $(cat /run/amux-thaw); fsfreeze -u /; rm /run/amux-thaw; fi 2>/dev/null";
+
+/// What this service runs in a machine for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    /// Whether it answers.
+    Wake,
+    Freeze,
+    Trim,
+}
+
+impl Own {
+    /// Which of them `script` is; none for one that somebody asked for. For
+    /// whatever stands in for a machine on a computer of its own, where these
+    /// would hold that computer's disk still and set its clock.
+    pub fn of(script: &str) -> Option<Own> {
+        match script {
+            FREEZE => Some(Own::Freeze),
+            TRIM => Some(Own::Trim),
+            _ => script.starts_with(THAW).then_some(Own::Wake),
+        }
+    }
+}
+
+/// Whether the machine answers, which also undoes a freeze and sets its
+/// clock.
 fn wake_script(now: Duration) -> String {
     format!(
-        "exec 9>/run/amux-freeze; flock 9
-if [ -e /run/amux-thaw ]; then kill $(cat /run/amux-thaw); fsfreeze -u /; rm /run/amux-thaw; fi 2>/dev/null
+        "{THAW}
 date -s @{}.{:09} >/dev/null",
         now.as_secs(),
         now.subsec_nanos()

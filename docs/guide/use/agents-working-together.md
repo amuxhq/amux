@@ -234,8 +234,10 @@ branch you've merged elsewhere goes. They also name a copied file, such as
 `.env`, that isn't the same as your checkout's. Confirming discards the changes they
 named. If the device can't be asked, they say so, and a worktree with
 changes stays. A worktree whose changes weren't shown to you stays on disk,
-no longer amux's, and so does one you delete from an older app or with
-`amux rm` without `--discard-changes`. A worktree that other agents still
+no longer amux's, and so does one you delete from an older app. `amux rm` leaves
+one with changes too, and says where it is, unless you add `--discard-changes`.
+Without that it asks first when a copied file isn't the same as your checkout's.
+A worktree that other agents still
 use stays until the last of them goes; its subagents count as going with it.
 
 amux also deletes old settled chats by itself when a device's history outgrows

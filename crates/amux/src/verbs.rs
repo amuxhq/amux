@@ -15,6 +15,8 @@ use wire::{
     PromptInput, PromptSubmission, Refusal, SandboxPower, inventory_event, send_input_response,
 };
 
+use crate::pairing::Typed;
+
 type Client = client::Client;
 
 /// Every host entry and agent row, read to the inventory's CaughtUp.
@@ -330,7 +332,9 @@ impl CliAgent {
 /// provider. Whether an agent plans first is a mode, never a permission,
 /// so a planning mode named as the permission is refused with the flag
 /// that sets it, as is any other of the host's catalogue's modes that is no
-/// permission there (OpenCode's build). The host decides the rest.
+/// permission there (OpenCode's build). So is one that neither the host offers
+/// nor amux knows the provider to have, which the provider would end over once
+/// started. The host decides the rest.
 fn new_settings(
     agent: &CliAgent,
     catalogue: Option<&wire::Catalogue>,
@@ -361,6 +365,15 @@ fn new_settings(
             bail!(
                 "{permission} is one of {name}'s modes, not a permission: choose it with --mode \
                  {permission}"
+            );
+        }
+        let offered = wire::permissions::offered(agent.provider(), catalogue);
+        let mut known = wire::permissions::known_of(agent.provider()).iter();
+        if !(offered.is_empty() || a_permission || known.any(|known| known.value == permission)) {
+            let offered: Vec<_> = offered.iter().map(|one| &*one.value).collect();
+            bail!(
+                "{permission} is not one of {name}'s permissions, which are {}",
+                offered.join(", ")
             );
         }
     }
@@ -466,6 +479,14 @@ pub async fn create(
     Ok(())
 }
 
+/// `folder` as a person reads it, from their home folder where it is in that.
+fn from_home(folder: &str) -> String {
+    let folder = Path::new(folder);
+    let home = os::paths::home_dir();
+    let below = home.and_then(|home| Some(Path::new("~").join(folder.strip_prefix(home).ok()?)));
+    below.as_deref().unwrap_or(folder).display().to_string()
+}
+
 /// Says where `agent` works once its host has made the worktree, and which
 /// files that got.
 async fn in_a_new_worktree(
@@ -494,11 +515,6 @@ async fn in_a_new_worktree(
             bail!("{} {}", row.name, state(&row));
         }
     };
-    let home = os::paths::home_dir();
-    let folder = Path::new(&agent.folder);
-    let folder = home
-        .and_then(|home| Some(Path::new("~").join(folder.strip_prefix(home).ok()?)))
-        .unwrap_or_else(|| folder.to_owned());
     let from = match from.and_then(|from| from.at) {
         Some(At::PullRequest(number)) => format!(" from pull request #{number}"),
         _ if made.from_branch.is_empty() => String::new(),
@@ -507,7 +523,7 @@ async fn in_a_new_worktree(
     println!(
         "✓ {} works in {}, on a new branch{from}",
         agent.name,
-        folder.display()
+        from_home(&agent.folder)
     );
     if let Some(copied) = worktree::copied(&made) {
         println!("  {copied}");
@@ -578,13 +594,52 @@ pub async fn settle(client: &Client, reference: &str) -> Result<()> {
 
 pub async fn delete(client: &Client, reference: &str, discard_changes: bool) -> Result<()> {
     let agent = resolve(client, reference).await?;
-    let deleted = match is_all_of_a_lost_sandbox(client, &agent).await? {
-        true => client.sandboxes().delete(&agent.host_id).await,
-        false => client.agent(&agent).delete(discard_changes).await,
+    if is_all_of_a_lost_sandbox(client, &agent).await? {
+        let deleted = client.sandboxes().delete(&agent.host_id).await;
+        deleted.map_err(crate::refused)?;
+        println!("Deleted {}.", agent.name);
+        return Ok(());
+    }
+    let its = client.agent(&agent);
+    let preview = its.preview_delete().await.map_err(crate::refused)?;
+    let (asks, stays) = match preview.filter(|_| !discard_changes) {
+        Some(preview) => with_its_worktree(&agent, &preview),
+        None => (None, None),
     };
-    deleted.map_err(crate::refused)?;
+    if let Some(asks) = asks {
+        println!("{asks}");
+        let question = format!("Delete {}?", agent.name);
+        if !Typed::new().yes(&question).await? {
+            bail!("Nothing was deleted. --discard-changes deletes it all without asking.");
+        }
+    }
+    its.delete(discard_changes).await.map_err(crate::refused)?;
     println!("Deleted {}.", agent.name);
+    if let Some(stays) = stays {
+        println!("{stays}");
+    }
     Ok(())
+}
+
+/// What a person is told of the agent's worktree as it is deleted: before it,
+/// what goes with the worktree that Git shows no change to, and after it, that
+/// the worktree stays for what is uncommitted there.
+fn with_its_worktree(
+    agent: &Agent,
+    preview: &wire::PreviewDeleteResponse,
+) -> (Option<String>, Option<String>) {
+    let changed = preview.uncommitted.as_ref().map_or(0, |its| its.files);
+    match (preview.removes_workspace, changed) {
+        (false, _) => (None, None),
+        (true, 0) => (worktree::copies_go(&preview.changed_copies), None),
+        (true, changed) => {
+            let files = if changed == 1 { "file" } else { "files" };
+            let folder = from_home(&agent.folder);
+            let stays =
+                format!("Its worktree stays in {folder}, with {changed} uncommitted {files}.");
+            (None, Some(stays))
+        }
+    }
 }
 
 /// Whether `agent` is the only chat of a sandbox whose machine its provider
@@ -690,6 +745,34 @@ mod tests {
         assert!(refused.contains("update amux"), "{refused}");
     }
 
+    /// A worktree with uncommitted changes stays, its copies with it. One that
+    /// goes takes what was changed in those along, which is asked first.
+    #[test]
+    fn what_becomes_of_an_agents_worktree_is_said_as_it_is_deleted() {
+        let agent = Agent {
+            folder: "/srv/worktrees/shop/fix".to_owned(),
+            ..Agent::default()
+        };
+        let said = |removes_workspace, files, copies: &[&str]| {
+            let preview = wire::PreviewDeleteResponse {
+                removes_workspace,
+                uncommitted: Some(wire::ChangeTotals {
+                    files,
+                    ..Default::default()
+                }),
+                changed_copies: copies.iter().map(|&path| path.to_owned()).collect(),
+                ..Default::default()
+            };
+            with_its_worktree(&agent, &preview)
+        };
+        let goes = "Its .env isn’t the same as your checkout’s, and goes with it.";
+        let stays = "Its worktree stays in /srv/worktrees/shop/fix, with 1 uncommitted file.";
+        assert_eq!(said(true, 0, &[]), (None, None));
+        assert_eq!(said(true, 0, &[".env"]), (Some(goes.to_owned()), None));
+        assert_eq!(said(true, 1, &[".env"]), (None, Some(stays.to_owned())));
+        assert_eq!(said(false, 1, &[]), (None, None), "it works in a checkout");
+    }
+
     /// `--permission` is the permission and `--mode` the mode, for every
     /// provider; plan, and a mode the host's catalogue offers that is no
     /// permission there (OpenCode's build), named as the permission are
@@ -786,6 +869,30 @@ mod tests {
                  plan"
                     .to_owned()
             ),
+        );
+        assert_eq!(
+            asked("claude", Some("yolo"), None),
+            Err(
+                "yolo is not one of Claude's permissions, which are default, acceptEdits"
+                    .to_owned()
+            ),
+        );
+        assert_eq!(
+            asked("codex", Some("yolo"), None),
+            Err(
+                "yolo is not one of Codex's permissions, which are read-only, default, auto, \
+                 full-access"
+                    .to_owned()
+            ),
+            "with no catalogue to read"
+        );
+        assert!(
+            asked("claude", Some("auto"), None).is_ok(),
+            "some models take it"
+        );
+        assert!(
+            asked("my-agent", Some("careful"), None).is_ok(),
+            "amux knows none of its"
         );
     }
 

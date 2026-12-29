@@ -375,10 +375,11 @@ impl Sandboxes {
         self.sign_ins.insert("github".to_owned(), github);
     }
 
-    /// Neither repository has had a sandbox, and one has files git leaves
-    /// out.
+    /// Neither repository has had a sandbox, one has files git leaves out,
+    /// and there are instructions and skills to copy.
     pub fn first(&mut self) {
         self.all_well();
+        self.to_import();
         self.said.repositories.clear();
         self.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
     }
@@ -714,6 +715,11 @@ fn runs_there(w: &mut World, here: Machine, mac: Machine, sandboxes: Vec<Sandbox
     };
     here.sandboxes(|at| {
         at.all_well();
+        for repository in &mut at.said.repositories {
+            for there in &mut repository.at {
+                there.sandbox_provider_id = id.clone();
+            }
+        }
         at.said.providers = vec![runs_on(id, "laptop"), fly];
         at.said.sandboxes = sandboxes;
     });

@@ -28,7 +28,6 @@ use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::sign_ins::{self, Places};
 use sandbox_guest::{clock, programs, scripts};
-use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;

@@ -72,6 +72,14 @@ fn github_says(asked: &str) -> Value {
             pull(11, "A dark theme", "theme", repo(2, "ada/shop")),
             pull(10, "From a copy since deleted", "lost", Value::Null),
         ]),
+        "/user/repos" if asked.contains("page=1 ") => json!([
+            { "full_name": "acme/shop", "private": true, "pushed_at": "2026-12-26T09:09:06Z" },
+            { "full_name": "ada/notes", "private": false, "pushed_at": "2026-12-20T09:09:06Z" },
+        ]),
+        "/user/repos" if asked.contains("page=2 ") => json!([
+            { "full_name": "acme/Old-Shop", "private": false, "pushed_at": null },
+        ]),
+        "/user/repos" => json!([]),
         "/search/issues" => json!({
             "total_count": 3, "incomplete_results": false,
             "items": [{ "number": 12, "comments": 4 }, { "number": 11, "comments": 0 }],
@@ -250,14 +258,7 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
              and pull requests."
         )
     );
-    let sign_in = wire::SharedSignIn {
-        sign_in: Some(wire::shared_sign_in::SignIn::Token("made-up".into())),
-        ..Default::default()
-    };
-    let shared = runtime.shared();
-    shared
-        .set("sign-in/github", sign_in.encode_to_vec())
-        .unwrap();
+    sign_in_to_github(&runtime);
     asked.lock().unwrap().clear();
     let said = all(&mut client, Of::Repository(SHOP.into())).await;
     let first = &said[0].pull_requests[0];
@@ -269,6 +270,57 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
     let asked = asked.lock().unwrap().clone();
     let signed = |(_, token): &(String, Option<String>)| token.as_deref() == Some("Bearer made-up");
     assert!(asked.iter().all(signed), "{asked:?}");
+    drop((client, runtime));
+    daemon.shutdown().await.unwrap();
+}
+
+fn sign_in_to_github(runtime: &Arc<ProfileRuntime>) {
+    let sign_in = wire::SharedSignIn {
+        sign_in: Some(wire::shared_sign_in::SignIn::Token("made-up".into())),
+        ..Default::default()
+    };
+    let shared = runtime.shared();
+    shared
+        .set("sign-in/github", sign_in.encode_to_vec())
+        .unwrap();
+}
+
+/// A phone with no computer has no other way to name one.
+#[tokio::test]
+async fn a_person_picks_from_the_repositories_their_sign_in_can_open() {
+    let (at, _) = github(GitHub::Private).await;
+    let install = Install::new();
+    let mut launch = quiet_launch();
+    launch.github_api = at;
+    let daemon = install.start("boot-1", launch).await;
+    let runtime = runtime(&daemon, &install);
+    let person = Calling::PersonHere(analytics::Client::Ios);
+    let mut client = wire::sandbox_service_client(served_as(&runtime, Served::Profile, person));
+    let mut list = async |query: &str| {
+        let query = query.to_owned();
+        let request = wire::ListGitHubRepositoriesRequest { query };
+        let said = client.list_git_hub_repositories(request).await.unwrap();
+        let said = said.into_inner();
+        let found = said.repositories.iter();
+        let found: Vec<_> = found
+            .map(|at| (at.address.clone(), at.is_private))
+            .collect();
+        (found, said.trouble())
+    };
+    let of = |all: &[(&str, bool)]| -> Vec<_> {
+        let all = all.iter().map(|(at, private)| ((*at).to_owned(), *private));
+        all.collect()
+    };
+    assert_eq!(list("").await, (of(&[]), wire::GitHubTrouble::SignIn));
+    sign_in_to_github(&runtime);
+    let shop = ("github.com/acme/shop", true);
+    let last = of(&[shop, ("github.com/ada/notes", false)]);
+    assert_eq!(list("").await, (last, wire::GitHubTrouble::Unspecified));
+    let named = of(&[shop, ("github.com/acme/Old-Shop", false)]);
+    assert_eq!(
+        list("sHop").await,
+        (named, wire::GitHubTrouble::Unspecified)
+    );
     drop((client, runtime));
     daemon.shutdown().await.unwrap();
 }

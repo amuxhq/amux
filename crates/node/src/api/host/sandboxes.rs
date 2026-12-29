@@ -17,12 +17,13 @@ use wire::{
     ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
     DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
-    FindFilesRequest, FindFilesResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
-    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
-    ProposeSetUpResponse, ReadSharedFileRequest, ReadSharedFileResponse, RecoverMachineRequest,
-    RecoverMachineResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse,
-    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
-    SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
+    FindFilesRequest, FindFilesResponse, ForgetSetUpRequest, ForgetSetUpResponse,
+    ForgetSharedFileRequest, ForgetSharedFileResponse, ListGitHubRepositoriesRequest,
+    ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
+    ProposeSetUpRequest, ProposeSetUpResponse, ReadSharedFileRequest, ReadSharedFileResponse,
+    RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind, SaveSharedFileRequest,
+    SaveSharedFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
+    ShareFilesResponse, SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
     SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
     UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
     connect_sandbox_provider_request,
@@ -288,6 +289,25 @@ impl SandboxService for Sandboxes {
             .await
             .map_err(status)?;
         Ok(Response::new(ShareFilesResponse {}))
+    }
+
+    async fn forget_set_up(
+        &self,
+        request: Request<ForgetSetUpRequest>,
+    ) -> Result<Response<ForgetSetUpResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let gone = runtime.forget_set_up(&request.into_inner().repository);
+        gone.map_err(status)?;
+        Ok(Response::new(ForgetSetUpResponse {}))
+    }
+
+    async fn list_git_hub_repositories(
+        &self,
+        request: Request<ListGitHubRepositoriesRequest>,
+    ) -> Result<Response<ListGitHubRepositoriesResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let query = request.into_inner().query;
+        Ok(Response::new(runtime.github_repositories(&query).await))
     }
 
     async fn read_shared_file(

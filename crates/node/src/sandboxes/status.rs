@@ -23,7 +23,7 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -83,6 +83,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
+            refused_script: has_no(list, address),
         }
     };
     repositories(list).map(status).collect()

@@ -14,7 +14,10 @@ use prost::Message as _;
 use sign_ins::GITHUB;
 use wire::list_start_points_request::Of;
 use wire::shared_sign_in::SignIn;
-use wire::{ErrorCode, ListStartPointsResponse, SharedSignIn, StartBranch};
+use wire::{
+    ErrorCode, GitHubTrouble, ListGitHubRepositoriesResponse, ListStartPointsResponse,
+    SharedSignIn, StartBranch,
+};
 
 use crate::grpc::{EventStream, wire_error};
 use crate::runtime::ProfileRuntime;
@@ -180,6 +183,33 @@ impl ProfileRuntime {
         };
         let said = stream::iter(first).chain(stream::once(whole));
         Ok(said.map(Ok).boxed())
+    }
+
+    /// The person's repositories on GitHub with `query` in their names, those
+    /// worked on last first.
+    pub(crate) async fn github_repositories(&self, query: &str) -> ListGitHubRepositoriesResponse {
+        let api = self.launch().github_api;
+        let found = match self.github_token() {
+            Some(token) => github::repositories(&api, token, query).await,
+            None => Err(Trouble::SignedOut),
+        };
+        let (repositories, trouble) = match found {
+            Ok(repositories) => (repositories, GitHubTrouble::Unspecified),
+            Err(trouble) => (
+                Vec::new(),
+                match trouble {
+                    Trouble::SignedOut | Trouble::NotSeen => GitHubTrouble::SignIn,
+                    Trouble::TooOften => GitHubTrouble::TooOften,
+                    Trouble::Elsewhere | Trouble::Unreached | Trouble::Refused => {
+                        GitHubTrouble::NoAnswer
+                    }
+                },
+            ),
+        };
+        ListGitHubRepositoriesResponse {
+            repositories,
+            trouble: trouble as i32,
+        }
     }
 
     /// The name and address commits are made with by the account sandboxes

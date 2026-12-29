@@ -33,6 +33,13 @@ service SandboxService {
   rpc ProposeSetUp(ProposeSetUpRequest) returns (ProposeSetUpResponse);
   // The person's answer to a sandbox's proposal, which may be asleep.
   rpc AnswerSetUp(AnswerSetUpRequest) returns (AnswerSetUpResponse);
+  // Forgets how a repository is set up, and which scripts were said no to: the
+  // agent in its next sandbox works it out again. Sandboxes that are there
+  // stay as they are, and what their agents proposed is no longer asked about.
+  rpc ForgetSetUp(ForgetSetUpRequest) returns (ForgetSetUpResponse);
+  // The repositories on GitHub the person can open, by the sign-in their
+  // sandboxes have.
+  rpc ListGitHubRepositories(ListGitHubRepositoriesRequest) returns (ListGitHubRepositoriesResponse);
   // Sets the size a repository's new sandboxes get.
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
@@ -141,6 +148,9 @@ message SandboxRepositoryStatus {
   AgentRef not_set_up_chat = 8;
   // The first sandbox of it sets it up.
   bool sets_up_first = 9;
+  // A person said no to a script, so none is offered until the setup is
+  // forgotten.
+  bool refused_script = 10;
 }
 
 // A file the repository's sandboxes are given.
@@ -317,6 +327,42 @@ enum SetUpAnswer {
 }
 
 message AnswerSetUpResponse {}
+
+message ForgetSetUpRequest {
+  string repository = 1;
+}
+
+message ForgetSetUpResponse {}
+
+message ListGitHubRepositoriesRequest {
+  // Part of an owner's or a repository's name; empty for those worked on
+  // last.
+  string query = 1;
+}
+
+message ListGitHubRepositoriesResponse {
+  // Those pushed to last come first, and no more than a hundred.
+  repeated GitHubRepository repositories = 1;
+  // Why there are none; unset where GitHub answered.
+  GitHubTrouble trouble = 2;
+}
+
+message GitHubRepository {
+  // `github.com/acme/shop`.
+  string address = 1;
+  // Absent for one that was never pushed to.
+  optional int64 pushed_at_ms = 2;
+  bool is_private = 3;
+}
+
+enum GitHubTrouble {
+  GIT_HUB_TROUBLE_UNSPECIFIED = 0;
+  // There is no sign-in, or it no longer works.
+  GIT_HUB_TROUBLE_SIGN_IN = 1;
+  // It has been asked too often, and answers again within the hour.
+  GIT_HUB_TROUBLE_TOO_OFTEN = 2;
+  GIT_HUB_TROUBLE_NO_ANSWER = 3;
+}
 
 message SetRepositorySizeRequest {
   string repository = 1;

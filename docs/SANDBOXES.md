@@ -261,6 +261,12 @@ asks nothing. The agent's own machine changes nothing for others, so an agent
 misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
 
+**Forgetting starts over** (`ForgetSetUp`). The saved script, every no and the
+copies go, so the next sandbox's first agent is told to work it out. What
+agents proposed before then counts as answered: one that had proposed would
+otherwise keep every later one from trying, and a sandbox that wakes would
+bring its old proposal back.
+
 **A yes is tried before it is used.** It runs once, on a clean machine that no
 agent was ever on, with a clone of the default branch. If it works that disk
 is cleaned and kept, and the chat says that new sandboxes start ready. If it

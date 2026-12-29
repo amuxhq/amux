@@ -21974,6 +21974,10 @@ pub struct SandboxRepositoryStatus {
     /// The first sandbox of it sets it up.
     #[prost(bool, tag = "9")]
     pub sets_up_first: bool,
+    /// A person said no to a script, so none is offered until the setup is
+    /// forgotten.
+    #[prost(bool, tag = "10")]
+    pub refused_script: bool,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -22400,6 +22404,90 @@ impl ::prost::Name for AnswerSetUpResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AnswerSetUpResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSetUpRequest {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ForgetSetUpRequest {
+    const NAME: &'static str = "ForgetSetUpRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSetUpRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSetUpRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSetUpResponse {}
+impl ::prost::Name for ForgetSetUpResponse {
+    const NAME: &'static str = "ForgetSetUpResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSetUpResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSetUpResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListGitHubRepositoriesRequest {
+    /// Part of an owner's or a repository's name; empty for those worked on
+    /// last.
+    #[prost(string, tag = "1")]
+    pub query: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ListGitHubRepositoriesRequest {
+    const NAME: &'static str = "ListGitHubRepositoriesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListGitHubRepositoriesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListGitHubRepositoriesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListGitHubRepositoriesResponse {
+    /// Those pushed to last come first, and no more than a hundred.
+    #[prost(message, repeated, tag = "1")]
+    pub repositories: ::prost::alloc::vec::Vec<GitHubRepository>,
+    /// Why there are none; unset where GitHub answered.
+    #[prost(enumeration = "GitHubTrouble", tag = "2")]
+    pub trouble: i32,
+}
+impl ::prost::Name for ListGitHubRepositoriesResponse {
+    const NAME: &'static str = "ListGitHubRepositoriesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListGitHubRepositoriesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListGitHubRepositoriesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GitHubRepository {
+    /// `github.com/acme/shop`.
+    #[prost(string, tag = "1")]
+    pub address: ::prost::alloc::string::String,
+    /// Absent for one that was never pushed to.
+    #[prost(int64, optional, tag = "2")]
+    pub pushed_at_ms: ::core::option::Option<i64>,
+    #[prost(bool, tag = "3")]
+    pub is_private: bool,
+}
+impl ::prost::Name for GitHubRepository {
+    const NAME: &'static str = "GitHubRepository";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GitHubRepository".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GitHubRepository".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -23033,6 +23121,40 @@ impl SetUpAnswer {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GitHubTrouble {
+    Unspecified = 0,
+    /// There is no sign-in, or it no longer works.
+    SignIn = 1,
+    /// It has been asked too often, and answers again within the hour.
+    TooOften = 2,
+    NoAnswer = 3,
+}
+impl GitHubTrouble {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GIT_HUB_TROUBLE_UNSPECIFIED",
+            Self::SignIn => "GIT_HUB_TROUBLE_SIGN_IN",
+            Self::TooOften => "GIT_HUB_TROUBLE_TOO_OFTEN",
+            Self::NoAnswer => "GIT_HUB_TROUBLE_NO_ANSWER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GIT_HUB_TROUBLE_UNSPECIFIED" => Some(Self::Unspecified),
+            "GIT_HUB_TROUBLE_SIGN_IN" => Some(Self::SignIn),
+            "GIT_HUB_TROUBLE_TOO_OFTEN" => Some(Self::TooOften),
+            "GIT_HUB_TROUBLE_NO_ANSWER" => Some(Self::NoAnswer),
+            _ => None,
+        }
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod sandbox_service_client {
@@ -23308,6 +23430,61 @@ pub mod sandbox_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "AnswerSetUp"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Forgets how a repository is set up, and which scripts were said no to: the
+        /// agent in its next sandbox works it out again. Sandboxes that are there
+        /// stay as they are, and what their agents proposed is no longer asked about.
+        pub async fn forget_set_up(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ForgetSetUpRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSetUpResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ForgetSetUp",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ForgetSetUp"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The repositories on GitHub the person can open, by the sign-in their
+        /// sandboxes have.
+        pub async fn list_git_hub_repositories(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListGitHubRepositoriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListGitHubRepositoriesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ListGitHubRepositories",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxService", "ListGitHubRepositories"),
+                );
             self.inner.unary(req, path, codec).await
         }
         /// Sets the size a repository's new sandboxes get.
@@ -23733,6 +23910,25 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::AnswerSetUpRequest>,
         ) -> std::result::Result<
             tonic::Response<super::AnswerSetUpResponse>,
+            tonic::Status,
+        >;
+        /// Forgets how a repository is set up, and which scripts were said no to: the
+        /// agent in its next sandbox works it out again. Sandboxes that are there
+        /// stay as they are, and what their agents proposed is no longer asked about.
+        async fn forget_set_up(
+            &self,
+            request: tonic::Request<super::ForgetSetUpRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSetUpResponse>,
+            tonic::Status,
+        >;
+        /// The repositories on GitHub the person can open, by the sign-in their
+        /// sandboxes have.
+        async fn list_git_hub_repositories(
+            &self,
+            request: tonic::Request<super::ListGitHubRepositoriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListGitHubRepositoriesResponse>,
             tonic::Status,
         >;
         /// Sets the size a repository's new sandboxes get.
@@ -24244,6 +24440,100 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = AnswerSetUpSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ForgetSetUp" => {
+                    #[allow(non_camel_case_types)]
+                    struct ForgetSetUpSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ForgetSetUpRequest>
+                    for ForgetSetUpSvc<T> {
+                        type Response = super::ForgetSetUpResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ForgetSetUpRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::forget_set_up(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ForgetSetUpSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ListGitHubRepositories" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListGitHubRepositoriesSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ListGitHubRepositoriesRequest>
+                    for ListGitHubRepositoriesSvc<T> {
+                        type Response = super::ListGitHubRepositoriesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListGitHubRepositoriesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::list_git_hub_repositories(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListGitHubRepositoriesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

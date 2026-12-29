@@ -282,13 +282,15 @@ async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
     install.amux(&["server", "start"]);
     let supervisor = install.supervisor_pid().unwrap();
 
-    let before = install.data.with_extension("before");
-    std::fs::rename(&install.data, &before).unwrap();
+    // Copied first: amux makes folders again that it finds gone.
+    let copy = install.data.with_extension("copy");
     let copied = Command::new("cp")
         .arg("-R")
-        .args([&before, &install.data])
+        .args([&install.data, &copy])
         .status();
     assert!(copied.unwrap().success());
+    std::fs::rename(&install.data, install.data.with_extension("before")).unwrap();
+    std::fs::rename(&copy, &install.data).unwrap();
     assert!(install.answers());
     let again = stdout(&install.amux(&["server", "start"]));
     assert!(again.contains("already running"), "{again}");
@@ -299,7 +301,7 @@ async fn a_data_folder_swapped_under_a_running_amux_starts_no_second_one() {
 
     // Its memory is lost, with all the links point to, and it starts again.
     install.amux(&["server", "stop"]);
-    assert!(!alive(supervisor));
+    until("the supervisor to exit", || !alive(supervisor)).await;
     std::fs::remove_dir_all(memory.parent().unwrap()).unwrap();
     install.amux(&["server", "start"]);
     assert!(install.answers());

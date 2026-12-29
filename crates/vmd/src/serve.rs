@@ -164,6 +164,18 @@ pub async fn answer_on(
 async fn prepare(service: Arc<Service>) {
     let store = service.root.join("store");
     let image = service.config().image;
+    let tools = store.join("tools");
+    // A newer image takes a while to download, and never comes without a
+    // network. Machines have what is here until then.
+    let here = || {
+        let (image, tools) = (image::found(&store.join("images"))?, tools::found(&tools)?);
+        image.into_iter().for_each(|image| service.image_is(image));
+        tools.into_iter().for_each(|tools| service.tools_are(tools));
+        anyhow::Ok(())
+    };
+    if let Err(error) = here() {
+        tracing::warn!("{error:#}");
+    }
     let mut current = None;
     loop {
         let got = async {
@@ -171,20 +183,12 @@ async fn prepare(service: Arc<Service>) {
                 PathBuf::clone(current)
             } else {
                 let images = store.join("images");
-                // The one before does while a newer one downloads.
-                if let Some(found) = image::found(&images)? {
-                    service.image_is(found);
-                }
                 let downloaded = |percent| service.downloaded(percent);
                 let ready = service.host().image(&images, &image, &downloaded).await?;
                 service.image_is(ready.clone());
                 image::keep_only(&images, &ready)?;
                 current.insert(ready).clone()
             };
-            let tools = store.join("tools");
-            if let Some(found) = tools::found(&tools)? {
-                service.tools_are(found);
-            }
             let newest = service.host().tools(&tools, &image).await?;
             service.tools_are(newest.clone());
             tools::keep_only(&tools, &newest)?;

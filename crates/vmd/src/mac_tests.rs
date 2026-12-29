@@ -36,8 +36,9 @@ fn a_machines_process_is_known_by_its_lock() {
     .unwrap();
     set_mode(&amux, 0o755).unwrap();
     let mac = Arc::new(mac(&amux));
+    let machines = dir.join("store/machines");
     let shared = Shared {
-        machines: dir.clone(),
+        machines: machines.clone(),
         host: mac.clone(),
         fingerprint: String::new(),
     };
@@ -46,8 +47,8 @@ fn a_machines_process_is_known_by_its_lock() {
         "asked": { "cpus": 1, "memory_mib": 1024 },
         "size": { "cpus": 1, "memory_mib": 1024 },
     });
-    fs::create_dir(dir.join("one")).unwrap();
-    fs::write(dir.join("one/made.json"), made.to_string()).unwrap();
+    fs::create_dir_all(machines.join("one")).unwrap();
+    fs::write(machines.join("one/made.json"), made.to_string()).unwrap();
     let (machine, _) = Machine::open(&shared, "one").unwrap();
     assert!(!mac.is_alive(&machine));
     mac.spawn(&machine, First::Empty).unwrap();
@@ -57,7 +58,33 @@ fn a_machines_process_is_known_by_its_lock() {
     assert!(again.is_alive());
     mac.end(&again).unwrap();
     assert!(!mac.is_alive(&machine));
+
+    // An amux that stops for good leaves none, and all their files.
+    mac.spawn(&machine, First::Empty).unwrap();
+    fs::create_dir(machines.join("asleep")).unwrap();
+    end_all(&dir).unwrap();
+    assert!(!mac.is_alive(&machine) && machine.file("made.json").exists());
     clear(&dir).unwrap();
+}
+
+/// What says that they are on can't be read, and not that it isn't there.
+#[tokio::test]
+async fn sandboxes_that_cannot_be_told_to_be_on_are_not_deleted() {
+    let root = folder("unread");
+    let machine = root.join("store/machines/one");
+    fs::create_dir_all(&machine).unwrap();
+    let config = json!({
+        "memory_mib": 1024, "disk_bytes": 1, "network": NETWORK, "image": "",
+        "owner": 0, "account": "ada", "by_administrator": false, "channel": "",
+    });
+    fs::write(root.join("config.json"), config.to_string()).unwrap();
+    let state = root.join(vm_core::STATE);
+    // A link that leads to itself.
+    let state = state.to_str().unwrap();
+    command("ln", &["-s", state, state]).unwrap();
+    held(&root, &mac(Path::new("")).parts).await.unwrap_err();
+    assert!(machine.exists());
+    clear(&root).unwrap();
 }
 
 /// An image that was made anew in the same folder is another one, and one

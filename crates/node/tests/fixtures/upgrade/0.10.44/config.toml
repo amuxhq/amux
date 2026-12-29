@@ -1,0 +1,8 @@
+# Mine.
+host_name = "workshop"
+keep_awake = false
+telemetry = false
+repositories = ["/private/tmp/.tmpB0r2cp/shop"]
+
+[new_agent.claude]
+model = "opus"

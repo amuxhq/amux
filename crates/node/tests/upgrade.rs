@@ -1,8 +1,8 @@
 //! A profile as a released build left it, opened by this one. What outlives
 //! a build is read as this build reads it, so a change that stops it reading
 //! what really shipped fails here: the profile, its account and its store,
-//! the device key, and each agent's spec, journal, facts and provider
-//! session.
+//! the device key, each agent's spec, journal, facts and provider session,
+//! the settings file, and a git worktree it made for an agent.
 //!
 //! The store is opened first, on its own, which is where this build's
 //! migrations run on what the release wrote. It holds something in every
@@ -11,17 +11,16 @@
 //! child's report waiting for a parent that has exited, a notification still
 //! owed to the person, and a draft.
 //!
-//! The agent is not resumed: its working directory was the writer's
-//! temporary one. Blobs are bytes named by their hash, with no format to
+//! An agent's folder is an absolute path of the writer's machine, so the one
+//! with a worktree is told where the worktree is now, and then goes on
+//! working in it. No other is resumed. Blobs are bytes named by their hash, with no format to
 //! stop reading, and the core's ring and the session tickets are records a
 //! build makes afresh, so nothing here reads those.
 //!
 //! Each directory under `tests/fixtures/upgrade/` is one release's, made at
-//! its tag by `just upgrade-fixture`. 0.11.0's is the base. A later release
-//! gets one only when it writes something the base cannot hold; any other
-//! writes what an earlier one already holds. Until the base is committed there
-//! is nothing to open here, and `just store-check` alone holds the migrations
-//! that bring a 0.10 store forward against the newest release.
+//! its tag by `just upgrade-fixture`. 0.10.44's is the oldest a build has to
+//! open. A later release gets one only when it writes something the ones here
+//! do not hold.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,19 +51,44 @@ const ASKER: &str = "asker";
 const ASKED: &str = "cargo test";
 /// The paired host's agent, which the release lists.
 const AFAR: &str = "afar";
+/// An agent of the release's own in a worktree the release made for it, of
+/// the repository `REPOSITORY`, with a file nobody has committed.
+const APART: &str = "apart";
+const REPOSITORY: &str = "shop";
+const UNCOMMITTED: &str = "notes.txt";
+/// What it says once this build has resumed it.
+const RESUMED: &str = "Carried on.";
 const DRAFT: &str = "Not sent yet.";
 const SERVICE: &str = "https://account.example";
 const SUBJECT: &str = "the-release's-account";
 const EMAIL: &str = "keeper@example.com";
+
+/// The parts of a release's fixture: its data directory, its settings file,
+/// and the repository, which is the person's.
+const DATA: &str = "data";
+const SETTINGS: &str = "config.toml";
+/// The settings the person wrote themselves, which the release then changed.
+const WRITTEN: &str = "# Mine.
+host_name = \"bench\"
+keep_awake = false
+
+[new_agent.claude]
+model = \"opus\"
+";
+const HOST_NAME: &str = "workshop";
+/// What a `.git` is called in a fixture: git commits nothing named `.git`.
+const KEPT_GIT: &str = "dot-git";
 
 const SEGMENTS: u64 = 1 << 20;
 /// Longer than the writer runs, so the notification is still owed when it
 /// stops.
 const NOTIFY_DELAY_MS: i64 = 3_600_000;
 
-/// Edge options listening on loopback, on any port.
-fn lan() -> node::EdgeOptions {
+/// Edge options listening on loopback, on any port, for a host called
+/// `name`: else it has this computer's own name, and so would the fixture.
+fn lan(name: &str) -> node::EdgeOptions {
     node::EdgeOptions {
+        host_name: name.to_owned(),
         lan: Some(LanOptions {
             bind: "127.0.0.1:0".parse().unwrap(),
             socket: None,
@@ -72,6 +96,83 @@ fn lan() -> node::EdgeOptions {
         dial: true,
         ..Default::default()
     }
+}
+
+/// `install`'s options, with its settings file as `amux daemon` reads it.
+fn with_settings(install: &Install, boot_id: &str, launch: node::Launch) -> node::StartOptions {
+    let file = install.path(SETTINGS);
+    let mut options = install.options(boot_id, launch);
+    options.settings.initial = settings::InstallationConfig::from_file(&file).unwrap();
+    options.edge.host_name = options.settings.initial.host_name().to_string();
+    options.settings.file = Some(file);
+    options
+}
+
+fn git(cwd: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Renames everything called `from` under `dir` to `to`.
+fn rename_all(dir: &Path, from: &str, to: &str) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().is_some_and(|name| name == from) {
+            std::fs::rename(&path, path.with_file_name(to)).unwrap();
+        } else if path.is_dir() {
+            rename_all(&path, from, to);
+        }
+    }
+}
+
+/// The agent with a worktree, its id and the worktree's folder.
+fn apart(store: &store::Sqlite) -> store::AgentRow {
+    let agents = store.agents().unwrap();
+    let row = agents.into_iter().find(|row| row.name == APART);
+    row.expect("the release's agent with a worktree is listed")
+}
+
+/// A copy of what the release left, with the worktree and its repository
+/// knowing each other, and the agent in it, at the paths they have here.
+fn installed(release: &Path) -> Install {
+    let install = Install::holding(&release.join(DATA));
+    std::fs::copy(release.join(SETTINGS), install.path(SETTINGS)).unwrap();
+    let repository = install.path(REPOSITORY);
+    copy_files(&release.join(REPOSITORY), &repository);
+    let worktrees = install.data_dir.join(node::WORKTREES);
+    rename_all(&repository, KEPT_GIT, ".git");
+    rename_all(&worktrees, KEPT_GIT, ".git");
+    let worktree = worktrees.join(REPOSITORY).join(APART);
+    let folder = os::fs::canonical(&worktree).unwrap();
+    let folder = folder.into_os_string().into_string().unwrap();
+    git(&repository, &["worktree", "repair", &folder]);
+
+    let mut store = install.store();
+    let mut row = apart(&store);
+    row.folder.clone_from(&folder);
+    store.put_agent(&row).unwrap();
+    let agent = uuid::Uuid::from_slice(&row.agent.agent).unwrap();
+    let dir = install.agent_dir(agent);
+    let spec = dir.join("spec.1");
+    let mut told = wire::AgentSpec::decode(std::fs::read(&spec).unwrap().as_slice()).unwrap();
+    told.folder.clone_from(&folder);
+    std::fs::write(&spec, told.encode_to_vec()).unwrap();
+    // Claude keeps its own transcript of the session, by folder, and resumes
+    // none without one.
+    let session = dir.join(agent_dir::PRIVATE).join("provider-session");
+    let transcript = provider_fakes::playback::transcript_path(
+        &install.path("claude"),
+        Path::new(&folder),
+        std::fs::read_to_string(session).unwrap().trim(),
+    );
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(transcript, "{\"type\":\"user\"}\n").unwrap();
+    install
 }
 
 fn fixtures() -> PathBuf {
@@ -82,16 +183,13 @@ fn fixtures() -> PathBuf {
 /// agent and what that agent said still there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_a_release_wrote_opens_with_its_agent_and_history() {
-    let Ok(releases) = std::fs::read_dir(fixtures()) else {
-        return;
-    };
-    for release in releases {
+    for release in std::fs::read_dir(fixtures()).expect("a release's profile") {
         verify_profile_from(&release.unwrap().path()).await;
     }
 }
 
-/// Exercises the fixture writer and reader together on this build so
-/// `upgrade.rs` cannot silently drift while no prior-release fixture exists.
+/// The writer still writes what the reader reads, so the next release that
+/// needs a fixture can have one.
 #[tokio::test(flavor = "multi_thread")]
 async fn this_builds_profile_reopens_under_itself() {
     let root = tempfile::tempdir().expect("a temp dir");
@@ -101,7 +199,8 @@ async fn this_builds_profile_reopens_under_itself() {
 }
 
 async fn verify_profile_from(release: &Path) {
-    let install = Install::holding(release);
+    let install = installed(release);
+    let settings = std::fs::read(install.path(SETTINGS)).unwrap();
     let profile = install.profile_dir();
     let device_key = node::harness::device_key_path(&profile);
     let written = std::fs::read(&device_key).expect("the release's device key");
@@ -120,8 +219,12 @@ async fn verify_profile_from(release: &Path) {
         "the release's onboarding.json exists"
     );
     the_store_holds_what_the_release_left(&install);
-    let daemon = install.start("upgraded", quiet_launch()).await;
+    let launch = install.launch("upgraded", vec![text(RESUMED), Step::TurnEnd]);
+    let daemon = node::start(with_settings(&install, "upgraded", launch), None)
+        .await
+        .expect("the daemon starts on what the release left");
     let runtime = runtime(&daemon, &install);
+    the_settings_are_in_force(&install, &daemon).await;
     let listed = daemon.registry().list().expect("the profiles list");
     let account = listed[0].account.as_ref().expect("the release's account");
     assert_eq!(
@@ -188,7 +291,86 @@ async fn verify_profile_from(release: &Path) {
         Verdict::Fails(failing) if failing.property == RESUME_CONTINUES => {}
         verdict => panic!("{}'s facts: {verdict:?}", release.display()),
     }
+    the_agent_with_a_worktree_goes_on(&install, &runtime).await;
+    kill_all(&runtime).await;
+    drop(runtime);
     daemon.shutdown().await.unwrap();
+    assert_eq!(
+        std::fs::read(install.path(SETTINGS)).unwrap(),
+        settings,
+        "the settings file is the person's, and as it was"
+    );
+}
+
+/// What the person wrote and what the release changed for them both hold, and
+/// every key of them still means something.
+async fn the_settings_are_in_force(install: &Install, daemon: &node::Daemon) {
+    let config = settings::InstallationConfig::from_file(&install.path(SETTINGS)).unwrap();
+    assert_eq!(config.ignored, Vec::<String>::new());
+    assert_eq!(config.new_agent.of("claude").model.as_deref(), Some("opus"));
+    assert_eq!(config.repositories.len(), 1, "the repository it pinned");
+    let settings = daemon
+        .front_door()
+        .get_settings(tonic::Request::new(wire::GetSettingsRequest {}))
+        .await
+        .unwrap()
+        .into_inner()
+        .settings
+        .unwrap();
+    assert_eq!(settings.host_name, HOST_NAME);
+    assert!(!settings.keep_awake);
+    assert!(!settings.telemetry);
+}
+
+/// The worktree the release made is where it was with what was not committed
+/// in it, its agent goes on in it with its history, and it is still amux's: it
+/// goes with its agent once nothing in it would be lost.
+async fn the_agent_with_a_worktree_goes_on(install: &Install, runtime: &Arc<ProfileRuntime>) {
+    let said = |store: &store::Sqlite, text: &str| {
+        let items = store.last_n(&apart(store).agent, 1_000).unwrap();
+        items.iter().any(|item| item.text == text)
+    };
+    let row = runtime
+        .read_store(move |store| {
+            assert!(said(store, REPLY), "it lost what it had said");
+            apart(store)
+        })
+        .await
+        .unwrap();
+    let (id, worktree) = (row.agent.agent.clone(), PathBuf::from(&row.folder));
+    let id = uuid::Uuid::from_slice(&id).unwrap();
+    let uncommitted = worktree.join(UNCOMMITTED);
+    assert_eq!(std::fs::read_to_string(&uncommitted).unwrap(), DRAFT);
+    assert_eq!(git(&worktree, &["branch", "--show-current"]), APART);
+
+    let go_on = wire::Bootstrap {
+        of: Some(wire::bootstrap::Of::Prompt(submission(b"p1", "Go on."))),
+        ..Default::default()
+    };
+    runtime
+        .resume(id, Some(go_on))
+        .await
+        .expect("the release's agent resumes");
+    until_store(runtime, "the resumed agent's reply", move |store| {
+        apart(store).status.phase() == Phase::Idle && said(store, RESUMED) && said(store, REPLY)
+    })
+    .await;
+    kill_all(runtime).await;
+
+    std::fs::remove_file(uncommitted).unwrap();
+    runtime.delete(id).await.unwrap();
+    until("the worktree to go with its agent", || {
+        let worktree = worktree.clone();
+        async move {
+            match worktree.exists() {
+                true => Err("still on disk"),
+                false => Ok(()),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(install.path(REPOSITORY).join(".git").is_dir());
 }
 
 /// Opens the release's store with this build, which runs the migrations it
@@ -262,7 +444,7 @@ fn the_store_holds_what_the_release_left(install: &Install) {
     }
 
     let recent = store.recent_directories().unwrap().used;
-    assert_eq!(recent.len(), 1, "where the release's agent was started");
+    assert_eq!(recent.len(), 2, "where the release's agents were started");
 
     let draft = store
         .draft(&keeper.agent.agent)
@@ -380,29 +562,74 @@ async fn write_this_releases_profile() {
 async fn write_profile_to(out: &Path) {
     let install = Install::new();
 
-    // An agent runs a turn and is stopped.
+    std::fs::write(install.path(SETTINGS), WRITTEN).unwrap();
+    let repository = install.path(REPOSITORY);
+    std::fs::create_dir_all(&repository).unwrap();
+    git(&repository, &["init", "-q", "-b", "main", "--template="]);
+    // Its own, as amux's git writes whoever this computer's says they are.
+    for (key, value) in [
+        ("user.name", "amux"),
+        ("user.email", "amux@example.com"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&repository, &["config", key, value]);
+    }
+    std::fs::write(repository.join("till.txt"), "open\n").unwrap();
+    git(&repository, &["add", "."]);
+    git(&repository, &["commit", "-q", "-m", "Open the shop"]);
+
+    // The settings change, and two agents run a turn and are stopped, one of
+    // them in a worktree of its own.
     let launch = install.launch(AGENT, vec![text(REPLY), Step::TurnEnd]);
-    let daemon = install.start("released", launch).await;
+    let daemon = node::start(with_settings(&install, "released", launch), None)
+        .await
+        .unwrap();
     let runtime = runtime(&daemon, &install);
+    daemon
+        .front_door()
+        .update_settings(tonic::Request::new(wire::UpdateSettingsRequest {
+            host_name: Some(HOST_NAME.to_owned()),
+            telemetry: Some(false),
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+    wire::host_service_client(node::harness::served_as(
+        &runtime,
+        node::harness::Served::Profile,
+        node::harness::Calling::PersonHere(analytics::Client::Terminal),
+    ))
+    .pin_folder(wire::PinFolderRequest {
+        path: repository.to_str().unwrap().to_owned(),
+        pinned: true,
+    })
+    .await
+    .unwrap();
+    let elsewhere = wire::CreateAgentRequest {
+        new_worktree: Some(wire::NewWorktree::default()),
+        ..create(&repository, APART, Some("Say something."))
+    };
+    let elsewhere = runtime
+        .spawn(elsewhere, None)
+        .await
+        .expect("the agent with a worktree spawns");
     let agent = runtime
         .spawn(create(&install.work, AGENT, Some("Say something.")), None)
         .await
         .expect("the agent spawns");
     let keeper = store::AgentKey::new(runtime.host().as_bytes().to_vec(), agent.agent_id);
-    // Its reply reads whole in the store while it still streams, before the
+    // A reply reads whole in the store while it still streams, before the
     // journal has the finished message.
-    let replied = keeper.clone();
-    until_store(&runtime, "the agent's turn to end", move |store| {
+    until_store(&runtime, "both agents' turns to end", |store| {
         let agents = store.agents().unwrap();
-        let row = agents.iter().find(|row| row.agent == replied).unwrap();
-        row.status.phase() == Phase::Idle
-            && store
-                .last_n(&replied, 1_000)
-                .unwrap()
-                .iter()
-                .any(|item| item.text == REPLY)
+        agents.len() == 2
+            && agents.iter().all(|row| {
+                let items = store.last_n(&row.agent, 1_000).unwrap();
+                row.status.phase() == Phase::Idle && items.iter().any(|item| item.text == REPLY)
+            })
     })
     .await;
+    std::fs::write(Path::new(&elsewhere.folder).join(UNCOMMITTED), DRAFT).unwrap();
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -412,7 +639,7 @@ async fn write_profile_to(out: &Path) {
     let afar = SyntheticAgent::new(&peer, AFAR, SEGMENTS);
     afar.register(&peer);
     let mut options = peer.options("peer", quiet_launch());
-    options.edge = lan();
+    options.edge = lan("study");
     let peer_daemon = node::start(options, None).await.unwrap();
     let peer_edge = support::runtime(&peer_daemon, &peer).edge().unwrap();
     let afar_key = store::AgentKey::new(
@@ -434,8 +661,8 @@ async fn write_profile_to(out: &Path) {
     // The release's daemon again, on the network and slow to notify.
     let mut launch = quiet_launch();
     launch.core.notify_delay_ms = NOTIFY_DELAY_MS;
-    let mut options = install.options("released", launch);
-    options.edge = lan();
+    let mut options = with_settings(&install, "released", launch);
+    options.edge = lan(HOST_NAME);
     let daemon = node::start(options, None).await.unwrap();
     let runtime = support::runtime(&daemon, &install);
     let edge = runtime.edge().unwrap();
@@ -653,7 +880,10 @@ async fn write_profile_to(out: &Path) {
     // nothing.
     node::harness::write_signed_out_account(&install.profile_dir(), SERVICE, SUBJECT, EMAIL)
         .unwrap();
-    copy_files(&install.data_dir, out);
+    copy_files(&install.data_dir, &out.join(DATA));
+    std::fs::copy(install.path(SETTINGS), out.join(SETTINGS)).unwrap();
+    copy_files(&repository, &out.join(REPOSITORY));
+    rename_all(out, ".git", KEPT_GIT);
 }
 
 /// Waits until the profile's store answers `holds`.

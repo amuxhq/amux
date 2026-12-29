@@ -1,45 +1,38 @@
 # Workspaces
 
-*For developers changing where agents run: the folders, git worktrees and wt trees amux makes, holds, starts, stops and removes.*
+*For developers changing where agents run: the folders agents work in, and the git worktrees amux makes and removes for them.*
 
-A **workspace** is where an agent runs. Every agent is a member of one, a
-workspace lasts while any member does, agents run in its environment, and a
-workspace amux made stops when nothing uses it and starts again when a member
-wakes.
+A **workspace** is where an agent runs. Every agent is a member of one, and a
+workspace amux made lasts while any member does.
 
 ## Kinds
 
-A workspace is named on its host by its kind and its root, for every local
-kind a canonical path on that host. Among every device's workspaces it is
-named by its [id](#its-id).
+A workspace is named on its host by its kind and its root, a canonical path on
+that host. Among every device's workspaces it is named by its [id](#its-id).
 
-| Kind | What it is | Hooks, holds and environment |
-| --- | --- | --- |
-| `folder` | A plain folder, or a repository's own working tree | None. Never made, started, stopped or removed |
-| `git` | A git worktree amux made without wt | None. Nothing but amux holds it, so claiming, starting and stopping do nothing |
-| `wt` | A wt tree, made by amux or by hand | Start and stop hooks, holds wt counts beside amux's (a `wt shell`, another daemon, a `wt start` pin), and the tree's environment |
+| Kind | What it is |
+| --- | --- |
+| `folder` | A plain folder, a repository's own working tree, or a worktree somebody else made: a person, another program, or another profile. Never made or removed |
+| `git` | A git worktree this host made |
+| `checkout` | On a sandbox, the checkout the machine is for. Made once, and gone only with the machine |
 
 An agent's workspace is a function of its folder, which is fixed when the
 agent is made, so nothing about it is stored for the host's own agents. The
-daemon resolves the folder from what is on disk, in this order: a folder
-inside a wt tree is in that tree; one inside a git worktree this host made
-is in that worktree; one inside a repository is in a `folder` workspace at
-the repository's working tree, so `~/src/app` and `~/src/app/lib` share one;
-anything else is a `folder` workspace of its own. A folder that no longer
-exists is a `folder` workspace at its path as written. Workspaces do not
-nest: a worktree inside a repository is a workspace of its own. Families are
-independent of workspaces: a child started in its parent's folder shares its
-parent's workspace, and one started in a new workspace is a member of that.
-A provider subagent (one Claude's Agent tool or a Codex child thread starts
-inside its parent's process) is the exception to "every agent": it is in
-its parent's folder but no member, since it has no process to launch and
-goes with its parent, so it never holds, starts or removes a workspace.
+daemon resolves the folder from what is on disk, in this order: one inside a
+git worktree this host made is in that worktree; one inside a repository is in
+a `folder` workspace at the working tree's root, so `~/src/app` and
+`~/src/app/lib` share one; anything else is a `folder` workspace of its own. A
+folder that no longer exists is a `folder` workspace at its path as written.
+Workspaces do not nest: a worktree inside a repository is a workspace of its
+own. Families are independent of workspaces: a child started in its parent's
+folder shares its parent's workspace, and one started in a new worktree is a
+member of that. A provider subagent (one Claude's Agent tool or a Codex child
+thread starts inside its parent's process) is the exception to "every agent":
+it is in its parent's folder but no member, since it has no process to launch
+and goes with its parent, so it never keeps or removes a workspace.
 
-`CreateAgentRequest.new_worktree` (`amux new --worktree`, the terminal's
-`w` toggle) asks for a new one. It is a wt tree when wt is configured for the
-repository, by wt's own answer (a user-layer configuration counts as well as
-the repository's `.wt.toml`), and a git worktree otherwise. wt is Unix-only,
-so Windows builds have no wt backend and make git worktrees.
+`CreateAgentRequest.new_worktree` (`amux new --worktree`, **New Worktree** in
+the apps) asks for a new one. It is a plain git worktree everywhere.
 
 ## Its id
 
@@ -71,56 +64,55 @@ UUID existed; inside `workspace-core` and daemon-core the root is still the
 
 ## Who made it
 
-Which host made a workspace is recorded with the workspace, on disk, so it
-survives a store reset and a downgrade. It names the host because one
-installation runs several profiles,
-each a host with its own store, and they share one worktrees folder, while
-wt's trees belong to the whole machine.
+Which host made a worktree is recorded with it, on disk, so it survives a
+store reset and a downgrade: `amux-owner` in the worktree's private git
+directory (`<repository>/.git/worktrees/<name>/amux-owner`) holds the host's
+id. git removes it with the worktree, and it is never part of the working
+tree. It names the host because one installation runs several profiles, each a
+host with its own store, and they share one worktrees folder.
 
-| Kind | The record |
-| --- | --- |
-| `git` | `amux-owner` in the worktree's private git directory (`<repository>/.git/worktrees/<name>/amux-owner`), holding the host id. git removes it with the worktree, and it is never part of the working tree |
-| `wt` | The tree's owner, `amux:<host id>`, which wt keeps and `wt ls` shows |
+Only a worktree this host made is ever removed by it. One without a marker, or
+with another host's, is hand-made to this host: it runs agents there and
+nothing more.
 
-Only a workspace this host made is ever started, stopped or removed by it.
-A wt tree a person made, and another profile's or installation's workspace,
-are hand-made to this host: it holds a wt tree while one of its agents is
-awake there, so `wt rm` refuses it as it would for a `wt exec`, and runs
-agents in its environment, nothing more. A worktree without a marker is
-never removed.
-
-A git worktree whose marker cannot be written is undone at once, with the
-branch its make created: unmarked, nothing would ever remove it, and its
-branch would block the name. The wt backend removes or disowns a tree only
-when its owner is this host's, since two profiles can plan the same tree for
-agents of one name and the one that loses the make must not take the
-winner's tree away.
+A worktree whose marker cannot be written is undone at once, with the branch
+its make created: unmarked, nothing would ever remove it, and its branch would
+block the name.
 
 ## Creating
 
 A create in a new workspace writes the agent's row first, so every client
-lists the agent at once, however long wt's fetch and copying take:
+lists the agent at once, however long a fetch and a checkout take:
 
-1. **Plan, before any row.** The backend plans the workspace without the
-   network: for wt, `Wt::plan` gives the label, path and branch its
-   templates render, checked against local branches and folders; for git
-   the path is `<installation>/worktrees/<repository>/<name>` on a branch
+1. **Plan, before any row.** The worktree is planned without the network: its
+   path is `<installation>/worktrees/<repository>/<name>` on a branch
    named `<name>`. The name is the agent's. One whose branch or folder is
    taken gets the next free suffix, as a name another agent holds does, up
-   to sixteen tries. A folder outside a repository, one with no branch
-   checked out to start a git worktree from, or anything wt
-   refuses fails the call with no agent made.
+   to sixteen tries. A folder outside a repository, or one with no branch
+   checked out to start from, fails the call with no agent made.
 2. **Write the row** at the workspace's final folder, its entry saying
    `creating`, and answer the call with it.
-3. **Make the workspace** in the background. wt fetches, clones, copies its
-   inputs, then starts the create hook, which the agent does not wait for.
+3. **Make the worktree** in the background.
 4. **Launch the process.**
 
 `NewWorktree.start_from` says where the new branch starts: the repository's
 default branch, another branch, or a pull request, each fetched from
-`origin` as the workspace is made. A branch that cannot be fetched starts
-from what was fetched last or the repository's own, and one with commits
-not pushed yet starts from those. A pull request is kept at
+`origin` as the workspace is made. How long that is waited for is one rule
+for worktrees and sandboxes
+([`start.rs`](../crates/node/src/workspaces/start.rs)):
+
+- **The default branch, for three seconds.** Then the work starts from what is
+  there while the fetch finishes behind. None is made while the last one is
+  under ten minutes old, which `amux-fetched` in the repository's git
+  directory says. Most work starts here, and the last few commits rarely
+  matter to it as much as beginning at once.
+- **A branch or pull request that was named, until it is there,** for up to a
+  minute: it is what the work is about.
+
+A fetch moves only refs of `origin`'s and of amux's own, so one that ends
+late changes no file under a running agent. A branch that cannot be fetched
+starts from what was fetched last or the repository's own, and one that was
+named and has commits not pushed yet starts from those. A pull request is kept at
 `refs/amux/pull/<number>`, so its commits do not count as the new branch's
 own when the workspace is removed.
 
@@ -145,10 +137,8 @@ the one it is for. Its code runs as soon as a worktree or a sandbox is set up,
 so the apps and the command line ask a person before starting from one, and
 from one the list does not hold.
 
-Without `start_from`, a new git worktree branches from what the creating
-folder has checked out. A new wt tree does too, unless that folder is on the repository's default
-branch, when it starts from `origin`'s, freshly fetched; a repository without
-`origin` starts from the folder's commit. A child spawned from its parent's
+Without `start_from`, a new worktree branches from what the creating
+folder has checked out. A child spawned from its parent's
 branch therefore shares its parent's history, and the parent merges the
 child's branch straight back. Uncommitted changes in the creating folder are
 never carried over.
@@ -158,70 +148,51 @@ five seconds a live row's process otherwise has to connect), and so does a
 stop or a delete. The agent's chat is caught up from the moment its row is
 written, rather than at its process's Hello as for an agent launched at once:
 nothing is in its journal yet, so a client takes a message straight away
-instead of saying it is catching up for the seconds a fetch, a checkout and
-a copy of build output take. The same holds for a new agent whose launch
-waits for its workspace's claim. A workspace that cannot be made ends the agent as
+instead of saying it is catching up for the seconds a fetch and a checkout
+take. A workspace that cannot be made ends the agent as
 `EXIT_CAUSE_COULD_NOT_START` with the reason, and a restarted daemon that
 finds a row still `creating` ends it the same way. So the restart the daemon
-makes to apply an experiment switch waits for every workspace job under way,
-a make or a hook, for up to five minutes ([experiments](WIRE.md#experiments)),
+makes to apply an experiment switch waits for every workspace job under way
+for up to five minutes ([experiments](WIRE.md#experiments)),
 while an update or `amux server stop` does not wait.
 
-Every launch in a wt tree, start or resume, merges the tree's environment
-into the provider's (`start_process` in
-[`runtime.rs`](../crates/node/src/runtime.rs)): its identity and port
-variables, its `[env]`, and `.wt/bin` ahead of the `PATH`. Reading it also
-renders the tree's files again, so a launch after a merge that changed the
-tree's configuration picks the change up. An environment that does not load
-is left out and becomes the workspace's `problem`, so the agent that would
-fix it still runs.
+**A daemon that restarts** resolves each own agent's folder again, one job per
+folder, and a launch asked for meanwhile waits for it. Then it lists the
+worktrees it made on disk and deletes each one without a member, without
+consent to discard (so a dirty one is kept and disowned), which covers a crash
+between deleting a row and removing its worktree.
 
-## Holding, starting and stopping
+## Ready to work in
 
-A member is **awake** while its process runs or is being launched; a
-suspended agent has no process and is not. While a workspace has an awake
-member the daemon holds one **claim** on it. For a wt tree the claim is a
-shared hold wt counts beside the holds amux cannot see; for every other kind
-it is amux's own count.
+Git gives a worktree only what is in Git, and most projects do not run on that
+alone. So as part of making a worktree, before its agent starts, the host
+copies in the ignored files the project needs, from the repository's main
+checkout on that machine. On a sandbox that is the sandbox's own checkout,
+which already has the files its person shares.
 
-| Event | What amux does |
-| --- | --- |
-| A member is about to launch | Takes the claim if it holds none, and launches the member once it is held. A claim waits only behind a stop hook already running. For a wt tree this host made, taking the claim also asks for the start hook, which the launch does not wait for; wt runs it after a create hook still running |
-| The last awake member stops being awake (it suspends, is settled, exits or is deleted) | Releases the claim and, for a wt tree this host made, makes one stop-when-unheld call: wt waits until nothing else holds the tree, does nothing if a person pinned it, and runs the stop hook |
-| A member wakes while that call waits | The call cannot complete while the claim is held; a stop hook already running finishes first, then the claim is granted |
-| The last member is deleted | The workspace is deleted, below |
+**Which files** is one rule,
+[`workspace-core`'s `needs`](../crates/workspace-core/src/needs.rs), and
+the same one names the files a person may share with their sandboxes
+(`FindFiles`):
 
-At most one stop-when-unheld call is outstanding per workspace, and none is
-issued while this host's start job for it runs: the stop waits for the start
-and is then reconsidered, so it never overtakes the start it follows. amux
-records nothing about whether a tree is started and runs the start hook each
-time it takes the claim on a tree it made, so start hooks must be safe to
-repeat.
+- What `.worktreeinclude` at the checkout's root lists, in the form of a
+  `.gitignore`. Folders may be listed. Claude Code, Codex and Conductor read
+  the same file.
+- Without one, `.env*` at any depth.
+- Only what Git ignores counts. An ignored folder is looked into only for a
+  line that names something in it by its path, so the `.env` files of packages
+  in `node_modules` never count.
 
-A workspace stops as soon as nothing uses it, with no delay. An agent without
-a parent has already been idle for the suspension delay before it sleeps, a
-person who settles an agent is done with it, and a finished child's process
-exits, so its workspace stops at once; a follow-up to it costs one stop and
-one start, and waits for a stop hook already running. Stopping is not
-removing: the folder and branch stay, so a parent can still merge a finished
-child's commits.
+**How they are copied** ([`needs.rs`](../crates/node/src/workspaces/needs.rs)):
+blocks are shared where the disk can, so a listed `node_modules` costs little.
+What is in the worktree already stays. A link is not followed and not copied,
+since writing through one would change the checkout. What the new branch does
+not ignore is taken back, as the agent's next commit would publish it.
 
-A failed start counts as started and a failed stop as stopped; either
-becomes the workspace's `problem`, shown on its members, and nothing retries
-on its own. A claim that cannot be taken counts as held, so its members still
-run. A person's hard `wt stop` stops a tree whatever holds it.
-
-**A daemon that restarts** starts the workspace core afresh. It resolves each
-own agent's folder (one job per folder, those with a running process first)
-and adds each agent as its folder resolves, a launch asked meanwhile waiting
-for it. Taking the claim for an adopted process runs the start hook again,
-since the daemon before may have lost a start it had asked for. A stop that
-was waiting when the old daemon went is not re-armed: a workspace already
-without awake members stays as it is until a member next wakes and sleeps.
-Then the daemon lists the workspaces it made on disk and deletes each one
-without a member, without consent to discard (so a dirty one is kept and
-disowned), which covers a crash between deleting a row and removing its
-workspace.
+What was copied, and what could not be and why, is on the agent's row
+(`Agent.worktree`), so every device says the same: `amux new --worktree`
+prints it, and a chat begins with what is missing. A file that cannot be
+copied never stops the agent from starting.
 
 ## Clearing build folders
 
@@ -236,11 +207,10 @@ asked or told, and nothing is stored: a restarted daemon looks again.
   whose name is on the short list in
   [`clear.rs`](../crates/node/src/workspaces/clear.rs): `target`,
   `node_modules`, `.venv` and the like. One inside another folder git lists
-  as ignored stays (`notes/build` is notes), and so do links, `.wt`, and
+  as ignored stays (`notes/build` is notes), and so do links, and
   names people also give to results, such as `out`.
-- **What stops it:** a member not settled, an open terminal in the worktree,
-  and anything that holds a wt tree. The last two are looked at again an hour
-  later, and so is `buck-out` while the project's Buck2 daemon runs: were it
+- **What stops it:** a member not settled, and an open terminal in the
+  worktree. The terminal is looked at again an hour later, and so is `buck-out` while the project's Buck2 daemon runs: were it
   cleared, every build would fail until the daemon was killed. A sandbox's own checkout is never cleared: it goes with its machine.
 - **No build finds half a folder.** Each leaves the worktree in one rename,
   into `amux-cleared` in its private git directory, and is deleted there. One
@@ -254,25 +224,19 @@ asked or told, and nothing is stored: a restarted daemon looks again.
 When the last member of a workspace this host made is deleted, the host
 removes it if it is clean or a delete agreed to lose its changes. Otherwise
 it leaves it on disk and clears its owner, so it is nobody's, in amux and on
-disk. A removal does not wait for holders: a tree a person holds with
-`wt shell` is kept and disowned the same way.
+disk.
 
 - **The host decides what is clean** when it removes the workspace, never
-  the totals on a row, which can be stale. The git backend runs `git status
-  --porcelain --untracked-files=normal --ignore-submodules=none`, the flags
-  wt's own check uses, so a repository's `status.showUntrackedFiles=no`
+  the totals on a row, which can be stale. It runs `git status
+  --porcelain --untracked-files=normal --ignore-submodules=none`, so a
+  repository's `status.showUntrackedFiles=no`
   cannot hide untracked files. Ignored files are not changes: build output
   goes with the worktree.
 - **A branch goes with its workspace when it has no commits of its own,**
   meaning its tip is reachable from another ref (not counting its upstream
-  or the stash). wt records no start point and the base moves, so
+  or the stash). git records no start point and the base moves, so
   reachability is the only test that works. A kept workspace keeps its
   branch.
-- **A delete waits for this host's own stop-when-unheld call** to answer. A
-  member deleted while awake ends its process first, which asks for the
-  stop. The stop hook holds its tree exclusively while it runs, and a
-  removal refused for that hold would disown a clean tree. The wt revision
-  amux takes also makes a removal wait out a stop hook already running.
 - **A file held for a moment does not keep a worktree** on Windows, which
   removes no file some process has open (a process just killed, or a git
   still reading there). Held in the worktree's git directory, `git worktree
@@ -304,7 +268,9 @@ host made it and no member outside the deleted agent's family is left in it),
 the branch checked out there, how many commits only that branch holds (no
 other branch, tag or remote-tracking ref, its own upstream aside), counted by
 the same function the removal reads so zero is exactly when the branch goes,
-and the uncommitted totals against `HEAD`. The host decides because it is the
+the uncommitted totals against `HEAD`, and which of the files copied into it
+are no longer the same as the main checkout's (Git ignores them, so it counts
+no change). The host decides because it is the
 host that removes: a row's totals cannot say what the branch holds (a line
 committed and changed again uncommitted gives equal totals over a commit of
 its own), and a merge made anywhere else takes the commits away without the
@@ -324,16 +290,16 @@ person was not shown.
 | The lifecycle rules, as one pure step | [`workspace-core`](../crates/workspace-core/README.md) |
 | Feeding it what happens to agents, holding launches until it allows them, resolving members at start | [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs) |
 | The row-first create and its name suffixing | `begin_create` and `workspace_planned` in [`families.rs`](../crates/daemon-core/src/families.rs) |
-| The backends, each a maker (plan, make, start, delete, list owned) and a holder (resolve, claim, release, stop when unheld, environment) | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
+| Which ignored files a project needs, and which of them no one hands over unasked | [`crates/workspace-core/src/needs.rs`](../crates/workspace-core/src/needs.rs) |
+| What a worktree got and lacks, in words | [`crates/app-core/src/fleet/worktree.rs`](../crates/app-core/src/fleet/worktree.rs) |
+| Planning, making, resolving and deleting worktrees | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
 | When a worktree's build folders are due, and which they are | `clear_due` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), and [`clear.rs`](../crates/node/src/workspaces/clear.rs) |
 | The model, over the real core | `WorkspaceLifecycle` in [`crates/models/src/workspaces.rs`](../crates/models/src/workspaces.rs) |
 | Local creation state | `agents.creating` in the local SQLite store (`store::Sqlite::is_creating`) — set while a new worktree is being made so restart recovery marks unfinished creates `COULD_NOT_START` |
 | The workspace id | `wire::workspace_id` in [`crates/wire/src/lib.rs`](../crates/wire/src/lib.rs) |
-| Git worktrees on disk | `<installation>/worktrees/<repository>/<name>` |
-| wt trees on disk | Where wt's configuration places them, under wt's home (`$WT_HOME`, else `~/.wt`), so `wt ls`, `wt shell` and `wt rm` work on them |
+| Worktrees on disk | `<installation>/worktrees/<repository>/<name>` |
 
-wt is a git dependency pinned to a revision until it publishes a release
-with holds, owners and planning. Workspace roots are paths that name the
+Workspace roots are paths that name the
 person's folders, so a report's redaction aliases them, and a plan's
 repository, as paths ([debugging](DEBUGGING.md)).
 
@@ -350,36 +316,23 @@ format from its first release.
 need a branch for agents in no workspace, and two agents in a main checkout
 could not be grouped.
 
-**Making the workspace before the row.** Only the creating client would know an agent was coming, wt's fetch
-can take tens of seconds, and a create carried from another host could
+**Making the workspace before the row.** Only the creating client would know an agent was coming, a fetch and
+a checkout can take tens of seconds, and a create carried from another host could
 outrun the carrying host's patience for an answer.
 
-**A marker recording whether a tree is started.** It survives reboots and
-crashes and goes stale, so a start would be skipped exactly when it was
-needed. Start hooks are safe to repeat and run each time the claim is taken
-instead. A restarted daemon in particular can have lost a start it asked
-for (one still waiting behind the create hook, say), so trusting "already
-started" would leave an agent running in a tree whose start hook never ran.
+**A worktree tool of its own beside git,** with hooks, shared holds and an
+environment for each worktree. A person had to know two kinds of worktree and
+which one a repository got, every rule here had a second form, and what a
+project needs to run in a new worktree is mostly its ignored files.
+
+**Links to the checkout's files instead of copies.** An agent that edits its
+`.env` would edit everyone's.
 
 **Removing a settled worktree and making it again** when a chat in it is
 written to. Git cannot say which ignored files are somebody's notes or keys,
 so each had to be judged; a daemon that ended half way left half a worktree;
 and the chat could be left with nowhere to run, its branch checked out
 elsewhere. The build folders are nearly all of the space.
-
-**Polling workspaces,** or waiting a while with no holders before stopping.
-Every transition is caused by something amux or wt already observes: a
-launch, a process ending, a delete, a hold going inside wt's
-stop-when-unheld. A delay before stopping buys nothing either, since an agent
-without a parent has already been idle for the suspension delay before it
-sleeps. A "still wanted?" check when the wait for holders ends is not needed
-for the same reason: it cannot end while the daemon holds its claim, and it
-holds its claim whenever a member is awake.
-
-**Waiting for the start hook before launching.** A hook can take minutes,
-and the person sees the agent at once and expects it to work. A failed hook
-must not keep the agent that could fix it from running; its failure is the
-workspace's `problem` instead.
 
 **Consent that sticks to the workspace for any later delete.** `amux rm
 --discard-changes A` while an unrelated `B` still worked in the tree, then a

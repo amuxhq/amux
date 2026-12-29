@@ -72,11 +72,6 @@ zstd = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
-# wt is Unix-only, and the phone's runtime hosts no agents, so it makes no
-# workspaces.
-[target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))'.dependencies]
-wt = { workspace = true }
-
 # The supervisor, its updater and login items are desktop-only; phones run
 # the embedded runtime directly.
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
@@ -97,6 +92,7 @@ patience = { workspace = true }
 prost-types = { workspace = true }
 provider-fakes = { workspace = true }
 replay-support = { workspace = true }
+sandbox-fakes = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }

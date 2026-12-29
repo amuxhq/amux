@@ -221,6 +221,7 @@ pub fn all() -> Vec<Story> {
         // Usage.
         whole("usage.overview", pages::usage_overview),
         whole("usage.account", pages::usage_account),
+        whole("usage.sandboxes", pages::usage_sandboxes),
         story("usage.today", pages::usage_today),
         story("usage.no-limits", pages::usage_no_limits),
         story("usage.blocked", pages::usage_blocked),
@@ -289,6 +290,7 @@ pub fn all() -> Vec<Story> {
         story("secrets.stranded", secrets::stranded),
         story("secrets.removed", secrets::removed),
         story("secrets.no-vault", secrets::no_vault),
+        story("secrets.is-it-yours", secrets::is_it_yours),
         story("secrets.add", secrets::add),
         story("secrets.add-refused", secrets::add_refused),
         story("secrets.replace", secrets::replace),

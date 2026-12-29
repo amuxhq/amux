@@ -172,7 +172,7 @@ class PhonePlatform(
                 }
             }
             // The core's driver serves previews itself.
-            is Effect.OpenProxy, is Effect.CloseProxy, is Effect.GuardSecrets, is Effect.LetIn -> Unit
+            is Effect.OpenProxy, is Effect.CloseProxy, is Effect.GuardSecrets, is Effect.SayWhatOpens, is Effect.LetIn -> Unit
             is Effect.PageFile -> webs.answer(effect.request, effect.answer)
             is Effect.KeepPreviewData -> webs.keepData(ByteKey(effect.profile).toString(), effect.workspaces)
         }

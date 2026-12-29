@@ -5,9 +5,11 @@
 //!
 //! The limits are each host's own, on its entry in the fleet; the same
 //! account on two hosts is one here, by its key, with the newest reading of
-//! each window. Activity is asked of every host that runs agents and added
-//! up, saying how many of them answered.
+//! each window. Activity is asked of every device that runs agents and added
+//! up, saying how many of them answered. A sandbox is never asked: what it
+//! used is held by each device that controls it, and counts once.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jiff::ToSpan as _;
@@ -71,6 +73,9 @@ pub enum AccountOn {
     ThisDevice,
     /// The same, another device's.
     Device { name: String },
+    /// What the person's sandboxes are signed in to, which its provider does
+    /// not name there.
+    Sandboxes,
 }
 
 /// A reset the person can still redeem.
@@ -115,7 +120,8 @@ pub struct UsageAccount {
     /// the account, this one when it is.
     #[uniffi(default = None)]
     pub redeem_on: Option<ByteKey>,
-    /// What agents on every device used in the last seven days.
+    /// What agents on every device and in every sandbox used in the last
+    /// seven days.
     pub tokens_7d: u64,
 }
 
@@ -266,10 +272,13 @@ pub struct ActivityView {
     pub all: ActivitySummary,
     /// Each account that was used in the range.
     pub accounts: Vec<AccountActivity>,
-    /// The devices that run agents, this one included when it does.
+    /// The devices that run agents, this one included when it does. No
+    /// sandbox is one.
     pub devices: u32,
     /// Those of them that did not answer, by name.
     pub missing: Vec<String>,
+    /// The person has sandboxes, or had.
+    pub sandboxes: bool,
 }
 
 impl ActivityView {
@@ -282,15 +291,40 @@ impl ActivityView {
     }
 }
 
-/// The hosts that run agents and so have limits and activity to tell: this
-/// one and those it trusts, phones left out.
+/// The devices that run agents and so have limits and activity to tell: this
+/// one and those it trusts, phones and sandboxes left out.
 pub fn usage_hosts<'a>(
     fleet: &'a FleetState,
     local_host: &'a [u8],
 ) -> impl Iterator<Item = &'a HostEntry> {
     fleet.hosts().filter(move |host| {
-        (host.host_id() == local_host || host.trusted().is_some()) && !host.platform().is_phone()
+        (host.host_id() == local_host || host.trusted().is_some())
+            && !host.platform().is_phone()
+            && !host.is_sandbox()
     })
+}
+
+/// The account a person's sandboxes work on, by its key, as the one it is
+/// known by outside them: a provider doesn't always name it to a sandbox, and
+/// it is one of a device's where that provider has only one there.
+fn known_as(fleet: &FleetState, local_host: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
+    let mut named: BTreeMap<&str, BTreeSet<&[u8]>> = BTreeMap::new();
+    for provider in usage_hosts(fleet, local_host).flat_map(|host| &host.providers) {
+        let has_name = |said: &&AccountOnHost| {
+            said.current && (said.account.as_ref()).is_some_and(|account| !account.email.is_empty())
+        };
+        let keys = provider.accounts.iter().filter(has_name);
+        let keys = keys.map(|said| &said.key[..]);
+        named.entry(&provider.provider).or_default().extend(keys);
+    }
+    named
+        .into_iter()
+        .filter(|(_, keys)| keys.len() == 1)
+        .filter_map(|(provider, keys)| {
+            let there = ProviderAccount::default().key_in_sandboxes(provider);
+            Some((there, keys.first()?.to_vec()))
+        })
+        .collect()
 }
 
 /// One account while its hosts' words on it are put together.
@@ -302,6 +336,8 @@ struct Merged {
     signed_in: bool,
     redeem_on: Option<HostId>,
     tokens_7d: u64,
+    /// The most any device heard of what its sandboxes used.
+    sandbox_tokens_7d: u64,
 }
 
 /// Where a provider stands among those amux knows.
@@ -317,13 +353,17 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
     let mut merged: BTreeMap<(usize, String, Vec<u8>), Merged> = BTreeMap::new();
     let mut names: HashMap<String, String> = HashMap::new();
     let mut mark = Mark::default();
+    let known_as = known_as(fleet, local_host);
     let mut hosts: Vec<&HostEntry> = usage_hosts(fleet, local_host).collect();
     // This device's word first: it is the one to redeem on.
     hosts.sort_by_key(|host| host.host_id() != local_host);
+    // A sandbox hears of the limits as its agents work.
+    hosts.extend(fleet.hosts().filter(|host| host.is_sandbox()));
     for host in hosts {
+        let sandbox = host.is_sandbox();
         let online = matches!(reach(fleet, local_host, host.host_id()), Reach::Online(_));
         mark.add(host.host_id());
-        mark.add(&[u8::from(online)]);
+        mark.add(&[u8::from(online && !sandbox)]);
         for provider in &host.providers {
             names
                 .entry(provider.provider.clone())
@@ -331,6 +371,15 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             for said in &provider.accounts {
                 mark.add(&said.key);
                 mark.add(&said.tokens_7d.to_le_bytes());
+                mark.add(&said.sandbox_tokens_7d.to_le_bytes());
+                let has_name = (said.account.as_ref()).is_some_and(|it| !it.email.is_empty());
+                let key = match &said.account {
+                    _ if !sandbox || has_name => said.key.clone(),
+                    account => {
+                        (account.clone().unwrap_or_default()).key_in_sandboxes(&provider.provider)
+                    }
+                };
+                let known = known_as.get(&key);
                 let rank = rank(&provider.provider);
                 // An account the provider never named is the one it works
                 // on only while it names no other.
@@ -341,7 +390,11 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
                     && !provider.accounts.iter().any(|other| other.current);
                 merge(
                     merged
-                        .entry((rank, provider.provider.clone(), said.key.clone()))
+                        .entry((
+                            rank,
+                            provider.provider.clone(),
+                            known.unwrap_or(&key).clone(),
+                        ))
                         .or_insert_with(|| Merged {
                             account: said.account.clone().unwrap_or_default(),
                             host: host.host_id().to_vec(),
@@ -349,10 +402,14 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
                             signed_in: false,
                             redeem_on: None,
                             tokens_7d: 0,
+                            sandbox_tokens_7d: 0,
                         }),
                     said,
-                    unnamed,
-                    online.then(|| host.host_id()),
+                    Said {
+                        signed_in: known.is_none() && (said.current || unnamed),
+                        redeems_on: (online && !sandbox).then(|| host.host_id()),
+                        in_sandbox: sandbox,
+                    },
                 );
             }
         }
@@ -369,6 +426,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             let shared = emails.iter().filter(|other| **other == email).count() > 1;
             let on = match fleet.host(&held.host) {
                 _ if !held.account.email.is_empty() => AccountOn::AnyDevice,
+                _ if key == held.account.key_in_sandboxes(&provider) => AccountOn::Sandboxes,
                 Some(host) if host.host_id() != local_host => AccountOn::Device {
                     name: fleet.device_name(host),
                 },
@@ -410,7 +468,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
                     })
                     .collect(),
                 redeem_on: held.redeem_on.map(ByteKey),
-                tokens_7d: held.tokens_7d,
+                tokens_7d: held.tokens_7d + held.sandbox_tokens_7d,
             }
         })
         .collect();
@@ -421,6 +479,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             AccountOn::AnyDevice => (0, String::new()),
             AccountOn::ThisDevice => (1, String::new()),
             AccountOn::Device { name } => (2, name.to_lowercase()),
+            AccountOn::Sandboxes => (3, String::new()),
         };
         (
             !account.signed_in,
@@ -437,27 +496,36 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
     }
 }
 
-/// Takes one host's word on an account in. `online` is the host, when it is
-/// in reach.
-fn merge(held: &mut Merged, said: &AccountOnHost, unnamed: bool, online: Option<&[u8]>) {
+/// How a host has the account it speaks of.
+struct Said<'a> {
+    signed_in: bool,
+    /// The host, where a reset can be redeemed on it now.
+    redeems_on: Option<&'a [u8]>,
+    in_sandbox: bool,
+}
+
+/// Takes one host's word on an account in.
+fn merge(held: &mut Merged, said: &AccountOnHost, how: Said<'_>) {
     // A host signed in to it now knows its plan; another may remember an
     // older one.
-    if said.current && !held.signed_in {
+    if how.signed_in && said.current && !held.signed_in {
         held.account = said.account.clone().unwrap_or_default();
     }
-    if said.current || unnamed {
-        held.signed_in = true;
-    }
+    held.signed_in |= how.signed_in;
     if said.current && held.redeem_on.is_none() {
-        held.redeem_on = online.map(<[u8]>::to_vec);
+        held.redeem_on = how.redeems_on.map(<[u8]>::to_vec);
     }
-    held.tokens_7d += said.tokens_7d;
+    // Its devices say what a sandbox used, each all it heard.
+    if !how.in_sandbox {
+        held.tokens_7d += said.tokens_7d;
+        held.sandbox_tokens_7d = held.sandbox_tokens_7d.max(said.sandbox_tokens_7d);
+    }
     if let Some(limits) = &said.limits {
         held.limits.get_or_insert_default().absorb(limits);
     }
 }
 
-fn limit_view(window: &LimitWindow, now_ms: i64) -> LimitView {
+pub(super) fn limit_view(window: &LimitWindow, now_ms: i64) -> LimitView {
     let now = window.at(now_ms);
     let standing = if now.blocked {
         LimitStanding::Blocked
@@ -640,11 +708,64 @@ impl Sum {
     }
 }
 
-/// One row with what the host said of its agent.
+/// One row with what was said of its agent.
 struct Row<'a> {
-    host: &'a HostId,
+    /// Where the agent ran.
+    host: &'a [u8],
     agent: &'a ActivityAgent,
-    of: &'a ActivityRow,
+    account: &'a [u8],
+    of: Cow<'a, ActivityRow>,
+}
+
+/// Every row of `answers`, those of a sandbox once however many devices hold
+/// them. What was used in a stretch only grows, and a device that was away
+/// may not have heard the last of it: the larger of two figures is the newer.
+fn counted<'a>(
+    answers: &'a HashMap<HostId, GetActivityResponse>,
+    known_as: &'a HashMap<Vec<u8>, Vec<u8>>,
+) -> Vec<Row<'a>> {
+    let mut rows = Vec::new();
+    let mut held: BTreeMap<_, usize> = BTreeMap::new();
+    for (host, answer) in answers.iter().collect::<BTreeMap<_, _>>() {
+        for of in &answer.rows {
+            let Some(agent) = answer.agents.get(of.agent as usize) else {
+                continue;
+            };
+            let sandbox = &agent.sandbox_id[..];
+            let row = Row {
+                host: if sandbox.is_empty() { host } else { sandbox },
+                agent,
+                account: known_as.get(&of.account_key).unwrap_or(&of.account_key),
+                of: Cow::Borrowed(of),
+            };
+            if !sandbox.is_empty() {
+                let which = (sandbox, &agent.agent_id, &of.account_key, &of.model);
+                let at = *held.entry((which, of.bucket)).or_insert(rows.len());
+                if let Some(before) = rows.get_mut(at) {
+                    larger(before, of);
+                    continue;
+                }
+            }
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+/// Takes the larger of each figure of two rows about the same.
+fn larger(row: &mut Row<'_>, other: &ActivityRow) {
+    let row = row.of.to_mut();
+    for (held, said) in [
+        (&mut row.input_tokens, other.input_tokens),
+        (&mut row.cache_read_tokens, other.cache_read_tokens),
+        (&mut row.cache_write_tokens, other.cache_write_tokens),
+        (&mut row.output_tokens, other.output_tokens),
+        (&mut row.reasoning_tokens, other.reasoning_tokens),
+        (&mut row.work_ms, other.work_ms),
+    ] {
+        *held = said.max(*held);
+    }
+    row.cost_micros = row.cost_micros.max(other.cost_micros);
 }
 
 /// What the hosts that answered say the agents used between `edges`, as
@@ -657,17 +778,10 @@ pub fn activity_view(
     edges: &[i64],
     answers: &HashMap<HostId, GetActivityResponse>,
 ) -> ActivityView {
-    let rows: Vec<Row<'_>> = answers
-        .iter()
-        .flat_map(|(host, answer)| {
-            answer.rows.iter().filter_map(move |of| {
-                let agent = answer.agents.get(of.agent as usize)?;
-                Some(Row { host, agent, of })
-            })
-        })
-        .collect();
+    let known_as = known_as(fleet, local_host);
+    let rows = counted(answers, &known_as);
     let summary = |rows: &[&Row<'_>]| summary(fleet, local_host, edges, rows);
-    let accounts: BTreeSet<&[u8]> = rows.iter().map(|row| &row.of.account_key[..]).collect();
+    let accounts: BTreeSet<&[u8]> = rows.iter().map(|row| row.account).collect();
     let asked: Vec<&HostEntry> = usage_hosts(fleet, local_host).collect();
     ActivityView {
         range,
@@ -679,7 +793,7 @@ pub fn activity_view(
                 activity: summary(
                     &rows
                         .iter()
-                        .filter(|row| row.of.account_key == key)
+                        .filter(|row| row.account == key)
                         .collect::<Vec<_>>(),
                 ),
             })
@@ -690,6 +804,8 @@ pub fn activity_view(
             .filter(|host| !answers.contains_key(host.host_id()))
             .map(|host| fleet.device_name(host))
             .collect(),
+        sandboxes: fleet.hosts().any(HostEntry::is_sandbox)
+            || rows.iter().any(|row| !row.agent.sandbox_id.is_empty()),
     }
 }
 
@@ -721,24 +837,24 @@ fn summary(
     let mut repositories: BTreeMap<String, (Repository, BTreeSet<AgentKey>, Sum)> = BTreeMap::new();
     for row in rows {
         let provider = row.agent.provider.as_str();
-        all.add(row.of);
+        all.add(&row.of);
         providers
             .entry((rank(provider), provider))
             .or_default()
-            .add(row.of);
+            .add(&row.of);
         if let Some(bar) = bars.get_mut(row.of.bucket as usize) {
             bar.entry((rank(provider), provider))
                 .or_default()
-                .add(row.of);
+                .add(&row.of);
         }
         if !row.of.model.is_empty() {
             models
                 .entry((provider, wire::agents::model_name(&row.of.model)))
                 .or_default()
-                .add(row.of);
+                .add(&row.of);
         }
         let key = AgentKey {
-            host: row.host.clone(),
+            host: row.host.to_vec(),
             agent: row.agent.agent_id.clone(),
         };
         if let Some(repository) = repository(row.agent) {
@@ -746,13 +862,13 @@ fn summary(
                 .entry(repository.key.clone())
                 .or_insert_with(|| (repository, BTreeSet::new(), Sum::default()));
             of.insert(key.clone());
-            sum.add(row.of);
+            sum.add(&row.of);
         }
         agents
             .entry(key)
             .or_insert_with(|| (row, Sum::default()))
             .1
-            .add(row.of);
+            .add(&row.of);
     }
     let mut models: Vec<ModelUse> = models
         .into_iter()

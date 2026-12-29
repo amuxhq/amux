@@ -100,7 +100,7 @@ message MakeCopyWork {
 // What came of that.
 message SetUpOutcome {
   oneof of {
-    // It is set up, and its packages hash to this.
+    // It is set up, by the script that hashes to this.
     string ran = 1;
     // What failed, with the end of its output.
     string failed = 2;
@@ -111,7 +111,7 @@ message SetUpOutcome {
 message SetUpKept {
   SetUpProposal proposal = 1;
   SetUpOutcome outcome = 2;
-  bool copy_is_old = 3;
+  optional string copy_is_old_for = 3;
   // The boot of the machine its `.agents/resume` was last run on.
   string resumed_on = 4;
 }
@@ -169,9 +169,10 @@ message SandboxState {
   SetUpProposal proposal = 9;
   // Of a clean machine, once it is over.
   SetUpOutcome outcome = 10;
-  // It started from the default branch and had to run setup itself: there was
-  // no copy, or its packages have changed since.
-  bool copy_is_old = 11;
+  // It started from the default branch, and that has moved on since the copy it
+  // was made from, or it was made from none. A hash of the script that sets the
+  // repository up now.
+  optional string copy_is_old_for = 11;
   // The files it was given that its branch has in Git, and which are left as
   // the branch has them.
   repeated string files_in_git = 12;

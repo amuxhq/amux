@@ -21,11 +21,11 @@ use wire::approval_service_client::ApprovalServiceClient;
 use wire::guard_vaults_request::{self as step, Step};
 use wire::guard_vaults_response::Event;
 use wire::secret_service_client::SecretServiceClient;
-pub use wire::shared_secret::About;
+use wire::shared_secret::About;
 use wire::take_vaults_response::Event as Taking;
 use wire::{
-    GuardVaultsRequest, SavedSecret, SealedVault, SharedSecret, SubscribeSecretsResponse,
-    TakeVaultsRequest,
+    GuardVaultsRequest, PersonShows, SavedSecret, SealedVault, SharedSecret,
+    SubscribeSecretsResponse, TakeVaultsRequest,
 };
 
 use crate::{Client, Conn, RpcError, stub};
@@ -46,6 +46,8 @@ pub trait Guard: Send + Sync + 'static {
     /// for now, which is never taken for none: the person's only copy may be
     /// here.
     fn vaults(&self) -> Result<Vec<VaultName>, GuardFailed>;
+    /// What the person shows it to open one, as this device is set up now.
+    fn person_shows(&self) -> PersonShows;
     /// Opens its copies of `vaults`, having asked the person, once for all of
     /// them where the device can. `why` is what they are asked to allow, as
     /// in "let iPhone use your secrets".
@@ -135,8 +137,9 @@ pub async fn vault_to_save_to(guard: &impl Guard) -> Result<VaultName, GuardFail
 /// A saved secret, with its key.
 pub struct Opened {
     pub id: Vec<u8>,
-    pub about: About,
+    pub said: Said,
     pub key: Key,
+    saved_at_ms: i64,
     vault: VaultName,
 }
 
@@ -144,15 +147,8 @@ impl Opened {
     /// What the node is given to say `said` of it from now on, with the key it
     /// has: locked again, in place of what it was.
     fn say(&self, said: Said) -> Result<wire::SaveSecretRequest, NotDone> {
-        let (id, saved_at) = (Uuid::new_v4(), self.about.key_saved_at_ms);
-        locked(
-            id,
-            self.vault,
-            said,
-            &self.key,
-            saved_at,
-            Some(self.id.clone()),
-        )
+        let (id, replaces) = (Uuid::new_v4(), Some(self.id.clone()));
+        locked(id, self.vault, said, &self.key, self.saved_at_ms, replaces)
     }
 }
 
@@ -179,9 +175,15 @@ pub async fn open(
             .iter()
             .filter(|vault| vault.name().as_bytes()[..] == held.vault[..]);
         let vault = its.next().ok_or(NotDone::CannotOpen)?;
+        let about = About::decode(&*held.about).map_err(|_| NotDone::CannotOpen)?;
         Ok(Opened {
             id: one.id.clone(),
-            about: About::decode(&*held.about).map_err(|_| NotDone::CannotOpen)?,
+            said: Said {
+                name: about.name,
+                description: held.description.clone(),
+                websites: about.websites,
+            },
+            saved_at_ms: about.key_saved_at_ms,
             key: vault.open(&id_of(&one.id)?, &held.about, &held.locked)?,
             vault: vault.name(),
         })
@@ -199,7 +201,6 @@ fn locked(
 ) -> Result<wire::SaveSecretRequest, NotDone> {
     let about = About {
         name: said.name,
-        description: said.description,
         websites: said.websites,
         key_saved_at_ms,
     };
@@ -211,6 +212,7 @@ fn locked(
             vault: vault.as_bytes().to_vec(),
             about,
             locked,
+            description: said.description,
         }),
         replaces,
     })
@@ -234,7 +236,7 @@ impl Secrets {
         &self,
         run: wire::RunCommand,
         secrets: Vec<wire::WantedSecret>,
-    ) -> Result<Vec<wire::GivenSecret>, RpcError> {
+    ) -> Result<wire::AskForCommandResponse, RpcError> {
         let asked = wire::AskForCommandRequest {
             run: Some(run),
             secrets,
@@ -243,7 +245,7 @@ impl Secrets {
             ApprovalServiceClient<Conn>,
             (self.conn.clone(), self.conn.origin())
         );
-        Ok(stub.ask_for_command(asked).await?.into_inner().given)
+        Ok(stub.ask_for_command(asked).await?.into_inner())
     }
 
     /// Every secret and who opens it, whole each time any of it changes.
@@ -347,6 +349,7 @@ fn guards(guard: &impl Guard) -> Result<Step, GuardFailed> {
     let vaults = vaults.iter().map(|vault| vault.as_bytes().to_vec());
     Ok(Step::Guards(step::Guards {
         vaults: vaults.collect(),
+        person_shows: guard.person_shows().into(),
     }))
 }
 

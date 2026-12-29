@@ -4,8 +4,7 @@ use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
 use crate::kit::Given;
-use crate::sandboxes::SandboxButton;
-use crate::{Act, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
+use crate::{Act, Button, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
 
 /// The device list of the profile in front, with what is being done to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -100,9 +99,9 @@ pub struct DeviceTool {
     /// How it stands there; code is between backticks.
     pub line: String,
     pub signed_in: bool,
-    pub buttons: Vec<SandboxButton>,
+    pub buttons: Vec<Button>,
     /// What is rarely wanted.
-    pub menu: Vec<SandboxButton>,
+    pub menu: Vec<Button>,
 }
 
 /// A pairing this device has on screen.
@@ -273,7 +272,7 @@ pub struct AddingView {
     pub question: Option<SshQuestionView>,
     pub end: Option<AddEnd>,
     /// What turns sandboxes on there, once it was added and can run them.
-    pub sandboxes: Option<SandboxButton>,
+    pub sandboxes: Option<Button>,
     /// The name it has, which may not be the one it was added by, where this
     /// device or another paired one has it too: see [`PairingView`]'s.
     pub name_taken: Option<String>,

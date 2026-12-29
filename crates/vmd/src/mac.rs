@@ -28,15 +28,15 @@ use semver::Version;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::Notify;
-use vm_core::{Amounts, Process};
+use vm_core::{Amounts, Pressure, Process};
 
 use crate::host::command;
 use crate::image::{self, hex};
 use crate::machine::{First, Host, Machine, clear};
-use crate::serve::answer_on;
-use crate::service::{Config, Service};
+use crate::serve::{answer_on, listen_on};
+use crate::service::{Config, Done, Failed, Service};
 use crate::setup::set_mode;
-use crate::tools::{self, Architecture};
+use crate::{tools, update};
 
 mod inside;
 
@@ -88,6 +88,86 @@ impl Mac {
         // A daemon that is stopped with everything it started leaves it.
         os::process::own_session(&mut engine);
         Ok(engine)
+    }
+
+    /// A Mac can't make a Linux filesystem. A machine that starts from the
+    /// image can, before anything else in it runs.
+    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
+        let folder = disk.with_extension("machine");
+        clear(&folder)?;
+        fs::create_dir(&folder)?;
+        os::fs::clone_file(&image.join("disk"), &folder.join("disk"))?;
+        fs::hard_link(image.join("kernel"), folder.join("kernel"))?;
+        File::create(folder.join("tools"))?.set_len(mib << 20)?;
+        let files = folder.join("files");
+        let packed = Command::new("tar")
+            // Else there are files of the Mac's own among them.
+            .args([
+                "--no-xattrs",
+                "--no-mac-metadata",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+            ])
+            .arg("-cf")
+            .arg(&files)
+            .arg("-C")
+            .args([from.as_os_str(), ".".as_ref()])
+            .status()?;
+        if !packed.success() {
+            bail!("the tools could not be packed");
+        }
+        // The disk is named last, so one that has its name is whole.
+        let script = format!(
+            "export PATH=/usr/sbin:/usr/bin; set -e; mkfs.ext4 -q -F -m 1 /dev/vdb; \
+             mount /dev/vdb /mnt; tar -xf /dev/vdc -C /mnt; umount /mnt; \
+             e2label /dev/vdb {}; sync; mount -t proc proc /proc; \
+             echo o > /proc/sysrq-trigger; sleep 9",
+            tools::LABEL
+        );
+        let config = json!({
+            "processors": 2,
+            "memory_mib": 1024,
+            "kernel": "kernel",
+            "arguments": format!(
+                "root=/dev/vda rw console=hvc0 quiet panic=1 init=/bin/sh -- -c \"{script}\""
+            ),
+            "drives": [
+                { "file": "disk", "is_read_only": false },
+                { "file": "tools", "is_read_only": false },
+                { "file": "files", "is_read_only": true },
+            ],
+        });
+        fs::write(folder.join("machine.json"), config.to_string())?;
+        let mut engine = self.engine(&folder, false)?;
+        let mut engine = engine
+            .stdin(Stdio::null())
+            .spawn()
+            .context("the machine that makes the tools' disk")?;
+        let started = Instant::now();
+        let ended = loop {
+            if let Some(ended) = engine.try_wait()? {
+                break ended.to_string();
+            }
+            if started.elapsed() > MAKES_TOOLS_WITHIN {
+                engine.kill()?;
+                engine.wait()?;
+                break format!("not within {} s", MAKES_TOOLS_WITHIN.as_secs());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        if label(&folder.join("tools"))? != tools::LABEL {
+            // What the system inside said, and the engine.
+            let said = ["console", "log"]
+                .map(|name| fs::read_to_string(folder.join(name)).unwrap_or_default());
+            bail!(
+                "the tools' disk was not made ({ended}): {}",
+                said.join("\n").trim()
+            );
+        }
+        fs::rename(folder.join("tools"), disk)?;
+        Ok(clear(&folder)?)
     }
 }
 
@@ -245,16 +325,16 @@ impl Host for Mac {
         set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })
     }
 
-    fn free_memory_mib(&self, machines: &[&Machine]) -> Result<u64> {
+    fn free_memory(&self) -> Result<(u64, Pressure)> {
         // What macOS itself goes by when it asks programs for memory back.
-        let free = command("sysctl", &["-n", "kern.memorystatus_level"])?;
-        let free: u64 = free.trim().parse()?;
-        let free = os::system::total_memory_bytes()? / 100 * free;
-        let held: u64 = machines
-            .iter()
-            .filter_map(|machine| self.held_mib(machine))
-            .sum();
-        Ok((free >> 20) + held)
+        let level = os::system::memory_level()?;
+        let free = os::system::total_memory_bytes()? / 100 * u64::from(level.free_percent);
+        let pressure = match level {
+            _ if level.is_critical => Pressure::Critical,
+            _ if level.is_warning => Pressure::Warning,
+            _ => Pressure::None,
+        };
+        Ok((free >> 20, pressure))
     }
 
     fn image<'a>(
@@ -271,96 +351,26 @@ impl Host for Mac {
         Box::pin(async move { tokio::task::spawn_blocking(move || take_in(&images, &from)).await? })
     }
 
-    fn architecture(&self) -> &'static Architecture {
-        &tools::ARM
+    fn tools<'a>(&'a self, tools: &'a Path, image: &'a Path) -> BoxFuture<'a, Result<PathBuf>> {
+        Box::pin(async move {
+            let make = |from: &Path, disk: &Path, mib| self.make_tools(image, from, disk, mib);
+            let amux = self
+                .parts
+                .inside
+                .ready(&self.kept, &self.parts.version)
+                .await?;
+            tools::ready(tools, &amux, &tools::ARM, make).await
+        })
     }
 
-    fn amux(&self) -> BoxFuture<'_, Result<PathBuf>> {
-        Box::pin(self.parts.inside.ready(&self.kept, &self.parts.version))
-    }
-
-    /// A Mac can't make a Linux filesystem. A machine that starts from the
-    /// image can, before anything else in it runs.
-    fn make_tools(&self, image: &Path, from: &Path, disk: &Path, mib: u64) -> Result<()> {
-        let folder = disk.with_extension("machine");
-        clear(&folder)?;
-        fs::create_dir(&folder)?;
-        os::fs::clone_file(&image.join("disk"), &folder.join("disk"))?;
-        fs::hard_link(image.join("kernel"), folder.join("kernel"))?;
-        File::create(folder.join("tools"))?.set_len(mib << 20)?;
-        let files = folder.join("files");
-        let packed = Command::new("tar")
-            // Else there are files of the Mac's own among them.
-            .args([
-                "--no-xattrs",
-                "--no-mac-metadata",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-            ])
-            .arg("-cf")
-            .arg(&files)
-            .arg("-C")
-            .args([from.as_os_str(), ".".as_ref()])
-            .status()?;
-        if !packed.success() {
-            bail!("the tools could not be packed");
-        }
-        // The disk is named last, so one that has its name is whole.
-        let script = format!(
-            "export PATH=/usr/sbin:/usr/bin; set -e; mkfs.ext4 -q -F -m 1 /dev/vdb; \
-             mount /dev/vdb /mnt; tar -xf /dev/vdc -C /mnt; umount /mnt; \
-             e2label /dev/vdb {}; sync; mount -t proc proc /proc; \
-             echo o > /proc/sysrq-trigger; sleep 9",
-            tools::LABEL
-        );
-        let config = json!({
-            "processors": 2,
-            "memory_mib": 1024,
-            "kernel": "kernel",
-            "arguments": format!(
-                "root=/dev/vda rw console=hvc0 quiet panic=1 init=/bin/sh -- -c \"{script}\""
-            ),
-            "drives": [
-                { "file": "disk", "is_read_only": false },
-                { "file": "tools", "is_read_only": false },
-                { "file": "files", "is_read_only": true },
-            ],
-        });
-        fs::write(folder.join("machine.json"), config.to_string())?;
-        let mut engine = self.engine(&folder, false)?;
-        let mut engine = engine
-            .stdin(Stdio::null())
-            .spawn()
-            .context("the machine that makes the tools' disk")?;
-        let started = Instant::now();
-        let ended = loop {
-            if let Some(ended) = engine.try_wait()? {
-                break ended.to_string();
-            }
-            if started.elapsed() > MAKES_TOOLS_WITHIN {
-                engine.kill()?;
-                engine.wait()?;
-                break format!("not within {} s", MAKES_TOOLS_WITHIN.as_secs());
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        if label(&folder.join("tools"))? != tools::LABEL {
-            // What the system inside said, and the engine.
-            let said = ["console", "log"]
-                .map(|name| fs::read_to_string(folder.join(name)).unwrap_or_default());
-            bail!(
-                "the tools' disk was not made ({ended}): {}",
-                said.join("\n").trim()
-            );
-        }
-        fs::rename(folder.join("tools"), disk)?;
-        Ok(clear(&folder)?)
-    }
-
-    fn takes_updates(&self) -> bool {
-        false
+    fn take_up<'a>(
+        &'a self,
+        _: &'a Version,
+        _: &'a Config,
+        _: update::Parts,
+    ) -> BoxFuture<'a, Done<()>> {
+        let is_its_amux = Failed::Refused("This service is its amux.".into());
+        Box::pin(std::future::ready(Err(is_its_amux)))
     }
 
     fn begin_turning_off(&self, root: &Path, _: &str) -> Result<()> {
@@ -448,7 +458,6 @@ pub fn turn_on(root: &Path, amounts: Amounts, image: &str) -> Result<()> {
     Config {
         memory_mib: u64::from(amounts.memory_gb) << 10,
         disk_bytes,
-        leave_free: os::fs::free_space(root)?.saturating_sub(disk_bytes),
         network: NETWORK,
         image: image.to_owned(),
         owner: id("-u")?.trim().parse()?,
@@ -499,10 +508,9 @@ async fn held(root: &Path, parts: &Parts) -> Result<()> {
     };
     // Turned off, and cut off before they were gone.
     if is_on() {
-        let socket = socket(root)?;
-        let version = parts.version.clone();
+        let socket = listen_on(&socket(root)?, service.config().owner)?;
         tokio::select! {
-            answered = answer_on(&socket, service.clone(), version) => answered?,
+            answered = answer_on(socket, service.clone(), parts.version.clone()) => answered?,
             () = is_over.notified() => {}
         }
     }

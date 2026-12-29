@@ -25,8 +25,9 @@ A Linux host's own amux finds out as it starts, without root, and says so on
 its entry (`HostEntry.sandbox_server`), which every device of its person's
 holds. So all of them show the same line and follow it with no call or stream
 of its own. `vm-core`'s `Server` has the rules: what is in the way, else how
-much to offer, in whole sandboxes. What is free is looked at every few minutes,
-so that an offer doesn't move with each program that starts, and at once where
+much to offer: by what the server has, not by what is free just then, and never
+more than half of the disk that is free. That is looked at every few minutes, so
+that an offer doesn't move with each file that is written, and at once where
 root's part moved or the answer is no: the disk sandboxes had can come back a
 while after they are off. Virtual machines turned off in the firmware show only
 once root tries, and are a failed setup then.
@@ -173,7 +174,7 @@ isn't a release has no keys, so it takes no updates.
 
 `vmd` already does what the account it is for says, so neither takes a
 password: `HostService.ChangeSandboxServer` and `TurnOffSandboxServer` pass
-through the server's amux to it. Disk only grows. `vmd` can't turn itself off,
+through the server's amux to it. `vmd` can't turn itself off,
 as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
 from root's copy. That removes `state.json` first and all of the above after it.
 
@@ -182,9 +183,12 @@ deleted on the shared list and forgets their machines, which went too. The
 other devices drop their chats as for any deleted sandbox.
 
 Disks are cloned whole, which takes a filesystem with reflinks. Where the
-server's has none, one file of the chosen size is formatted as XFS and mounted
-at `/var/lib/amuxvm/store`. It is allocated in full, so that nothing else on
-the server can fill the room machines count on.
+server's has none, a file is formatted as XFS and mounted at
+`/var/lib/amuxvm/store`. It starts at 40 GB, or what was given if that is less,
+and grows by tens of GB up to that as sandboxes fill it. Each part is allocated
+in full as it is added, so that nothing else on the server can fill the room
+machines count on. It never shrinks, so what was given can't be made less than
+it is.
 
 ## The image
 
@@ -214,8 +218,8 @@ memory file.
   every two seconds, so an 8 GB one full of files takes 15 to 20 seconds longer
   to fall asleep. The wait ends when nothing came back for a while, after 30
   seconds at most, at once when the machine is wanted, and at once when another
-  was refused for want of room: until this one is asleep it counts for all its
-  memory. If the dropping fails, it sleeps all the same.
+  was refused for want of room: until this one is asleep it counts for what it
+  has. If the dropping fails, it sleeps all the same.
 - An awake machine gives back memory it stops using, through a balloon device
   that only ever reports (`free_page_reporting`). It is given one as it boots,
   so one that has slept since before it had one gives nothing back until it
@@ -244,22 +248,58 @@ moved on corrupts it.
 
 ## Limits
 
-Each awake machine counts for its full memory. When the next one doesn't fit,
-the caller is told that another must sleep first. It also has to fit in what
-the server has left beside its other programs at that moment, with half a GB
-to spare. Programs that grow later can still use the memory up; the kernel then
-kills something. A machine it kills starts again from its disk, at once where
-its agent was at work and otherwise when next woken, and its chat says that it
-ran out of memory. The kernel only counts what it killed, so `vmd` takes a
-machine that ended by itself as that count grew for one of them, and says so of
-the machine until it next sleeps. A Mac keeps no such count. Memory files of
-machines asleep for over a day are dropped, oldest first, when disk is short;
-those machines then start from disk.
+The person gives sandboxes an amount of memory and of disk. Both are ceilings,
+and what counts is what machines really hold. `vm-core`'s `limits` decides all
+of this; `vmd` measures each second, and does it.
 
-A tenth of the disk is kept free besides, for running machines to go on
-writing to. When half of that is gone, every awake machine is put to sleep,
-while there is still room to save them: a full disk would fail under all of
-them at once, whichever filled it. None wakes until something is deleted.
+**Memory.** Another machine starts where
+
+> what all of them hold + the most any single one could still grow
+
+fits in what the person gave, and in what the server has beside its other
+programs with half a GB to spare. So whichever works hardest can always reach
+its full size, and an idle one costs about 1 GB whatever its size. What a
+machine holds is the `anon` of its own cgroup: pages it only read from its
+memory file are not among it, since the kernel takes them when it needs them.
+One that only just started counts for what it last slept with, or 2 GB, for its
+first minute. One machine may be as large as all that was given.
+
+Several that grow at once can pass that. One step a second is then taken, the
+least harm first:
+
+| When | What happens |
+| --- | --- |
+| One more wouldn't fit | The largest gives back what it only keeps of its files. Each does so once a minute at most |
+| One could no longer reach its full size, or somebody waits for room | One is asked to sleep (`amux internal sandbox rest`). It does if nothing has gone on in it for a minute, which it alone can tell. The next is asked a second later |
+| Under 1 GB is left | The one growing fastest is stopped where it is, in milliseconds, and saved. This is looked at ten times a second while it is near |
+| The limit itself | The kernel slows them all (`MemoryHigh` of the slice) |
+| 1 GB more | The kernel ends one of them (`MemoryMax`), and nothing else on the server |
+
+A machine the kernel ends starts again from its disk, at once where its agent
+was at work and otherwise when next woken, and its chat says that it ran out of
+memory. The kernel only counts what it ended, so `vmd` takes a machine that
+ended by itself as that count grew for one of them, and says so of the machine
+until it next sleeps. A Mac keeps no such count.
+
+One that was stopped is `paused` in its folder, and goes on by itself where it
+was. It waits a minute at least, so that nothing comes and goes, and goes before
+any new one. Never stopped are the last one awake, and one that somebody looks
+at: a device holds `MachineService.HoldVirtualMachine` open for as long as its
+person has a use for the sandbox.
+
+**Disk.** What machines, copies and images have on it counts, each block once,
+and nothing else on the server does. Beside that there is always room to save
+every awake machine, by the sum above; a tenth of what was given, to go on
+writing to; and 5 GB free for the server itself. Where one more doesn't fit, the
+memory files of those asleep longest go, once they are an hour old; those
+machines then start from their disks. When half of that tenth is gone all the
+same, every awake machine is put to sleep, while there is still room to save
+them: a full disk would fail under all of them at once, whichever filled it.
+`DescribeMachines` says how much has to go before one more fits, and
+`ListMachines` what each has, for a device to choose what it deletes.
+
+What was given can be changed both ways, but not to less than sandboxes have on
+the disk.
 
 A machine that sleeps because its work is over forgets the secrets its agents
 used first. One put to sleep by a full disk is saved as it stands, so a key in

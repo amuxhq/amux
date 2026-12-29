@@ -37,17 +37,22 @@ message ListSecretsRequest {}
 
 message ListSecretsResponse {
   repeated ListedSecret secrets = 1;
+  // As SubscribeSecretsResponse says it: an empty list is not none.
+  bool not_shared = 2;
 }
 
 message AskForCommandRequest {
   RunCommand run = 1;
-  // Saved ones, by their exact names.
+  // Saved ones, by name. The device its person allows it on finds them: this
+  // one may not have been given the list.
   repeated WantedSecret secrets = 2;
 }
 
 message AskForCommandResponse {
   // One for each secret, with its key.
   repeated GivenSecret given = 1;
+  // What the device it was allowed on is called. Empty for this one.
+  string allowed_on = 2;
 }
 
 message AnswerApprovalRequest {

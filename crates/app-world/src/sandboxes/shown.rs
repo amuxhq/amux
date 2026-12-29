@@ -32,7 +32,10 @@ fn signed_in(program: &str) -> wire::ProgramSignInStatus {
 fn repository(address: &str) -> wire::SandboxRepositoryStatus {
     wire::SandboxRepositoryStatus {
         address: address.to_owned(),
-        copies: vec![wire::PreparedCopy::default()],
+        at: vec![wire::RepositoryAtProvider {
+            copy_made_at_ms: Some(0),
+            ..wire::RepositoryAtProvider::default()
+        }],
         set_up: Some(wire::SharedSetUpScript {
             script: Some(set_up("")),
             ..Default::default()
@@ -90,6 +93,10 @@ impl Sandboxes {
             sizes: vec![size(8, 4), size(16, 8), size(32, 16)],
             default_size: Some(size(8, 4)),
             resizes: true,
+            usage: Some(wire::SandboxProviderUsage {
+                billing_url: "https://boat.dev/dashboard?tab=billing".to_owned(),
+                ..Default::default()
+            }),
             ..Default::default()
         }];
         self.said.sign_ins = ["claude", "codex", "github"].map(signed_in).into();
@@ -134,7 +141,7 @@ impl Sandboxes {
         };
         self.said.repositories[0].files = vec![file(".env", false), file(&settings, true)];
         let site = &mut self.said.repositories[1];
-        (site.copies, site.set_up) = (Vec::new(), None);
+        (site.at, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();
         let each = [(SHOP, true), (SHOP, false), (SHOP, false), (SITE, false)];
         let each = each.into_iter().zip(0u8..);
@@ -159,6 +166,56 @@ impl Sandboxes {
             })
             .into();
         self.said.providers.push(runs_on(host, name));
+    }
+
+    /// They run here, on `server` and at three companies, which said at `now`
+    /// what they charged.
+    pub fn charged(&mut self, here: Vec<u8>, server: Vec<u8>, now: i64) {
+        use wire::SandboxProviderKind::{Boat, E2b, Sprites};
+        self.all_well();
+        let company = |id: &[u8], kind: wire::SandboxProviderKind, label: &str, usage| {
+            wire::SandboxProviderStatus {
+                provider_id: id.to_vec(),
+                kind: kind as i32,
+                label: label.to_owned(),
+                usage: Some(wire::SandboxProviderUsage {
+                    read_at_ms: now,
+                    billing_url: format!("https://{label}.invalid/billing"),
+                    ..usage
+                }),
+                ..Default::default()
+            }
+        };
+        let reckoned = |today, week, month| wire::SandboxProviderUsage {
+            spent_today_micros: Some(today),
+            spent_week_micros: Some(week),
+            spent_month_micros: month,
+            is_reckoned: true,
+            ..Default::default()
+        };
+        const DAY: i64 = 24 * 60 * 60_000;
+        let plan = wire::SandboxProviderUsage {
+            plan: "$20 plan".to_owned(),
+            spent_today_micros: Some(120_000),
+            allowance: Some(wire::SandboxAllowance {
+                hours_left: 212.4,
+                hours: 555.56,
+                renews_at_ms: now + 5 * DAY + DAY / 3,
+            }),
+            ..Default::default()
+        };
+        self.said.providers = vec![
+            company(BOAT, Boat, "ada@example.com", plan),
+            company(
+                b"fly",
+                Sprites,
+                "acme",
+                reckoned(600_000, 4_100_000, Some(9_720_000)),
+            ),
+            company(b"e2b", E2b, "team", reckoned(0, 1_350_000, None)),
+            runs_on(here, ""),
+            runs_on(server, ""),
+        ];
     }
 
     /// Boat has machines from another setup.
@@ -441,6 +498,7 @@ pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServe
     let mut held = wire::SandboxesHeld {
         memory_gb: 40,
         disk_gb: 150,
+        used_memory_gb: 9,
         used_disk_gb: 96,
         awake: 2,
         ..Default::default()

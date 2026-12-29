@@ -167,9 +167,6 @@ pub struct Launch {
     /// A change to the switch takes effect at the next start, so nothing
     /// changes this while the daemon runs.
     pub experiments: settings::experiments::Enabled,
-    /// wt's home for wt trees; none for wt's own default, `$WT_HOME` or else
-    /// `~/.wt`. Read when a profile opens.
-    pub wt_home: Option<PathBuf>,
     /// How long a terminal's command must have run for its end, with nobody
     /// watching, to be pushed to the person's phones.
     pub terminal_push_after_ms: u64,
@@ -225,7 +222,6 @@ impl Default for Launch {
             dump_interval_ms: core_ring::DumpLimit::INTERVAL_MS,
             cores: None,
             experiments: settings::experiments::Enabled::none(),
-            wt_home: None,
             terminal_push_after_ms: crate::terminals::PUSH_AFTER_MS,
             in_sandbox: false,
         }
@@ -517,8 +513,7 @@ pub struct ProfileRuntime {
     /// a host to an order.
     pub(crate) commits: watch::Sender<u64>,
     /// How many of the jobs a restart waits for are under way: a
-    /// workspace being planned, made, started, stopped or removed (a hook
-    /// among them), a worktree being made, a resumed agent's spec being
+    /// workspace being planned, made or removed, a resumed agent's spec being
     /// built, an agent's directory being waited on or removed. Cut off by a
     /// restart, a create would end its agent as could not start.
     pub(crate) busy: watch::Sender<usize>,
@@ -1372,12 +1367,7 @@ impl ProfileRuntime {
     /// core's next outputs find it, and the spec, tools socket and process
     /// on a task of their own. A process that cannot be started leaves its
     /// handle unlocked and not running, which its watcher reports as gone.
-    pub(crate) fn spawn_process(
-        &self,
-        dir: PathBuf,
-        spec: AgentSpec,
-        workspace: Option<daemon_core::workspaces::Key>,
-    ) {
+    pub(crate) fn spawn_process(&self, dir: PathBuf, spec: AgentSpec) {
         let Ok(id) = Uuid::from_slice(&spec.agent_id) else {
             return;
         };
@@ -1391,7 +1381,7 @@ impl ProfileRuntime {
             let Some(me) = runtime.upgrade() else {
                 return;
             };
-            if let Err(error) = me.start_process(id, &dir, spec, workspace, &starting).await {
+            if let Err(error) = me.start_process(id, &dir, spec, &starting).await {
                 *starting.failure.lock().unwrap() = Some(error.to_string());
                 starting.running.send_replace(false);
             }
@@ -1400,16 +1390,12 @@ impl ProfileRuntime {
     }
 
     /// Writes the spec, binds the tools socket and spawns `amux agent
-    /// <dir>`. An agent in a wt tree runs in the
-    /// tree's environment, joined to its provider's; one that does not load
-    /// is left out, so the agent that would fix it still runs, and its
-    /// workspace shows why.
+    /// <dir>`.
     async fn start_process(
         &self,
         id: AgentId,
         dir: &Path,
         mut spec: AgentSpec,
-        workspace: Option<daemon_core::workspaces::Key>,
         handle: &Arc<AgentHandle>,
     ) -> io::Result<()> {
         // What was installed there since this daemon started may be on no other.
@@ -1420,31 +1406,6 @@ impl ProfileRuntime {
         if let Some(path) = &path {
             let set = spec.provider_env.entry("PATH".to_owned());
             set.or_insert_with(|| path.clone());
-        }
-        if let Some(workspace) = workspace
-            && workspace.kind == daemon_core::workspaces::Kind::Wt
-        {
-            let backends = self.workspaces.clone();
-            let environment = tokio::task::spawn_blocking(move || backends.environment(&workspace))
-                .await
-                .unwrap_or_else(|error| Err(error.to_string()));
-            let problem = match environment {
-                Ok(environment) => {
-                    if let Some(environment) = environment {
-                        environment.apply(&mut spec.provider_env);
-                    }
-                    None
-                }
-                Err(error) => {
-                    tracing::warn!(agent = %id, %error, "an agent's workspace environment did not load");
-                    Some(format!("its environment did not load: {error}"))
-                }
-            };
-            self.driver()
-                .post(daemon_core::Input::WorkspaceEnvironment {
-                    agent: core_agent(id),
-                    problem,
-                });
         }
         private_dir(dir)?;
         if self.sandboxed().is_some() {

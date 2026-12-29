@@ -14,11 +14,10 @@ use app_core::approvals::{Answer, GivenKey};
 use app_core::kit::{LetInWent, ProfileId, Request, Response};
 use app_core::secrets::Typed;
 use client::Client;
-use client::secrets::{
-    self, Guard, GuardFailed, Guarding, NotDone, Opened, Said, Vault, VaultName,
-};
+use client::secrets::{self, Guard, GuardFailed, Guarding, NotDone, Opened, Vault, VaultName};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use wire::PersonShows;
 use zeroize::Zeroizing;
 
 /// Bytes nobody but the person may have: wiped once let go of.
@@ -32,6 +31,10 @@ pub trait Chip: Send + Sync + 'static {
     /// Whether what it locked can still be opened, if the person says yes. It
     /// can't once the key it was locked with is gone. Nobody is asked.
     fn opens(&self, locked: &[u8]) -> bool;
+
+    /// What the person shows it for that, as this device is set up now. Nobody
+    /// is asked.
+    fn person_shows(&self) -> PersonShows;
 
     /// Locks `plain` so that only [`Chip::open`] on this device opens it. A
     /// device that needs the person for this asks them.
@@ -156,6 +159,10 @@ impl Guard for Kept {
             }
         }
         Ok(vaults)
+    }
+
+    fn person_shows(&self) -> PersonShows {
+        self.chip.person_shows()
     }
 
     async fn open(&self, vaults: &[VaultName], why: &str) -> Result<Vec<Vault>, GuardFailed> {
@@ -295,6 +302,12 @@ impl Vaults {
         Ok(())
     }
 
+    /// Has the daemon know what opens now, and what the person shows for it.
+    pub(crate) fn say_what_opens(&self, profile: &ProfileId) {
+        // One that can't be read now is said the next time.
+        let _ = self.of(profile).says_what_opens();
+    }
+
     /// Lets the device `to` open what this one does.
     pub(crate) async fn let_in(
         &self,
@@ -375,11 +388,7 @@ impl Vaults {
         if let Some(saves) = &answer.saves
             && let Some(one) = opened.iter().find(|one| one.id == saves.secret)
         {
-            let mut said = Said {
-                name: one.about.name.clone(),
-                description: one.about.description.clone(),
-                websites: one.about.websites.clone(),
-            };
+            let mut said = one.said.clone();
             said.websites.push(saves.website.clone());
             secrets.say(one, said).await?;
         }
@@ -423,6 +432,10 @@ mod tests {
     }
 
     impl Chip for Pretend {
+        fn person_shows(&self) -> PersonShows {
+            PersonShows::TouchId
+        }
+
         fn opens(&self, locked: &[u8]) -> bool {
             locked.starts_with(&self.key.load(Ordering::SeqCst).to_be_bytes())
         }

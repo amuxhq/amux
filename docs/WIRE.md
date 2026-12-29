@@ -253,7 +253,7 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
+| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `MarkSeen` | nothing | The person has been shown the agent's turns up to the one named, so its row's `unseen_turn` clears unless a later one ended since ([seen turns](PROTOCOL.md#seen-turns)). Refused to an agent |
@@ -268,8 +268,8 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `ListSecrets` | the name, description and websites of each secret | What an agent may ask to use, by name: never a key, its vault or what is locked. In a sandbox it is what the sandbox was told. Refused to a person, and to another host's agent |
-| `AskForCommand` | a key for each secret | What `amux secret run` asks on its own host. The request is on the host's entry (`HostEntry.approvals`) for as long as the call lasts, and the caller runs the command with what the person allowed. A no is `PERMISSION_DENIED` |
+| `ListSecrets` | the name, description and websites of each secret | What an agent may ask to use, by name: never a key, its vault or what is locked. In a sandbox it is what the sandbox was told. `not_shared` where the person's devices have not given this host their list. Refused to a person, and to another host's agent |
+| `AskForCommand` | a key for each secret, and the name of the device that allowed it | What `amux secret run` asks on its own host. The request is on the host's entry (`HostEntry.approvals`) for as long as the call lasts. It names its secrets, and whether there is one is for the device that allows it to find: a host may not know the list. The caller runs the command with what the person allowed. A no is `PERMISSION_DENIED` |
 | `AnswerApproval` | nothing | Allows or refuses what waits on an agent's row (`Agent.approvals`) or in a terminal of the host, by its id alone. An agent's process takes it, and is started for it where there is none. Allowing brings the keys, so nothing without them can allow anything. The first answer counts: a later one is `NOT_FOUND`. Refused to an agent |
 | `StopApprovals` | nothing | Ends what an agent may read with a key and takes back what it waits for. Refused to an agent |
 
@@ -279,7 +279,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
-| `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
+| `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. What the host heard from sandboxes is among it, each agent with its `sandbox_id`. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
 | `RefreshLimits` | nothing | Reads the limits of every account the host's providers are signed in to again. Answered as soon as the reads are asked for; what they find shows on the host's entry |
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
@@ -1490,6 +1490,24 @@ answers `GetActivity` with it; a client asks every host it can reach and adds
 the answers up, saying which did not answer. It asks while a page shows the
 answer and again when a host's entry says its totals moved.
 
+**A sandbox is never asked.** It is asleep most of the time and gone in the
+end, so while it is awake each device that looks after it follows
+`FollowActivity`, and keeps what it hears. Each message stands in place of
+everything that sandbox said from `from_ms` on, so a device that was away, or
+hears a stretch again as it grows, counts nothing twice. Several devices may
+hold the same sandbox's rows, and one that was away less of them: of each row a
+client takes the larger figures, and counts it once. A sandbox signed in with a
+token has no email to file its work under. The key it uses is then the same in
+every sandbox, and a client files it under the account the person's devices are
+signed in to where there is one, and by itself where there are several or none.
+
+**What a provider of sandboxes charged is on its status,**
+`SandboxProviderStatus.usage`, and is read only when a client asks with
+`ReadProviderUsage`: as its page opens and every few minutes while it is open.
+A daemon asks a provider at most once a minute, however many clients ask it. A
+figure is absent where a provider does not say it, and all of them are after a
+reading that failed, which is no trouble of any sandbox's.
+
 Costs are what the same work would cost bought by the token: the provider's
 own word where it gives one (Claude), else the price compiled into the
 answering host. A model neither knows has no cost at all, rather than
@@ -1733,8 +1751,7 @@ flag = true
   starts the quiet over), the config reads as a start would read it (a
   named file that is gone does not, and the quiet starts over once it
   does), and none of its own work a restart would cut off is under way: a
-  workspace being planned, made, started, stopped or removed, a hook among
-  them, a resumed agent's spec being built, an agent's directory being waited
+  workspace being planned, made or removed, a resumed agent's spec being built, an agent's directory being waited
   on or removed (`holds_a_restart` in `crates/node/src/driver/mod.rs`). The
   decision is made again whenever any of that moves. Work stops holding it
   five minutes after the config first asked otherwise

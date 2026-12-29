@@ -762,6 +762,8 @@ impl SandboxLife {
                 default_size: size,
                 sizes: vec![size],
                 resizes: true,
+                base: None,
+                updates: None,
             },
         }
     }

@@ -72,8 +72,10 @@ fn asking_where(
 
 impl Asking {
     fn waits(&mut self, requests: Vec<ApprovalRequest>) {
+        let shop = self.mac.home().join("src/shop");
+        let requests = requests.into_iter().map(|one| asked::in_shop(one, &shop));
         self.mac
-            .approvals(&self.agent, |asked| asked.waiting = requests);
+            .approvals(&self.agent, |asked| asked.waiting = requests.collect());
         self.window.w.settle();
     }
 
@@ -116,7 +118,7 @@ impl Asking {
     fn allows(&mut self) {
         let card = self.card();
         let mut all = card.main.iter().chain(&card.others);
-        let allow = all.find(|it| it.outcome == ChoiceOutcome::AllowKey);
+        let allow = all.find(|it| matches!(it.outcome, ChoiceOutcome::AllowKey { .. }));
         let allow = allow.expect("it can be allowed").press.clone();
         self.press(&allow);
     }

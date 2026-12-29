@@ -190,6 +190,12 @@ pub enum Input {
     OwnHost(#[serde(with = "codec::boxed")] Box<wire::HostEntry>),
     /// What a provider answered of the account it is signed in to.
     AccountRead(Box<crate::usage::AccountRead>),
+    /// A sandbox this host controls said what its agents used.
+    SandboxActivity {
+        sandbox: HostId,
+        #[serde(with = "codec::boxed")]
+        said: Box<wire::FollowActivityResponse>,
+    },
     /// Every machine discovery holds in this profile's scope now, newest
     /// first.
     Candidates {
@@ -294,12 +300,6 @@ pub enum Input {
     /// The device's network changed: a relay attempt waiting out its
     /// pause goes at once.
     NetworkChanged,
-    /// A launch of the agent read its workspace's environment, or it would
-    /// not load, as `problem` says; the agent launched without it.
-    WorkspaceEnvironment {
-        agent: AgentId,
-        problem: Option<String>,
-    },
     /// A batch of frames the driver read off-thread from an agent's journal
     /// in response to [`Output::ReadJournal`].
     JournalFrames {
@@ -372,6 +372,7 @@ impl Input {
             Input::ChannelAnswered { .. } => "ChannelAnswered",
             Input::OwnHost(_) => "OwnHost",
             Input::AccountRead(_) => "AccountRead",
+            Input::SandboxActivity { .. } => "SandboxActivity",
             Input::Candidates { .. } => "Candidates",
             Input::AgentHello { .. } => "AgentHello",
             Input::Nudge { .. } => "Nudge",
@@ -392,7 +393,6 @@ impl Input {
             Input::Configure(_) => "Configure",
             Input::ShellSession { .. } => "ShellSession",
             Input::LinkCarried { .. } => "LinkCarried",
-            Input::WorkspaceEnvironment { .. } => "WorkspaceEnvironment",
             Input::JournalFrames { .. } => "JournalFrames",
         }
     }
@@ -607,14 +607,10 @@ pub enum Output {
     },
     /// Write `spec` into the agent's directory `dir` and start its process
     /// from it; a process that cannot be started is gone, reported as
-    /// [`Input::ControlClosed`]. `workspace` is the one
-    /// it runs in: a wt tree's environment joins the spec's
-    /// provider environment, and whether it loaded is reported as
-    /// [`Input::WorkspaceEnvironment`].
+    /// [`Input::ControlClosed`].
     SpawnAgent {
         dir: PathBuf,
         spec: Box<AgentSpec>,
-        workspace: Option<crate::workspaces::Key>,
     },
     /// The agent's exit is recorded: let go of its process, close its
     /// tools socket and tell whoever waits on it.

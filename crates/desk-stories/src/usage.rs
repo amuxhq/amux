@@ -77,12 +77,17 @@ struct Using {
 }
 
 fn using() -> Using {
+    with_sandboxes(false)
+}
+
+fn with_sandboxes(on: bool) -> Using {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
     let build_box = w.machine("build-box");
     w.pair(mac, build_box);
     repositories(mac, &["src/amux", "src/website", "src/infra"]);
     repositories(build_box, &["srv/infra"]);
+    mac.sandboxes(|at| at.on = on);
     let window = Window::at(w, mac);
     Using {
         window,
@@ -168,7 +173,7 @@ fn claude_fine(u: &mut Using) {
     });
 }
 
-pub const SCENES: &[Scene] = &[nearly_out, today, no_limits, blocked];
+pub const SCENES: &[Scene] = &[nearly_out, sandboxes, today, no_limits, blocked];
 
 /// Codex's week nearly out with two resets to redeem, a week of work on
 /// both devices, and the build box not answering for its part.
@@ -229,6 +234,40 @@ fn nearly_out(screens: &Screens) {
     assert_eq!(activity.range, ActivityRange::Month);
     assert!(activity.agents.iter().any(|line| line.used.deleted));
     u.window.show(screens, "usage.account");
+}
+
+/// Two subscriptions, the companies the sandboxes run at beside this Mac and
+/// the person's server, and a week of work, some of it in sandboxes that are
+/// gone.
+fn sandboxes(screens: &Screens) {
+    let mut u = with_sandboxes(true);
+    let atlas = u.window.w.server("atlas");
+    u.window.w.pair(u.mac, atlas);
+    u.mac.signs_in_to("claude", ADA);
+    u.mac.signs_in_to("codex", ADA);
+    u.build_box.signs_in_to("claude", ADA);
+    u.work(&WEEK_OF_WORK);
+    for (sandbox, name, tokens) in [(1, "fix-totals", 48_000_000), (2, "cart-tests", 31_000_000)] {
+        u.mac.sandbox_used(&[sandbox; 16], name, "shop", tokens);
+    }
+    let (claude, codex) = (u.after(3_240), u.after(2_410));
+    u.window.w.at_provider("claude", ADA, |account| {
+        account.plan = "Max".to_owned();
+        account.uses(WEEK, 54.0, claude);
+    });
+    u.window.w.at_provider("codex", ADA, |account| {
+        account.plan = "Pro".to_owned();
+        account.uses(WEEK, 91.0, codex);
+    });
+    let (here, now) = (u.mac.host_id(), u.window.app.now());
+    u.mac.sandboxes(|at| at.charged(here, atlas.host_id(), now));
+    u.window.w.settle();
+    u.open();
+    let charged = u.page().sandboxes.as_ref().expect("three charge");
+    assert_eq!(charged.companies.len(), 3);
+    let activity = u.page().shown_activity().expect("it was answered");
+    assert!(activity.sandboxes);
+    u.window.show(screens, "usage.sandboxes");
 }
 
 /// Accounts well within their limits, and a working day's use by the hour.

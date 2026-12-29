@@ -4,8 +4,8 @@
 use app_core::composer::ComposerView;
 use app_core::devices::{DeviceTool, DevicesAct};
 use app_core::kit::Effect;
-use app_core::sandboxes::{SandboxButton, SandboxSheet};
-use app_core::{Act, FieldId, Offer, Page};
+use app_core::sandboxes::SandboxSheet;
+use app_core::{Act, Button, FieldId, Offer, Page};
 use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World, shown};
@@ -45,7 +45,7 @@ impl Desk {
         self.w.settle();
     }
 
-    fn choose(&mut self, buttons: &[SandboxButton], label: &str) {
+    fn choose(&mut self, buttons: &[Button], label: &str) {
         let button = buttons.iter().find(|button| button.label == label);
         let act = button.unwrap_or_else(|| panic!("no {label:?} of {buttons:?}"));
         let act = act.act.clone();

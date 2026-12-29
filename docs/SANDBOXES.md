@@ -290,7 +290,7 @@ bring its old proposal back.
 agent was ever on, with a clone of the default branch. If it works that disk
 is cleaned and kept, and the chat says that new sandboxes start ready. If it
 does not, what was saved before is used again, with its copy, and the agent is
-sent the end of the output as a message. What goes wrong before the script
+sent the end of the output as a message, and what kind of machine it was. What goes wrong before the script
 starts, a clone that fails or a shared file that cannot be written, says nothing
 of the script: that machine counts as lost, another is tried, up to three, and
 what was accepted stays. The disk of the agent that proposed it
@@ -309,13 +309,21 @@ printed, and that its disk has less than 1 GB left. Each is a message from amux,
 sent once, and the second again only after there was twice that much room. With
 nobody at work it waits, since a message begins a turn.
 
-**One device makes a copy,** the one the person said yes on, unlike everything
-else about sandboxes. Its steps are long, and each decides the next, so two
-devices at it would do everything twice. It keeps its progress in the shared
-list (`SharedSetUp.run`) and writes down which machine it is about to make
-before making it, so it carries on after a restart from any step. No task waits
-for it. Unpairing it leaves the making to whoever says yes, or updates the
-copy, next.
+**One copy at each provider.** The script is one for all, and what came of it is
+each provider's own (`set-up/<address>//<provider>`): the disk to start from, and
+how far the next one is. So a script that was accepted on ARM and does not work
+on x86-64 stays in use where it works. Where it doesn't, the first agent there is
+told of it and puts it right for both. Nobody is told twice of a copy that is
+only being brought up to date.
+
+**One device makes a copy at a time,** at first the one the person said yes on.
+Its steps are long, and each decides the next, so two devices at it would do
+everything twice. It keeps its progress in the shared list (`SharedSetUp.run`)
+and writes down which machine it is about to make before making it, so it
+carries on after a restart from any step. The machine finishes the script by
+itself. When the device can't be reached for 20 seconds, any other of the
+person's that is on takes the run over from the step it is at, a phone too as
+its app is opened. No task waits for it.
 
 **What amux put there is on no copy.** `amux internal sandbox clean` runs on
 the clean machine once the script worked: it stops the daemon for good and takes
@@ -342,8 +350,28 @@ fetch; a branch may differ from the checkout it was shared from.
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
 up for (the script and every lockfile and version file) with its own checkout, and runs setup again if
-they differ. If that happens on the default branch a new copy is made in the
-background, once a day at most; one that fails leaves the old copy in use.
+they differ. It also compares the commit its copy was made at with the default
+branch its own start fetched. Where that has moved on, the sandbox says so
+(`SandboxState.copy_is_old_for`), and the next copy is made in the background,
+once a day at most at each provider. Nothing is made by the clock alone: a
+repository nobody works on costs nothing.
+
+**A copy is made from the last one:** its disk, the default branch as it is now,
+and the script once more, which skips what is there. That takes as long as what
+changed. But a disk that is only added to keeps what no script installs any more,
+so `sandbox-core`'s `setup` has it begin again as a new machine does when:
+
+- the script is another, or the last making failed;
+- the provider's own image is newer, where the provider says which it is;
+- the last copy that began so is 30 days old, or has been brought on as often as
+  the provider allows;
+- a shared file or GitHub's sign-in was taken away since that one, as the script
+  may have written some of it to the disk;
+- the person asks for it (`BuildCleanCopy`).
+
+One that fails leaves the last copy in use. That one goes as soon as nothing
+needs it, or with an hourly round where the provider keeps it for a machine that
+began as it.
 
 ## What an account needs besides
 
@@ -380,9 +408,10 @@ special cases and names no provider.
 | Stopped whatever it is doing after | 2 hours, moved on while it works | 15 minutes, moved on while it works | 1 hour, moved on while it works where the plan lets it | never |
 | Memory while it sleeps | counted on for 10 minutes; not promised | as long as it sleeps | as long as it sleeps | as long as it sleeps |
 | A disk left alone | may go after 14 days; woken after 10 | stays | stays | stays |
-| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4 or 8 GB |
+| Sizes | 2/4, 4/8, 8/16 and 16/32 processors and GB | 2/4, 4/8 and 8/16 | 2/4, 4/8 and 8/16 | 8 processors; 2, 4, 8 GB and so on, up to all the memory they were given |
 | Another size | at the next start, which loses memory | at the next start, which may lose memory | never | at the next start |
 | A saved copy is | a stopped machine | a stopped machine | a snapshot of the disk | a saved disk |
+| Brought up to date | as often as wanted | 6 times: Fly makes none that is more than 8 deep | as often as wanted | as often as wanted |
 
 ### boat
 
@@ -489,6 +518,26 @@ for before.
 `sandbox/install.sh`. E2B makes a template from it, once for each
 size.
 
+### What they charge
+
+The Usage page shows it ([the wire](WIRE.md#usage)). An adapter answers three
+calls for it: `sizes`, `usage` and `billing_page`.
+
+| | boat | Sprites | E2B |
+| --- | --- | --- | --- |
+| Asked | `/limits`, `/usage` by label | `/usage` by Sprite | `/events/sandboxes`, and those running now |
+| Gives | hours left of the plan's, and dollars | seconds of processor and memory, bytes kept and written | each run's length, processors and memory |
+| Money is | what it says, at its list prices | reckoned from its price list | reckoned from its price list |
+| Goes back | 31 days at a time | 30 days | 7 days |
+
+- **The prices are constants beside the adapter, each list with its date.**
+  Neither Fly nor E2B has a call that says what was billed, so credits and
+  discounts are missing from what we reckon, and the page says so.
+- **Only amux's machines are counted,** by label or name. boat's hours are
+  those of the whole account.
+- **boat's `/limits` also says which sizes the plan has,** and only those are
+  offered. The others are refused at a create, after a person has picked one.
+
 ### Adding one
 
 1. Write the adapter in `sandbox-providers`: one plain request for each call,
@@ -537,14 +586,18 @@ a socket instead ([how](SANDBOX_SERVERS.md#trying-it-on-a-server)). A third word
 the provider answered in, with nothing in it of whose account it was.
 `crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
-something else.
+something else. With `--usage` last, it asks only for the sizes and what was
+charged since the day before, and starts nothing; the tapes `…-usage.json` are
+of that.
 
 ### The stories
 
 `spec_sandboxes` in `crates/net-harness` tells what a person sees: a sandbox
 sleeps and wakes, a create's answer is lost, a machine is deleted behind
 amux's back, and so on. The stories run on the pretend provider with every
-other test. The same stories run on a provider's machines when asked to. The
+other test; those about a person's own server run on the service such a server
+has, whose machines are folders too (`spec_own_server` has more of them). The
+same stories run on a provider's machines when asked to. The
 daemons there are real; Claude is a pretend one playing the story's script. Two
 stories set up what can't be asked of a real provider (an older disk, a create
 that arrives late) and stay on the pretend provider. The two about a sandbox

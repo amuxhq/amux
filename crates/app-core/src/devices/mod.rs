@@ -33,8 +33,8 @@ use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Edit, Effect, Failure, Follow, Listening, Outcome, ProfileId, Told};
 use crate::sandboxes::words::{self, Held};
-use crate::sandboxes::{Known, ProviderKind, SandboxButton, sign_in_act};
-use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
+use crate::sandboxes::{Known, ProviderKind, sign_in_act};
+use crate::{Act, Button, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -282,10 +282,8 @@ impl Devices {
             DevicesAct::Files(host) => {
                 let entry = listed(profile, &host.0, cx.told())?;
                 if runs_agents(entry) {
-                    return Some(News::OpenFiles(crate::files::FilesOf::Device {
-                        profile: ByteKey(profile.clone()),
-                        host,
-                    }));
+                    let of = crate::files::FilesOf::device(profile, &host.0);
+                    return Some(News::OpenFiles(of, None));
                 }
             }
             DevicesAct::NewAgent(host) => {
@@ -607,13 +605,7 @@ impl Devices {
                     let peer = || answer.peer.as_ref().map(|peer| peer.name.clone());
                     let things = answer.to_replace.iter();
                     let things: Vec<Held> = things
-                        .filter_map(|it| match it.what.as_ref()? {
-                            What::SecretId(id) => {
-                                let about = crate::secrets::about_of(profile, id, cx.told())?;
-                                Some(words::held_secret(about))
-                            }
-                            other => held(other, &unpairing.keys),
-                        })
+                        .filter_map(|it| held(it.what.as_ref()?, &unpairing.keys))
                         .collect();
                     if !things.is_empty() {
                         self.held = Some(HeldThere {
@@ -1047,7 +1039,7 @@ impl Devices {
                 name: long_name(&it.provider, it.name()),
                 line: "Not installed".to_owned(),
                 signed_in: false,
-                buttons: vec![SandboxButton {
+                buttons: vec![Button {
                     label: "Install…".to_owned(),
                     act: view::offer(DevicesAct::Install(it.provider.clone()), profile),
                 }],
@@ -1089,7 +1081,7 @@ impl Devices {
             true => act,
             false => Offer::Disabled(Why::OutOfReach),
         };
-        let button = |label: &str, act| SandboxButton {
+        let button = |label: &str, act| Button {
             label: label.to_owned(),
             act: there(act),
         };
@@ -1139,7 +1131,7 @@ impl Devices {
             (true, Some(act)) => menu.push(button("Sign In Again", of(act))),
             (false, Some(act)) => buttons.push(button("Sign In", of(act))),
             (false, None) if command.is_some_and(|it| !it.is_empty()) => {
-                buttons.push(SandboxButton {
+                buttons.push(Button {
                     label: "Copy".to_owned(),
                     act: view::offer(DevicesAct::CopyCommand(program.clone()), profile),
                 });

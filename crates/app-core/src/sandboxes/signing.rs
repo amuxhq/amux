@@ -9,9 +9,9 @@ use wire::sign_in_program_request::{Begin, Step};
 use wire::{ByteKey, HostEntry, ProgramSignInPage, SignInFor, SignInProgramRequest as Say};
 
 use super::view::SheetField;
-use super::{SandboxButton, SandboxNotice, SandboxSheet, Sandboxes, SandboxesAct, words};
+use super::{SandboxSheet, Sandboxes, SandboxesAct, words};
 use crate::kit::{Cx, Edit, Effect, Failure, Field, ProfileId, Talking};
-use crate::{Offer, Why};
+use crate::{Button, Notice, Offer, Why};
 
 /// What is signed in to a program.
 #[derive(Clone, Debug, PartialEq)]
@@ -284,7 +284,7 @@ impl Sandboxes {
             });
             let nothing = it.answer.words().text.trim().is_empty();
             sheet.working = it.checking.then(|| "Checking the code…".to_owned());
-            sheet.buttons.push(SandboxButton {
+            sheet.buttons.push(Button {
                 label: "Sign In".to_owned(),
                 act: match (it.checking, nothing) {
                     (true, _) => Offer::Disabled(Why::Working),
@@ -349,7 +349,7 @@ pub(crate) struct SignedOut<'a> {
 
 impl SignedOut<'_> {
     /// Said where the person would write to it or start one.
-    pub(crate) fn notice(self, sandboxes: &Sandboxes) -> SandboxNotice {
+    pub(crate) fn notice(self, sandboxes: &Sandboxes) -> Notice {
         let Self {
             profile,
             program,
@@ -377,12 +377,11 @@ impl SignedOut<'_> {
         let steps = button.is_none().then_some(steps.as_str());
         let lines = said.iter().copied().chain(steps);
         let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
-        SandboxNotice {
+        Notice {
             title,
             detail: Some(lines.join("\n")).filter(|detail| !detail.is_empty()),
-            waits: false,
-            starts_from_ms: None,
             buttons: button.into_iter().collect(),
+            ..Notice::default()
         }
     }
 }

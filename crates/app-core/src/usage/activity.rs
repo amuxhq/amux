@@ -1,11 +1,12 @@
-//! What agents used, as each device answers it.
+//! What agents used, as each device answers it for its own and for those in
+//! its sandboxes.
 
 use std::collections::HashMap;
 
 use ui_state::HostId;
 use wire::GetActivityResponse;
 
-use super::{Usage, in_reach};
+use super::{Usage, here, in_reach};
 use crate::kit::{Asked, Cx, Ms, ProfileId};
 
 /// How long a device has to answer before the page goes on without it.
@@ -112,7 +113,11 @@ impl Usage {
         if !activity.left && answered.is_some_and(|answered| answered.of == of) {
             return;
         }
-        let hosts = in_reach(cx.told().fleet(profile).newest());
+        let fleet = cx.told().fleet(profile).newest();
+        let mut hosts = in_reach(fleet);
+        // A phone runs no agents and holds what its sandboxes used all the same.
+        let own = fleet.map(|fleet| here(fleet).to_vec());
+        hosts.extend(own.filter(|own| !own.is_empty() && !hosts.contains(own)));
         let calls = hosts.into_iter().map(|host| {
             let edges_ms = of.edges.clone();
             let asked = cx.host(profile, &host);

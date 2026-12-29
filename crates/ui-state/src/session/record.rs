@@ -505,6 +505,8 @@ fn agent(agent: Agent) -> Agent {
         unseen_turn: agent.unseen_turn,
         unseen_failed: agent.unseen_failed,
         ended_at_revision: agent.ended_at_revision,
+        // It names a branch and files.
+        worktree: None,
     }
 }
 

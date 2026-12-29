@@ -242,6 +242,12 @@ impl Machine {
             host_id: self.host_id(),
             name: here.shell.name(),
             platform: here.shell.install.platform as i32,
+            person_shows: match here.shell.install.platform {
+                wire::Platform::Macos => wire::PersonShows::TouchId,
+                wire::Platform::Ios => wire::PersonShows::FaceId,
+                wire::Platform::Android => wire::PersonShows::Fingerprint,
+                _ => wire::PersonShows::Unspecified,
+            } as i32,
             ..Default::default()
         }
     }
@@ -563,6 +569,14 @@ impl Machine {
                 }),
             );
         });
+    }
+
+    /// The device heard that an agent called `name` used this many tokens in the
+    /// sandbox `sandbox`, on the account its provider is signed in to there,
+    /// which it doesn't name.
+    pub fn sandbox_used(&self, sandbox: &[u8; 16], name: &str, repository: &str, tokens: u64) {
+        self.place
+            .with(|inside| inside.sandbox_used(self.at, sandbox, name, repository, tokens));
     }
 
     /// The device's `provider` signs in to this account.

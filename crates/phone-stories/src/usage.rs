@@ -70,6 +70,10 @@ struct Using {
 }
 
 fn using() -> Using {
+    with_sandboxes(false)
+}
+
+fn with_sandboxes(on: bool) -> Using {
     let mut w = World::new(1);
     let phone = w.phone(PHONE);
     let mac = w.machine(MAC);
@@ -80,6 +84,7 @@ fn using() -> Using {
     w.pair(phone, build_box);
     repositories(mac, &["src/amux", "src/website", "src/infra"]);
     repositories(build_box, &["srv/infra"]);
+    phone.sandboxes(|at| at.on = on);
     let p = Pocket::at(w, phone, PhoneConfig::android());
     Using { p, mac, build_box }
 }
@@ -168,7 +173,7 @@ fn claude_fine(u: &mut Using) {
     });
 }
 
-pub const SCENES: &[Scene] = &[nearly_out, today, no_limits, blocked];
+pub const SCENES: &[Scene] = &[nearly_out, sandboxes, today, no_limits, blocked];
 
 fn nearly_out(screens: &Screens) {
     let mut u = using();
@@ -218,6 +223,40 @@ fn nearly_out(screens: &Screens) {
     assert_eq!(activity.range, ActivityRange::Month);
     assert!(activity.agents.iter().any(|line| line.used.deleted));
     u.p.write(screens, "usage.account");
+}
+
+/// Two subscriptions, the companies the sandboxes run at beside the person's
+/// Mac and server, and a week of work, some of it in sandboxes that are gone.
+fn sandboxes(screens: &Screens) {
+    let mut u = with_sandboxes(true);
+    let atlas = u.p.w.server("atlas");
+    u.p.w.pair(u.p.phone, atlas);
+    u.mac.signs_in_to("claude", ADA);
+    u.mac.signs_in_to("codex", ADA);
+    u.build_box.signs_in_to("claude", ADA);
+    u.work(&WEEK_OF_WORK);
+    for (sandbox, name, tokens) in [(1, "fix-totals", 48_000_000), (2, "cart-tests", 31_000_000)] {
+        u.p.phone.sandbox_used(&[sandbox; 16], name, "shop", tokens);
+    }
+    let (claude, codex) = (u.after(3_240), u.after(2_410));
+    u.p.w.at_provider("claude", ADA, |account| {
+        account.plan = "Max".to_owned();
+        account.uses(WEEK, 54.0, claude);
+    });
+    u.p.w.at_provider("codex", ADA, |account| {
+        account.plan = "Pro".to_owned();
+        account.uses(WEEK, 91.0, codex);
+    });
+    let (here, now) = (u.mac.host_id(), u.p.app.now());
+    u.p.phone
+        .sandboxes(|at| at.charged(here, atlas.host_id(), now));
+    u.p.w.settle();
+    u.open();
+    let charged = u.page().sandboxes.as_ref().expect("three charge");
+    assert_eq!(charged.companies.len(), 3);
+    let activity = u.page().shown_activity().expect("it was answered");
+    assert!(activity.sandboxes);
+    u.p.write(screens, "usage.sandboxes");
 }
 
 fn today(screens: &Screens) {

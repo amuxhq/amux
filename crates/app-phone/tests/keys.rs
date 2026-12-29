@@ -43,7 +43,7 @@ fn what_is_pasted_on_the_phone_answers_the_agent_on_the_computer() {
         p.app.type_into(&field, KEY);
         let asks = card(&p).expect("it still is");
         let allow = asks.main.expect("yes is expected");
-        assert_eq!(allow.outcome, ChoiceOutcome::AllowKey);
+        assert!(matches!(allow.outcome, ChoiceOutcome::AllowKey { .. }));
         p.app.press(&allow.press);
         p.w.settle();
         assert_eq!(card(&p), None);

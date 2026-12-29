@@ -3,17 +3,12 @@
 //! must read alike on a phone, a computer and in a terminal: they are
 //! written once, here, and every client draws them as given.
 
+use sandbox_core::device::Trouble;
 use ui_state::StoppedBy;
 use wire::agents::{SandboxSignIn, SignsIn};
 use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
-
-/// A provider's site, where the person is sent to do something there.
-pub(super) struct Pages {
-    pub(super) billing: &'static str,
-    pub(super) status: &'static str,
-}
 
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
@@ -55,22 +50,14 @@ impl ProviderKind {
         }
     }
 
-    pub(super) fn pages(self) -> Option<Pages> {
-        Some(match self {
-            Self::Boat => Pages {
-                billing: "https://boat.dev/dashboard?tab=billing",
-                status: "https://status.boat.dev",
-            },
-            Self::Sprites => Pages {
-                billing: "https://fly.io/dashboard/personal/billing",
-                status: "https://status.flyio.net",
-            },
-            Self::E2b => Pages {
-                billing: "https://console.e2b.dev/?tab=billing",
-                status: "https://status.e2b.dev",
-            },
-            Self::Server => return None,
-        })
+    /// Where it says whether it works.
+    pub(super) fn status_page(self) -> Option<&'static str> {
+        match self {
+            Self::Boat => Some("https://status.boat.dev"),
+            Self::Sprites => Some("https://status.flyio.net"),
+            Self::E2b => Some("https://status.e2b.dev"),
+            Self::Server => None,
+        }
     }
 
     /// What to do on the page that has just opened.
@@ -201,21 +188,51 @@ pub(super) fn plan_refuses(provider: &str) -> String {
     format!("{provider} won’t start another sandbox.")
 }
 
-pub(super) fn waits_for_another(server: bool) -> &'static str {
-    match server {
-        true => {
-            "Your sandboxes are using all the memory they may. This starts when another sleeps."
-        }
-        false => "Starts when another sandbox sleeps.",
-    }
+pub(super) const WAITS_FOR_ANOTHER: &str = "Starts when another sandbox sleeps.";
+
+/// `computer` begins the sentence.
+pub(super) fn short_of_memory(computer: &str) -> String {
+    format!("{computer} is short of memory. This starts when another sandbox sleeps.")
+}
+
+pub(super) fn paused(computer: &str) -> String {
+    format!("Paused until {computer} has memory.")
+}
+
+pub(super) const GOES_ON: &str = "It goes on by itself, where it was.";
+
+/// `computer` begins the sentence.
+pub(super) fn disk_nearly_full(computer: &str) -> String {
+    format!("{computer}’s disk is nearly full.")
+}
+
+pub(super) fn sleep_until_free(wanted_gb: u32, used_gb: u32) -> String {
+    format!("Sandboxes sleep until {wanted_gb} GB is free. They use {used_gb} GB.")
+}
+
+/// They have what their person gave them of the disk.
+pub(super) fn disk_used_up(disk_gb: u32) -> String {
+    format!("Sandboxes use all {disk_gb} GB of disk they may.")
+}
+
+pub(super) const MORE_DISK: &str = "This starts when one is deleted, or they may use more.";
+
+/// Puts the chat called `name` to sleep.
+pub(super) fn sleep(name: &str) -> String {
+    format!("Sleep “{name}”")
 }
 
 pub(super) fn starts_used(provider: &str) -> String {
     format!("You’ve used all the starts your {provider} plan includes for now.")
 }
 
+/// Of a device that nobody has said is the person's.
+pub(super) const IF_IT_IS_YOURS: &str = "If it is, it can start your sandboxes and offer your \
+     secrets by name, and it holds your sandboxes’ sign-ins and shared files. It can’t open a \
+     secret by itself.";
+
 /// `at` is a time of day.
-pub(super) fn starts_from(at: &str) -> String {
+pub(crate) fn starts_from(at: &str) -> String {
     format!("This can start from {at}.")
 }
 
@@ -264,13 +281,16 @@ pub(super) fn stopped(
 ) -> Option<(StoppedBy, String)> {
     let by = match () {
         () if trouble == SandboxTrouble::Gone => StoppedBy::Gone,
-        () if needs_them(trouble) => StoppedBy::ThePerson,
+        () if known(trouble).is_some_and(Trouble::only_the_person_can_fix_it) => {
+            StoppedBy::ThePerson
+        }
         () => StoppedBy::Waiting,
     };
     let words = match trouble {
         SandboxTrouble::StartsUsed if from => "Can start from".to_owned(),
         SandboxTrouble::StartsUsed | SandboxTrouble::Busy => format!("Waiting for {provider}"),
         SandboxTrouble::TooManyAwake => "Waiting for another sandbox".to_owned(),
+        SandboxTrouble::Paused => paused(provider).trim_end_matches('.').to_owned(),
         SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
         SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
@@ -458,15 +478,6 @@ pub(super) fn counted_awake(awake: usize, asleep: usize) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// How many, as it begins a sentence.
-pub(super) fn how_many(count: u32) -> String {
-    let words = [
-        "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-    ];
-    let word = words.get(count as usize);
-    word.map_or_else(|| count.to_string(), |word| (*word).to_owned())
-}
-
 fn counted(count: u32, one: &str, many: &str) -> String {
     match count {
         1 => format!("1 {one}"),
@@ -506,33 +517,38 @@ pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:"
 pub(crate) const CANNOT_LOOK: &str =
     "amux couldn’t look inside, so there may be work in it that isn’t pushed.";
 
-/// Whether nothing comes of waiting: the person has to do something first, or
-/// nothing can be done.
-pub(super) fn needs_them(trouble: SandboxTrouble) -> bool {
-    matches!(
-        trouble,
-        SandboxTrouble::SignIn
-            | SandboxTrouble::Plan
-            | SandboxTrouble::NeedsPro
-            | SandboxTrouble::Refused
-            | SandboxTrouble::NeverAnswered
-            | SandboxTrouble::Gone
-    )
+/// `trouble` as what decides about sandboxes knows it; none where the sandbox
+/// itself says it, and is up.
+pub(crate) fn known(trouble: SandboxTrouble) -> Option<Trouble> {
+    match trouble {
+        SandboxTrouble::Gone => Some(Trouble::Gone),
+        SandboxTrouble::SignIn => Some(Trouble::SignIn),
+        SandboxTrouble::Plan => Some(Trouble::Plan),
+        SandboxTrouble::NeedsPro => Some(Trouble::NeedsPro),
+        SandboxTrouble::Refused => Some(Trouble::Refused),
+        SandboxTrouble::NeverAnswered => Some(Trouble::NeverAnswered),
+        SandboxTrouble::TooManyAwake => Some(Trouble::TooManyAwake),
+        SandboxTrouble::Paused => Some(Trouble::Paused),
+        SandboxTrouble::StartsUsed => Some(Trouble::StartsUsed),
+        SandboxTrouble::Busy => Some(Trouble::Busy),
+        SandboxTrouble::ServerOffline => Some(Trouble::ServerOffline),
+        SandboxTrouble::ServerGettingReady => Some(Trouble::ServerGettingReady),
+        SandboxTrouble::Unspecified
+        | SandboxTrouble::SetUpFailed
+        | SandboxTrouble::OutOfMemory
+        | SandboxTrouble::EndedForMemory
+        | SandboxTrouble::DiskNearlyFull => None,
+    }
+}
+
+pub(super) fn is_hopeless(trouble: SandboxTrouble) -> bool {
+    known(trouble).is_some_and(Trouble::is_hopeless)
 }
 
 /// Whether the trouble is of the provider or the account, so that it says
 /// the same of every sandbox there.
 pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
-    matches!(
-        trouble,
-        SandboxTrouble::SignIn
-            | SandboxTrouble::Plan
-            | SandboxTrouble::StartsUsed
-            | SandboxTrouble::Busy
-            | SandboxTrouble::ServerOffline
-            | SandboxTrouble::ServerGettingReady
-            | SandboxTrouble::NeedsPro
-    )
+    known(trouble).is_some_and(Trouble::is_the_accounts)
 }
 
 /// Something a lost device held, by its name on the shared list: what to
@@ -582,22 +598,6 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.".to_owned(),
-        url: None,
-    }
-}
-
-/// It is still locked there, unlike the rest.
-pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
-    let at = match about.websites.first() {
-        Some(website) => format!("make a new key at {website}"),
-        None => "make a new one where it came from".to_owned(),
-    };
-    Held {
-        name: about.name,
-        detail: format!(
-            "Still locked behind that device’s face, finger or passcode. If somebody may know \
-             the passcode, {at} and replace it in Secrets."
-        ),
         url: None,
     }
 }

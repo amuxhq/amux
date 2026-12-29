@@ -128,6 +128,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NoRepository => "No repository is chosen",
         Why::NotPushed => "The branch isn’t pushed yet",
         Why::ProviderInTrouble => "Something has to be mended first",
+        Why::GettingReady => "Sandboxes aren’t ready yet",
         Why::NoPreview => "No device shows its pages",
     }
 }

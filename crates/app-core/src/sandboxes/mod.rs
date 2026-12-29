@@ -404,6 +404,49 @@ impl<'a> Known<'a> {
         found.variables.first().map(String::as_str)
     }
 
+    /// Why nobody can sign in to `program` for sandboxes just now: a device
+    /// that doesn't have the program signs in on a sandbox, and none can
+    /// start.
+    pub(crate) fn no_sign_in(self, program: &str) -> Option<Why> {
+        if self.is_here(program) {
+            return None;
+        }
+        // How far each is from starting one, and why.
+        let all = self.said.providers.iter();
+        let all = all.map(|at| match words::known(at.trouble()) {
+            Some(Trouble::DeviceGettingReady) => (1, Some(Why::GettingReady)),
+            Some(Trouble::DeviceOffline) => (3, Some(Why::OutOfReach)),
+            Some(trouble) if trouble.only_the_person_can_fix_it() => {
+                (2, Some(Why::ProviderInTrouble))
+            }
+            _ => (0, None),
+        });
+        let nearest = all.min_by_key(|(far, _)| *far);
+        nearest.map_or(Some(Why::NoProvider), |(_, why)| why)
+    }
+
+    /// Whether this device has `program` itself.
+    fn is_here(self, program: &str) -> bool {
+        let here = self.fleet.and_then(FleetState::here);
+        here.is_some_and(|here| match program {
+            words::GITHUB => here.github.as_ref().is_some_and(|it| it.installed),
+            _ => here.provider(program).is_some_and(|it| it.installed),
+        })
+    }
+
+    /// This computer, where signing in to `program` for sandboxes gives them
+    /// the sign-in it has itself, with nothing asked.
+    pub(crate) fn gives_own(self, program: &str) -> Option<wire::ThisComputer> {
+        let here = self.fleet?.here()?;
+        let signed_in = match program {
+            words::GITHUB => here.github.as_ref()?.signed_in,
+            _ if program == wire::agents::codex().id => here.provider(program)?.signed_in?,
+            _ => false,
+        };
+        let is_first = !self.said.sign_ins.iter().any(|at| at.program == program);
+        (signed_in && is_first).then(|| here.platform().this())?
+    }
+
     /// What sets up new sandboxes of the repository, where a person said yes to
     /// one.
     fn script_of(self, address: &str) -> Option<&'a wire::SetUpScript> {
@@ -586,6 +629,24 @@ impl Sandboxes {
             return trying.any(|one| one.sandbox == sandbox.0 && !one.answered);
         }
         self.doing.iter().any(|doing| doing.act == *act)
+    }
+
+    /// Signs in to `program` for sandboxes.
+    pub(crate) fn signs_in(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        label: &str,
+        program: &str,
+    ) -> Button {
+        let button = self.button(profile, label, SandboxesAct::SignIn(program.to_owned()));
+        match known.no_sign_in(program) {
+            Some(why) => Button {
+                act: Offer::Disabled(why),
+                ..button
+            },
+            None => button,
+        }
     }
 
     /// A button that is off while what it does is on its way.

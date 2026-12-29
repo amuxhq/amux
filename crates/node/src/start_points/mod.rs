@@ -167,9 +167,15 @@ impl ProfileRuntime {
         let signed_in = token.is_some();
         // Asked while the checkout is read. Dropping the call leaves it to
         // end by itself, within seconds.
-        let api = self.launch().github_api;
+        let me = self.clone();
         let there = tokio::spawn(async move {
-            github::read(&api, repository.as_deref().unwrap_or_default(), token).await
+            let api = me.launch().github_api;
+            let repository = repository.unwrap_or_default();
+            let there = github::read(&api, &repository, token.clone()).await;
+            if let Some(token) = token {
+                me.heard_of_token(&token, there.trouble);
+            }
+            there
         });
         let here = match root {
             Some(root) => os::task::aside(move || Here::read(&root)).await.ok(),
@@ -194,7 +200,11 @@ impl ProfileRuntime {
     pub(crate) async fn github_repositories(&self, query: &str) -> ListGitHubRepositoriesResponse {
         let api = self.launch().github_api;
         let found = match self.github_token() {
-            Some(token) => github::repositories(&api, token, query).await,
+            Some(token) => {
+                let found = github::repositories(&api, token.clone(), query).await;
+                self.heard_of_token(&token, found.as_ref().err().copied());
+                found
+            }
             None => Err(Trouble::SignedOut),
         };
         let (repositories, trouble) = match found {
@@ -221,6 +231,29 @@ impl ProfileRuntime {
     pub(crate) async fn github_committer(&self) -> Option<(String, String)> {
         let token = self.github_token()?;
         github::committer(&self.launch().github_api, token).await
+    }
+
+    /// Has the shared sign-in end where GitHub refused its `token`, which
+    /// nothing else tells of, and last again where GitHub takes it after all.
+    fn heard_of_token(&self, token: &str, trouble: Option<Trouble>) {
+        let works = match trouble {
+            Some(Trouble::SignedOut) => false,
+            None => true,
+            Some(_) => return,
+        };
+        let now = self.clock_now();
+        let name = format!("{SIGN_IN}{GITHUB}");
+        let heard = self.shared().revise(&name, |held: &mut SharedSignIn, _| {
+            let same = matches!(&held.sign_in, Some(SignIn::Token(held)) if held == token);
+            if same && works {
+                held.ends_at_ms = None;
+            } else if same && held.ends_at_ms.is_none() {
+                held.ends_at_ms = Some(now);
+            }
+        });
+        if let Err(error) = heard {
+            tracing::warn!(%error, "whether GitHub takes the shared sign-in was not kept");
+        }
     }
 
     /// The sign-in sandboxes have with GitHub.

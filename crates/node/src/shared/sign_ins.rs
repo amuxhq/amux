@@ -120,6 +120,17 @@ fn held(list: &List) -> impl Iterator<Item = (&str, SharedSignIn)> {
         .filter_map(|(program, _, value)| Some((program, SharedSignIn::decode(value).ok()?)))
 }
 
+/// Which sign-in `program` is to get on a computer that has it. This
+/// computer's own token for GitHub may be the very one that is shared, so
+/// whoever signs in again is after another. Codex's is the only one that can
+/// be renewed.
+fn from(list: &List, program: &str) -> From {
+    match program == GITHUB && held(list).any(|(held, _)| held == GITHUB) {
+        true => From::New,
+        false => From::Either,
+    }
+}
+
 /// Codex's pass, where `sign_in` is one.
 fn pass_of(sign_in: &SharedSignIn) -> Option<Pass> {
     match sign_in.sign_in.as_ref()? {
@@ -151,9 +162,10 @@ impl ProfileRuntime {
         let runs_it = launch.runs_programs && crate::programs::is_installed(&launch, &program);
         let steps: BoxStream<'static, _> = match program.as_str() {
             CLAUDE | CODEX | GITHUB | ANTIGRAVITY | GROK if !with_key => match runs_it {
-                true => self
-                    .run_sign_in(&program, From::Either, true, answers)
-                    .boxed(),
+                true => {
+                    let from = self.shared().read(|list| from(list, &program));
+                    self.run_sign_in(&program, from, true, answers).boxed()
+                }
                 false => {
                     let steps = self.sign_in_elsewhere(program.clone(), answers);
                     // Nobody renews what a sandbox signed in: it is gone.

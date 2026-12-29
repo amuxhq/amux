@@ -558,7 +558,7 @@ impl Sandboxes {
             Some(fleet.device_name(fleet.host(&at.renewed_by_host_id)?))
         });
         let label = if works { "Sign In Again" } else { "Sign In" };
-        let mut sign_in = self.button(profile, label, SandboxesAct::SignIn(program.to_owned()));
+        let mut sign_in = self.signs_in(profile, known, label, program);
         if !words::signs_in(program) {
             sign_in.act = Offer::Hidden;
         }
@@ -566,11 +566,23 @@ impl Sandboxes {
             program: program.to_owned(),
             agent: program != words::GITHUB,
             name: words::program(program).to_owned(),
-            line: match (at, renewed_by) {
-                (None, _) => "Not signed in".to_owned(),
-                (Some(_), _) if !works => "Signed out".to_owned(),
-                (Some(_), Some(device)) => format!("Signed in, renewed by {device}"),
-                (Some(_), None) => "Signed in".to_owned(),
+            line: match at {
+                Some(at) if works => {
+                    let now = jiff::Timestamp::now().as_millisecond();
+                    words::signed_in(at, renewed_by.as_deref(), now)
+                }
+                at => {
+                    let stands = at.map_or("Not signed in", |_| words::SIGNED_OUT);
+                    let blocked = known
+                        .no_sign_in(program)
+                        .filter(|_| words::signs_in(program));
+                    let more = match (blocked, known.gives_own(program)) {
+                        (Some(why), _) => format!(". {}", words::sign_in_waits(&why)),
+                        (None, Some(this)) => format!(". {}", words::shares_the_one_of(this)),
+                        (None, None) => String::new(),
+                    };
+                    format!("{stands}{more}")
+                }
             },
             works,
             stopped: at.is_some() && !works,
@@ -648,11 +660,7 @@ impl Sandboxes {
             let stopped = known.said.sign_ins.iter().filter(|at| !at.works);
             notices.extend(stopped.map(|at| Notice {
                 title: words::signed_out(&at.program),
-                buttons: vec![self.button(
-                    profile,
-                    "Sign In",
-                    SandboxesAct::SignIn(at.program.clone()),
-                )],
+                buttons: vec![self.signs_in(profile, known, "Sign In", &at.program)],
                 ..Notice::default()
             }));
             let ended = known.said.providers.iter();
@@ -799,6 +807,10 @@ impl Sandboxes {
             Sheet::SignIn(it) => {
                 let fleet = told.fleet_so_far(profile);
                 self.sign_in_sheet(profile, it, fleet, &mut sheet);
+                let waits = known.and_then(|known| known.no_sign_in(&it.program));
+                if it.waits_to_start() && waits == Some(Why::GettingReady) {
+                    sheet.working = Some(words::sign_in_waits(&Why::GettingReady).to_owned());
+                }
             }
             Sheet::Files(files) => {
                 let name = words::repository(&files.repository);

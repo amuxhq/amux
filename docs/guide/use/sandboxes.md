@@ -232,8 +232,20 @@ Agents in a sandbox need sign-ins too. On the same page, sign in to:
 - **GitHub**, to clone a private repository, to list its branches and pull
   requests, and to push. A public repository needs it only for pushing.
 
-These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
+
+Claude, Antigravity and Grok ask you to sign in, and sandboxes get a sign-in of
+their own. For Codex and GitHub, sandboxes get the one your computer has if it's
+signed in there, and you're asked for nothing. To use another GitHub account in
+sandboxes, choose **Sign In Again**. The sign-ins on your devices stay as they
+are.
+
+The computer that shared its Codex sign-in renews it every few days, so keep it
+on now and then. A Codex sign-in made any other way can't be renewed. Its row
+says when it ends.
+
+A phone, or a computer without the program, signs in on a sandbox, so connect
+somewhere to run them first.
 
 An API key works too. If the device you're at has one in its environment, such
 as `ANTHROPIC_API_KEY` or `XAI_API_KEY`, the row offers **Use the API Key

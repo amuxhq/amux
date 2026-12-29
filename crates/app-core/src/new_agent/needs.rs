@@ -162,15 +162,23 @@ impl NewAgent {
         let sign_in = |program: &str, row: Need| match Self::signed_in(known, program) {
             Some(true) => row,
             works => {
-                let act = SandboxesAct::SignIn(program.to_owned());
                 let row = match words::signs_in(program) {
-                    true => row.opens(sandboxes.button(profile, "Sign In", act)),
+                    true => row.opens(sandboxes.signs_in(profile, known, "Sign In", program)),
                     false => row,
                 };
-                match works {
-                    None => row,
-                    Some(_) => Need {
-                        line: words::SIGNED_OUT.to_owned(),
+                let why = known.no_sign_in(program).filter(|_| row.button.is_some());
+                let waits = why.as_ref().map(words::sign_in_waits);
+                match (works, waits) {
+                    (None, None) => row,
+                    (None, Some(waits)) => Need {
+                        line: waits.to_owned(),
+                        ..row
+                    },
+                    (Some(_), waits) => Need {
+                        line: match waits {
+                            Some(waits) => format!("{}. {waits}", words::SIGNED_OUT),
+                            None => words::SIGNED_OUT.to_owned(),
+                        },
                         failed: true,
                         ..row
                     },
@@ -183,9 +191,10 @@ impl NewAgent {
         let key = key.and_then(|agent| Some((agent, known.key_here(&agent.id)?)));
         let needs_one = |id: &str| signed_in(id) || !words::works_signed_out(id);
         rows.extend(agent.filter(|agent| needs_one(&agent.id)).map(|agent| {
-            let line = match signed_in(&agent.id) {
-                true => words::SIGNED_IN,
-                false => words::A_SIGN_IN_OF_THEIR_OWN,
+            let line = match (signed_in(&agent.id), known.gives_own(&agent.id)) {
+                (true, _) => words::SIGNED_IN.to_owned(),
+                (false, Some(this)) => words::have_the_one_of(this),
+                (false, None) => words::A_SIGN_IN_OF_THEIR_OWN.to_owned(),
             };
             let row = Need::new(NeedOf::Agent(agent.id.clone()), &agent.name, line);
             sign_in(&agent.id, row)
@@ -203,7 +212,10 @@ impl NewAgent {
         rows.extend(on_github.map(|address| {
             let line = match signed_in(words::GITHUB) {
                 true => words::REACHES_ALL.to_owned(),
-                false => words::to_clone(words::repository(address)),
+                false => {
+                    let with = known.gives_own(words::GITHUB);
+                    words::to_clone(words::repository(address), with)
+                }
             };
             let name = words::program(words::GITHUB);
             sign_in(words::GITHUB, Need::new(NeedOf::Repository, name, line))

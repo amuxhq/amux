@@ -11,21 +11,19 @@ use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
 use link_layer::net_error::from_status;
-use sandbox_core::device::Held;
 use tokio::sync::mpsc;
 use tonic::Status;
 use wire::sign_in_program_request::{Begin, Step};
 use wire::{
-    ErrorCode, SandboxConfig, SandboxPurpose, SharedSandbox, SignInFor, SignInProgramRequest,
-    SignInProgramResponse,
+    ErrorCode, SandboxConfig, SandboxProviderStatus, SandboxPurpose, SandboxTrouble, SharedSandbox,
+    SignInFor, SignInProgramRequest, SignInProgramResponse, SubscribeSandboxesResponse,
 };
 
 use super::family::by_its_person;
 use super::{Runtime, Unit, awake};
 use crate::HostId;
-use crate::grpc::wire_error;
+use crate::grpc::{EventStream, wire_error};
 use crate::runtime::ProfileRuntime;
-use crate::shared::providers::connected;
 use crate::shared::sign_ins::{Answers, SIGN_IN_WITHIN, failed, is_last};
 
 /// How long the sandbox has to start before the person is told why it has
@@ -44,7 +42,11 @@ impl ProfileRuntime {
         let (cards, mut taken) = mpsc::channel(4);
         let runtime = self.me();
         tokio::spawn(async move {
-            let why = match makes(&runtime).await {
+            let made = tokio::select! {
+                made = makes(&runtime) => made,
+                () = cards.closed() => return,
+            };
+            let why = match made {
                 Ok(id) => {
                     let signing = signs_in(&runtime, id, &program, answers, &cards);
                     let why = tokio::select! {
@@ -75,21 +77,50 @@ fn stopping() -> wire::Error {
     wire_error(ErrorCode::Unavailable, "amux is stopping")
 }
 
-/// A sandbox with no work and no chat, on any account that has one.
+/// How far an account is from starting a sandbox now; none where nothing
+/// is to be asked of it. One in trouble that only its person can end is
+/// tried all the same where there is no other: it says what the trouble is.
+fn far(account: &SandboxProviderStatus) -> Option<u8> {
+    use SandboxTrouble::*;
+    match account.trouble() {
+        Unspecified => Some(0),
+        DeviceOffline => None,
+        DeviceGettingReady => Some(2),
+        SignIn | Plan | NeedsPro | Refused | NeverAnswered => Some(3),
+        _ => Some(1),
+    }
+}
+
+/// The account to make the sandbox on. Nothing is made while the only one
+/// there could be is getting ready, which takes as long as a download, so
+/// the time a sandbox has to start is all its own.
+async fn place(mut said: EventStream<SubscribeSandboxesResponse>) -> Result<Vec<u8>, wire::Error> {
+    while let Some(Ok(now)) = said.next().await {
+        let places = now.providers.into_iter();
+        let places = places.filter_map(|at| Some((far(&at)?, at)));
+        let (_, nearest) = places.min_by_key(|(far, _)| *far).ok_or_else(|| {
+            wire_error(
+                ErrorCode::FailedPrecondition,
+                "Connect a sandbox provider first: this device signs in on one of its machines.",
+            )
+        })?;
+        if nearest.trouble() != SandboxTrouble::DeviceGettingReady {
+            return Ok(nearest.sandbox_provider_id);
+        }
+    }
+    Err(stopping())
+}
+
+/// A sandbox with no work and no chat.
 async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     let me = runtime.upgrade().ok_or_else(stopping)?;
-    let accounts: Vec<_> = me.shared().read(|list| connected(list).collect());
-    let mut accounts = accounts.into_iter();
-    let account = accounts.find(|(id, account)| me.held(*id, account) != Some(Held::Offline));
-    let (sandbox_provider_id, _) = account.ok_or_else(|| {
-        wire_error(
-            ErrorCode::FailedPrecondition,
-            "Connect a sandbox provider first: this device signs in on one of its machines.",
-        )
-    })?;
+    let said = me.follow_sandboxes();
+    drop(me);
+    let sandbox_provider_id = place(said).await?;
+    let me = runtime.upgrade().ok_or_else(stopping)?;
     let id = HostId::new_v4();
     let sandbox = SharedSandbox {
-        sandbox_provider_id: sandbox_provider_id.as_bytes().to_vec(),
+        sandbox_provider_id,
         purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };
@@ -194,5 +225,49 @@ async fn follows(
                 let _ = says.send(asked(Step::Typed(typed))).await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(providers: &[(u8, SandboxTrouble)]) -> SubscribeSandboxesResponse {
+        let providers = providers.iter().map(|(id, trouble)| SandboxProviderStatus {
+            sandbox_provider_id: vec![*id],
+            trouble: *trouble as i32,
+            ..SandboxProviderStatus::default()
+        });
+        SubscribeSandboxesResponse {
+            providers: providers.collect(),
+            ..SubscribeSandboxesResponse::default()
+        }
+    }
+
+    /// Where a sign-in's sandbox is made, as `all` is said one after another.
+    async fn chosen(all: Vec<SubscribeSandboxesResponse>) -> Result<Vec<u8>, String> {
+        let said = futures_util::stream::iter(all.into_iter().map(Ok)).boxed();
+        place(said).await.map_err(|error| error.message)
+    }
+
+    /// One that nothing but its person can put right is passed over, and one
+    /// that is getting ready is waited for only where there is no other.
+    #[tokio::test]
+    async fn a_sign_in_is_made_where_a_sandbox_can_start() {
+        use SandboxTrouble::*;
+        let all = [
+            (1, DeviceOffline),
+            (2, Plan),
+            (3, DeviceGettingReady),
+            (4, Busy),
+            (5, Unspecified),
+        ];
+        for (among, expected) in [(&all[..], 5), (&all[..4], 4), (&all[..2], 2)] {
+            assert_eq!(chosen(vec![said(among)]).await, Ok(vec![expected]));
+        }
+        let ready = said(&[(2, Plan), (3, Unspecified)]);
+        assert_eq!(chosen(vec![said(&all[..3]), ready]).await, Ok(vec![3]));
+        let none = chosen(vec![said(&all[..1])]).await.unwrap_err();
+        assert!(none.starts_with("Connect a sandbox provider"), "{none}");
     }
 }

@@ -34,7 +34,7 @@
 //!   through the process ([`Input::Spawn`]), and the daemon's `children`
 //!   frame says which exist.
 //! - An agent without a parent whose spec carries the suspension
-//!   experiment's delay suspends itself: once it has been idle for that
+//!   delay suspends itself: once it has been idle for that
 //!   long without a break (no turn, nothing queued or pending, every
 //!   child's last report taken, nothing the interpreter says the provider
 //!   holds), and the interpreter's own
@@ -44,7 +44,7 @@
 //!   next message, and one arriving as it exits is refused as
 //!   `REFUSAL_EXITING`, as for a one-shot agent. An agent made for a chat
 //!   setup brings in from outside amux, whose spec says when that was last
-//!   used, waits for no delay and needs no experiment: it suspends once its
+//!   used, waits for no delay: it suspends once its
 //!   history is drawn.
 //! - The provider exiting ends the agent, whatever state it was in.
 

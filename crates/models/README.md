@@ -461,9 +461,8 @@ whenever it sleeps. It does so once: where the sandbox linked and nothing
 new came of it, it is left asleep until a person asks for it or something new
 is heard. That everything comes to rest is what shows it.
 
-Each mistake in `Plant` puts back a bug the design is meant to rule out, and
-a test shows that the model finds it. The properties are in
-`src/sandbox.rs`, and the sizes measured beside the worlds they are of.
+The properties are in `src/sandbox.rs`, and the sizes measured beside the
+worlds they are of.
 
 ## Bounds
 

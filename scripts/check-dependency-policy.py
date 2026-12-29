@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # edges are a ceiling (subset check), not an exact mirror.
 CORES_ALLOWED_LOCAL = {
     "daemon-core": {
-        "attachments", "core-ring", "journal", "sandbox-core", "store", "wire", "workspace-core",
+        "attachments", "core-ring", "journal", "store", "wire", "workspace-core",
     },
     "relay-core": {"core-ring", "wire"},
     "path-core": {"core-ring", "wire"},
@@ -45,9 +45,9 @@ CORES_ALLOWED_LOCAL = {
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
     # work on its text, which a native calls off the core's lock. How much of
-    # a server sandboxes may have is vm-core's rule, and what a sandbox's trouble
+    # a computer sandboxes may have is vm-core's rule, and what a sandbox's trouble
     # means is sandbox-core's: cores themselves, so an app offers what the
-    # server will take, and waits for what the daemon waits for.
+    # computer will take, and waits for what the daemon waits for.
     "app-core": {
         "attachments", "highlight", "sandbox-core", "ui-code", "ui-format", "ui-state", "vm-core", "wire",
     },

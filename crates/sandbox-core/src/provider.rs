@@ -58,14 +58,14 @@ impl fmt::Display for MachineName {
 pub struct CopyName(pub String);
 
 impl CopyName {
-    /// The name of the copy of what the sandbox `trial` set up. Saving it
-    /// again finds the one a lost answer was about.
-    pub fn new(mark: &str, trial: &[u8; 16]) -> Self {
-        CopyName(MachineName::new(mark, trial, 0).0)
+    /// The name of the copy of what `sandbox` set up. Saving it again finds
+    /// the one a lost answer was about.
+    pub fn new(mark: &str, sandbox: &[u8; 16]) -> Self {
+        CopyName(MachineName::new(mark, sandbox, 0).0)
     }
 
     /// The sandbox it is of, where it is marked `mark`.
-    pub fn trial(&self, mark: &str) -> Option<[u8; 16]> {
+    pub fn sandbox(&self, mark: &str) -> Option<[u8; 16]> {
         let name = MachineName(self.0.clone());
         name.is_marked(mark).then(|| name.sandbox()).flatten()
     }

@@ -1,7 +1,6 @@
 #!/bin/bash
-# Makes a plain Ubuntu the machine every sandbox starts as: an ordinary
-# server with Docker and the common languages. The image is built with it,
-# and until that is published Fly Sprites and E2B run it themselves. amux and
+# Makes a plain Ubuntu the machine every sandbox starts as: an ordinary server
+# with Docker and the common languages. The image is built with it. amux and
 # the agents aren't in it, because they change most days and this doesn't.
 #
 # Run as root, on x86-64 or ARM. Run again after it was cut off, it finishes.

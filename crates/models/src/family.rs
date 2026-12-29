@@ -25,12 +25,12 @@
 //! and comes back; the child's host unpairs from the parent's; and a daemon
 //! crashes and starts again, adopting the processes still running.
 //!
-//! Under the suspension experiment the parent's process may also suspend
-//! while nothing is written to it, exiting with its journal saying so, and
-//! the parent's machine may restart: every process on it gone, its daemon
-//! starting on a new boot, with the parent idle or in a turn as its journal
-//! last said. A message to a suspended parent resumes it, its child's
-//! report included, and the resumed process takes it as its first input.
+//! The parent's process may also suspend while nothing is written to it,
+//! exiting with its journal saying so, and the parent's machine may restart:
+//! every process on it gone, its daemon starting on a new boot, with the
+//! parent idle or in a turn as its journal last said. A message to a suspended
+//! parent resumes it, its child's report included, and the resumed process
+//! takes it as its first input.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -98,7 +98,7 @@ pub struct FamilyDeliveries {
     /// Timers armed for later that fire, all told: the outbox's retry, the
     /// follower's backoff and a message's patience.
     pub waits: u8,
-    /// Both cores run the suspension experiment.
+    /// The parent may suspend or be killed, and its machine restart.
     pub suspension: bool,
     /// Times the parent's process suspends.
     pub suspends: u8,
@@ -148,11 +148,11 @@ impl FamilyDeliveries {
         }
     }
 
-    /// The bounds `just test` explores with the suspension experiment on:
-    /// the parent suspends once and its machine restarts once, with the
-    /// parent idle or in its turn. The daemon crash is left out, since a
-    /// restart is a crash that takes the processes with it, and so is the
-    /// link going down on its own: the restart takes the link down and up.
+    /// The bounds `just test` explores with suspension: the parent suspends
+    /// once and its machine restarts once, with the parent idle or in its
+    /// turn. The daemon crash is left out, since a restart is a crash that
+    /// takes the processes with it, and so is the link going down on its own:
+    /// the restart takes the link down and up.
     pub const fn suspending() -> Self {
         Self {
             downs: 0,
@@ -377,8 +377,8 @@ pub enum Action {
     Stop,
     /// A person deletes the parent.
     Delete,
-    /// A person kills the parent, under the suspension experiment: a stop
-    /// that leaves its row open.
+    /// A person kills the parent, where it may suspend: a stop that leaves its
+    /// row open.
     Kill,
     /// The agent's process ends: asked to, or of its own accord.
     Exit(Who),
@@ -891,8 +891,7 @@ impl State {
 
     /// Whether a report for parent incarnation `incarnation` is of the run
     /// the parent's row on its own host is in: from the incarnation the run
-    /// began at, as the suspension experiment keeps it, else exactly the
-    /// current one.
+    /// began at, or exactly the current one where no start is kept.
     fn of_parents_run(&self, incarnation: u32) -> bool {
         with_scratch(|scratch| {
             scratch.slots[PARENTS].read(&self.hosts[PARENTS].held.store, |store| {
@@ -955,9 +954,8 @@ impl State {
 }
 
 /// The options both cores run under: no step budget, since the model is a
-/// function of its actions alone and no step may ask for a dump because
-/// the machine ran slowly; the suspension experiment as the model runs it,
-/// and whether the machine booted since the daemon before.
+/// function of its actions alone and no step may ask for a dump because the
+/// machine ran slowly; and whether the machine booted since the daemon before.
 fn options(rebooted: bool) -> StartOptions {
     StartOptions {
         generation: 1,

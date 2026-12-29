@@ -48,12 +48,12 @@ pub async fn main() -> Result<()> {
             println!("changed: {changed}");
             Ok(())
         }
-        ["mac", root, amux, inside] => {
+        ["mac", root, image, amux, inside] => {
             let parts = vmd::mac::Parts {
                 amux: amux.into(),
                 version: VERSION,
                 inside: vmd::mac::Inside::File(inside.into()),
-                image: None,
+                image: image.into(),
             };
             vmd::mac::hold(root.into(), parts, std::sync::Arc::default()).await;
             Ok(())

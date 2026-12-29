@@ -14,7 +14,7 @@ fn mac(amux: &Path) -> Mac {
             amux: amux.to_owned(),
             version: Version::new(0, 0, 0),
             inside: Inside::File(PathBuf::new()),
-            image: None,
+            image: String::new(),
         },
         kept: PathBuf::new(),
         is_over: Arc::default(),

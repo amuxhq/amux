@@ -176,8 +176,6 @@ impl Ground {
     pub fn patience(&self) -> Duration {
         match self {
             Ground::Pretend(_) | Ground::Computer(_) => PATIENCE,
-            // Until the image is published a Sprite installs what is on it
-            // before its first turn, for up to two and a half minutes.
             Ground::Real(_) => Duration::from_secs(240),
         }
     }
@@ -570,7 +568,7 @@ impl SandboxProvider for OnReal {
             .retain(|machine| machine.name.is_marked(&self.mark));
         listing
             .copies
-            .retain(|copy| copy.name.trial(&self.mark).is_some());
+            .retain(|copy| copy.name.sandbox(&self.mark).is_some());
         let now: Vec<_> = (listing.machines.iter())
             .map(|machine| machine.said.clone())
             .collect();

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
+use sandbox_guest::{clean, programs, told};
 use settings::InstallationConfig;
 use tokio::io::AsyncReadExt as _;
 use wire::sandbox_config::Work;
@@ -27,8 +28,8 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     if input.len() as u64 > MOST {
         bail!("the config is over {MOST} bytes");
     }
-    let given = node::sandboxed::read(&input).context("reading the config on standard input")?;
-    if node::sandboxed::needs_newer(&given) {
+    let given = told::read(&input).context("reading the config on standard input")?;
+    if told::needs_newer(&given) {
         eprintln!("the amux in the sandbox is older than the device's");
         std::process::exit(node::sandboxed::TOO_OLD);
     }
@@ -41,7 +42,9 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     set_clock(given.sent_at_ms);
     node::sandboxed::make(&config.root, id, &given)
         .with_context(|| format!("making the sandbox in {}", config.root.display()))?;
-    let missing = node::sandboxed::install_programs(&given);
+    // Before its daemon starts: until that links, every device shows the chat
+    // as starting.
+    let missing = programs::install_wanted(&given);
     if let (Some(why), Some(Work::MakeCopy(_))) = (missing.first(), &given.work) {
         // Others would start from its disk: the machine is no good, whatever
         // the script comes to there.
@@ -70,10 +73,10 @@ pub fn whose(config: &InstallationConfig) -> Result<()> {
 /// `amux internal sandbox clean`: has this machine be nobody's sandbox any
 /// more, and leaves nothing of its person's on the disk.
 pub async fn clean(config: &InstallationConfig) -> Result<()> {
-    node::sandboxed::clean::begin(&config.root)?;
+    clean::begin(&config.root)?;
     server::stop(config).await?;
     let root = config.root.clone();
-    tokio::task::spawn_blocking(move || node::sandboxed::clean::clean(&root)).await??;
+    tokio::task::spawn_blocking(move || clean::clean(&root)).await??;
     Ok(())
 }
 

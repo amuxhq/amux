@@ -14,6 +14,7 @@ except that they look after it and it puts itself to sleep.
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | Asks a provider, behind one trait |
 | `node::sandboxes` | A device's side: does what `device`, `setup` and `chores` say |
 | `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
+| [`sandbox-guest`](../crates/sandbox-guest/README.md) | What that does to the machine it is on: its disk, repository, files, programs and memory |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
 How the person's own computer says that it can hold machines, is set up from any
@@ -196,7 +197,7 @@ next told, it refuses calls as asleep, and whoever called wakes it and asks
 again.
 
 The last of settling is to close what the machine's programs have open to
-anywhere outside it (`node/src/sandboxed/connections.rs`). The other end drops a
+anywhere outside it (`sandbox_guest::connections`). The other end drops a
 connection after some minutes of silence, and a machine that stands still hears
 nothing of that. The first message after a wake would go into a dead connection,
 and Linux sends such bytes again for up to a quarter of an hour before it tells
@@ -225,7 +226,7 @@ again.
 
 **Out of memory.** A machine without swap that runs out can stand still for
 minutes: Linux keeps throwing out and reading back the pages programs run from,
-and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)
+and ends nothing. So the sandbox's daemon (`sandbox_guest::memory`)
 watches, with its own pages locked in memory. With under 400 MB left, in memory
 and in swap, it ends the program Linux ranks first, but never amux, Claude,
 Codex or what the system protects, such as Docker. The command that program
@@ -305,7 +306,7 @@ sandbox of it is made from that copy.
 
 **The first agent there works it out,** in the chat its person started and
 before their task. It is told to in its standing instructions
-(`node::sandboxed::instructions`), which never show in the chat. It writes
+(`sandbox_guest::instructions`), which never show in the chat. It writes
 `.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
 of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
 on without waiting. A plain setting it adds to a `.env` file belongs in

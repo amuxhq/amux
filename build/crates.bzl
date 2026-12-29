@@ -121,6 +121,7 @@ CRATES = {
             "//crates/log-file:log-file",
             "//crates/node:node",
             "//crates/os:os",
+            "//crates/sandbox-guest:sandbox-guest",
             "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
@@ -1591,13 +1592,17 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
+            "//crates/git-facts:git-facts",
             "//crates/os:os",
             "//crates/sandbox-core:sandbox-core",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
+            "//crates/workspace-core:workspace-core",
             "//third-party/rust:prost",
             "//third-party/rust:serde_json",
-            "//third-party/rust:sha2"
+            "//third-party/rust:sha2",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing"
         ],
         "when": {},
         "optional": {},

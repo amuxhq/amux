@@ -238,7 +238,7 @@ itself, in Rust. Of an open chat:
   says why ("desk is offline · your draft is kept"), and nothing sends
   it later; once the chat is current, Send sends it. A prompt refused
   because its host could not be reached comes back into the composer with
-  "Not sent: its device is away", as any refused prompt does with its reason.
+  "Not sent: its device is offline", as any refused prompt does with its reason.
   A stop is the exception: one whose host cannot be reached is held, shown
   under the chat's header and on the agent's home row, and the chat's menu
   offers Cancel Stop.

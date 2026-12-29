@@ -205,7 +205,7 @@ while the line stays where it is. Click it again to fold it. A line without
 finishes while you're scrolled up reading stays open, so nothing folds away
 under you, and a turn you opened stays open when you scroll far back and
 return. A turn from
-another device that's away can't be opened until the device is back, and its
+another device that's offline can't be opened until the device is back, and its
 line says so.
 
 Open a chat while the agent is partway through a long turn and it starts at

@@ -490,7 +490,7 @@ fn subagent(look: &Look, it: &RelatedAgent) -> El<Do> {
     let end = match it.standing {
         Some(ChildStanding::Waiting) => needs_you(look),
         Some(ChildStanding::Failed) => mark(icons::FAILED, side, REMOVED),
-        Some(ChildStanding::Away) => mark(icons::OFFLINE, side, FAINT),
+        Some(ChildStanding::Away | ChildStanding::Offline) => mark(icons::OFFLINE, side, FAINT),
         Some(ChildStanding::Running | ChildStanding::Over) | None => nothing(),
     };
     let name = fleet::name(&it.card);

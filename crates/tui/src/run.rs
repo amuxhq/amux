@@ -342,9 +342,7 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     let mut draw = true;
     while !client.over() {
         if draw {
-            crate::terminal::write_begin_frame(terminal.backend_mut())?;
-            terminal.draw(|frame| client.draw(frame))?;
-            crate::terminal::write_end_frame(terminal.backend_mut())?;
+            paint(&mut terminal, client)?;
             drawn_at = tokio::time::Instant::now();
         }
         draw = true;
@@ -369,9 +367,17 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
                     ) && touched_at.is_none_or(|at| at.elapsed() >= TOUCHED_EVERY);
                     client.input(event);
                     // Whatever input is already waiting (a trackpad's burst
-                    // of wheel events) applies before the one redraw.
+                    // of wheel events) applies before the one redraw. But
+                    // what a key does is what is drawn, so what the input
+                    // before it changed is drawn first: Enter typed right
+                    // after a field's first letter presses the button that
+                    // letter made ready.
                     while let Some(event) = ready(&mut events).await {
-                        client.input(event?);
+                        let event = event?;
+                        if client.stale && !matches!(event, Event::Mouse(_)) {
+                            paint(&mut terminal, client)?;
+                        }
+                        client.input(event);
                     }
                     if touched {
                         touched_at = Some(std::time::Instant::now());
@@ -401,6 +407,13 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     drop(terminal);
     guard.restore();
     Ok(client.restart)
+}
+
+fn paint(terminal: &mut Terminal<DottedBackend<io::Stdout>>, client: &mut Client) -> Result<()> {
+    crate::terminal::write_begin_frame(terminal.backend_mut())?;
+    terminal.draw(|frame| client.draw(frame))?;
+    crate::terminal::write_end_frame(terminal.backend_mut())?;
+    Ok(())
 }
 
 /// Asks the amux that took this one's place for its version, which means

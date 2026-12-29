@@ -744,7 +744,7 @@ fn a_signed_out_phone_paired_on_a_signed_in_computer_is_asked_about_once() {
 }
 
 #[test]
-fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_after_a_moment() {
+fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_once_it_says_it_has_none() {
     let mut p = with_phone(Some(ADA), None);
     p.s.walk_to(SetupStep::PairPhone);
     let link = pairing(&p.s.desk).code.clone().expect("a code is up");
@@ -761,8 +761,13 @@ fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_after_a_moment() {
     assert_eq!(at(&p.s.desk), Some(SetupStep::PairPhone));
     p.s.w.advance(3_000);
     p.s.next();
-    assert_eq!(at(&p.s.desk), Some(SetupStep::SignIn));
-    let offer = signing_in(&p.s.desk).offer.clone();
+    // Nothing is offered to one that may have an account already.
+    assert_eq!(at(&p.s.desk), Some(SetupStep::Repositories));
+    assert_eq!(account(&p.s.desk).offer, None);
+    p.s.w.mend(p.s.laptop, p.pixel);
+    p.s.w.settle();
+    p.s.walk_home();
+    let offer = account(&p.s.desk).offer.clone();
     assert!(
         matches!(&offer, Some(SignInOfferView::MayMake { device_name, .. }) if device_name == "pixel"),
         "{offer:?}"

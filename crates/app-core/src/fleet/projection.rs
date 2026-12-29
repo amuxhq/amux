@@ -964,8 +964,11 @@ pub enum ChildStanding {
     Running,
     /// It failed, and stays until the person settles it.
     Failed,
-    /// It was going when its host was last reached.
+    /// It was going when its host was last reached, which only the relay
+    /// reaches now, and that needs a paid plan.
     Away,
+    /// It was going when its host was last reached.
+    Offline,
     /// It finished, was stopped, or sits idle: there is nothing to wait for.
     Over,
 }
@@ -981,7 +984,8 @@ impl ChildStanding {
             RowState::NeedsYou => Self::Waiting,
             RowState::Exited(ExitCause::Failed(_)) if going != Self::Waiting => Self::Failed,
             RowState::Unsupported => Self::Over,
-            RowState::HostAway | RowState::HostOffline if going != Self::Over => Self::Away,
+            RowState::HostAway if going != Self::Over => Self::Away,
+            RowState::HostOffline if going != Self::Over => Self::Offline,
             _ => going,
         }
     }
@@ -990,7 +994,7 @@ impl ChildStanding {
     fn rank(self) -> u8 {
         match self {
             Self::Waiting => 0,
-            Self::Running | Self::Failed | Self::Away => 1,
+            Self::Running | Self::Failed | Self::Away | Self::Offline => 1,
             Self::Over => 2,
         }
     }

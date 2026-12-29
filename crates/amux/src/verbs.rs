@@ -232,8 +232,11 @@ fn listed_state(agent: &Agent, hosts: &[HostEntry], host_name: &str) -> String {
         Some(host) if live && host.revoked() => {
             format!("{host_name} unpaired this device")
         }
-        Some(host) if live && !host.reachable() => {
+        Some(host) if live && matches!(host.reach(), Some(wire::trusted::Reach::Away(_))) => {
             format!("{host_name} is away")
+        }
+        Some(host) if live && !host.reachable() => {
+            format!("{host_name} is offline")
         }
         _ => state(agent),
     }

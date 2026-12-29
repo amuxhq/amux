@@ -630,7 +630,7 @@ fn a_familys_children_stand_by_what_they_wait_for() {
     let header = family_header(&fleet, b"b", b"parent").unwrap();
     for child in &header.children {
         let going = matches!(child.card.name.as_str(), "running" | "waiting");
-        assert_eq!(child.standing == ChildStanding::Away, going, "{child:?}");
+        assert_eq!(child.standing == ChildStanding::Offline, going, "{child:?}");
     }
 }
 

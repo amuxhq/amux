@@ -1,0 +1,10 @@
+{
+  "service": "https://account.example",
+  "subject": "the-release's-account",
+  "name": null,
+  "email": "keeper@example.com",
+  "picture": null,
+  "trial_days": null,
+  "bound_at_ms": 1,
+  "session_token": null
+}

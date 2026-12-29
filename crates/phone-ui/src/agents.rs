@@ -368,7 +368,7 @@ fn none(look: &Look, why: NoAgents, does: Offer<Do>) -> El<Do> {
         }
         NoAgents::None { .. } => {
             let start = button(look, "New Agent", Tone::First, does);
-            let said = "Start an agent on a device and it appears here.";
+            let said = "Start an agent and it appears here.";
             empty(look, "No agents yet", said, start)
         }
     }

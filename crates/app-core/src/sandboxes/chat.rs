@@ -597,8 +597,8 @@ impl Lacks {
 }
 
 impl Known<'_> {
-    /// Only while the first of a repository is set up: nobody can tell from
-    /// here whether it needs one, and later ones do without as this one did.
+    /// Only until a repository is set up: nobody can tell from here whether it
+    /// needs one, and later ones do without as the first did.
     fn lacks(self, profile: &ProfileId, sandbox: &SandboxStatus) -> Option<Lacks> {
         let address = &sandbox.repository;
         let held = self.repository(address);
@@ -615,7 +615,7 @@ impl Known<'_> {
             repository: address.clone(),
             path: ".env".to_owned(),
         });
-        (moves(sandbox) && is_first && !was_asked).then(|| Lacks {
+        (is_first && !was_asked).then(|| Lacks {
             said: words::has_no_env(words::repository(address)),
             add: Button {
                 label: "add it".to_owned(),

@@ -470,7 +470,7 @@ impl Handset<'_> {
                     (true, false) => words,
                     (false, _) => shown.hint,
                 };
-                field.code = shown.hides_keys;
+                field.code = matches!(shown.field, app_core::FieldId::SandboxText(_));
                 field.keys = keys;
                 field.at = at;
                 field.look = Some(look);

@@ -486,7 +486,7 @@ impl Doc {
             doc.line().put("▎ ", ink);
         };
         begin(self);
-        let mut flush = |doc: &mut Self, row: &mut String| {
+        let flush = |doc: &mut Self, row: &mut String| {
             doc.put(std::mem::take(row), theme.code());
         };
         for (at, sign) in words.grapheme_indices(true).chain([(words.len(), "")]) {

@@ -6,13 +6,13 @@ use app_core::sandboxes::{PersonalPage, PersonalRow, SandboxesAct, SheetText, Sk
 use app_core::{Act, ByteKey, FieldId};
 use app_desk::DeskScreen;
 use gui::code::code;
-use gui::el::{Align, El, Item, column, layers, mark, maybe, row, scroll, space, words};
+use gui::el::{El, Item, column, layers, mark, maybe, row, scroll, space, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
 
 use crate::controls::{Controls, Tone, field_frame, small_button, typed_in};
 use crate::fields::lines_field;
-use crate::forms::{aside, card, group, heading, two_lines, wide_page};
+use crate::forms::{group, heading, two_lines, wide_page};
 use crate::sandboxes::{listed, more_for};
 use crate::theme::*;
 use crate::tile::device_tile;

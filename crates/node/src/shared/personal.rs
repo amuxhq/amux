@@ -107,7 +107,10 @@ fn find(home: &Path) -> FindPersonalResponse {
         if is_new && !contents.trim().is_empty() {
             let is_large = contents.len() > shared_values::MAX_VALUE;
             texts.push(FoundText {
-                refused_because: is_large.then(|| too_large(path)).unwrap_or_default(),
+                refused_because: match is_large {
+                    true => too_large(path),
+                    false => String::new(),
+                },
                 path: path.to_owned(),
                 contents,
             });

@@ -261,7 +261,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     /// Words that run over several lines, or one line, for what is looked for
     /// by, a name and an answer on a form. UIKit hides a secret only there.
     private let words = UITextView()
-    private var hidden: HiddenKeys?
+    private var hiddenKeys: HiddenKeys?
     private let line = UITextField()
     private var field: DrawnPageField
     private var core: CoreField?
@@ -295,7 +295,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
             words.smartInsertDeleteType = .no
             words.spellCheckingType = .no
         }
-        if field.hidesKeys { hidden = HiddenKeys(in: words) }
+        if field.hidesKeys { hiddenKeys = HiddenKeys(in: words) }
         line.delegate = self
         line.isSecureTextEntry = field.secret
         field.keyboard(on: line)
@@ -413,13 +413,13 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
 
     func textViewDidBeginEditing(_ textView: UITextView) {
         focusChanged?(true)
-        hidden?.level()
+        hiddenKeys?.level()
     }
     func textViewDidEndEditing(_ textView: UITextView) {
         focusChanged?(false)
-        hidden?.level()
+        hiddenKeys?.level()
     }
-    func textViewDidChangeSelection(_ textView: UITextView) { hidden?.level() }
+    func textViewDidChangeSelection(_ textView: UITextView) { hiddenKeys?.level() }
     func textFieldDidBeginEditing(_ textField: UITextField) {
         focusChanged?(true)
         // Another address is written over the one that stands there. UIKit
@@ -481,7 +481,7 @@ extension DrawnPageField {
 /// Has a text view draw a dot for each letter of the keys in it, but on the
 /// lines where the person is. What it holds, copies and counts stays the words.
 @MainActor
-private final class HiddenKeys: NSObject, @preconcurrency NSTextContentStorageDelegate {
+final class HiddenKeys: NSObject, @preconcurrency NSTextContentStorageDelegate {
     private unowned let words: UITextView
     private var text = ""
     private var keys: [NSRange] = []
@@ -498,9 +498,11 @@ private final class HiddenKeys: NSObject, @preconcurrency NSTextContentStorageDe
         words.textLayoutManager?.textContentManager as? NSTextContentStorage
     }
 
-    /// Has the lines drawn anew that the person came to or left.
-    func level() {
-        let at = words.isFirstResponder ? words.selectedRange : nil
+    /// Shows the lines where the person is now.
+    func level() { show(words.isFirstResponder ? words.selectedRange : nil) }
+
+    /// Has the lines drawn anew that the person came to, at `at`, or left.
+    func show(_ at: NSRange?) {
         let now = at.map { (words.textStorage.string as NSString).lineRange(for: $0) }
         guard now != shows else { return }
         let all = NSRange(location: 0, length: words.textStorage.length)

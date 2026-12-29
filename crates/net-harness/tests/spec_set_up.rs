@@ -548,7 +548,7 @@ async fn a_repositorys_own_script_is_run_and_asks_nobody() {
         assert_eq!(story.in_task(task, "cat node_modules").await, "ready\n");
         assert_eq!(story.in_task(task, "sort -u .git/up").await, "up\n");
         let told = story.in_task(task, TOLD).await;
-        assert!(!told.contains("propose_setup"), "{told}");
+        assert!(!told.contains(".agents/setup"), "{told}");
     }
     assert_eq!(story.sandboxes().len(), 2);
     story.world.end().await;

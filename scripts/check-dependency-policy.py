@@ -48,7 +48,8 @@ CORES_ALLOWED_LOCAL = {
     # a server sandboxes may have is vm-core's rule, a core itself, so an app
     # offers what the server will take.
     "app-core": {
-        "attachments", "highlight", "ui-code", "ui-format", "ui-state", "vm-core", "wire",
+        "attachments", "highlight", "sandbox-core", "ui-code", "ui-format", "ui-state", "vm-core",
+        "wire",
     },
     "app-desk": {"app-core"},
     "app-phone": {"app-core"},

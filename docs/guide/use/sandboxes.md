@@ -325,14 +325,15 @@ can reach the ones in sandboxes too. On **Sandboxes**, choose **Edit** beside
 - **Skills** come with their scripts, and any agent in a sandbox can use them.
   Edit what one says, or remove it.
 
-On a computer that has them already, choose **Import from This Mac…**, or
-**This PC**. amux finds your `CLAUDE.md`, your `AGENTS.md` and your skills, and copies
-the ones you tick. If the two texts differ, pick one. They're copied once: from
-then on you edit them in amux, and the files on your computer stay as they are.
+On a Mac that has them already, choose **Import from This Mac…**. On a PC it
+says **This PC**. amux finds your `CLAUDE.md`, your `AGENTS.md` and your
+skills, and copies the ones you tick. If the two texts differ, pick one.
+They're copied once: from then on you edit them in amux, and the files on your
+computer stay as they are.
 
 A file may have 64 KB, and all of them together 1 MB. amux says which are too
-large. MCP servers, plugins and hooks aren't copied, because they hold sign-ins and
-paths of one computer. If your `CLAUDE.md` pulls in other files with `@`, paste
+large. MCP servers, plugins and hooks aren't copied, because they hold sign-ins
+and paths of one computer. If your `CLAUDE.md` pulls in other files with `@`, paste
 what they say into the text itself.
 
 ## What an agent can read

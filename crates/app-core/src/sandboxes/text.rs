@@ -188,7 +188,7 @@ impl Writing {
         if text == was {
             return true;
         }
-        let mut to = cx.profile(profile);
+        let to = cx.profile(profile);
         self.saving = Some(match self.of {
             SharedText::Instructions if text.trim().is_empty() => {
                 Saving::Gone(to.change(self.of.forget()))

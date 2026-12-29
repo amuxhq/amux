@@ -70,6 +70,9 @@ pub struct Field<A> {
 /// one line.
 type Hides = fn(&str) -> Vec<Range<usize>>;
 
+/// How often the words and the caret had moved, and whether the person looks.
+type Stood = (u64, u64, bool);
+
 /// What the app knows of the caret, and what tells it otherwise.
 type CaretAway<A> = (bool, Rc<dyn Fn(bool) -> A>);
 type Takes<A> = Rc<dyn Fn(&Clip, Range<usize>) -> Option<A>>;
@@ -210,7 +213,7 @@ struct Shared {
     /// caret stands before that shows nothing.
     looks: Cell<bool>,
     /// What is hidden, and the words, caret and look that was found for.
-    hidden: RefCell<Option<((u64, u64, bool), Dotted)>>,
+    hidden: RefCell<Option<(Stood, Dotted)>>,
     /// Moves with the caret and with where it is on screen.
     place: Cell<u64>,
 }
@@ -286,7 +289,7 @@ impl Shared {
         let writing = self.writing.borrow();
         let words = writing.words();
         if self.secret {
-            return Dotted(vec![0..words.len()]);
+            return Dotted(std::iter::once(0..words.len()).collect());
         }
         let Some(hides) = self.hides else {
             return Dotted::default();

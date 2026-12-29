@@ -121,7 +121,6 @@ CRATES = {
             "//crates/log-file:log-file",
             "//crates/node:node",
             "//crates/os:os",
-            "//crates/sandbox-core:sandbox-core",
             "//crates/secret-core:secret-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
@@ -1582,7 +1581,6 @@ CRATES = {
             "//crates/os:os",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
-            "//third-party/rust:base64",
             "//third-party/rust:prost",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2"

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble, told,
+    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble,
 };
 use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
@@ -421,7 +421,8 @@ impl ProfileRuntime {
             Do::Tell { id, fresh_token } => {
                 let config = self.config_for(unit, provider, fresh_token).await?;
                 let config = prost::Message::encode_to_vec(&config);
-                told(&provider.run(&id, APPLY, &config).await?)?;
+                let ran = provider.run(&id, APPLY, &config).await?;
+                ran.worked("it could not be set up")?;
                 self.change_sandbox(unit, |sandbox| sandbox.told = true)?;
                 self.has_its_task(unit.id);
             }

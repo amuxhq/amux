@@ -39,8 +39,8 @@ use crate::shared::sandboxes::{
 const AGAIN: Duration = Duration::from_secs(3);
 /// How long the disk of a clean machine that was set up has to be cleaned and kept.
 const KEPT_WITHIN: Duration = Duration::from_secs(15 * 60);
-/// The longest one call for that may take: a provider may let the search
-/// through the whole disk run for ten minutes.
+/// The longest one try at that may take. A provider may let the cleaning run
+/// for ten minutes.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(11 * 60);
 
 fn failed(said: impl Into<String>) -> ProviderError {
@@ -502,9 +502,7 @@ impl ProfileRuntime {
                     return Err(failed("its machine is starting"));
                 }
                 let ran = provider.run(&there.id, CLEAN, b"").await?;
-                if let Some(said) = setup::cleaned(&ran)? {
-                    return Ok(Err(Seen::Unclean(said)));
-                }
+                ran.worked("it was not cleaned")?;
                 provider.save_copy(&there.id, &name).await?
             }
         };
@@ -526,7 +524,6 @@ impl ProfileRuntime {
     ) -> Result<(), wire::Error> {
         let (seen, copy) = match saved {
             Ok(copy) => (Seen::Kept, Some(copy)),
-            Err(Seen::Unclean(said)) => (Seen::Unclean(left_behind(&said)), None),
             Err(other) => (other, None),
         };
         match now.next(&seen, *uuid::Uuid::new_v4().as_bytes()) {
@@ -745,14 +742,6 @@ impl ProfileRuntime {
             memory_gb: size.memory_gb,
         }))
     }
-}
-
-fn left_behind(said: &str) -> String {
-    format!(
-        "It worked, but it left something secret of the person's on the disk, which every later \
-         sandbox would start with:\n{said}\nRead a secret from the environment or the `.env` file \
-         where it is needed, each time, and have the setup write none of it anywhere else."
-    )
 }
 
 #[cfg(test)]

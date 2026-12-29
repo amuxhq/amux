@@ -75,18 +75,6 @@ exec amux internal sandbox apply";
 /// what the shared list would hold of the sandbox.
 pub const WHOSE: &str = "amux internal sandbox whose";
 
-/// Whether [`APPLY`] worked, or why the machine is to be told again.
-pub fn told(ran: &RunOutput) -> Result<(), ProviderError> {
-    if ran.exit_code == 0 {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&ran.stderr);
-    let last = said.trim().lines().last();
-    Err(ProviderError::busy(
-        last.unwrap_or("it could not be set up"),
-    ))
-}
-
 /// What was asked of the provider for this sandbox.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Asked {

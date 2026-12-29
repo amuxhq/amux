@@ -221,10 +221,9 @@ each time, such as a database, in `.agents/resume`. If the project needs
 settings that your shared `.env` file hasn't got, add those there too: every
 sandbox gets `.env` as you shared it.
 
-amux searches the disk before it keeps it. If your setup wrote a sign-in or a
-secret from a file you shared somewhere else on it, amux doesn't keep that disk.
-It can't see inside compressed files, so don't have a setup pack a secret into
-one.
+Before amux keeps the disk, it takes off your sign-ins and the files you shared.
+Each new sandbox gets them again. What your setup itself wrote stays, so have it
+read a secret where it's needed instead of writing it into another file.
 
 ## While it works
 

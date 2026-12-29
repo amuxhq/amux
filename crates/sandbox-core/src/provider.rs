@@ -154,6 +154,20 @@ pub struct RunOutput {
     pub stderr: Vec<u8>,
 }
 
+impl RunOutput {
+    /// Whether it worked, or else why it is to be run again: the last line it
+    /// left, or `otherwise`.
+    pub fn worked(&self, otherwise: &str) -> Result<(), ProviderError> {
+        if self.exit_code == 0 {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&self.stderr);
+        Err(ProviderError::busy(
+            said.trim().lines().last().unwrap_or(otherwise),
+        ))
+    }
+}
+
 /// Why a provider did not do what it was asked: one for each thing there is
 /// to do about it. `said` is in the provider's own words, unless it says
 /// otherwise.

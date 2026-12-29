@@ -33,14 +33,6 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     }
 
     set_clock(given.sent_at_ms);
-    let held = node::sandboxed::kept(&config.root)?;
-    if held.is_some_and(|held| held.sandbox_id != given.sandbox_id) {
-        // The disk is a copy of another sandbox's. Nothing of who that was
-        // may answer for this one.
-        server::stop(config).await?;
-        node::sandboxed::forget(&config.root)
-            .with_context(|| format!("clearing {}", config.root.display()))?;
-    }
     node::sandboxed::make(&config.root, id, &given)
         .with_context(|| format!("making the sandbox in {}", config.root.display()))?;
     let missing = node::sandboxed::install_programs(&given);
@@ -75,11 +67,7 @@ pub async fn clean(config: &InstallationConfig) -> Result<()> {
     node::sandboxed::clean::begin(&config.root)?;
     server::stop(config).await?;
     let root = config.root.clone();
-    let left = tokio::task::spawn_blocking(move || node::sandboxed::clean::clean(&root)).await??;
-    if !left.is_empty() {
-        eprintln!("{}", left.join("\n"));
-        std::process::exit(sandbox_core::setup::UNCLEAN);
-    }
+    tokio::task::spawn_blocking(move || node::sandboxed::clean::clean(&root)).await??;
     Ok(())
 }
 

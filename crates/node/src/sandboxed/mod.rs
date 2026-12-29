@@ -27,7 +27,6 @@ use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
-use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
@@ -104,18 +103,12 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
         let dir = crate::profiles::profile_dir(root, id);
         identity::install_device_key(&dir, &config.identity).map_err(std::io::Error::other)?;
     }
+    clean::is_used(root)?;
     links::for_amux(root, id)?;
     match kept(root)? {
         Some(_) => Ok(()),
         None => keep(root, config),
     }
-}
-
-/// Clears `root` of the sandbox it was, on a disk copied from that one's
-/// machine, whose id [`make`] replaces. Its programs stay.
-pub fn forget(root: &Path) -> std::io::Result<()> {
-    forget_but(root, &["bin", IS_SET_UP])?;
-    blank_machine_id()
 }
 
 /// Two machines with one id are taken for one by what runs on them. The next
@@ -127,7 +120,7 @@ fn blank_machine_id() -> std::io::Result<()> {
 /// Where this machine's whole disk is.
 fn disk() -> PathBuf {
     // A pretend machine is a folder of somebody's computer, whose own disk
-    // is nothing to write to or search.
+    // is nothing to write to.
     #[cfg(any(test, feature = "testing"))]
     let disk = std::env::var_os("AMUX_TEST_DISK").expect("AMUX_TEST_DISK names the disk");
     #[cfg(not(any(test, feature = "testing")))]
@@ -885,20 +878,11 @@ impl Sandboxed {
 /// sent it, so a device that has not heard of a removal does not undo it;
 /// of everything else the newest telling does. What it was made for is said
 /// once, and kept.
-///
-/// On a machine whose disk will be copied the first of each secret stands: its
-/// setup may have written that one anywhere, and the disk is searched for the
-/// ones held here before it is kept.
 fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let mut values = list(held);
-    let will_be_copied = matches!(held.work, Some(sandbox_config::Work::MakeCopy(_)));
     for value in given.values.iter().cloned() {
         if let Some((name, entry)) = read_entry(value) {
-            let is_secret =
-                name.starts_with("sign-in/") || name.starts_with(sandbox_guest::files::FILE);
-            if !(will_be_copied && is_secret && values.entry(&name).is_some()) {
-                values.take(name, entry);
-            }
+            values.take(name, entry);
         }
     }
     let mut config = match given.sent_at_ms >= held.sent_at_ms {
@@ -997,7 +981,7 @@ mod tests {
         assert_eq!(path, "/root/.bun/bin:/usr/bin:/opt/tools");
     }
 
-    use wire::{MakeCopyWork, SharedValue, Stamp};
+    use wire::{SharedValue, Stamp};
 
     use super::*;
 
@@ -1056,42 +1040,6 @@ mod tests {
             vec![
                 value("sign-in/codex", 55, Some("new")),
                 value("standing/phone", 40, Some("removed")),
-            ]
-        );
-    }
-
-    /// Its setup may have written what it was given anywhere, and the disk is
-    /// searched for what is held. A phone removed meanwhile is still removed.
-    #[test]
-    fn a_disk_that_will_be_copied_keeps_the_secrets_its_setup_had() {
-        let env = "file/github.com/acme/shop//.env";
-        let held = SandboxConfig {
-            sent_at_ms: 50,
-            work: Some(sandbox_config::Work::MakeCopy(MakeCopyWork::default())),
-            values: vec![
-                value(env, 10, Some("old")),
-                value("sign-in/github", 10, Some("old")),
-                value("standing/phone", 10, Some("yours")),
-            ],
-            ..SandboxConfig::default()
-        };
-        let given = SandboxConfig {
-            sent_at_ms: 60,
-            values: vec![
-                value(env, 55, Some("new")),
-                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
-                value("sign-in/github", 55, None),
-                value("standing/phone", 55, Some("removed")),
-            ],
-            ..SandboxConfig::default()
-        };
-        assert_eq!(
-            merged(&held, given).values,
-            vec![
-                value(env, 10, Some("old")),
-                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
-                value("sign-in/github", 10, Some("old")),
-                value("standing/phone", 55, Some("removed")),
             ]
         );
     }

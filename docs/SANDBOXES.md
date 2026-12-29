@@ -283,18 +283,18 @@ before making it, so it carries on after a restart from any step. No task waits
 for it. Unpairing it leaves the making to whoever says yes, or updates the
 copy, next.
 
-**No secret stays in a copy.** `amux internal sandbox clean` runs on the
-clean machine once the script worked: it stops the daemon for good, takes away
-everything amux put there (keys, sign-ins, shared files, the profile), then
-reads the whole disk for the value of every secret the sandbox was given, as
-it is and in base64. If one is found the script has failed, and its agent is
-told which secret and where. A script that has one written in it is not even
-proposed. A shared file that was put there is looked for whatever Git says by
-then, since the script may have added or committed it. It does not see inside
-compressed files or freed blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
-taken for a secret. A file of another form is looked for whole, and by the
-parts of it that a machine made: by its every line, `adapter: postgresql` would
-have every disk refused.
+**What amux put there is on no copy.** `amux internal sandbox clean` runs on
+the clean machine once the script worked: it stops the daemon for good and takes
+away everything amux put there (keys, sign-ins, shared files, the profile). It
+marks the disk as cleaned, so that asking again costs nothing, and the mark goes
+as the disk becomes a sandbox's. What the script itself wrote of a shared file
+stays: no agent ran there, and every sandbox made from the copy is given the same
+files.
+
+A script that has a secret written in it is not proposed. An ordinary setting in
+a `.env` file, such as `PORT=3000`, is not taken for a secret. A file of another
+form is one whole, and so are the parts of it that a machine made: by its every
+line, a script that says `adapter: postgresql` would be refused.
 
 **A shared file never goes over one in Git.** The sandbox leaves a file its
 branch has as the branch has it, since an ordinary commit would publish the

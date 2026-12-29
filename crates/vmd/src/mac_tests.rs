@@ -18,6 +18,7 @@ fn mac(amux: &Path) -> Mac {
         },
         kept: PathBuf::new(),
         is_over: Arc::default(),
+        twice: Mutex::default(),
     }
 }
 

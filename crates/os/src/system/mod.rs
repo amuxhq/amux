@@ -57,6 +57,16 @@ pub fn process_memory(pid: crate::Pid) -> io::Result<MemorySample> {
     imp::process_memory(pid)
 }
 
+/// What the process `pid` wrote, in bytes, wherever that is by now. A Mac counts
+/// a page twice in [`process_memory`] that a virtual machine and the process
+/// that holds it both use; here it is one. Every page is looked at, which takes
+/// up to a tenth of a second where there are gigabytes of them. Returns
+/// `Unsupported` anywhere but on a Mac.
+#[cfg(unix)]
+pub fn written_memory(pid: crate::Pid) -> io::Result<u64> {
+    imp::written_memory(pid)
+}
+
 /// How long the calling thread has run on a processor, which on a busy
 /// machine is less than the time that passed. Returns `Unsupported` on
 /// Windows, which counts it only by the scheduler's 16 ms tick.

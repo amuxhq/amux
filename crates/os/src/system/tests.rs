@@ -56,3 +56,23 @@ fn open_file_limit_can_be_raised() {
         assert!(effective >= 256, "effective limit {effective}");
     }
 }
+
+/// What was only asked for isn't written, and what was written is, at once.
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+#[test]
+fn a_process_has_the_memory_it_wrote() {
+    const SIZE: usize = 256 << 20;
+    let has = || super::written_memory(std::process::id()).unwrap();
+    if super::written_memory(std::process::id()).is_err() {
+        return; // Only a Mac says.
+    }
+    let before = has();
+    let mut some = vec![0u8; SIZE];
+    let asked = has();
+    some.iter_mut().step_by(4096).for_each(|byte| *byte = 1);
+    let written = has();
+    drop(std::hint::black_box(some));
+    let half = SIZE as u64 / 2;
+    assert!(asked < before + half, "{before}, {asked}");
+    assert!(written > asked + half, "{asked}, {written}");
+}

@@ -79,7 +79,14 @@ fn is_due(at: &mut Option<Instant>, every: Duration) -> bool {
 }
 
 impl Found {
-    fn holds(&mut self, held_mib: u64) {
+    /// What leaves only gives back. A Mac counts what is read of a machine to
+    /// save it once more, up to all of it, and others would be stopped for
+    /// memory that nobody took.
+    fn holds(&mut self, held_mib: u64, is_leaving: bool) {
+        let held_mib = match is_leaving {
+            true => held_mib.min(self.held_mib),
+            false => held_mib,
+        };
         let now = Instant::now();
         if let Some(at) = self.at {
             let since = now - at;
@@ -123,6 +130,11 @@ impl Held {
         most.min(lock(&self.made).size.memory_mib.into())
     }
 
+    fn is_leaving(&self) -> bool {
+        let work = lock(&self.work);
+        work.want == Want::Asleep && work.under_way > 0
+    }
+
     fn starting(&self, most: u64) -> Awake {
         Awake {
             is_watched: lock(&self.found).watchers > 0,
@@ -131,10 +143,7 @@ impl Held {
     }
 
     fn awake(&self, most: u64) -> Awake {
-        let is_leaving = {
-            let work = lock(&self.work);
-            work.want == Want::Asleep && work.under_way > 0
-        };
+        let is_leaving = self.is_leaving();
         let size_mib = self.size_mib(most);
         let found = lock(&self.found);
         Awake {
@@ -166,7 +175,7 @@ impl Service {
             };
             // One that only just started may not be found yet.
             if let Some(mib) = mib {
-                lock(&held.found).holds(mib);
+                lock(&held.found).holds(mib, held.is_leaving());
             }
         }
     }
@@ -575,6 +584,29 @@ fn drop_memory(files: &[Arc<Held>], which: Vec<usize>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_that_is_being_saved_never_counts_for_more() {
+        let long_ago = Instant::now() - Duration::from_secs(1);
+        let mut found = Found {
+            held_mib: 1700,
+            at: Some(long_ago),
+            ..Found::default()
+        };
+        found.holds(2900, true);
+        assert_eq!((found.held_mib, found.grows_mib), (1700, 0));
+        found.at = Some(long_ago);
+        found.holds(400, true);
+        assert_eq!(found.held_mib, 400);
+        found.at = Some(long_ago);
+        found.holds(900, false);
+        assert_eq!(found.held_mib, 900);
+        assert!(
+            (400..=500).contains(&found.grows_mib),
+            "{}",
+            found.grows_mib
+        );
+    }
 
     /// A disk that is set aside in one file never gets smaller, and to say it
     /// had would leave its person looking for the room.

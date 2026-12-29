@@ -183,6 +183,57 @@ mod host_metrics {
         })
     }
 
+    /// `struct proc_regioninfo`.
+    #[repr(C)]
+    struct Region {
+        kinds: [u32; 4],
+        offset: u64,
+        behavior: u32,
+        user_wired_count: u32,
+        user_tag: u32,
+        pages_resident: u32,
+        pages_shared_now_private: u32,
+        pages_swapped_out: u32,
+        pages_dirtied: u32,
+        counts: [u32; 7],
+        address: u64,
+        size: u64,
+    }
+
+    pub(in crate::system) fn written_memory(pid: Pid) -> io::Result<u64> {
+        const PROC_PIDREGIONINFO: libc::c_int = 7;
+        let pid = libc::pid_t::try_from(pid)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "pid exceeds pid_t"))?;
+        let mut pages = 0;
+        let mut at = 0;
+        loop {
+            let mut region = MaybeUninit::<Region>::zeroed();
+            let size = size_of::<Region>() as libc::c_int;
+            // SAFETY: there is room for one region of that size.
+            let wrote = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    PROC_PIDREGIONINFO,
+                    at,
+                    region.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if wrote != size {
+                // It answers none past the last region.
+                return match at {
+                    0 => Err(io::Error::last_os_error()),
+                    // SAFETY: sysconf has no pointer arguments.
+                    _ => Ok(pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64),
+                };
+            }
+            // SAFETY: the kernel filled all of it, and any bytes are numbers.
+            let region = unsafe { region.assume_init() };
+            pages += u64::from(region.pages_dirtied) + u64::from(region.pages_swapped_out);
+            at = region.address + region.size;
+        }
+    }
+
     fn sample_via_rusage(pid: libc::pid_t) -> io::Result<MemorySample> {
         let mut usage = MaybeUninit::<libc::rusage_info_v0>::zeroed();
         // SAFETY: the buffer has the exact layout requested by
@@ -303,7 +354,14 @@ mod host_metrics {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) use host_metrics::written_memory;
 pub(super) use host_metrics::{machine_model, process_memory};
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn written_memory(_: crate::Pid) -> std::io::Result<u64> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
 
 pub(super) fn thread_time() -> std::io::Result<std::time::Duration> {
     time_of(libc::CLOCK_THREAD_CPUTIME_ID)

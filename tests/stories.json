@@ -432,6 +432,11 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "usage.sandboxes",
+      "shows": "What the companies sandboxes run at charge, two by use and one with hours left in its plan, beside two subscriptions, and what agents used with those in sandboxes.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "usage.today",
       "shows": "Accounts well within their limits, and today's use by the hour.",
       "clients": ["phone", "terminal", "desktop"]

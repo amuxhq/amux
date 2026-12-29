@@ -45,6 +45,10 @@ fn boat() -> wire::SandboxProviderStatus {
         sizes: vec![size(8, 4), size(16, 8)],
         default_size: Some(size(8, 4)),
         resizes: true,
+        usage: Some(wire::SandboxProviderUsage {
+            billing_url: "https://boat.dev/dashboard?tab=billing".into(),
+            ..Default::default()
+        }),
         ..Default::default()
     }
 }

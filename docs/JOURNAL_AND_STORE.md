@@ -602,6 +602,7 @@ The rest:
 | `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |
 | `activity` | What this host's own agents used, one row per quarter of an hour, agent, account and model: tokens by how they were read and written, the time their turns worked, and the cost where the provider said one. A quarter of an hour, because every time zone's hours and days start on one. Filed from a step's `usage` in the transaction that commits the step and moves `ingest_cursor`, so whatever stops the daemon, each step counts once. |
 | `activity_agents` | The agents activity is filed under, as they were last known (provider, name, repository). They outlive their rows in `agents`, so what a deleted agent used still has a name. |
+| `sandbox_activity`, `sandbox_activity_agents` | The same of the agents in each sandbox this host looks after, as the sandbox said over the link to it. The sandbox is part of both keys, and is the one the link is to, so what one says of its agents never stands in place of this host's own or another sandbox's. What it says of a stretch replaces what it said before. |
 | `host_providers` | What each paired host last said its providers offer, its accounts among them, so a phone that starts while its hosts sleep still shows what is left. Replaced when the host says more, and gone when it is unpaired. |
 | `item_pools` | Running byte totals of `items` and `turns` per `origin_host`, maintained by triggers for retention sweeps (see [Retention](#retention)). |
 
@@ -916,7 +917,8 @@ directory, and the own budget counts rows, not blob files.
 **Activity** is kept 90 days, three times the longest range a client shows,
 and takes neither budget. Deleting an agent, or a sweep taking it, leaves what
 it used; its row in `activity_agents` goes with the last of its activity, and
-an account nobody is signed in to goes the same way.
+an account nobody is signed in to goes the same way. What sandboxes used
+is kept as long, whether they are there still or not.
 
 The budgets and K are listed in [parameters](PARAMETERS.md).
 

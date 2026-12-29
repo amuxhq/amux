@@ -217,6 +217,7 @@ pub fn all() -> Vec<Story> {
         // Usage.
         whole("usage.overview", pages::usage_overview),
         whole("usage.account", pages::usage_account),
+        whole("usage.sandboxes", pages::usage_sandboxes),
         story("usage.today", pages::usage_today),
         story("usage.no-limits", pages::usage_no_limits),
         story("usage.blocked", pages::usage_blocked),

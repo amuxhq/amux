@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use app_core::usage::{Charged, charged};
 use app_core::{
     AccountOn, ActivityRange, LimitStanding, UsageView, activity_edges, activity_view, usage_view,
 };
@@ -10,7 +11,8 @@ use jiff::tz::TimeZone;
 use ui_state::{FleetMsg, FleetState};
 use wire::{
     AccountOnHost, ActivityAgent, ActivityRow, GetActivityResponse, HostEntry, LimitWindow, Limits,
-    ProviderAccount, ProviderOnHost, ResetCredit, ResetCredits, inventory_event, trusted,
+    ProviderAccount, ProviderOnHost, ResetCredit, ResetCredits, SandboxAllowance,
+    SandboxProviderUsage, host_entry, inventory_event, trusted,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -82,6 +84,7 @@ fn account(
             ..Default::default()
         }),
         tokens_7d,
+        sandbox_tokens_7d: 0,
         current: true,
     }
 }
@@ -341,6 +344,7 @@ fn accounts_are_listed_by_email_then_this_device_then_the_others() {
             AccountOn::AnyDevice => account.email.clone(),
             AccountOn::ThisDevice => "this".into(),
             AccountOn::Device { name } => name.clone(),
+            AccountOn::Sandboxes => "sandboxes".into(),
         });
         let read: Vec<String> = read.collect();
         assert_eq!(read, ["a@b.c", "b@b.c", "this", "box", "zoo"], "{plan}");
@@ -422,7 +426,7 @@ fn agent(id: &[u8], provider: &str, name: &str, repository: &str) -> ActivityAge
         provider: provider.into(),
         name: name.into(),
         repository: repository.into(),
-        deleted: false,
+        ..Default::default()
     }
 }
 
@@ -559,4 +563,194 @@ fn activity_adds_up_across_hosts_and_folds_every_way() {
     let codex = view.of(&wire::ByteKey(b"x".to_vec())).unwrap();
     assert_eq!((codex.used.tokens, codex.agents.len()), (1_500, 1));
     assert_eq!(codex.bars.len(), 2);
+}
+
+/// A sandbox of the person's, asleep, whose Claude does not say whose it is.
+fn sandbox(id: &[u8], limits: Vec<LimitWindow>) -> HostEntry {
+    let unnamed = account("claude", id, ProviderAccount::default(), limits, 1_000_000);
+    let mut host = host(id, false, vec![offers("claude", vec![unnamed])]);
+    if let Some(host_entry::Standing::Trusted(trusted)) = &mut host.standing {
+        trusted.sandbox = true;
+        trusted.reach = Some(trusted::Reach::Asleep(wire::Asleep::default()));
+    }
+    host
+}
+
+/// What a device answers that holds what an agent used in a sandbox.
+fn holds(sandbox: &[u8], own: u64, theirs: u64) -> GetActivityResponse {
+    let claude = ProviderAccount::default().key_in_sandboxes("claude");
+    GetActivityResponse {
+        agents: vec![
+            agent(b"1", "claude", "Ship it", "github.com/a/amux"),
+            ActivityAgent {
+                sandbox_id: sandbox.to_vec(),
+                deleted: true,
+                ..agent(b"2", "claude", "Try it", "github.com/a/amux")
+            },
+        ],
+        rows: vec![
+            row(0, b"c", 0, "claude-opus-5-5", own),
+            row(0, &claude, 1, "claude-opus-5-5", theirs),
+        ],
+    }
+}
+
+/// Both devices hold what one sandbox used, each less of some of it. A sandbox
+/// is no device, whether it is there still or not.
+#[test]
+fn a_sandbox_counts_once_whoever_holds_what_it_used() {
+    let gone = b"gone";
+    let fleet = fleet(vec![
+        host(MAC, true, vec![]),
+        host(BOX, true, vec![]),
+        sandbox(b"other", vec![]),
+    ]);
+    let mut answers = HashMap::from([
+        (MAC.to_vec(), holds(gone, 1_000, 500)),
+        (BOX.to_vec(), holds(gone, 2_000, 700)),
+    ]);
+    let mac = answers.get_mut(MAC).unwrap();
+    let account = mac.rows[1].account_key.clone();
+    mac.rows.push(row(1, &account, 1, "claude-opus-5-5", 40));
+    let edges = [0, HOUR, 2 * HOUR];
+    let view = activity_view(&fleet, MAC, ActivityRange::Today, &edges, &answers);
+    assert_eq!(view.all.used.tokens, 1_000 + 2_000 + 700 + 40);
+    assert_eq!((view.devices, &view.missing[..]), (2, &[][..]));
+    assert_eq!(view.all.agents.len(), 3);
+}
+
+/// A provider doesn't say in a sandbox whose sign-in it works on. It is the
+/// one account a device of the person's is signed in to.
+#[test]
+fn what_sandboxes_work_on_is_the_account_their_devices_have() {
+    let mut used = account("claude", MAC, person("a@b.c"), vec![], 10);
+    used.sandbox_tokens_7d = 700;
+    let mut also = account("claude", BOX, person("a@b.c"), vec![], 20);
+    also.sandbox_tokens_7d = 500;
+    let sandboxes = || {
+        [
+            sandbox(b"one", vec![window(300, 20.0, HOUR)]),
+            sandbox(b"two", vec![]),
+        ]
+    };
+    let devices = [
+        host(MAC, true, vec![offers("claude", vec![used.clone()])]),
+        host(BOX, true, vec![offers("claude", vec![also])]),
+    ];
+    let all = fleet(devices.into_iter().chain(sandboxes()).collect());
+    let [account] = &usage_view(&all, MAC, NOW).accounts[..] else {
+        panic!("they are one account");
+    };
+    assert_eq!((&*account.email, account.tokens_7d), ("a@b.c", 730));
+    assert_eq!(account.limits[0].left_percent, 80);
+    // What was used there is on its page.
+    let answers = HashMap::from([(MAC.to_vec(), holds(b"one", 0, 700))]);
+    let view = activity_view(&all, MAC, ActivityRange::Today, &[0, HOUR], &answers);
+    assert_eq!(view.of(&account.key).unwrap().used.tokens, 700);
+
+    // Somebody with a phone alone has just the sandboxes' account.
+    let mut phone = host(b"phone", true, vec![]);
+    phone.host.as_mut().unwrap().platform = wire::Platform::Ios as i32;
+    let alone = fleet([phone].into_iter().chain(sandboxes()).collect());
+    let [account] = &usage_view(&alone, b"phone", NOW).accounts[..] else {
+        panic!("they are one account");
+    };
+    assert_eq!(
+        (&account.on, account.signed_in),
+        (&AccountOn::Sandboxes, true)
+    );
+}
+
+#[test]
+fn a_company_says_what_is_left_or_spent_and_nothing_it_does_not_know_now() {
+    const DAY: i64 = 24 * HOUR;
+    let today = NOW - 6 * HOUR;
+    let read = |at_ms| SandboxProviderUsage {
+        read_at_ms: at_ms,
+        ..Default::default()
+    };
+    let spent = |at_ms, today, month| SandboxProviderUsage {
+        spent_today_micros: today,
+        spent_week_micros: Some(4_100_000),
+        spent_month_micros: month,
+        ..read(at_ms)
+    };
+    let hours = |hours_left, renews_at_ms| SandboxProviderUsage {
+        allowance: Some(SandboxAllowance {
+            hours_left,
+            hours: 555.56,
+            renews_at_ms,
+        }),
+        ..spent(NOW, Some(0), None)
+    };
+    let said = |usage: &SandboxProviderUsage| match charged(usage, today, NOW) {
+        Charged::Nothing => "nothing".to_owned(),
+        Charged::Spent { today, week, month } => {
+            let each = [today, week, month].map(|it| it.unwrap_or("-".into()));
+            each.join(" ")
+        }
+        Charged::Hours(left) => {
+            let standing = left.window.standing;
+            format!("{} {standing:?} {}", left.left, left.of)
+        }
+    };
+    let of = "Of the 555 hours in your plan";
+    for (what, usage, says) in [
+        (
+            "never read",
+            SandboxProviderUsage::default(),
+            "nothing".to_owned(),
+        ),
+        ("it said nothing", read(NOW), "nothing".to_owned()),
+        (
+            "spent",
+            spent(NOW, Some(600_000), Some(9_720_000)),
+            "$0.60 $4.10 $9.72".to_owned(),
+        ),
+        (
+            "no month is kept",
+            spent(NOW, Some(0), None),
+            "$0.00 $4.10 -".to_owned(),
+        ),
+        (
+            "next to nothing",
+            spent(NOW, Some(3), None),
+            "<$0.01 $4.10 -".to_owned(),
+        ),
+        (
+            "read yesterday",
+            spent(today - 1, Some(1), None),
+            "nothing".to_owned(),
+        ),
+        (
+            "read long ago",
+            spent(NOW - 2 * HOUR, Some(1), None),
+            "nothing".to_owned(),
+        ),
+        // Hours come before what they are worth.
+        (
+            "left",
+            hours(212.4, NOW + 5 * DAY),
+            format!("212 h Fine {of}"),
+        ),
+        // A tenth of them, and three days: they last.
+        (
+            "few left",
+            hours(55.0, NOW + 2 * DAY),
+            format!("55 h Fine {of}"),
+        ),
+        (
+            "gone too soon",
+            hours(55.0, NOW + 15 * DAY),
+            format!("55 h NearlyOut {of}"),
+        ),
+        (
+            "none left",
+            hours(0.0, NOW + 5 * DAY),
+            format!("0 h Blocked {of}"),
+        ),
+        ("renewed since", hours(3.0, NOW - 1), "nothing".to_owned()),
+    ] {
+        assert_eq!(said(&usage), says, "{what}");
+    }
 }

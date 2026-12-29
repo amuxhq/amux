@@ -270,7 +270,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
-| `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
+| `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. What the host heard from sandboxes is among it, each agent with its `sandbox_id`. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
 | `RefreshLimits` | nothing | Reads the limits of every account the host's providers are signed in to again. Answered as soon as the reads are asked for; what they find shows on the host's entry |
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
@@ -1475,6 +1475,24 @@ to every phone.
 answers `GetActivity` with it; a client asks every host it can reach and adds
 the answers up, saying which did not answer. It asks while a page shows the
 answer and again when a host's entry says its totals moved.
+
+**A sandbox is never asked.** It is asleep most of the time and gone in the
+end, so while it is awake each device that looks after it follows
+`FollowActivity`, and keeps what it hears. Each message stands in place of
+everything that sandbox said from `from_ms` on, so a device that was away, or
+hears a stretch again as it grows, counts nothing twice. Several devices may
+hold the same sandbox's rows, and one that was away less of them: of each row a
+client takes the larger figures, and counts it once. A sandbox signed in with a
+token has no email to file its work under. The key it uses is then the same in
+every sandbox, and a client files it under the account the person's devices are
+signed in to where there is one, and by itself where there are several or none.
+
+**What a provider of sandboxes charged is on its status,**
+`SandboxProviderStatus.usage`, and is read only when a client asks with
+`ReadProviderUsage`: as its page opens and every few minutes while it is open.
+A daemon asks a provider at most once a minute, however many clients ask it. A
+figure is absent where a provider does not say it, and all of them are after a
+reading that failed, which is no trouble of any sandbox's.
 
 Costs are what the same work would cost bought by the token: the provider's
 own word where it gives one (Claude), else the price compiled into the

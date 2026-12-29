@@ -307,6 +307,18 @@ impl<'a> Known<'a> {
         self.said.providers.iter().find(|one| one.provider_id == id)
     }
 
+    /// Those that are somebody else's, who charges for them.
+    pub(crate) fn companies(self) -> impl Iterator<Item = &'a wire::SandboxProviderStatus> {
+        let providers = self.said.providers.iter();
+        providers.filter(|at| at.kind() != wire::SandboxProviderKind::Server)
+    }
+
+    /// Where a provider shows its bills.
+    pub(crate) fn billing(self, id: &[u8]) -> Option<&'a str> {
+        let url = &*self.provider(id)?.usage.as_ref()?.billing_url;
+        Some(url).filter(|url| !url.is_empty())
+    }
+
     pub(crate) fn repository(self, address: &str) -> Option<&'a wire::SandboxRepositoryStatus> {
         let mut repositories = self.said.repositories.iter();
         repositories.find(|one| one.address == address)

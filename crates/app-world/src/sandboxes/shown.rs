@@ -86,6 +86,10 @@ impl Sandboxes {
             sizes: vec![size(8, 4), size(16, 8), size(32, 16)],
             default_size: Some(size(8, 4)),
             resizes: true,
+            usage: Some(wire::SandboxProviderUsage {
+                billing_url: "https://boat.dev/dashboard?tab=billing".to_owned(),
+                ..Default::default()
+            }),
             ..Default::default()
         }];
         self.said.sign_ins = ["claude", "codex", "github"].map(signed_in).into();
@@ -151,6 +155,56 @@ impl Sandboxes {
             })
             .into();
         self.said.providers.push(runs_on(host, name));
+    }
+
+    /// They run here, on `server` and at three companies, which said at `now`
+    /// what they charged.
+    pub fn charged(&mut self, here: Vec<u8>, server: Vec<u8>, now: i64) {
+        use wire::SandboxProviderKind::{Boat, E2b, Sprites};
+        self.all_well();
+        let company = |id: &[u8], kind: wire::SandboxProviderKind, label: &str, usage| {
+            wire::SandboxProviderStatus {
+                provider_id: id.to_vec(),
+                kind: kind as i32,
+                label: label.to_owned(),
+                usage: Some(wire::SandboxProviderUsage {
+                    read_at_ms: now,
+                    billing_url: format!("https://{label}.invalid/billing"),
+                    ..usage
+                }),
+                ..Default::default()
+            }
+        };
+        let reckoned = |today, week, month| wire::SandboxProviderUsage {
+            spent_today_micros: Some(today),
+            spent_week_micros: Some(week),
+            spent_month_micros: month,
+            is_reckoned: true,
+            ..Default::default()
+        };
+        const DAY: i64 = 24 * 60 * 60_000;
+        let plan = wire::SandboxProviderUsage {
+            plan: "$20 plan".to_owned(),
+            spent_today_micros: Some(120_000),
+            allowance: Some(wire::SandboxAllowance {
+                hours_left: 212.4,
+                hours: 555.56,
+                renews_at_ms: now + 5 * DAY + DAY / 3,
+            }),
+            ..Default::default()
+        };
+        self.said.providers = vec![
+            company(BOAT, Boat, "ada@example.com", plan),
+            company(
+                b"fly",
+                Sprites,
+                "acme",
+                reckoned(600_000, 4_100_000, Some(9_720_000)),
+            ),
+            company(b"e2b", E2b, "team", reckoned(0, 1_350_000, None)),
+            runs_on(here, ""),
+            runs_on(server, ""),
+        ];
     }
 
     /// Nobody has said whose this device is, and boat has machines from

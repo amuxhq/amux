@@ -1,7 +1,7 @@
 //! The usage page: each account's limits, its resets to redeem, and what
 //! agents used over a range, as the core holds them.
 
-use app_core::usage::{ActivityPage, RedeemStanding, Summed, UsagePage};
+use app_core::usage::{ActivityPage, Charged, RedeemStanding, SandboxCharges, Summed, UsagePage};
 use app_core::{
     AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ProviderPart,
     ResetRedeemed, ResetView, UsageAccount, UsedView,
@@ -41,6 +41,9 @@ pub(super) fn draw(doc: &mut Doc, page: &UsagePage, now_ms: i64) {
         None => {
             doc.put("Usage", theme.emphasis());
             accounts(doc, page);
+            if let Some(charges) = &page.sandboxes {
+                sandboxes(doc, charges, now_ms);
+            }
         }
     }
     activity(doc, page);
@@ -94,7 +97,7 @@ fn accounts(doc: &mut Doc, page: &UsagePage) {
     if lines.is_empty() {
         return;
     }
-    heading(doc, "Limits", None);
+    heading(doc, "Subscriptions", None);
     let column = Column::of(lines.iter().filter_map(|line| line.account.tightest()));
     for (at, line) in lines.into_iter().enumerate() {
         if at > 0 {
@@ -124,6 +127,65 @@ fn accounts(doc: &mut Doc, page: &UsagePage) {
     }
 }
 
+/// What each company sandboxes run at charges, or has left.
+fn sandboxes(doc: &mut Doc, charges: &SandboxCharges, now_ms: i64) {
+    const MONEY: usize = 9;
+    let theme = doc.theme;
+    heading(doc, "Sandboxes", None);
+    let has_month = LABEL_COL + 40 + 3 * MONEY + MARGIN <= doc.width;
+    let columns = 2 + usize::from(has_month);
+    let edge = doc.width - MARGIN;
+    let put = |doc: &mut Doc, words: [&str; 3], styles: [Style; 3]| {
+        for (at, (words, style)) in words.into_iter().zip(styles).take(columns).enumerate() {
+            let end = edge - MONEY * (columns - 1 - at);
+            doc.pad_to(end.saturating_sub(text::str_width(words)))
+                .put(words, style);
+        }
+    };
+    let has_money = |figures: &Charged| matches!(figures, Charged::Spent { .. });
+    if charges.companies.iter().any(|it| has_money(&it.figures)) {
+        doc.lines.push(Line::default());
+        put(doc, ["today", "7 days", "30 days"], [theme.faint(); 3]);
+    }
+    for company in &charges.companies {
+        doc.line().put("  ", theme.muted());
+        match company.open.ready() {
+            Some(act) => {
+                let act = app_term::TermIntent::Act(act.clone());
+                doc.press(&company.name, theme.bright(), act);
+            }
+            None => {
+                doc.put(&company.name, theme.bright());
+            }
+        }
+        if !company.about.is_empty() {
+            doc.put(format!("  {}", company.about), theme.muted());
+        }
+        match &company.figures {
+            Charged::Nothing => {}
+            Charged::Spent { today, week, month } => {
+                let words = [today, week, month].map(|it| it.as_deref().unwrap_or(""));
+                put(doc, words, [theme.text(), theme.muted(), theme.muted()]);
+            }
+            Charged::Hours(hours) => {
+                let words = Words {
+                    window: "This month".to_owned(),
+                    left: format!("{} left", hours.left),
+                    resets: local_time(hours.renews_at_ms)
+                        .map(|at| format!("resets {}", at.strftime("%-d %b"))),
+                    under: pace_words(&hours.window, now_ms).or(Some(hours.of.clone())),
+                };
+                let column = Column {
+                    window: text::str_width(&words.window),
+                    left: text::str_width(&words.left),
+                };
+                metered(doc, &hours.window, words, column);
+            }
+        }
+    }
+    doc.para(&charges.note, LABEL_COL, theme.faint());
+}
+
 fn limits(doc: &mut Doc, account: &UsageAccount, now_ms: i64) {
     let theme = doc.theme;
     let read = account.read_at_ms.map(|read| match now_ms - read {
@@ -143,31 +205,52 @@ fn limits(doc: &mut Doc, account: &UsageAccount, now_ms: i64) {
 /// A window: how long it runs, what is left of it and when it resets,
 /// and under it when it runs out if that comes first.
 fn limit(doc: &mut Doc, limit: &LimitView, column: Column, now_ms: i64) {
+    let resets = limit.resets_at_ms.filter(|_| now_ms > 0);
+    let words = Words {
+        window: window_words(limit),
+        left: left_words(limit),
+        resets: resets.map(|at| format!("resets {}", moment(at, now_ms))),
+        under: pace_words(limit, now_ms),
+    };
+    metered(doc, limit, words, column);
+}
+
+/// What is said around a meter.
+struct Words {
+    window: String,
+    left: String,
+    resets: Option<String>,
+    under: Option<String>,
+}
+
+fn metered(doc: &mut Doc, limit: &LimitView, words: Words, column: Column) {
     let theme = doc.theme;
     let width = doc.width;
+    let left = words.left;
     doc.line().put("  ", theme.muted());
-    doc.put(window_words(limit), theme.text());
+    doc.put(words.window, theme.text());
     doc.pad_to(LABEL_COL + column.window + 2);
-    let words = LABEL_COL + column.window + 2 + 2 + column.left + 2 + RESETS_WIDTH + MARGIN;
-    let room = width.saturating_sub(words).clamp(8, 40);
+    let resets = words.resets.as_deref().map_or(0, text::str_width);
+    let resets = RESETS_WIDTH.max(resets);
+    let taken = LABEL_COL + column.window + 2 + 2 + column.left + 2 + resets + MARGIN;
+    let room = width.saturating_sub(taken).clamp(8, 40);
     let line = doc.lines.last_mut().expect("a line was just made");
     meter(line, limit, room, theme);
     let ink = match limit.standing {
         LimitStanding::Fine => theme.text(),
         standing => standing_ink(standing, theme),
     };
-    let left = left_words(limit);
     doc.put("  ", theme.text());
     doc.put(" ".repeat(column.left - text::str_width(&left)), ink);
     doc.put(left, ink);
-    if let Some(at) = limit.resets_at_ms.filter(|_| now_ms > 0) {
-        let resets = format!("  resets {}", moment(at, now_ms));
+    if let Some(resets) = words.resets {
+        let resets = format!("  {resets}");
         if doc.at() + text::str_width(&resets) + MARGIN <= width {
             doc.put(resets, theme.faint());
         }
     }
-    if let Some(pace) = pace_words(limit, now_ms) {
-        doc.para(&pace, LABEL_COL + column.window + 2, theme.faint());
+    if let Some(under) = words.under {
+        doc.para(&under, LABEL_COL + column.window + 2, theme.faint());
     }
 }
 
@@ -271,8 +354,8 @@ fn activity(doc: &mut Doc, page: &UsagePage) {
         doc.para("Asking your devices…", LABEL_COL, theme.faint());
         return;
     };
-    let missing = missing_words(activity);
-    rule(doc, missing.as_deref());
+    let whose = missing_words(activity).or_else(|| activity.whose());
+    rule(doc, whose.as_deref());
     match activity.summed {
         Summed::Unanswered => {
             doc.para("None of your devices answered", LABEL_COL, theme.faint());
@@ -321,7 +404,7 @@ fn figures(doc: &mut Doc, activity: &ActivityPage) {
             "Value at API prices",
             cost_words(used),
             match (used.unpriced, used.cost_micros) {
-                (false, _) => "not what you pay".to_owned(),
+                (false, _) => "what it would have cost".to_owned(),
                 (true, Some(_)) => "some isn’t priced".to_owned(),
                 (true, None) => String::new(),
             },
@@ -606,6 +689,7 @@ fn detail(account: &UsageAccount) -> String {
         AccountOn::AnyDevice => account.email.clone(),
         AccountOn::ThisDevice => "this device".to_owned(),
         AccountOn::Device { name } => name.clone(),
+        AccountOn::Sandboxes => "in sandboxes".to_owned(),
     };
     let signed_out = (!account.signed_in).then(|| "signed out".to_owned());
     [
@@ -625,7 +709,7 @@ fn detail(account: &UsageAccount) -> String {
 /// something gone wrong.
 fn no_limits(account: &UsageAccount) -> &'static str {
     match account.on {
-        AccountOn::AnyDevice => "No limits reported",
+        AccountOn::AnyDevice | AccountOn::Sandboxes => "No limits reported",
         _ => "Paid by use, so no limits",
     }
 }

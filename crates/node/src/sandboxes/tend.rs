@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use link_layer::routing::core_host;
 use sandbox_core::device::{
     APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble, told,
 };
@@ -12,8 +13,9 @@ use sandbox_core::provider::{From, MachineName, ProviderError, Size};
 use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
-    CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
-    SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    CloudToken, FollowActivityRequest, HoldAwakeRequest, SandboxConfig, SandboxLine,
+    SandboxMachine, SandboxPower, SandboxSize, SandboxState, SandboxTrouble, SharedSandbox,
+    WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -581,6 +583,37 @@ pub(super) async fn listen(runtime: Runtime, unit: Arc<Unit>) {
             }
         }
         unit.says(None);
+        if !waits(&runtime, &unit).await {
+            return;
+        }
+    }
+}
+
+/// Keeps what the sandbox's agents used, whenever there is a link to it: it
+/// says nothing while it sleeps, and nothing any more once it is deleted.
+pub(super) async fn count(runtime: Runtime, unit: Arc<Unit>) {
+    let id = unit.id.as_bytes().to_vec();
+    loop {
+        let Some(channel) = linked_to(&runtime, &unit).await else {
+            return;
+        };
+        let Some(me) = runtime.upgrade() else { return };
+        let held = id.clone();
+        let held = me.read_rows(move |store| store.heard_of_sandbox(&held));
+        let since_ms = held.await.ok().flatten().unwrap_or(0);
+        drop(me);
+        let mut client = wire::sandbox_control_service_client(channel);
+        let asked = client.follow_activity(FollowActivityRequest { since_ms });
+        if let Ok(used) = asked.await {
+            let mut used = used.into_inner();
+            while let Ok(Some(said)) = used.message().await {
+                let Some(me) = runtime.upgrade() else { return };
+                me.driver().report(daemon_core::Input::SandboxActivity {
+                    sandbox: core_host(unit.id),
+                    said: Box::new(said),
+                });
+            }
+        }
         if !waits(&runtime, &unit).await {
             return;
         }

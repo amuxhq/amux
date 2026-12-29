@@ -18,14 +18,14 @@ use wire::{
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
     DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
     FindFilesRequest, FindFilesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
-    ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest,
-    SetFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
-    ShareFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
-    sign_in_for_sandboxes_request,
+    ProposeSetUpRequest, ProposeSetUpResponse, ReadProviderUsageRequest, ReadProviderUsageResponse,
+    RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind, SetDeviceYoursRequest,
+    SetDeviceYoursResponse, SetFileRequest, SetFileResponse, SetRepositorySizeRequest,
+    SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SignInForSandboxesRequest,
+    SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse, StartTaskRequest,
+    StartTaskResponse, SubscribeSandboxesRequest, SubscribeSandboxesResponse,
+    UseBiggerMachineRequest, UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -146,6 +146,15 @@ impl SandboxService for Sandboxes {
             .disconnect_account(&request.get_ref().provider_id)
             .map_err(status)?;
         Ok(Response::new(DisconnectSandboxProviderResponse {}))
+    }
+
+    async fn read_provider_usage(
+        &self,
+        request: Request<ReadProviderUsageRequest>,
+    ) -> Result<Response<ReadProviderUsageResponse>, Status> {
+        self.of_a_person(&request)?
+            .read_provider_usage(request.get_ref());
+        Ok(Response::new(ReadProviderUsageResponse {}))
     }
 
     async fn start_task(

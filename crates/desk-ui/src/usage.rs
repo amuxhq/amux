@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use app_core::usage::{
-    AccountLine, AccountPage, ActivityPage, ListLine, RedeemQuestion, RedeemStanding, ResetLine,
-    Summed, UsageList, UsagePage,
+    AccountLine, AccountPage, ActivityPage, Charged, CompanyCharges, HoursLeft, ListLine,
+    RedeemQuestion, RedeemStanding, ResetLine, SandboxCharges, Summed, UsageList, UsagePage,
 };
 use app_core::{ActivityRange, LimitStanding, LimitView, ProviderPart, UsageAccount, UsedView};
 use app_desk::DeskScreen;
@@ -15,7 +15,7 @@ use gui::el::{
     words,
 };
 use gui::geom::rect;
-use gui::text::span;
+use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 use ui_parts::chart::{self, Meter, Plot};
 
@@ -26,7 +26,7 @@ use crate::controls::{
 use crate::forms::{card, group, line, wide_page};
 use crate::marks::provider_mark;
 use crate::theme::*;
-use crate::tile::{provider_tile, tile};
+use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::{Now, keys_said, offer, usage as said};
 use crate::{Do, icons, middle};
 
@@ -40,8 +40,8 @@ const AXIS: f32 = 40.0;
 /// How many of a list show before the rest are asked for.
 const FEW: usize = 6;
 
-/// The list beside the middle: the whole, then each account, those signed in
-/// to first.
+/// The list beside the middle: the whole, each account, and each company
+/// sandboxes run at.
 pub fn accounts(desk: &DeskScreen) -> El<Do> {
     let Some(page) = &desk.pages.usage else {
         return waiting("Loading usage");
@@ -60,26 +60,28 @@ pub fn accounts(desk: &DeskScreen) -> El<Do> {
         Some(close) => overview.press(close),
         None => overview,
     };
-    let section = |title: &'static str, signed_in: bool| {
+    let accounts = |title: &'static str, signed_in: bool| {
         let rows: Vec<_> = page
             .accounts
             .iter()
             .filter(|line| line.account.signed_in == signed_in)
-            .map(|line| account_row(line, open == Some(&line.account.key)))
+            .map(|line| account_row(line, &page.accounts, open == Some(&line.account.key)))
             .collect();
-        maybe((!rows.is_empty()).then_some(rows), |rows| {
-            let title = words(span(title, CAPTION.weight(SEMIBOLD), TERTIARY)).lines(1);
-            let title = column([title]).pads([16.0, 6.0, 6.0, 6.0]);
-            column([title, column(rows).gap(2.0)])
-        })
+        section(title, rows)
     };
+    let companies = page.sandboxes.iter().flat_map(|it| &it.companies);
+    // Here what can run out comes first.
+    let (left, spent): (Vec<_>, Vec<_>) =
+        companies.partition(|it| matches!(it.figures, Charged::Hours(_)));
+    let companies = left.into_iter().chain(spent).map(company_row).collect();
     let top = row([words(span("Usage", ROW.weight(MEDIUM), SECONDARY)).lines(1)])
         .height(BAR)
         .pads([0.0, 8.0, 0.0, 14.0]);
     let list = column([
         column([overview]).pads([6.0, 0.0, 0.0, 0.0]),
-        section("Accounts", true),
-        section("Signed out", false),
+        accounts("Subscriptions", true),
+        section("Sandboxes", companies),
+        accounts("Signed out", false),
     ])
     .gap(2.0)
     .pads([0.0, 8.0, 8.0, 8.0]);
@@ -88,27 +90,66 @@ pub fn accounts(desk: &DeskScreen) -> El<Do> {
         .name("Usage")
 }
 
-fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
+fn section(title: &'static str, rows: Vec<El<Do>>) -> El<Do> {
+    maybe((!rows.is_empty()).then_some(rows), |rows| {
+        let title = words(span(title, CAPTION.weight(SEMIBOLD), TERTIARY)).lines(1);
+        let title = column([title]).pads([16.0, 6.0, 6.0, 6.0]);
+        column([title, column(rows).gap(2.0)])
+    })
+}
+
+fn account_row(line: &AccountLine, all: &[AccountLine], lit: bool) -> El<Do> {
     let account = &line.account;
-    let left = account.tightest();
-    let name = words(span(
-        account.provider_name.clone(),
-        ROW.weight(MEDIUM),
-        TEXT,
-    ))
-    .lines(1);
-    let end = maybe(left, |limit| {
-        let ink = ink(limit.standing, SECONDARY);
-        words(span(said::left(limit), SMALL.even_digits(), ink))
+    let end = account
+        .tightest()
+        .map(|limit| (said::left(limit), limit.standing));
+    let mark = provider_tile(&account.provider, &account.provider_name, 28.0);
+    let detail = said::short_detail(account, all);
+    list_row(mark, &account.provider_name, &detail, end, lit)
+        .id(&account.key.0)
+        .press(offer(&line.open))
+}
+
+fn company_row(it: &CompanyCharges) -> El<Do> {
+    let end = match &it.figures {
+        Charged::Nothing => None,
+        Charged::Spent { week, .. } => week.clone().map(|week| (week, LimitStanding::Fine)),
+        Charged::Hours(hours) => Some((hours.left.clone(), hours.window.standing)),
+    };
+    let mark = device_tile(icons::CLOUD, 28.0);
+    list_row(mark, &it.name, &it.paid, end, false)
+        .id(&it.provider.0)
+        .press(offer(&it.open))
+}
+
+/// A row beside the middle: what it is, a word under that, and how it stands.
+fn list_row(
+    mark: El<Do>,
+    name: &str,
+    detail: &str,
+    end: Option<(String, LimitStanding)>,
+    lit: bool,
+) -> El<Do> {
+    let spoken = [name, end.as_ref().map_or("", |(said, _)| said), detail];
+    let spoken: Vec<_> = spoken.into_iter().filter(|it| !it.is_empty()).collect();
+    let spoken = spoken.join(", ");
+    let end = maybe(end, |(said, standing)| {
+        words(span(said, SMALL.even_digits(), ink(standing, SECONDARY)))
             .lines(1)
             .stiff()
     });
-    let detail = said::detail(account);
     let shown = row([
-        provider_tile(&account.provider, &account.provider_name, 28.0),
+        mark,
         column([
-            row([name, space().least(4.0, 0.0), end]).gap(6.0),
-            words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
+            row([
+                words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1),
+                space().least(4.0, 0.0),
+                end,
+            ])
+            .gap(6.0),
+            maybe((!detail.is_empty()).then_some(detail), |detail| {
+                words(span(detail.to_owned(), SMALL, SECONDARY)).lines(1)
+            }),
         ])
         .gap(3.0)
         .grow(),
@@ -116,16 +157,7 @@ fn account_row(line: &AccountLine, lit: bool) -> El<Do> {
     .gap(10.0)
     .height(54.0)
     .pad_xy(10.0, 0.0);
-    let spoken = [
-        Some(account.provider_name.clone()),
-        left.map(said::left),
-        Some(detail),
-    ];
-    let spoken: Vec<_> = spoken.into_iter().flatten().collect();
-    listed(shown, lit)
-        .id(&account.key.0)
-        .name(spoken.join(", "))
-        .press(offer(&line.open))
+    listed(shown, lit).name(spoken)
 }
 
 /// Every account signed in to and every window of it, to look at beside the
@@ -230,7 +262,10 @@ pub fn usage_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     }
     let top = match &page.open {
         Some(open) => account(open, now),
-        None => vec![overview(page, now)],
+        None => vec![
+            overview(page, now),
+            maybe(page.sandboxes.as_ref(), |it| sandboxes(it, now)),
+        ],
     };
     let parts = top.into_iter().chain([activity(page, now)]);
     let key = page.open.as_ref().map(|open| open.account.key.0.clone());
@@ -245,41 +280,111 @@ fn overview(page: &UsagePage, now: &Now) -> El<Do> {
     let rows: Vec<_> = rows.map(|line| overview_row(line, now)).collect();
     match rows.is_empty() {
         true => nothing(),
-        false => group("Limits", rows, ""),
+        false => group("Subscriptions", rows, ""),
     }
+}
+
+/// How wide a figure of money is, and what stands after the last.
+const MONEY: f32 = 64.0;
+const END: f32 = 14.0;
+
+/// What each company sandboxes run at charges, or has left.
+fn sandboxes(of: &SandboxCharges, now: &Now) -> El<Do> {
+    let has_money = |it: &CompanyCharges| matches!(it.figures, Charged::Spent { .. });
+    let columns = of.companies.iter().any(has_money).then(|| {
+        let name = |name: &str| money(name, SMALL, TERTIARY);
+        let columns = [space(), name("Today"), name("7 days"), space().width(END)];
+        row(columns).gap(12.0).pads([10.0, 12.0, 0.0, 14.0])
+    });
+    let mut rows: Vec<_> = of.companies.iter().map(|it| company(it, now)).collect();
+    if let Some((first, columns)) = rows.first_mut().zip(columns) {
+        *first = column([columns, std::mem::replace(first, nothing())]);
+    }
+    group("Sandboxes", rows, &of.note)
+}
+
+fn money(said: &str, set: Type, ink: Shade) -> El<Do> {
+    row([
+        space(),
+        words(span(said.to_owned(), set.even_digits(), ink)).lines(1),
+    ])
+    .width(MONEY)
+    .stiff()
+}
+
+fn company(it: &CompanyCharges, now: &Now) -> El<Do> {
+    let figures = match &it.figures {
+        Charged::Nothing => nothing(),
+        Charged::Spent { today, week, .. } => {
+            let figure =
+                |of: &Option<String>, set, ink| money(of.as_deref().unwrap_or(""), set, ink);
+            row([
+                figure(today, BODY.weight(MEDIUM), TEXT),
+                figure(week, BODY, SECONDARY),
+            ])
+            .gap(12.0)
+        }
+        Charged::Hours(hours) => hours_line(hours, now),
+    };
+    let opens = match offer(&it.open) {
+        Offer::Hidden => nothing(),
+        _ => mark(icons::EXTERNAL_LINK, END, TERTIARY),
+    };
+    metered(
+        [
+            device_tile(icons::CLOUD, 28.0),
+            named(&it.name, &it.about),
+            figures,
+            opens,
+        ],
+        matches!(it.figures, Charged::Hours(_)),
+    )
+    .id(&it.provider.0)
+    .name(format!("{}, {}", it.name, it.about))
+    .press(offer(&it.open))
+}
+
+fn named(name: &str, detail: &str) -> El<Do> {
+    column([
+        words(span(name.to_owned(), BODY.weight(MEDIUM), TEXT)).lines(1),
+        maybe((!detail.is_empty()).then_some(detail), |detail| {
+            words(span(detail.to_owned(), SMALL, SECONDARY)).lines(1)
+        }),
+    ])
+    .gap(2.0)
 }
 
 fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     let account = &line.account;
     let detail = said::detail(account);
-    let named = column([
-        words(span(
-            account.provider_name.clone(),
-            BODY.weight(MEDIUM),
-            TEXT,
-        ))
-        .lines(1),
-        words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
-    ])
-    .gap(2.0);
     let meter = match account.tightest() {
         Some(limit) => limit_line(limit, now),
         None => words(span(said::no_limits(account), BODY, TERTIARY)).lines(1),
     };
-    let metered = account.tightest().is_some();
-    let kids = [
-        provider_tile(&account.provider, &account.provider_name, 28.0),
-        named,
-        meter,
-        mark(icons::CHEVRON_RIGHT, 14.0, QUATERNARY),
-    ];
-    // The meter is half the row whatever the words beside it take, so that
+    metered(
+        [
+            provider_tile(&account.provider, &account.provider_name, 28.0),
+            named(&account.provider_name, &detail),
+            meter,
+            mark(icons::CHEVRON_RIGHT, END, QUATERNARY),
+        ],
+        account.tightest().is_some(),
+    )
+    .id(&account.key.0)
+    .name(format!("{}, {detail}", account.provider_name))
+    .press(offer(&line.open))
+}
+
+/// A row of a picture, a name, how it stands, and a sign that it opens. How it
+/// stands is a meter, or as wide as it is.
+fn metered(kids: [El<Do>; 4], metered: bool) -> El<Do> {
+    // The meter is near half the row whatever the words beside it take, so that
     // the meters line up.
     by_hand(kids, move |room| {
         const APART: f32 = 12.0;
-        // Half of the row with its padding.
+        // Of the row with its padding.
         let meter = match metered {
-            true => ((room.width + 24.0) * 0.5).clamp(250.0, 340.0),
+            true => ((room.width + 24.0) * 0.46).clamp(236.0, 340.0),
             false => room.natural(2),
         };
         let named = (room.width - 28.0 - 14.0 - meter - 3.0 * APART).max(0.0);
@@ -296,9 +401,6 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     })
     .pads([12.0, 10.0, 12.0, 14.0])
     .lights()
-    .id(&account.key.0)
-    .name(format!("{}, {detail}", account.provider_name))
-    .press(offer(&line.open))
 }
 
 /// The open account: who it is, every window, and the resets it can redeem.
@@ -410,10 +512,33 @@ pub fn ink(standing: LimitStanding, plain: Shade) -> Shade {
 /// One window: its name, what is left of it, and when it starts again or
 /// runs out first.
 pub fn limit_line(limit: &LimitView, now: &Now) -> El<Do> {
-    let window = said::window(limit);
-    let resets = said::resets(limit, now);
-    let left = said::left(limit);
-    let pace = said::pace(limit, now);
+    let words = [said::window(limit), said::left(limit)];
+    meter_line(
+        limit,
+        words,
+        said::resets(limit, now),
+        said::pace(limit, now),
+    )
+}
+
+/// The hours a plan has, as a limit is drawn.
+fn hours_line(hours: &HoursLeft, now: &Now) -> El<Do> {
+    let words = ["This month".to_owned(), format!("{} left", hours.left)];
+    let resets = said::renews(hours, now);
+    meter_line(
+        &hours.window,
+        words,
+        Some(resets),
+        Some(said::of_hours(hours, now)),
+    )
+}
+
+fn meter_line(
+    limit: &LimitView,
+    [window, left]: [String; 2],
+    resets: Option<String>,
+    pace: Option<String>,
+) -> El<Do> {
     let spoken = [
         Some(window.clone()),
         Some(left.clone()),
@@ -462,7 +587,7 @@ fn meter(limit: &LimitView) -> El<Do> {
 /// What the agents used over the range picked.
 fn activity(page: &UsagePage, now: &Now) -> El<Do> {
     let activity = page.shown_activity().map(|it| &**it);
-    let missing = activity.and_then(said::missing);
+    let whose = activity.and_then(said::whose);
     let ranges = page.ranges.iter().map(|line| {
         let name = said::range(line.range);
         (name, line.picked, offer(&line.pick))
@@ -471,11 +596,13 @@ fn activity(page: &UsagePage, now: &Now) -> El<Do> {
         words(span("Activity", READING.weight(SEMIBOLD), TEXT))
             .lines(1)
             .stiff(),
-        maybe(missing, |missing| {
-            let names = activity.map(|it| it.missing.join(", "));
-            words(span(missing, SMALL, SECONDARY))
-                .lines(1)
-                .help(names.unwrap_or_default())
+        maybe(whose, |whose| {
+            let missing = activity.map(|it| it.missing.join(", "));
+            let whose = words(span(whose, SMALL, SECONDARY)).lines(1);
+            match missing.filter(|missing| !missing.is_empty()) {
+                Some(missing) => whose.help(missing),
+                None => whose,
+            }
         }),
         space(),
         segmented("Range", ranges, 72.0),

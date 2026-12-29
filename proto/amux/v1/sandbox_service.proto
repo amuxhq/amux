@@ -23,6 +23,9 @@ service SandboxService {
   // ones answer what the responses ask.
   rpc ConnectSandboxProvider(stream ConnectSandboxProviderRequest) returns (stream ConnectSandboxProviderResponse);
   rpc DisconnectSandboxProvider(DisconnectSandboxProviderRequest) returns (DisconnectSandboxProviderResponse);
+  // Asks each connected account what it charged, unless that was asked a moment
+  // ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+  rpc ReadProviderUsage(ReadProviderUsageRequest) returns (ReadProviderUsageResponse);
   // Starts an agent in a sandbox of its own. Answers once the sandbox and
   // its chat are written down here, before anything is asked of a provider.
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
@@ -127,7 +130,45 @@ message SandboxProviderStatus {
   bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
   optional int64 starts_from_ms = 10;
+  // What it costs and has left, as this device last read it there; absent for
+  // a person's own server, and with only the page until it has been read.
+  SandboxProviderUsage usage = 11;
 }
+
+// What an account at a provider costs and has left. Each is absent where the
+// provider does not say.
+message SandboxProviderUsage {
+  // As the provider calls it.
+  string plan = 1;
+  // In millionths of a dollar.
+  optional int64 spent_today_micros = 2;
+  optional int64 spent_week_micros = 3;
+  optional int64 spent_month_micros = 4;
+  // The provider only says what was used: the sums are that times its prices.
+  bool is_reckoned = 5;
+  SandboxAllowance allowance = 6;
+  int64 read_at_ms = 7;
+  // The page with the provider's own figures, of the organisation the key is
+  // for.
+  string billing_url = 8;
+}
+
+// The hours a plan includes.
+message SandboxAllowance {
+  double hours_left = 1;
+  double hours = 2;
+  // When they are all to be had again.
+  int64 renews_at_ms = 3;
+}
+
+// When each stretch money is added up over began, in the person's time zone.
+message ReadProviderUsageRequest {
+  int64 today_from_ms = 1;
+  int64 week_from_ms = 2;
+  int64 month_from_ms = 3;
+}
+
+message ReadProviderUsageResponse {}
 
 message SandboxRepositoryStatus {
   string address = 1;

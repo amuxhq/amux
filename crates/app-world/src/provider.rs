@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use app_core::kit::Ms;
 use daemon_core::{AccountRead, Input};
 use node::usage::UsageError;
+use store::usage::STRETCH_MS;
 use wire::{LimitWindow, Limits, RedeemOutcome, ResetCredit, ResetCredits};
 
 use crate::inside::Inside;
@@ -165,6 +166,45 @@ impl Inside {
             limits: limits.flatten(),
         };
         self.net.feed(at, Input::AccountRead(Box::new(read)));
+        self.heard_net();
+    }
+
+    pub(crate) fn sandbox_used(
+        &mut self,
+        at: usize,
+        sandbox: &[u8; 16],
+        name: &str,
+        repository: &str,
+        tokens: u64,
+    ) {
+        let provider = || wire::agents::CLAUDE.to_owned();
+        let said = wire::FollowActivityResponse {
+            from_ms: self.now() / STRETCH_MS * STRETCH_MS,
+            rows: vec![wire::ActivityRow {
+                account_key: b"claude".to_vec(),
+                model: "claude-opus-5-5".to_owned(),
+                input_tokens: tokens / 20,
+                cache_read_tokens: tokens - tokens / 10,
+                output_tokens: tokens / 20,
+                work_ms: tokens / 1_000,
+                ..Default::default()
+            }],
+            agents: vec![wire::ActivityAgent {
+                agent_id: sandbox.to_vec(),
+                provider: provider(),
+                name: name.to_owned(),
+                repository: repository.to_owned(),
+                ..Default::default()
+            }],
+            accounts: vec![wire::ActivityAccount {
+                key: b"claude".to_vec(),
+                provider: provider(),
+                account: None,
+            }],
+        };
+        let sandbox = daemon_core::HostId(*sandbox);
+        let said = Box::new(said);
+        self.net.feed(at, Input::SandboxActivity { sandbox, said });
         self.heard_net();
     }
 

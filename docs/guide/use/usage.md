@@ -1,13 +1,13 @@
 ---
 title: Usage
-description: See how much of your Claude, Codex and Antigravity limits is left on every device, and what your agents used.
+description: See how much of your Claude, Codex and Antigravity limits is left on every device, what your sandboxes cost, and what your agents used.
 sidebar:
   order: 4
 ---
 
-Every amux app shows how much of your subscriptions is left and what your
-agents used, across all your devices at once. An account you're signed in to
-on several devices is shown once.
+Every amux app shows how much of your subscriptions is left, what your
+sandboxes cost and what your agents used, across all your devices at once. An
+account you're signed in to on several devices is shown once.
 
 ## Open Usage
 
@@ -23,7 +23,7 @@ on several devices is shown once.
 If you pay by use, with an API key or through a cloud platform, there's no
 limit to show, and Usage still shows what your agents used.
 
-## Limits
+## Subscriptions
 
 Each account shows its tightest limit: how much is left, when it resets, and a
 mark for how much would be left if you'd used it evenly so far. A bar that
@@ -33,6 +33,29 @@ run out before it resets at the rate you're going, Usage says around when.
 Open an account to see all its limits, including ones for a single model.
 They're read again whenever you open Usage, and about every half hour
 otherwise.
+
+## Sandboxes
+
+If a provider runs [sandboxes](sandboxes.md) for you, Usage shows what each one
+charged **Today** and in the last **7 days**. The terminal shows the last
+30 days too, where the window is wide enough.
+
+- **boat** sells hours by the month: a bar shows how many are left of the ones
+  in your plan, and when they reset. It turns to a warning only when they would
+  run out before then, or have.
+- **Fly Sprites and E2B** charge by use, and say how much you used but not what
+  it costs. amux works that out from their price lists, so it says **About,
+  before credits**: credits and discounts on your account aren't taken off.
+  E2B keeps a week of it, so there's nothing there for 30 days.
+
+Only amux's sandboxes are counted in what was charged. boat's hours are your
+whole plan's. A provider that doesn't answer shows no figure. Click or tap one
+to open its billing page, where your real bill is.
+
+Sandboxes on your own server or your Mac cost nothing, so they aren't listed.
+
+The figures are read when you open Usage, and every few minutes while it's
+open.
 
 ## Redeem a Codex reset
 
@@ -44,7 +67,7 @@ in to that account, so one of them has to be in reach.
 
 ## Activity
 
-Below the limits is what your agents used **Today**, in the last **7 days** or
+Below those is what your agents used **Today**, in the last **7 days** or
 in the last **30 days**:
 
 - **Tokens**, and how many of them were read from the provider's cache, which
@@ -62,6 +85,10 @@ including ones you've deleted.
 Each device keeps what its own agents used, for 90 days, and answers when you
 open Usage. If one is off or out of reach, Usage says so, for example
 **2 of 3 devices, not build-box**, and its part is missing until it's back.
+
+A sandbox isn't one of your devices, but what its agents used counts, as in
+**3 devices and their sandboxes**. It tells your devices as it works, so it
+still counts once it's asleep or deleted.
 
 Only work done through amux is counted here. The limits are the provider's
 own, so they include everything you use that account for.

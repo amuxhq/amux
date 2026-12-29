@@ -1551,10 +1551,16 @@ impl<A: Clone + 'static> Ui<A> {
             Input::Chosen(number) if number >= BESIDE => {
                 let beside = self.beside.as_ref();
                 let does = beside.and_then(|menu| menu.does.get((number - BESIDE) as usize));
+                // The keyboard may be elsewhere than where they were selected.
+                let of = beside.and_then(|menu| match menu.of {
+                    Marked::Kept(id, _) => Some(id),
+                    Marked::Words(_) => None,
+                });
+                let of = of.or(self.focus);
                 if let Some(does) = does.cloned() {
                     // They are done with, unless it was to select more.
                     let more = matches!(does, ItemDoes::Edit(Edit::SelectAll));
-                    self.does(does, self.focus, &mut came);
+                    self.does(does, of, &mut came);
                     if !more {
                         self.unpick();
                         self.unpick_kept(None);
@@ -1577,7 +1583,18 @@ impl<A: Clone + 'static> Ui<A> {
                     self.does(does, of, &mut came);
                 }
             }
-            Input::MenuClosed => self.held = None,
+            Input::CanPaste(can) => {
+                if let Some(of) = self.pastes.take() {
+                    self.tell(of, Input::CanPaste(can), &mut came);
+                }
+            }
+            Input::MenuClosed => {
+                self.held = None;
+                if let Some((at, _)) = self.kept_offer() {
+                    let of = self.geometry.places[at].node.id;
+                    self.tell(of, Input::MenuClosed, &mut came);
+                }
+            }
             Input::PageHasKeys(page) => self.page_has_keys(page),
             Input::LeftPage { back, .. } => self.tab(back),
             Input::PageTall { page, height } => {
@@ -1727,6 +1744,9 @@ impl<A: Clone + 'static> Ui<A> {
         let more = kept.borrow_mut().input(&input, place.inside(), self.now);
         if more.menu.is_some() {
             self.opener = Some(id);
+        }
+        if more.asks.contains(&Ask::CanPaste) {
+            self.pastes = Some(id);
         }
         self.add(more, came);
         // It may stand another way now, and be of another size.
@@ -1982,12 +2002,13 @@ impl<A: Clone + 'static> Ui<A> {
         })
     }
 
-    /// Where what a finger selected in something kept is, once that is let go.
+    /// Where what a finger selected in something kept is, or where it asked
+    /// for a menu, once that is let go.
     fn kept_shows(&mut self) -> Option<(Rect, Marked)> {
         if self.picked.is_some() || self.is_fingered() {
             return None;
         }
-        let (at, [first, last]) = self.kept_ends()?;
+        let (at, [first, last]) = self.kept_ends().or_else(|| self.kept_offer())?;
         let place = &self.geometry.places[at];
         // Of more than a line there is some at either side.
         let whole = match first.y == last.y {
@@ -2013,7 +2034,8 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             })
         }
-        let selected = self.picked.is_some() || self.kept_ends().is_some();
+        let kept = self.kept_ends().or_else(|| self.kept_offer());
+        let selected = self.picked.is_some() || kept.is_some();
         let beside = self.beside.as_ref().filter(|_| selected);
         let beside = beside.and_then(|menu| find(&menu.items, name));
         beside.or_else(|| find(&self.menu, name))

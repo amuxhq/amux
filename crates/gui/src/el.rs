@@ -1538,7 +1538,13 @@ pub trait Kept<A> {
     fn take_end(&mut self, _last: bool) {}
     /// It is done with what a finger selected in it.
     fn unpick(&mut self) {}
-    /// What can be done with what a finger selected in it.
+    /// Where a finger asked for a menu with nothing selected, as a tap at the
+    /// cursor asks to paste. It is told [`Input::MenuClosed`] where the system
+    /// puts that away.
+    fn offers_at(&self) -> Option<Rect> {
+        None
+    }
+    /// What can be done with what a finger selected in it, or where it asked.
     fn does_with_picked(&self) -> Vec<Item<A>> {
         Vec::new()
     }

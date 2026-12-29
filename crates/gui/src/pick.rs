@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::caret::meeting;
 use crate::edit::{paragraph_around, word_around};
-use crate::el::{Came, Id, Is, Item, Link, Node, Picks, Words};
+use crate::el::{Came, Id, Is, Item, Kept, Link, Node, Picks, Words};
 use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
 use crate::touch::EDGE;
@@ -384,7 +384,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The same of what a finger selected in something kept, but for the one
     /// that hears of the finger itself.
     pub(crate) fn unpick_kept(&mut self, but: Option<Id>) {
-        let Some((at, _)) = self.kept_ends() else {
+        let Some((at, _)) = self.kept_ends().or_else(|| self.kept_offer()) else {
             return;
         };
         let node = &self.geometry.places[at].node;
@@ -654,12 +654,21 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The ends of what a finger selected in something kept, and its place.
     pub(crate) fn kept_ends(&self) -> Option<(usize, [Rect; 2])> {
+        self.kept_with(|kept| kept.ends())
+    }
+
+    /// Where a finger asked something kept for a menu, as both its ends.
+    pub(crate) fn kept_offer(&self) -> Option<(usize, [Rect; 2])> {
+        self.kept_with(|kept| kept.offers_at().map(|at| [at, at]))
+    }
+
+    fn kept_with<T>(&self, has: impl Fn(&dyn Kept<A>) -> Option<T>) -> Option<(usize, T)> {
         let geometry = &self.geometry;
         let places = geometry.places.iter().enumerate();
         places
             .filter(|(at, _)| geometry.lives(*at))
             .find_map(|(at, place)| match &place.node.is {
-                Is::Slot(kept) => Some((at, kept.borrow().ends()?)),
+                Is::Slot(kept) => Some((at, has(&*kept.borrow())?)),
                 _ => None,
             })
     }

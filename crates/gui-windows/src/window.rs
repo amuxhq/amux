@@ -589,6 +589,8 @@ impl Inner {
                 };
                 self.content.input(Input::Pasted(clip), app::now());
             }
+            // Only what is under a finger asks.
+            Ask::CanPaste => {}
             Ask::Menu { items, at, .. } => self.menu(&items, at),
             Ask::DragWindow => self.drag(),
         }

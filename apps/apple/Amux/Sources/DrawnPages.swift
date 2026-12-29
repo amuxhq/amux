@@ -164,7 +164,7 @@ private extension DrawnBarChoice {
     init(_ choice: BarChoice) {
         self.init(
             shows: .init(choice.shows), name: choice.name, more: choice.more, ticked: choice.ticked,
-            warns: choice.warns, act: choice.act.map { act in { act.act() } })
+            warns: choice.warns, pastes: choice.pastes, act: choice.act.map { act in { act.act() } })
     }
 }
 

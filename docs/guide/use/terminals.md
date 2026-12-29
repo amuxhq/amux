@@ -62,6 +62,20 @@ change the text size, and drag to scroll.
 On a computer, Tab goes to the shell. Press **Control-Tab** to move to the
 buttons around the terminal, and Control-Shift-Tab to move back.
 
+## Copy and paste on a phone
+
+- **Paste:** with the keyboard up, tap at the cursor or in the empty space
+  after it, and tap **Paste**. You can also hold your finger anywhere on the
+  terminal, or choose **Paste** from its **⋯** menu, which is how to paste
+  into a program that fills the screen.
+- **Copy some of it:** hold your finger on a word, drag the handles to take
+  more, and tap **Copy**. A line the screen's edge wrapped is copied as one.
+- **Copy what a command printed:** tap the mark beside the command and choose
+  **Copy Output** or **Copy Command**. You get all of it, however long.
+
+amux asks before it pastes several lines at a program that would run each one
+as it arrives.
+
 ## Change the text size
 
 On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size: these are

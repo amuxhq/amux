@@ -326,6 +326,34 @@ impl Reach for Hosts {
     }
 }
 
+/// Hosts that go by doing what they are asked, before they have answered.
+struct Going(Hosts);
+
+impl Reach for Going {
+    fn channel(
+        &self,
+        host: HostId,
+        class: ChannelClass,
+    ) -> BoxFuture<'_, Result<Channel, Unreached>> {
+        self.0.channel(host, class)
+    }
+
+    fn name(&self, host: HostId) -> String {
+        self.0.name(host)
+    }
+
+    fn went(
+        &self,
+        _: HostId,
+        request: http::Request<Body>,
+    ) -> BoxFuture<'_, Option<http::Response<Body>>> {
+        let done = tower::service_fn(|request: tonic::Request<Vec<u8>>| async move {
+            Ok::<_, Status>(tonic::Response::new(request.into_inner()))
+        });
+        Box::pin(async move { Some(tonic::server::Grpc::new(Raw).unary(done, request).await) })
+    }
+}
+
 /// A host that is never reached within any test's time.
 struct Stuck;
 
@@ -639,6 +667,22 @@ async fn only_a_marked_call_goes_again_when_its_link_fails() {
         }
         assert!(far.events.try_recv().is_err());
     }
+}
+
+/// Its answer is lost with the host, which went by doing it.
+#[tokio::test(start_paused = true)]
+async fn a_call_its_host_went_by_doing_is_done() {
+    let far = Far::new();
+    let entrance = near(Going(reaching(&far)));
+    let answer = client(&entrance, Some(wire::authority(&far.id)))
+        .await
+        .unary(
+            wire::repeatable(b"hello".to_vec()),
+            PathAndQuery::from_static("/probe.Probe/Hang"),
+            Raw,
+        )
+        .await;
+    assert_eq!(answer.unwrap().into_inner(), b"hello");
 }
 
 /// A host that has a call and goes on not answering while its link stands is

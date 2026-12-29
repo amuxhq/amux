@@ -819,6 +819,13 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
         let counted = provider.0.lock().unwrap();
         (counted.starts, counted.stops, counted.up)
     };
+    // What its device does as time goes by it does a moment later.
+    let comes_to = |when: &'static str, wanted: (usize, usize, bool)| {
+        until(when, move || async move {
+            let now = counts();
+            (now == wanted).then_some(()).ok_or(format!("{now:?}"))
+        })
+    };
     let sandbox_calls = addressed(runtime, &id.to_string()).await;
     let mut first = is_looked_after(runtime, id).await;
     // Any call that uses it: it never gets there.
@@ -829,9 +836,9 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     };
     let called = calls();
     pass(Duration::from_secs(2), 6 * 30).await;
-    assert_eq!(counts(), (1, 0, true), "after six minutes");
+    comes_to("after six minutes", (1, 0, true)).await.unwrap();
     pass(Duration::from_secs(2), 12 * 30).await;
-    assert_eq!(counts(), (1, 1, false), "after eighteen");
+    comes_to("after eighteen", (1, 1, false)).await.unwrap();
     pass(Duration::from_secs(5 * 60), 5 * 12).await;
     assert_eq!(counts(), (1, 1, false), "five hours later");
     let never = async {
@@ -854,12 +861,12 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
 
     let again = is_looked_after(runtime, id).await;
     pass(Duration::from_secs(2), 30).await;
-    assert_eq!(counts(), (2, 1, true), "wanted again");
+    comes_to("wanted again", (2, 1, true)).await.unwrap();
     pass(Duration::from_secs(2), 18 * 30).await;
-    assert_eq!(counts(), (2, 2, false), "given up again");
+    comes_to("given up again", (2, 2, false)).await.unwrap();
     let called = calls();
     pass(Duration::from_secs(2), 30).await;
-    assert_eq!(counts(), (3, 2, true), "called again");
+    comes_to("called again", (3, 2, true)).await.unwrap();
     assert!(!called.is_finished(), "it waits for this try");
     drop(again);
 }

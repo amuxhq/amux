@@ -58,7 +58,7 @@ mod unmade;
 
 pub(crate) use asked::preview_delete;
 pub(crate) use chat::fetch;
-pub(crate) use unmade::answer;
+pub(crate) use unmade::{answer, went};
 
 /// How one stands, as whoever waits for it is told.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -12,7 +12,9 @@ use sandbox_core::provider::Power;
 use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
 use store::AgentRow;
-use support::ground::{Ground, Real};
+use support::ground::Ground;
+#[cfg(feature = "live")]
+use support::ground::Real;
 use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};
@@ -666,13 +668,16 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
 }
 
 /// How long a story of real agents waits for anything of theirs.
+#[cfg(feature = "live")]
 const LONG: Duration = Duration::from_secs(400);
 
 /// A desk with this computer's Claude, connected to a real provider, and a
 /// checkout of the test's repository. No copy is made of how that is set up,
 /// which another story is about.
-async fn real_desk() -> Option<World> {
-    let real = Real::with_real_agents().filter(|real| real.real_devices)?;
+#[cfg(feature = "live")]
+async fn real_desk() -> World {
+    let real = Real::with_real_agents().filter(|real| real.real_devices);
+    let real = real.expect("a provider, for real agents here and there");
     let world = World::new(&["desk"], quick(), Vec::new()).await;
     world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
@@ -684,11 +689,12 @@ async fn real_desk() -> Option<World> {
     desk.shared().set("sign-in/claude", sign_in).unwrap();
     drop(desk);
     checkout(&world, &real.repository);
-    Some(world)
+    world
 }
 
 /// A real Claude, asked for `task` of a subagent in a sandbox. The subagent
 /// is the world's once it is up.
+#[cfg(feature = "live")]
 async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
     let lead = AgentDecl {
         permission: Some("default".into()),
@@ -713,6 +719,7 @@ async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
 }
 
 /// The report the real lead is sent, once there are `wanted`.
+#[cfg(feature = "live")]
 async fn real_report(world: &World, wanted: usize) -> String {
     let sent = until_within("its report", Duration::from_secs(180), || async {
         let items = lead_items(world).await;
@@ -751,11 +758,10 @@ async fn real_report(world: &World, wanted: usize) -> String {
 /// computer gives a subagent of its own a real machine, by its own reading of
 /// the tools. The subagent changes the repository and pushes, reports, and
 /// does more once it is written to.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
-    let Some(mut world) = real_desk().await else {
-        return;
-    };
+    let mut world = real_desk().await;
     let name = format!("amux-test-{:x}", world.net.now_ms());
     let from = std::time::Instant::now();
     let told = |what: &str| println!("{:>5.1} s {what}", from.elapsed().as_secs_f32());
@@ -787,11 +793,10 @@ async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
 /// By hand alone, as it spends its owner's plan: the computer is off while a
 /// real subagent finishes and its machine goes to sleep, and its real parent
 /// gets the report once it is back.
+#[cfg(feature = "live")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_report_waits_for_a_computer_that_was_off() {
-    let Some(mut world) = real_desk().await else {
-        return;
-    };
+    let mut world = real_desk().await;
     let name = format!("amux-test-{:x}", world.net.now_ms());
     let task = "run the command `sleep 45`, wait for it, and then report the one word walnut.";
     real_lead(&mut world, &name, task).await;

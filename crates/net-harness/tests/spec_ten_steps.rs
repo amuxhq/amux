@@ -1778,9 +1778,7 @@ async fn the_ten_steps_of_a_persons_day() {
     let real = Real::asked_for().filter(|real| real.record.is_some());
     let pretend = std::env::var_os("AMUX_TEST_TEN_STEPS").map(PathBuf::from);
     let folder = real.as_ref().and_then(|real| real.record.clone());
-    let Some(folder) = folder.or(pretend) else {
-        return;
-    };
+    let folder = folder.or(pretend).expect("a folder for its record");
     std::fs::create_dir_all(&folder).unwrap();
     let world = World::with(&[PHONE, DESK], quick(), many_turns(), &[]).await;
     let mut secrets = Vec::new();

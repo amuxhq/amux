@@ -430,7 +430,9 @@ and one where a device stops it and its memory stays. A stop takes any time
 and is called off by a start. An answer may be lost, a call never heard, or
 carried out long after its caller gave up. The machine may lose its power,
 stop at its time limit, vanish, or be put back to an older disk; the daemon
-in it may die; either device may go off in the middle of anything and miss
+in it may die; the computer of the person's own that the machine is on may go
+away, with everything on it standing still and nothing answered, and come
+back; either device may go off in the middle of anything and miss
 what the other did. A person sends messages, starts to type and thinks
 better of it, deletes the chat, and removes the second device.
 

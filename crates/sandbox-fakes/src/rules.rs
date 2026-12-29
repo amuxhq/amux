@@ -214,6 +214,8 @@ pub struct Rules {
     pub created: Vec<MachineName>,
     /// When each start was asked for that counts.
     pub starts: Vec<Duration>,
+    /// How often its machines were listed.
+    pub looks: usize,
 }
 
 fn lost() -> ProviderError {
@@ -233,6 +235,7 @@ impl Rules {
             largest: None,
             created: Vec::new(),
             starts: Vec::new(),
+            looks: 0,
         }
     }
 
@@ -278,6 +281,14 @@ impl Rules {
     /// The size the machine called `name` runs at.
     pub fn size(&self, name: &MachineName) -> Option<Size> {
         Some(self.machines[&self.id(name)?].size)
+    }
+
+    /// How many machines are not asleep.
+    pub fn awake(&self) -> usize {
+        let states = self.machines.values().map(|held| held.state);
+        states
+            .filter(|state| !matches!(state, State::Asleep(_)))
+            .count()
     }
 
     /// The machine called `name`, however it is.
@@ -427,12 +438,7 @@ impl Rules {
             }
         }
         self.starts.push(now);
-        let awake = self
-            .machines
-            .values()
-            .filter(|held| !matches!(held.state, State::Asleep(_)))
-            .count();
-        if awake < self.traits.most_awake {
+        if self.awake() < self.traits.most_awake {
             return Ok(());
         }
         Err(ProviderError::TooManyAwake {
@@ -447,23 +453,26 @@ impl Rules {
         effects: &mut Vec<Effect>,
     ) -> Result<Answer, ProviderError> {
         match call {
-            Call::List => Ok(Answer::Listing(Listing {
-                machines: self
-                    .machines
-                    .iter()
-                    .map(|(id, held)| self.machine(id, held))
-                    .collect(),
-                copies: self
-                    .copies
-                    .iter()
-                    .map(|(id, name)| SavedCopy {
-                        id: id.clone(),
-                        name: name.clone(),
-                        idle_since: None,
-                        disk_bytes: None,
-                    })
-                    .collect(),
-            })),
+            Call::List => {
+                self.looks += 1;
+                Ok(Answer::Listing(Listing {
+                    machines: self
+                        .machines
+                        .iter()
+                        .map(|(id, held)| self.machine(id, held))
+                        .collect(),
+                    copies: self
+                        .copies
+                        .iter()
+                        .map(|(id, name)| SavedCopy {
+                            id: id.clone(),
+                            name: name.clone(),
+                            idle_since: None,
+                            disk_bytes: None,
+                        })
+                        .collect(),
+                }))
+            }
             Call::Create {
                 name,
                 from,

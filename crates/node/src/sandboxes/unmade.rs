@@ -64,7 +64,7 @@ pub(crate) async fn answer(
     let me = &me;
     let deletes = "an agent deletes only its own children";
     ControlFlow::Break(match request.uri().path() {
-        "/amux.v1.AgentService/DeleteAgent" => {
+        DELETE => {
             let delete = |request: Request<DeleteAgentRequest>| async move {
                 me.may_act(&request, &request.get_ref().agent_id, deletes)
                     .await?;
@@ -95,6 +95,24 @@ pub(crate) async fn answer(
     })
 }
 
+/// Answers `request` for the sandbox `host`, whose own answer was lost, where it
+/// was to delete a chat there and the sandbox is deleted: the chat went with it.
+/// Any device deletes the machine as soon as it hears that the last chat is
+/// gone, which may be before whoever deleted that has its answer.
+pub(crate) async fn went(
+    runtime: &Runtime,
+    host: HostId,
+    request: http::Request<Body>,
+) -> Option<http::Response<Body>> {
+    let is_gone = request.uri().path() == DELETE && runtime.upgrade()?.is_deleted(host);
+    let done = |_: Request<DeleteAgentRequest>| async { Ok(Response::new(DeleteAgentResponse {})) };
+    match is_gone {
+        true => Some(answered(request, done).await),
+        false => None,
+    }
+}
+
+const DELETE: &str = "/amux.v1.AgentService/DeleteAgent";
 const SET_FILING: &str = "/amux.v1.AgentService/SetFiling";
 /// What has a settled chat go on.
 const GOES_ON: [&str; 3] = [

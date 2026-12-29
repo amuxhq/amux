@@ -7,6 +7,11 @@ description = "The many-daemons harness: topologies of production runtimes, faul
 publish = false
 autotests = false
 
+[features]
+# The stories that only a real provider's machines can tell, run only on
+# request through `just live sandbox-stories`.
+live = []
+
 [dependencies]
 agent-dir = { workspace = true }
 bytes = { workspace = true }
@@ -64,6 +69,11 @@ zeroize = { workspace = true }
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "sandbox_stories_live"
+path = "tests/sandbox_stories_live.rs"
+required-features = ["live"]
 
 [lints]
 workspace = true

@@ -1,8 +1,9 @@
-//! Policy time that moves only when a specification says so.
+//! Policy time that a specification moves: alone, or on top of the wall's.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use agent_dir::{Clock, ManualClock, Sleep};
+use agent_dir::{Clock, ManualClock, Sleep, SystemClock};
+use tokio::sync::watch;
 
 /// The clock every daemon in a driven net runs its policy timers on:
 /// retention, the outboxes' retries and notification delays, credential
@@ -58,5 +59,42 @@ impl Clock for DrivenClock {
 
     fn sleep_until(&self, at_ms: i64) -> Sleep {
         self.inner.sleep_until(at_ms)
+    }
+}
+
+/// Wall time that a specification may put forward, for a net beside which
+/// something keeps time of its own, as the machines of a provider do. What a
+/// daemon waits for by policy is over at once then, and what is real work
+/// takes as long as it takes.
+#[derive(Clone, Default)]
+pub struct WallClock {
+    ahead_ms: watch::Sender<i64>,
+}
+
+impl WallClock {
+    /// Moves policy time forward; every sleeper whose deadline is crossed
+    /// wakes.
+    pub fn advance(&self, by: Duration) {
+        self.ahead_ms
+            .send_modify(|ahead| *ahead += by.as_millis() as i64);
+    }
+}
+
+impl Clock for WallClock {
+    fn now_ms(&self) -> i64 {
+        SystemClock.now_ms() + *self.ahead_ms.borrow()
+    }
+
+    fn sleep_until(&self, at_ms: i64) -> Sleep {
+        let mut ahead_ms = self.ahead_ms.subscribe();
+        Box::pin(async move {
+            loop {
+                let ahead = *ahead_ms.borrow_and_update();
+                tokio::select! {
+                    () = SystemClock.sleep_until(at_ms - ahead) => return,
+                    Ok(()) = ahead_ms.changed() => {}
+                }
+            }
+        })
     }
 }

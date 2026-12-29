@@ -127,7 +127,8 @@ that repository instead, so it needs its `--prompt` there and then, and `--on`
 says what the sandbox runs on. With either, `--branch` or `--pr` says what the work starts from, and amux asks first
 about a pull request written by someone who can't push to the repository, or
 one it can't find. `--permission` and
-`--mode` take the agent program's own values: `--mode plan` starts it planning,
+`--mode` take the agent program's own values, and amux names the permissions it
+has if you give another: `--mode plan` starts it planning,
 and the permission is the one it goes back to when you approve the plan.
 
 ## Chatting
@@ -466,7 +467,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux settle <agent>` | You're done with an agent: stops it if it's running, and settles its subagents. It can be resumed later. |
 | `amux resume <agent> [message]` | Start a stopped or settled agent again |
 | `amux rename <agent> <name>` | Rename an agent |
-| `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
+| `amux rm <agent>` | Delete an agent, its history and its subagents. A worktree with uncommitted changes stays, and amux says where; `--discard-changes` removes it too |
 | `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on: `boat`, `sprites` or `e2b` |
 | `amux sandbox disconnect <where>` | Disconnect it. Its sandboxes stay in your account there |
 | `amux sandbox list` | Your sandboxes: the chat each is for, what it runs on and how it is |

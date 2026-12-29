@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use client::EventStream;
 use futures_util::StreamExt as _;
 use node::held_here::Account;
+use settings::InstallationConfig;
 use vm_core::{Amounts, Root};
 use wire::inventory_event::Of;
 use wire::sandboxes_on_host::Standing;
@@ -18,15 +19,16 @@ use wire::{InventoryEvent, SandboxesOnHost};
 pub mod leaving;
 mod this_mac;
 
-const START_ONE: &str = "Start one: amux new --sandbox \"Round the cart totals\"";
+pub const START_ONE: &str =
+    "Start one: amux new claude --sandbox --prompt \"Round the cart totals\"";
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
     /// The memory all awake sandboxes may have between them, in GB.
-    #[arg(long, value_name = "GB")]
+    #[arg(long, value_name = "GB", value_parser = gigabytes)]
     memory: Option<u32>,
     /// The disk sandboxes may take, in GB.
-    #[arg(long, value_name = "GB")]
+    #[arg(long, value_name = "GB", value_parser = gigabytes)]
     disk: Option<u32>,
     /// The account whose sandboxes these are, for an administrator of this
     /// computer. Only an administrator changes them or turns them off then.
@@ -62,10 +64,13 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
         return vmd::update(version()?).await;
     }
     if options.off {
-        return match is_root {
-            true => turn_off(options.yes),
-            false => as_root(std::env::args_os().skip(1)),
-        };
+        if is_root {
+            return turn_off(options.yes);
+        }
+        let config = crate::connect::load_config(config)?;
+        let agreed = !options.yes && agrees_to_all(&config).await?;
+        let args = std::env::args_os().skip(1);
+        return as_root(args.chain(agreed.then(|| "--yes".into())));
     }
     if options.begin && is_root {
         println!("{}", node::held_here::GRANTED);
@@ -241,22 +246,36 @@ fn begin(options: &Options) -> Result<()> {
     bail!("it didn’t start")
 }
 
-/// Asks for a number of GB, with `suggested` for an empty answer.
+/// Asks for a number of GB until there is one, with `suggested` for an empty
+/// answer.
 fn choose(what: &str, suggested: u32) -> Result<u32> {
-    print!("{what} [{suggested}]: ");
-    std::io::stdout().flush()?;
-    let mut typed = String::new();
-    std::io::stdin().lock().read_line(&mut typed)?;
-    match typed.trim() {
-        "" => Ok(suggested),
-        typed => typed
-            .parse()
-            .with_context(|| format!("{typed:?} isn't a number of GB")),
+    loop {
+        print!("{what} [{suggested}]: ");
+        std::io::stdout().flush()?;
+        let mut typed = String::new();
+        if std::io::stdin().lock().read_line(&mut typed)? == 0 {
+            bail!("nothing was changed");
+        }
+        match typed.trim() {
+            "" => return Ok(suggested),
+            typed => match gigabytes(typed) {
+                Ok(gb) => return Ok(gb),
+                Err(why) => println!("{why}"),
+            },
+        }
     }
 }
 
-/// What turning it off deletes, for its person to say yes to; none where
-/// there is nothing.
+/// What a person typed for a number of GB, which may say so: "12GB".
+fn gigabytes(typed: &str) -> Result<u32, String> {
+    let lower = typed.trim().to_ascii_lowercase();
+    let number = lower.trim_end_matches('b').trim_end_matches('g').trim_end();
+    let number = number.parse();
+    number.map_err(|_| "That takes a whole number of GB, such as 12.".to_owned())
+}
+
+/// What turning it off deletes, as far as root knows, for its person to say yes
+/// to; none where there is nothing.
 fn goes(sandboxes: Result<Vec<String>>) -> Option<String> {
     match sandboxes.as_deref() {
         Ok([]) => None,
@@ -269,25 +288,49 @@ fn goes(sandboxes: Result<Vec<String>>) -> Option<String> {
     }
 }
 
-/// Has whoever is there say yes to losing `sandboxes`, unless they did.
-fn confirm(sandboxes: Result<Vec<String>>, yes: bool) -> Result<()> {
-    if let Some(these) = goes(sandboxes)
-        && !yes
-    {
-        println!("This deletes {these} that isn't pushed.");
-        print!("Continue? [y/N] ");
-        std::io::stdout().flush()?;
-        let mut typed = String::new();
-        std::io::stdin().lock().read_line(&mut typed)?;
-        if !typed.trim().eq_ignore_ascii_case("y") {
-            bail!("Nothing was removed.");
-        }
+/// Has whoever is there say yes to losing what they were told of.
+fn confirm() -> Result<()> {
+    print!("Continue? [y/N] ");
+    std::io::stdout().flush()?;
+    let mut typed = String::new();
+    std::io::stdin().lock().read_line(&mut typed)?;
+    if !typed.trim().eq_ignore_ascii_case("y") {
+        bail!("Nothing was removed.");
     }
     Ok(())
 }
 
+/// Lists the sandboxes on this computer with work that isn't pushed, as the
+/// apps do, and has whoever is there say yes to losing them all. False where
+/// there are none this account's amux knows of, or it doesn't answer.
+async fn agrees_to_all(config: &InstallationConfig) -> Result<bool> {
+    let Some(door) = crate::connect::front_door_now(config).await else {
+        return Ok(false);
+    };
+    let mut found = Vec::new();
+    for profile in door.list_profiles().await.map_err(crate::refused)? {
+        let client = crate::connect::client_of(&profile).await?;
+        let me = client.admin().get_device_identity().await;
+        let me = me.map_err(crate::refused)?.host_id;
+        let (said, fleet) = crate::in_sandboxes::now(&client).await?;
+        found.push((said, fleet, me));
+    }
+    let Some((deletes, losses)) = app_core::sandboxes::once::turning_off(&found) else {
+        return Ok(false);
+    };
+    println!("{deletes}");
+    for loses in losses {
+        println!("  {loses}");
+    }
+    confirm()?;
+    Ok(true)
+}
+
 fn turn_off(yes: bool) -> Result<()> {
-    confirm(vmd::sandboxes(), yes)?;
+    if let Some(these) = goes(vmd::sandboxes()).filter(|_| !yes) {
+        println!("This deletes {these} that isn't pushed.");
+        confirm()?;
+    }
     vmd::turn_off()?;
     println!("✓ Sandboxes are off, and everything they had on this computer is gone.");
     Ok(())
@@ -311,4 +354,22 @@ async fn is_off(client: &client::Client, me: &[u8]) -> Result<()> {
     let mut news = client.inventory().subscribe().await?;
     while matches!(next(&mut news, me).await?.standing, Some(Standing::Held(_))) {}
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gigabytes;
+
+    #[test]
+    fn a_number_of_gb_may_say_that_it_is() {
+        for typed in ["12", "12GB", " 12 gb", "12G"] {
+            assert_eq!(gigabytes(typed), Ok(12), "{typed}");
+        }
+        for typed in ["lots", "-1", "1.5", "GB"] {
+            assert_eq!(
+                gigabytes(typed).unwrap_err(),
+                "That takes a whole number of GB, such as 12."
+            );
+        }
+    }
 }

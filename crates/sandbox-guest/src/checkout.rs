@@ -1,17 +1,19 @@
 //! The repository on a machine that is only a sandbox: checking it out for the
 //! task, and finding what of the work there no remote has.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_dir::Clock;
 use git_facts::configured::{default_branch, git};
 use git_facts::start;
+use sha2::{Digest as _, Sha256};
 use wire::{SandboxRepository, UnpushedWork};
 use workspace_core::StartFrom;
 
 use crate::disk::disk;
+use crate::scripts::hex;
 
 /// Where a machine that is only a sandbox keeps the repository. One place
 /// for every sandbox of a repository: Claude Code files its conversations
@@ -251,15 +253,94 @@ pub fn look_for_work(folders: &[PathBuf], known: &BTreeSet<PathBuf>) -> Looked {
     found
 }
 
-/// `outside_git` but for what was there `before` there was an agent, which the
-/// machine came with or setting it up made.
-pub fn outside_git(
-    outside_git: &BTreeSet<PathBuf>,
-    before: &BTreeSet<PathBuf>,
-) -> Vec<UnpushedWork> {
+/// What was on the machine before there was an agent: it came with it, or
+/// setting the repository up made it. It is nobody's work.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Before {
+    outside_git: BTreeSet<PathBuf>,
+    /// Each file that wasn't as Git has it, and what it was like.
+    changed: BTreeMap<PathBuf, String>,
+}
+
+impl Before {
+    /// What is there now.
+    pub fn now() -> Before {
+        let found = look_for_work(&[], &BTreeSet::new());
+        let trees = found.trees.iter();
+        // What Git can't say here counts as the agent's.
+        let changed = trees.flat_map(|tree| changed(tree).unwrap_or_default());
+        Before {
+            outside_git: found.outside_git,
+            changed: changed
+                .filter_map(|(path, git_says)| Some((path.clone(), like(&path, &git_says)?)))
+                .collect(),
+        }
+    }
+
+    pub fn read(kept: &[u8]) -> serde_json::Result<Before> {
+        let (outside_git, changed) = serde_json::from_slice(kept)?;
+        Ok(Before {
+            outside_git,
+            changed,
+        })
+    }
+
+    pub fn kept(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&(&self.outside_git, &self.changed))
+    }
+
+    /// Whether the file at `path`, of which Git says `git_says`, is still as it
+    /// was.
+    fn has(&self, path: &Path, git_says: &str) -> bool {
+        let was = self.changed.get(path);
+        was.is_some_and(|was| like(path, git_says).as_ref() == Some(was))
+    }
+}
+
+/// The files of `tree` that aren't as Git has them, with what it says of each.
+fn changed(tree: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    let listed = git(
+        tree,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+        ],
+    )?;
+    let files = listed.split('\0').filter(|line| !line.is_empty());
+    let file = |line: &str| {
+        // How many words come before a path, which may have spaces in it.
+        let before = match line.split(' ').next() {
+            Some("1") => 8,
+            Some("u") => 10,
+            _ => 1,
+        };
+        let path = line.splitn(before + 1, ' ').last().unwrap_or(line);
+        (tree.join(path), line.to_owned())
+    };
+    Ok(files.map(file).collect())
+}
+
+/// All there is to tell a file by, of which Git says `git_says`. None for one
+/// that can't be read, and for a repository in this one: what is in that isn't
+/// said here.
+fn like(path: &Path, git_says: &str) -> Option<String> {
+    let holds = match std::fs::symlink_metadata(path) {
+        Ok(it) if it.is_symlink() => std::fs::read_link(path).ok()?.display().to_string(),
+        Ok(it) if it.is_file() => hex(Sha256::digest(std::fs::read(path).ok()?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        _ => return None,
+    };
+    Some(format!("{git_says} {holds}"))
+}
+
+/// `outside_git` but for what was there `before`.
+pub fn outside_git(outside_git: &BTreeSet<PathBuf>, before: &Before) -> Vec<UnpushedWork> {
     let of = |folder: PathBuf| {
         let mut names = outside_git
-            .difference(before)
+            .difference(&before.outside_git)
             .filter_map(|path| Some(path.strip_prefix(&folder).ok()?.display().to_string()));
         let first: Vec<String> = names.by_ref().take(NAMED).collect();
         (!first.is_empty()).then(|| UnpushedWork {
@@ -273,8 +354,9 @@ pub fn outside_git(
 }
 
 /// What `trees`, and the working trees Git made beside them, have that no
-/// remote does. What Git could not say is never taken for nothing.
-pub fn unpushed(trees: &BTreeSet<PathBuf>) -> Vec<UnpushedWork> {
+/// remote does, but for the files that are as they were `before`. What Git could
+/// not say is never taken for nothing.
+pub fn unpushed(trees: &BTreeSet<PathBuf>, before: &Before) -> Vec<UnpushedWork> {
     let mut looked = BTreeSet::new();
     let mut found = Vec::new();
     for tree in trees {
@@ -293,7 +375,7 @@ pub fn unpushed(trees: &BTreeSet<PathBuf>) -> Vec<UnpushedWork> {
             let nothing = work.clone();
             // They share their branches and stashes, which are said once.
             let said = match &beside {
-                Ok(_) => look(at, at == tree, &mut counted, &mut work),
+                Ok(_) => look(at, at == tree, before, &mut counted, &mut work),
                 Err(why) => Err(why.clone()),
             };
             if let Err(why) = said {
@@ -325,6 +407,7 @@ fn beside(tree: &Path) -> Result<Vec<PathBuf>, String> {
 fn look(
     tree: &Path,
     shared: bool,
+    before: &Before,
     counted: &mut Vec<String>,
     work: &mut UnpushedWork,
 ) -> Result<(), String> {
@@ -337,7 +420,9 @@ fn look(
         let said = git(tree, &args)?;
         said.parse().map_err(|_| format!("git rev-list: {said}"))
     };
-    work.changed_files = count(&["status", "--porcelain", "--untracked-files=all"])?;
+    let changed = changed(tree)?.into_iter();
+    let since = changed.filter(|(path, git_says)| !before.has(path, git_says));
+    work.changed_files = since.count() as u32;
     let mut keep = |name: &str, tip: String| {
         let commits = ahead(&tip, counted)?;
         if commits > 0 {
@@ -401,7 +486,7 @@ mod tests {
         git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
         git(&clone, &["config", "user.name", "Test"]).unwrap();
         git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
-        let in_clone = || unpushed(&BTreeSet::from([clone.clone()])).pop();
+        let in_clone = || unpushed(&BTreeSet::from([clone.clone()]), &Before::default()).pop();
         assert_eq!(in_clone(), None);
 
         std::fs::write(clone.join("shop.js"), "2").unwrap();
@@ -426,6 +511,59 @@ mod tests {
         assert_eq!(found.branches, [sale]);
     }
 
+    fn before(tree: &Path) -> Before {
+        let files = changed(tree).unwrap().into_iter();
+        let like =
+            |(path, git_says): (PathBuf, String)| Some((path.clone(), like(&path, &git_says)?));
+        let before = Before {
+            changed: files.filter_map(like).collect(),
+            ..Before::default()
+        };
+        Before::read(&before.kept().unwrap()).unwrap()
+    }
+
+    /// What setting the repository up changed is nobody's work for as long as it
+    /// stays so, written again or not.
+    #[test]
+    fn what_was_changed_before_there_was_an_agent_counts_once_it_is_changed_again() {
+        let home = tempfile::tempdir().unwrap();
+        let shop = os::fs::canonical(&origin(home.path())).unwrap();
+        let (tracked, own) = (shop.join("shop.js"), shop.join("pnpm workspace.yaml"));
+        for file in [&tracked, &own] {
+            std::fs::write(file, "set up").unwrap();
+        }
+        let before = before(&shop);
+        let count = || {
+            let found = unpushed(&BTreeSet::from([shop.clone()]), &before);
+            found.iter().map(|work| work.changed_files).sum::<u32>()
+        };
+        std::fs::write(&own, "set up").unwrap();
+        assert_eq!(count(), 0);
+        std::fs::write(&own, "mine").unwrap();
+        assert_eq!(count(), 1);
+        std::fs::write(shop.join("new"), "mine").unwrap();
+        std::fs::remove_file(&tracked).unwrap();
+        assert_eq!(count(), 3);
+    }
+
+    /// Git says that every file of a clone is gone where none was checked out,
+    /// as there was no such branch.
+    #[test]
+    fn a_clone_nothing_was_checked_out_of_holds_no_work() {
+        let home = tempfile::tempdir().unwrap();
+        let from = origin(home.path()).display().to_string();
+        let clone = home.path().join("clone");
+        let to = clone.display().to_string();
+        git(
+            home.path(),
+            &["clone", "--quiet", "--no-checkout", &from, &to],
+        )
+        .unwrap();
+        assert!(!changed(&clone).unwrap().is_empty());
+        let trees = BTreeSet::from([clone.clone()]);
+        assert_eq!(unpushed(&trees, &before(&clone)), []);
+    }
+
     /// Every tree of a repository is looked in from any one of them, and what
     /// they share is said once. A clone is found below a folder of nobody's.
     #[test]
@@ -439,7 +577,7 @@ mod tests {
         for tree in [&shop, &aside] {
             std::fs::write(tree.join("till.txt"), "12.40").unwrap();
         }
-        let found = unpushed(&BTreeSet::from([aside.clone()]));
+        let found = unpushed(&BTreeSet::from([aside.clone()]), &Before::default());
         let of = |work: &UnpushedWork| (PathBuf::from(&work.folder), work.changed_files);
         assert_eq!(
             found.iter().map(of).collect::<Vec<_>>(),
@@ -498,7 +636,7 @@ mod tests {
         git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
         git(&clone, &["config", "user.name", "Test"]).unwrap();
         git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
-        let in_clone = || unpushed(&BTreeSet::from([clone.clone()])).pop();
+        let in_clone = || unpushed(&BTreeSet::from([clone.clone()]), &Before::default()).pop();
         git(&clone, &["switch", "--quiet", "--detach"]).unwrap();
         assert_eq!(in_clone(), None);
         let commit = ["commit", "--quiet", "--allow-empty", "-m", "Sale"];
@@ -535,7 +673,7 @@ mod tests {
             git(&clone, &made).unwrap();
         };
         let said = || {
-            let found = unpushed(&BTreeSet::from([clone.clone()]));
+            let found = unpushed(&BTreeSet::from([clone.clone()]), &Before::default());
             let branches = found.into_iter().flat_map(|work| work.branches);
             let said = branches.map(|branch| (branch.name, branch.commits));
             said.collect::<Vec<_>>()

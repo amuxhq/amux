@@ -330,7 +330,9 @@ amux new claude --sandbox --on e2b --branch checkout --prompt "Finish the gift c
 amux new codex --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
-`--on` takes `sprites`, `e2b`, `boat` or a computer's name.
+`--on` takes `sprites`, `e2b`, `boat` or a computer's name. Until the repository
+is set up, amux says so when it has [no `.env`](#share-files-git-doesnt-have) for
+it.
 
 Your agents can start them too: ask one to
 [try something in a sandbox](agents-working-together.md#in-a-sandbox).
@@ -558,7 +560,8 @@ and it goes with its chat.
 - **Delete** the chat to delete its sandbox. amux looks for work that exists
   nowhere else first, and lists it before you confirm: commits that aren't
   pushed, changed files, and files an agent left outside Git, such as a report in
-  the home folder. Once deleted, it can't be brought back.
+  the home folder. What setting the repository up changed doesn't count until an
+  agent changes it again. Once deleted, it can't be brought back.
 
 From a shell, `amux sandbox list` shows them all:
 

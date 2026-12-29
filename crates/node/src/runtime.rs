@@ -324,7 +324,7 @@ pub enum RegistryError {
     StopTimeout(AgentId),
     #[error("agent {0}'s previous process still holds its directory")]
     StillLocked(AgentId),
-    #[error("agent {0} has no spec to resume from")]
+    #[error("this agent never started, so there is nothing to go on with. Start a new one")]
     NoSpec(AgentId),
     #[error("the store: {0}")]
     Store(#[from] StoreError),

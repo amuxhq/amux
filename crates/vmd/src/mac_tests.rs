@@ -28,10 +28,11 @@ fn mac(amux: &Path) -> Mac {
 fn a_machines_process_is_known_by_its_lock() {
     let dir = folder("lock");
     let amux = dir.join("amux");
-    // It outlives being told to leave, as a stuck one would.
+    // It outlives being told to leave, as a stuck one would, but not its
+    // folder: a test that fails leaves nothing running.
     fs::write(
         &amux,
-        "#!/bin/sh\ntrap '' TERM HUP\necho $$ > \"$3/pid\"\nwhile :; do sleep 0.05; done\n",
+        "#!/bin/sh\ntrap '' TERM HUP\necho $$ > \"$3/pid\"\nwhile [ -e \"$3\" ]; do sleep 0.05; done\n",
     )
     .unwrap();
     set_mode(&amux, 0o755).unwrap();

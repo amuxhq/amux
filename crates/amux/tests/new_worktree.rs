@@ -98,3 +98,39 @@ async fn amux_new_with_worktree_starts_its_agent_in_a_new_worktree() {
     let listing = desk.run(&["ls"]).await;
     assert!(listing.contains("fix-scroll"), "{listing}");
 }
+
+/// One whose copied `.env` was changed goes only on a person's word, as Git
+/// shows no change to it. One with uncommitted work stays, and it is said where.
+#[tokio::test(flavor = "multi_thread")]
+async fn amux_rm_says_what_becomes_of_the_worktree() {
+    let desk = desk().await;
+    let work = desk.work.to_string_lossy().into_owned();
+    let new = [
+        "new",
+        "claude",
+        "--worktree",
+        "--cwd",
+        &work,
+        "--name",
+        "loc",
+    ];
+    let created = desk.run(&new).await;
+    let at = created.strip_prefix("✓ loc works in ").unwrap();
+    let (at, _) = at.split_once(", on a new branch").unwrap();
+    let folder = match at.strip_prefix("~/") {
+        Some(below) => os::paths::home_dir().unwrap().join(below),
+        None => PathBuf::from(at),
+    };
+    std::fs::write(folder.join(".env"), "KEY=1\nPORT=4001\n").unwrap();
+    let asked = desk.amux(&["rm", "loc"]).await;
+    assert!(!asked.status.success(), "nobody said yes");
+    assert_eq!(
+        String::from_utf8(asked.stdout).unwrap(),
+        "Its .env isn’t the same as your checkout’s, and goes with it.\nDelete loc? [y/N] "
+    );
+    assert!(folder.join(".env").exists());
+    std::fs::write(folder.join("till.txt"), "12.40\n").unwrap();
+    let stays = format!("Deleted loc.\nIts worktree stays in {at}, with 1 uncommitted file.\n");
+    assert_eq!(desk.run(&["rm", "loc"]).await, stays);
+    assert!(folder.join("till.txt").exists());
+}

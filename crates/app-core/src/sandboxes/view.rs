@@ -965,16 +965,7 @@ impl Sandboxes {
             Sheet::TurnOff(id) => {
                 let known = known?;
                 sheet.title = format!("Turn Off Sandboxes on {}?", known.provider_name(id));
-                let there = known.said.sandboxes.iter();
-                let there = there.filter(|one| one.sandbox_provider_id == *id);
-                sheet.losses = there
-                    .filter_map(|one| {
-                        let loses = words::unpushed_in_short(&one.unpushed)?;
-                        let named = known.chat_name(&one.sandbox_id);
-                        let repository = || words::repository(&one.repository).to_owned();
-                        Some((named.unwrap_or_else(repository), loses))
-                    })
-                    .collect();
+                sheet.losses = known.lost_with(id);
                 let used_gb = known.held(id).map_or(0, |held| held.used_disk_gb);
                 sheet.words.push(words::turning_off_deletes(
                     known.count_on(id),

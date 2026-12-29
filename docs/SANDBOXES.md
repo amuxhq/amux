@@ -263,8 +263,11 @@ What is nowhere else is what Git has that no remote does, each commit counted
 once, and what lies outside every repository in the home folder and in `/work`
 (`sandbox_guest::checkout`). A folder with no repository in it counts as one
 thing, by its name. Left out are hidden files, empty folders, links, what `npm`
-and Go download, and whatever was there before the agent: the sandbox notes that
-once its repository is set up, so a change to such a file is not noticed.
+and Go download, and whatever was there before the agent
+(`sandbox_guest::checkout::Before`): the sandbox notes that once its repository
+is set up, or could not be checked out. A file in the checkout that setup changed
+or made counts once it is no longer as it was then; a change to one that lies
+outside Git is not noticed.
 
 And one goes by itself 28 days after its last chat was settled
 (`sandbox_core::chores::may_go`), or before that on a person's own computer

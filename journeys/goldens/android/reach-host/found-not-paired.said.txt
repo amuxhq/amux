@@ -1,11 +1,15 @@
 heading Agents
 button Switch Account
-heading Pair your first device
-text amux runs agents on your devices. Pair one and its agents appear here.
-button desk, Nearby
+heading Run agents from here
+text On your computers, or on machines of their own in the cloud.
+heading Nearby
+button desk, On this Wi-Fi
 button Pair desk
 text Looking for more
 text Have an amux account?
 button Sign In
+button Pair Another Way
+button Use the Cloud Instead
+text You can add the other later.
 button Agents (selected)
 button Devices

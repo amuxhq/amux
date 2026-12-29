@@ -1,0 +1,293 @@
+//! What a new sandbox needs before it can start, all of it at once: somewhere
+//! to run, the agent's sign-in, one to its repository, and for a repository's
+//! first the files Git does not have.
+
+use wire::Platform;
+
+use super::place::RunsIn;
+use super::view::act;
+use super::{NewAgent, NewAgentAct};
+use crate::kit::{ProfileId, Told};
+use crate::sandboxes::files::RepositoryFiles;
+use crate::sandboxes::{
+    AddsFile, FileTick, Known, ProviderRow, SandboxButton, Sandboxes, SandboxesAct, words,
+};
+use crate::{Act, Offer};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NeedsCard {
+    /// None after a repository's first, when only what is missing is listed.
+    pub title: Option<String>,
+    pub rows: Vec<Need>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Need {
+    pub of: NeedOf,
+    pub name: String,
+    pub line: String,
+    pub state: NeedState,
+    /// The line is about something that went wrong.
+    pub failed: bool,
+    pub button: Option<SandboxButton>,
+    /// The files there are to choose among, while they are.
+    pub files: Option<NeedsFiles>,
+    /// Shows those again.
+    pub reopen: Offer,
+}
+
+/// What one is about, for its picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NeedOf {
+    /// Somewhere to run: one of the person's own computers, or a cloud.
+    Computer(Platform),
+    Cloud,
+    /// An agent, by its program.
+    Agent(String),
+    Repository,
+    Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeedState {
+    Open,
+    /// Nobody has to do anything.
+    AtWork,
+    Done,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NeedsFiles {
+    pub ticks: Vec<FileTick>,
+    pub adds: Option<AddsFile>,
+    /// Why they could not be looked for, or one could not be added.
+    pub problem: Option<String>,
+}
+
+/// What the person has done about the files Git does not have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Looked {
+    /// They are shown, and nothing else was missing so far.
+    #[default]
+    Shown,
+    /// Something else was: once it is there they are closed.
+    Beside,
+    /// Opened again by the person.
+    Again,
+}
+
+impl Need {
+    fn new(of: NeedOf, name: impl Into<String>, line: impl Into<String>) -> Self {
+        Self {
+            of,
+            name: name.into(),
+            line: line.into(),
+            state: NeedState::Done,
+            failed: false,
+            button: None,
+            files: None,
+            reopen: Offer::Hidden,
+        }
+    }
+
+    fn opens(mut self, button: SandboxButton) -> Self {
+        self.state = NeedState::Open;
+        self.button = Some(button);
+        self
+    }
+}
+
+/// Whether nothing is left to do about any of them but the files.
+fn ready(rows: &[Need]) -> bool {
+    rows.iter().all(|row| row.state != NeedState::Open)
+}
+
+impl NewAgent {
+    /// None where nothing is missing, after a repository's first.
+    pub(super) fn needs(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<NeedsCard> {
+        let known = Known::of(profile, told)?;
+        if self.place(profile, told) != RunsIn::NewSandbox {
+            return None;
+        }
+        let mut rows = self.missing(profile, sandboxes, known, told);
+        // Those of its first are found while the page is up.
+        let Some(files) = &self.files else {
+            rows.retain(|row| row.state != NeedState::Done);
+            return (!rows.is_empty()).then_some(NeedsCard { title: None, rows });
+        };
+        let ready = ready(&rows);
+        let first_of_all = known.said.sandboxes.is_empty()
+            && known.said.repositories.iter().all(|at| at.sets_up_first);
+        let name = words::repository(&files.repository);
+        rows.extend(self.files_needed(profile, files, ready));
+        Some(NeedsCard {
+            title: Some(words::first_sandbox((!first_of_all).then_some(name), ready)),
+            rows,
+        })
+    }
+
+    /// Everything but the files, met or not.
+    fn missing(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        known: Known<'_>,
+        told: &Told,
+    ) -> Vec<Need> {
+        let repository = self.repository(profile, told);
+        let mut rows = vec![self.somewhere(profile, sandboxes, known, told)];
+        let sign_in = |program: &str, row: Need| match Self::signed_in(known, program) {
+            Some(true) => row,
+            works => {
+                let act = SandboxesAct::SignIn(program.to_owned());
+                let row = row.opens(sandboxes.button(profile, "Sign In", act));
+                match works {
+                    None => row,
+                    Some(_) => Need {
+                        line: words::SIGNED_OUT.to_owned(),
+                        failed: true,
+                        ..row
+                    },
+                }
+            }
+        };
+        let signed_in = |program: &str| Self::signed_in(known, program) == Some(true);
+        rows.extend(self.page.agent.as_ref().map(|agent| {
+            let line = match signed_in(&agent.id) {
+                true => words::SIGNED_IN,
+                false => words::A_SIGN_IN_OF_THEIR_OWN,
+            };
+            let row = Need::new(NeedOf::Agent(agent.id.clone()), &agent.name, line);
+            sign_in(&agent.id, row)
+        }));
+        let on_github = repository
+            .as_deref()
+            .filter(|address| address.starts_with("github.com/"));
+        rows.extend(on_github.map(|address| {
+            let line = match signed_in(words::GITHUB) {
+                true => words::REACHES_ALL.to_owned(),
+                false => words::to_clone(words::repository(address)),
+            };
+            let name = words::program(words::GITHUB);
+            sign_in(words::GITHUB, Need::new(NeedOf::Repository, name, line))
+        }));
+        rows
+    }
+
+    /// Where it is to run.
+    fn somewhere(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        known: Known<'_>,
+        told: &Told,
+    ) -> Need {
+        let rows = sandboxes.providers(profile, known).into_iter();
+        let mut rows = rows.flat_map(|group| group.rows);
+        let id = self.provider(profile, told);
+        let Some(at) = id.and_then(|id| rows.find(|row| row.provider.0 == id)) else {
+            let choose = sandboxes.button(profile, "Choose…", SandboxesAct::AddProvider);
+            return Need::new(NeedOf::Cloud, words::WHERE, words::THEY_GO_ON).opens(choose);
+        };
+        let of = at.computer.map_or(NeedOf::Cloud, NeedOf::Computer);
+        // What is wrong with an account is said over this, with what to do.
+        let held = known.provider(&at.provider.0);
+        let works = held.is_some_and(|held| !words::needs_them(held.trouble()));
+        let ProviderRow {
+            name,
+            line,
+            at_work,
+            failed,
+            button,
+            ..
+        } = at;
+        let row = Need {
+            failed,
+            ..Need::new(of, name, line)
+        };
+        match button {
+            Some(button) => row.opens(button),
+            None if at_work => Need {
+                state: NeedState::AtWork,
+                ..row
+            },
+            None if works => row,
+            None => Need {
+                state: NeedState::Open,
+                ..row
+            },
+        }
+    }
+
+    /// The files of a repository's first sandbox; none where it has none and
+    /// this device has no checkout to add one from.
+    fn files_needed(
+        &self,
+        profile: &ProfileId,
+        files: &RepositoryFiles,
+        ready: bool,
+    ) -> Option<Need> {
+        if files.looking() {
+            return None;
+        }
+        let of = |does| Offer::Ready(act(profile, does));
+        let ticks = files.ticks(|path, on| of(NewAgentAct::TurnFile { path, on }));
+        let adds = files.adds();
+        if adds.is_none() && ticks.is_empty() && files.failed().is_none() {
+            return None;
+        }
+        let row = |line: String| Need::new(NeedOf::Files, words::GIT_HAS_NOT, line);
+        if ready && self.looked == Looked::Beside {
+            let picked = match files.picked() {
+                picked if picked.is_empty() => words::NONE_PICKED.to_owned(),
+                picked => picked.join(", "),
+            };
+            return Some(Need {
+                reopen: of(NewAgentAct::LookAtFiles),
+                ..row(picked)
+            });
+        }
+        Some(Need {
+            state: NeedState::Open,
+            files: Some(NeedsFiles {
+                ticks,
+                adds,
+                problem: files.failed(),
+            }),
+            ..row(words::AGENTS_READ_THEM.to_owned())
+        })
+    }
+
+    /// Notes whether something else is missing beside the files.
+    pub(super) fn settle_needs(&mut self, profile: &ProfileId, sandboxes: &Sandboxes, told: &Told) {
+        if self.files.is_none() {
+            self.looked = Looked::default();
+            return;
+        }
+        let Some(known) = Known::of(profile, told) else {
+            return;
+        };
+        let rows = self.missing(profile, sandboxes, known, told);
+        if !ready(&rows) {
+            self.looked = Looked::Beside;
+        }
+    }
+}
+
+impl NeedsCard {
+    /// What there is to press, in the order it is drawn.
+    pub fn presses(&self) -> impl Iterator<Item = &Act> {
+        let offers = self.rows.iter().flat_map(|row| {
+            let files = row.files.iter().flat_map(|files| &files.ticks);
+            let button = row.button.iter().map(|button| &button.act);
+            let all = button.chain([&row.reopen]);
+            all.chain(files.map(|file| &file.turn))
+        });
+        offers.filter_map(Offer::ready)
+    }
+}

@@ -5,17 +5,15 @@
 use std::collections::BTreeMap;
 
 use wire::list_start_points_request::Of;
-use wire::{ByteKey, SandboxTrouble, start_from};
+use wire::{SandboxTrouble, start_from};
 
 use super::folders::in_repository;
+use super::needs::NeedsCard;
 use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
-use crate::sandboxes::{
-    AddsFile, FileTick, Known, ProviderRow, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct,
-    words,
-};
+use crate::sandboxes::{Known, SandboxButton, SandboxNotice, Sandboxes, words};
 use crate::{NewAgentChoices, Offer, Why};
 
 /// How long the branches are waited for before the menu stops saying so.
@@ -92,6 +90,36 @@ pub struct PlaceChoice {
     pub pick: Offer,
 }
 
+/// Everything a new sandbox can run on: picking one picks a sandbox.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxPlaces {
+    /// "New Sandbox"
+    pub title: String,
+    /// What one is, or why there can be none of this folder.
+    pub detail: String,
+    pub rows: Vec<SandboxPlace>,
+    /// Shows what else there is.
+    pub more: SandboxPlace,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxPlace {
+    pub mark: PlaceMark,
+    pub name: String,
+    pub detail: Option<String>,
+    /// What it takes first: "Set Up".
+    pub first: Option<String>,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceMark {
+    Computer(wire::Platform),
+    Cloud,
+    Add,
+}
+
 /// What it starts from, and the menu of others.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StartFromView {
@@ -130,15 +158,7 @@ pub struct NewSandboxView {
     /// The repository's name.
     pub repository: Option<String>,
     pub repositories: Vec<RepositoryChoice>,
-    /// What it runs on.
-    pub runs_on: Option<String>,
-    /// Asked over the offers, while nothing is connected.
-    pub asks: Option<String>,
-    pub providers: Vec<ProviderChoice>,
-    /// What else could be connected. With no provider these are what the
-    /// page asks for.
-    pub offers: Vec<ProviderRow>,
-    pub first: Option<FirstSandbox>,
+    pub needs: Option<NeedsCard>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,30 +168,6 @@ pub struct RepositoryChoice {
     pub mark: Option<crate::Repository>,
     pub chosen: bool,
     pub pick: Offer,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ProviderChoice {
-    pub provider: ByteKey,
-    pub name: String,
-    pub chosen: bool,
-    pub pick: Offer,
-}
-
-/// The repository has had no sandbox: what happens first, and the files
-/// it can be given.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FirstSandbox {
-    pub title: String,
-    /// What comes before the task there.
-    pub words: String,
-    pub files: Vec<FileTick>,
-    /// Said over the files; absent with none, and none that can be added.
-    pub files_title: Option<String>,
-    pub files_words: Option<String>,
-    pub adds: Option<AddsFile>,
-    /// Why they could not be looked for, or one could not be added.
-    pub problem: Option<String>,
 }
 
 /// What was asked of the branches and pull requests there are.
@@ -289,13 +285,24 @@ impl NewAgent {
         all
     }
 
-    /// What it would run on: the one picked while it is still connected,
-    /// else the first.
-    pub(super) fn provider(&self, known: Known<'_>) -> Option<Vec<u8>> {
+    /// What it would run on: the one picked while it is there to pick, else
+    /// where the daemon would have it, else the first there is.
+    pub(super) fn provider(&self, profile: &ProfileId, told: &Told) -> Option<Vec<u8>> {
+        let known = Known::of(profile, told)?;
+        let places = known.places();
         let picked = self.page.provider.as_ref();
-        let picked = picked.filter(|id| known.provider(id).is_some());
-        let first = || known.said.providers.first().map(|at| &at.provider_id);
-        picked.or_else(first).cloned()
+        let picked = picked.filter(|id| places.contains(id));
+        let connected = |id: &&Vec<u8>| known.provider(id).is_some();
+        let repository = self.repository(profile, told);
+        let usual = match repository.and_then(|address| known.repository(&address)) {
+            Some(at) => &at.usual_provider_id,
+            None => &known.said.usual_provider_id,
+        };
+        picked
+            .or(Some(usual).filter(connected))
+            .or_else(|| places.iter().find(connected))
+            .or(places.first())
+            .cloned()
     }
 
     /// The pull request chosen and not yet allowed, with what there is to
@@ -334,11 +341,11 @@ impl NewAgent {
         if self.repository(profile, told).is_none() {
             return Err(Why::NoRepository);
         }
-        let provider = self.provider(known).ok_or(Why::NoProvider)?;
-        let trouble = known.provider(&provider).map(|at| at.trouble());
+        let provider = self.provider(profile, told).ok_or(Why::NoProvider)?;
+        let provider = known.provider(&provider).ok_or(Why::NoProvider)?;
         // What passes by itself holds nothing up: the chat says it waits.
         if let Some(SandboxTrouble::SignIn | SandboxTrouble::Plan | SandboxTrouble::NeedsPro) =
-            trouble
+            Some(provider.trouble())
         {
             return Err(Why::ProviderInTrouble);
         }
@@ -420,31 +427,9 @@ impl NewAgent {
 
     /// Whether sandboxes have a sign-in for this program that works; none
     /// where they never had one.
-    fn signed_in(known: Known<'_>, program: &str) -> Option<bool> {
+    pub(super) fn signed_in(known: Known<'_>, program: &str) -> Option<bool> {
         let mut sign_ins = known.said.sign_ins.iter();
         Some(sign_ins.find(|at| at.program == program)?.works)
-    }
-
-    /// What is said where sandboxes are not signed in to this program.
-    fn unsigned(
-        profile: &ProfileId,
-        known: Known<'_>,
-        program: &str,
-        sandboxes: &Sandboxes,
-    ) -> Option<SandboxNotice> {
-        let title = match Self::signed_in(known, program) {
-            Some(true) => return None,
-            Some(false) => words::signed_out(program),
-            None => words::not_signed_in(program),
-        };
-        let sign_in = SandboxesAct::SignIn(program.to_owned());
-        Some(SandboxNotice {
-            title,
-            detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
-            waits: false,
-            starts_from_ms: None,
-            buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
-        })
     }
 
     pub(super) fn turn_file(&mut self, path: String, on: bool) {
@@ -467,7 +452,12 @@ impl NewAgent {
     }
 
     /// Reads what the page needs for where it runs.
-    pub(super) fn settle_place(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+    pub(super) fn settle_place(
+        &mut self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        cx: &mut Cx<'_>,
+    ) {
         let told = cx.told();
         let place = self.place(profile, told);
         let repository = self.repository(profile, told);
@@ -499,6 +489,7 @@ impl NewAgent {
         if let Some(files) = &mut self.files {
             files.settle(cx);
         }
+        self.settle_needs(profile, sandboxes, cx.told());
         if place == RunsIn::Folder {
             self.close_start_from();
         }
@@ -511,8 +502,6 @@ impl NewAgent {
             Some(host) if !host.here() => format!("on {}", host.name()),
             _ => "on this device".to_owned(),
         };
-        let known = Known::of(profile, told);
-        let runs_on = known.and_then(|known| Some(known.provider_name(&self.provider(known)?)));
         let place = self.place(profile, told);
         let choice = |at: RunsIn, name: &str, detail: String| PlaceChoice {
             place: at,
@@ -527,19 +516,87 @@ impl NewAgent {
             format!("Works in it as it is, {there}"),
         )];
         if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
-            let detail = format!("Its own branch, {there}");
+            let detail = format!("Its own folder and branch, {there}");
             choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
         }
-        if known.is_some() {
-            let detail = match runs_on {
-                Some(name) => {
-                    format!("A machine of its own on {name}. Goes on with your devices off")
-                }
-                None => "A machine of its own. Goes on with your devices off".to_owned(),
-            };
-            choices.push(choice(RunsIn::NewSandbox, "New Sandbox", detail));
-        }
         choices
+    }
+
+    /// None where this daemon runs no sandboxes.
+    pub(super) fn sandbox_places(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<SandboxPlaces> {
+        let known = Known::of(profile, told)?;
+        let there = known.places();
+        let chosen = (self.place(profile, told) == RunsIn::NewSandbox)
+            .then(|| self.provider(profile, told))
+            .flatten();
+        let rows = sandboxes.providers(profile, known).into_iter();
+        let rows = rows.flat_map(|group| group.rows);
+        let rows: Vec<_> = rows
+            .filter(|row| there.contains(&row.provider.0))
+            .map(|row| {
+                let connected = known.provider(&row.provider.0).is_some();
+                let first = row.button.as_ref().filter(|_| !connected);
+                SandboxPlace {
+                    mark: row.computer.map_or(PlaceMark::Cloud, PlaceMark::Computer),
+                    name: row.name,
+                    detail: None,
+                    first: first.map(|button| button.label.clone()),
+                    chosen: chosen.as_ref() == Some(&row.provider.0),
+                    pick: match first.map(|button| &button.act) {
+                        // It can't be set up from here now.
+                        Some(Offer::Disabled(why)) => Offer::Disabled(why.clone()),
+                        _ => Offer::Ready(act(profile, NewAgentAct::RunOn(row.provider))),
+                    },
+                }
+            })
+            .collect();
+        let in_the_cloud = rows.iter().any(|row| row.mark == PlaceMark::Cloud);
+        let (mark, name, detail) = match in_the_cloud {
+            true => (PlaceMark::Add, "Add a Provider…", None),
+            false => {
+                let goes_on = "Goes on with your devices off".to_owned();
+                (PlaceMark::Cloud, "In the Cloud…", Some(goes_on))
+            }
+        };
+        let of_a_folder = self.page.folder.is_some() && self.page.repository.is_none();
+        let detail_of = match of_a_folder && self.repository(profile, told).is_none() {
+            true => "This folder has no repository to clone",
+            false => "A machine of its own",
+        };
+        Some(SandboxPlaces {
+            title: "New Sandbox".to_owned(),
+            detail: detail_of.to_owned(),
+            rows,
+            more: SandboxPlace {
+                mark,
+                name: name.to_owned(),
+                detail,
+                first: None,
+                chosen: false,
+                pick: Offer::Ready(act(profile, NewAgentAct::RunElsewhere)),
+            },
+        })
+    }
+
+    /// Where it runs, as it stands beside what it is of: "New Sandbox on this
+    /// Mac".
+    pub(super) fn runs_in(&self, profile: &ProfileId, told: &Told) -> String {
+        match self.place(profile, told) {
+            RunsIn::Folder => "This Folder".to_owned(),
+            RunsIn::NewWorktree => "New Worktree".to_owned(),
+            RunsIn::NewSandbox => {
+                let known = Known::of(profile, told).zip(self.provider(profile, told));
+                match known {
+                    Some((known, id)) => format!("New Sandbox on {}", known.computer(&id, false)),
+                    None => "New Sandbox".to_owned(),
+                }
+            }
+        }
     }
 
     pub(super) fn start_from_view(
@@ -721,13 +778,13 @@ impl NewAgent {
             RunsIn::NewWorktree => asks,
             RunsIn::NewSandbox => {
                 let known = Known::of(profile, told)?;
-                let provider = self.provider(known)?;
-                let agent = self.page.agent.iter().map(|agent| agent.id.as_str());
-                let unsigned = |of| Self::unsigned(profile, known, of, sandboxes);
-                let agent = agent.filter_map(unsigned).next();
-                let trouble = known.provider_notice(profile, &provider, sandboxes);
-                let said = trouble.or(agent).or(asks);
-                said.or_else(|| unsigned(words::GITHUB))
+                let provider = self.provider(profile, told)?;
+                // How far one is that gets ready stands with what is needed.
+                let trouble = known.provider(&provider).map(|at| at.trouble());
+                let trouble = trouble
+                    .filter(|trouble| *trouble != SandboxTrouble::ServerGettingReady)
+                    .and_then(|_| known.provider_notice(profile, &provider, sandboxes));
+                trouble.or(asks)
             }
         }
     }
@@ -738,13 +795,11 @@ impl NewAgent {
         sandboxes: &Sandboxes,
         told: &Told,
     ) -> Option<NewSandboxView> {
-        let known = Known::of(profile, told)?;
         if self.place(profile, told) != RunsIn::NewSandbox {
             return None;
         }
         let of = |does| Offer::Ready(act(profile, does));
         let repository = self.repository(profile, told);
-        let provider = self.provider(known);
         let all = self.repositories(profile, told);
         let mut names: BTreeMap<&str, usize> = BTreeMap::new();
         for address in &all {
@@ -759,26 +814,6 @@ impl NewAgent {
             }
             .to_owned()
         };
-        let first = self.files.as_ref().filter(|files| !files.looking());
-        let first = first.map(|files| {
-            let ticks = files.ticks(|path, on| of(NewAgentAct::TurnFile { path, on }));
-            let adds = files.adds();
-            let has_files = adds.is_some() || !ticks.is_empty();
-            FirstSandbox {
-                title: words::first_sandbox(words::repository(&files.repository)),
-                words: words::sets_up_first(
-                    words::repository(&files.repository),
-                    files.has_script(),
-                ),
-                files_title: has_files.then(|| words::GIT_HAS_NOT.to_owned()),
-                files_words: has_files.then(|| {
-                    "Sandboxes get those you tick. Agents will be able to read them.".to_owned()
-                }),
-                adds,
-                problem: files.failed(),
-                files: ticks,
-            }
-        });
         Some(NewSandboxView {
             repositories: (all.iter())
                 .map(|address| RepositoryChoice {
@@ -790,21 +825,7 @@ impl NewAgent {
                 })
                 .collect(),
             repository: repository.map(|address| named(&address)),
-            asks: (provider.is_none()).then(|| words::WHERE.to_owned()),
-            runs_on: provider.as_ref().map(|id| known.provider_name(id)),
-            providers: (known.said.providers.iter())
-                .map(|at| ProviderChoice {
-                    provider: ByteKey(at.provider_id.clone()),
-                    name: known.provider_name(&at.provider_id),
-                    chosen: provider.as_ref() == Some(&at.provider_id),
-                    pick: of(NewAgentAct::RunOn(ByteKey(at.provider_id.clone()))),
-                })
-                .collect(),
-            offers: (sandboxes.providers(profile, known).into_iter())
-                .flat_map(|group| group.rows)
-                .filter(|row| row.button.is_some())
-                .collect(),
-            first,
+            needs: self.needs(profile, sandboxes, told),
         })
     }
 }

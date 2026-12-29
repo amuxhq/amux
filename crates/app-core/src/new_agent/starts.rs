@@ -66,10 +66,9 @@ impl NewAgent {
     /// What a press makes as the page stands.
     pub(super) fn kind(&self, profile: &ProfileId, told: &Told) -> Kind {
         let task = || {
-            let known = crate::sandboxes::Known::of(profile, told)?;
             Some(Kind::Task {
                 repository: self.repository(profile, told)?,
-                provider: self.provider(known)?,
+                provider: self.provider(profile, told)?,
                 permission: self.chosen(RunsIn::NewSandbox).permission,
                 outside_author: self.outside_author(),
             })

@@ -95,6 +95,26 @@ pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
     SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
 }
 
+/// The provider a sandbox runs on where the person named none: the one the
+/// repository's last ran on, else the one last used at all, else the only one
+/// there is. A repository that was never used has no `address` to go by.
+pub fn usual_provider(list: &List, address: Option<&str>) -> Option<Vec<u8>> {
+    let known: Vec<Vec<u8>> = super::providers::connected(list)
+        .map(|(id, _)| id.as_bytes().to_vec())
+        .collect();
+    let started = |sandbox: &SharedSandbox| {
+        let chat = sandbox.chat.as_ref();
+        chat.map(|chat| chat.created_at_ms)
+    };
+    let last = address.and_then(|address| repository(list, address));
+    let last = last.map(|repository| repository.provider_id);
+    let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
+    let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
+    (last.into_iter().chain(newest))
+        .find(|id| known.contains(id))
+        .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
+}
+
 /// How each repository that was ever set up, or is being, is.
 pub fn set_ups(list: &List) -> impl Iterator<Item = (&str, SharedSetUp)> {
     list.under(SET_UP)
@@ -222,6 +242,48 @@ pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<Shar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sandbox_runs_where_its_repositorys_last_did_and_then_where_any_did() {
+        const SHOP: &str = "github.com/acme/shop";
+        let [mac, boat] = [HostId::from_u128(1), HostId::from_u128(2)];
+        let mut list = List::default();
+        let mut set = |name: String, value: Vec<u8>| {
+            let entry = list.change(&name, Some(value), 1, [1; 16]).unwrap();
+            list.take(name, entry.unwrap());
+            [Some(SHOP), None].map(|address| usual_provider(&list, address))
+        };
+        let connect = |id: HostId, key: &str| {
+            let held = wire::SharedSandboxProvider {
+                key: key.to_owned(),
+                ..Default::default()
+            };
+            (format!("sandbox-provider/{id}"), held.encode_to_vec())
+        };
+        let is = |id: HostId| Some(id.as_bytes().to_vec());
+        let mut say = |(name, value)| set(name, value);
+
+        assert_eq!(say(connect(mac, "K")), [is(mac), is(mac)]);
+        assert_eq!(say(connect(boat, "K")), [None, None], "it is theirs to say");
+        let sandbox = SharedSandbox {
+            provider_id: boat.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        let sandbox = (format!("{SANDBOX}{}", HostId::from_u128(9)), sandbox);
+        let newest = say((sandbox.0, sandbox.1.encode_to_vec()));
+        assert_eq!(newest, [is(boat), is(boat)]);
+        let last = SharedRepository {
+            provider_id: mac.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        let last = say((format!("{REPOSITORY}{SHOP}"), last.encode_to_vec()));
+        assert_eq!(last, [is(mac), is(boat)]);
+        assert_eq!(
+            say(connect(mac, "")),
+            [is(boat), is(boat)],
+            "it is disconnected"
+        );
+    }
 
     #[test]
     fn a_sandbox_gets_its_own_repositorys_files_and_no_provider_key_or_secret() {

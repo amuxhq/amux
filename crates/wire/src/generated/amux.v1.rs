@@ -21959,6 +21959,9 @@ pub struct SubscribeSandboxesResponse {
     pub unknown_machines: ::prost::alloc::vec::Vec<UnknownMachine>,
     #[prost(message, optional, tag = "6")]
     pub personal: ::core::option::Option<PersonalStatus>,
+    /// As on `SandboxRepositoryStatus`, for a repository that is not among them.
+    #[prost(bytes = "vec", tag = "7")]
+    pub usual_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -22098,6 +22101,10 @@ pub struct SandboxRepositoryStatus {
     /// forgotten.
     #[prost(bool, tag = "10")]
     pub refused_script: bool,
+    /// The provider its next sandbox runs on where the person names none; empty
+    /// where that is theirs to say.
+    #[prost(bytes = "vec", tag = "11")]
+    pub usual_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -28953,6 +28960,10 @@ pub struct Profile {
     /// in.
     #[prost(string, tag = "8")]
     pub account_subject: ::prost::alloc::string::String,
+    /// How many days of Pro its account can try free, as the service last said;
+    /// 0 where it can't, or nobody has signed in.
+    #[prost(uint32, tag = "9")]
+    pub trial_days: u32,
 }
 impl ::prost::Name for Profile {
     const NAME: &'static str = "Profile";

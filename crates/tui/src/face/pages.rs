@@ -342,10 +342,10 @@ fn edge(
     }];
     let runs_in = match view.place {
         RunsIn::Folder => None,
-        RunsIn::NewWorktree => Some("new worktree"),
-        RunsIn::NewSandbox => Some("new sandbox"),
+        RunsIn::NewWorktree => Some("new worktree".to_owned()),
+        RunsIn::NewSandbox => Some(view.runs_in.replacen("New Sandbox", "new sandbox", 1)),
     };
-    place.extend(runs_in.map(|words| (words.to_owned(), setting(Setting::Place))));
+    place.extend(runs_in.map(|words| (words, setting(Setting::Place))));
     if let Some(from) = &view.start_from {
         let mut rows = from.branches.iter();
         let usual = rows.any(|row| row.chosen && row.from == StartPoint::Usual);
@@ -356,11 +356,8 @@ fn edge(
     let mut groups = vec![vec![(name, setting(Setting::Name))]];
     groups.push(runs);
     groups.push(place);
-    if let Some(sandbox) = &view.sandbox {
-        let on = sandbox.runs_on.clone();
-        let on = on.unwrap_or_else(|| "+ Runs on".to_owned());
-        groups.push(vec![(on, setting(Setting::RunsOn))]);
-    } else if let Some(device) = view.devices.iter().find(|device| device.chosen) {
+    let device = view.devices.iter().find(|device| device.chosen);
+    if let Some(device) = device.filter(|_| view.sandbox.is_none()) {
         groups.push(vec![(device.name.clone(), setting(Setting::Device))]);
     }
     let span = width - 2 * MARGIN - 2;
@@ -416,18 +413,16 @@ fn edge(
 /// The letters that name a setting, once Ctrl+S was pressed.
 fn letters(view: &NewAgentView) -> Vec<(&'static str, &'static str, Key)> {
     let sandbox = view.sandbox.is_some();
-    let of = |sandboxes: &'static str, other: &'static str| match sandbox {
-        true => sandboxes,
-        false => other,
-    };
     let mut letters = vec![
         ('a', "a", "agent"),
         ('m', "m", "model"),
         ('e', "e", "effort"),
         ('p', "p", "permission"),
-        ('d', "d", of("repository", "folder")),
-        ('h', "h", of("runs on", "device")),
+        ('d', "d", if sandbox { "repository" } else { "folder" }),
     ];
+    if !sandbox {
+        letters.push(('h', "h", "device"));
+    }
     if !view.places.is_empty() {
         letters.push(('w', "w", "runs in"));
     }

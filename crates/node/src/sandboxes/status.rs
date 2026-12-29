@@ -23,7 +23,8 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
-    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
+    answered, has_no, is_older, passing, proposal, repositories, said_no, sandboxes, script,
+    set_up, usual_provider,
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
@@ -85,6 +86,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
             refused_script: has_no(list, address),
+            usual_provider_id: usual_provider(list, Some(address)).unwrap_or_default(),
         }
     };
     repositories(list).map(status).collect()
@@ -242,15 +244,17 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, mut repositories, sign_ins, held, personal) = self.shared().read(|list| {
-            (
-                connected(list).collect::<Vec<_>>(),
-                repositories_now(list),
-                sign_in_statuses(list, now),
-                sandboxes(list).collect::<BTreeMap<_, _>>(),
-                personal(list),
-            )
-        });
+        let (accounts, mut repositories, sign_ins, held, personal, usual) =
+            self.shared().read(|list| {
+                (
+                    connected(list).collect::<Vec<_>>(),
+                    repositories_now(list),
+                    sign_in_statuses(list, now),
+                    sandboxes(list).collect::<BTreeMap<_, _>>(),
+                    personal(list),
+                    usual_provider(list, None),
+                )
+            });
         // Of one for a sign-in, the sign-in says how it stands.
         let passing = self.shared().read(passing);
         for repository in &mut repositories {
@@ -281,6 +285,7 @@ impl ProfileRuntime {
         sandboxes.retain(|one| !passing.iter().any(|id| id.as_bytes()[..] == one.sandbox_id));
         SubscribeSandboxesResponse {
             personal: Some(personal),
+            usual_provider_id: usual.unwrap_or_default(),
             providers,
             repositories,
             sign_ins,

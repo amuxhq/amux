@@ -84,7 +84,7 @@ fn side(look: &Look) -> f32 {
 }
 
 /// A button of the core's at the end of a row.
-fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
+pub fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
     let does = offer(&it.act);
     if does == Offer::Hidden {
         return nothing();
@@ -108,7 +108,7 @@ fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
 
 /// What something is called and how it stands, with what is done about it at
 /// the row's end, or under its words where they need the width.
-fn acts(look: &Look, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
+pub fn acts(look: &Look, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
     acts_in(look, PLAIN, lead, what, does)
 }
 
@@ -214,7 +214,8 @@ pub fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
 /// its new sandboxes among that.
 fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     let size = it.sizes.iter().find(|size| size.chosen);
-    let more = facts(it.count.iter().chain(size.map(|size| &size.name)).cloned());
+    let gets = size.and(it.new_ones_get.as_ref());
+    let more = facts(it.count.iter().chain(gets).cloned());
     let line_of = match (&it.trouble, &it.changed) {
         (Some(trouble), _) => format!("{trouble} {}", it.line),
         (None, Some(changed)) => {
@@ -375,9 +376,11 @@ pub fn written(profile: &ByteKey, sheet: &SandboxSheet) -> Vec<Written> {
         let id = field_of(profile, field.secret);
         let mut it = Written::new(id, field.given.clone(), &field.label);
         it.secret = field.secret;
-        // Its label stands over it.
-        if field.note.is_some() {
-            it.hint.clear();
+        match (&field.hint, &field.note) {
+            (Some(hint), _) => it.hint.clone_from(hint),
+            // Its label stands over it.
+            (None, Some(_)) => it.hint.clear(),
+            (None, None) => {}
         }
         it
     });
@@ -470,6 +473,35 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         let more = it.said.as_deref().unwrap_or_default();
         tick(look, &it.path, more, it.on, offer(&it.turn))
     }));
+    if !it.providers.is_empty() {
+        let all = it.providers.iter().map(|group| {
+            let rows = group.rows.iter().map(|it| provider(look, it, app.now));
+            let foot = group.foot.as_ref();
+            column([
+                words(span(
+                    group.title.clone(),
+                    look.detail.weight(SEMIBOLD),
+                    MUTED,
+                )),
+                ruled(look, AFTER_LEAD, rows)
+                    .border(1.0, LINE)
+                    .round(CONTROL),
+                maybe(foot, |foot| words(span(foot.clone(), look.detail, MUTED))),
+            ])
+            .gap(8.0)
+        });
+        content.push(column(all.collect::<Vec<_>>()).gap(BETWEEN_PARTS));
+    }
+    content.extend(it.note.as_ref().map(|note| {
+        column([
+            words(span(note.title.clone(), look.detail.weight(SEMIBOLD), INK)),
+            words(span(note.words.clone(), look.detail, MUTED)).selects(),
+        ])
+        .gap(4.0)
+        .pad(14.0)
+        .fill(SUNKEN)
+        .round(CONTROL)
+    }));
     let problem = it.problem.as_ref();
     let problem = problem.map(|said| words(span(said.clone(), look.detail, REMOVED)).selects());
     let working = it.working.as_ref().map(|working| waiting(look, working));
@@ -477,6 +509,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
     let away = button(look, &away.label, Tone::Beside, offer(&away.act));
     let mut does = it.buttons.iter().enumerate().map(|(at, one)| {
         let tone = match (at, it.loses) {
+            _ if it.waits => Tone::Beside,
             (0, true) => Tone::Destroys,
             (0, false) => Tone::First,
             _ => Tone::Beside,
@@ -496,10 +529,8 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
                 .pad_xy(12.0, 8.0)
                 .border(1.0, LINE)
                 .round(CONTROL);
-            let label = field
-                .note
-                .as_ref()
-                .map(|_| words(span(field.label.clone(), look.detail, INK)).unsaid());
+            let over = field.note.as_ref().filter(|_| field.hint.is_none());
+            let label = over.map(|_| words(span(field.label.clone(), look.detail, INK)).unsaid());
             let mut foot: Vec<_> = label.into_iter().chain([place]).collect();
             foot.extend(
                 field

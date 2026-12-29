@@ -255,8 +255,14 @@ impl Fields<'_> {
         self.draw(doc, id, placeholder, enter, false);
     }
 
-    pub(crate) fn secret(&self, doc: &mut doc::Doc, id: FieldId, enter: Option<TermIntent>) {
-        self.draw(doc, id, "", enter, true);
+    pub(crate) fn secret(
+        &self,
+        doc: &mut doc::Doc,
+        id: FieldId,
+        placeholder: &str,
+        enter: Option<TermIntent>,
+    ) {
+        self.draw(doc, id, placeholder, enter, true);
     }
 
     fn draw(

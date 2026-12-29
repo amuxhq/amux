@@ -3,17 +3,14 @@
 //! one is not at work. Tab gives it the keys, since the box under it takes
 //! every letter.
 
-use app_core::new_agent::{FirstSandbox, NewAgentView};
-use app_core::sandboxes::{ProviderRow, SandboxButton, SandboxNotice};
+use app_core::new_agent::{NeedsCard, NewAgentView};
+use app_core::sandboxes::{SandboxButton, SandboxNotice};
 use app_core::{Act, ChatPane, Offer};
 
 /// Drawn from top to bottom in this order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Needs {
-    /// Asked over the offers.
-    pub asks: Option<String>,
-    pub offers: Vec<ProviderRow>,
-    pub first: Option<FirstSandbox>,
+    pub card: Option<NeedsCard>,
     pub notice: Option<SandboxNotice>,
     /// Which of [`Needs::presses`] the keys are on.
     pub on: Option<usize>,
@@ -21,18 +18,9 @@ pub struct Needs {
 
 impl Needs {
     pub(crate) fn of_new_agent(page: &NewAgentView) -> Self {
-        let Some(sandbox) = &page.sandbox else {
-            return Self::of_notice(page.notice.as_ref());
-        };
         Self {
-            asks: sandbox.asks.clone(),
-            offers: match sandbox.asks {
-                Some(_) => sandbox.offers.clone(),
-                None => Vec::new(),
-            },
-            first: sandbox.first.clone(),
-            notice: page.notice.clone(),
-            on: None,
+            card: page.sandbox.as_ref().and_then(|it| it.needs.clone()),
+            ..Self::of_notice(page.notice.as_ref())
         }
     }
 
@@ -66,18 +54,14 @@ impl Needs {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.asks.is_none() && self.first.is_none() && self.notice.is_none()
+        self.card.is_none() && self.notice.is_none()
     }
 
     /// What can be pressed now, in the order it is drawn.
     pub fn presses(&self) -> Vec<&Act> {
-        let offers = self.offers.iter().filter_map(|one| one.button.as_ref());
-        let offers = offers.map(|connect| &connect.act);
-        let files = self.first.iter().flat_map(|first| &first.files);
         let buttons = self.notice.iter().flat_map(|notice| &notice.buttons);
-        let all = offers
-            .chain(files.map(|file| &file.turn))
-            .chain(buttons.map(|button| &button.act));
-        all.filter_map(Offer::ready).collect()
+        let buttons = buttons.filter_map(|button| button.act.ready());
+        let card = self.card.iter().flat_map(NeedsCard::presses);
+        card.chain(buttons).collect()
     }
 }

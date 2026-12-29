@@ -62,12 +62,12 @@ You do this once. Your other devices get it from the one you do it on.
 1. Open **Sandboxes**. In the Mac and Windows apps it's in the bar on the left.
    On a phone, tap your picture at the top of the agent list. In the terminal
    app, press `w` on home.
-2. Under **In the Cloud**, choose **Connect** beside the one you want. Its API
-   Keys page opens in your browser.
-3. Copy a key there and come back. The Mac and Windows apps pick it up from
-   the clipboard. Elsewhere, paste it and choose **Connect**. If boat asks what
-   kind of key to make, "ci" is enough. Give it the longest lifetime the page
-   offers.
+2. Under **In the Cloud**, choose **Connect** beside the one you want. If you
+   don't have amux Pro yet, that comes first, with a free trial if you haven't
+   had one. Then the page where you make a key opens in your browser. amux says
+   beside it what to press there, and what surprises people about that provider.
+3. Copy the key and come back. The Mac and Windows apps pick it up from
+   the clipboard. Elsewhere, paste it and choose **Connect**.
 
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
 for the key. The others are `sprites` and `e2b`.
@@ -174,8 +174,13 @@ browser and back as you need to: you have half an hour.
 ## Start an agent in one
 
 Start a [new agent](../get-started/first-agent.md) as usual, and change where it
-runs from **This Folder** to **New Sandbox**. In the terminal app, that's
-`ctrl+s` and then `w`.
+runs from **This Folder**. Under **New Sandbox**, the same menu lists your
+computers that run sandboxes or could, and the providers you've connected. Pick
+one, or **Add a Provider…** to see the rest. In the terminal app, that's `ctrl+s`
+and then `w`.
+
+Next time, a new sandbox runs where the last one of that repository did, or the
+last one of any. You can always pick another place.
 
 Then choose what it starts from: the repository's main branch, another branch,
 or a pull request. The newest of each are listed, and you can type the name of
@@ -187,8 +192,14 @@ do.
 amux asks before it starts from a pull request written by someone who can't
 push to the repository, or one it can't find.
 
-If you haven't connected a provider or signed in yet, the page says so and lets
-you do it there. Your message stays in the box.
+Before your first one, the page shows everything a sandbox needs on one card:
+somewhere to run, a sign-in for the agent you picked, one for GitHub, and the
+[files Git doesn't have](#share-files-git-doesnt-have). Each has a tick once it's
+there, and a button until then. Your message stays in the box meanwhile. Later the
+page only tells you if something is missing.
+
+You don't have to wait for a computer you've just set up. Send the message while
+it downloads, and the chat starts by itself once the computer is ready.
 
 From a shell, in a folder of the repository:
 
@@ -292,7 +303,8 @@ On E2B only new ones can be bigger.
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
 don't run without them. On **Sandboxes**, find the repository and choose
 **Share Files**, tick the ones its sandboxes should have, and choose
-**Share**. All its sandboxes get them.
+**Share**. All its sandboxes get them. You're shown the same list before a
+repository's first sandbox.
 
 amux looks for these in your checkout:
 

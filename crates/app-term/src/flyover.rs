@@ -25,14 +25,13 @@ pub enum Setting {
     /// The permission and the mode, in one list, as one key steps through
     /// both.
     Controls,
-    /// In the folder, a new worktree of it, or a sandbox.
+    /// In the folder, a new worktree of it, or a sandbox and what that runs
+    /// on.
     Place,
     Folder,
     Device,
     /// The repository a sandbox is of.
     Repository,
-    /// What a sandbox runs on, and what else could be connected.
-    RunsOn,
     /// The branch or pull request new work starts from.
     StartFrom,
 }
@@ -138,8 +137,10 @@ pub enum What {
         name: String,
         detail: String,
     },
-    /// Something sandboxes could run on, once connected.
-    Connect {
+    /// Something a new sandbox can run on.
+    Sandbox {
+        /// Said over the first of them.
+        over: Option<String>,
         name: String,
         detail: String,
     },
@@ -156,8 +157,8 @@ pub(crate) fn new_agent_view(
 }
 
 /// The key after Ctrl+S: what the setting it names opens, or None when it
-/// names none here, so it does its own job. In a sandbox, the letters of the
-/// folder and the device are its repository's and what it runs on.
+/// names none here, so it does its own job. In a sandbox, the letter of the
+/// folder is its repository's.
 pub(crate) fn open(
     on: &On,
     manner: &Manner,
@@ -186,7 +187,7 @@ pub(crate) fn open(
                 ('d', false) => Setting::Folder,
                 ('d', true) => Setting::Repository,
                 (_, false) => Setting::Device,
-                (_, true) => Setting::RunsOn,
+                (_, true) => return None,
             }
         }
     };
@@ -286,12 +287,25 @@ pub(crate) fn view(
                         pick: device.pick.clone().map(TermIntent::Act),
                     })
                     .collect(),
-                Setting::Place => (page.places.iter())
-                    .map(|place| {
+                Setting::Place => {
+                    let places = page.places.iter().map(|place| {
                         let (name, detail) = (place.name.clone(), place.detail.clone());
                         named(What::Named { name, detail }, place.chosen, &place.pick)
-                    })
-                    .collect(),
+                    });
+                    let on = page.sandbox_places.iter().flat_map(|on| {
+                        let mut over = Some(format!("{} · {}", on.title, on.detail));
+                        on.rows.iter().chain([&on.more]).map(move |one| {
+                            let detail = one.first.clone().or(one.detail.clone());
+                            let what = What::Sandbox {
+                                over: over.take(),
+                                name: one.name.clone(),
+                                detail: detail.unwrap_or_default(),
+                            };
+                            named(what, one.chosen, &one.pick)
+                        })
+                    });
+                    places.chain(on).collect()
+                }
                 Setting::Repository => {
                     let needle = open.filter.to_lowercase();
                     let sandbox = page.sandbox.as_ref()?;
@@ -311,19 +325,6 @@ pub(crate) fn view(
                             named(What::Named { name, detail }, one.chosen, &one.pick)
                         })
                         .collect()
-                }
-                Setting::RunsOn => {
-                    let sandbox = page.sandbox.as_ref()?;
-                    let on = sandbox.providers.iter().map(|one| {
-                        let (name, detail) = (one.name.clone(), String::new());
-                        named(What::Named { name, detail }, one.chosen, &one.pick)
-                    });
-                    let more = sandbox.offers.iter().filter_map(|one| {
-                        let (name, detail) = (one.choose()?, one.line.clone());
-                        let connect = &one.button.as_ref()?.act;
-                        Some(named(What::Connect { name, detail }, false, connect))
-                    });
-                    on.chain(more).collect()
                 }
                 Setting::StartFrom => {
                     let from = page.start_from.as_ref().filter(|from| from.open)?;

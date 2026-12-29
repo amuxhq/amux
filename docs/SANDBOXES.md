@@ -359,6 +359,11 @@ in that account. Anything without it is somebody else's and is left alone.
 
 ## The providers
 
+A new sandbox runs where the last one of its repository did, else where the last
+one of any did. The daemon decides it (`usual_provider` in
+`node::shared::sandboxes`) and says so to every app, so that one started from a
+shell or by an agent runs where one started in an app would.
+
 What differs between them is data (`provider::Facts`), so the deciding has no
 special cases and names no provider.
 

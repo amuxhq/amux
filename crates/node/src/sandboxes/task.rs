@@ -25,7 +25,7 @@ use crate::grpc::wire_error;
 use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{REPOSITORY, repository, sandboxes};
+use crate::shared::sandboxes::{REPOSITORY, repository, usual_provider};
 use crate::{HostId, pairing};
 
 /// The folder, in the profile's, of what sandboxes started here are still to
@@ -305,24 +305,18 @@ impl ProfileRuntime {
         }
     }
 
-    /// The account a task runs on: the one named and no other, else the one the
-    /// repository's last ran on, else the one last used at all, else the only
-    /// one there is.
+    /// The account a task runs on: the one named and no other, else the usual
+    /// one.
     pub(super) fn provider_for(
         &self,
         named: Vec<u8>,
         address: &str,
     ) -> Result<Vec<u8>, wire::Error> {
-        let (known, last, newest) = self.shared().read(|list| {
+        let (known, usual) = self.shared().read(|list| {
             let known: Vec<Vec<u8>> = connected(list)
                 .map(|(id, _)| id.as_bytes().to_vec())
                 .collect();
-            let started = |sandbox: &SharedSandbox| {
-                let chat = sandbox.chat.as_ref();
-                chat.map(|chat| chat.created_at_ms)
-            };
-            let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
-            (known, repository(list, address), newest)
+            (known, usual_provider(list, Some(address)))
         });
         if !named.is_empty() {
             return match known.contains(&named) {
@@ -333,25 +327,19 @@ impl ProfileRuntime {
                 )),
             };
         }
-        let last = last.map(|repository| repository.provider_id);
-        let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
-        let usual = last.filter(|id| known.contains(id));
-        usual
-            .or(newest.filter(|id| known.contains(id)))
-            .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
-            .ok_or_else(|| match known.is_empty() {
-                true => none_connected(),
-                false => {
-                    let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
-                    wire_error(
-                        ErrorCode::FailedPrecondition,
-                        format!(
-                            "say which provider the sandbox is to run on: {}",
-                            names.join(" or ")
-                        ),
-                    )
-                }
-            })
+        usual.ok_or_else(|| match known.is_empty() {
+            true => none_connected(),
+            false => {
+                let names: Vec<String> = known.iter().map(|id| self.runs_on(id)).collect();
+                wire_error(
+                    ErrorCode::FailedPrecondition,
+                    format!(
+                        "say which provider the sandbox is to run on: {}",
+                        names.join(" or ")
+                    ),
+                )
+            }
+        })
     }
 
     fn remember_provider(&self, address: &str, provider_id: Vec<u8>) -> Result<(), wire::Error> {

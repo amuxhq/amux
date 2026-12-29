@@ -5,8 +5,8 @@
 use app_core::card::AgentSetting;
 use app_core::kit::{KeysTarget, KeysWanted, Offer as Offered};
 use app_core::new_agent::{
-    AgentChoice, NewAgentAct, NewAgentView, NewSandboxView, Offered as Told, RunsIn, StartFromView,
-    StartRow,
+    AgentChoice, Need, NeedOf, NeedState, NewAgentAct, NewAgentView, NewSandboxView,
+    Offered as Told, RunsIn, StartFromView, StartRow,
 };
 use app_core::{Act, ByteKey, FieldId, SettingsView, Why};
 use app_desk::{DeskIntent, DeskScreen, PickerAct, PickerView};
@@ -20,8 +20,10 @@ use gui::window::Key;
 use gui::window::accesskit::Role;
 
 use crate::chat::{FOOT, column_in};
-use crate::composer::{attach, chips, coded, frame, message_field, round, with_code};
-use crate::controls::{Controls, dismiss, help, line_across, popover, typed_in};
+use crate::composer::{attach, chips, frame, message_field, round, with_code};
+use crate::controls::{
+    Controls, Tone, dismiss, help, line_across, popover, small_button, spinner, typed_in,
+};
 use crate::does::Shares;
 use crate::fields::{line_field, refused};
 use crate::forms::{card, tick};
@@ -29,9 +31,9 @@ use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
 use crate::places::places;
-use crate::sandboxes::notice_card;
+use crate::sandboxes::{listed, notice_card};
 use crate::theme::*;
-use crate::tile::tile;
+use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::{
     Now, composer as says, dated, facts, fleet, keys_said, new_agent as said, notices, offer,
 };
@@ -131,7 +133,7 @@ fn notes(page: &NewAgentView, device: Option<&str>, now: &Now) -> El<Do> {
     );
     let stands = said::stands(page, device).into_iter().map(quiet);
     let all = [once].into_iter().chain(stands).chain([
-        sandbox_first(page, now),
+        needs(page),
         maybe(page.notice.as_ref(), |it| notice_card(&dated(it, now))),
     ]);
     column(all.collect::<Vec<_>>()).gap(6.0)
@@ -199,37 +201,36 @@ fn repository(sandbox: &NewSandboxView) -> El<Do> {
         .menu(rows.collect())
 }
 
-/// The folder, a new worktree or a new sandbox; and for sandboxes what they
-/// run on.
+/// The folder, a new worktree, or a new sandbox on something: one press
+/// picks a sandbox and where it runs.
 fn runs_in(page: &NewAgentView) -> Option<El<Do>> {
-    let now = page.places.iter().find(|at| at.chosen)?;
-    let icon = match now.place {
+    if page.places.is_empty() {
+        return None;
+    }
+    let icon = match page.place {
         RunsIn::Folder => icons::FOLDER,
         RunsIn::NewWorktree => icons::GIT_BRANCH,
         RunsIn::NewSandbox => icons::SANDBOX,
     };
-    let runs_on = page.sandbox.as_ref().and_then(|it| it.runs_on.as_ref());
-    let name = match runs_on {
-        Some(on) => format!("{} on {on}", now.name),
-        None => now.name.clone(),
-    };
     let places = (page.places.iter())
         .map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen));
-    let mut items = vec![Item::Title("Where It Runs".to_owned())];
-    items.extend(places);
-    if let Some(sandbox) = page.sandbox.as_ref().filter(|it| it.runs_on.is_some()) {
-        items.push(Item::Title("Sandboxes Run On".to_owned()));
-        let on = sandbox.providers.iter();
-        items.extend(on.map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen)));
-        let more = sandbox.offers.iter();
-        items.extend(
-            more.filter_map(|at| Some(Item::new(at.choose()?, offer(&at.button.as_ref()?.act)))),
-        );
+    let mut items: Vec<_> = places.collect();
+    if let Some(on) = &page.sandbox_places {
+        items.push(Item::Line);
+        items.push(Item::Title(format!("{} · {}", on.title, on.detail)));
+        items.extend(on.rows.iter().chain([&on.more]).map(|at| {
+            let more = at.first.clone().or_else(|| at.detail.clone());
+            Item::new(at.name.clone(), offer(&at.pick))
+                .ticked(at.chosen)
+                .more(more)
+        }));
     }
-    let shown = words(span(name.clone(), BODY, TEXT)).lines(1);
+    let detail = page.places.iter().find(|at| at.chosen).map(|at| &at.detail);
+    let detail = detail.or(page.sandbox_places.as_ref().map(|on| &on.detail));
+    let shown = words(span(page.runs_in.clone(), BODY, TEXT)).lines(1);
     let shown = choice(mark(icon, 13.0, SECONDARY), shown)
-        .name(format!("Runs in: {name}"))
-        .help(&*now.detail)
+        .name(format!("Runs in: {}", page.runs_in))
+        .help(detail.map_or("", |detail| detail))
         .menu(items);
     Some(shown)
 }
@@ -319,45 +320,74 @@ fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWante
     popover("Starts from", panel.width(380.0))
 }
 
-/// What a sandbox needs before it can start, or what happens first.
-fn sandbox_first(page: &NewAgentView, now: &Now) -> El<Do> {
-    let Some(sandbox) = &page.sandbox else {
-        return nothing();
+/// Everything a sandbox needs before it can start, with ticks for what is
+/// there.
+fn needs(page: &NewAgentView) -> El<Do> {
+    let needs = page.sandbox.as_ref().and_then(|it| it.needs.as_ref());
+    maybe(needs, |needs| {
+        let title = maybe(needs.title.as_ref(), |title| {
+            words(span(title.clone(), SMALL.weight(SEMIBOLD), SECONDARY)).pad_xy(14.0, 10.0)
+        });
+        // One thing is to be done first.
+        let mut buttons = needs.rows.iter().filter(|row| row.button.is_some());
+        let first = buttons.next().map(|row| &row.of);
+        let rows = needs.rows.iter();
+        let rows = rows.map(|row| need(page, row, first == Some(&row.of)));
+        card([title].into_iter().chain(rows))
+    })
+}
+
+fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
+    const TILE: f32 = 28.0;
+    let tile = match &it.of {
+        NeedOf::Computer(of) => device_tile(ui_parts::devices::icon(*of), TILE),
+        NeedOf::Cloud => device_tile(icons::CLOUD, TILE),
+        NeedOf::Agent(agent) => provider_tile(agent, &it.name, TILE),
+        NeedOf::Repository => device_tile(icons::GIT_BRANCH, TILE),
+        NeedOf::Files => device_tile(icons::FILE_TEXT, TILE),
     };
-    if let Some(asks) = &sandbox.asks {
-        let title = words(span(asks.clone(), ROW.weight(MEDIUM), TEXT));
-        let offers = sandbox
-            .offers
-            .iter()
-            .map(|it| crate::sandboxes::provider(it, now));
-        return column([title.pad_xy(2.0, 0.0), card(offers)]).gap(8.0);
-    }
-    maybe(sandbox.first.as_ref(), |first| {
-        let title = span(format!("{} ", first.title), SMALL.weight(SEMIBOLD), TEXT);
-        let said = rich([title].into_iter().chain(coded(&first.words)));
-        let ticks = first.files.iter().map(|file| {
+    let (set, ink) = match (&it.of, it.failed) {
+        // Closed, it lists the paths of those picked.
+        (NeedOf::Files, _) if it.files.is_none() => (SMALL_CODE, SECONDARY),
+        (_, true) => (SMALL, CAUTION),
+        (_, false) => (SMALL, SECONDARY),
+    };
+    let said = column([
+        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(it.line.clone(), set, ink)),
+    ]);
+    let end = match (&it.button, it.state) {
+        (Some(button), _) => {
+            let tone = if first { Tone::Primary } else { Tone::Quiet };
+            small_button(&button.label, tone, offer(&button.act))
+                .name(format!("{} {}", button.label, it.name))
+        }
+        (None, NeedState::AtWork) => spinner(&it.line).stiff(),
+        (None, NeedState::Done) => mark(icons::CHECK, 15.0, ADDED).stiff().name("Done"),
+        (None, NeedState::Open) => nothing(),
+    };
+    let line = listed(tile, said.gap(2.0), [end]).name(&*it.name);
+    let line = match offer(&it.reopen) {
+        Offer::Hidden => line,
+        reopen => line.lights().press(reopen),
+    };
+    let files = maybe(it.files.as_ref(), |files| {
+        let ticks = files.ticks.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             tick(&file.path, more, file.on, offer(&file.turn))
         });
-        let to = || Shares::NewAgent(page.profile.clone());
-        let files = maybe(first.files_words.as_ref(), |over| {
-            let title = maybe(first.files_title.as_ref(), |title| {
-                words(span(title.clone(), SMALL.weight(SEMIBOLD), TEXT))
-            });
-            column([
-                column([title, words(span(over.clone(), SMALL, SECONDARY))]).gap(2.0),
-                column(ticks.collect::<Vec<_>>()).gap(8.0),
-                crate::sandboxes::adds_file(first.adds.as_ref(), to()),
-            ])
-            .gap(8.0)
-        });
-        column([said, files, refused(first.problem.clone())])
-            .gap(12.0)
-            .pad_xy(14.0, 12.0)
-            .fill(CARD)
-            .border(1.0, LINE)
-            .round(CARD_CORNER)
-    })
+        column([
+            column(ticks.collect::<Vec<_>>()).gap(8.0),
+            crate::sandboxes::adds_file(
+                files.adds.as_ref(),
+                Shares::NewAgent(page.profile.clone()),
+            ),
+            refused(files.problem.clone()),
+        ])
+        .gap(8.0)
+        .pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0])
+    });
+    column([line, files])
 }
 
 /// The folder it works in, and on which device.

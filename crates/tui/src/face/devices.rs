@@ -249,7 +249,7 @@ pub(super) fn draw(
             let send = question.send.ready().cloned().map(TermIntent::Act);
             let id = FieldId::SshReply(view.profile.clone());
             match question.secret {
-                true => fields.secret(doc, id, send),
+                true => fields.secret(doc, id, "", send),
                 false => fields.put(doc, id, "", send),
             }
             doc.put("  ", theme.muted()).offer("send", &question.send);

@@ -196,6 +196,10 @@ impl Shape for Desk {
         config.holder
     }
 
+    fn takes_copied(_: &DeskConfig) -> bool {
+        true
+    }
+
     fn guards_secrets(config: &DeskConfig) -> bool {
         config.guards_secrets
     }

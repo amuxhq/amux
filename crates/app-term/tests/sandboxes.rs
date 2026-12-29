@@ -38,7 +38,7 @@ fn choices(term: &Term) -> Vec<String> {
     let flyover = term.frame().flyover.as_ref().expect("a flyover is open");
     let named = flyover.choices.iter().map(|choice| match &choice.what {
         What::Named { name, .. } | What::PullRequest { name, .. } => name.clone(),
-        What::Connect { name, .. } => name.clone(),
+        What::Sandbox { name, .. } => name.clone(),
         other => format!("{other:?}"),
     });
     named.collect()
@@ -54,7 +54,7 @@ fn pick(term: &mut Term, name: &str) {
 fn new_sandbox(term: &mut Term) {
     term.press('n');
     set(term, 'w');
-    pick(term, "New Sandbox");
+    pick(term, "boat");
     set(term, 'd');
     assert_eq!(
         term.frame().flyover.as_ref().map(|at| at.of),
@@ -72,10 +72,12 @@ fn a_sandbox_is_picked_and_started_from_the_keyboard() {
     let mut term = boxed(Sandboxes::all_well);
     new_sandbox(&mut term);
     assert_eq!(page(&term).place, RunsIn::NewSandbox);
+    // The device's own letter names nothing of a sandbox.
     set(&mut term, 'h');
-    let runs_on = choices(&term);
-    assert_eq!(runs_on[0], "boat");
-    assert!(runs_on.contains(&"Connect E2B…".to_owned()), "{runs_on:?}");
+    assert_eq!(term.frame().flyover, None);
+    set(&mut term, 'w');
+    let on = choices(&term);
+    assert_eq!(on[on.len() - 2..], ["boat", "Add a Provider…"]);
     term.code(Code::Esc);
     term.type_words("Fix the flaky cart spec");
     term.code(Code::Enter);
@@ -127,8 +129,8 @@ fn what_it_starts_from_is_looked_for_or_typed() {
 #[test]
 fn enter_goes_to_what_is_needed_first_and_only_another_does_it() {
     let mut term = boxed(|at| {
-        at.all_well();
-        at.said.providers.clear();
+        at.signs_in();
+        at.said.sign_ins[0].works = false;
     });
     new_sandbox(&mut term);
     term.type_words("Fix the flaky cart spec");
@@ -142,8 +144,9 @@ fn enter_goes_to_what_is_needed_first_and_only_another_does_it() {
     term.code(Code::Tab);
     term.code(Code::Enter);
     assert_eq!(term.keys(), &Keys::Sheet);
-    assert_eq!(sheet(&term).unwrap().title, "Connect Fly Sprites");
-    // No letter of a key is taken as one of amux's.
+    let title = &sheet(&term).unwrap().title;
+    assert_eq!(title, "Sign In to Claude for Sandboxes");
+    // No letter of a code is taken as one of amux's.
     term.press('q');
     term.ctrl('a');
     assert_eq!(term.keys(), &Keys::Sheet);

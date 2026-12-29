@@ -1,14 +1,19 @@
 use std::collections::BTreeSet;
 
-use wire::{ByteKey, SandboxPower, SandboxTrouble, SetUpStanding};
+use wire::{ByteKey, SandboxTrouble, SetUpStanding};
 
 use super::connect::Stage;
+use super::rules::lacks_pro;
 use super::{
     Known, MachineSize, ProviderKind, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, Sheet,
     ready, words,
 };
+use crate::accounts::{AccountsAct, Standing};
 use crate::kit::{Given, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{Act, Offer, Why};
+
+/// The trial of Pro an account that isn't made yet will have.
+const NEW_TRIAL_DAYS: u32 = 7;
 
 /// The page about sandboxes. It lists no sandbox: each has its chat.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,11 +72,6 @@ pub struct ProviderRow {
 }
 
 impl ProviderRow {
-    /// Its button in a menu of several: "Connect boat…".
-    pub fn choose(&self) -> Option<String> {
-        Some(format!("{} {}…", self.button.as_ref()?.label, self.name))
-    }
-
     pub(super) fn new(provider: Vec<u8>, name: String, line: String) -> Self {
         Self {
             provider: ByteKey(provider),
@@ -96,8 +96,8 @@ pub struct RepositoryRow {
     pub mark: Option<crate::Repository>,
     /// How far it is from sandboxes starting ready.
     pub line: String,
-    /// "2 awake, 9 asleep"; none with no sandboxes, or where something else is
-    /// said in its place.
+    /// "9 sandboxes"; none with no sandboxes, or where something else is said
+    /// in its place.
     pub count: Option<String>,
     pub changed: Option<SetUpChanged>,
     /// It could not be set up, said before its line, which is why.
@@ -105,6 +105,8 @@ pub struct RepositoryRow {
     /// To the chat that says more of why.
     pub why: Option<SandboxButton>,
     pub buttons: Vec<SandboxButton>,
+    /// "New ones get 8 GB"; none before it can be set up.
+    pub new_ones_get: Option<String>,
     /// The sizes its new sandboxes can have.
     pub sizes: Vec<SizeChoice>,
     /// The files its sandboxes get.
@@ -192,6 +194,8 @@ pub struct AddsFile {
 pub struct SandboxSheet {
     pub title: String,
     pub words: Vec<String>,
+    /// Everything there is to choose among.
+    pub providers: Vec<ProviderGroup>,
     /// To be given to a page that asks for it.
     pub code: Option<String>,
     /// How much of a server they may have.
@@ -210,13 +214,18 @@ pub struct SandboxSheet {
     /// What would be lost: in which chat, and how much of it.
     pub losses: Vec<(String, String)>,
     pub field: Option<SheetField>,
+    /// Set apart from the rest: what to know before going on.
+    pub note: Option<SheetNote>,
     /// What is on its way.
     pub working: Option<String>,
     pub problem: Option<String>,
-    /// The first is what the sheet is for.
+    /// The first is what the sheet is for, unless that is being waited for.
     pub buttons: Vec<SandboxButton>,
     /// The first loses something for good.
     pub loses: bool,
+    /// It goes on by itself once something is done elsewhere: no button is
+    /// what to press.
+    pub waits: bool,
     /// Another thing to do with what the sheet is about, apart from those.
     pub aside: Option<SandboxButton>,
     pub put_away: SandboxButton,
@@ -230,6 +239,14 @@ pub struct SheetField {
     pub secret: bool,
     /// Said under it.
     pub note: Option<String>,
+    /// Shown in it while it is empty, in place of its label over it.
+    pub hint: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetNote {
+    pub title: String,
+    pub words: String,
 }
 
 /// How much of one thing, out of what there is.
@@ -388,9 +405,15 @@ impl Sandboxes {
             Some(self.button(profile, label, open))
         };
         let script = at.set_up.as_ref();
+        let ready_on = known.said.providers.iter().filter(|provider| {
+            let mut copies = at.copies.iter();
+            copies.any(|copy| copy.provider_id == provider.provider_id)
+        });
+        let ready_on = ready_on.map(|provider| known.computer(&provider.provider_id, false));
+        let ready_on: Vec<_> = ready_on.collect();
         let line = match at.copy_standing() {
             _ if !at.not_set_up.is_empty() => at.not_set_up.clone(),
-            _ if !at.copies.is_empty() => words::STARTS_READY.to_owned(),
+            _ if !ready_on.is_empty() => words::starts_ready(&ready_on),
             SetUpStanding::Working => words::GETTING_READY.to_owned(),
             SetUpStanding::Lost if script.is_some() => words::NONE_KEPT.to_owned(),
             _ if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
@@ -421,20 +444,23 @@ impl Sandboxes {
         // has none.
         let here = known.fleet.and_then(|fleet| fleet.here());
         let checks_out = !here.is_some_and(|host| host.platform().is_phone());
-        let providers = known.said.providers.iter();
-        let sizes: BTreeSet<MachineSize> = (providers.clone().flat_map(|at| &at.sizes))
+        // A size is one of the provider its next sandbox runs on.
+        let mut providers = known.said.providers.iter();
+        let usual = (providers.clone()).find(|one| one.provider_id == at.usual_provider_id);
+        let usual = usual.or_else(|| providers.next());
+        let sizes: BTreeSet<MachineSize> = (usual.iter().flat_map(|at| &at.sizes))
             .map(MachineSize::from)
             .collect();
-        let default = || providers.clone().find_map(|at| at.default_size.as_ref());
-        let chosen = at.size.as_ref().or_else(default).map(MachineSize::from);
+        let default = || usual?.default_size.as_ref();
+        let chosen = at.size.as_ref().or_else(default);
         let all = known.said.sandboxes.iter();
-        let sandboxes = || all.clone().filter(|one| one.repository == at.address);
-        let awake = sandboxes().filter(|one| super::once::is_awake(one)).count();
-        let asleep = sandboxes().filter(|one| one.power() == SandboxPower::Asleep);
-        let asleep = asleep.count();
+        let count = all.filter(|one| one.repository == at.address).count();
         RepositoryRow {
-            count: words::counted_awake(awake, asleep)
+            count: words::how_many_sandboxes(count)
                 .filter(|_| changed.is_none() && at.not_set_up.is_empty()),
+            new_ones_get: chosen
+                .filter(|_| at.not_set_up.is_empty() && !sizes.is_empty())
+                .map(words::new_ones_get),
             changed,
             trouble: (!at.not_set_up.is_empty()).then(|| words::NOT_SET_UP.to_owned()),
             why,
@@ -452,7 +478,7 @@ impl Sandboxes {
                     };
                     SizeChoice {
                         name: words::size(&size.into()),
-                        chosen: chosen == Some(size),
+                        chosen: chosen.map(MachineSize::from) == Some(size),
                         pick: self.button(profile, "", set).act,
                     }
                 })
@@ -570,7 +596,7 @@ impl Sandboxes {
         }
         SandboxesAround {
             offered: known.is_some(),
-            sheet: self.sheet(profile, known),
+            sheet: self.sheet(profile, known, lacks_pro(profile, told)),
             notices,
         }
     }
@@ -579,11 +605,13 @@ impl Sandboxes {
         &self,
         profile: &ProfileId,
         known: Option<Known<'_>>,
+        account: Option<&wire::Profile>,
     ) -> Option<SandboxSheet> {
         let button = |label: &str, act| self.button(profile, label, act);
         let mut sheet = SandboxSheet {
             title: String::new(),
             words: Vec::new(),
+            providers: Vec::new(),
             code: None,
             amounts: Vec::new(),
             foot: None,
@@ -595,10 +623,12 @@ impl Sandboxes {
             adds: None,
             losses: Vec::new(),
             field: None,
+            note: None,
             working: None,
             problem: None,
             buttons: Vec::new(),
             loses: false,
+            waits: false,
             aside: None,
             put_away: button("Cancel", SandboxesAct::PutAwaySheet),
         };
@@ -607,33 +637,81 @@ impl Sandboxes {
             name.unwrap_or_default()
         };
         match self.sheet.as_ref()? {
+            Sheet::Where => {
+                sheet.title = words::WHERE.to_owned();
+                sheet.providers = self.providers(profile, known?);
+                for group in &mut sheet.providers {
+                    // What there is to do with one is on their page.
+                    group.rows.iter_mut().for_each(|row| row.menu.clear());
+                    if group.rows.iter().all(|row| row.computer.is_none()) {
+                        group.foot = Some(words::THEY_GO_ON.to_owned());
+                    }
+                }
+            }
+            Sheet::Pro(to) => {
+                sheet.title = format!("Connect {}", to.name());
+                sheet.words.push(words::cloud_needs_pro(to.company()));
+                sheet.note = Some(SheetNote {
+                    title: "What Pro adds".to_owned(),
+                    words: words::PRO_ADDS.to_owned(),
+                });
+                sheet.buttons.extend(account.map(|account| {
+                    let id = || ByteKey(profile.clone());
+                    let (days, act) = match Standing::of(account) {
+                        Standing::Free => (account.trial_days, AccountsAct::GetPro(id())),
+                        standing => {
+                            let new = standing == Standing::NoAccount;
+                            let days = if new {
+                                NEW_TRIAL_DAYS
+                            } else {
+                                account.trial_days
+                            };
+                            (days, AccountsAct::SignIn(Some(id())))
+                        }
+                    };
+                    SandboxButton {
+                        label: words::try_pro(days),
+                        act: Offer::Ready(Act::Accounts(act)),
+                    }
+                }));
+                sheet.put_away.label = "Not Now".to_owned();
+            }
             Sheet::Connect(it) => {
-                let off = |why, label: &str| SandboxButton {
-                    label: label.to_owned(),
-                    act: Offer::Disabled(why),
-                };
                 sheet.title = format!("Connect {}", it.to.name());
                 if it.page.is_some() {
-                    sheet.words.push(it.to.make_a_key().to_owned());
+                    sheet.words.push(it.to.make_a_key(self.takes_copied));
                 }
-                sheet.words.push(words::KEY_IS_SHARED.to_owned());
-                sheet.words.extend(it.to.beware().map(str::to_owned));
-                sheet.field = it.waits().then(|| SheetField {
-                    label: match it.to {
-                        ProviderKind::Sprites => "Token".to_owned(),
-                        _ => "API key".to_owned(),
-                    },
-                    given: it.key.given(),
-                    secret: true,
-                    note: None,
+                let beware = it.to.beware().map(|words| SheetNote {
+                    title: "Worth knowing".to_owned(),
+                    words: words.to_owned(),
                 });
+                sheet.note = beware;
                 if it.waits() {
-                    let connect = match it.key.words().text.trim().is_empty() {
-                        true => off(Why::NothingWritten, "Connect"),
-                        false => button("Connect", SandboxesAct::SendKey),
+                    let key = it.to.key();
+                    let or = if self.takes_copied {
+                        "Or paste"
+                    } else {
+                        "Paste"
                     };
-                    let open = button("Open the Page Again", SandboxesAct::OpenKeyPage);
-                    sheet.buttons.extend([connect, open]);
+                    sheet.field = Some(SheetField {
+                        label: match it.to {
+                            ProviderKind::Sprites => "Token".to_owned(),
+                            _ => "API key".to_owned(),
+                        },
+                        given: it.key.given(),
+                        secret: true,
+                        note: Some(words::KEY_IS_SHARED.to_owned()),
+                        hint: Some(format!("{or} the {key} here")),
+                    });
+                    sheet.waits = it.key.words().text.trim().is_empty();
+                    if !sheet.waits {
+                        let connect = button("Connect", SandboxesAct::SendKey);
+                        sheet.buttons.push(connect);
+                    } else if self.takes_copied {
+                        sheet.working = Some(format!("Waiting for you to copy the {key}"));
+                    }
+                    let open = button("Open Again", SandboxesAct::OpenKeyPage);
+                    sheet.buttons.push(open);
                 }
                 match &it.stage {
                     Stage::Opening => sheet.working = Some("Opening the page…".to_owned()),
@@ -641,6 +719,7 @@ impl Sandboxes {
                     Stage::Waiting => {}
                     Stage::Refused(said) => {
                         sheet.problem = Some(words::key_refused(said));
+                        sheet.working = None;
                     }
                     Stage::Failed(words) => {
                         sheet.problem = Some(words.clone());
@@ -680,6 +759,7 @@ impl Sandboxes {
                                 given: it.answer.given(),
                                 secret: false,
                                 note: None,
+                                hint: None,
                             });
                         }
                         let answered = !it.answer.words().text.trim().is_empty();

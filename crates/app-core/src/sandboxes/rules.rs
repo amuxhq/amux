@@ -5,14 +5,26 @@ use super::files::RepositoryFiles;
 use super::server::{Choosing, Done};
 use super::signing::Signing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
+use crate::accounts::Standing;
 use crate::body::News;
-use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
+use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId, Told};
 
 /// Whether the person may be sent there from what is shown here.
 fn may_go(url: &str) -> bool {
     let clouds = wire::clouds::CLOUDS.iter();
     let mut urls = clouds.flat_map(|cloud| [cloud.billing_page, cloud.status_page]);
     urls.any(|one| one == url)
+}
+
+/// How the account stands, where it doesn't have what sandboxes in the cloud
+/// need; none too while that isn't known.
+pub(super) fn lacks_pro<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a wire::Profile> {
+    let account = crate::accounts::profile(profile, told)?;
+    matches!(
+        Standing::of(account),
+        Standing::NoAccount | Standing::SignedOut | Standing::Free
+    )
+    .then_some(account)
 }
 
 impl Sandboxes {
@@ -23,6 +35,7 @@ impl Sandboxes {
         }
         match act {
             SandboxesAct::Open => return Some(News::OpenSandboxes),
+            SandboxesAct::AddProvider => self.sheet = Some(Sheet::Where),
             SandboxesAct::Connect(kind) => self.connect(profile, kind, cx),
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
             SandboxesAct::KeyTyped(edit) => match &mut self.sheet {
@@ -170,7 +183,7 @@ impl Sandboxes {
             SandboxesAct::TurnOffServer(host) => self.sheet = Some(Sheet::TurnOff(host.0)),
             SandboxesAct::CopyCommand => {
                 let known = Known::of(profile, cx.told());
-                let command = self.sheet(profile, known)?.command?;
+                let command = self.sheet(profile, known, None)?.command?;
                 cx.effect(Effect::Copy(command));
                 if let Some(Sheet::Server(it)) = &mut self.sheet {
                     it.copied = true;
@@ -242,8 +255,12 @@ impl Sandboxes {
     }
 
     fn connect(&mut self, profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) {
-        let connecting = Connecting::begin(profile, to, cx);
-        self.sheet = Some(Sheet::Connect(Box::new(connecting)));
+        // Nothing there would be reached without it, which is said before they
+        // make an account or a key.
+        self.sheet = Some(match lacks_pro(profile, cx.told()) {
+            Some(_) => Sheet::Pro(to),
+            None => Sheet::Connect(Box::new(Connecting::begin(profile, to, cx))),
+        });
     }
 
     fn goes(&mut self, act: SandboxesAct, not_done: String, sent: Sent) {
@@ -323,8 +340,16 @@ impl Sandboxes {
         }
     }
 
-    /// `current` is whether this is the profile in front.
-    pub fn settle(&mut self, profile: &ProfileId, current: bool, cx: &mut Cx<'_>) -> Vec<News> {
+    /// `current` is whether this is the profile in front, and `takes_copied`
+    /// whether this app can see what was copied.
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        current: bool,
+        takes_copied: bool,
+        cx: &mut Cx<'_>,
+    ) -> Vec<News> {
+        self.takes_copied = takes_copied;
         if current {
             cx.follow(Follow::Sandboxes(profile.clone()));
         } else {
@@ -333,6 +358,11 @@ impl Sandboxes {
         let mut news = Vec::new();
         self.hear(&mut news, cx);
         self.try_again(cx);
+        if let Some(Sheet::Pro(to)) = &self.sheet
+            && lacks_pro(profile, cx.told()).is_none()
+        {
+            self.connect(profile, *to, cx);
+        }
         match &mut self.sheet {
             Some(Sheet::Connect(connecting)) => {
                 if let Some(provider) = connecting.settle(profile, cx) {

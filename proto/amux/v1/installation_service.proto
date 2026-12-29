@@ -351,6 +351,9 @@ message Profile {
   // makes two profiles' accounts the same. Empty for a profile never signed
   // in.
   string account_subject = 8;
+  // How many days of Pro its account can try free, as the service last said;
+  // 0 where it can't, or nobody has signed in.
+  uint32 trial_days = 9;
 }
 
 // A profile's standing with its cloud account: what the person asked for

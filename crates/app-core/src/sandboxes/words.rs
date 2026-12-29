@@ -49,33 +49,56 @@ impl ProviderKind {
         }
     }
 
-    /// What to do on the page that has just opened.
-    pub(super) fn make_a_key(self) -> &'static str {
+    /// What its page calls the key made there.
+    pub(super) fn key(self) -> &'static str {
         match self {
-            Self::Boat => {
-                "Copy a key from boat’s API Keys page, which has just opened, and come back. \
-                 A key of the kind “ci” is enough. Choose the longest lifetime it offers."
-            }
-            Self::Sprites => {
-                "Choose Create Token on Fly’s Sprites page, which has just opened, copy the \
-                 token, and come back."
-            }
-            Self::E2b => {
-                "Copy a key from E2B’s API Keys page, which has just opened, and come back."
-            }
-            Self::Server => "",
+            Self::Sprites => "token",
+            Self::Boat | Self::E2b | Self::Server => "key",
         }
     }
 
-    /// What is true of this provider alone and worth knowing before
-    /// connecting it.
+    /// Who the person pays for the machines.
+    pub(super) fn company(self) -> &'static str {
+        self.cloud().map_or("", |cloud| cloud.company)
+    }
+
+    /// What to do on the page that has just opened. `takes_copied` is whether
+    /// amux sees that it was copied.
+    pub(super) fn make_a_key(self, takes_copied: bool) -> String {
+        let make = match self {
+            Self::Sprites => "Press Create Token, then Copy.",
+            Self::E2b => "Copy a key from its API Keys page.",
+            Self::Boat => {
+                "Copy a key from its API Keys page. One of the kind “ci” is enough. Choose the \
+                 longest lifetime it offers."
+            }
+            Self::Server => "",
+        };
+        let then = match takes_copied {
+            true => "amux picks it up from there.",
+            false => "Then paste it here.",
+        };
+        format!("Your browser is open. {make} {then}")
+    }
+
+    /// What surprises people about this provider, said once: before they
+    /// connect it.
     pub(super) fn beware(self) -> Option<&'static str> {
         match self {
-            Self::E2b => Some(
-                "An E2B sandbox stays on for up to an hour after its agent finishes when none \
-                 of your devices is on.",
+            Self::Sprites => Some(
+                "Sandboxes run in Virginia. Fly’s Free plan holds three, counting the one amux \
+                 prepares. Its Developer plan has no monthly fee and holds more.",
             ),
-            Self::Boat | Self::Sprites | Self::Server => None,
+            Self::E2b => Some(
+                "The free plan allows 8 GB at most, and stops a sandbox after an hour; it goes on \
+                 when one of your devices is on.",
+            ),
+            Self::Boat => Some(
+                "Programs left running stop about ten minutes after a sandbox sleeps. Whatever is \
+                 in your boat default environment reaches these sandboxes. 16 GB needs boat’s \
+                 $100 plan.",
+            ),
+            Self::Server => None,
         }
     }
 
@@ -101,6 +124,27 @@ pub(super) const READS_EVERYTHING: &str =
     "An agent can read everything in its sandbox, your sign-ins and shared files included.";
 pub(super) const CARRY_ON: &str = "Agents that are working carry on. New ones can’t start.";
 pub(crate) const WHERE: &str = "Where should sandboxes run?";
+pub(crate) const THEY_GO_ON: &str =
+    "They go on with your devices off. The company charges you for the machines.";
+
+pub(super) fn cloud_needs_pro(company: &str) -> String {
+    format!(
+        "Sandboxes in the cloud need amux Pro. {company} charges you for the machines, separately."
+    )
+}
+
+pub(super) const PRO_ADDS: &str = "The relay, which lets your devices and cloud sandboxes talk to each other wherever they \
+     are. It’s encrypted end to end, so amux can’t read any of it.";
+
+/// `days` of it are free, for an account that has never had it.
+pub(super) fn try_pro(days: u32) -> String {
+    match days {
+        0 => "Get Pro".to_owned(),
+        1 => "Try Pro Free for 1 Day".to_owned(),
+        days => format!("Try Pro Free for {days} Days"),
+    }
+}
+
 pub(super) const WHAT_ONE_IS: &str =
     "A sandbox is a machine of its own for one piece of work, on your computer or in the cloud.";
 
@@ -243,12 +287,17 @@ pub(super) fn server_offline(server: &str) -> String {
     format!("{server} is offline. This starts when it’s back.")
 }
 
-/// `downloaded` is a percentage, while there is something to download.
-pub(super) fn server_unready(server: &str, downloaded: Option<u32>) -> String {
-    match downloaded {
-        Some(done) => format!("Starts when {server} is ready. {done}% downloaded."),
-        None => format!("Starts when {server} is ready."),
-    }
+pub(super) fn server_unready(server: &str) -> String {
+    format!("Starts when {server} is ready.")
+}
+
+/// `downloaded` is a percentage, while there is something to download, and
+/// `closes` that the app has a window to be closed.
+pub(super) fn meanwhile(downloaded: Option<u32>, closes: bool) -> Option<String> {
+    let done = downloaded.map(|done| format!("{done}% downloaded."));
+    let closes = closes.then(|| "You can close this window.".to_owned());
+    let said: Vec<_> = done.into_iter().chain(closes).collect();
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 /// A chat's reason as a list has room for it, and who can do something about
@@ -327,7 +376,15 @@ pub(super) fn not_set_up(repository: &str) -> String {
     format!("{repository} isn’t fully set up.")
 }
 
-pub(super) const STARTS_READY: &str = "Sandboxes start ready";
+/// `on` is each provider that keeps a copy with the setup done.
+pub(super) fn starts_ready(on: &[String]) -> String {
+    match on {
+        [rest @ .., last] if !rest.is_empty() => {
+            format!("Starts ready on {} and {last}", rest.join(", "))
+        }
+        on => format!("Starts ready on {}", on.concat()),
+    }
+}
 
 /// A person said yes, and nobody has run it yet.
 pub(super) const GETTING_READY: &str = "Getting new sandboxes ready";
@@ -396,9 +453,6 @@ pub(crate) fn not_signed_in(program_id: &str) -> String {
     format!("Sandboxes aren’t signed in to {} yet.", program(program_id))
 }
 
-pub(crate) const PRIVATE_NEEDS_GITHUB: &str =
-    "A private repository can’t be cloned, and nothing can be pushed, without it.";
-
 pub(super) fn from_another_setup(count: usize) -> String {
     match count {
         1 => "1 sandbox from another setup of amux.".to_owned(),
@@ -406,18 +460,29 @@ pub(super) fn from_another_setup(count: usize) -> String {
     }
 }
 
-pub(crate) fn first_sandbox(repository: &str) -> String {
-    format!("First sandbox for {repository}.")
+/// Over what a sandbox needs before it can start: the first the person has at
+/// all, or the first of `repository`. Nothing is left to do once it is
+/// `ready`.
+pub(crate) fn first_sandbox(repository: Option<&str>, ready: bool) -> String {
+    let of = match repository {
+        None => "Your first sandbox".to_owned(),
+        Some(repository) => format!("First sandbox for {repository}"),
+    };
+    match ready {
+        true => format!("{of}. The next one starts without this"),
+        false => of,
+    }
 }
 
-/// What comes before the task there. It `says` itself how it is set up, or its
-/// agent finds out.
-pub(crate) fn sets_up_first(repository: &str, says: bool) -> String {
-    let first = match says {
-        true => "amux runs its `.agents/setup` before your agent starts.".to_owned(),
-        false => format!("Your agent sets {repository} up before it starts on your task."),
-    };
-    format!("{first} It takes a few minutes, once: later sandboxes start ready.")
+pub(crate) const A_SIGN_IN_OF_THEIR_OWN: &str = "Sandboxes get a sign-in of their own";
+pub(crate) const SIGNED_IN: &str = "Signed in";
+pub(crate) const SIGNED_OUT: &str = "Signed out";
+pub(crate) const REACHES_ALL: &str = "Signed in. Reaches all your repositories";
+pub(crate) const AGENTS_READ_THEM: &str = "Agents will be able to read them";
+pub(crate) const NONE_PICKED: &str = "None picked";
+
+pub(crate) fn to_clone(repository: &str) -> String {
+    format!("To clone {repository} and push to it")
 }
 
 pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
@@ -449,21 +514,18 @@ pub(super) fn size(size: &SandboxSize) -> String {
     }
 }
 
-/// How many of a repository's sandboxes there are of each.
-pub(super) fn counted_awake(awake: usize, asleep: usize) -> Option<String> {
-    let parts = [(awake, "awake"), (asleep, "asleep")].into_iter();
-    let parts = parts.filter(|(count, _)| *count > 0);
-    let parts: Vec<String> = parts.map(|(count, of)| format!("{count} {of}")).collect();
-    (!parts.is_empty()).then(|| parts.join(", "))
+/// How many sandboxes a repository has.
+pub(super) fn how_many_sandboxes(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 sandbox".to_owned()),
+        count => Some(format!("{count} sandboxes")),
+    }
 }
 
-/// How many, as it begins a sentence.
-pub(super) fn how_many(count: u32) -> String {
-    let words = [
-        "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-    ];
-    let word = words.get(count as usize);
-    word.map_or_else(|| count.to_string(), |word| (*word).to_owned())
+/// The size a repository's new sandboxes get.
+pub(super) fn new_ones_get(size: &SandboxSize) -> String {
+    format!("New ones get {} GB", size.memory_gb)
 }
 
 fn counted(count: u32, one: &str, many: &str) -> String {
@@ -526,7 +588,7 @@ pub(crate) const CANNOT_LOOK: &str =
 
 /// Whether nothing comes of waiting: the person has to do something first, or
 /// nothing can be done.
-pub(super) fn needs_them(trouble: SandboxTrouble) -> bool {
+pub(crate) fn needs_them(trouble: SandboxTrouble) -> bool {
     matches!(
         trouble,
         SandboxTrouble::SignIn

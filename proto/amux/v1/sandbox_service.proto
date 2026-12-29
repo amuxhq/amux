@@ -78,6 +78,8 @@ message SubscribeSandboxesResponse {
   repeated SandboxStatus sandboxes = 4;
   repeated UnknownMachine unknown_machines = 5;
   PersonalStatus personal = 6;
+  // As on `SandboxRepositoryStatus`, for a repository that is not among them.
+  bytes usual_provider_id = 7;
 }
 
 // Why something about sandboxes waits or cannot be done, and so what the
@@ -183,6 +185,9 @@ message SandboxRepositoryStatus {
   // A person said no to a script, so none is offered until the setup is
   // forgotten.
   bool refused_script = 10;
+  // The provider its next sandbox runs on where the person names none; empty
+  // where that is theirs to say.
+  bytes usual_provider_id = 11;
 }
 
 // A file the repository's sandboxes are given.

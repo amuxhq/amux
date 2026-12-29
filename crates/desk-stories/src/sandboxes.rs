@@ -17,6 +17,10 @@ use wire::{ByteKey, RootAccess, SandboxStatus, SandboxTrouble};
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
 
+const ADA: &str = "ada@example.com";
+/// What a new agent is asked to do.
+const TASK: &str = "Round the cart totals once, at the end.";
+
 /// A Mac whose sandboxes run on boat, and one of them.
 struct Boxed {
     window: Window,
@@ -24,9 +28,16 @@ struct Boxed {
     sandbox: Machine,
 }
 
+/// Its person pays for Pro.
 fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
     let mac = w.machine(MAC);
+    mac.sign_in(ADA);
+    boxed_on(w, mac, change)
+}
+
+fn boxed_on(mut w: World, mac: Machine, change: impl FnOnce(&mut Sandboxes)) -> Boxed {
     let sandbox = w.machine("boat");
     w.pair(mac, sandbox);
     repositories(mac, &["src/shop", "src/website"]);
@@ -196,18 +207,29 @@ fn left_over(screens: &Screens) {
     at.show(screens, "sandboxes.left-over");
 }
 
-/// Boat is connected from the New Agent page, with a key it does not take.
+/// Fly is connected from the New Agent page, by somebody with no account yet,
+/// with a token it does not take.
 fn connecting(screens: &Screens) {
-    let mut at = boxed(|at| {
-        at.all_well();
+    let mut w = World::new(1);
+    w.at_account(ADA, |account| account.pays = true);
+    let mac = w.machine(MAC);
+    let mut at = boxed_on(w, mac, |at| {
+        at.first();
         at.said.providers.clear();
+        at.said.sign_ins.clear();
     });
-    at.new_sandbox("Round the cart totals once, at the end.");
+    shown::offered_here(&mut at.window.w, mac);
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-connect");
-    at.does(SandboxesAct::Connect(ProviderKind::Boat));
+    at.does(SandboxesAct::AddProvider);
+    at.show(screens, "sandboxes.new-where");
+    at.does(SandboxesAct::Connect(ProviderKind::Sprites));
+    at.show(screens, "sandboxes.connect-pro");
+    mac.sign_in(ADA);
+    at.window.w.settle();
     at.show(screens, "sandboxes.connect");
     let key = FieldId::SandboxKey(at.window.profile());
-    at.window.app.type_into(&key, "boat_not_a_key");
+    at.window.app.type_into(&key, "not_a_token");
     at.show(screens, "sandboxes.connect-typed");
     at.choose_in_sheet("Connect");
     at.show(screens, "sandboxes.connect-refused");
@@ -215,7 +237,7 @@ fn connecting(screens: &Screens) {
 
 fn signing_in(screens: &Screens) {
     let mut at = boxed(Sandboxes::signs_in);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-signed-out");
     at.does(SandboxesAct::SignIn("claude".to_owned()));
     at.show(screens, "sandboxes.sign-in");
@@ -226,7 +248,7 @@ fn signing_in(screens: &Screens) {
 
 fn starting_one(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new");
     let page = at.window.app.screen().pages.new_agent.as_ref();
     let from = page.and_then(|page| page.start_from.as_ref());
@@ -237,11 +259,17 @@ fn starting_one(screens: &Screens) {
     at.show(screens, "sandboxes.new-from-outside");
 }
 
-/// The first sandbox of a repository, which has files git leaves out.
+/// The first sandbox of all, whose repository has files git leaves out: with
+/// a sign-in missing, and once everything is there.
 fn the_first(screens: &Screens) {
-    let mut at = boxed(Sandboxes::first);
-    at.new_sandbox("Round the cart totals once, at the end.");
+    let mut at = boxed(|at| {
+        at.first();
+        at.said.sign_ins[1].works = false;
+    });
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-first");
+    at.says(|at| at.said.sign_ins[1].works = true);
+    at.show(screens, "sandboxes.new-ready");
 }
 
 /// Which files its sandboxes are to get, one of them added by hand.
@@ -469,6 +497,6 @@ fn changing_a_server(screens: &Screens) {
 fn a_server_to_start_on(screens: &Screens) {
     let (mut at, _) = a_server(shown::offered("ada", RootAccess::Password, ""));
     at.says(|it| it.said.providers.clear());
-    at.new_sandbox("Round the cart totals once, at the end.");
+    at.new_sandbox(TASK);
     at.show(screens, "sandboxes.new-server");
 }

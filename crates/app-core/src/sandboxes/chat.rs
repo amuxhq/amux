@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ui_state::Stopped;
+use ui_state::{FleetState, Stopped};
 use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
 };
@@ -335,11 +335,13 @@ impl Known<'_> {
             },
             SandboxTrouble::ServerGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
+                let here = self.fleet.and_then(FleetState::here);
+                let window = here.is_some_and(|here| !here.platform().is_phone());
                 SandboxNotice {
                     waits: true,
                     ..notice(
-                        words::server_unready(&self.computer(id, false), downloaded),
-                        None,
+                        words::server_unready(&self.computer(id, false)),
+                        words::meanwhile(downloaded, window),
                         Vec::new(),
                     )
                 }

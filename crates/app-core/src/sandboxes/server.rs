@@ -281,6 +281,35 @@ impl<'a> Known<'a> {
         }
     }
 
+    /// Whatever a sandbox can be asked to run on, connected or about to be, in
+    /// the order it is listed: this computer and the person's others, and then
+    /// the companies.
+    pub(crate) fn places(self) -> Vec<Vec<u8>> {
+        let hosts = self.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let can = hosts.filter(|host| {
+            let standing = said(host).and_then(|said| said.standing.as_ref());
+            let can = matches!(standing, Some(Standing::Offered(_) | Standing::Held(_)));
+            can || self.provider(host.host_id()).is_some()
+        });
+        let mut computers: Vec<_> = can
+            .map(|host| {
+                (
+                    !host.here(),
+                    host.name().to_lowercase(),
+                    host.host_id().to_vec(),
+                )
+            })
+            .collect();
+        computers.sort();
+        let clouds = wire::clouds::CLOUDS.iter().flat_map(|cloud| {
+            let held = self.said.providers.iter();
+            held.filter(|at| at.kind() == cloud.kind)
+        });
+        (computers.into_iter().map(|(.., id)| id))
+            .chain(clouds.map(|at| at.provider_id.clone()))
+            .collect()
+    }
+
     /// How many sandboxes a provider has.
     pub(crate) fn count_on(self, provider: &[u8]) -> usize {
         let all = self.said.sandboxes.iter();
@@ -557,6 +586,7 @@ impl Sandboxes {
             given: it.password.given(),
             secret: true,
             note: Some("Asked once. amux doesn’t keep it.".to_owned()),
+            hint: None,
         });
         match &it.stage {
             Stage::Choosing => {}

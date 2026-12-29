@@ -9,10 +9,12 @@ use app_core::devices::DevicesAct;
 use app_core::files::FilesOf;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
 use app_core::kit::{ChatId, Effect, HostNews, Kind, Request};
-use app_core::new_agent::{NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint};
+use app_core::new_agent::{
+    Need, NeedState, NeedsCard, NewAgentAct, NewAgentView, NewSandboxView, RunsIn, StartPoint,
+};
 use app_core::previews::PreviewsAct;
 use app_core::sandboxes::{
-    MachineSize, ProviderKind, ProviderRow, SandboxButton, SandboxNotice, SandboxSheet,
+    FileTick, MachineSize, ProviderKind, ProviderRow, SandboxButton, SandboxNotice, SandboxSheet,
     SandboxWait, SandboxesAct, SandboxesPage,
 };
 use app_core::terminals::{TerminalState, TerminalsAct};
@@ -28,6 +30,7 @@ use wire::to_replace::What;
 use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
 
 const SHOP: &str = "github.com/acme/shop";
+const ADA: &str = "ada@example.com";
 
 /// A person on their laptop, and a machine that is one of their sandboxes.
 struct Desk {
@@ -67,7 +70,10 @@ fn all_well(at: &mut Sandboxes) {
         .into();
     at.said.repositories = vec![wire::SandboxRepositoryStatus {
         address: SHOP.into(),
-        copies: vec![wire::PreparedCopy::default()],
+        copies: vec![wire::PreparedCopy {
+            provider_id: b"boat".to_vec(),
+            ..Default::default()
+        }],
         ..Default::default()
     }];
 }
@@ -85,7 +91,11 @@ fn desk_on(
     change: impl FnOnce(&mut Sandboxes),
 ) -> Desk {
     let mut w = World::new(1);
+    w.at_account(ADA, |account| {
+        (account.pays, account.trial_days) = (true, Some(7));
+    });
     let (laptop, sandbox) = (laptop(&mut w, "laptop"), w.machine("boat"));
+    laptop.sign_in(ADA);
     w.pair(laptop, sandbox);
     laptop.repo("shop");
     laptop.git(
@@ -178,6 +188,19 @@ impl Desk {
     fn its_sandbox(&self) -> &NewSandboxView {
         let sandbox = self.new_page().sandbox.as_ref();
         sandbox.expect("it runs in a sandbox")
+    }
+
+    /// What it needs before it can start, while something is missing or it is
+    /// its repository's first.
+    fn needs(&self) -> Option<NeedsCard> {
+        self.its_sandbox().needs.clone()
+    }
+
+    /// Of that, the row with this name.
+    fn need(&self, name: &str) -> Need {
+        let needs = self.needs().expect("it needs something");
+        let row = needs.rows.iter().find(|row| row.name == name).cloned();
+        row.unwrap_or_else(|| panic!("no {name:?} in {needs:?}"))
     }
 
     fn start(&mut self) {
@@ -352,8 +375,8 @@ fn a_new_sandbox_is_asked_for_with_its_repository_and_opens_its_chat() {
     let mut desk = desk();
     let sandbox = desk.new_sandbox();
     assert_eq!(sandbox.repository.as_deref(), Some("shop"));
-    assert_eq!(sandbox.runs_on.as_deref(), Some("boat"));
-    assert_eq!(sandbox.first, None);
+    assert_eq!(sandbox.needs, None);
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on boat");
     assert_eq!(desk.new_page().notice, None);
     desk.write("fix the totals");
     desk.start();
@@ -789,20 +812,27 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     desk.new_sandbox();
     desk.write("fix the totals");
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NoProvider));
-    let asks = desk.its_sandbox().asks.clone();
-    assert_eq!(asks.as_deref(), Some("Where should sandboxes run?"));
-    let offers = desk.its_sandbox().offers.clone();
-    let names: Vec<&str> = offers.iter().map(|at| &*at.name).collect();
+    let nowhere = desk.need("Where should sandboxes run?");
+    desk.choose(nowhere.button.as_slice(), "Choose…");
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Where should sandboxes run?");
+    let clouds = sheet.providers.last().expect("there are clouds");
+    let names: Vec<&str> = clouds.rows.iter().map(|at| &*at.name).collect();
     assert_eq!(names, ["Fly Sprites", "E2B", "boat"]);
-    desk.press(&offers[2].button.as_ref().unwrap().act);
+    desk.choose(clouds.rows[2].button.as_slice(), "Connect");
     assert_eq!(desk.opened(), [KEY_PAGE]);
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Connect boat");
-    assert!(
-        sheet.words[0].contains("API Keys page"),
-        "{:?}",
-        sheet.words
+    assert_eq!(
+        sheet.words,
+        [
+            "Your browser is open. Copy a key from its API Keys page. One of the kind “ci” is \
+             enough. Choose the longest lifetime it offers. amux picks it up from there."
+        ]
     );
+    let note = sheet.note.expect("what surprises people is said before");
+    assert_eq!(note.title, "Worth knowing");
+    assert!(sheet.waits, "nothing is to be pressed here");
     // They go and make a key, and come back with something else first.
     let away = |desk: &mut Desk, copied: &str| {
         desk.app.host(HostNews::Active(false));
@@ -814,7 +844,8 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
         desk.does(SandboxesAct::Copied(copied.into()));
     };
     away(&mut desk, "fix the totals in the cart");
-    assert!(desk.sheet().working.is_none(), "that was no key");
+    let waits = Some("Waiting for you to copy the key");
+    assert_eq!(desk.sheet().working.as_deref(), waits, "that was no key");
     away(&mut desk, &format!("{}ff", key()));
     let refused = desk.sheet().problem.clone();
     assert_eq!(
@@ -854,29 +885,76 @@ fn a_key_never_shows_and_is_never_said_in_a_line_of_debug() {
 
 // --- the first of a repository ------------------------------------------------
 
+/// Everything the first one needs is on one card, met or not. Once it is all
+/// there the files close to a line, and can be opened again.
 #[test]
-fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
+fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
     let mut desk = desk_with(false, |at| {
         all_well(at);
         at.said.repositories.clear();
+        at.said.sign_ins.clear();
         at.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
     });
-    let first = desk.new_sandbox().first.clone().expect("it is the first");
-    assert_eq!(first.title, "First sandbox for shop.");
-    assert_eq!(
-        first.words,
-        "Your agent sets shop up before it starts on your task. It takes a few minutes, once: \
-         later sandboxes start ready."
-    );
-    let ticks: Vec<(&str, bool)> = first.files.iter().map(|at| (&*at.path, at.on)).collect();
-    assert_eq!(ticks, [(".env", true), (".env.production", false)]);
-    assert!(
-        first.files[1]
-            .said
-            .as_ref()
-            .is_some_and(|it| it.contains("production"))
-    );
+    desk.new_sandbox();
     desk.write("fix the totals");
+    let stands = |desk: &Desk| {
+        let needs = desk.needs().expect("it is the first");
+        let rows = needs.rows.into_iter();
+        let rows = rows.map(|row| (row.name, row.line, row.state));
+        (needs.title.expect("it says so"), rows.collect::<Vec<_>>())
+    };
+    let row = |name: &str, line: &str, state| (name.to_owned(), line.to_owned(), state);
+    use NeedState::{Done, Open};
+    assert_eq!(
+        stands(&desk),
+        (
+            "Your first sandbox".to_owned(),
+            vec![
+                row("boat", "ada@acme.dev", Done),
+                row("Claude", "Sandboxes get a sign-in of their own", Open),
+                row("GitHub", "To clone shop and push to it", Open),
+                row(
+                    "Files Git doesn’t have",
+                    "Agents will be able to read them",
+                    Open
+                ),
+            ]
+        )
+    );
+    assert!(desk.new_page().start.ready().is_none());
+    let ticks = |desk: &Desk| -> Vec<FileTick> {
+        let files = desk.need("Files Git doesn’t have").files;
+        files.expect("there are files to tick").ticks
+    };
+    let picked: Vec<_> = ticks(&desk)
+        .into_iter()
+        .map(|at| (at.path, at.on))
+        .collect();
+    let picked: Vec<_> = picked.iter().map(|(path, on)| (&**path, *on)).collect();
+    assert_eq!(picked, [(".env", true), (".env.production", false)]);
+    let why = ticks(&desk)[1].said.clone();
+    assert_eq!(why.as_deref(), Some("Looks like production"));
+
+    desk.says(|at| at.said.sign_ins = ["claude", "github"].map(|it| sign_in(it, true)).into());
+    let (title, rows) = stands(&desk);
+    assert_eq!(
+        title,
+        "Your first sandbox. The next one starts without this"
+    );
+    assert_eq!(
+        rows[1..],
+        [
+            row("Claude", "Signed in", Done),
+            row("GitHub", "Signed in. Reaches all your repositories", Done),
+            row("Files Git doesn’t have", ".env", Done),
+        ]
+    );
+    let reopen = desk.need("Files Git doesn’t have").reopen;
+    desk.press(&reopen);
+    let production = ticks(&desk)[1].turn.clone();
+    desk.press(&production);
+    let env = ticks(&desk)[0].turn.clone();
+    desk.press(&env);
     desk.start();
     let asked = desk.asked();
     assert_eq!(asked.len(), 2, "the files are shared and it is started");
@@ -887,8 +965,91 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
     let share = share.expect("the files are shared");
     assert_eq!(
         (&*share.repository, &*share.paths),
-        (SHOP, &[".env".to_owned()][..])
+        (SHOP, &[".env.production".to_owned()][..])
     );
+}
+
+/// After a repository's first only what is missing is said, and only of the
+/// agent that is picked.
+#[test]
+fn a_later_sandbox_asks_only_for_what_is_missing() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.sign_ins.retain(|at| at.program != "codex");
+    });
+    desk.new_sandbox();
+    assert_eq!(desk.needs(), None);
+    desk.new_does(NewAgentAct::Agent("codex".into()));
+    let needs = desk.needs().expect("Codex is signed out");
+    let names: Vec<&str> = needs.rows.iter().map(|row| &*row.name).collect();
+    assert_eq!((needs.title, names), (None, vec!["Codex"]));
+    // A second repository's first says whose it is.
+    desk.says(|at| {
+        at.said.repositories[0].copies.clear();
+        at.said.repositories[0].sets_up_first = true;
+        at.said.sandboxes = vec![shown::one(vec![7; 32])];
+        at.checkout(&[(".env", "")]);
+    });
+    let title = desk.needs().and_then(|needs| needs.title);
+    assert_eq!(title.as_deref(), Some("First sandbox for shop"));
+}
+
+/// One press takes a sandbox and where it runs. What the daemon says is
+/// usual is taken until the person picks another.
+#[test]
+fn where_a_sandbox_runs_is_picked_with_it() {
+    let mut desk = desk();
+    shown::servers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    let atlas = |desk: &Desk| {
+        let places = desk.new_page().sandbox_places.clone();
+        let places = places.expect("the daemon runs them");
+        let atlas = places.rows.iter().find(|at| at.name == "atlas").cloned();
+        (places, atlas.expect("atlas runs them"))
+    };
+    desk.page_of_new();
+    let (places, at) = atlas(&desk);
+    assert_eq!(places.title, "New Sandbox");
+    assert_eq!(places.more.name, "Add a Provider…");
+    assert!(places.rows.iter().all(|at| !at.chosen), "it is the folder");
+    desk.press(&at.pick);
+    assert_eq!(desk.new_page().place, RunsIn::NewSandbox);
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
+    assert!(atlas(&desk).1.chosen);
+
+    let mut desk = self::desk();
+    shown::servers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    let usual = atlas_id(&desk);
+    desk.says(|at| at.said.usual_provider_id = usual);
+    desk.new_sandbox();
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
+}
+
+/// A cloud needs Pro, which is said before anything is made at a company; and
+/// it goes on to that by itself.
+#[test]
+fn connecting_a_cloud_begins_with_pro_for_who_has_none() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.providers.clear();
+    });
+    desk.w.at_account(ADA, |account| account.pays = false);
+    desk.w.settle();
+    desk.does(SandboxesAct::Connect(ProviderKind::Sprites));
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Connect Fly Sprites");
+    assert_eq!(
+        sheet.words,
+        ["Sandboxes in the cloud need amux Pro. Fly charges you for the machines, separately."]
+    );
+    assert_eq!(labels(&sheet.buttons), ["Try Pro Free for 7 Days"]);
+    assert_eq!(sheet.put_away.label, "Not Now");
+    assert_eq!(desk.opened(), Vec::<String>::new());
+    desk.w.at_account(ADA, |account| account.pays = true);
+    desk.w.settle();
+    assert_eq!(desk.opened().len(), 1, "the page the token is made on");
+    assert!(desk.sheet().field.is_some());
 }
 
 /// The files a project is likely to need are there to tick, one that opens
@@ -955,9 +1116,9 @@ fn a_program_sandboxes_are_not_signed_in_to_is_signed_in_first() {
         desk.new_page().start,
         Offer::Disabled(Why::ProviderInTrouble)
     );
-    let says = desk.new_page().notice.clone().expect("it says so");
-    assert_eq!(says.title, "Sandboxes aren’t signed in to Claude yet.");
-    desk.choose(&says.buttons, "Sign In");
+    let claude = desk.need("Claude");
+    assert_eq!(claude.line, "Sandboxes get a sign-in of their own");
+    desk.choose(claude.button.as_slice(), "Sign In");
     assert_eq!(desk.sheet().title, "Sign In to Claude for Sandboxes");
     desk.press_in_sheet("Open Claude’s Page");
     assert_eq!(desk.opened(), ["https://claude.ai/oauth"]);
@@ -1392,7 +1553,7 @@ fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     let shop = desk.page().repositories[0].clone();
     assert_eq!(
         (shop.changed, shop.count.as_deref()),
-        (None, Some("1 awake"))
+        (None, Some("1 sandbox"))
     );
 
     desk.repository_is(|at| {
@@ -1897,11 +2058,8 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
         ]
     );
     let shop = &page.repositories[0];
-    assert_eq!(
-        (&*shop.name, &*shop.line),
-        ("shop", "Sandboxes start ready")
-    );
-    assert_eq!(shop.count.as_deref(), Some("1 awake"));
+    assert_eq!((&*shop.name, &*shop.line), ("shop", "Starts ready on boat"));
+    assert_eq!(shop.count.as_deref(), Some("1 sandbox"));
     let sizes: Vec<(&str, bool)> = shop.sizes.iter().map(|at| (&*at.name, at.chosen)).collect();
     assert_eq!(sizes, [("8 GB, 4 CPUs", true), ("16 GB, 8 CPUs", false)]);
     desk.press(&shop.sizes[1].pick);
@@ -2141,6 +2299,13 @@ impl Desk {
     }
 }
 
+/// What atlas goes by as something sandboxes run on.
+fn atlas_id(desk: &Desk) -> Vec<u8> {
+    let places = desk.laptop.of_sandboxes(|at| at.said.providers.clone());
+    let atlas = places.into_iter().find(|at| at.label == "atlas");
+    atlas.expect("atlas runs them").provider_id
+}
+
 fn of_server(server: Machine) -> Vec<Request> {
     server.of_sandboxes(|at| at.asked.clone())
 }
@@ -2193,16 +2358,19 @@ fn each_computer_says_how_it_stands_and_what_there_is_to_do() {
         ])
     );
     // Where a new agent runs, what can't isn't said at all.
-    let names = desk.new_sandbox().offers.clone();
-    let names: Vec<_> = names.iter().filter_map(ProviderRow::choose).collect();
+    desk.page_of_new();
+    let places = desk.new_page().sandbox_places.clone();
+    let places = places.expect("the daemon runs them").rows;
+    let names = places.iter().map(|at| (&*at.name, at.first.as_deref()));
     assert_eq!(
-        names,
+        names.collect::<Vec<_>>(),
         [
-            "Set Up This Mac…",
-            "Try Again lyra…",
-            "Set Up nova…",
-            "Connect Fly Sprites…",
-            "Connect E2B…"
+            ("This Mac", Some("Set Up")),
+            ("atlas", None),
+            ("lyra", Some("Try Again")),
+            ("nova", Some("Set Up")),
+            ("vega", None),
+            ("boat", None),
         ]
     );
 }
@@ -2372,7 +2540,7 @@ fn a_server_is_set_up_with_its_password_and_the_new_agent_runs_there() {
     atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
     desk.runs_on(atlas);
     assert!(desk.no_sheet());
-    assert_eq!(desk.its_sandbox().runs_on.as_deref(), Some("atlas"));
+    assert_eq!(desk.new_page().runs_in, "New Sandbox on atlas");
     assert_eq!(desk.written(), "Round the totals");
 }
 
@@ -2549,8 +2717,10 @@ fn a_task_waits_for_its_server_to_get_ready() {
         at.trouble = SandboxTrouble::ServerGettingReady as i32;
     });
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "Starts when atlas is ready. 40% downloaded.");
-    assert!(says.waits && says.buttons.is_empty() && says.detail.is_none());
+    assert_eq!(says.title, "Starts when atlas is ready.");
+    let meanwhile = Some("40% downloaded. You can close this window.");
+    assert_eq!(says.detail.as_deref(), meanwhile);
+    assert!(says.waits && says.buttons.is_empty());
     let line = |desk: &Desk| {
         let mut rows = desk.app.screen().agents.iter();
         let row = rows.find(|row| row.row.card.agent == agent);
@@ -2570,7 +2740,8 @@ fn a_task_waits_for_its_server_to_get_ready() {
     desk.w.settle();
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));
     let says = desk.chat_says().unwrap();
-    assert_eq!(says.title, "Starts when atlas is ready.");
+    let meanwhile = Some("You can close this window.");
+    assert_eq!(says.detail.as_deref(), meanwhile);
 
     desk.sandbox_is(|at| at.provider_id = atlas.host_id());
     assert_eq!(desk.chat_says(), None);

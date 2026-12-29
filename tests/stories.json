@@ -499,8 +499,19 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.new-places",
+      "shows": "Where a new agent can run: its folder, a worktree, and everything a sandbox can run on.",
+      "clients": ["terminal"],
+      "why": "The apps have it in a menu of the system's own."
+    },
+    {
       "name": "sandboxes.new-connect",
-      "shows": "A new sandbox with nothing connected for it to run on.",
+      "shows": "Somebody's first sandbox with nothing connected or signed in to: everything it needs, on one card.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.new-where",
+      "shows": "Everything sandboxes can run on, to choose one: the person's own computers and the clouds.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
@@ -510,13 +521,23 @@
     },
     {
       "name": "sandboxes.new-first",
-      "shows": "The first sandbox of a repository: what happens first, and the files Git does not have to share.",
+      "shows": "Somebody's first sandbox: what is there and what is missing, and the files Git does not have to share.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.new-ready",
+      "shows": "The same once nothing is missing, with the files closed to a line.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "sandboxes.share-files",
       "shows": "Which files Git does not have a repository's sandboxes get: one ticked, one that says why it is not, and one added by hand.",
       "clients": ["terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.connect-pro",
+      "shows": "A cloud needs Pro, which is said before a key is made.",
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "sandboxes.connect",

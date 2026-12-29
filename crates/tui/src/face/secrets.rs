@@ -96,7 +96,7 @@ pub(super) fn sheet(
         doc.line().put(&one.label, theme.muted()).pad_to(column);
         let id = FieldId::Secret(page.profile.clone(), one.line);
         match one.hidden {
-            true => fields.secret(doc, id, enter.clone()),
+            true => fields.secret(doc, id, "", enter.clone()),
             false => fields.put(doc, id, &one.empty, enter.clone()),
         }
         if let Some(note) = &one.note {

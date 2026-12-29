@@ -473,7 +473,7 @@ dropped, as was one ring for each provider: what is left is a glance away.
 
 **Where an agent runs is a menu, not a switch.** The shelf over a new message
 reads as one line: the folder or repository, where in it (this folder, a new
-worktree, a new sandbox), and what it starts from. Where they do not all fit the
+worktree, a new sandbox on a computer or a provider), and what it starts from. Where they do not all fit the
 widest name is cut and the others stay whole.
 
 **A sandbox is not a device.** It has no row among the devices and no list of its

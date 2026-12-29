@@ -105,6 +105,8 @@ pub enum ProviderKind {
 pub enum SandboxesAct {
     /// Opens the page about them.
     Open,
+    /// Shows everything sandboxes could run on.
+    AddProvider,
     /// Connects an account, or again one whose key ended.
     Connect(ProviderKind),
     /// Opens the page a key is made on again.
@@ -214,11 +216,18 @@ pub struct Sandboxes {
     troubles: VecDeque<(String, String)>,
     /// What the person has seen and put aside, by sandbox.
     not_now: BTreeSet<(Vec<u8>, i32)>,
+    /// A key that was copied is taken from the clipboard as the person comes
+    /// back.
+    takes_copied: bool,
 }
 
 /// What is asked over whatever is on screen, one at a time.
 #[derive(Debug)]
 enum Sheet {
+    /// Everything they could run on.
+    Where,
+    /// What it takes before there is any use in an account there.
+    Pro(ProviderKind),
     Connect(Box<Connecting>),
     SignIn(Box<Signing>),
     Files(RepositoryFiles),

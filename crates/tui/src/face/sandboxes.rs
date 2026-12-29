@@ -3,6 +3,7 @@
 //! to press where the person is. The core says all of it, in its own words.
 
 use app_core::devices::ReplaceView;
+use app_core::new_agent::{Need, NeedState, NeedsCard};
 use app_core::sandboxes::{
     CanRun, FileTick, ProviderGroup, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
     SandboxesAct, SandboxesPage, SizeChoice,
@@ -107,45 +108,67 @@ pub(super) fn named(
 /// are [`Needs::presses`], in their order.
 pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     let mut doc = Doc::new(width, theme);
-    if let Some(asks) = &it.asks {
-        doc.para(asks, MARGIN, theme.text());
-        let names = it.offers.iter().map(|one| str_width(&one.name));
-        let labels = it.offers.iter().filter_map(|one| one.button.as_ref());
-        let labels = labels.map(|one| str_width(&one.label) + "[]".len());
-        let names_at = UNDER + labels.max().unwrap_or(0) + 2;
-        let column = names_at + names.max().unwrap_or(0) + 2;
-        for one in &it.offers {
-            let Some(connect) = &one.button else {
-                continue;
-            };
-            doc.line().put("  ", theme.muted());
-            press(&mut doc, &format!("[{}]", connect.label), &connect.act);
-            doc.pad_to(names_at)
-                .put(&one.name, theme.text())
-                .pad_to(column)
-                .put(&one.line, theme.muted());
-        }
-    }
-    if let Some(first) = &it.first {
-        let said = format!("{} {}", first.title, first.words);
-        doc.para(&said, MARGIN, theme.muted());
-        if !first.files.is_empty()
-            && let (Some(title), Some(over)) = (&first.files_title, &first.files_words)
-        {
-            doc.para(&format!("{title}. {over}"), MARGIN, theme.muted());
-        }
-        for one in &first.files {
-            tick(&mut doc, one);
-        }
-        if let Some(problem) = &first.problem {
-            doc.para(problem, MARGIN, theme.warning());
-        }
+    if let Some(it) = &it.card {
+        card(&mut doc, it);
     }
     if let Some(it) = &it.notice {
         notice(&mut doc, it, MARGIN);
     }
     doc.mark(it.on);
     doc
+}
+
+/// Everything a sandbox needs before it can start: what to press or how each
+/// stands, its name, and what is said of it.
+fn card(doc: &mut Doc, it: &NeedsCard) {
+    const CHANGE: &str = "[Change]";
+    let theme = doc.theme;
+    if let Some(title) = &it.title {
+        doc.line().put(title, theme.text());
+    }
+    let label = |one: &Need| one.button.as_ref().map(|it| format!("[{}]", it.label));
+    let widest = it.rows.iter().map(|one| match one.reopen {
+        Offer::Hidden => label(one).map_or(1, |label| str_width(&label)),
+        _ => str_width(CHANGE),
+    });
+    let names_at = UNDER + widest.max().unwrap_or(0) + 2;
+    let names = it.rows.iter().map(|one| str_width(&one.name));
+    let column = names_at + names.max().unwrap_or(0) + 2;
+    for one in &it.rows {
+        doc.line().put("  ", theme.muted());
+        match (&one.button, one.state) {
+            (Some(button), _) => press(doc, &format!("[{}]", button.label), &button.act),
+            _ if one.reopen != Offer::Hidden => press(doc, CHANGE, &one.reopen),
+            (None, NeedState::Done) => {
+                doc.put("✓", theme.ok());
+            }
+            (None, NeedState::AtWork) => {
+                doc.put("…", theme.muted());
+            }
+            (None, NeedState::Open) => {}
+        }
+        doc.pad_to(names_at).put(&one.name, theme.text());
+        let ink = match one.failed {
+            true => theme.warning(),
+            false => theme.muted(),
+        };
+        let room = doc.width.saturating_sub(column + MARGIN).max(12);
+        for (at, part) in wrap(&one.line, room).into_iter().enumerate() {
+            if at > 0 {
+                doc.line();
+            }
+            doc.pad_to(column).put(part, ink);
+        }
+        let Some(files) = &one.files else {
+            continue;
+        };
+        for file in &files.ticks {
+            tick(doc, file);
+        }
+        if let Some(problem) = &files.problem {
+            doc.para(problem, MARGIN, theme.warning());
+        }
+    }
 }
 
 /// In one line, where a computer was just set up or added.
@@ -279,7 +302,7 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
         }
     });
     if !it.sizes.is_empty() {
-        doc.line().put("  New sandboxes get", theme.faint());
+        doc.line().put("  New ones get", theme.faint());
         sizes(doc, &it.sizes);
     }
     for file in &it.files {
@@ -337,6 +360,12 @@ pub(super) fn sheet(
     for words in &it.words {
         doc.blank().para(words, MARGIN, theme.text());
     }
+    let rows = it.providers.iter().flat_map(|group| &group.rows);
+    let names = rows.map(|one| str_width(&one.name)).max();
+    let column = MARGIN + names.unwrap_or(0).min(doc.width / 3) + 3;
+    for group in &it.providers {
+        providers(doc, group, column);
+    }
     if let Some(code) = &it.code {
         doc.blank()
             .line()
@@ -393,13 +422,18 @@ pub(super) fn sheet(
             .put("  ", theme.muted());
         let does = it.buttons.first().and_then(|one| one.act.ready());
         let enter = does.cloned().map(TermIntent::Act);
+        let hint = field.hint.as_deref().unwrap_or_default();
         match field.secret {
-            true => fields.secret(doc, FieldId::SandboxKey(profile.clone()), enter),
-            false => fields.put(doc, FieldId::SandboxCode(profile.clone()), "", enter),
+            true => fields.secret(doc, FieldId::SandboxKey(profile.clone()), hint, enter),
+            false => fields.put(doc, FieldId::SandboxCode(profile.clone()), hint, enter),
         }
         if let Some(note) = &field.note {
             doc.para(note, MARGIN, theme.faint());
         }
+    }
+    if let Some(note) = &it.note {
+        doc.blank().para(&note.title, MARGIN, theme.text());
+        doc.para(&note.words, MARGIN, theme.muted());
     }
     if let Some(problem) = &it.problem {
         doc.blank().para(problem, MARGIN, theme.warning());

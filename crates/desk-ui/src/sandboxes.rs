@@ -35,6 +35,9 @@ const TILE: f32 = 28.0;
 const SCRIPT: f32 = 320.0;
 /// Past this a line of words and what is done about it stand too far apart.
 const WIDEST: f32 = 680.0;
+/// A sheet that lists everything there is to choose, each with a line of its
+/// own and a button.
+const WITH_CHOICES: f32 = 560.0;
 
 pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     let Some(page) = &desk.pages.sandboxes else {
@@ -179,14 +182,13 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         });
     }
     let size = it.sizes.iter().find(|size| size.chosen);
-    let size = size.or(it.sizes.first()).filter(|_| it.trouble.is_none());
-    let size = maybe(size, |size| {
+    let size = size.zip(it.new_ones_get.as_ref());
+    let size = maybe(size, |(size, said)| {
         let sizes = (it.sizes.iter())
             .map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
-        let title = Item::Title("New Sandboxes Get".to_owned());
-        chip(None, &size.name, true)
+        chip(None, said, true)
             .name(format!("Size of new sandboxes: {}", size.name))
-            .menu([title].into_iter().chain(sizes).collect())
+            .menu(sizes.collect())
     });
     let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
     let more_does = more_for(&it.name, does.collect());
@@ -375,7 +377,11 @@ pub fn sandbox_notices(desk: &DeskScreen) -> El<Do> {
 }
 
 /// What is asked over the window.
-pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Why>, El<Do>) {
+pub fn asks<'a>(
+    desk: &DeskScreen,
+    it: &'a SandboxSheet,
+    now: &Now,
+) -> (&'a Offered<Act, Why>, El<Do>) {
     let profile = desk.pages.agents.as_ref().map(|it| it.profile.clone());
     let profile = profile.unwrap_or_default();
     let away = &it.put_away;
@@ -415,15 +421,16 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         };
         let enter = first.and_then(|it| offer(&it.act).ready().cloned());
         let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
-            .placeholder(if field.note.is_some() {
-                ""
-            } else {
-                &field.label
+            .placeholder(match (&field.hint, &field.note) {
+                (Some(hint), _) => hint,
+                (None, Some(_)) => "",
+                (None, None) => &field.label,
             })
             .on(Key::Enter, enter);
         // Whoever looks over a shoulder is not to read it.
         let line = if secret { line.secret() } else { line };
-        let label = maybe(field.note.as_ref(), |_| {
+        let over = field.note.as_ref().filter(|_| field.hint.is_none());
+        let label = maybe(over, |_| {
             words(span(field.label.clone(), BODY, TEXT)).unsaid()
         });
         let note = maybe(field.note.as_ref(), |note| {
@@ -447,6 +454,22 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
             words(span(foot.clone(), SMALL, SECONDARY))
         });
         column([card(all.iter().map(amount)), foot]).gap(8.0)
+    });
+    let choices = it.providers.iter().map(|at| providers(at, now));
+    let choices: Vec<_> = choices.collect();
+    let choices = maybe((!choices.is_empty()).then_some(choices), |all| {
+        column(all).gap(18.0)
+    });
+    let note = maybe(it.note.as_ref(), |note| {
+        column([
+            words(span(note.title.clone(), SMALL.weight(SEMIBOLD), TEXT)),
+            words(span(note.words.clone(), SMALL, SECONDARY)).selects(),
+        ])
+        .gap(2.0)
+        .pad_xy(12.0, 10.0)
+        .fill(INSET)
+        .border(1.0, LINE)
+        .round(CONTROL)
     });
     let losses = maybe((!it.losses.is_empty()).then_some(&it.losses), |all| {
         let rows = all.iter();
@@ -481,6 +504,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
     // The one it is for at the end, and the way out before all of them.
     let does = it.buttons.iter().enumerate().rev().map(|(at, one)| {
         let tone = match (at, it.loses) {
+            _ if it.waits => Tone::Quiet,
             (0, true) => Tone::Destroys,
             (0, false) => Tone::Primary,
             _ => Tone::Quiet,
@@ -497,6 +521,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         maybe((!it.words.is_empty()).then_some(&it.words), |said| {
             column(said.iter().map(plain).collect::<Vec<_>>()).gap(8.0)
         }),
+        choices,
         shown_code,
         amounts,
         losses,
@@ -504,12 +529,16 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,
         field,
+        note,
         refused(it.problem.clone()),
         working,
         row(end).gap(8.0),
     ])
     .gap(14.0)
-    .width(SHEET + 40.0)
+    .width(match it.providers.is_empty() {
+        true => SHEET + 40.0,
+        false => WITH_CHOICES,
+    })
     .pad(20.0);
     (&away.act, sheet(&it.title, shown))
 }

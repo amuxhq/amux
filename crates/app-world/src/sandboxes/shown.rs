@@ -31,7 +31,10 @@ fn signed_in(program: &str) -> wire::ProgramSignInStatus {
 fn repository(address: &str) -> wire::SandboxRepositoryStatus {
     wire::SandboxRepositoryStatus {
         address: address.to_owned(),
-        copies: vec![wire::PreparedCopy::default()],
+        copies: vec![wire::PreparedCopy {
+            provider_id: BOAT.to_vec(),
+            ..wire::PreparedCopy::default()
+        }],
         set_up: Some(wire::SharedSetUpScript {
             script: Some(set_up("")),
             ..Default::default()

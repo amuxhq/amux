@@ -45,6 +45,8 @@ pub struct AccountState {
     pub name: Option<String>,
     pub email: Option<String>,
     pub picture: Option<String>,
+    /// The free trial of Pro it can start.
+    pub trial_days: Option<u32>,
 }
 
 /// A sign-in to bind a profile with: the opaque session token (`amux_...`)
@@ -149,6 +151,7 @@ pub(crate) fn state(hosted: &Hosted) -> ProfileState {
                 name: record.name,
                 email: record.email,
                 picture: record.picture,
+                trial_days: record.trial_days,
             }),
         cloud: edge.map_or(Cloud::Unbound, |edge| edge.cloud()),
     }

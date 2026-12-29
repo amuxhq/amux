@@ -93,6 +93,12 @@ pub trait Shape {
         false
     }
 
+    /// Whether this app can take from the clipboard what the person copied
+    /// elsewhere, as they come back.
+    fn takes_copied(_config: &Self::Config) -> bool {
+        false
+    }
+
     /// How long the app is left untouched before an update restarts it.
     fn idle_before_restart(_config: &Self::Config) -> Ms {
         crate::updates::IDLE_MS
@@ -214,6 +220,7 @@ pub struct Body {
     manner: Manner,
     holder: Holder,
     guards_secrets: bool,
+    takes_copied: bool,
     news: Vec<News>,
 }
 
@@ -499,8 +506,9 @@ impl Body {
                 self.act(Act::NewAgent(ByteKey(chat.profile.clone()), like), cx);
             }
             News::SandboxesConnected { profile, provider } => {
-                let on = NewAgentAct::RunOn(ByteKey(provider.clone()));
-                self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
+                if let Some(at) = self.profiles.get_mut(profile) {
+                    at.new_agent.connected(provider.clone());
+                }
             }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
@@ -693,7 +701,14 @@ impl Body {
             let news = profile.fleet.settle(id, in_front, open, cx);
             self.news.extend(news);
             let shows = shown(Page::NewAgent);
-            let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
+            let news = (profile.new_agent).settle(
+                id,
+                shows,
+                &self.manner,
+                &mut self.chats,
+                &profile.sandboxes,
+                cx,
+            );
             self.news.extend(news.into_iter().map(News::NewAgent));
             let devices_shown = shown(Page::Devices) || shown(Page::DevicesPeek);
             let news = profile
@@ -704,7 +719,8 @@ impl Body {
             let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
-            self.news.extend(profile.sandboxes.settle(id, in_front, cx));
+            self.news
+                .extend((profile.sandboxes).settle(id, in_front, self.takes_copied, cx));
             let guards = self.guards_secrets;
             (profile.secrets).settle(id, guards, in_front, shown(Page::Secrets), cx);
         }
@@ -1275,6 +1291,7 @@ impl<S: Shape> App for Core<S> {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
                 guards_secrets: S::guards_secrets(&config),
+                takes_copied: S::takes_copied(&config),
                 accounts: Accounts::at(S::service(&config)),
                 questions: S::QUESTIONS,
                 pages: S::PAGES,

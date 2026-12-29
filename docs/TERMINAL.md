@@ -236,10 +236,10 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
-`w` lists where it can run: this folder, a new worktree of it, or a new sandbox. A new worktree or a sandbox adds what
-it starts from to the edge (`shop · new sandbox · from main`), and `f` finds a branch or a pull request, or takes one
-typed. In a sandbox `d` is its repository and `h` what it runs on, with the accounts and servers that could be
-connected under those that are. What a sandbox needs before it can start (something to run on, a sign-in, a word about
+`w` lists where it can run: this folder, a new worktree of it, or a new sandbox on each computer and provider there
+is, so one press picks both. A new worktree or a sandbox adds what it starts from to the edge
+(`shop · new sandbox on atlas · from main`), and `f` finds a branch or a pull request, or takes one
+typed. In a sandbox `d` is its repository, and `h` names nothing. What a sandbox needs before it can start (something to run on, a sign-in, a word about
 a pull request written outside) stands over the box with its buttons ([`face/sandboxes.rs`](../crates/tui/src/face/sandboxes.rs)).
 Tab gives them the keys, as does an Enter that cannot start the agent yet: it never does what it lands on unseen.
 The folder's panel ([`face/setup.rs`](../crates/tui/src/face/setup.rs)) has one field, **Search, or type a

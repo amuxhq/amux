@@ -11,7 +11,7 @@ use super::{
 use crate::body::Chat;
 use crate::kit::{ChatId, Cx, Follow, ProfileId, Told};
 use crate::message::MessageAct;
-use crate::sandboxes::{Known, Sandboxes};
+use crate::sandboxes::{Known, Sandboxes, SandboxesAct};
 use crate::{NewAgentChoices, NewAgentPick, Why};
 
 impl NewAgent {
@@ -47,13 +47,10 @@ impl NewAgent {
                 self.page.picking = false;
                 self.pick(&agent, &pick);
             }
-            NewAgentAct::RunIn(place) => {
-                if self.page.place != place {
-                    // A branch chosen for one is one of the other's too.
-                    self.page.place = place;
-                    self.page.why = None;
-                    self.close_start_from();
-                }
+            NewAgentAct::RunIn(place) => self.run_in(place),
+            NewAgentAct::RunElsewhere => {
+                self.run_in(RunsIn::NewSandbox);
+                sandboxes.act(profile, SandboxesAct::AddProvider, cx);
             }
             NewAgentAct::StartFrom(from) => self.start_from(from),
             NewAgentAct::ChoosingFrom(on) => match on {
@@ -68,7 +65,11 @@ impl NewAgent {
                     self.page.from = super::StartPoint::Usual;
                 }
             }
-            NewAgentAct::RunOn(provider) => self.page.provider = Some(provider.0),
+            NewAgentAct::RunOn(provider) => {
+                self.run_in(RunsIn::NewSandbox);
+                self.connected(provider.0);
+            }
+            NewAgentAct::LookAtFiles => self.looked = super::Looked::Again,
             NewAgentAct::TurnFile { path, on } => self.turn_file(path, on),
             NewAgentAct::AddFiles(paths) => {
                 if let Some(files) = &mut self.files {
@@ -100,6 +101,20 @@ impl NewAgent {
             }
         }
         Vec::new()
+    }
+
+    fn run_in(&mut self, place: RunsIn) {
+        if self.page.place != place {
+            // A branch chosen for one is one of the other's too.
+            self.page.place = place;
+            self.page.why = None;
+            self.close_start_from();
+        }
+    }
+
+    /// This was connected just now, or picked: a sandbox is to run on it.
+    pub(crate) fn connected(&mut self, provider: Vec<u8>) {
+        self.page.provider = Some(provider);
     }
 
     fn write(&mut self, profile: &ProfileId, act: MessageAct, cx: &mut Cx<'_>) {
@@ -247,7 +262,7 @@ impl NewAgent {
         let place = self.place(profile, told);
         let (on, of) = match place {
             RunsIn::NewSandbox => (
-                self.provider(Known::of(profile, told)?)?,
+                self.provider(profile, told)?,
                 self.repository(profile, told)?,
             ),
             RunsIn::Folder | RunsIn::NewWorktree => (
@@ -365,6 +380,7 @@ impl NewAgent {
         shown: bool,
         manner: &Manner,
         chats: &mut BTreeMap<ChatId, Chat>,
+        sandboxes: &Sandboxes,
         cx: &mut Cx<'_>,
     ) -> Vec<NewAgentNews> {
         self.read_kept(profile, chats, cx);
@@ -384,7 +400,7 @@ impl NewAgent {
         }
         if shown {
             self.settle_page(profile, manner, cx);
-            self.settle_place(profile, cx);
+            self.settle_place(profile, sandboxes, cx);
         }
         self.settle_folders(profile, cx);
         self.keep(profile, chats, cx);
@@ -515,7 +531,6 @@ impl Page {
             agent: self.agent.clone(),
             place: self.place,
             repository: self.repository.clone(),
-            provider: self.provider.clone(),
         }
     }
 
@@ -526,7 +541,6 @@ impl Page {
             agent: place.agent,
             place: place.place,
             repository: place.repository,
-            provider: place.provider,
             ..Self::default()
         }
     }

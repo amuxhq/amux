@@ -904,12 +904,13 @@ async fn starts_and_locks(day: &mut Day) -> Step {
         let from = Instant::now();
         loop {
             let phone = day.world.net.runtime(PHONE).map_err(words)?;
+            let at = day.world.set_up_at(&day.repository);
             let known = phone
                 .shared()
-                .read(|list| node::shared::sandboxes::set_up(list, &day.repository));
+                .read(|list| node::shared::sandboxes::set_up(list, &at));
             let known = known.unwrap_or_default();
             let run = known.run.clone().unwrap_or_default();
-            if !known.copies.is_empty() {
+            if known.copy.is_some() {
                 let took = from.elapsed().as_secs_f32();
                 day.record.sees(format!(
                     "new sandboxes start ready, {took:.0} s after the yes"

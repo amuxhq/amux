@@ -3,6 +3,7 @@
 //! must read alike on a phone, a computer and in a terminal: they are
 //! written once, here, and every client draws them as given.
 
+use sandbox_core::device::Trouble;
 use ui_state::StoppedBy;
 use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
@@ -250,7 +251,9 @@ pub(super) fn stopped(
 ) -> Option<(StoppedBy, String)> {
     let by = match () {
         () if trouble == SandboxTrouble::Gone => StoppedBy::Gone,
-        () if needs_them(trouble) => StoppedBy::ThePerson,
+        () if known(trouble).is_some_and(Trouble::only_the_person_can_fix_it) => {
+            StoppedBy::ThePerson
+        }
         () => StoppedBy::Waiting,
     };
     let words = match trouble {
@@ -484,33 +487,38 @@ pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:"
 pub(crate) const CANNOT_LOOK: &str =
     "amux couldn’t look inside, so there may be work in it that isn’t pushed.";
 
-/// Whether nothing comes of waiting: the person has to do something first, or
-/// nothing can be done.
-pub(super) fn needs_them(trouble: SandboxTrouble) -> bool {
-    matches!(
-        trouble,
-        SandboxTrouble::SignIn
-            | SandboxTrouble::Plan
-            | SandboxTrouble::NeedsPro
-            | SandboxTrouble::Refused
-            | SandboxTrouble::NeverAnswered
-            | SandboxTrouble::Gone
-    )
+/// `trouble` as what decides about sandboxes knows it; none where the sandbox
+/// itself says it, and is up.
+pub(crate) fn known(trouble: SandboxTrouble) -> Option<Trouble> {
+    match trouble {
+        SandboxTrouble::Gone => Some(Trouble::Gone),
+        SandboxTrouble::SignIn => Some(Trouble::SignIn),
+        SandboxTrouble::Plan => Some(Trouble::Plan),
+        SandboxTrouble::NeedsPro => Some(Trouble::NeedsPro),
+        SandboxTrouble::Refused => Some(Trouble::Refused),
+        SandboxTrouble::NeverAnswered => Some(Trouble::NeverAnswered),
+        SandboxTrouble::TooManyAwake => Some(Trouble::TooManyAwake),
+        SandboxTrouble::Paused => Some(Trouble::Paused),
+        SandboxTrouble::StartsUsed => Some(Trouble::StartsUsed),
+        SandboxTrouble::Busy => Some(Trouble::Busy),
+        SandboxTrouble::ServerOffline => Some(Trouble::ServerOffline),
+        SandboxTrouble::ServerGettingReady => Some(Trouble::ServerGettingReady),
+        SandboxTrouble::Unspecified
+        | SandboxTrouble::SetUpFailed
+        | SandboxTrouble::OutOfMemory
+        | SandboxTrouble::EndedForMemory
+        | SandboxTrouble::DiskNearlyFull => None,
+    }
+}
+
+pub(super) fn is_hopeless(trouble: SandboxTrouble) -> bool {
+    known(trouble).is_some_and(Trouble::is_hopeless)
 }
 
 /// Whether the trouble is of the provider or the account, so that it says
 /// the same of every sandbox there.
 pub(super) fn of_provider(trouble: SandboxTrouble) -> bool {
-    matches!(
-        trouble,
-        SandboxTrouble::SignIn
-            | SandboxTrouble::Plan
-            | SandboxTrouble::StartsUsed
-            | SandboxTrouble::Busy
-            | SandboxTrouble::ServerOffline
-            | SandboxTrouble::ServerGettingReady
-            | SandboxTrouble::NeedsPro
-    )
+    known(trouble).is_some_and(Trouble::is_the_accounts)
 }
 
 /// Something a lost device held, by its name on the shared list: what to

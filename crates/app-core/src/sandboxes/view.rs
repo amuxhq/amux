@@ -375,14 +375,17 @@ impl Sandboxes {
             Some(self.button(profile, label, open))
         };
         let script = at.set_up.as_ref();
-        let line = match at.copy_standing() {
-            _ if !at.not_set_up.is_empty() => at.not_set_up.clone(),
-            _ if !at.copies.is_empty() => words::STARTS_READY.to_owned(),
-            SetUpStanding::Working => words::GETTING_READY.to_owned(),
-            SetUpStanding::Lost if script.is_some() => words::NONE_KEPT.to_owned(),
-            _ if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
-            _ if at.sets_up_first => "Set up with its first sandbox".to_owned(),
-            _ => "Isn’t set up".to_owned(),
+        let anywhere = |standing| at.at.iter().any(|at| at.standing() == standing);
+        let line = match () {
+            () if !at.not_set_up.is_empty() => at.not_set_up.clone(),
+            () if at.at.iter().any(|at| at.copy_made_at_ms.is_some()) => {
+                words::STARTS_READY.to_owned()
+            }
+            () if anywhere(SetUpStanding::Working) => words::GETTING_READY.to_owned(),
+            () if anywhere(SetUpStanding::Lost) && script.is_some() => words::NONE_KEPT.to_owned(),
+            () if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
+            () if at.sets_up_first => "Set up with its first sandbox".to_owned(),
+            () => "Isn’t set up".to_owned(),
         };
         let by = script.and_then(|script| script.chat.as_ref());
         let changed = script.filter(|script| script.changed).and_then(|script| {

@@ -139,6 +139,8 @@ message SandboxesHeld {
   // How much is to be free on the disk by then, where the computer itself is
   // short. Zero where sandboxes have what they were allowed.
   uint32 wanted_free_gb = 11;
+  // What new ones begin as.
+  string base = 12;
 }
 
 // A folder a host offers to start an agent in.

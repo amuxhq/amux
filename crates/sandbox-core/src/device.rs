@@ -153,8 +153,8 @@ pub enum At {
     Gone,
 }
 
-/// What is in its way, by what there is to do about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What is in its way, by what there is to do about it, worst first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Trouble {
     Gone,
     SignIn,
@@ -166,13 +166,55 @@ pub enum Trouble {
     /// It never took what it was told, or never linked, and is left until it
     /// is asked for again.
     NeverAnswered,
+    ServerOffline,
+    ServerGettingReady,
     TooManyAwake,
     /// Its computer stopped it for want of memory. It goes on by itself.
     Paused,
     StartsUsed,
     Busy,
-    ServerOffline,
-    ServerGettingReady,
+}
+
+impl Trouble {
+    /// Whether it is of the account or the device it is on, and so says the
+    /// same of every sandbox there.
+    pub fn is_the_accounts(self) -> bool {
+        match self {
+            Self::SignIn
+            | Self::Plan
+            | Self::NeedsPro
+            | Self::ServerOffline
+            | Self::ServerGettingReady
+            | Self::StartsUsed
+            | Self::Busy => true,
+            Self::Gone
+            | Self::Refused
+            | Self::NeverAnswered
+            | Self::TooManyAwake
+            | Self::Paused => false,
+        }
+    }
+
+    /// Whether it stays until the person does something about it.
+    pub fn only_the_person_can_fix_it(self) -> bool {
+        match self {
+            Self::SignIn | Self::Plan | Self::NeedsPro | Self::Refused | Self::NeverAnswered => {
+                true
+            }
+            Self::Gone
+            | Self::ServerOffline
+            | Self::ServerGettingReady
+            | Self::TooManyAwake
+            | Self::Paused
+            | Self::StartsUsed
+            | Self::Busy => false,
+        }
+    }
+
+    /// Whether nothing comes of waiting.
+    pub fn is_hopeless(self) -> bool {
+        self == Self::Gone || self.only_the_person_can_fix_it()
+    }
 }
 
 /// How a sandbox stands.
@@ -1195,6 +1237,8 @@ mod tests {
             default_size: SIZE,
             sizes: vec![SIZE],
             resizes: false,
+            base: None,
+            updates: None,
         }
     }
 

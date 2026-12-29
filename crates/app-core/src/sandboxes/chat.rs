@@ -139,7 +139,7 @@ impl Waking {
         let said = self.said.as_ref();
         self.up(chat, told) == Some(false)
             && !self.unknown
-            && !said.is_some_and(|said| hopeless(said.trouble()))
+            && !said.is_some_and(|said| words::is_hopeless(said.trouble()))
     }
 
     fn settle_waiting(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
@@ -205,12 +205,6 @@ impl Held {
             words: words::starting(step, repository),
         })
     }
-}
-
-/// Whether the person has to do something before it can be up.
-fn hopeless(trouble: SandboxTrouble) -> bool {
-    use SandboxTrouble::{Gone, NeedsPro, NeverAnswered, Plan, SignIn};
-    matches!(trouble, Gone | SignIn | Plan | NeedsPro | NeverAnswered)
 }
 
 /// Whether it is up and being made ready for its agent.

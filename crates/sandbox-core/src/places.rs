@@ -182,6 +182,8 @@ mod tests {
             default_size: size,
             sizes: vec![size],
             resizes: false,
+            base: None,
+            updates: None,
         }
     }
 

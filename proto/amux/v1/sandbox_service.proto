@@ -33,6 +33,9 @@ service SandboxService {
   rpc ProposeSetUp(ProposeSetUpRequest) returns (ProposeSetUpResponse);
   // The person's answer to a sandbox's proposal, which may be asleep.
   rpc AnswerSetUp(AnswerSetUpRequest) returns (AnswerSetUpResponse);
+  // Sets the repository up anew on a machine as the provider makes them, for
+  // new sandboxes there to start from.
+  rpc BuildCleanCopy(BuildCleanCopyRequest) returns (BuildCleanCopyResponse);
   // Forgets how a repository is set up, and which scripts were said no to: the
   // agent in its next sandbox works it out again. Sandboxes that are there
   // stay as they are, and what their agents proposed is no longer asked about.
@@ -171,21 +174,20 @@ message SandboxAllowance {
 message SandboxRepositoryStatus {
   string address = 1;
   SandboxSize size = 2;
-  repeated PreparedCopy copies = 3;
   // What new sandboxes are set up with, where a person said yes to it.
-  SharedSetUpScript set_up = 4;
+  SharedSetUpScript set_up = 3;
+  // How that is where they were run.
+  repeated RepositoryAtProvider at = 4;
   repeated SharedFileStatus files = 5;
-  // How the making of its newest copy stands.
-  SetUpStanding copy_standing = 6;
   // Why it could not be set up, and the chat that says more; empty where it
   // could, or nobody has tried.
-  string not_set_up = 7;
-  AgentRef not_set_up_chat = 8;
+  string not_set_up = 6;
+  AgentRef not_set_up_chat = 7;
   // The first sandbox of it sets it up.
-  bool sets_up_first = 9;
+  bool sets_up_first = 8;
   // A person said no to a script, so none is offered until the setup is
   // forgotten.
-  bool refused_script = 10;
+  bool refused_script = 9;
 }
 
 // A file the repository's sandboxes are given.
@@ -215,6 +217,19 @@ message SharedSkill {
   uint32 files = 3;
   // How many of them may be run.
   uint32 scripts = 4;
+}
+
+// The copy a repository's new sandboxes at one provider start from.
+message RepositoryAtProvider {
+  bytes provider_id = 1;
+  // How the making of the newest one stands.
+  SetUpStanding standing = 2;
+  // Absent where there is none to start from.
+  optional int64 copy_made_at_ms = 3;
+  // Where the provider says it.
+  optional uint64 copy_disk_bytes = 4;
+  // Why the newest was not made.
+  string said = 5;
 }
 
 // New sandboxes start ready, because of what this agent proposed.
@@ -385,6 +400,13 @@ enum SetUpAnswer {
 }
 
 message AnswerSetUpResponse {}
+
+message BuildCleanCopyRequest {
+  string repository = 1;
+  bytes provider_id = 2;
+}
+
+message BuildCleanCopyResponse {}
 
 message ForgetSetUpRequest {
   string repository = 1;

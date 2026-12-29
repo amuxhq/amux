@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble,
+    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
 };
 use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
@@ -13,16 +13,16 @@ use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
-    SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    SandboxPurpose, SandboxSize, SandboxState, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
 use super::unmade::is_settled;
-use super::{Runtime, Standing, Unit, tells};
+use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{LISTED, SANDBOX, sandbox_values};
+use crate::shared::sandboxes::{LISTED, SANDBOX, SetUpAt, sandbox_values};
 use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
@@ -71,8 +71,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             values = Some(given);
         }
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
-        if said.copy_is_old && !is_deleted {
-            me.refresh_copy(&sandbox);
+        if let Some(script) = said.copy_is_old_for.filter(|_| !is_deleted) {
+            me.refresh_copy(unit.id, &sandbox, &script);
         }
         if let Some(proposal) = said.proposal.filter(|_| !is_deleted)
             && let Err(error) = me.hears_proposal(unit.id, &sandbox, &proposal)
@@ -136,7 +136,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         // One with no chat makes a copy or signs a program in, whose own page
         // says what stops it.
         let is_open = !is_deleted && sandbox.chat.is_some() && !is_settled(&sandbox);
-        let stop = tells::stop(standing.trouble).filter(|_| is_open);
+        let trouble = standing.trouble.filter(|_| is_open);
         // Its first message waits for it as any other does.
         let wanted = device.wants(&seen) || seen.has_task;
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
@@ -145,10 +145,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             if standing.up {
                 tells.is_up(unit.id);
             }
-            tells.stands(unit.id, stop, wanted, wait, now)
+            tells.stands(unit.id, trouble, wanted, wait, now)
         });
-        if let (Tell::Now, Some(stop)) = (tell, stop) {
-            me.tell_stopped(unit.id, sandbox.clone(), stop).await;
+        if let (Tell::Now, Some(trouble)) = (tell, trouble) {
+            me.tell_stopped(unit.id, sandbox.clone(), trouble).await;
         }
         let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
@@ -158,7 +158,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if moved {
             unit.moved.send_replace(());
             let stands = unit.standing.borrow().clone();
-            if !is_deleted && (stands.hopeless() || stands.never_answered()) {
+            if !is_deleted && stands.is_hopeless() {
                 let telling = super::family::will_not_report(runtime.clone(), unit.id, stands);
                 tokio::spawn(telling);
             }
@@ -320,21 +320,7 @@ impl std::convert::From<Stands> for Standing {
                 At::Asleep => SandboxPower::Asleep,
                 At::Gone => SandboxPower::Gone,
             },
-            trouble: match stands.trouble {
-                None => SandboxTrouble::Unspecified,
-                Some(Trouble::Gone) => SandboxTrouble::Gone,
-                Some(Trouble::SignIn) => SandboxTrouble::SignIn,
-                Some(Trouble::Plan) => SandboxTrouble::Plan,
-                Some(Trouble::NeedsPro) => SandboxTrouble::NeedsPro,
-                Some(Trouble::Refused) => SandboxTrouble::Refused,
-                Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
-                Some(Trouble::Paused) => SandboxTrouble::Paused,
-                Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
-                Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
-                Some(Trouble::Busy) => SandboxTrouble::Busy,
-                Some(Trouble::ServerOffline) => SandboxTrouble::ServerOffline,
-                Some(Trouble::ServerGettingReady) => SandboxTrouble::ServerGettingReady,
-            },
+            trouble: stands.trouble,
             said: stands.said,
             quoted: stands.quoted,
             starts_from: stands.starts_from.map(|at| at as i64),
@@ -366,10 +352,11 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
-        let mut values = self
-            .shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, sandbox.for_copy));
-        if sandbox.for_sign_in {
+        let purpose = sandbox.purpose();
+        let mut values = self.shared().read(|list| {
+            sandbox_values(list, &sandbox.repository, purpose == SandboxPurpose::Copy)
+        });
+        if purpose == SandboxPurpose::SignIn {
             let agents = [SIGN_IN, LISTED];
             values.retain(|value| !agents.iter().any(|of| value.name.starts_with(of)));
         }
@@ -428,7 +415,7 @@ impl ProfileRuntime {
                     // It starts from another then, or waits for one.
                     (Err(ProviderError::Gone), From::Copy(copy)) => {
                         let busy = |said: String| ProviderError::busy(said);
-                        self.copy_is_gone(&sandbox.repository, copy)
+                        self.copy_is_gone(&SetUpAt::of(sandbox), copy)
                             .map_err(|error| busy(error.message))?;
                         self.change_sandbox(unit, |sandbox| sandbox.machine = None)?;
                         let said = "what its repository's sandboxes start from is gone";

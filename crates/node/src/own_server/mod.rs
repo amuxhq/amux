@@ -225,6 +225,15 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
         .map_err(|_| Status::unavailable("The server's sandboxes are starting."))
 }
 
+/// What new machines here begin as.
+fn base() -> &'static str {
+    let image = match cfg!(target_os = "macos") {
+        true => vm_core::mac_image(),
+        false => vm_core::image(),
+    };
+    image.unwrap_or_default()
+}
+
 /// What the root service says of itself, once it answers.
 #[derive(Clone, Debug, Default)]
 struct Doing {
@@ -325,6 +334,7 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     short_disk_gb: doing.short_disk_gb,
                     wanted_free_gb: doing.wanted_free_gb,
                     awake: doing.awake,
+                    base: base().to_owned(),
                     ..SandboxesHeld::default()
                 })
             };

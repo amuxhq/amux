@@ -206,20 +206,27 @@ impl ProfileRuntime {
     /// The machines `host` holds, asked for over the link to it, or here
     /// when it is this host.
     fn machines_on(self: &Arc<Self>, host: HostId) -> Arc<dyn SandboxProvider> {
-        let mut server = Server::new(ToHost {
+        let said = self
+            .host_entry_of(host)
+            .and_then(|entry| entry.sandbox_server);
+        let most_mib = said
+            .as_ref()
+            .map_or(0, |said| u64::from(said.most_memory_gb) << 10);
+        let held = match said.and_then(|said| said.standing) {
+            Some(Holds::Held(held)) => Some(held),
+            _ => None,
+        };
+        let base = held.as_ref().map(|held| held.base.clone());
+        let to = ToHost {
             runtime: Arc::downgrade(self),
             host,
-        });
+        };
+        let mut server = Server::new(to, base.filter(|base| !base.is_empty()));
         if let Some(idle) = self.launch().accounts.idle_on_servers {
             server.idle = idle;
         }
-        if let Some(said) = self
-            .host_entry_of(host)
-            .and_then(|entry| entry.sandbox_server)
-            && let Some(Holds::Held(held)) = said.standing
-        {
-            let all_mib = u64::from(said.most_memory_gb) << 10;
-            server.sizes = vm_core::sizes(held.memory_gb, all_mib);
+        if let Some(held) = held {
+            server.sizes = vm_core::sizes(held.memory_gb, most_mib);
         }
         Arc::new(server)
     }

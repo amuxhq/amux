@@ -3027,6 +3027,71 @@ async fn a_real_claude_answers_on_a_new_machine() {
     world.end().await;
 }
 
+/// By hand alone, on an account whose plan has no machine of 16 GB: a task that
+/// asks for one is refused in its provider's words, and another starts beside
+/// it. The first starts too once its person chose less.
+#[cfg(feature = "live")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_size_a_real_plan_lacks_is_the_trouble_of_that_task_alone() {
+    Real::asked_for().expect("a provider");
+    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let sizes = world.ground.provider().facts().sizes;
+    let mut service = world.service("desk").await;
+    let mut choose = async |memory_gb: u32| {
+        let size = sizes.iter().find(|size| size.memory_gb == memory_gb);
+        let size = size.expect("a size the provider has");
+        let asked = wire::SetRepositorySizeRequest {
+            repository: SHOP.into(),
+            size: Some(wire::SandboxSize {
+                cpus: size.cpus,
+                memory_gb,
+            }),
+        };
+        service.set_repository_size(asked).await.unwrap();
+    };
+    choose(16).await;
+    world.start("desk").await;
+    let (large, its_agent) = (world.sandbox, world.agent);
+    let mut said = world.sandboxes("desk").await;
+    let is_refused = |now: &wire::SubscribeSandboxesResponse| {
+        let mut all = now.sandboxes.iter();
+        let one = all.find(|one| one.sandbox_id == large.as_bytes())?;
+        (one.trouble() == wire::SandboxTrouble::Refused).then(|| one.clone())
+    };
+    let one = until_said(&mut said, "16 GB to be refused", is_refused).await;
+    println!(
+        "the sandbox of 16 GB says: {:?} {:?}",
+        one.trouble(),
+        one.said
+    );
+
+    (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = net_harness::submission(b"open-the-shop-02", "Open it.");
+    let mut task = world.task("beside-it", Some(first));
+    task.repository.clear();
+    let mut starts = world.service("desk").await;
+    starts.start_task(task).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    let mut said = world.sandboxes("desk").await;
+    let (one, account) = until_said(&mut said, "both, one refused", |now| {
+        Some((is_refused(now)?, now.providers.first()?.clone()))
+    })
+    .await;
+    println!("beside it another answered; the first says {:?}", one.said);
+    println!(
+        "the account says: {:?} {:?}",
+        account.trouble(),
+        account.said
+    );
+    assert_eq!(account.trouble(), wire::SandboxTrouble::Unspecified);
+
+    choose(4).await;
+    (world.sandbox, world.agent) = (large, its_agent);
+    world.until_says("desk", OPENED).await;
+    println!("the first answered with 4 GB");
+    world.end().await;
+}
+
 /// By hand alone: each of the real programs shows a phone the page to sign in
 /// on, on a machine signed in to nothing. None is finished.
 #[cfg(feature = "live")]

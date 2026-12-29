@@ -1,10 +1,11 @@
 """The sandbox stories on a real provider's machines (docs/SANDBOXES.md).
 
-    just live sandbox-stories pack <relay's certificate> <pack.tgz>
+    just live sandbox-stories pack <relay's certificate> <pack.tgz> [<shop>]
     just live sandbox-stories run <file> <story>
 
 `pack` makes what each machine takes to run, to be served over HTTPS where
-the machines reach it. Nothing in it is secret. `run` runs one story by what
+the machines reach it. Nothing in it is secret. <shop> is a repository for the
+stories' agents to work in, where it is not the usual one. `run` runs one story by what
 <file> names (`Real` in crates/net-harness/tests/support/ground.rs).
 """
 
@@ -69,14 +70,17 @@ def shop(folder: Path) -> None:
         subprocess.run(["git", *git], cwd=folder, check=True)
 
 
-def pack(certificate: Path, to: Path) -> None:
+def pack(certificate: Path, to: Path, repository: Path | None) -> None:
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
         linux_program("//crates/amux:amux", folder / "amux")
         linux_program("//crates/provider-fakes:fake-provider", folder / "fake-provider")
         shutil.copy(certificate, folder / "relay-ca.pem")
         (folder / "config.toml").write_text(CONFIG)
-        shop(folder / "origins/acme/shop.git")
+        if repository:
+            shutil.copytree(repository, folder / "origins/acme/shop.git")
+        else:
+            shop(folder / "origins/acme/shop.git")
         with tarfile.open(to, "w:gz", compresslevel=3) as tar:
             for part in sorted(folder.iterdir()):
                 tar.add(part, part.name)
@@ -118,12 +122,13 @@ def main() -> int:
     packing = does.add_parser("pack")
     packing.add_argument("certificate", type=Path)
     packing.add_argument("to", type=Path)
+    packing.add_argument("shop", type=Path, nargs="?")
     running = does.add_parser("run")
     running.add_argument("file", type=Path)
     running.add_argument("story")
     asked = parser.parse_args()
     if asked.does == "pack":
-        pack(asked.certificate, asked.to.resolve())
+        pack(asked.certificate, asked.to.resolve(), asked.shop)
         return 0
     return run(asked.file, asked.story)
 

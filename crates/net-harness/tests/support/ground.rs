@@ -262,6 +262,8 @@ pub struct OnReal {
     /// each of those plays.
     pretends: Mutex<Option<Script>>,
     pretending: Mutex<BTreeMap<MachineRef, Script>>,
+    /// What each machine made from now on runs once it has the pack.
+    then_runs: Mutex<String>,
     /// How many machines are fetching the pack now, which no person's does.
     stocking: AtomicUsize,
     /// The repository its machines have a key to, and that key.
@@ -326,6 +328,7 @@ fi
 # Where a computer's machines have it, it is a link to a disk of many's.
 rm -f /usr/local/bin/amux
 if test -n "$REAL"; then
+  ! grep -qs amux-test "$HOME/.local/bin/claude" || rm "$HOME/.local/bin/claude"
   install -m 755 amux-test/amux /usr/local/bin/amux
   exit 0
 fi
@@ -338,8 +341,12 @@ export GIT_CONFIG_VALUE_0=https://example.com/ PATH=/opt/amux-test/bin:$PATH
 exec /opt/amux-test/amux "$@"
 AMUX
 chmod 755 /usr/local/bin/amux
-# Not beside the real one, which boat puts back on every new machine.
-cp amux-test/fake-provider amux-test/bin/claude"#;
+# Not beside the real one, which boat puts back on every new machine, and before
+# it where a login shell has another PATH, as in the home folder.
+cp amux-test/fake-provider amux-test/bin/claude
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\nexec /opt/amux-test/bin/claude "$@"\n' > "$HOME/.local/bin/claude"
+chmod 755 "$HOME/.local/bin/claude""#;
 
 /// Installs Claude as `amux internal sandbox apply` would, which then finds
 /// it there, so that how long it takes is known by itself.
@@ -371,6 +378,7 @@ impl OnReal {
             real_agents: real.real_agents,
             pretends: Mutex::default(),
             pretending: Mutex::default(),
+            then_runs: Mutex::default(),
             stocking: AtomicUsize::new(0),
             repository: real.repository_key.as_ref().map(|key| {
                 let name = real.repository.strip_prefix("github.com/");
@@ -403,6 +411,12 @@ impl OnReal {
     /// the others are real.
     pub fn pretends(&self, script: Script) {
         *self.pretends.lock().unwrap() = Some(script);
+    }
+
+    /// Has every machine from now on run `script` before amux is on it, as
+    /// if what is in its pack had changed.
+    pub fn then_runs(&self, script: &str) {
+        script.clone_into(&mut self.then_runs.lock().unwrap());
     }
 
     /// Whether some machine is busy with what only a story has it do.
@@ -453,7 +467,9 @@ impl OnReal {
         let given = serde_json::json!({"plan": plan, "script": plays, "key": key});
         let real = if self.is_real(id) { "yes" } else { "" };
         let pack = &self.pack;
-        let script = format!("PACK='{pack}' REPOSITORY='{repository}' REAL='{real}'\n{STOCK}");
+        let then = self.then_runs.lock().unwrap().clone();
+        let script =
+            format!("PACK='{pack}' REPOSITORY='{repository}' REAL='{real}'\n{STOCK}\n{then}");
         let from = Instant::now();
         self.stocking.fetch_add(1, Relaxed);
         let ran = self.at.run(id, &script, given.to_string().as_bytes()).await;

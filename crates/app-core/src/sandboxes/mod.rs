@@ -315,6 +315,12 @@ impl<'a> Known<'a> {
         repositories.find(|one| one.address == address)
     }
 
+    /// What sets up new sandboxes of the repository, where a person said yes to
+    /// one.
+    fn script_of(self, address: &str) -> Option<&'a wire::SetUpScript> {
+        self.repository(address)?.set_up.as_ref()?.script.as_ref()
+    }
+
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
         use ProviderKind::{Boat, E2b, Sprites};
         match self.provider(id) {

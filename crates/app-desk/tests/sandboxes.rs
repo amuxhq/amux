@@ -1194,6 +1194,7 @@ fn a_button_that_was_not_done_says_why() {
 fn a_setup_an_agent_proposes_is_asked_about_as_a_question_is() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     let row = desk
         .app
@@ -1272,6 +1273,7 @@ fn a_setup_is_answered_in_every_other_way_too() {
 
     // Another proposal is another card, though the first was answered.
     desk.press(&card.refusals[0].press);
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| {
         shown::proposes(at, &agent.agent);
         at.proposal.as_mut().expect("just made").number = 2;
@@ -1290,6 +1292,7 @@ fn a_setup_is_answered_in_every_other_way_too() {
 fn a_setup_can_be_replied_to_in_words() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     desk.press(&desk.card().expect("it is asked").reply.clone());
     let card = desk.card().expect("they write");
@@ -1312,6 +1315,7 @@ fn a_setup_can_be_replied_to_in_words() {
 fn an_answer_that_is_not_kept_leaves_the_setup_to_be_answered() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
     desk.says(|at| at.refuses = Some("The disk is full.".into()));
     desk.press(&desk.card().expect("it is asked").others[0].press.clone());
@@ -1330,6 +1334,7 @@ fn an_answer_that_is_not_kept_leaves_the_setup_to_be_answered() {
 fn a_setup_from_a_strangers_pull_request_says_whose_that_is() {
     let mut desk = desk();
     let agent = desk.in_chat();
+    desk.says(Sandboxes::shop_is_not_set_up);
     for (author, says) in [("pat-dev", "by pat-dev, who isn’t"), ("", "can’t tell who")] {
         desk.sandbox_is(|at| {
             shown::proposes(at, &agent.agent);

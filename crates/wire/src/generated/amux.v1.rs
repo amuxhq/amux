@@ -22650,42 +22650,40 @@ pub struct SandboxStatus {
     pub said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
     pub size: ::core::option::Option<SandboxSize>,
-    /// A setup its agent proposes, while nobody has answered.
+    /// A setup its agent proposes, while nobody has answered. It would replace its
+    /// repository's `set_up`.
     #[prost(message, optional, tag = "10")]
     pub proposal: ::core::option::Option<SetUpProposal>,
-    /// What that would replace; absent where the repository is not set up.
-    #[prost(message, optional, tag = "11")]
-    pub proposal_replaces: ::core::option::Option<SetUpScript>,
     /// Who wrote the pull request it starts from, where they cannot push to the
     /// repository; empty where nobody could say.
-    #[prost(string, optional, tag = "12")]
+    #[prost(string, optional, tag = "11")]
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "13")]
+    #[prost(message, optional, tag = "12")]
     pub set_up_ready: ::core::option::Option<SetUpReady>,
     /// When the next start is to be had, where they are used up.
-    #[prost(int64, optional, tag = "14")]
+    #[prost(int64, optional, tag = "13")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// Since when it has been starting with nothing known to be in its way.
-    #[prost(int64, optional, tag = "15")]
+    #[prost(int64, optional, tag = "14")]
     pub starting_since_ms: ::core::option::Option<i64>,
     /// The memory its machine really holds, and the room its disk really takes,
     /// where the device that runs it says.
-    #[prost(uint64, optional, tag = "16")]
+    #[prost(uint64, optional, tag = "15")]
     pub held_memory_mib: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "17")]
+    #[prost(uint64, optional, tag = "16")]
     pub disk_bytes: ::core::option::Option<u64>,
     /// When it goes by itself; absent while it is kept.
-    #[prost(int64, optional, tag = "18")]
+    #[prost(int64, optional, tag = "17")]
     pub deletes_at_ms: ::core::option::Option<i64>,
     /// What would be lost with it, as it said last, which may be long ago.
-    #[prost(message, repeated, tag = "19")]
+    #[prost(message, repeated, tag = "18")]
     pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
     /// Since when it is awake with nothing to do; absent while it works or
     /// sleeps.
-    #[prost(int64, optional, tag = "20")]
+    #[prost(int64, optional, tag = "19")]
     pub idle_since_ms: ::core::option::Option<i64>,
     /// The plan that has no machine of its size, where it was refused for that.
-    #[prost(message, optional, tag = "21")]
+    #[prost(message, optional, tag = "20")]
     pub plan: ::core::option::Option<SandboxPlan>,
 }
 impl ::prost::Name for SandboxStatus {
@@ -22894,14 +22892,14 @@ impl ::prost::Name for WantAwakeRequest {
         "type.googleapis.com/amux.v1.WantAwakeRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+/// What came of wanting it: never how it stood before, which the list of
+/// sandboxes may still say.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WantAwakeResponse {
     #[prost(enumeration = "SandboxPower", tag = "1")]
     pub power: i32,
     #[prost(enumeration = "SandboxTrouble", tag = "2")]
     pub trouble: i32,
-    #[prost(string, tag = "3")]
-    pub said: ::prost::alloc::string::String,
 }
 impl ::prost::Name for WantAwakeResponse {
     const NAME: &'static str = "WantAwakeResponse";

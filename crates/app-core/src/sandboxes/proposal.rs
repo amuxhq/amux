@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use ui_format::code::{LineKind, PatchHunk, PatchLine, changed_lines};
 use ui_format::markdown::inline_runs;
 use ui_state::{AgentKey, Refusal, RefusalReason, SetUpProposed};
-use wire::{SandboxStatus, SetUpAnswer, SubscribeSandboxesResponse as Said};
+use wire::{SandboxStatus, SetUpAnswer};
 
 use super::{Known, words};
 use crate::asks::ask::Answer;
@@ -20,7 +20,7 @@ use crate::{AskBody, AskCard, CardState, Choice, ChoiceOutcome};
 const AROUND: usize = 1;
 
 /// Every setup proposed that nobody has answered, by the agent that did.
-pub(crate) fn proposed(said: &Said) -> BTreeMap<AgentKey, SetUpProposed> {
+pub(crate) fn proposed(known: Known<'_>) -> BTreeMap<AgentKey, SetUpProposed> {
     let of = |one: &SandboxStatus| {
         let agent = AgentKey {
             host: one.sandbox_id.clone(),
@@ -28,11 +28,11 @@ pub(crate) fn proposed(said: &Said) -> BTreeMap<AgentKey, SetUpProposed> {
         };
         let proposed = SetUpProposed {
             repository: words::repository(&one.repository).to_owned(),
-            changes: one.proposal_replaces.is_some(),
+            changes: known.script_of(&one.repository).is_some(),
         };
         Some((agent, proposed))
     };
-    said.sandboxes.iter().filter_map(of).collect()
+    known.said.sandboxes.iter().filter_map(of).collect()
 }
 
 /// The sandbox whose newest proposal is this chat's agent's, unanswered.
@@ -68,8 +68,8 @@ pub(crate) fn card(
 ) -> Option<AskCard> {
     let sandbox = of(chat, told)?;
     let proposal = sandbox.proposal.as_ref()?;
+    let replaces = Known::of(&chat.profile, told)?.script_of(&sandbox.repository);
     let script = proposal.script.as_ref()?;
-    let replaces = sandbox.proposal_replaces.as_ref();
     let fleet = told.fleet_so_far(&chat.profile);
     let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
     let file = |path: &str, new: &str, old: Option<&str>| {

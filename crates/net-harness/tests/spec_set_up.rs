@@ -332,7 +332,7 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
     assert_eq!(proposal.agent_id, story.tasks[0].1.as_bytes());
     assert_eq!(proposal.summary, "It gets the shop ready.");
     assert_eq!(proposal.script.unwrap().setup.trim(), WORKS);
-    assert_eq!(asked.proposal_replaces, None);
+    assert_eq!(story.saved(), None);
     let told = story.in_task(0, TOLD).await;
     assert!(told.contains("isn't set up yet. Do that first"), "{told}");
 
@@ -551,8 +551,6 @@ async fn a_change_that_does_not_work_leaves_what_there_was() {
     assert_eq!(story.in_task(0, "cat node_modules").await, "ready\n");
     let copy = story.until_copied("").await;
     let asked = story.until_asked(0, 1).await;
-    let replaces = asked.proposal_replaces.unwrap();
-    assert_eq!(replaces.setup.trim(), WORKS);
     assert_eq!(asked.outside_author.as_deref(), Some("pat-dev"));
     story.answer(0, 1, SetUpAnswer::Use).await;
     story.world.until_says("desk", "A pity.").await;

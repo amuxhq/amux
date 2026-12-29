@@ -179,9 +179,6 @@ impl ProfileRuntime {
             step: step as i32,
             trouble: trouble as i32,
             said: words,
-            proposal_replaces: open
-                .as_ref()
-                .and_then(|_| saved.and_then(|saved| saved.script)),
             proposal: open,
             outside_author: sandbox.outside_author,
             set_up_ready: ready,

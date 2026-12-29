@@ -264,31 +264,30 @@ message SandboxStatus {
   // it had none.
   string said = 8;
   SandboxSize size = 9;
-  // A setup its agent proposes, while nobody has answered.
+  // A setup its agent proposes, while nobody has answered. It would replace its
+  // repository's `set_up`.
   SetUpProposal proposal = 10;
-  // What that would replace; absent where the repository is not set up.
-  SetUpScript proposal_replaces = 11;
   // Who wrote the pull request it starts from, where they cannot push to the
   // repository; empty where nobody could say.
-  optional string outside_author = 12;
-  SetUpReady set_up_ready = 13;
+  optional string outside_author = 11;
+  SetUpReady set_up_ready = 12;
   // When the next start is to be had, where they are used up.
-  optional int64 starts_from_ms = 14;
+  optional int64 starts_from_ms = 13;
   // Since when it has been starting with nothing known to be in its way.
-  optional int64 starting_since_ms = 15;
+  optional int64 starting_since_ms = 14;
   // The memory its machine really holds, and the room its disk really takes,
   // where the device that runs it says.
-  optional uint64 held_memory_mib = 16;
-  optional uint64 disk_bytes = 17;
+  optional uint64 held_memory_mib = 15;
+  optional uint64 disk_bytes = 16;
   // When it goes by itself; absent while it is kept.
-  optional int64 deletes_at_ms = 18;
+  optional int64 deletes_at_ms = 17;
   // What would be lost with it, as it said last, which may be long ago.
-  repeated UnpushedWork unpushed = 19;
+  repeated UnpushedWork unpushed = 18;
   // Since when it is awake with nothing to do; absent while it works or
   // sleeps.
-  optional int64 idle_since_ms = 20;
+  optional int64 idle_since_ms = 19;
   // The plan that has no machine of its size, where it was refused for that.
-  optional SandboxPlan plan = 21;
+  optional SandboxPlan plan = 20;
 }
 
 // What a person pays a provider for.
@@ -363,10 +362,11 @@ message WantAwakeRequest {
   bytes sandbox_id = 1;
 }
 
+// What came of wanting it: never how it stood before, which the list of
+// sandboxes may still say.
 message WantAwakeResponse {
   SandboxPower power = 1;
   SandboxTrouble trouble = 2;
-  string said = 3;
 }
 
 message ProposeSetUpRequest {

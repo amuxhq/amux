@@ -226,8 +226,10 @@ fn the_first(screens: &Screens) {
 fn setting_up(screens: &Screens) {
     let mut at = boxed(Sandboxes::all_well);
     let agent = at.in_chat();
+    at.says(Sandboxes::shop_is_not_set_up);
     at.sandbox_is(|it| shown::proposes(it, &agent.agent));
     at.show(screens, "sandboxes.set-up");
+    at.says(Sandboxes::all_well);
     at.sandbox_is(|it| {
         shown::proposes_a_change(it, &agent.agent);
         it.outside_author = Some("pat-dev".to_owned());

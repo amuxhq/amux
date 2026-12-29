@@ -1680,8 +1680,12 @@ fn send_may_not_have_arrived(journey: &mut TerminalJourney) -> Proved {
     ])
 }
 
+/// What a chat says on another computer than its Claude, once that is refused.
+const SIGNED_OUT: &str = "Claude isn’t signed in on desk.";
+
 fn composer_limits(journey: &mut TerminalJourney) -> Proved {
-    let pane = journey.launch("terminal", "laptop", &[])?;
+    // The page of a sign-in opens in the person's browser: here, in none.
+    let pane = journey.launch_with("terminal", "laptop", &[], &[("BROWSER", "true")])?;
     // At a usage limit the composer says so, and sending still works.
     journey.open_chat(&pane, "limited")?;
     journey.wait(
@@ -1705,9 +1709,8 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     )?;
     reflected_once(&limited, "Try again.")?;
 
-    // A refused credential puts a notice over the composer: Claude must be
-    // signed in again where it runs. The composer still sends, and sending
-    // is the retry once Claude is signed in elsewhere.
+    // A refused credential puts a card over the composer: Claude must be
+    // signed in again where it runs, which its button does from here.
     journey.home(&pane)?;
     journey.open_chat(&pane, "expired")?;
     journey.type_text(&pane, "Check the links.")?;
@@ -1717,13 +1720,7 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             at_rest(
                 frame,
-                &[
-                    "Failed after",
-                    "Claude needs you to sign in",
-                    "Run claude and sign in with /login on desk.",
-                    "Signed in elsewhere? Send a message to try again.",
-                    "Message expired",
-                ],
+                &["Failed after", SIGNED_OUT, "[Sign In]", "Message expired"],
             )
         },
         "the sign-in notice after the failed turn settles",
@@ -1731,12 +1728,31 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
     journey.frame(&pane, "sign-in")?;
     reflected_once(&refused, "Check the links.")?;
+    journey.keys(&pane, &["Tab", "Enter"])?;
+    journey.wait(
+        &pane,
+        |frame| {
+            at_rest(
+                frame,
+                &["Sign In to Claude on desk", "If it shows you a code"],
+            )
+        },
+        "the sheet that takes the page's code",
+    )?;
+    journey.frame(&pane, "code")?;
+    journey.type_text(&pane, provider_fakes::sign_in::PASTED_CODE)?;
+    journey.keys(&pane, &["Enter"])?;
+    journey.wait(
+        &pane,
+        |frame| at_rest(frame, &["Message expired"]) && !frame.contains("Sign In"),
+        "the chat with neither the sheet nor the card",
+    )?;
     journey.type_text(&pane, "Try them again.")?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &["Links checked."]) && !frame.contains("needs you to sign in"),
-        "the answer that clears the notice",
+        |frame| at_rest(frame, &["Links checked."]) && !frame.contains(SIGNED_OUT),
+        "the answer",
     )?;
     let retried = journey.wait_chat(
         "desk",
@@ -1749,8 +1765,9 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     journey.quit_client(&pane)?;
     Ok(lines(&[
         "stopped at its usage limit the chat's composer said so and when it resets, and a prompt still went and was answered",
-        "refused its credential, Claude's chat put a sign-in notice over a composer that still sends, naming the host to sign in on",
-        "signed in again, a message sent from that composer was answered and the answer took the notice away",
+        "refused its credential, Claude's chat said over a composer that still sends that it isn't signed in on the desk",
+        "its Sign In ran Claude's own sign-in on the desk, which took the code typed on the laptop, and the card went",
+        "a message sent then was answered",
         "the desk holds each prompt once",
         "the client exited 0",
     ]))

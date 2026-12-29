@@ -1062,6 +1062,8 @@ mod tests {
     /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
+        // The bytes of a shared value under `deleted/`.
+        "SharedDeleted",
         "CtlFrame",
         "AgentAsk",
         "AgentAnswer",

@@ -20,7 +20,7 @@ use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
-use crate::shared::files::file_paths;
+use crate::shared::files::{files_of, personal};
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
     answered, is_older, passing, proposal, repositories, said_no, sandboxes, script, set_up,
@@ -79,8 +79,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             copies: set_up.copies,
             copy_standing: run.standing,
             set_up: script(list, address),
-            file_paths: file_paths(list, address),
-            files_in_git: Vec::new(),
+            files: files_of(list, address),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),
@@ -234,12 +233,13 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, mut repositories, sign_ins, held) = self.shared().read(|list| {
+        let (accounts, mut repositories, sign_ins, held, personal) = self.shared().read(|list| {
             (
                 connected(list).collect::<Vec<_>>(),
                 repositories_now(list),
                 sign_in_statuses(list, now),
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
+                personal(list),
             )
         });
         // Of one for a sign-in, the sign-in says how it stands.
@@ -254,8 +254,9 @@ impl ProfileRuntime {
                 Some(said.as_ref()?.files_in_git.clone())
             });
             let in_git: BTreeSet<String> = said.flatten().collect();
-            let shared = repository.file_paths.iter();
-            repository.files_in_git = shared.filter(|it| in_git.contains(*it)).cloned().collect();
+            for file in &mut repository.files {
+                file.in_git = in_git.contains(&file.path);
+            }
         }
         let all: Vec<SandboxStatus> = held
             .into_iter()
@@ -270,6 +271,7 @@ impl ProfileRuntime {
             .collect();
         sandboxes.retain(|one| !passing.iter().any(|id| id.as_bytes()[..] == one.sandbox_id));
         SubscribeSandboxesResponse {
+            personal: Some(personal),
             providers,
             repositories,
             sign_ins,

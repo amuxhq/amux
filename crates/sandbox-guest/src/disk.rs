@@ -493,6 +493,7 @@ mod tests {
     fn found_in(path: &str, contents: &[u8]) -> Vec<Secret> {
         let file = SharedFile {
             contents: contents.to_vec(),
+            ..SharedFile::default()
         };
         let value = SharedValue {
             name: format!("file/github.com/acme/shop//{path}"),

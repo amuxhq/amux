@@ -383,7 +383,12 @@ key pasted from the provider's own page and asks the provider whose it is
 before keeping it. `FindFiles` names the files a checkout has that Git does
 not and a sandbox is likely to need, each with why it starts unpicked if it
 does, so that no app keeps a list of names. `FindFile` looks at any other the
-person names, and `ShareFiles` reads those they picked.
+person names, and `ShareFiles` reads those they picked. What a person writes
+themselves goes through `SaveSharedFile`, with `ReadSharedFile` and
+`ForgetSharedFile` beside it: a repository's file, the one text they tell every
+agent (`instructions`), or a file of a skill (`skill/<name>//<path>`). All
+three are the same value, a `SharedFile`, and `SubscribeSandboxes` tells of
+each without what is in it.
 
 **The secrets a person saves for their agents** (`secret/<id>`) go through
 `SecretService`, which only a person at the device they are attached to

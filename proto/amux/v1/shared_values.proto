@@ -20,7 +20,10 @@ import "amux/v1/records.proto";
 //   sandbox-provider/<id>        SharedSandboxProvider
 //   sign-in/<program>            SharedSignIn
 //   file/<repository>//<path>    SharedFile
+//   instructions                 SharedFile
+//   skill/<name>//<path>         SharedFile
 //   secret/<random id>           SharedSecret
+//   listed-secret/<random id>    ListedSecret, only ever given to a sandbox
 //   repository/<address>         SharedRepository
 //   set-up/<address>             SharedSetUp
 //   set-up-script/<address>      SharedSetUpScript
@@ -28,6 +31,7 @@ import "amux/v1/records.proto";
 //   set-up-proposal/<sandbox>    SharedSetUpProposal
 //   set-up-answered/<sandbox>    SharedSetUpAnswered
 //   sandbox/<id>                 SharedSandbox
+//   deleted/<id>                 SharedDeleted
 //
 // Ids in names are written as a call's authority writes a host's.
 
@@ -146,8 +150,21 @@ message RepositoryFile {
   string path = 2;
 }
 
+// A file of a repository that Git does not have, what the person tells every
+// agent, or one file of a skill.
 message SharedFile {
   bytes contents = 1;
+  // It may be run.
+  bool executable = 2;
+  // An agent's setup added to it, and nobody has written it since.
+  bool from_agent = 3;
+}
+
+// A sandbox was deleted. It is only ever set: a device that has not heard
+// writes on in the sandbox's own entry, and what is newest there would bring
+// it back.
+message SharedDeleted {
+  int64 at_ms = 1;
 }
 
 // A key or a password of the person's that agents may ask to use. No sandbox

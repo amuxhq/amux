@@ -10664,11 +10664,19 @@ impl ::prost::Name for RepositoryFile {
         "type.googleapis.com/amux.v1.RepositoryFile".into()
     }
 }
+/// A file of a repository that Git does not have, what the person tells every
+/// agent, or one file of a skill.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedFile {
     #[prost(bytes = "vec", tag = "1")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
+    /// It may be run.
+    #[prost(bool, tag = "2")]
+    pub executable: bool,
+    /// An agent's setup added to it, and nobody has written it since.
+    #[prost(bool, tag = "3")]
+    pub from_agent: bool,
 }
 impl ::prost::Name for SharedFile {
     const NAME: &'static str = "SharedFile";
@@ -10678,6 +10686,24 @@ impl ::prost::Name for SharedFile {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedFile".into()
+    }
+}
+/// A sandbox was deleted. It is only ever set: a device that has not heard
+/// writes on in the sandbox's own entry, and what is newest there would bring
+/// it back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedDeleted {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedDeleted {
+    const NAME: &'static str = "SharedDeleted";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedDeleted".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedDeleted".into()
     }
 }
 /// A key or a password of the person's that agents may ask to use. No sandbox
@@ -21872,6 +21898,8 @@ pub struct SubscribeSandboxesResponse {
     pub sandboxes: ::prost::alloc::vec::Vec<SandboxStatus>,
     #[prost(message, repeated, tag = "5")]
     pub unknown_machines: ::prost::alloc::vec::Vec<UnknownMachine>,
+    #[prost(message, optional, tag = "6")]
+    pub personal: ::core::option::Option<PersonalStatus>,
 }
 impl ::prost::Name for SubscribeSandboxesResponse {
     const NAME: &'static str = "SubscribeSandboxesResponse";
@@ -21932,12 +21960,8 @@ pub struct SandboxRepositoryStatus {
     /// What new sandboxes are set up with, where a person said yes to it.
     #[prost(message, optional, tag = "4")]
     pub set_up: ::core::option::Option<SharedSetUpScript>,
-    #[prost(string, repeated, tag = "5")]
-    pub file_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Those of them that the branch of a sandbox has in Git, which is what that
-    /// sandbox works with.
-    #[prost(string, repeated, tag = "10")]
-    pub files_in_git: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "5")]
+    pub files: ::prost::alloc::vec::Vec<SharedFileStatus>,
     /// How the making of its newest copy stands.
     #[prost(enumeration = "SetUpStanding", tag = "6")]
     pub copy_standing: i32,
@@ -21959,6 +21983,76 @@ impl ::prost::Name for SandboxRepositoryStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxRepositoryStatus".into()
+    }
+}
+/// A file the repository's sandboxes are given.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedFileStatus {
+    /// Inside the repository.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(int64, tag = "2")]
+    pub changed_at_ms: i64,
+    /// As on `SharedFile`.
+    #[prost(bool, tag = "3")]
+    pub from_agent: bool,
+    /// The branch of a sandbox has it in Git, which is what that sandbox works
+    /// with.
+    #[prost(bool, tag = "4")]
+    pub in_git: bool,
+}
+impl ::prost::Name for SharedFileStatus {
+    const NAME: &'static str = "SharedFileStatus";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedFileStatus".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedFileStatus".into()
+    }
+}
+/// What the person gives every agent in a sandbox, whatever it works on.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PersonalStatus {
+    #[prost(bool, tag = "1")]
+    pub has_instructions: bool,
+    /// When those were last changed.
+    #[prost(int64, tag = "2")]
+    pub changed_at_ms: i64,
+    #[prost(message, repeated, tag = "3")]
+    pub skills: ::prost::alloc::vec::Vec<SharedSkill>,
+}
+impl ::prost::Name for PersonalStatus {
+    const NAME: &'static str = "PersonalStatus";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PersonalStatus".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PersonalStatus".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSkill {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// In its own words, from its `SKILL.md`.
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub files: u32,
+    /// How many of them may be run.
+    #[prost(uint32, tag = "4")]
+    pub scripts: u32,
+}
+impl ::prost::Name for SharedSkill {
+    const NAME: &'static str = "SharedSkill";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSkill".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSkill".into()
     }
 }
 /// New sandboxes start ready, because of what this agent proposed.
@@ -22575,37 +22669,157 @@ impl ::prost::Name for ShareFilesResponse {
         "type.googleapis.com/amux.v1.ShareFilesResponse".into()
     }
 }
+/// Which of the files a person's sandboxes are given.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-#[prost(skip_debug)]
-pub struct SetFileRequest {
-    #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub path: ::prost::alloc::string::String,
-    /// Absent: the file is taken away.
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub contents: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+pub struct SharedFileName {
+    #[prost(oneof = "shared_file_name::Name", tags = "1, 2, 3")]
+    pub name: ::core::option::Option<shared_file_name::Name>,
 }
-impl ::prost::Name for SetFileRequest {
-    const NAME: &'static str = "SetFileRequest";
+/// Nested message and enum types in `SharedFileName`.
+pub mod shared_file_name {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Name {
+        #[prost(message, tag = "1")]
+        File(super::RepositoryFile),
+        #[prost(message, tag = "2")]
+        Instructions(super::Instructions),
+        #[prost(message, tag = "3")]
+        Skill(super::SkillFile),
+    }
+}
+impl ::prost::Name for SharedFileName {
+    const NAME: &'static str = "SharedFileName";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetFileRequest".into()
+        "amux.v1.SharedFileName".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetFileRequest".into()
+        "type.googleapis.com/amux.v1.SharedFileName".into()
+    }
+}
+/// What the person tells every agent: one text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Instructions {}
+impl ::prost::Name for Instructions {
+    const NAME: &'static str = "Instructions";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Instructions".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Instructions".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SkillFile {
+    /// The skill's own name, as agents call it.
+    #[prost(string, tag = "1")]
+    pub skill: ::prost::alloc::string::String,
+    /// Inside it: `SKILL.md`, `scripts/check.sh`.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SkillFile {
+    const NAME: &'static str = "SkillFile";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SkillFile".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SkillFile".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadSharedFileRequest {
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+}
+impl ::prost::Name for ReadSharedFileRequest {
+    const NAME: &'static str = "ReadSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadSharedFileRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct ReadSharedFileResponse {
+    #[prost(bytes = "vec", tag = "1")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "2")]
+    pub executable: bool,
+}
+impl ::prost::Name for ReadSharedFileResponse {
+    const NAME: &'static str = "ReadSharedFileResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadSharedFileResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadSharedFileResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SaveSharedFileRequest {
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "3")]
+    pub executable: bool,
+}
+impl ::prost::Name for SaveSharedFileRequest {
+    const NAME: &'static str = "SaveSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaveSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaveSharedFileRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetFileResponse {}
-impl ::prost::Name for SetFileResponse {
-    const NAME: &'static str = "SetFileResponse";
+pub struct SaveSharedFileResponse {}
+impl ::prost::Name for SaveSharedFileResponse {
+    const NAME: &'static str = "SaveSharedFileResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetFileResponse".into()
+        "amux.v1.SaveSharedFileResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetFileResponse".into()
+        "type.googleapis.com/amux.v1.SaveSharedFileResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSharedFileRequest {
+    /// A skill's with no path: all of that skill.
+    #[prost(message, optional, tag = "1")]
+    pub name: ::core::option::Option<SharedFileName>,
+}
+impl ::prost::Name for ForgetSharedFileRequest {
+    const NAME: &'static str = "ForgetSharedFileRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSharedFileRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSharedFileRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ForgetSharedFileResponse {}
+impl ::prost::Name for ForgetSharedFileResponse {
+    const NAME: &'static str = "ForgetSharedFileResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ForgetSharedFileResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ForgetSharedFileResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -23299,12 +23513,12 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "ShareFiles"));
             self.inner.unary(req, path, codec).await
         }
-        /// Keeps, or forgets, one file as the person wrote it.
-        pub async fn set_file(
+        /// One shared file, whole; `NOT_FOUND` where there is none by that name.
+        pub async fn read_shared_file(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetFileRequest>,
+            request: impl tonic::IntoRequest<super::ReadSharedFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetFileResponse>,
+            tonic::Response<super::ReadSharedFileResponse>,
             tonic::Status,
         > {
             self.inner
@@ -23317,11 +23531,61 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetFile",
+                "/amux.v1.SandboxService/ReadSharedFile",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetFile"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ReadSharedFile"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Keeps one as the person wrote it.
+        pub async fn save_shared_file(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SaveSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SaveSharedFileResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/SaveSharedFile",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "SaveSharedFile"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Takes one away, or a whole skill.
+        pub async fn forget_shared_file(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ForgetSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSharedFileResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ForgetSharedFile",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ForgetSharedFile"));
             self.inner.unary(req, path, codec).await
         }
         /// Takes up a machine none of this person's devices knows.
@@ -23536,11 +23800,30 @@ pub mod sandbox_service_server {
             tonic::Response<super::ShareFilesResponse>,
             tonic::Status,
         >;
-        /// Keeps, or forgets, one file as the person wrote it.
-        async fn set_file(
+        /// One shared file, whole; `NOT_FOUND` where there is none by that name.
+        async fn read_shared_file(
             &self,
-            request: tonic::Request<super::SetFileRequest>,
-        ) -> std::result::Result<tonic::Response<super::SetFileResponse>, tonic::Status>;
+            request: tonic::Request<super::ReadSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReadSharedFileResponse>,
+            tonic::Status,
+        >;
+        /// Keeps one as the person wrote it.
+        async fn save_shared_file(
+            &self,
+            request: tonic::Request<super::SaveSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SaveSharedFileResponse>,
+            tonic::Status,
+        >;
+        /// Takes one away, or a whole skill.
+        async fn forget_shared_file(
+            &self,
+            request: tonic::Request<super::ForgetSharedFileRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ForgetSharedFileResponse>,
+            tonic::Status,
+        >;
         /// Takes up a machine none of this person's devices knows.
         async fn recover_machine(
             &self,
@@ -24342,25 +24625,26 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SetFile" => {
+                "/amux.v1.SandboxService/ReadSharedFile" => {
                     #[allow(non_camel_case_types)]
-                    struct SetFileSvc<T: SandboxService>(pub Arc<T>);
+                    struct ReadSharedFileSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::SetFileRequest>
-                    for SetFileSvc<T> {
-                        type Response = super::SetFileResponse;
+                    > tonic::server::UnaryService<super::ReadSharedFileRequest>
+                    for ReadSharedFileSvc<T> {
+                        type Response = super::ReadSharedFileResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetFileRequest>,
+                            request: tonic::Request<super::ReadSharedFileRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::set_file(&inner, request).await
+                                <T as SandboxService>::read_shared_file(&inner, request)
+                                    .await
                             };
                             Box::pin(fut)
                         }
@@ -24371,7 +24655,99 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetFileSvc(inner);
+                        let method = ReadSharedFileSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/SaveSharedFile" => {
+                    #[allow(non_camel_case_types)]
+                    struct SaveSharedFileSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::SaveSharedFileRequest>
+                    for SaveSharedFileSvc<T> {
+                        type Response = super::SaveSharedFileResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SaveSharedFileRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::save_shared_file(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SaveSharedFileSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/ForgetSharedFile" => {
+                    #[allow(non_camel_case_types)]
+                    struct ForgetSharedFileSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ForgetSharedFileRequest>
+                    for ForgetSharedFileSvc<T> {
+                        type Response = super::ForgetSharedFileResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ForgetSharedFileRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::forget_shared_file(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ForgetSharedFileSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

@@ -245,7 +245,8 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.CloudToken",
         ".amux.v1.GivenSecret",
         ".amux.v1.ConnectSandboxProviderRequest",
-        ".amux.v1.SetFileRequest",
+        ".amux.v1.ReadSharedFileResponse",
+        ".amux.v1.SaveSharedFileRequest",
         ".amux.v1.SetUpSandboxServerRequest",
         ".amux.v1.SignInProgramRequest",
     ]);

@@ -17,13 +17,15 @@ use wire::{
     ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
     DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
-    FindFilesRequest, FindFilesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
-    ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
-    SandboxProviderKind, SetFileRequest, SetFileResponse, SetRepositorySizeRequest,
-    SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
+    FindFilesRequest, FindFilesResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
+    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
+    ProposeSetUpResponse, ReadSharedFileRequest, ReadSharedFileResponse, RecoverMachineRequest,
+    RecoverMachineResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse,
+    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
+    SleepNowRequest, SleepNowResponse, StartTaskRequest, StartTaskResponse,
+    SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
+    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -288,16 +290,39 @@ impl SandboxService for Sandboxes {
         Ok(Response::new(ShareFilesResponse {}))
     }
 
-    async fn set_file(
+    async fn read_shared_file(
         &self,
-        request: Request<SetFileRequest>,
-    ) -> Result<Response<SetFileResponse>, Status> {
+        request: Request<ReadSharedFileRequest>,
+    ) -> Result<Response<ReadSharedFileResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let file = runtime.read_shared_file(request.into_inner().name);
+        let file = file.map_err(status)?;
+        Ok(Response::new(ReadSharedFileResponse {
+            contents: file.contents,
+            executable: file.executable,
+        }))
+    }
+
+    async fn save_shared_file(
+        &self,
+        request: Request<SaveSharedFileRequest>,
+    ) -> Result<Response<SaveSharedFileResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let file = request.into_inner();
         runtime
-            .set_file(&file.repository, &file.path, file.contents)
+            .save_shared_file(file.name, file.contents, file.executable)
             .map_err(status)?;
-        Ok(Response::new(SetFileResponse {}))
+        Ok(Response::new(SaveSharedFileResponse {}))
+    }
+
+    async fn forget_shared_file(
+        &self,
+        request: Request<ForgetSharedFileRequest>,
+    ) -> Result<Response<ForgetSharedFileResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let gone = runtime.forget_shared_file(request.into_inner().name);
+        gone.map_err(status)?;
+        Ok(Response::new(ForgetSharedFileResponse {}))
     }
 
     async fn recover_machine(

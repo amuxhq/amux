@@ -1905,8 +1905,8 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     .await;
     let [shop] = &*known else { panic!("{known:?}") };
     assert_eq!(
-        (&*shop.address, &*shop.file_paths),
-        (SHOP, &[".env".to_owned()][..])
+        (&*shop.address, &*shop.files[0].path, shop.files.len()),
+        (SHOP, ".env", 1)
     );
 
     // Its plan's starts are used up for half an hour.

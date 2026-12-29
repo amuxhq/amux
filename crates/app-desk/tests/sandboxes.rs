@@ -1830,8 +1830,12 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let mut desk = desk();
     desk.says(|at| {
         at.said.sign_ins = vec![sign_in("claude", true), sign_in("codex", false)];
-        at.said.repositories[0].file_paths = vec![".env".into(), "app.json".into()];
-        at.said.repositories[0].files_in_git = vec!["app.json".into()];
+        let file = |path: &str, in_git| wire::SharedFileStatus {
+            path: path.into(),
+            in_git,
+            ..Default::default()
+        };
+        at.said.repositories[0].files = vec![file(".env", false), file("app.json", true)];
     });
     desk.sandbox_is(|_| {});
     let page = desk.page().clone();
@@ -1857,10 +1861,14 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     assert_eq!(size, Some(MachineSize { memory_gb, cpus }));
     assert_eq!(shop.files[0].path, ".env");
     desk.press(&shop.files[0].remove.act);
-    let Some(Request::SetFile(gone)) = desk.asked().pop() else {
+    let Some(Request::ForgetSharedFile(gone)) = desk.asked().pop() else {
         panic!("the file is taken away");
     };
-    assert_eq!((&*gone.path, &gone.contents), (".env", &None));
+    let gone = gone.name.and_then(|name| name.name);
+    let Some(wire::shared_file_name::Name::File(gone)) = gone else {
+        panic!("it is a file of the repository");
+    };
+    assert_eq!(gone.path, ".env");
     let said = shop.files.iter().map(|it| it.said.is_some());
     assert_eq!(said.collect::<Vec<_>>(), [false, true], "one is in Git");
     let rows = page.sign_ins.iter();

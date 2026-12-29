@@ -444,15 +444,15 @@ impl Sandboxes {
                     }
                 })
                 .collect(),
-            files: (at.file_paths.iter())
-                .map(|path| {
+            files: (at.files.iter())
+                .map(|file| {
                     let forget = SandboxesAct::ForgetFile {
                         repository: address(),
-                        path: path.clone(),
+                        path: file.path.clone(),
                     };
                     SharedFileRow {
-                        path: path.clone(),
-                        said: (at.files_in_git.contains(path)).then(|| words::GIT_HAS.to_owned()),
+                        path: file.path.clone(),
+                        said: (file.in_git).then(|| words::GIT_HAS.to_owned()),
                         remove: self.button(profile, "Remove", forget),
                     }
                 })

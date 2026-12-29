@@ -88,12 +88,16 @@ impl Sandboxes {
                 }
             }
             SandboxesAct::ForgetFile { repository, path } => {
-                let forget = wire::SetFileRequest {
+                let file = wire::RepositoryFile {
                     repository: repository.clone(),
                     path: path.clone(),
-                    contents: None,
                 };
-                let sent = Sent::SetFile(cx.profile(profile).change(forget));
+                let forget = wire::ForgetSharedFileRequest {
+                    name: Some(wire::SharedFileName {
+                        name: Some(wire::shared_file_name::Name::File(file)),
+                    }),
+                };
+                let sent = Sent::ForgetFile(cx.profile(profile).change(forget));
                 let not_done = format!("{path} wasn’t removed.");
                 self.goes(
                     SandboxesAct::ForgetFile { repository, path },

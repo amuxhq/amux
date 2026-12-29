@@ -137,7 +137,7 @@ pub(crate) fn answer(
             | Request::SleepNow(_)
             | Request::DeleteSandbox(_)
             | Request::ShareFiles(_)
-            | Request::SetFile(_)
+            | Request::ForgetSharedFile(_)
             | Request::SetDeviceYours(_)
             | Request::RecoverMachine(_)
             | Request::DeleteMachine(_)
@@ -361,7 +361,7 @@ pub(crate) fn answer(
             one(async move { Ok(Response::FindFile(Box::new(found))) })
         }
         Request::ShareFiles(_) => done!(ShareFiles),
-        Request::SetFile(_) => done!(SetFile),
+        Request::ForgetSharedFile(_) => done!(ForgetSharedFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),
         Request::RecoverMachine(_) => done!(RecoverMachine),
         Request::DeleteMachine(_) => done!(DeleteMachine),

@@ -124,8 +124,12 @@ impl Sandboxes {
         self.all_well();
         self.said.sign_ins[1].works = false;
         let settings = "config/settings.json".to_owned();
-        self.said.repositories[0].file_paths = vec![".env".to_owned(), settings.clone()];
-        self.said.repositories[0].files_in_git = vec![settings];
+        let file = |path: &str, in_git| wire::SharedFileStatus {
+            path: path.to_owned(),
+            in_git,
+            ..wire::SharedFileStatus::default()
+        };
+        self.said.repositories[0].files = vec![file(".env", false), file(&settings, true)];
         let site = &mut self.said.repositories[1];
         (site.copies, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();

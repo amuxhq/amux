@@ -80,7 +80,7 @@ macro_rules! with_calls {
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
             Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
-            Change Profile SandboxService set_file SetFile(wire::SetFileRequest) -> wire::SetFileResponse;
+            Change Profile SandboxService forget_shared_file ForgetSharedFile(wire::ForgetSharedFileRequest) -> wire::ForgetSharedFileResponse;
             Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
 

@@ -43,7 +43,8 @@ named_only!(
     CloudToken,
     GivenSecret,
     ConnectSandboxProviderRequest,
-    SetFileRequest,
+    ReadSharedFileResponse,
+    SaveSharedFileRequest,
     SetUpSandboxServerRequest,
     SignInProgramRequest,
 );

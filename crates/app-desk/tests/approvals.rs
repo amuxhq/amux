@@ -855,13 +855,23 @@ fn what_a_sandbox_says_of_a_script_is_not_taken_for_compared() {
         ..Default::default()
     };
     desk.mac.sandboxes(|at| at.said.sandboxes = vec![sandbox]);
-    let mut asks = asked::runs_a_script(1);
-    if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
-        run.script = Some(asked::script(wire::ScriptStanding::Same));
+    let mut stands = |number, standing| {
+        let mut asks = asked::runs_a_script(number);
+        if let Some(wire::approval_request::Wants::Run(run)) = &mut asks.wants {
+            run.script = Some(asked::script(standing));
+        }
+        desk.waits(&[asks]);
+        let script = desk.key().script.clone().expect("it is said");
+        assert_eq!(script.path, "/home/jo/shop/scripts/deploy.sh");
+        (script.said, script.warns)
+    };
+    use wire::ScriptStanding::{NotInGit, Same, Unknown};
+    let vouches = "An agent has the run of its sandbox, so amux can’t vouch for a script there.";
+    for (number, standing) in [(1, Same), (2, Unknown)] {
+        assert_eq!(stands(number, standing), (vouches.to_owned(), false));
     }
-    desk.waits(&[asks]);
-    let script = desk.key().script.as_ref().expect("it is said");
-    assert_eq!(script.said, "This script couldn’t be compared with GitHub.");
+    let not_in_git = "This script isn’t in Git.".to_owned();
+    assert_eq!(stands(3, NotInGit), (not_in_git, true));
 }
 
 /// A key that is pasted for a command is saved for commands alone, and what

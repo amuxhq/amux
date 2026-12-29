@@ -1012,6 +1012,99 @@ fn instructions_and_skills_can_be_left_out_of_the_first_sandbox() {
     assert!(asked(Kind::StartTask) && !asked(Kind::ImportPersonal));
 }
 
+/// A first sandbox started before its files are found would go without them,
+/// and say nothing of it.
+#[test]
+fn the_first_sandbox_waits_until_what_goes_with_it_is_found() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.repositories.clear();
+        at.checkout(&[(".env", "")]);
+        at.to_import();
+    });
+    desk.page_of_new();
+    desk.write("fix the totals");
+    let files = desk.w.hold_reply(&desk.app, Kind::FindFiles, desk.laptop);
+    let personal = desk
+        .w
+        .hold_reply(&desk.app, Kind::FindPersonal, desk.laptop);
+    desk.new_does(NewAgentAct::RunIn(RunsIn::NewSandbox));
+    let (git, told) = ("Files Git doesn’t have", "Your instructions and skills");
+    let looks = |desk: &Desk, name| {
+        let row = desk.need(name);
+        (row.line == "Looking…").then_some(row.state)
+    };
+    assert_eq!(looks(&desk, git), Some(NeedState::AtWork));
+    assert_eq!(looks(&desk, told), Some(NeedState::AtWork));
+    let waits = Offer::Disabled(Why::StillLooking);
+    assert_eq!(desk.new_page().start, waits);
+    desk.w.release(files);
+    desk.w.settle();
+    assert_eq!(looks(&desk, git), None);
+    assert_eq!(
+        desk.new_page().start,
+        waits,
+        "the other is still looked for"
+    );
+    desk.w.release(personal);
+    desk.w.settle();
+    assert_eq!(looks(&desk, told), None);
+    desk.start();
+    let asked = desk.asked();
+    let asked = |kind| asked.iter().any(|asked| asked.kind() == kind);
+    assert!(asked(Kind::ShareFiles) && asked(Kind::ImportPersonal));
+}
+
+/// What was ticked, added and left out for a message stays for as long as the
+/// message does: on another page, and after the app was quit.
+#[test]
+fn what_goes_with_the_first_sandbox_is_chosen_once_for_a_message() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.repositories.clear();
+        at.checkout(&[(".env", ""), (".env.local", "")]);
+        at.to_import();
+    });
+    desk.new_sandbox();
+    desk.write("fix the totals");
+    let ticks = |desk: &Desk| -> Vec<(String, bool)> {
+        let files = desk.need("Files Git doesn’t have").files;
+        let ticks = files.expect("there are files to tick").ticks;
+        ticks.into_iter().map(|at| (at.path, at.on)).collect()
+    };
+    let turned = |path: &str, on| NewAgentAct::TurnFile {
+        path: path.to_owned(),
+        on,
+    };
+    desk.new_does(turned(".env", false));
+    desk.new_does(NewAgentAct::AddFiles(vec!["app.json".to_owned()]));
+    desk.new_does(NewAgentAct::TakePersonal(false));
+    let chosen = [(".env", false), (".env.local", true), ("app.json", true)];
+    let chosen = chosen.map(|(path, on)| (path.to_owned(), on));
+    assert_eq!(ticks(&desk), chosen);
+
+    desk.go(DeskIntent::OpenPage(Page::Settings));
+    desk.page_of_new();
+    assert_eq!(ticks(&desk), chosen);
+
+    desk.app
+        .step(app_core::kit::Input::Host(HostNews::Quitting));
+    desk.w.settle();
+    desk.app = desk.w.relaunch(desk.app);
+    desk.w.settle();
+    desk.page_of_new();
+    assert_eq!(ticks(&desk), chosen);
+    desk.start();
+    let asked = desk.asked();
+    let share = asked.iter().find_map(|asked| match asked {
+        Request::ShareFiles(share) => Some(&share.paths[..]),
+        _ => None,
+    });
+    let paths = [".env.local", "app.json"].map(str::to_owned);
+    assert_eq!(share, Some(&paths[..]));
+    assert!(asked.iter().all(|it| it.kind() != Kind::ImportPersonal));
+}
+
 /// After a repository's first only what is missing is said, and only of the
 /// agent that is picked.
 #[test]

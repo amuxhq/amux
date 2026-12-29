@@ -350,7 +350,9 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
     };
     let (set, ink) = match (&it.of, it.failed) {
         // Closed, it lists the paths of those picked.
-        (NeedOf::Files, _) if it.files.is_none() => (SMALL_CODE, SECONDARY),
+        (NeedOf::Files, _) if it.files.is_none() && it.state == NeedState::Done => {
+            (SMALL_CODE, SECONDARY)
+        }
         (_, true) => (SMALL, CAUTION),
         (_, false) => (SMALL, SECONDARY),
     };

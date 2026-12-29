@@ -31,6 +31,10 @@ pub(super) const CHANGED: (&str, &str) = ("This script was changed on this branc
 pub(super) const NOT_IN_GIT: (&str, &str) = ("This script isn’t in Git.", READ_IT);
 pub(super) const NOT_COMPARED: (&str, &str) =
     ("This script couldn’t be compared with GitHub.", READ_IT);
+pub(super) const IN_A_SANDBOX: (&str, &str) = (
+    "An agent has the run of its sandbox, so amux can’t vouch for a script there.",
+    READ_IT,
+);
 pub(super) const READ_IT: &str = "Read It";
 pub(super) const UNSURE: &str =
     "Your answer may not have arrived. If this is still here in a moment, answer again.";

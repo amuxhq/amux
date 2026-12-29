@@ -102,6 +102,13 @@ impl Need {
         }
     }
 
+    fn looks_for(of: NeedOf, name: &str) -> Self {
+        Self {
+            state: NeedState::AtWork,
+            ..Self::new(of, name, "Looking…")
+        }
+    }
+
     fn opens(mut self, button: Button) -> Self {
         self.state = NeedState::Open;
         self.button = Some(button);
@@ -268,7 +275,7 @@ impl NewAgent {
         ready: bool,
     ) -> Option<Need> {
         if files.looking() {
-            return None;
+            return Some(Need::looks_for(NeedOf::Files, words::GIT_HAS_NOT));
         }
         let of = |does| Offer::Ready(act(profile, does));
         let ticks = files.ticks(|path, on| of(NewAgentAct::TurnFile { path, on }));
@@ -301,10 +308,14 @@ impl NewAgent {
     /// The person's instructions and skills on this computer, while amux holds
     /// none.
     fn personal_offered(&self, profile: &ProfileId, told: &Told) -> Option<Need> {
-        let found = self.personal.as_ref()?.comes_to()?;
+        let found = self.personal.as_ref()?;
+        if found.looking() {
+            return Some(Need::looks_for(NeedOf::Personal, words::PERSONAL));
+        }
+        let found = found.comes_to()?;
         let here = told.fleet_so_far(profile)?.here()?.platform().this()?;
         let line = format!("{found}, copied from {}", here.within);
-        let on = !self.leaves_personal;
+        let on = !self.page.leaves_personal;
         let turn = act(profile, NewAgentAct::TakePersonal(!on));
         Some(Need {
             switch: Some(Switch {

@@ -71,7 +71,7 @@ impl NewAgent {
             }
             NewAgentAct::LookAtFiles => self.looked = super::Looked::Again,
             NewAgentAct::TurnFile { path, on } => self.turn_file(path, on),
-            NewAgentAct::TakePersonal(on) => self.leaves_personal = !on,
+            NewAgentAct::TakePersonal(on) => self.page.leaves_personal = !on,
             NewAgentAct::AddFiles(paths) => {
                 if let Some(files) = &mut self.files {
                     files.add(profile, paths, cx);
@@ -344,17 +344,19 @@ impl NewAgent {
         let told = cx.told();
         let place = self.place(profile, told);
         let kind = self.kind(profile, told);
+        // Both are looked for anew for the next page, with its own choices.
+        let (files, personal) = (self.files.take(), self.personal.take());
         if let RunsIn::NewSandbox = place
-            && let Some(files) = &self.files
+            && let Some(files) = files
         {
-            let (repository, picked) = (files.repository.clone(), files.picked());
+            let picked = files.picked();
             if !picked.is_empty() {
-                sandboxes.share_files(profile, repository, picked, cx);
+                sandboxes.share_files(profile, files.repository, picked, cx);
             }
         }
         if let RunsIn::NewSandbox = place
-            && !self.leaves_personal
-            && let Some(request) = self.personal.take().and_then(|found| found.request())
+            && !self.page.leaves_personal
+            && let Some(request) = personal.and_then(|found| found.request())
         {
             sandboxes.copy_personal(profile, request, cx);
         }
@@ -381,6 +383,7 @@ impl NewAgent {
             && let Some(back) = self.returned.pop_front()
         {
             self.page = back;
+            self.files = None;
         }
     }
 

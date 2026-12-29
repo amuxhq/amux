@@ -270,11 +270,25 @@ pub(super) fn draw(
                 rows.push(Laid { line, spots });
                 let shown = it.asks.key.iter().flat_map(|key| &key.lines).take(2);
                 let shown = shown.map(|line| format!("{} {}", line.label, line.said));
+                let shown = shown.map(|said| (said, theme.muted()));
+                // The list opens no file of a device: the path says which to
+                // read there.
+                let script = it.asks.key.iter().flat_map(|key| &key.script);
+                let script = script.flat_map(|script| {
+                    let ink = match script.warns {
+                        true => theme.warning(),
+                        false => theme.muted(),
+                    };
+                    [
+                        (script.said.clone(), ink),
+                        (script.path.clone(), theme.code()),
+                    ]
+                });
                 let allow = "Allow it in the amux app on another device".to_owned();
-                for said in shown.chain([allow]) {
+                for (said, ink) in shown.chain(script).chain([(allow, theme.muted())]) {
                     let mut line = Line::default();
                     pad_to(&mut line, MARK_COL);
-                    push(&mut line, said, theme.muted(), width);
+                    push(&mut line, said, ink, width);
                     rows.push(Laid::plain(line));
                 }
             }

@@ -85,6 +85,7 @@ agent can change it on its own branch:
 | **This script was changed on this branch.** | Press **See Changes** to read them in the review. For a command in a terminal, press **Read It** |
 | **This script isn't in Git.** | Press **Read It** |
 | **This script couldn't be compared with GitHub.** | Press **Read It**. GitHub couldn't be reached, or the project isn't there |
+| **An agent has the run of its sandbox, so amux can't vouch for a script there.** | Press **Read It**. Every script a sandbox runs says this, unless it was changed or isn't in Git |
 | Nothing | It's the script everybody has |
 
 amux looks only at the file the command names, and not at what that file calls.

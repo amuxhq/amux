@@ -362,9 +362,16 @@ impl NewAgent {
         }
         let mut listed = self.points.found.iter().flat_map(|found| &found.branches);
         let chosen = |name: &str| self.page.from == StartPoint::Branch(name.to_owned());
-        match listed.any(|at| at.only_here && chosen(&at.name)) {
-            true => Err(Why::NotPushed),
-            false => Ok(()),
+        if listed.any(|at| at.only_here && chosen(&at.name)) {
+            return Err(Why::NotPushed);
+        }
+        // Started before they are known, it would go without them.
+        let files = self.files.as_ref().is_none_or(RepositoryFiles::settled);
+        let personal = self.personal.as_ref();
+        let personal = personal.filter(|_| !self.page.leaves_personal);
+        match files && !personal.is_some_and(Importing::looking) {
+            true => Ok(()),
+            false => Err(Why::StillLooking),
         }
     }
 
@@ -521,10 +528,17 @@ impl NewAgent {
         });
         self.points.settle(profile, of, cx);
         if first.as_ref() != self.files.as_ref().map(|files| &files.repository) {
-            self.files = first.map(|repository| RepositoryFiles::find(profile, repository, cx));
+            self.files = first.map(|repository| {
+                let turned = self.page.turned.get(&repository).cloned();
+                RepositoryFiles::find(profile, repository, turned.unwrap_or_default(), cx)
+            });
         }
         if let Some(files) = &mut self.files {
             files.settle(cx);
+            if !files.turned.is_empty() {
+                let of = files.repository.clone();
+                self.page.turned.insert(of, files.turned.clone());
+            }
         }
         let offers = self.files.is_some()
             && Known::of(profile, cx.told()).is_some_and(|known| {

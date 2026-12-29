@@ -297,12 +297,16 @@ async fn take_links(service: Arc<Service>, name: String, listener: UnixListener)
             tracing::warn!(machine = name, "too many connections at once");
             continue;
         }
-        let Some(socket) = service.links_to(&name) else {
+        let Some((socket, cut)) = service.links_to(&name) else {
             continue;
         };
         let (owner, machine) = (service.config().owner, name.clone());
         open.spawn(async move {
-            if let Err(error) = carry(line, &socket, owner).await {
+            let carried = tokio::select! {
+                carried = carry(line, &socket, owner) => carried,
+                () = cut => Ok(()),
+            };
+            if let Err(error) = carried {
                 tracing::info!(machine, "its link ended: {error:#}");
             }
         });

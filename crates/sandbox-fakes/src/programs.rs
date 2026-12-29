@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use sandbox_core::provider::RunOutput;
@@ -31,6 +32,12 @@ pub struct Inside {
     pub programs: PathBuf,
     /// Set for everything the machine runs.
     pub environment: Vec<(String, String)>,
+}
+
+/// A story that failed while it held one still ends all of it, on its way out:
+/// a second panic there would hide the first.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What runs the machines whose folders are in one.

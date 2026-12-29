@@ -279,7 +279,7 @@ impl Computer {
                         one.works_until = now + (60 + random.next(600)) * LOOKS;
                     }
                     let idle = now.saturating_sub(one.works_until.max(one.since));
-                    if idle > 15 * 60 * LOOKS && !one.is_watched {
+                    if idle > 15 * 60 * LOOKS {
                         one.is = Is::Saving {
                             left: one.held(),
                             paused: false,

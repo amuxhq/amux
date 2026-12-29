@@ -317,7 +317,9 @@ One that was stopped is `paused` in its folder, and goes on by itself where it
 was. It waits a minute at least, so that nothing comes and goes, and goes before
 any new one. Never stopped are the last one awake, and one that somebody looks
 at: a device holds `MachineService.HoldVirtualMachine` open for as long as its
-person has a use for the sandbox.
+person has a use for the sandbox, or a chat in it open. An open chat neither
+wakes the sandbox nor keeps it awake: it may still be asked to sleep. A phone
+that is put away has none open.
 
 **Disk.** What machines, copies and images have on it counts, each block once,
 and nothing else on the server does. Beside that there is always room to save
@@ -366,6 +368,10 @@ paired host does ([The link socket](PROTOCOL.md)).
 - A machine has four connections open at most; it needs one.
 - A sleeping machine's connections end. The sandbox closes its links before
   it sleeps, and dials again when it wakes.
+- One that is stopped to make room can't, so `vmd` ends its connections as it
+  stops it. The person's devices see the link go at once, look how it stands
+  and say that it is paused. A device linked to it over the relay sees that
+  only once its own link gives up, after half a minute.
 - When `vmd` or the server's amux restarts, the link ends and the sandbox
   dials again, after a second at first and then more slowly.
 

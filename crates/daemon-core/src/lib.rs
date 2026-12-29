@@ -237,9 +237,6 @@ impl Daemon {
                     self.registry_job(job, result, out);
                 }
             }
-            Input::WorkspaceEnvironment { agent, problem } => {
-                self.workspace_environment(agent, problem.map_or(Ok(()), Err), out)
-            }
             Input::Nudge { agent } => self.ingest(agent, out),
             Input::JournalFrames {
                 agent,

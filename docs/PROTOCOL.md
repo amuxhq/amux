@@ -1363,15 +1363,14 @@ kind asked for is its own word, checked there.
 
 #### New workspaces
 
-`CreateAgent` with `new_worktree` starts the agent in a new workspace: a wt
-tree where wt is configured for the repository, and a git worktree otherwise
+`CreateAgent` with `new_worktree` starts the agent in a new git worktree
 (`worktrees/<repository>/<agent name>`), made after the agent's row rather
 than before it:
 
 - The host checks the name first, cheaply and without making anything: a
   name whose branch or folder is taken gets the next free suffix, as a name
-  another agent holds does, and a folder outside a repository, with an unborn
-  `HEAD`, or one wt refuses, fails the call with no agent made. Every agent
+  another agent holds does, and a folder outside a repository, or with an unborn
+  `HEAD`, fails the call with no agent made. Every agent
   name is valid as a branch and a folder (lowercase letters, digits and
   hyphens, `wire::agent_name_problem`, and never a Windows device name such as
   `con`, `nul`, `aux`, `prn`, `com0`–`com9` or `lpt0`–`lpt9`).
@@ -1382,13 +1381,12 @@ than before it:
   A workspace that cannot be made ends the agent as
   `EXIT_CAUSE_COULD_NOT_START`, saying why, and so does a daemon restart
   that finds it still being made.
-- The new branch starts from what the creating folder has checked out. A
-  wt tree created from the repository's default branch starts from
-  `origin`'s, fetched, instead.
+- The new branch starts where `start_from` says, or else from what the
+  creating folder has checked out.
 
 A git worktree made this way carries this host's id in
-`<repository>/.git/worktrees/<name>/amux-owner`, and a wt tree records the
-owner `amux:<host id>`. Each goes with its last agent: a clean one is
+`<repository>/.git/worktrees/<name>/amux-owner`. It goes with its last
+agent: a clean one is
 removed, with its branch when that has no commits of its own. One with
 changes stays and stops being amux's, unless a delete agreed to lose them via
 `DeleteAgentRequest.discard_changes`, which a client sends only after warning
@@ -1398,16 +1396,9 @@ agent left in the workspace descends from it, which is when a client warns of
 the loss. It then holds until the workspace goes or gains an agent, so a parent
 deleted with consent still discards when its child, sharing the folder,
 follows by the family rule without it; a delete with other agents still
-working there agrees to lose none of their work. The removal waits for a
-stop of the workspace still running, whose hook holds it. Retention and the
+working there agrees to lose none of their work. Retention and the
 family rule never discard. The host checks for changes itself when it removes
-the workspace, whatever the rows said. A wt tree is claimed while one of its
-agents runs, started as the first launches (the launch does not wait for its
-start hook), and stopped once nothing holds it. A tree a person made with wt
-is only held and run in; amux never starts, stops or removes it.
-Every launch in a wt tree runs the provider in the tree's environment. One
-whose environment does not load launches without it and says so in the
-entry's `problem`. [Workspaces](WORKSPACES.md) has the lifecycle in full.
+the workspace, whatever the rows said. [Workspaces](WORKSPACES.md) has the lifecycle in full.
 
 ### On a link
 

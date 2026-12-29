@@ -185,7 +185,6 @@ impl Maker for Sandboxed {
             },
             plan: Plan {
                 repository: repository.address.clone(),
-                name: name.to_owned(),
                 branch: name.to_owned(),
                 from: from.clone(),
             },
@@ -203,10 +202,6 @@ impl Maker for Sandboxed {
             self.at_step(SandboxStep::Ready, String::new());
         }
         made
-    }
-
-    fn start(&self, _: &Key) -> Result<(), String> {
-        Ok(())
     }
 
     /// It goes with its machine.

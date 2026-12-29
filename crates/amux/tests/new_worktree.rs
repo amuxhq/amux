@@ -32,8 +32,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// A desk whose work folder is a repository on `main`, with a wt home of
-/// its own so no wt configuration of the machine's reaches it.
+/// A desk whose work folder is a repository on `main`.
 async fn desk() -> Desk {
     let desk = Desk::new(
         false,
@@ -46,12 +45,9 @@ async fn desk() -> Desk {
     std::fs::write(desk.work.join("README"), "shop\n").unwrap();
     git(&desk.work, &["add", "README"]);
     git(&desk.work, &["commit", "-q", "-m", "start"]);
-    let wt_home = desk.root.path().join("wt-home");
     let started = tokio::time::timeout(
         support::PATIENCE,
-        desk.command(&["server", "start"])
-            .env("WT_HOME", &wt_home)
-            .output(),
+        desk.command(&["server", "start"]).output(),
     )
     .await
     .expect("amux server start finishes")

@@ -1277,10 +1277,7 @@ impl<'a> Transition<'a> {
                                 ..wire::AgentSpec::default()
                             })))
                         }
-                        Job::Workspace(job) => match crate::net::workspace_done(job) {
-                            Some(done) => done,
-                            None => continue,
-                        },
+                        Job::Workspace(job) => crate::net::workspace_done(job),
                         _ => JobResult::Done,
                     };
                     self.feed(host, Input::JobDone { job: id, result });

@@ -2536,7 +2536,6 @@ mod tests {
                         },
                         plan: crate::workspaces::Plan {
                             repository: "/src".into(),
-                            name: "child".into(),
                             branch: "child".into(),
                             from: crate::workspaces::StartFrom::Checkout,
                         },

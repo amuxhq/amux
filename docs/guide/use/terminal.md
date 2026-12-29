@@ -394,7 +394,7 @@ Press `,` on home for settings:
 - experiments (when a build has any): features still taking shape, which you
   can try before they settle. Each is on or off for the whole device. When you
   switch one, amux restarts itself to apply it, a few seconds later, or once
-  it has finished making a worktree or running a worktree's hook; the switch
+  it has finished making a worktree; the switch
   says `applying…` until then. Your agents keep running, as they do whenever
   amux restarts. An experiment may change or go in any release, and what it
   keeps may be lost when amux updates.

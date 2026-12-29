@@ -9010,9 +9010,8 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. The host chooses where it
-    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
     /// agent, when folder is not in a repository. A name whose branch or folder
     /// is taken gets the next free suffix; the call answers as soon as the
     /// agent's row is written and makes the worktree in the background.

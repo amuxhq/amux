@@ -235,7 +235,7 @@ title and a detail):
 
 | `PreviewProblemKind` | From | Says |
 | --- | --- | --- |
-| `NothingListening` | `FAILED_PRECONDITION` with no reason | Nothing is running on the port: start the server, or ask the agent to. The commonest, since a workspace's stop hook can stop the dev server when its agent sleeps |
+| `NothingListening` | `FAILED_PRECONDITION` with no reason | Nothing is running on the port: start the server, or ask the agent to. The commonest |
 | `Unreachable` | No code (the transport failed), `HOST_UNREACHABLE`, `UNAVAILABLE`, `UNAUTHENTICATED` | The device can't be reached; the preview loads again once it is back |
 | `PlanLapsed` | `PERMISSION_DENIED`, `PAYMENT_REQUIRED` | The device is reachable only through the relay, which needs a subscription; on the same network it connects directly |
 | `NotTheDevice` | `PERMISSION_DENIED` with no reason | The page asked for a name that is not the device |

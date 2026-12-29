@@ -1,13 +1,11 @@
-//! Git worktrees amux makes without wt, under the installation's folder by
+//! Git worktrees amux makes, under the installation's folder by
 //! repository then name, each on a branch named after it.
 //!
 //! Each worktree carries `amux-owner` in its private git directory
 //! (`<repository>/.git/worktrees/<name>/amux-owner`), holding the id of the
 //! host that made it: git removes the marker with the worktree, it is never
 //! part of the working tree, and it tells this host's worktrees apart from
-//! those another profile of the installation made in the same folder. A
-//! worktree has no hooks and nothing holds it but amux, so claiming,
-//! starting and stopping one do nothing.
+//! those another profile of the installation made in the same folder.
 
 use std::path::{Path, PathBuf};
 
@@ -16,10 +14,7 @@ use daemon_core::workspaces::{
 };
 use uuid::Uuid;
 
-use super::{
-    Environment, Holder, Maker, canonical_beyond, commit, delete_if_empty, git, refused,
-    start_commit,
-};
+use super::{Maker, canonical_beyond, commit, delete_if_empty, git, refused, start_commit};
 
 /// Where the installation keeps the worktrees it makes, by repository then
 /// agent name.
@@ -68,6 +63,23 @@ impl GitBackend {
         git(path, &["rev-parse", "--absolute-git-dir"])
             .ok()
             .map(PathBuf::from)
+    }
+
+    /// The worktree `folder` (canonical) is in, if this host made it.
+    pub(super) fn resolve(&self, folder: &Path) -> Option<Resolved> {
+        // Read from the disk rather than asked of git: folders are resolved
+        // each time the host's own entry is worked out.
+        let (root, _) = git_facts::working_tree(folder)?;
+        if !self.ours(&git_facts::private_dir(&root)?) {
+            return None;
+        }
+        Some(Resolved {
+            workspace: Key {
+                kind: Kind::Git,
+                id: root.to_string_lossy().into_owned(),
+            },
+            made_here: true,
+        })
     }
 
     /// Whether the worktree whose private git directory is `git_dir` says
@@ -147,7 +159,6 @@ impl Maker for GitBackend {
             },
             plan: Plan {
                 repository: folder.to_string_lossy().into_owned(),
-                name: name.to_owned(),
                 branch: name.to_owned(),
                 from: from.clone(),
             },
@@ -204,10 +215,6 @@ impl Maker for GitBackend {
         made.map_err(|error| format!("making the worktree: {error}"))
     }
 
-    fn start(&self, _: &Key) -> Result<(), String> {
-        Ok(())
-    }
-
     fn delete(&self, workspace: &Key, discard: bool) -> Removal {
         let path = Path::new(&workspace.id);
         if !path.is_dir() {
@@ -230,7 +237,7 @@ impl Maker for GitBackend {
         let common = PathBuf::from(common);
         let main = common.parent().map_or(common.clone(), Path::to_owned);
         let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-        // Explicit flags, as wt's own check has, since a repository's
+        // Explicit flags, since a repository's
         // `status.showUntrackedFiles=no` would hide files the forced removal
         // then deletes. Ignored files are not changes: build output goes.
         let clean = || {
@@ -333,41 +340,5 @@ impl Maker for GitBackend {
             }
         }
         owned
-    }
-}
-
-impl Holder for GitBackend {
-    fn resolve(&self, folder: &Path) -> Option<Resolved> {
-        // Read from the disk rather than asked of git: folders are resolved
-        // each time the host's own entry is worked out.
-        let (root, _) = git_facts::working_tree(folder)?;
-        if !self.ours(&git_facts::private_dir(&root)?) {
-            return None;
-        }
-        Some(Resolved {
-            workspace: Key {
-                kind: Kind::Git,
-                id: root.to_string_lossy().into_owned(),
-            },
-            made_here: true,
-        })
-    }
-
-    fn try_claim(&self, _: &Key) -> Result<bool, String> {
-        Ok(true)
-    }
-
-    fn claim(&self, _: &Key) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn release(&self, _: &Key) {}
-
-    fn stop_when_unheld(&self, _: &Key) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn environment(&self, _: &Key) -> Result<Option<Environment>, String> {
-        Ok(None)
     }
 }

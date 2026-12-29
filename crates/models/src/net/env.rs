@@ -2401,7 +2401,7 @@ impl<C: Cores> Transition<'_, C> {
                         self.w.processes[p].written.remove(&input_id);
                     }
                 }
-                Output::SpawnAgent { dir, spec, .. } => {
+                Output::SpawnAgent { dir, spec } => {
                     if let Some(ground) = self.cores.ground() {
                         ground.spawned(&dir, &spec);
                     }
@@ -2537,7 +2537,7 @@ impl<C: Cores> Transition<'_, C> {
                     ..spec.clone()
                 })
             })),
-            Job::Workspace(job) => return workspace_done(job),
+            Job::Workspace(job) => return Some(workspace_done(job)),
             Job::Review(daemon_core::reviews::Job::Moved {
                 agent, snapshot, ..
             }) => JobResult::Review(daemon_core::reviews::Done::Moved {
@@ -3029,14 +3029,9 @@ fn rehomed(output: Output, scratch: &Path, home: &Path) -> Output {
             id,
             op: Job::RemoveDir { path: moved(path) },
         },
-        Output::SpawnAgent {
-            dir,
-            spec,
-            workspace,
-        } => Output::SpawnAgent {
+        Output::SpawnAgent { dir, spec } => Output::SpawnAgent {
             dir: moved(dir),
             spec,
-            workspace,
         },
         // Nothing here reads the state back, so the net need not hold it.
         Output::Checkpoint { .. } => Output::Checkpoint { state: Vec::new() },
@@ -3184,12 +3179,12 @@ fn agent_input(input: &agent_core::Input) -> &'static str {
 
 /// What a world with no repositories answers a workspace job with: every
 /// folder is a workspace of its own that nobody made, and what is asked of
-/// one is done. None for a job the driver never answers.
-pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Option<JobResult> {
+/// one is done.
+pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> JobResult {
     use daemon_core::workspaces::{
         Key, Kind, PlanRefusal, Removal, Resolved, WorkspaceDone, WorkspaceJob,
     };
-    Some(match job {
+    match job {
         WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
         WorkspaceJob::Resolve { folder } => JobResult::Workspace(WorkspaceDone::Resolved {
             resolved: Resolved {
@@ -3208,25 +3203,10 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
                 details: Vec::new(),
             }),
         ))),
-        WorkspaceJob::TakeClaim { workspace } => JobResult::Workspace(WorkspaceDone::Claimed {
-            workspace,
-            result: Ok(()),
-        }),
-        WorkspaceJob::ReleaseClaim { .. } => return None,
         WorkspaceJob::Make { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
             workspace,
             result: Ok(()),
         }),
-        WorkspaceJob::Start { workspace } => JobResult::Workspace(WorkspaceDone::Started {
-            workspace,
-            result: Ok(()),
-        }),
-        WorkspaceJob::StopWhenUnheld { workspace } => {
-            JobResult::Workspace(WorkspaceDone::Stopped {
-                workspace,
-                result: Ok(()),
-            })
-        }
         WorkspaceJob::Delete { workspace, .. } => JobResult::Workspace(WorkspaceDone::Deleted {
             workspace,
             removal: Removal::Removed,
@@ -3235,7 +3215,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
             workspace,
             result: Ok(()),
         }),
-    })
+    }
 }
 
 fn job_kind(job: &Job) -> &'static str {

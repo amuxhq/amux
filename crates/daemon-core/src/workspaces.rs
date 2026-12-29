@@ -4,7 +4,7 @@
 //!
 //! This module feeds the workspace core what happens to the registry's
 //! agents (one created in a new workspace or an existing one, about to
-//! launch, no longer awake, deleted), turns its outputs into the driver's
+//! launch, deleted), turns its outputs into the driver's
 //! jobs, and hands back "this member may launch" to the registry, which
 //! waits for it before it spawns a process. Whether a workspace is still
 //! being made is kept on the host's own store row (never on the wire) so a
@@ -12,8 +12,8 @@
 //!
 //! As the daemon starts nothing of the workspace core carries over: once
 //! the start's sweep is done, each own agent's folder is resolved to its
-//! workspace again (one job per distinct folder, those with a running
-//! process first), each agent added as it is resolved, and then the
+//! workspace again (one job per distinct folder), each agent added as it is
+//! resolved, and then the
 //! workspaces this host made on disk are swept, each without a member
 //! removed. A launch asked for before its agent is resolved waits for the
 //! resolution.
@@ -80,18 +80,8 @@ pub enum WorkspaceJob {
     Owned,
     /// Make the workspace by its plan.
     Make { workspace: Key, plan: Plan },
-    /// Take amux's claim on the workspace: registered before the driver
-    /// performs anything the core asked for after it, and answered once
-    /// held.
-    TakeClaim { workspace: Key },
-    /// Release amux's claim, at once; not answered.
-    ReleaseClaim { workspace: Key },
-    /// Run its start hook.
-    Start { workspace: Key },
-    /// Stop it once nothing else holds it.
-    StopWhenUnheld { workspace: Key },
-    /// Remove it, keeping it and clearing its owner when anyone holds it or
-    /// it has changes and `discard` is false.
+    /// Remove it, keeping it and clearing its owner when it has changes and
+    /// `discard` is false.
     Delete { workspace: Key, discard: bool },
     /// Move its heavy build folders out of it, unless something is using
     /// it. They are deleted after the answer.
@@ -108,18 +98,6 @@ pub enum WorkspaceDone {
     },
     Owned(Vec<Key>),
     Made {
-        workspace: Key,
-        result: Result<(), String>,
-    },
-    Claimed {
-        workspace: Key,
-        result: Result<(), String>,
-    },
-    Started {
-        workspace: Key,
-        result: Result<(), String>,
-    },
-    Stopped {
         workspace: Key,
         result: Result<(), String>,
     },
@@ -211,7 +189,7 @@ fn member(agent: AgentId) -> MemberId {
 pub(crate) enum Verdict {
     /// At once.
     Now,
-    /// Once its workspace is made or claimed:
+    /// Once its workspace is made, cleared or kept:
     /// [`Daemon::workspace_launched`] or [`Daemon::workspace_not_made`]
     /// follows.
     Later,
@@ -228,10 +206,7 @@ impl Daemon {
 
     fn workspace_job(&mut self, job: WorkspaceJob, out: &mut Vec<Output>) -> JobId {
         let id = self.pending.mint();
-        // A release is not answered: nothing waits on it.
-        if !matches!(job, WorkspaceJob::ReleaseClaim { .. }) {
-            self.workspaces.jobs.insert(id);
-        }
+        self.workspaces.jobs.insert(id);
         out.push(Output::Job {
             id,
             op: Job::Workspace(job),
@@ -287,18 +262,6 @@ impl Daemon {
         match want {
             Wants::Make { workspace, plan } => {
                 self.workspace_job(WorkspaceJob::Make { workspace, plan }, out);
-            }
-            Wants::TakeClaim { workspace } => {
-                self.workspace_job(WorkspaceJob::TakeClaim { workspace }, out);
-            }
-            Wants::ReleaseClaim { workspace } => {
-                self.workspace_job(WorkspaceJob::ReleaseClaim { workspace }, out);
-            }
-            Wants::Start { workspace } => {
-                self.workspace_job(WorkspaceJob::Start { workspace }, out);
-            }
-            Wants::StopWhenUnheld { workspace } => {
-                self.workspace_job(WorkspaceJob::StopWhenUnheld { workspace }, out);
             }
             Wants::Delete { workspace, discard } => {
                 self.workspace_job(WorkspaceJob::Delete { workspace, discard }, out);
@@ -366,7 +329,6 @@ impl Daemon {
                 member: member(agent),
                 workspace: resolved.workspace.clone(),
                 made_here: resolved.made_here,
-                running: false,
             },
             None,
             out,
@@ -404,11 +366,11 @@ impl Daemon {
         )
     }
 
-    /// The agent's process is gone, or a launch it waited for was given up.
-    pub(crate) fn member_slept(&mut self, agent: AgentId, out: &mut Vec<Output>) {
+    /// A launch the agent may have waited for is given up.
+    pub(crate) fn member_gave_up(&mut self, agent: AgentId, out: &mut Vec<Output>) {
         self.workspaces.deferred.remove(&agent);
         self.feed(
-            Core::Slept {
+            Core::GaveUp {
                 member: member(agent),
             },
             None,
@@ -475,19 +437,6 @@ impl Daemon {
         false
     }
 
-    /// A launch read the workspace's environment, or it would not load.
-    pub(crate) fn workspace_environment(
-        &mut self,
-        agent: AgentId,
-        result: Result<(), String>,
-        out: &mut Vec<Output>,
-    ) {
-        let Some(workspace) = self.workspaces.core.workspace_of(member(agent)).cloned() else {
-            return;
-        };
-        self.feed(Core::Environment { workspace, result }, None, out);
-    }
-
     /// The workspace the agent is in, while the core holds it.
     pub(crate) fn workspace_of(&self, agent: AgentId) -> Option<Key> {
         self.workspaces.core.workspace_of(member(agent)).cloned()
@@ -502,8 +451,7 @@ impl Daemon {
     // --- the start ---------------------------------------------------------------
 
     /// The start's sweep has reported every agent: each own agent's folder
-    /// is resolved, those with a running process first, and the workspaces
-    /// this host made are listed.
+    /// is resolved, and the workspaces this host made are listed.
     pub(crate) fn resolve_members(&mut self, out: &mut Vec<Output>) {
         if self.workspaces.start != Start::Before {
             return;
@@ -532,13 +480,7 @@ impl Daemon {
             }
             folders.entry(row.folder).or_default().push(agent);
         }
-        let running: BTreeSet<AgentId> = self.families.processes().collect();
-        let (mut awake, mut asleep): (Vec<_>, Vec<_>) = folders
-            .keys()
-            .cloned()
-            .partition(|folder| folders[folder].iter().any(|agent| running.contains(agent)));
-        awake.append(&mut asleep);
-        for folder in awake {
+        for folder in folders.keys().cloned() {
             self.workspace_job(WorkspaceJob::Resolve { folder }, out);
         }
         self.workspace_job(WorkspaceJob::Owned, out);
@@ -548,8 +490,7 @@ impl Daemon {
         };
     }
 
-    /// Each agent in a folder just resolved joins its workspace, running if
-    /// its process still is.
+    /// Each agent in a folder just resolved joins its workspace.
     fn folder_resolved(&mut self, folder: String, resolved: Resolved, out: &mut Vec<Output>) {
         let Start::Resolving { folders, .. } = &mut self.workspaces.start else {
             return;
@@ -562,14 +503,11 @@ impl Daemon {
             if !matches!(self.store.agent(&self.own_key(agent)), Ok(Some(_))) {
                 continue;
             }
-            let running = self.families.processes().any(|known| known == agent)
-                && !self.families.ended(agent);
             self.feed(
                 Core::Added {
                     member: member(agent),
                     workspace: resolved.workspace.clone(),
                     made_here: resolved.made_here,
-                    running,
                 },
                 None,
                 out,
@@ -644,7 +582,7 @@ impl Daemon {
             .workspaces
             .core
             .keys()
-            .filter(|key| matches!(key.kind, Kind::Git | Kind::Wt))
+            .filter(|key| key.kind == Kind::Git)
             .filter(|key| {
                 let view = self.workspaces.core.view(key);
                 view.is_some_and(|view| view.made_here)
@@ -742,21 +680,6 @@ impl Daemon {
             }
             WorkspaceDone::Made { workspace, result } => {
                 self.feed(Core::Made { workspace, result }, None, out);
-            }
-            WorkspaceDone::Claimed { workspace, result } => {
-                self.feed(Core::Claimed { workspace, result }, None, out);
-            }
-            WorkspaceDone::Started { workspace, result } => {
-                if let Err(problem) = &result {
-                    tracing::warn!(id = %workspace.id, %problem, "a workspace's start hook failed");
-                }
-                self.feed(Core::Started { workspace, result }, None, out);
-            }
-            WorkspaceDone::Stopped { workspace, result } => {
-                if let Err(problem) = &result {
-                    tracing::warn!(id = %workspace.id, %problem, "a workspace's stop hook failed");
-                }
-                self.feed(Core::Stopped { workspace, result }, None, out);
             }
             WorkspaceDone::Deleted { workspace, removal } => {
                 self.feed(Core::Deleted { workspace, removal }, None, out);

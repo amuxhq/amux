@@ -1,6 +1,5 @@
 //! Workspaces composed into the daemon core: a create in a
-//! new workspace, a launch waiting for its claim, the jobs its lifecycle
-//! asks for, and a restarted daemon resolving its agents again.
+//! new workspace, the jobs its lifecycle asks for, and a restarted daemon resolving its agents again.
 
 use std::collections::BTreeSet;
 
@@ -60,19 +59,18 @@ fn rig() -> Rig {
     rig_over(store())
 }
 
-fn wt_tree(path: &str) -> Key {
+fn worktree(path: &str) -> Key {
     Key {
-        kind: Kind::Wt,
+        kind: Kind::Git,
         id: path.to_owned(),
     }
 }
 
 fn planned(path: &str, name: &str) -> Planned {
     Planned {
-        workspace: wt_tree(path),
+        workspace: worktree(path),
         plan: Plan {
             repository: "/src/shop".into(),
-            name: name.into(),
             branch: name.into(),
             from: StartFrom::Checkout,
         },
@@ -156,8 +154,8 @@ impl Rig {
             .expect("its workspace in the core")
     }
 
-    /// Creates `agent` in a new wt tree at `path`, made and claimed, its
-    /// process started.
+    /// Creates `agent` in a new worktree at `path`, made, its process
+    /// started.
     fn launched_in_new_tree(&mut self, agent: AgentId, name: &str, path: &str) {
         let (_, out) = self.call(create(agent, Some(name), true, "/src/shop"));
         let (plan, _) = self.job(&out, |job| matches!(job, WorkspaceJob::Plan { .. }));
@@ -166,15 +164,7 @@ impl Rig {
         let out = self.done(
             make,
             WorkspaceDone::Made {
-                workspace: wt_tree(path),
-                result: Ok(()),
-            },
-        );
-        let (claim, _) = self.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
-        let out = self.done(
-            claim,
-            WorkspaceDone::Claimed {
-                workspace: wt_tree(path),
+                workspace: worktree(path),
                 result: Ok(()),
             },
         );
@@ -182,11 +172,9 @@ impl Rig {
     }
 }
 
-fn spawned(out: &[Output], agent: AgentId) -> Option<(AgentSpec, Option<Key>)> {
+fn spawned(out: &[Output], agent: AgentId) -> Option<AgentSpec> {
     out.iter().find_map(|output| match output {
-        Output::SpawnAgent {
-            spec, workspace, ..
-        } if spec.agent_id == agent.0 => Some((*spec.clone(), workspace.clone())),
+        Output::SpawnAgent { spec, .. } if spec.agent_id == agent.0 => Some(*spec.clone()),
         _ => None,
     })
 }
@@ -214,7 +202,7 @@ fn workspace_jobs(out: &[Output]) -> Vec<WorkspaceJob> {
 }
 
 #[test]
-fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_claimed() {
+fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made() {
     let mut rig = rig();
     let (call, out) = rig.call(create(LEAD, Some("fix"), true, "/src/shop"));
     assert!(rig.row(LEAD).is_none(), "no row before the plan");
@@ -264,7 +252,7 @@ fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_clai
     assert_eq!(
         job,
         WorkspaceJob::Make {
-            workspace: wt_tree(path),
+            workspace: worktree(path),
             plan: planned(path, "fix-2").plan
         }
     );
@@ -297,7 +285,7 @@ fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_clai
     let out = rig.done(
         make,
         WorkspaceDone::Made {
-            workspace: wt_tree(path),
+            workspace: worktree(path),
             result: Ok(()),
         },
     );
@@ -308,25 +296,9 @@ fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_clai
             .is_creating(&AgentKey::new(OWN, LEAD.0))
             .unwrap()
     );
-    assert!(spawned(&out, LEAD).is_none(), "it waits for its claim");
-    let (claim, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
-
-    let out = rig.done(
-        claim,
-        WorkspaceDone::Claimed {
-            workspace: wt_tree(path),
-            result: Ok(()),
-        },
-    );
-    let (spec, workspace) = spawned(&out, LEAD).expect("it starts once claimed");
+    let spec = spawned(&out, LEAD).expect("it starts once made");
     assert_eq!(spec.folder, path);
     assert_eq!(spec.base_branch.as_deref(), Some("main"));
-    assert_eq!(workspace, Some(wt_tree(path)));
-    let (start, _) = rig.job(&out, |job| {
-        *job == WorkspaceJob::Start {
-            workspace: wt_tree(path),
-        }
-    });
 
     // The message goes to the process once it takes input.
     let out = rig.step(Input::AgentHello { agent: LEAD });
@@ -337,35 +309,6 @@ fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_clai
                 && matches!(frame.of, Some(wire::ctl_frame::Of::AgentMessage(_)))
         )),
         "{out:#?}"
-    );
-
-    // Its last awake member gone, the claim goes; the stop waits for the
-    // start it follows, then is asked for once nothing else holds the tree.
-    rig.step(Input::ControlClosed {
-        agent: LEAD,
-        ended: Ended::Exited,
-    });
-    let out = rig.step(Input::Timer {
-        id: crate::TimerId::Grace(LEAD),
-    });
-    assert_eq!(
-        workspace_jobs(&out),
-        vec![WorkspaceJob::ReleaseClaim {
-            workspace: wt_tree(path)
-        }]
-    );
-    let out = rig.done(
-        start,
-        WorkspaceDone::Started {
-            workspace: wt_tree(path),
-            result: Ok(()),
-        },
-    );
-    assert_eq!(
-        workspace_jobs(&out),
-        vec![WorkspaceJob::StopWhenUnheld {
-            workspace: wt_tree(path)
-        }]
     );
 }
 
@@ -389,8 +332,8 @@ fn a_workspace_that_cannot_be_made_ends_its_agent_and_a_stop_meanwhile_waits_for
     let out = rig.done(
         make,
         WorkspaceDone::Made {
-            workspace: wt_tree(path),
-            result: Err("making the wt tree: branch `fix` already exists on origin".into()),
+            workspace: worktree(path),
+            result: Err("making the worktree: branch `fix` already exists on origin".into()),
         },
     );
     let row = rig.row(LEAD).unwrap();
@@ -449,13 +392,9 @@ fn an_agent_in_an_existing_folder_launches_at_once_and_deleting_the_last_member_
         });
     }
     let (_, out) = rig.call(request);
-    let (_, workspace) = spawned(&out, MATE).expect("a worktree needs no claim");
-    assert_eq!(workspace, Some(git.clone()));
+    assert!(spawned(&out, MATE).is_some(), "{out:#?}");
     assert_eq!(rig.view(MATE).workspace.kind, Kind::Git);
-    assert!(
-        workspace_jobs(&out).is_empty(),
-        "a worktree has no hooks: {out:#?}"
-    );
+    assert!(workspace_jobs(&out).is_empty(), "{out:#?}");
     rig.step(Input::AgentHello { agent: MATE });
     rig.step(Input::ControlClosed {
         agent: MATE,
@@ -477,31 +416,6 @@ fn an_agent_in_an_existing_folder_launches_at_once_and_deleting_the_last_member_
         "{out:#?}"
     );
     assert!(rig.row(MATE).is_none());
-}
-
-#[test]
-fn an_agent_waiting_for_its_workspaces_claim_starts_once_it_is_taken() {
-    let mut rig = rig();
-    let tree = wt_tree("/trees/shop/held");
-    let mut request = create(MATE, Some("mate"), false, &tree.id);
-    if let ClientRequest::CreateAgent(create) = &mut request {
-        create.workspace = Some(Resolved {
-            workspace: tree.clone(),
-            made_here: false,
-        });
-    }
-    let (_, out) = rig.call(request);
-    assert!(spawned(&out, MATE).is_none(), "a wt tree is claimed first");
-    let (claim, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
-
-    let out = rig.done(
-        claim,
-        WorkspaceDone::Claimed {
-            workspace: tree.clone(),
-            result: Ok(()),
-        },
-    );
-    assert!(spawned(&out, MATE).is_some(), "{out:#?}");
 }
 
 /// Two agents created in a worktree this host made, both exited.
@@ -615,10 +529,10 @@ fn without_consent_the_last_members_delete_keeps_the_workspaces_changes() {
 }
 
 #[test]
-fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made() {
+fn a_restarted_daemon_resolves_its_agents_then_sweeps_what_it_made() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = store();
-    let tree = wt_tree("/trees/shop/lead");
+    let tree = worktree("/trees/shop/lead");
     let orphan = Key {
         kind: Kind::Git,
         id: "/worktrees/shop/gone".into(),
@@ -647,14 +561,14 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         jobs,
         vec![
             WorkspaceJob::Resolve {
-                folder: tree.id.clone()
+                folder: "/src/notes".into()
             },
             WorkspaceJob::Resolve {
-                folder: "/src/notes".into()
+                folder: tree.id.clone()
             },
             WorkspaceJob::Owned,
         ],
-        "one job per folder, the running agent's first"
+        "one job per folder"
     );
     let ids: Vec<JobId> = out
         .iter()
@@ -667,34 +581,8 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         })
         .collect();
 
-    // A resume asked for before its agent is resolved waits for it.
-    let out = rig.done(
-        ids[0],
-        WorkspaceDone::Resolved {
-            folder: tree.id.clone(),
-            resolved: Resolved {
-                workspace: tree.clone(),
-                made_here: true,
-            },
-        },
-    );
-    // The running member retakes the claim, and the tree is started again:
-    // nothing says whether the daemon before finished starting it.
-    let (claim, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
-    let out = rig.done(
-        claim,
-        WorkspaceDone::Claimed {
-            workspace: tree.clone(),
-            result: Ok(()),
-        },
-    );
-    assert!(workspace_jobs(&out).contains(&WorkspaceJob::Start {
-        workspace: tree.clone()
-    }));
-    assert_eq!(rig.view(MATE).workspace.id, tree.id);
-
     rig.done(
-        ids[1],
+        ids[0],
         WorkspaceDone::Resolved {
             folder: "/src/notes".into(),
             resolved: Resolved {
@@ -706,6 +594,17 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
             },
         },
     );
+    rig.done(
+        ids[1],
+        WorkspaceDone::Resolved {
+            folder: tree.id.clone(),
+            resolved: Resolved {
+                workspace: tree.clone(),
+                made_here: true,
+            },
+        },
+    );
+    assert_eq!(rig.view(MATE).workspace.id, tree.id);
     // What this host made that has no member left goes, keeping changes.
     let out = rig.done(
         ids[2],
@@ -746,28 +645,6 @@ fn a_daemon_restarted_while_it_made_a_workspace_ends_that_agent_as_could_not_sta
     let row = rig.row(LEAD).unwrap();
     assert_eq!(row.exit_cause, ExitCause::CouldNotStart as i32, "{row:?}");
     assert!(row.exit_detail.unwrap().contains("restarted"));
-}
-
-#[test]
-fn a_hook_that_fails_or_an_environment_that_does_not_load_is_tracked_on_the_workspace() {
-    let mut rig = rig();
-    let path = "/trees/shop/lead";
-    rig.launched_in_new_tree(LEAD, "lead", path);
-    let out = rig.step(Input::WorkspaceEnvironment {
-        agent: LEAD,
-        problem: Some("its environment did not load: .wt.toml: bad".into()),
-    });
-    assert!(
-        rig.view(LEAD)
-            .problem
-            .is_some_and(|problem| problem.contains("did not load")),
-        "{out:#?}"
-    );
-    rig.step(Input::WorkspaceEnvironment {
-        agent: LEAD,
-        problem: None,
-    });
-    assert_eq!(rig.view(LEAD).problem, None, "a later load clears it");
 }
 
 #[test]
@@ -821,7 +698,7 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
     const SUB: AgentId = AgentId(*b"sub-000000000000");
     let dir = tempfile::tempdir().unwrap();
     let mut store = store();
-    let tree = wt_tree("/trees/shop/lead");
+    let tree = worktree("/trees/shop/lead");
     let lead = AgentRow::new(AgentKey::new(OWN, LEAD.0), wire::Kind::Codex, &tree.id);
     let mut sub = AgentRow::new(AgentKey::new(OWN, SUB.0), wire::Kind::Codex, &tree.id);
     sub.parent = Some(lead.agent.clone());
@@ -885,26 +762,9 @@ impl Rig {
             agent,
             ended: Ended::Exited,
         }));
-        let ended = self.step(Input::Timer {
+        out.extend(self.step(Input::Timer {
             id: TimerId::Grace(agent),
-        });
-        // Its claim let go of, the tree is stopped.
-        for output in &ended {
-            if let Output::Job {
-                id,
-                op: Job::Workspace(WorkspaceJob::StopWhenUnheld { workspace }),
-            } = output
-            {
-                self.done(
-                    *id,
-                    WorkspaceDone::Stopped {
-                        workspace: workspace.clone(),
-                        result: Ok(()),
-                    },
-                );
-            }
-        }
-        out.extend(ended);
+        }));
         out
     }
 
@@ -919,7 +779,7 @@ impl Rig {
         self.done(
             job,
             WorkspaceDone::Cleared {
-                workspace: wt_tree(TREE),
+                workspace: worktree(TREE),
                 result,
             },
         )
@@ -928,7 +788,7 @@ impl Rig {
 
 fn clears(out: &[Output]) -> bool {
     workspace_jobs(out).contains(&WorkspaceJob::Clear {
-        workspace: wt_tree(TREE),
+        workspace: worktree(TREE),
     })
 }
 
@@ -949,7 +809,7 @@ fn a_worktree_is_cleared_once_an_hour_after_the_last_agent_in_it_is_settled() {
     let mut mate = create(MATE, Some("mate"), false, TREE);
     if let ClientRequest::CreateAgent(create) = &mut mate {
         create.workspace = Some(Resolved {
-            workspace: wt_tree(TREE),
+            workspace: worktree(TREE),
             made_here: true,
         });
     }
@@ -1030,14 +890,6 @@ fn an_agent_woken_while_its_worktree_is_cleared_waits_and_the_next_settling_clea
         "it waits: {out:#?}"
     );
     let out = rig.cleared(&due, Ok(()));
-    let (claim, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::TakeClaim { .. }));
-    let out = rig.done(
-        claim,
-        WorkspaceDone::Claimed {
-            workspace: wt_tree(TREE),
-            result: Ok(()),
-        },
-    );
     assert!(spawned(&out, LEAD).is_some(), "{out:#?}");
     assert!(!clears(&rig.clear_timer(3 * HOUR)), "it is at work");
 
